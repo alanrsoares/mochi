@@ -78,6 +78,7 @@ import {
   TTmplMid,
   TTmplEnd,
   TId,
+  TJsxText,
   TEof,
 } from "../lexer/lexer";
 
@@ -242,6 +243,9 @@ export const tokName: (t: Tok) => string = (t: Tok) => {
     }
     case "TId": {
       return "id";
+    }
+    case "TJsxText": {
+      return "jsxtext";
     }
     case "TEof": {
       return "eof";

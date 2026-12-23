@@ -10,8 +10,10 @@
 // `h(...)` calls back to tags through the second.
 
 import * as Ast from "../ast/ast.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
 import { render } from "../doc/doc.mochi"
 import { formatHooksFor } from "../extensions/extensions.mochi"
+import { lex, TJsxText } from "../lexer/lexer.mochi"
 import { scanPrologue } from "../lexer/str-scan.mochi"
 import { namesOf } from "./arity.mochi"
 import * as Comments from "./comments.mochi"
@@ -46,6 +48,36 @@ let prologueText = (src, stop) =>
     |> map(line => trimEnd(line))
     |> Str.join("\n")
 
+// Only the text of an element comes directly after the end of a tag or a hole.
+let isJsxText = (src, sp: Ast.Span) => switch Str.get(sp.start - 1, src) {
+  | Some(">") => true
+  | Some("}") => true
+  | _ => false
+}
+
+let addTexts = (src, acc: [Ast.Span], e) => switch e {
+  | Ast.EStr(_, sp) => isJsxText(src, sp) ? Array.append(sp, acc) : acc
+  | _ => Array.reduce((found, c) => addTexts(src, found, c), acc, children(e))
+}
+
+let isError = s => switch s { | Ast.SError(_) => true | _ => false }
+
+/// The spans of the JSX text in `src`, in order. Only an element with a closing
+/// tag has text. The tree has every text that matters, except in a region that
+/// did not parse: then the lexer finds them.
+let jsxTexts = (stmts, src) =>
+  !Str.contains("</", src)
+    ? []
+    : Option.isSome(Array.find(isError, stmts))
+    ? lex(src)
+      |> Result.unwrapOr([])
+      |> Array.flatMap(lt => switch lt.tok {
+        | TJsxText(_) => [{ start: lt.start, end: lt.end }]
+        | _ => []
+      })
+    : Array.reduce((acc, e) => addTexts(src, acc, e), [], stmtExprs(stmts))
+      |> Array.sortBy(sp => sp.start)
+
 /// Print an already-parsed program with comment and blank-line fidelity to `src`.
 export let formatProgram = (stmts, src) =>
   let hooks : Fmt.FormatHooks = formatHooksFor(None) in
@@ -54,7 +86,7 @@ export let formatProgram = (stmts, src) =>
 /// `formatProgram` with a plugin list's format hooks (`formatHooksFor`).
 export let formatProgramWith = (stmts, src, hooks: Fmt.FormatHooks) =>
   let prologue = prologueOf(stmts, src) in
-  let comments = collectComments(src)
+  let comments = collectComments(src, jsxTexts(stmts, src))
     |> Array.filter(c => c.start >= prologue.end && !inErrorSpan(stmts, c)) in
   let ctx = { names: namesOf(stmts), notes: noNotes, hooks, comments, src } in
   let body = render(programDoc(ctx, stmts, comments), WIDTH) in

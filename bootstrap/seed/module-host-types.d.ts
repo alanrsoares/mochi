@@ -81,6 +81,7 @@ export type Tok =
   | { _tag: "TTmplMid"; value: string }
   | { _tag: "TTmplEnd"; value: string }
   | { _tag: "TId"; value: string }
+  | { _tag: "TJsxText"; value: string }
   | { _tag: "TEof" };
 export type Expr =
   | { _tag: "ENum"; value: number; raw: string; span: Span }
@@ -215,11 +216,13 @@ export type FormatApi = {
   flat: (a: Doc) => string;
   strLit: (a: string) => string;
   sourceText: (a: number, b: number) => string;
+  commented: (a: Expr) => boolean;
 };
 export type Doc =
   | { _tag: "DText"; s: string }
   | { _tag: "DVerbatim"; s: string }
   | { _tag: "DLine"; hard: boolean; soft: boolean }
+  | { _tag: "DWrap"; soft: boolean }
   | { _tag: "DCat"; parts: Doc[] }
   | { _tag: "DIndent"; doc: Doc }
   | { _tag: "DGroup"; doc: Doc; breaks: boolean }

@@ -23,7 +23,13 @@ import {
 import { escStrBody, strLit } from "../lexer/str-scan.mochi"
 import * as Arity from "./arity.mochi"
 import * as Comments from "./comments.mochi"
-import { EXPR, hasCommentIn, hasLead, withComments } from "./comments.mochi"
+import {
+  EXPR,
+  hasCommentIn,
+  hasLead,
+  hasNotes,
+  withComments
+} from "./comments.mochi"
 import * as Fmt from "./format-api.mochi"
 import * as Forms from "./surface.mochi"
 import {
@@ -520,7 +526,8 @@ let formatApi = (ctx: FmtCtx) =>
     memberD: e => ctx->noted(e, ctx->targetD(e)),
     flat,
     strLit,
-    sourceText: (start, end) => Str.slice(start, end, ctx.src)
+    sourceText: (start, end) => Str.slice(start, end, ctx.src),
+    commented: e => hasNotes(ctx.notes, EXPR, exprSpan(e))
   }
 
 /// An expression without its own comments. Every path sees the hooks; a

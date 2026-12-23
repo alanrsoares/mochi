@@ -24,7 +24,18 @@ import {
 } from "../../infer/types.mochi"
 import { closestName } from "../../errors/suggest.mochi"
 import * as Fmt from "../../format/format-api.mochi"
-import { cat, group, indent, line, softline, txt } from "../../doc/doc.mochi"
+import * as Layout from "../../doc/doc.mochi"
+import {
+  cat,
+  group,
+  hardline,
+  indent,
+  line,
+  softline,
+  softWrap,
+  txt,
+  wrap
+} from "../../doc/doc.mochi"
 // The intrinsic element schema, generated as Mochi data from `jsx-schema.ts`
 // (ADR 0097, ADR 0205). The plugin only looks attributes up.
 import { intrinsicElements } from "./jsx-schema.gen.mochi"
@@ -48,10 +59,8 @@ import {
   TSlash,
   TLt,
   TGt,
-  TNum,
-  TBool,
   TStr,
-  TId,
+  TJsxText,
   TEof
 } from "../../lexer/lexer.mochi"
 
@@ -138,15 +147,113 @@ let parseJsxAttributes = (toks, pos, fieldsAcc, spreadAcc, parseExpr) =>
           parseExpr
         )
 
+// --- text (ADR 0268) ---
+
+let isBlank = c => c == " " || c == "\t" || c == "\r"
+
+// The first index from `start`, by `step`, that holds no blank.
+let pastBlanks = (s, start, step) =>
+  loop (i = start) {
+    Str.get(i, s) |> Option.exists(isBlank) ? recur(i + step) : i
+  }
+
+let trimLine = (s, isFirst, isLast) =>
+  let from = isFirst ? 0 : pastBlanks(s, 0, 1) in
+  let to = isLast ? Str.length(s) : pastBlanks(s, Str.length(s) - 1, -1) + 1 in
+    from < to ? Str.slice(from, to, s) : ""
+
+/// The text that JSX reads between two tags or holes. A line break and the
+/// blanks around it are layout: they join two lines of text with one space, and
+/// have no meaning next to a tag or a hole. All other spaces stay.
+let joinLines = raw =>
+  let lines = Str.split("\n", raw) in
+  let last = Array.length(lines) - 1 in
+    Array.range(0, last + 1)
+      |> map(i =>
+        trimLine(Array.get(i, lines) |> Option.unwrapOr(""), i == 0, i == last))
+      |> Array.filter(l => l != "")
+      |> Str.join(" ")
+
+let entityChar = name => switch name {
+  | "amp" => Some("&")
+  | "lt" => Some("<")
+  | "gt" => Some(">")
+  | "quot" => Some("\"")
+  | "apos" => Some("'")
+  | "nbsp" => Some(Str.fromCode(160))
+  | _ => None
+}
+
+let isAlnum = c =>
+  Str.codeAt(0, c)
+    |> Option.exists(n =>
+      n >= 48 && n <= 57 || (n >= 65 && n <= 90) || (n >= 97 && n <= 122))
+
+let isEntityName = name =>
+  let chars = Str.chars(
+    Str.startsWith("#", name) ? Str.slice(1, Str.length(name), name) : name
+  ) in
+    Array.length(
+      chars
+    ) > 0 && Array.length(Array.filter(c => !isAlnum(c), chars)) == 0
+
+/// `text` with its entities decoded, or the name of one that is not known. An
+/// `&` that starts no entity is itself.
+let decodeText = text => switch Str.split("&", text) {
+  | [] => Ok("")
+  | [head, ...rest] => rest
+      |> Array.reduce(
+        (acc, part) =>
+          let? done = acc in
+            switch Str.split(";", part) {
+              | [name, next, ...more] when isEntityName(name) => switch entityChar(name) {
+                  | Some(c) => Ok(
+                      "${done}${c}${Str.join(";", [next, ...more])}"
+                    )
+                  | None => Err(name)
+                }
+              | _ => Ok("${done}&${part}")
+            },
+        Ok(head)
+      )
+}
+
+/// One token between two tags that is no tag and no hole. `None` is text that
+/// is only layout.
+let jsxTextChild = (lt, expectedTag) => switch lt.tok {
+  | TJsxText(raw) => switch joinLines(raw) {
+      | "" => Ok(None)
+      | text => switch decodeText(text) {
+          | Ok(value) => Ok(Some(Ast.SEExpr(Ast.EStr(value, spanOf(lt)))))
+          | Err(name) => errAt(
+              "unknown entity '&${name};' in JSX text; write the character itself",
+              lt
+            )
+        }
+    }
+  | TLt => strayChar("<", lt)
+  | TGt => strayChar(">", lt)
+  | TRbrace => strayChar("}", lt)
+  | _ => errAt(
+      expectedTag == "" ? "unclosed JSX fragment" : "unclosed JSX tag",
+      lt
+    )
+}
+
+let strayChar = (c, lt) =>
+  errAt("a '${c}' in JSX text must be a string in braces, like {\"${c}\"}", lt)
+
+// Does this token after a `<` show that the `<` is a character, not a tag?
+let isTextNext = t => switch t {
+  | TJsxText(_) => true
+  | TLbrace => true
+  | _ => false
+}
+
 let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
   let lt = tokAt(toks, pos) in
   let nxt = tokAt(toks, pos + 1) in
-    lt.tok == TEof
-      ? errAt(
-        expectedTag == "" ? "unclosed JSX fragment" : "unclosed JSX tag",
-        lt
-      )
-      : lt.tok == TLt && nxt.tok == TSlash
+    lt.tok == TLt && nxt.tok == TSlash
       ? expectedTag == ""
         ? let? p1 = expectTok(TGt, toks, pos + 2) in Ok((acc, p1))
         : let? (closingId, p1) = expectId(toks, pos + 2) in
@@ -154,7 +261,7 @@ let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
           closingId.name == expectedTag
             ? Ok((acc, p2))
             : errAt("mismatched JSX closing tag", lt)
-      : lt.tok == TLt
+      : lt.tok == TLt && !isTextNext(nxt.tok)
       ? parseJsx(toks, pos, parseExpr)
         |> Result.flatMap(((childJsx, p1)) =>
           parseJsxChildren(
@@ -186,37 +293,14 @@ let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
                 Array.append(Ast.SEExpr(childExpr), acc),
                 parseExpr
               ))
-      : switch lt.tok {
-        | TStr(v) => parseJsxChildren(
-            expectedTag,
-            toks,
-            pos + 1,
-            Array.append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc),
-            parseExpr
-          )
-        | TNum(v, raw) => parseJsxChildren(
-            expectedTag,
-            toks,
-            pos + 1,
-            Array.append(Ast.SEExpr(Ast.ENum(v, raw, spanOf(lt))), acc),
-            parseExpr
-          )
-        | TBool(v) => parseJsxChildren(
-            expectedTag,
-            toks,
-            pos + 1,
-            Array.append(Ast.SEExpr(Ast.EBool(v, spanOf(lt))), acc),
-            parseExpr
-          )
-        | TId(v) => parseJsxChildren(
-            expectedTag,
-            toks,
-            pos + 1,
-            Array.append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc),
-            parseExpr
-          )
-        | _ => errAt("unexpected token in JSX children", lt)
-      }
+      : let? child = jsxTextChild(lt, expectedTag) in
+        parseJsxChildren(
+          expectedTag,
+          toks,
+          pos + 1,
+          child |> Option.mapOr(acc, c => Array.append(c, acc)),
+          parseExpr
+        )
 
 let parseJsx = (toks, pos, parseExpr) =>
   let startTok = tokAt(toks, pos) in
@@ -804,12 +888,121 @@ let jsxOpenD = (tag, attrs, selfClosing) =>
       )
     )
 
-let jsxChildD = (child, api: Fmt.FormatApi) => switch child {
-  | Ast.SEExpr(e) => Option.isSome(jsxShape(e))
-      ? api.exprD(e)
-      : jsxHoleD("{", e, api)
-  | Ast.SESpread(e) => jsxHoleD("{...", e, api)
+/// A hole between two tags. A comment stays inside it: outside, it is text.
+let jsxChildHoleD = (open, e, api: Fmt.FormatApi) =>
+  api.commented(e)
+    ? cat(
+      [txt(open), indent(cat([hardline, api.exprD(e)])), hardline, txt("}")]
+    )
+    : jsxHoleD(open, e, api)
+
+/// What a line break at one end of a child does. After a `Blank` it would remove
+/// the blank. At a `Tight` end it changes nothing, but the source had none, as in
+/// `{name}!`, so it is only for a line that is too long.
+type Edge =
+  | Blank
+  | Tight
+  | Open
+
+/// A child as it prints, and its two ends.
+type JsxChild = { doc: Layout.Doc, lead: Edge, trail: Edge }
+
+let solidChild = doc => { doc, lead: Open, trail: Open }
+
+/// The source of a text child. A string in a hole is the same node, but only
+/// text comes directly after the end of a tag or of a hole.
+let jsxTextSource = (e, api: Fmt.FormatApi) => switch e {
+  | Ast.EStr(_, sp) => switch api.sourceText(sp.start - 1, sp.start) {
+      | ">" => Some(api.sourceText(sp.start, sp.end))
+      | "}" => Some(api.sourceText(sp.start, sp.end))
+      | _ => None
+    }
+  | _ => None
 }
+
+let blankAt = (i, s) => Str.get(i, s) |> Option.exists(isBlank)
+
+/// The end of a text that `text` has at `i`, and `raw` at `j`.
+let edgeAt = (text, i, raw, j) =>
+  blankAt(i, text)
+    ? Blank
+    : Str.get(j, raw) |> Option.contains("\n")
+    ? Open
+    : Tight
+
+/// Text wraps only at a single space between two words: a line break there reads
+/// back as that space.
+let jsxTextD = raw =>
+  let text = joinLines(raw) in
+  let words = Str.split(" ", text) in
+  let solid = i =>
+    Array.get(i, words)
+      |> Option.exists(w =>
+        w != "" && !blankAt(0, w) && !blankAt(Str.length(w) - 1, w)) in
+    {
+      doc: cat(
+        Array.range(0, Array.length(words))
+          |> Array.flatMap(i =>
+            let word = txt(Array.get(i, words) |> Option.unwrapOr("")) in
+              i == 0
+                ? [word]
+                : [solid(i - 1) && solid(i) ? wrap : txt(" "), word])
+      ),
+      lead: edgeAt(text, 0, raw, pastBlanks(raw, 0, 1)),
+      trail: edgeAt(
+        text,
+        Str.length(text) - 1,
+        raw,
+        pastBlanks(raw, Str.length(raw) - 1, -1)
+      )
+    }
+
+let jsxChildD = (child, api: Fmt.FormatApi) => switch child {
+  | Ast.SEExpr(e) => switch jsxTextSource(e, api) {
+      | Some(raw) => jsxTextD(raw)
+      | None => solidChild(
+          Option.isSome(jsxShape(e)) && !api.commented(e)
+            ? api.exprD(e)
+            : jsxChildHoleD("{", e, api)
+        )
+    }
+  | Ast.SESpread(e) => solidChild(jsxChildHoleD("{...", e, api))
+}
+
+/// The break between two ends that meet.
+let jsxBreakD = (before, after) => switch (before, after) {
+  | (Blank, _) => txt("")
+  | (_, Blank) => txt("")
+  | (Open, Open) => softline
+  | _ => softWrap
+}
+
+/// The break next to the tag around the children: a text there takes a line of
+/// its own.
+let jsxOuterBreakD = edge => switch edge { | Blank => txt("") | _ => softline }
+
+let jsxChildrenD = (children: [JsxChild]) =>
+  let at = i => Array.get(i, children) in
+  let trailAt = i => at(i) |> Option.map(c => c.trail) in
+  let breakBefore = (i, child: JsxChild) => switch trailAt(i - 1) {
+    | Some(edge) => jsxBreakD(edge, child.lead)
+    | None => jsxOuterBreakD(child.lead)
+  } in
+  let last = trailAt(Array.length(children) - 1) |> Option.unwrapOr(Open) in
+    cat(
+      [
+        indent(
+          cat(
+            Array.range(0, Array.length(children))
+              |> Array.flatMap(i => switch at(i) {
+                | Some(child) => [breakBefore(i, child), child.doc]
+                | None => []
+              })
+          )
+        ),
+        jsxOuterBreakD(last)
+      ]
+    )
 
 let jsxAttrsD = (shape: JsxShape, api: Fmt.FormatApi) =>
   let spreadD = switch shape.spread {
@@ -835,13 +1028,7 @@ let formatJsx = (e, api: Fmt.FormatApi) => switch jsxShape(e) {
             cat(
               [
                 fragment ? txt("<>") : jsxOpenD(tag, attrs, false),
-                indent(
-                  cat(
-                    shape.children
-                      |> map(child => cat([softline, jsxChildD(child, api)]))
-                  )
-                ),
-                softline,
+                jsxChildrenD(shape.children |> map(c => jsxChildD(c, api))),
                 txt(fragment ? "</>" : "</${tag}>")
               ]
             )

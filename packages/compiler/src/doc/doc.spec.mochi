@@ -13,8 +13,10 @@ import {
   marksIn,
   render,
   softline,
+  softWrap,
   txt,
-  verbatim
+  verbatim,
+  wrap
 } from "./doc.mochi"
 
 testEach("groups choose flat or broken layout", [
@@ -25,6 +27,21 @@ testEach("groups choose flat or broken layout", [
 
 test("soft lines disappear in flat groups", () =>
   assertEq("ab", flat(group(cat([txt("a"), softline, txt("b")])))))
+
+testEach("a wrap breaks only where the next word does not fit", [
+  (80, "aa bb cc,dd"),
+  (8, "aa bb\ncc,dd"),
+  (4, "aa\nbb\ncc,\ndd")
+], ((width, want)) =>
+  assertEq(
+    want,
+    render(
+      group(
+        cat([txt("aa"), wrap, txt("bb"), wrap, txt("cc,"), softWrap, txt("dd")])
+      ),
+      width
+    )
+  ))
 
 test("hard lines force enclosing groups to break", () =>
   assertEq("a\nb", render(group(cat([txt("a"), hardline, txt("b")])), 80)))

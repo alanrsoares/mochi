@@ -1,20 +1,32 @@
 JSX is part of the language. A component is a function that takes props and gives markup.
 
 ```mochi
-let Greeting = props => <p className="greeting">{"Hello, "}{props.name}</p>
+let Greeting = props => <p className="greeting">Hello, {props.name}</p>
 
 let app =
   <main>
-    <h1>{"Welcome"}</h1>
+    <h1>Welcome</h1>
     <Greeting name="Ada" />
   </main>
 ```
 
 Open this sample in the playground: the preview shows the value with the name `app`.
 
-## Text goes in quotes
+## Text
 
-Write text as a string in braces, `{"Hello, "}`. A single word also works without them, but the spaces and most punctuation do not.
+Write text between the tags as it is. Spaces inside a line stay. A line break and the indentation around it join two lines with one space, and mean nothing next to a tag or a brace:
+
+```mochi
+let app =
+  <p>
+    It's a long text, so it takes
+    two lines. <b>This</b> stays apart.
+  </p>
+```
+
+The characters `<`, `>`, `{` and `}` are not text. Write one as a string in braces, `{"<"}`, or as `&lt;` or `&gt;`. The other entities are `&amp;`, `&quot;`, `&apos;` and `&nbsp;`.
+
+A `//` between two tags is also text. A comment goes inside the braces of a value.
 
 ## Values and lists
 
@@ -47,7 +59,7 @@ A `switch` works in the same way:
 type Page = | Loading | Ready(string)
 
 let View = props => switch props.page {
-  | Loading => <p>{"Loading…"}</p>
+  | Loading => <p>Loading…</p>
   | Ready(title) => <h1>{title}</h1>
 }
 

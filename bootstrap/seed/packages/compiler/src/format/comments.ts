@@ -36,6 +36,7 @@ import {
   _Map_size,
   _Option_contains,
   _Option_exists,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _PMap,
@@ -73,6 +74,7 @@ import {
   eq,
   floor,
   length,
+  max,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -155,60 +157,107 @@ const commentAt = (src: string, i: number, lineStart: number): Comment => {
     trailing: _Str_trim(_Str_slice(lineStart, i, src)) !== "",
   };
 };
-/**
- * Every comment in the source, in order. String-aware: a `//` inside a string
- * literal is not a comment. It uses the lexer's own scanners, so the two agree on
- * where a literal ends.
- */
-export const collectComments: (src: string) => Comment[] = (src: string) => {
-  let i: number = 0;
-  let lineStart: number = 0;
-  let acc: Comment[] = noComments;
+const collectComments$ = (src: string, texts: SpanAt[]): Comment[] => {
+  let $i: number = 0;
+  let $lineStart: number = 0;
+  let $k: number = 0;
+  let $textAt: number = startOfText(texts, 0);
+  let $acc: Comment[] = noComments;
   while (true) {
-    {
-      const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
-      if ($loopMatch === "") {
-        return acc;
-      }
-      if ($loopMatch === "\n") {
-        const $recur0: number = i + 1;
-        const $recur1: number = i + 1;
-        const $recur2: Comment[] = acc;
-        i = $recur0;
-        lineStart = $recur1;
-        acc = $recur2;
+    const i = $i,
+      lineStart = $lineStart,
+      k = $k,
+      textAt = $textAt,
+      acc = $acc;
+    if (i >= textAt) {
+      {
+        const end: number = _Option_mapOr(i, (t: SpanAt) => max(i, t.end), _Array_get(k, texts));
+        const $recur0: number = end;
+        const $recur1: number = lineStartFrom(src, end, i, lineStart);
+        const $recur2: number = k + 1;
+        const $recur3: number = startOfText(texts, k + 1);
+        const $recur4: Comment[] = acc;
+        $i = $recur0;
+        $lineStart = $recur1;
+        $k = $recur2;
+        $textAt = $recur3;
+        $acc = $recur4;
         continue;
       }
-      if ($loopMatch === '"') {
-        const $recur0: number = _Option_unwrapOr(i + 1, skipStringLiteral(src, i));
-        const $recur1: number = lineStart;
-        const $recur2: Comment[] = acc;
-        i = $recur0;
-        lineStart = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch === "/") {
-        if (_Option_contains("/", _Str_get(i + 1, src))) {
-          const $recur0: number = skipLineCommentTo(src, i);
-          const $recur1: number = lineStart;
-          const $recur2: Comment[] = _Array_append(commentAt(src, i, lineStart), acc);
-          i = $recur0;
-          lineStart = $recur1;
-          acc = $recur2;
+    } else {
+      {
+        const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
+        if ($loopMatch === "") {
+          return acc;
+        }
+        if ($loopMatch === "\n") {
+          const $recur0: number = i + 1;
+          const $recur1: number = i + 1;
+          const $recur2: number = k;
+          const $recur3: number = textAt;
+          const $recur4: Comment[] = acc;
+          $i = $recur0;
+          $lineStart = $recur1;
+          $k = $recur2;
+          $textAt = $recur3;
+          $acc = $recur4;
           continue;
         }
+        if ($loopMatch === '"') {
+          const $recur0: number = _Option_unwrapOr(i + 1, skipStringLiteral(src, i));
+          const $recur1: number = lineStart;
+          const $recur2: number = k;
+          const $recur3: number = textAt;
+          const $recur4: Comment[] = acc;
+          $i = $recur0;
+          $lineStart = $recur1;
+          $k = $recur2;
+          $textAt = $recur3;
+          $acc = $recur4;
+          continue;
+        }
+        if ($loopMatch === "/") {
+          if (_Option_contains("/", _Str_get(i + 1, src))) {
+            const $recur0: number = skipLineCommentTo(src, i);
+            const $recur1: number = lineStart;
+            const $recur2: number = k;
+            const $recur3: number = textAt;
+            const $recur4: Comment[] = _Array_append(commentAt(src, i, lineStart), acc);
+            $i = $recur0;
+            $lineStart = $recur1;
+            $k = $recur2;
+            $textAt = $recur3;
+            $acc = $recur4;
+            continue;
+          }
+        }
+        const $recur0: number = i + 1;
+        const $recur1: number = lineStart;
+        const $recur2: number = k;
+        const $recur3: number = textAt;
+        const $recur4: Comment[] = acc;
+        $i = $recur0;
+        $lineStart = $recur1;
+        $k = $recur2;
+        $textAt = $recur3;
+        $acc = $recur4;
+        continue;
       }
-      const $recur0: number = i + 1;
-      const $recur1: number = lineStart;
-      const $recur2: Comment[] = acc;
-      i = $recur0;
-      lineStart = $recur1;
-      acc = $recur2;
-      continue;
     }
   }
 };
+/**
+ * Every comment in the source, in order. String-aware: a `//` inside a string
+ * literal is not a comment. It uses the lexer's own scanners, so the two agree on
+ * where a literal ends. `texts` are the spans of the JSX text in the source, in
+ * order: a `//` or a quote there is text (ADR 0268).
+ */
+export const collectComments: _Curry<[src: string, texts: SpanAt[]], Comment[]> = _curry(
+  2,
+  collectComments$,
+);
+const startOfText = (texts: SpanAt[], k: number): number =>
+  _Option_mapOr(1 / 0, (t: SpanAt) => t.start, _Array_get(k, texts));
 /**
  * The first index in `[lo, hi)` whose item has `key(x) >= target`, for a `key`
  * that `xs` is sorted by; `hi` when there is none.
@@ -294,16 +343,25 @@ const outerFirst: (m: Mark) => number = (m: Mark) => m.start * SPAN_SCALE - m.en
 const startOf: (m: Mark) => number = (m: Mark) => m.start;
 const endOf: (m: Mark) => number = (m: Mark) => m.end;
 /**
- * Where the line holding offset `i` starts.
+ * Where the line holding offset `from` starts.
  */
-const lineStartOf = (src: string, from: number): number => {
+const lineStartOf = (src: string, from: number): number => lineStartFrom(src, from, 0, 0);
+/**
+ * The same, when `known` is the start of the line that holds offset `to`: the
+ * scan back ends there.
+ */
+const lineStartFrom = (src: string, from: number, to: number, known: number): number => {
   let i: number = from;
   while (true) {
-    if (i <= 0 || _Option_contains("\n", _Str_get(i - 1, src))) {
-      return i;
+    if (i <= to) {
+      return known;
     } else {
-      i = i - 1;
-      continue;
+      if (_Option_contains("\n", _Str_get(i - 1, src))) {
+        return i;
+      } else {
+        i = i - 1;
+        continue;
+      }
     }
   }
 };
@@ -432,6 +490,12 @@ const hasLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): boolean =>
 export const hasLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boolean> = _curry(
   3,
   hasLead$,
+);
+const hasNotes$ = (notes: FmtNotes, kind: string, sp: SpanAt): boolean =>
+  hasLead$(notes, kind, sp) || length(notesAt(notes.trailing, kind, sp)) > 0;
+export const hasNotes: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boolean> = _curry(
+  3,
+  hasNotes$,
 );
 const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number =>
   ((_v) =>

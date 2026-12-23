@@ -1,0 +1,120 @@
+// packages/compiler/src/lexer/str-scan.mochi — how a string literal is written: pure source
+// scanners shared by the lexer and the formatter, and the writer of a literal.
+// The scanners carry no lexer state: given a source string and an index they
+// report where a construct ends.
+//
+// The formatter needs `skipStringLiteral` to tell a real `//` comment from one
+// inside a string literal. Importing it here rather than re-implementing keeps
+// one definition of where a literal ends — the two passes cannot drift.
+
+// Skip to (and including) a "..." literal's closing quote, starting at its
+// opening quote `i`. Descends into any `${...}` holes (which may themselves
+// hold strings/holes) so their braces and quotes don't confuse a caller only
+// counting braces. Returns the index just past the closing quote, or None if
+// unterminated. Used only by `findHoleEnd`'s prescan — decoding happens
+// later, in `scanTemplate`.
+let skipStrLoop = (src, j0) =>
+  loop (j = j0) {
+    switch Str.get(j, src) {
+      | None => None
+      | Some("\"") => Some(j + 1)
+      | Some("\\") => switch Str.get(j + 1, src) {
+          | Some(_) => recur(j + 2)
+          | None => recur(j + 1)
+        }
+      | Some("$") when Str.get(j + 1, src) |> Option.contains("{") => switch findHoleEnd(src, j + 2) {
+          | Some(hEnd) => recur(hEnd)
+          | None => None
+        }
+      | Some(_) => recur(j + 1)
+    }
+  }
+export let skipStringLiteral = (src, i) => skipStrLoop(src, i + 1)
+
+// Skip to (not past) the next newline, or to end of source.
+export let skipLineCommentTo = (src, j) => switch Str.get(j, src) {
+  | None => j
+  | Some("\n") => j
+  | Some(_) => skipLineCommentTo(src, j + 1)
+}
+
+/// The directive prologue the parser dropped (ADR 0160): the raw text of each
+/// `"..."` literal that opens the source before `limit`, with only blanks and
+/// `//` comments around them, and the offset just past the last one. The
+/// caller passes the first statement's start, so this agrees with the parser
+/// without a second lex.
+export type Prologue = { directives: [string], end: number }
+
+let noDirectives : [string] = []
+
+export let scanPrologue : string -> number -> Prologue = (src, limit) =>
+  // A placed module's source opens with blanks up to its offset: skip them
+  // in one native trim (the `x` keeps the end), not a step per character.
+  let lead = Str.length(src) + 1 - Str.length(Str.trim(src ++ "x")) in
+    loop (i = lead, acc = noDirectives, stop = 0) {
+      i >= limit
+        ? { directives: acc, end: stop }
+        : switch Str.get(i, src) {
+          | None => { directives: acc, end: stop }
+          | Some("\"") => switch skipStringLiteral(src, i) {
+              | Some(j) => recur(j, Array.append(Str.slice(i, j, src), acc), j)
+              | None => { directives: acc, end: stop }
+            }
+          | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
+              skipLineCommentTo(src, i),
+              acc,
+              stop
+            )
+          | Some(c) => Str.trim(c) == ""
+              ? recur(i + 1, acc, stop)
+              : { directives: acc, end: stop }
+        }
+    }
+
+// Find the index just past the `}` that closes a `${` hole whose contents
+// start at `start` (right after the `${`). Tracks brace depth so a nested
+// record literal or `switch` inside the hole doesn't close it early, and
+// descends into nested string literals (which may carry their own holes).
+// Mutually recursive with `skipStringLiteral`.
+let findHoleLoop = (src, j0, depth0) =>
+  loop (j = j0, depth = depth0) {
+    switch Str.get(j, src) {
+      | None => None
+      | Some("\"") => switch skipStringLiteral(src, j) {
+          | Some(stop) => recur(stop, depth)
+          | None => None
+        }
+      | Some("/") when Str.get(j + 1, src) |> Option.contains("/") => recur(
+          skipLineCommentTo(src, j),
+          depth
+        )
+      | Some("{") => recur(j + 1, depth + 1)
+      | Some("}") => depth == 1 ? Some(j + 1) : recur(j + 1, depth - 1)
+      | Some(_) => recur(j + 1, depth)
+    }
+  }
+export let findHoleEnd = (src, start) => findHoleLoop(src, start, 1)
+
+// --- writing a literal back --------------------------------------------------
+
+// Built from its code: the seed lexer predates the `\r` escape.
+let cr = Str.fromCode(13)
+
+let escChar = c => switch c {
+  | "\\" => "\\\\"
+  | "\"" => "\\\""
+  | "\n" => "\\n"
+  | "\t" => "\\t"
+  | _ when c == cr => "\\r"
+  | _ => c
+}
+
+/// The text between the quotes of a literal whose value is `s`. A `${` in the
+/// value stays text: unescaped, it would open a hole (ADR 0023).
+export let escStrBody = s =>
+  Str.split("\${", s)
+    |> map(part => Str.join("", Str.chars(part) |> map(escChar)))
+    |> Str.join("\\\${")
+
+/// The source literal whose value is `s`.
+export let strLit = s => "\"${escStrBody(s)}\""

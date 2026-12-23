@@ -1,30 +1,49 @@
 import type { Prologue } from "../lexer/str-scan";
-import type { Stmt } from "../ast/ast";
+import type { LocTok } from "../lexer/lexer";
+import type { Expr, Stmt } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
 import type { FormatHooks } from "./format-api";
 import type { FmtCtx } from "./print-expr";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
+  _Array_append,
   _Array_find,
+  _Array_flatMap,
   _Array_get,
+  _Array_sortBy,
   _Option_isSome,
   _Option_mapOr,
+  _Result_unwrapOr,
+  _Str_contains,
+  _Str_get,
   _Str_join,
   _Str_length,
   _Str_slice,
   _Str_split,
   _Str_trim,
+  _compare,
+  _compareFieldNames,
+  _compareFirstKey,
+  _compareKeyUnion,
+  _compareRecords,
+  _compareSortedKeys,
   _curry,
+  compare,
   filter,
+  lt,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { children, stmtExprs } from "../ast/walk";
 import { render } from "../doc/doc";
 import { formatHooksFor } from "../extensions/extensions";
+import { lex, TJsxText } from "../lexer/lexer";
 import { scanPrologue } from "../lexer/str-scan";
 import { namesOf } from "./arity";
 import * as Comments from "./comments";
@@ -69,6 +88,71 @@ const prologueText = (src: string, stop: number): string =>
     "\n",
     map((line: string) => trimEnd(line), _Str_split("\n", _Str_trim(_Str_slice(0, stop, src)))),
   );
+const isJsxText = (src: string, sp: SpanAt): boolean =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value === ">"
+      ? true
+      : _v._tag === "Some" && _v.value === "}"
+        ? true
+        : false)(_Str_get(sp.start - 1, src));
+const addTexts = (src: string, acc: SpanAt[], e: Expr): SpanAt[] => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EStr": {
+      const { span: sp } = $match;
+      return isJsxText(src, sp) ? _Array_append(sp, acc) : acc;
+    }
+    default: {
+      return reduce(
+        _curry(2, (found: SpanAt[], c: Expr) => addTexts(src, found, c)),
+        acc,
+        children(e),
+      );
+    }
+  }
+};
+const isError: (s: Stmt) => boolean = (s: Stmt) => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SError": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * The spans of the JSX text in `src`, in order. Only an element with a closing
+ * tag has text. The tree has every text that matters, except in a region that
+ * did not parse: then the lexer finds them.
+ */
+const jsxTexts = (stmts: Stmt[], src: string): SpanAt[] =>
+  !_Str_contains("</", src)
+    ? ([] as SpanAt[])
+    : _Option_isSome(_Array_find(isError, stmts))
+      ? _Array_flatMap(
+          (lt: LocTok) => {
+            const $match = lt.tok;
+            switch ($match._tag) {
+              case "TJsxText": {
+                return [{ start: lt.start, end: lt.end }];
+              }
+              default: {
+                return [] as SpanAt[];
+              }
+            }
+          },
+          _Result_unwrapOr([] as LocTok[], lex(src)),
+        )
+      : _Array_sortBy(
+          (sp: SpanAt) => sp.start,
+          reduce(
+            _curry(2, (acc: SpanAt[], e: Expr) => addTexts(src, acc, e)),
+            [] as SpanAt[],
+            stmtExprs(stmts),
+          ),
+        );
 const formatProgram$ = (stmts: Stmt[], src: string): string => {
   const hooks: FormatHooks = formatHooksFor(None);
   return formatProgramWith$(stmts, src, hooks);
@@ -91,7 +175,7 @@ const formatProgramWith$ = (stmts: Stmt[], src: string, hooks: FormatHooks): str
   }[] = filter(
     (c: { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean }) =>
       c.start >= prologue.end && !inErrorSpan(stmts, c),
-    collectComments(src),
+    collectComments(src, jsxTexts(stmts, src)),
   );
   const ctx: FmtCtx = {
     names: namesOf(stmts),

@@ -84,25 +84,46 @@ let commentAt = (src, i, lineStart) =>
 
 /// Every comment in the source, in order. String-aware: a `//` inside a string
 /// literal is not a comment. It uses the lexer's own scanners, so the two agree on
-/// where a literal ends.
-export let collectComments = src =>
-  loop (i = 0, lineStart = 0, acc = noComments) {
-    switch Str.get(i, src) {
-      | None => acc
-      | Some("\n") => recur(i + 1, i + 1, acc)
-      | Some("\"") => recur(
-          skipStringLiteral(src, i) |> Option.unwrapOr(i + 1),
-          lineStart,
+/// where a literal ends. `texts` are the spans of the JSX text in the source, in
+/// order: a `//` or a quote there is text (ADR 0268).
+export let collectComments = (src, texts: [Ast.Span]) =>
+  loop (i = 0, lineStart = 0, k = 0, textAt = startOfText(
+    texts,
+    0
+  ), acc = noComments) {
+    i >= textAt
+      ? let end = Array.get(k, texts) |> Option.mapOr(i, t => max(i, t.end)) in
+        recur(
+          end,
+          lineStartFrom(src, end, i, lineStart),
+          k + 1,
+          startOfText(texts, k + 1),
           acc
         )
-      | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
-          skipLineCommentTo(src, i),
-          lineStart,
-          Array.append(commentAt(src, i, lineStart), acc)
-        )
-      | Some(_) => recur(i + 1, lineStart, acc)
-    }
+      : switch Str.get(i, src) {
+        | None => acc
+        | Some("\n") => recur(i + 1, i + 1, k, textAt, acc)
+        | Some("\"") => recur(
+            skipStringLiteral(src, i) |> Option.unwrapOr(i + 1),
+            lineStart,
+            k,
+            textAt,
+            acc
+          )
+        | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
+            skipLineCommentTo(src, i),
+            lineStart,
+            k,
+            textAt,
+            Array.append(commentAt(src, i, lineStart), acc)
+          )
+        | Some(_) => recur(i + 1, lineStart, k, textAt, acc)
+      }
   }
+
+// Where the text `k` starts; past any source when there is none.
+let startOfText = (texts: [Ast.Span], k) =>
+  Array.get(k, texts) |> Option.mapOr(1 / 0, t => t.start)
 
 // --- attaching ---------------------------------------------------------------
 
@@ -148,10 +169,18 @@ let outerFirst = (m: Layout.Mark) => m.start * SPAN_SCALE - m.end
 let startOf = (m: Layout.Mark) => m.start
 let endOf = (m: Layout.Mark) => m.end
 
-/// Where the line holding offset `i` starts.
-let lineStartOf = (src, from) =>
+/// Where the line holding offset `from` starts.
+let lineStartOf = (src, from) => lineStartFrom(src, from, 0, 0)
+
+/// The same, when `known` is the start of the line that holds offset `to`: the
+/// scan back ends there.
+let lineStartFrom = (src, from, to, known) =>
   loop (i = from) {
-    i <= 0 || (Str.get(i - 1, src) |> Option.contains("\n")) ? i : recur(i - 1)
+    i <= to
+      ? known
+      : Str.get(i - 1, src) |> Option.contains("\n")
+      ? i
+      : recur(i - 1)
   }
 
 /// The node a trailing comment most tightly follows ON ITS OWN LINE: the
@@ -232,6 +261,13 @@ let trailingDocs = (notes: FmtNotes, kind, sp: Ast.Span) =>
 
 export let hasLead = (notes: FmtNotes, kind, sp: Ast.Span) =>
   Array.length(notesAt(notes.leading, kind, sp)) > 0
+
+export let hasNotes = (notes: FmtNotes, kind, sp: Ast.Span) =>
+  hasLead(
+    notes,
+    kind,
+    sp
+  ) || Array.length(notesAt(notes.trailing, kind, sp)) > 0
 
 /// Where a node's text begins in the source, its leading comments included.
 export let startWithLead = (notes: FmtNotes, kind, sp: Ast.Span) => switch notesAt(notes.leading, kind, sp) {

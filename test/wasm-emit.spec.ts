@@ -3046,6 +3046,7 @@ export let app = (n: number) =>
     <h1 className="title">{"Count \${show(n)}"}</h1>
     <Button kind="primary" label="Click me" />
     <Button kind="off" label="No" />
+    It's {n} &amp; counting
     {n}
   </div>`;
     for (const n of [0, 3, -1.5]) {

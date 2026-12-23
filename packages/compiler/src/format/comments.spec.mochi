@@ -15,14 +15,22 @@ test("a comment records its text, its place and the blank line after it", () =>
       { start: 0, end: 6, text: "// one", blankAfter: true, trailing: false },
       { start: 10, end: 16, text: "// two", blankAfter: false, trailing: true }
     ],
-    collectComments("// one\n\nx // two\ny")
+    collectComments("// one\n\nx // two\ny", [])
   ))
 
 test("text in a string is not a comment, also in a hole", () =>
-  assertEq([], collectComments("f(\"a // b\", \"\${g(\"// c\")}\")")))
+  assertEq([], collectComments("f(\"a // b\", \"\${g(\"// c\")}\")", [])))
+
+test("a comment-like part of a JSX text is not a comment", () =>
+  let src = "<p>//{a}\"{b}</p> // end" in
+    assertEq(
+      [("// end", true)],
+      collectComments(src, [{ start: 3, end: 5 }, { start: 8, end: 9 }])
+        |> map(c => (c.text, c.trailing))
+    ))
 
 test("hasCommentIn asks for a comment that starts inside the span", () =>
-  let comments = collectComments("x // a\ny") in
+  let comments = collectComments("x // a\ny", []) in
     do {
       assertEq(true, hasCommentIn(comments, { start: 0, end: 8 }));
       assertEq(false, hasCommentIn(comments, { start: 0, end: 2 }));
@@ -35,7 +43,7 @@ test("a comment goes to a mark, and one after the last mark is the tail", () =>
     { kind: STMT, start: 5, end: 6 },
     { kind: EXPR, start: 5, end: 6 }
   ] in
-  let (notes, tail) = attachComments(collectComments(src), marks, src) in
+  let (notes, tail) = attachComments(collectComments(src, []), marks, src) in
     do {
       // The first of two marks with one span takes the comment.
       assertEq(true, hasLead(notes, STMT, { start: 5, end: 6 }));
@@ -50,7 +58,8 @@ test("a long source scans without recursion", () =>
     1,
     Array.length(
       collectComments(
-        Str.join("x", Array.range(0, 200000) |> map(_ => "")) ++ " // a"
+        Str.join("x", Array.range(0, 200000) |> map(_ => "")) ++ " // a",
+        []
       )
     )
   ))

@@ -9,12 +9,14 @@ import * as Layout from "../doc/doc.mochi"
 /// The formatter's own printers, so a sub-expression keeps its comments and
 /// re-enters the hooks. `sourceText` returns the source between two offsets,
 /// for sugar that leaves no other trace in the tree (a JSX shorthand attribute).
+/// `commented` says whether an expression prints with comments of its own.
 export type FormatApi = {
   exprD: Ast.Expr -> Layout.Doc,
   memberD: Ast.Expr -> Layout.Doc,
   flat: Layout.Doc -> string,
   strLit: string -> string,
-  sourceText: number -> number -> string
+  sourceText: number -> number -> string,
+  commented: Ast.Expr -> bool
 }
 
 /// A plugin list's two kinds of format hook (`formatHooksFor`).
