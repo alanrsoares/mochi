@@ -35,6 +35,10 @@ const { label } = new WebAssembly.Instance(mod, wasmImports(mod)).exports as {
 label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
 ```
 
+With `@mochi/vite-plugin`, `import init from "./app.mochi?wasm"` does both steps:
+`await init(imports)` is the `WebAssembly.Instance`
+([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)).
+
 - An `extern` that names a package or a file is an import that the host adds to
   the object from `wasmImports`. The other externs need nothing.
 - A host that cannot pass compile options, such as a Cloudflare Worker,

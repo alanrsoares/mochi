@@ -7,7 +7,8 @@ Package boundary ([ADR 0048](adr/0048-core-dx-package-boundary.md)): **`@mochi/c
 provides the self-hosted core's host façades and foundation (`packages/compiler`); **`@mochi/dx`** owns format + IDE
 queries; **`@mochi/cli`** composes compiler + DX for the `mochi` binary; **`@mochi/codemod`**
 runs parse → transform → format over `.mochi` globs; **`@mochi/lsp`** is the protocol adapter;
-**`@mochi/vite-plugin`** is the Vite transform. Core must not import DX.
+**`@mochi/vite-plugin`** is the Vite transform; an import with `?wasm` gives the module as
+WebAssembly ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)). Core must not import DX.
 
 ## CLI
 

@@ -4,14 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "wasm": "bun ../../packages/cli/src/cli.ts build --emit=wasm src/game.mochi",
-    "dev": "bun run wasm && bunx --bun vite",
-    "build": "bun run wasm && bunx --bun vite build",
+    "dev": "bunx --bun vite",
+    "build": "bunx --bun vite build",
     "preview": "bunx --bun vite preview",
     "qa": "bun check"
-  },
-  "dependencies": {
-    "@mochi/compiler": "workspace:*"
   },
   "devDependencies": {
     "@mochi/test": "workspace:*",

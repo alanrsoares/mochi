@@ -71,9 +71,6 @@
     "examples/flappy-mochi": {
       "name": "@mochi/example-flappy-mochi",
       "version": "0.1.0",
-      "dependencies": {
-        "@mochi/compiler": "workspace:*",
-      },
       "devDependencies": {
         "@mochi/test": "workspace:*",
         "@mochi/vite-plugin": "workspace:*",

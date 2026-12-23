@@ -5,11 +5,17 @@
  */
 
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { compileSyncWith } from "@mochi/compiler/compile/sync";
 import type { CompilerOptions, CompilerPlugin } from "@mochi/compiler/extensions";
 import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import { buildModulesWith } from "@mochi/compiler/module";
+import {
+  buildModulesWith,
+  buildWasmCached,
+  emptyWasmCache,
+  graphFiles,
+} from "@mochi/compiler/module";
 import {
   capability,
   createComponentHost,
@@ -78,6 +84,22 @@ const compileFailure = (id: string, errors: readonly CompilerDiagnostic[]): Synt
     `Mochi compilation failed for ${id}:\n${errors.map((error) => `[${error.kind ?? "type"}] ${error.message}`).join("\n")}`,
   );
 
+/** `import init from "./game.mochi?wasm"` imports the module graph as WebAssembly (ADR 0277). */
+const WASM_QUERY = "?wasm";
+
+const wasmHost = fileURLToPath(import.meta.resolve("@mochi/compiler/wasm/host"));
+
+/** The JS module for a `?wasm` import: `url` is the JS expression for the address of the bytes. */
+const wasmInit = (url: string): string =>
+  `import { wasmCompileOptions, wasmImports } from ${JSON.stringify(wasmHost)};
+export default async (imports) => {
+  const response = await fetch(${url});
+  if (!response.ok) throw new Error(\`cannot load \${response.url}: \${response.status}\`);
+  const module = await WebAssembly.compile(await response.arrayBuffer(), wasmCompileOptions);
+  return WebAssembly.instantiate(module, { ...wasmImports(module), ...imports });
+};
+`;
+
 export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
   const jsxHeader =
     options.jsxPragmaHeader ??
@@ -92,6 +114,8 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       : undefined);
   let plugins = options.plugins;
   let runtimePluginsInstalled = false;
+  let isBuild = false;
+  let wasmCache = emptyWasmCache;
 
   const installRuntimePlugins = async (component: RuntimeComponent): Promise<void> => {
     if (runtimePluginsInstalled) return;
@@ -114,11 +138,16 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
     const active = host.get(languagePluginsCapability);
     if (!active) throw new Error("Mochi runtime plugin component did not provide language plugins");
     plugins = [...active];
+    wasmCache = emptyWasmCache;
   };
 
   return {
     name: "vite-plugin-mochi",
     enforce: "pre" as const,
+
+    configResolved(config) {
+      isBuild = config.command === "build";
+    },
 
     async buildStart() {
       if (runtimePlugins) await installRuntimePlugins(runtimePlugins.component);
@@ -133,6 +162,32 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       await replaceRuntimePlugins();
       ctx.server.ws.send({ type: "full-reload" });
       return [];
+    },
+
+    load(id: string) {
+      if (!id.endsWith(`.mochi${WASM_QUERY}`)) return null;
+      const entry = id.slice(0, -WASM_QUERY.length);
+      for (const file of graphFiles(entry)) this.addWatchFile(file);
+      const built = buildWasmCached(wasmCache, entry, {
+        open: options.open ?? false,
+        runtime,
+        docs: false,
+        moduleExt: ".mochi",
+        strictEntry: false,
+        plugins,
+      });
+      if (built._tag === "Err") throw compileFailure(entry, built.error);
+      wasmCache = built.value.cache;
+      const { bytes } = built.value;
+      // The dev server has no assets, so there the module holds its bytes.
+      if (!isBuild)
+        return wasmInit(`"data:application/wasm;base64,${Buffer.from(bytes).toString("base64")}"`);
+      const asset = this.emitFile({
+        type: "asset",
+        name: `${basename(entry, ".mochi")}.wasm`,
+        source: bytes,
+      });
+      return wasmInit(`import.meta.ROLLUP_FILE_URL_${asset}`);
     },
 
     transform(code: string, id: string) {

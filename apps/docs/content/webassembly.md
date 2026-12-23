@@ -36,6 +36,26 @@ An export that gives a `bool` gives `1` or `0`, so do not compare it with `=== t
 
 The [playground](https://alanrsoares.github.io/mochi/playground.html) also builds and runs the module: choose WebAssembly under Generated code.
 
+## With Vite
+
+With the [Vite plugin](typescript#with-vite), add `?wasm` to an import. Vite then builds the module, and builds it again after each change:
+
+```ts
+import init from "./area.mochi?wasm";
+
+const { exports } = await init();
+```
+
+`init` loads the module and starts it. If the program has an `extern` from a file or a package, give the functions to `init`:
+
+```ts
+import * as stage from "./stage.ts";
+
+const { exports } = await init({ "./stage.ts": stage });
+```
+
+For the types of the import, add `"@mochi/vite-plugin/client"` to `types` in `tsconfig.json`.
+
 ## When to use it
 
 - Work on trees, arrays, maps and sorting was 1.4 to 5 times as fast as the JavaScript output in [the benchmark](https://github.com/alanrsoares/mochi/blob/main/docs/wasm-ast-benchmark.md).

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./client": { "types": "./src/client.d.ts" },
     "./workspace-aliases": "./src/workspace-aliases.ts"
   },
   "dependencies": {
