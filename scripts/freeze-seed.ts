@@ -40,6 +40,9 @@ const SYNTAX_EXPORTS = [
   "formatHooksFor",
   "mapChildren",
   "inferPreactCall",
+  "inferStyledCvaCall",
+  "reflowClassStrings",
+  "styledCvaDts",
   "freshRowVar",
   "freshVar",
   "rExtend",
@@ -284,6 +287,10 @@ writeFileSync(
           {
             file: "packages/compiler/src/extensions/plugins/preact.ts",
             names: ["inferPreactCall"],
+          },
+          {
+            file: "packages/compiler/src/extensions/plugins/styled-cva.ts",
+            names: ["inferStyledCvaCall", "reflowClassStrings", "styledCvaDts"],
           },
         ],
       },

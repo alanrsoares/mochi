@@ -29,13 +29,15 @@ import {
 
 import { jsxPlugin } from "./plugins/jsx";
 import { preactPlugin } from "./plugins/preact";
+import { styledCvaPlugin } from "./plugins/styled-cva";
 const DEFAULT_PLUGINS = [jsxPlugin];
 /**
- * Vendor adapters remain opt-in. Exporting Preact from the self-hosted graph
- * makes the reference implementation available to hosts without making hooks
- * part of the language's default surface.
+ * Vendor adapters remain opt-in. Exporting them from the self-hosted graph
+ * makes their hooks available to hosts without making the hooks part of the
+ * language's default surface.
  */
 export const PREACT_PLUGIN = preactPlugin;
+export const STYLED_CVA_PLUGIN = styledCvaPlugin;
 /**
  * A caller plugin named like builtin `b` takes its slot (ADR 0049).
  */

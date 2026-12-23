@@ -316,6 +316,17 @@ export type SeedVendorHooks = {
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & D,
   ) => Result<Option<[Ty, St]>, BoundErr>;
+  inferStyledCvaCall: <A, B, E, F>(
+    fn: Expr,
+    args: Expr[],
+    _origin: A,
+    st: { next: number } & E,
+    api: {
+      inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], BoundErr>;
+    } & F,
+  ) => Result<Option<[Ty, { next: number } & E]>, BoundErr>;
+  reflowClassStrings: (e: Expr) => Option<Expr>;
+  styledCvaDts: <A, B, C>(_name: A, value: Expr, _ty: B, _api: C) => Option<string>;
 };
 export type Unused = { name: string; span: SpanAt; kind: string };
 export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };

@@ -11,13 +11,15 @@
 
 import { jsxPlugin } from "./plugins/jsx.mochi"
 import { preactPlugin } from "./plugins/preact.mochi"
+import { styledCvaPlugin } from "./plugins/styled-cva.mochi"
 
 let DEFAULT_PLUGINS = [jsxPlugin]
 
-/// Vendor adapters remain opt-in. Exporting Preact from the self-hosted graph
-/// makes the reference implementation available to hosts without making hooks
-/// part of the language's default surface.
+/// Vendor adapters remain opt-in. Exporting them from the self-hosted graph
+/// makes their hooks available to hosts without making the hooks part of the
+/// language's default surface.
 export let PREACT_PLUGIN = preactPlugin
+export let STYLED_CVA_PLUGIN = styledCvaPlugin
 
 /// A caller plugin named like builtin `b` takes its slot (ADR 0049).
 let shadowing = (ps, b) => switch Array.find(p => p.name == b.name, ps) {

@@ -102,6 +102,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "plugins/jsx",
       "plugins/jsx-schema.gen",
       "plugins/preact",
+      "plugins/styled-cva",
       "scc",
       "schemes",
       "str-scan",
