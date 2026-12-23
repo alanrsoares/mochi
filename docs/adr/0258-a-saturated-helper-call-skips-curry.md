@@ -36,6 +36,8 @@ helpers, and TypeScript imports them from the runtime module. Neither has twins.
 
 - The `Result` chain takes less than half the time it did on Bun, and less than a
   quarter on Node.
+- The record pipeline of the benchmark is about 6% slower on Bun and 2% faster on Node.
+  The cause on Bun is not known.
 - A program that only makes complete calls does not contain `_curry`. Over the programs
   in this repository, the standalone output is 10% smaller. A program that uses a
   helper in both ways is a few bytes longer.
