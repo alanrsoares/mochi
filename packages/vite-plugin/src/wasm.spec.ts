@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { wasmModule } from "@mochi/compiler/wasm/host";
 import { repoPath } from "@mochi/test-support";
 import { mochiPlugin } from "@mochi/vite-plugin";
-import { build, createServer, type InlineConfig, type Rolldown } from "vite";
+import { build, createServer, type InlineConfig, loadConfigFromFile, type Rolldown } from "vite";
 
 // Inside the repo, so that Vite may serve the wasm host glue.
 const cache = repoPath(import.meta.url, "node_modules/.cache");
@@ -95,6 +95,24 @@ test(
     const module = wasmModule(asset?.source as Uint8Array<ArrayBuffer>);
     const { run } = new WebAssembly.Instance(module, host).exports as Exports;
     expect(run(3)).toBe(106);
+  },
+  TIMEOUT,
+);
+
+test(
+  "a Vite config can import the plugin by path",
+  async () => {
+    // Vite bundles such a config, and the plugin with it.
+    const plugin = repoPath(import.meta.url, "packages/vite-plugin/src/index.ts");
+    write(
+      "vite.config.ts",
+      `import { mochiPlugin } from ${JSON.stringify(plugin)};
+export default { plugins: [mochiPlugin()] };
+`,
+    );
+    const env = { command: "build", mode: "production" } as const;
+    const loaded = await loadConfigFromFile(env, join(root, "vite.config.ts"), root, "silent");
+    expect(loaded?.config.plugins).toMatchObject([{ name: "vite-plugin-mochi" }]);
   },
   TIMEOUT,
 );

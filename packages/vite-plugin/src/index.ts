@@ -5,8 +5,8 @@
  */
 
 import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { compileSyncWith } from "@mochi/compiler/compile/sync";
 import type { CompilerOptions, CompilerPlugin } from "@mochi/compiler/extensions";
 import type { CompilerDiagnostic } from "@mochi/compiler/graph";
@@ -87,7 +87,8 @@ const compileFailure = (id: string, errors: readonly CompilerDiagnostic[]): Synt
 /** `import init from "./game.mochi?wasm"` imports the module graph as WebAssembly (ADR 0277). */
 const WASM_QUERY = "?wasm";
 
-const wasmHost = fileURLToPath(import.meta.resolve("@mochi/compiler/wasm/host"));
+// Not `import.meta.resolve`: Vite cannot bundle it into a config that imports this file by path.
+const wasmHost = createRequire(import.meta.url).resolve("@mochi/compiler/wasm/host");
 
 /** The JS module for a `?wasm` import: `url` is the JS expression for the address of the bytes. */
 const wasmInit = (url: string): string =>

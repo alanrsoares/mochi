@@ -40,6 +40,9 @@ const { exports } = await init({ "./stage.ts": stage });
   module.
 - When the first load fails because of an error in a dependency, the correction does not
   reload the page. Vite has the same limit for a TypeScript module.
+- In a build with Vite 6 or 7, a worker that has a `?wasm` import needs
+  `worker.format: "es"`. The address of an asset in the default format, `iife`, reads
+  `document`, which a worker does not have. Vite 8 has no such limit.
 
 ## Rejected
 
