@@ -41,6 +41,7 @@ const BUNDLES: readonly BundleSpec[] = [
       'export { parse, parseRecovering, parseWith } from "./packages/compiler/src/parser/parser.ts";',
       'export { formatProgram, formatProgramWith } from "./packages/compiler/src/format/format.ts";',
       'export { formatHooksFor } from "./packages/compiler/src/extensions/extensions.ts";',
+      'export { inferPreactCall } from "./packages/compiler/src/extensions/plugins/preact.ts";',
       'export { freshRowVar, freshVar, rExtend, tArrow, tCon, tLit, tPrim, showType, tRecord, tTuple, tUnion, UNIT, zonk } from "./packages/compiler/src/infer/types.ts";',
       'export { foldAliases, tBool, tNumber, tString, widenLits } from "./packages/compiler/src/infer/schemes.ts";',
       'export { unusedBindings } from "./packages/compiler/src/query/unused.ts";',

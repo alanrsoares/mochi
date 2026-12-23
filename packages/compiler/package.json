@@ -14,6 +14,7 @@
     "./wasm/host": "./src/wasm/host.ts",
     "./wasm/portable": "./src/wasm/portable.ts",
     "./extensions": "./src/extensions/options.ts",
+    "./extensions/vendor": "./src/extensions/vendor.ts",
     "./module": "./src/module/host.ts",
     "./query": "./src/query/index.ts",
     "./errors": "./src/errors/index.ts",
