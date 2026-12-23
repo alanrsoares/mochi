@@ -35,6 +35,7 @@ import {
 } from "./loops.mochi"
 import {
   bindRuntime,
+  bindTwin,
   callForm,
   CfChar,
   CfFold,
@@ -378,7 +379,10 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     let rt = bindRuntime(monad) in
     let f = "(${genParam(param)}) => ${ctx->genLambdaBody(body)}" in
     let v = ctx->genExpr(value) in
-      ctx.flattenPipe ? "${rt}(${f}, ${v})" : "${rt}(${f})(${v})"
+      switch ctx->bindTwin(monad) {
+        | Some(raw) => "${raw}(${f}, ${v})"
+        | None => ctx.flattenPipe ? "${rt}(${f}, ${v})" : "${rt}(${f})(${v})"
+      }
   | Ast.EPipe(left, right, fast, sp) => switch ctx->pipeForm(left, right, fast, sp) {
       | PfCall(call) => ctx->genExpr(call)
       | PfFlat(fn, args) => "${ctx->genCalleeFor(fn, Array.length(args))}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})"

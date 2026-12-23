@@ -4,6 +4,7 @@
 - **Date:** 2026-10-04
 - **Source:** [#163](https://github.com/alanrsoares/mochi/issues/163) slice; [ADR 0115](0115-curry-fast-paths-and-exact-comparisons.md) (`_curry` fast paths)
 - **Amends:** [ADR 0037](0037-curried-function-partial-application-overloads.md) (call-shape contract is unchanged)
+- **Amended by:** [ADR 0258](0258-a-saturated-helper-call-skips-curry.md) (twins for prelude helpers, and pipes)
 
 ## Context
 

@@ -23,7 +23,9 @@ import {
   _Array_get,
   _Map_get,
   _Option_isSome,
+  _Option_mapOr,
   _Option_match,
+  _Option_unwrapOr,
   _PSet,
   _P_MIN,
   _Set_add,
@@ -64,6 +66,8 @@ import { collapseLambda } from "./lam-params";
 import { loopNeedsStep } from "./loops";
 import {
   bindRuntime,
+  bindTwin,
+  calleeTwin,
   callForm,
   CfFold,
   CfHelper,
@@ -111,10 +115,15 @@ const withHelper: <A, B>(helper: Option<[A, B]>, acc: Set<B>) => Set<B> = _curry
 );
 /**
  * The names that a call to `fn` with `argc` arguments refers to besides its
- * arguments: none for a raw twin, which has its own name.
+ * arguments: the raw twin of a prelude helper, or none for the module's own
+ * raw twin, which has its own name.
  */
 const calleeRefs = (ctx: GCtx, fn: Expr, argc: number, acc: Set<string>): Set<string> =>
-  _Option_isSome(twinName(ctx, fn, argc)) ? acc : exprRefs$(ctx, fn, acc);
+  _Option_match(
+    twinName(ctx, fn, argc),
+    () => exprRefs$(ctx, fn, acc),
+    () => _Option_mapOr(acc, (raw: string) => _Set_add(raw, acc), calleeTwin(ctx, fn, argc)),
+  );
 const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = e;
   switch ($match._tag) {
@@ -184,7 +193,11 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ELetBind": {
       const { monad, value, body } = $match;
-      return refsOf(ctx, [value, body], _Set_add(bindRuntime(monad), acc));
+      return refsOf(
+        ctx,
+        [value, body],
+        _Set_add(_Option_unwrapOr(bindRuntime(monad), bindTwin(ctx, monad)), acc),
+      );
     }
     case "EPipe": {
       const { left, right, fast, span: sp } = $match;

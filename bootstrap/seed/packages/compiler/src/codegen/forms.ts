@@ -86,6 +86,7 @@ import {
   _Option_isNone,
   _Option_isSome,
   _Option_map,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _Set_has,
@@ -100,6 +101,7 @@ import {
   filter,
   length,
   map,
+  show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -118,6 +120,12 @@ export const isNullaryCtor: <A, B>(name: A, keys: Map<A, B[]>) => boolean = _cur
 );
 export const bindRuntime: (monad: string) => string = (monad: string) =>
   monad === "Option" ? "_Option_flatMap" : monad === "Result" ? "_Result_flatMap" : "_Task_andThen";
+const bindTwin$ = (ctx: GCtx, monad: string): Option<string> =>
+  helperTwin(ctx, bindRuntime(monad), 2);
+/**
+ * `let? p = v in b` as one call of the bind's raw twin, when it has one.
+ */
+export const bindTwin: _Curry<[ctx: GCtx, monad: string], Option<string>> = _curry(2, bindTwin$);
 /**
  * Marks a use of an aliased helper in the reference set. Not an identifier,
  * so it cannot be mistaken for a source name.
@@ -134,6 +142,38 @@ const helperUse = (ctx: GCtx, name: string): [string, string] =>
     () => _tuple(name, name),
     (alias) => _tuple(alias, `${aliasMark}${name}`),
   );
+/**
+ * The raw twin of prelude helper `name`, for a call with all its `argc`
+ * arguments (ADR 0258). The generated definition of the curried binding says if
+ * there is one, and its arity.
+ */
+export const helperTwin: <A>(ctx: GCtx, name: string, argc: A) => Option<string> = _curry(
+  3,
+  <A>(ctx: GCtx, name: string, argc: A) =>
+    _Option_match(
+      _Map_get(name, ctx.helperDefs),
+      () => None as Option<string>,
+      (def) => {
+        const raw: string = `${name}$`;
+        return def === `const ${name} = _curry(${show(argc)}, ${raw});` &&
+          !_Set_has(raw, ctx.userNames)
+          ? (Some(raw) as Option<string>)
+          : (None as Option<string>);
+      },
+    ),
+);
+/**
+ * `helperUse` for a call with `argc` arguments.
+ */
+const helperCall: <A>(ctx: GCtx, name: string, argc: A) => [string, string] = _curry(
+  3,
+  <A>(ctx: GCtx, name: string, argc: A) => {
+    const use: [string, string] = helperUse(ctx, name);
+    return _Map_has(name, ctx.opAliases)
+      ? use
+      : _Option_mapOr(use, (raw: string) => _tuple(raw, raw), helperTwin(ctx, name, argc));
+  },
+);
 /**
  * The helpers of `refs` that go by an alias, by their prelude name.
  */
@@ -289,7 +329,7 @@ const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm
         : primOperands(ctx, left, right)
           ? (Some(CfInfix(op, left, right)) as Option<CallForm>)
           : _Option_map(
-              (fs: EqField[]) => CfRecord(op, left, right, fs, helperUse(ctx, "eq")),
+              (fs: EqField[]) => CfRecord(op, left, right, fs, helperCall(ctx, "eq", 2)),
               recordFields(ctx, left, right),
             ))(_tuple(left, right));
 /**
@@ -312,7 +352,9 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
   const helper: CallForm = ((_v) =>
     _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef"
       ? (([, { name }]) =>
-          (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, name)))(
+          (([callee, ref]: [string, string]) => CfHelper(callee, ref))(
+            helperCall(ctx, name, length(args)),
+          ))(
           _v as [
             Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
             Extract<[Option<string>, Expr][1], { _tag: "ERef" }>,
@@ -414,24 +456,50 @@ export const callForm: _Curry<
   [ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>],
   CallForm
 > = _curry(4, callForm$);
-const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> => {
-  const $match = fn;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name } = $match;
-      return ((_v) =>
-        _v._tag === "Some" && (({ value: n }) => n === argc)(_v)
-          ? (({ value: n }) => _Map_get(name, ctx.rawNames))(_v)
-          : (None as Option<string>))(_Map_get(name, ctx.rawArity));
+/**
+ * The raw twin of the prelude helper that `fn` names.
+ */
+export const calleeTwin: <A>(ctx: GCtx, fn: Expr, argc: A) => Option<string> = _curry(
+  3,
+  <A>(ctx: GCtx, fn: Expr, argc: A) => {
+    const $match = fn;
+    switch ($match._tag) {
+      case "ERef": {
+        const { name } = $match;
+        return _Set_has(name, ctx.userNames)
+          ? (None as Option<string>)
+          : helperTwin(ctx, name, argc);
+      }
+      case "EField": {
+        const { target, name } = $match;
+        const $match$ = fieldForm$(ctx, target, name);
+        switch ($match$._tag) {
+          case "FfRuntime": {
+            const { _0: rt } = $match$;
+            return helperTwin(ctx, rt, argc);
+          }
+          default: {
+            return None as Option<string>;
+          }
+        }
+      }
+      default: {
+        return None as Option<string>;
+      }
     }
-    default: {
-      return None as Option<string>;
-    }
-  }
-};
+  },
+);
+const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> =>
+  ((_v) =>
+    _v._tag === "ERef" && (({ name }) => _Map_has(name, ctx.rawArity))(_v)
+      ? (({ name }) =>
+          eq(_Map_get(name, ctx.rawArity), Some(argc) as Option<number>)
+            ? _Map_get(name, ctx.rawNames)
+            : (None as Option<string>))(_v)
+      : calleeTwin(ctx, fn, argc))(fn);
 /**
  * The raw twin that a call with `argc` arguments names: the callee is a
- * top-level function of exactly that arity (ADR 0149).
+ * top-level function (ADR 0149) or a prelude helper of exactly that arity.
  */
 export const twinName: _Curry<[ctx: GCtx, fn: Expr, argc: number], Option<string>> = _curry(
   3,
@@ -456,8 +524,11 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
     ? PfCall(pipeAsCall(left, right, fast, sp))
     : ((_v) =>
         _v._tag === "ECall"
-          ? (({ fn, args }) =>
-              ctx.flattenPipe ? PfFlat(fn, _Array_append(left, args)) : (PfApply as PipeForm))(_v)
+          ? (({ fn, args, origin }) =>
+              ctx.flattenPipe ||
+              (origin._tag === "None" && _Option_isSome(twinName$(ctx, fn, length(args) + 1)))
+                ? PfFlat(fn, _Array_append(left, args))
+                : (PfApply as PipeForm))(_v)
           : (PfApply as PipeForm))(right);
 export const pipeForm: _Curry<
   [ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt],

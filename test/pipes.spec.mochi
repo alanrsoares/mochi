@@ -16,7 +16,7 @@ test("fast pipe passes its value as the first argument, left to right", () => {
   assertEq(42, 40->add(2));
   assertEq(1, 40->mod(3));
   assertEq(16, 5->add(3)->mul(2));
-  has("mod(40, 3)", program("let result = 40 -> mod(3)"))
+  has("mod$(40, 3)", program("let result = 40 -> mod(3)"))
 })
 
 test("fast pipe leaves type arrows alone", () =>

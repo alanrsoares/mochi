@@ -66,6 +66,6 @@ testEach("formatting is idempotent and keeps the program", [
 test("the JS is the bind, with its runtime inlined", () =>
   let out = program("let r = let! x = Task.of(1) in Task.of(x)") in
     do {
-      has("_Task_andThen((x) => _Task_of(x))(_Task_of(1))", out);
-      has("const _Task_andThen =", out)
+      has("_Task_andThen$((x) => _Task_of(x), _Task_of(1))", out);
+      has("const _Task_andThen$ =", out)
     })

@@ -80,8 +80,8 @@ testEach("the JS is the bind, with its runtime inlined", [
     "let r = let? x = " ++ c.ctor ++ "(1) in " ++ c.ctor ++ "(x)"
   ) in
     do {
-      has(c.bind ++ "((x) => " ++ c.ctor ++ "(x))(" ++ c.ctor ++ "(1))", out);
-      has("const " ++ c.bind ++ " =", out)
+      has(c.bind ++ "$((x) => " ++ c.ctor ++ "(x), " ++ c.ctor ++ "(1))", out);
+      has("const " ++ c.bind ++ "$ =", out)
     })
 
 testEach("formatting is idempotent and keeps the program", [

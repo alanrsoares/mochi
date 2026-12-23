@@ -104,6 +104,7 @@ import {
 } from "./loops";
 import {
   bindRuntime,
+  bindTwin,
   callForm,
   CfChar,
   CfFold,
@@ -551,11 +552,14 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                             ((rt: string) =>
                               ((f: string) =>
                                 ((v: string) =>
-                                  ctx.flattenPipe ? `${rt}(${f}, ${v})` : `${rt}(${f})(${v})`)(
-                                  genExpr$(ctx, value),
-                                ))(`(${genParam(param)}) => ${genLambdaBody(ctx, body)}`))(
-                              bindRuntime(monad),
-                            ))(_v)
+                                  _Option_match(
+                                    bindTwin(ctx, monad),
+                                    () =>
+                                      ctx.flattenPipe ? `${rt}(${f}, ${v})` : `${rt}(${f})(${v})`,
+                                    (raw) => `${raw}(${f}, ${v})`,
+                                  ))(genExpr$(ctx, value)))(
+                                `(${genParam(param)}) => ${genLambdaBody(ctx, body)}`,
+                              ))(bindRuntime(monad)))(_v)
                         : _v._tag === "EPipe"
                           ? (({ left, right, fast, span: sp }) =>
                               ((_v) =>
