@@ -25,6 +25,9 @@ import {
   _Map_get,
   _Map_keys,
   _Map_values,
+  _Option_exists,
+  _Str_codeAt,
+  _Str_length,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -187,3 +190,32 @@ const bindingsAt$ = (idx: SymIndex, prelude: Origins, offset: number): Binding[]
  */
 export const bindingsAt: _Curry<[idx: SymIndex, prelude: Origins, offset: number], Binding[]> =
   _curry(3, bindingsAt$);
+const isLetter: (c: number) => boolean = (c: number) =>
+  (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const isNamePart: (c: number) => boolean = (c: number) =>
+  isLetter(c) || (c >= 48 && c <= 57) || c === 95;
+const codeIs = (test: (a: number) => boolean, i: number, s: string): boolean =>
+  _Option_exists(test, _Str_codeAt(i, s));
+const nameEnd: (s: string) => number = (s: string) => {
+  let i: number = 0;
+  while (true) {
+    if (codeIs(isNamePart, i, s)) {
+      i = i + 1;
+      continue;
+    } else {
+      return i;
+    }
+  }
+};
+/**
+ * Whether a rename may take or give this name: `$` names belong to the
+ * compiler, and a leading `_` marks a name as unused on purpose.
+ */
+export const isRenameable: (name: string) => boolean = (name: string) =>
+  codeIs(isLetter, 0, name) && nameEnd(name) === _Str_length(name);
+/**
+ * Whether a binding can be renamed. A field has no single declaration, so it
+ * can not. The host refuses the prelude's bindings by their path.
+ */
+export const canRename: (b: Binding) => boolean = (b: Binding) =>
+  isRenameable(b.name) && b.space !== "field";

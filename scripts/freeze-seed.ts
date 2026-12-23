@@ -71,6 +71,9 @@ const SYNTAX_EXPORTS = [
   "occurrencesOf",
   "bindingNamed",
   "bindingsAt",
+  "canRename",
+  "isRenameable",
+  "moduleSpecifiers",
   "memberTriggerAt",
   "attrTriggerAt",
   "identPrefixAt",
@@ -306,8 +309,16 @@ writeFileSync(
           },
           {
             file: "packages/compiler/src/query/scope.ts",
-            names: ["occurrenceAt", "occurrencesOf", "bindingNamed", "bindingsAt"],
+            names: [
+              "occurrenceAt",
+              "occurrencesOf",
+              "bindingNamed",
+              "bindingsAt",
+              "canRename",
+              "isRenameable",
+            ],
           },
+          { file: "packages/compiler/src/query/specifier.ts", names: ["moduleSpecifiers"] },
           {
             file: "packages/compiler/src/query/trigger.ts",
             names: ["memberTriggerAt", "attrTriggerAt", "identPrefixAt"],

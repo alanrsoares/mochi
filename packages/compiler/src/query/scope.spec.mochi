@@ -5,6 +5,8 @@ import { indexWith } from "../check/symbols.mochi"
 import {
   bindingNamed,
   bindingsAt,
+  canRename,
+  isRenameable,
   occurrenceAt,
   occurrencesOf
 } from "./scope.mochi"
@@ -72,3 +74,20 @@ test("a name resolves in its own space, then in the prelude", () =>
       assertEq(Some(9), start("ctor", "A"));
       assertEq(None, start("value", "A2"))
     })
+
+test("only a plain name can be taken or given by a rename", () =>
+  assertEq(
+    ["ok", "a_1", "Ab"],
+    ["ok", "a_1", "Ab", "", "_x", "$x", "1a", "a-b", "a b", "é", "aé"]
+      |> Array.filter(isRenameable)
+  ))
+
+test("a field can not be renamed", () =>
+  let renames = space =>
+    canRename(
+      { name: "x", space, def: { path: "/m", span: { start: 1, end: 2 } } }
+    ) in
+    assertEq(
+      [true, true, false],
+      ["value", "type", "field"] |> Array.map(renames)
+    ))

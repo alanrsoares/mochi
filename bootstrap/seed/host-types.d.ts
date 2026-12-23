@@ -366,6 +366,12 @@ export type ScopeFrame = { start: number; end: number; binds: Map<string, Loc> }
 export type BindingSite = { binding: Binding; span: SpanAt; role: string };
 export type Binding = { name: string; space: string; def: Location };
 export type Location = { path: string; span: SpanAt };
+export type ModuleSpecifier = {
+  text: string;
+  span: SpanAt;
+  imported: Option<string>;
+  importedSpan: Option<SpanAt>;
+};
 export type MemberTrigger = {
   receiver: string;
   prefix: string;
@@ -396,6 +402,9 @@ export type SeedQueries = {
     Option<Binding>
   >;
   bindingsAt: HostFn<[idx: SymIndex, prelude: Origins, offset: number], Binding[]>;
+  canRename: (b: Binding) => boolean;
+  isRenameable: (name: string) => boolean;
+  moduleSpecifiers: HostFn<[toks: LocTok[], stmts: Stmt[]], ModuleSpecifier[]>;
   memberTriggerAt: HostFn<[src: string, offset: number], Option<MemberTrigger>>;
   attrTriggerAt: HostFn<[src: string, offset: number], Option<AttrTrigger>>;
   identPrefixAt: HostFn<[src: string, offset: number], string>;

@@ -1,0 +1,49 @@
+import { assertEq, testEach } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { moduleSpecifiers } from "./specifier.mochi"
+
+// Each path with the text its span covers, and the same for an extern's export.
+let found = src => switch lex(src) {
+  | Ok(toks) => switch parse(toks) {
+      | Ok(stmts) => moduleSpecifiers(toks, stmts)
+          |> Array.map(s =>
+            (
+              s.text,
+              Str.slice(s.span.start, s.span.end, src),
+              s.imported,
+              s.importedSpan
+                |> Option.map(sp => Str.slice(sp.start, sp.end, src))
+            ))
+      | Err(_) => []
+    }
+  | Err(_) => []
+}
+
+testEach("a relative path is found with the span of its string", [
+  {
+    name: "import",
+    src: "import { a } from \"./a.mochi\"",
+    want: [("./a.mochi", "\"./a.mochi\"", None, None)]
+  },
+  {
+    name: "namespace import",
+    src: "import * as A from \"../a\"",
+    want: [("../a", "\"../a\"", None, None)]
+  },
+  {
+    name: "extern with a named export",
+    src: "extern f : a = \"./f.js\" \"make\"",
+    want: [("./f.js", "\"./f.js\"", Some("make"), Some("\"make\""))]
+  },
+  {
+    name: "packages are left out",
+    src: "import { ok } from \"@mochi/test\"\nextern r : a = \"react\" \"default\"",
+    want: []
+  },
+  {
+    name: "source order, and no string outside a statement",
+    src: "let x = \"./b\"\nimport { b } from \"./b\"\nimport { a } from \"./a\"",
+    want: [("./b", "\"./b\"", None, None), ("./a", "\"./a\"", None, None)]
+  }
+], row => assertEq(row.want, found(row.src)))
