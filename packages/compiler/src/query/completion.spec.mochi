@@ -11,6 +11,7 @@ import {
   tPrim,
   tRecord
 } from "../infer/types.mochi"
+import * as Completion from "./completion.mochi"
 import {
   componentItems,
   fieldItems,
@@ -35,11 +36,10 @@ let component = tArrow(tRecord(row), tPrim("Element"))
 
 test("a record's fields keep their order, a function is a method", () => {
   assertEq(
-    [
-      { label: "tone", kind: "field", detail: None },
-      { label: "onPick", kind: "method", detail: Some("method") }
-    ],
+    [("tone", "field", None), ("onPick", "method", Some("method"))],
     fieldItems(tRecord(row))
+      |> Array.map((i: Completion.CompletionItem) =>
+        (i.label, i.kind, i.detail))
   );
   assertEq([], fieldItems(tRecord(RowEmpty)));
   assertEq([], fieldItems(tPrim("string")))
@@ -68,10 +68,7 @@ testEach("an intrinsic tag completes from the HTML schema", [
   assertEq(want, intrinsicItems(trigger) |> Option.map(labels)))
 
 test("a namespace member is detailed with its receiver", () => {
-  assertEq(
-    [{ label: "a", kind: "member", detail: Some("M.a") }],
-    memberItems("M", ["a"])
-  );
+  assertEq([("member", Some("M.a"))], details("a", memberItems("M", ["a"])));
   assertEq(
     Some(true),
     preludeMemberItems("Task")
@@ -82,8 +79,8 @@ test("a namespace member is detailed with its receiver", () => {
 
 let details = (label, items) =>
   items
-    |> Array.filter(i => i.label == label)
-    |> Array.map(i => (i.kind, i.detail))
+    |> Array.filter((i: Completion.CompletionItem) => i.label == label)
+    |> Array.map((i: Completion.CompletionItem) => (i.kind, i.detail))
 
 let parsed = src => switch lex(src) |> Result.flatMap(parse) {
   | Ok(stmts) => stmts

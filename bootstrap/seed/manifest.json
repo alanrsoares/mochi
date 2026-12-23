@@ -1,9 +1,9 @@
 {
-  "sourceRevision": "0730c05492104997fbd7b0ee0a2be80ea13155e6",
+  "sourceRevision": "cff128d36bd3fef7ac6058bd7cc64a3028fbacdd",
   "emitted": {
     "compile-host-types.d.ts": "5afbfbdb5db47ff5250bf961336a69813353cd03a01e1b343646911ad1726b6a",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
-    "host-types.d.ts": "ce565e83c7c8ec1eca308f6f7655dbdb79d05058ac249d848e33e10f1b50804c",
+    "host-types.d.ts": "cd89689728f1fa6aa676809150c6675f0b1e05bcdfc51552350fbdc6be5d4a87",
     "module-host-types.d.ts": "01b3fce9472b2b3cee329c4377ac3947096db121ed35d16d252f846401a54528",
     "packages/cli/src/driver.ts": "fe3e0bf6c9ff1b6d47d0764952b28f9be88263d710f40cf3aa12248b1118fac3",
     "packages/compiler/src/ast/ast.ts": "e6c49d6f0f786c5376f6d3368fa6024d410c82ee16bc85eb82c6b09a4495933b",
@@ -94,7 +94,7 @@
     "packages/compiler/src/parser/parse-type.ts": "e9bdc3ad9228fcd70107b7e516f0cecf562bdff2da2497d514c18137d2dc7438",
     "packages/compiler/src/parser/parser.ts": "4ae424bc37f31aa4e6a7f13952b747e008409ab38dd842d5a50d04b14510427b",
     "packages/compiler/src/prelude/prelude.gen.ts": "106ad78d3452195ca584cb0f63034dad7078f8f27c53c96f4999c8f9c5b3a95e",
-    "packages/compiler/src/query/completion.ts": "4c6861e390b1f24ab0791b8f57ea79c3781e9ab836454af1f1a5d16de044d951",
+    "packages/compiler/src/query/completion.ts": "0dfe8dc3c0c661e223a41b94a5a471b6f4cc3212608224f1917f55c2e7060f8e",
     "packages/compiler/src/query/hover-type.ts": "d12b9038ed22703f61167a66fda673b1cac15487cd91566515b53a7fc5ac3967",
     "packages/compiler/src/query/hover.ts": "020c6887fe399bf90122c1db1d7f066153778f86652ec705dd38a7f93d40f0da",
     "packages/compiler/src/query/outline.ts": "658ef161f4eeea05085fda85dfab7bd747a444b094febb692114d7b87396a679",
@@ -132,7 +132,7 @@
   "files": {
     "compile-host-types.d.ts": "eb12b28ccff50809db67e597bf265de77f1fb83a626a1f2e60e377d05ef03861",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
-    "host-types.d.ts": "9de09b0d52ec948c6548e36a0bd7196fef1e1f3cbd6dda45ca7a5e6de958748c",
+    "host-types.d.ts": "8df3a24fc00e93aebdd2b0dd6a1eb57f34df3f2edfddb903972725cef7434604",
     "module-host-types.d.ts": "265c7bf66dc5ff25a3d7125c509c68deda7b89291944e06f3bec2b71e43455a3",
     "packages/cli/src/driver.ts": "99bf5e8ef8add2e4410d655033ef8a628ae063e6808baebccaab5142f7298f5e",
     "packages/compiler/src/ast/ast.ts": "505a686174117884da03b786d320959722d77fdfa76b7340b577acc692324e17",
@@ -223,7 +223,7 @@
     "packages/compiler/src/parser/parse-type.ts": "549537a771ec3afc11844ed9b52aff83042687c81b0280290001b5d3b79cbfd0",
     "packages/compiler/src/parser/parser.ts": "ab54341fcf256450838ea932d3ddba8f7591feef84b35c8cec43b1093e0653bd",
     "packages/compiler/src/prelude/prelude.gen.ts": "7bd51a1485eecbdcb9874ee94d20259ac19b04c845059a73f2d8d73e0b662402",
-    "packages/compiler/src/query/completion.ts": "08d41b9ba54e968d5da96db5e86a1e5f1ad1f633340c54195b51ec809dfb6756",
+    "packages/compiler/src/query/completion.ts": "3f25e5f8ac572728d60a7ba0b320cda58d4e0a1daf7c1972658d0e48b8a23bc0",
     "packages/compiler/src/query/hover-type.ts": "0f5a3e531e88c0d5fdcea2a65915928c0860956539a0438047c471cbf520327a",
     "packages/compiler/src/query/hover.ts": "58c49f7ebf9871cb3c8400e63c2b5a5146aff856b5d3880889aaf4e887a86212",
     "packages/compiler/src/query/outline.ts": "b80c34926ee30c55e6ab695e89802dc97789071826472378b5948110f9dd7016",

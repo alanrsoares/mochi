@@ -400,7 +400,7 @@ export type MemberTrigger = {
 export type AttrTrigger =
   | { _tag: "AttrName"; tag: string; prefix: string; tagStart: number }
   | { _tag: "AttrValue"; tag: string; attr: string; prefix: string; tagStart: number };
-export type CompletionItem = { label: string; kind: string; detail: Option<string> };
+export type CompletionItem = { label: string; kind: string; detail?: string };
 export type SeedQueries = {
   unusedBindings: (stmts: Stmt[]) => Unused[];
   documentSymbols: (src: string) => DocSym[];

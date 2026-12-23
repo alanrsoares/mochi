@@ -9,20 +9,20 @@ import { outlineOf } from "./outline.mochi"
 import * as Trigger from "./trigger.mochi"
 
 /// `kind` is "value", "member", "field", "method", "literal", "type" or "ctor".
-export type CompletionItem = {
-  label: string,
-  kind: string,
-  detail: Option<string>
-}
+export type CompletionItem = { label: string, kind: string, detail?: string }
+
+let item : string -> string -> string -> CompletionItem = (kind, detail, label) =>
+  { label, kind, detail }
+
+let bareItem : string -> string -> CompletionItem = (kind, label) =>
+  { label, kind }
 
 let itemsOf : string -> string -> [string] -> [CompletionItem] = (kind, detail, labels) =>
-  labels |> Array.map(label => { label, kind, detail: Some(detail) })
+  labels |> Array.map(item(kind, detail))
 
 /// The members `labels` of the namespace that `receiver` names.
 export let memberItems : string -> [string] -> [CompletionItem] = (receiver, labels) =>
-  labels
-    |> Array.map(label =>
-      { label, kind: "member", detail: Some("${receiver}.${label}") })
+  labels |> Array.map(label => item("member", "${receiver}.${label}", label))
 
 /// The members of a prelude namespace; `None` when `receiver` is not one.
 export let preludeMemberItems : string -> Option<[CompletionItem]> = receiver =>
@@ -39,8 +39,8 @@ let rowFields : Types.Row -> [(string, Types.Ty)] = row => switch row {
 }
 
 let fieldItem : (string, Types.Ty) -> CompletionItem = ((label, ty)) => switch ty {
-  | Types.TyFn(_, _) => { label, kind: "method", detail: Some("method") }
-  | _ => { label, kind: "field", detail: None }
+  | Types.TyFn(_, _) => item("method", "method", label)
+  | _ => bareItem("field", label)
 }
 
 /// The fields of a record type; none for any other type.
@@ -100,12 +100,7 @@ let importItems : Ast.Stmt -> [CompletionItem] = s => switch s {
 let declItems : [Ast.Stmt] -> [CompletionItem] = stmts =>
   outlineOf(stmts)
     |> Array.filter(s => s.kind == "type" || s.kind == "ctor")
-    |> Array.map(s =>
-      {
-        label: s.name,
-        kind: s.kind,
-        detail: Some(s.detail |> Option.unwrapOr(s.kind))
-      })
+    |> Array.map(s => item(s.kind, s.detail |> Option.unwrapOr(s.kind), s.name))
 
 /// Every value and type name in reach: the prelude, the file's types and
 /// imports, then `locals`. The first item of a label is the one to keep, so an
