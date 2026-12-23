@@ -16,7 +16,7 @@ const { ManualPage, PreludeList, Sample } = await import("./layout.mochi");
 const { forLayout, fromLayout, raw, toHtml } = await import("./html");
 const { fenceSlot, renderMarkdown } = await import("./markdown");
 const { fileProblems, sampleOf } = await import("./samples");
-const { missingNames, preludeRows } = await import("./prelude");
+const { nameProblems, preludeRows } = await import("./prelude");
 
 const BASE = "/mochi/";
 const REPO = "https://github.com/alanrsoares/mochi";
@@ -47,17 +47,27 @@ const documentOf = (page: Page, body: string): string => `<!doctype html>
 </html>
 `;
 
-type Block = { readonly html: string; readonly problems: readonly string[] };
+type Block = {
+  readonly html: string;
+  /** The ids in `html` that a link can go to. */
+  readonly ids: readonly string[];
+  readonly problems: readonly string[];
+};
 
 const blockOf = async (fence: Fence): Promise<Block> => {
   if (fence.language === "prelude") {
     const { rows, problems } = preludeRows(fence.code);
-    return { html: toHtml(fromLayout(PreludeList({ rows: [...rows] }))), problems };
+    return {
+      html: toHtml(fromLayout(PreludeList({ rows: [...rows] }))),
+      ids: rows.map(({ id }) => id),
+      problems,
+    };
   }
   const { sample, problems } = await sampleOf(BASE, fence);
   const node = Sample({ ...sample, code: [...sample.code], output: [...sample.output] });
   return {
     html: toHtml(fromLayout(node)),
+    ids: [],
     problems: problems.map((problem) => `${problem}\n${fence.code.replace(/^/gm, "  | ")}`),
   };
 };
@@ -73,7 +83,7 @@ const build = async (page: Page) => {
   const problems = [
     ...blocks.flatMap((block) => block.problems),
     ...(await fileProblems(fences)),
-    ...(page.slug === "prelude" ? missingNames(fences) : []),
+    ...(page.slug === "prelude" ? nameProblems(fences) : []),
   ];
   const vnode = ManualPage({
     base: BASE,
@@ -84,16 +94,19 @@ const build = async (page: Page) => {
     ...neighbours(page.slug),
     editHref: `${REPO}/edit/main/apps/docs/content/${page.slug}.md`,
   });
-  return { page, html: documentOf(page, toHtml(fromLayout(vnode))), headings, links, problems };
+  return {
+    page,
+    html: documentOf(page, toHtml(fromLayout(vnode))),
+    ids: [...headings.map(({ id }) => id), ...blocks.flatMap(({ ids }) => ids)],
+    links,
+    problems,
+  };
 };
 
 const built = await Promise.all(allPages.map(build));
 
 const anchors = new Set(
-  built.flatMap(({ page, headings }) => [
-    page.slug,
-    ...headings.map(({ id }) => `${page.slug}#${id}`),
-  ]),
+  built.flatMap(({ page, ids }) => [page.slug, ...ids.map((id) => `${page.slug}#${id}`)]),
 );
 const problems = built.flatMap(({ page, links, problems }) =>
   [

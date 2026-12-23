@@ -175,7 +175,7 @@ Set.diff The items of the first set that are not in the second.
 
 ## Map
 
-The key can have any type.
+Keys are compared by their contents. The key can have any type except a lazy list: use `toArray` first.
 
 ```prelude
 Map.empty A map with no entries.

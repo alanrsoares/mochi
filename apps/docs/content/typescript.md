@@ -71,11 +71,11 @@ import { mochiPlugin } from "@mochi/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [mochiPlugin({ jsxPragmaHeader: 'import { h } from "preact";\n' })],
+  plugins: [mochiPlugin()],
 });
 ```
 
-`jsxPragmaHeader` goes at the top of each compiled module. [JSX](jsx) calls `h`, and this line says where `h` comes from.
+[JSX](jsx) calls `h`. The plugin puts an `h` for Preact at the top of each compiled module. For another library, give your own lines: `mochiPlugin({ jsxPragmaHeader: "…" })`.
 
 ## With Bun
 

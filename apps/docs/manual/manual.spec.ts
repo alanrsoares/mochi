@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { h, raw, toHtml } from "./html";
 import { fenceSlot, renderMarkdown } from "./markdown";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
-import { missingNames, preludeRows } from "./prelude";
+import { nameProblems, preludeRows } from "./prelude";
 import { claimsOf, fileProblems, sampleOf } from "./samples";
 
 const mochi = (code: string, language = "mochi") => sampleOf("/", { language, code });
@@ -95,8 +95,11 @@ test("the prelude reference has the compiler's type for each name", () => {
   expect(problems).toEqual(['the prelude has no "nope"', '"add" has no description']);
 });
 
-test("a prelude name with no entry is a problem", () => {
-  const missing = missingNames([{ language: "prelude", code: "map Calls f." }]);
+test("a prelude name with no entry, or with two, is a problem", () => {
+  const missing = nameProblems([{ language: "prelude", code: "map Calls f." }]);
   expect(missing).toContain('no entry for "filter"');
   expect(missing).not.toContain('no entry for "map"');
+  expect(nameProblems([{ language: "prelude", code: "map A.\nmap B." }])).toContain(
+    'a second entry for "map"',
+  );
 });

@@ -21,6 +21,8 @@ extern parseInt : string -> number -> number = global "parseInt"
 let half = parseInt("50", 10) / 2 // => 25
 ```
 
+Give a global all its arguments in one call. `parseInt("50")` does not wait for the second one, as a Mochi function does. To fix an argument, write a function: `text => parseInt(text, 10)`.
+
 ## Objects
 
 Give the object a type with `extern type`. Mochi knows nothing about its content, so only your externs can use it.
@@ -30,11 +32,12 @@ extern type Document
 extern type Element
 
 extern document : Document = global "document"
-extern query : Document -> string -> Element = send "querySelector"
-extern text : Element -> string = get "textContent"
-extern setText : Element -> string -> () = set "textContent"
+extern setTitle : Document -> string -> () = set "title"
+extern root : Document -> Element = get "documentElement"
+extern scrollTo : Element -> number -> number -> () = send "scrollTo"
 
-let rename = title => document->query("h1")->setText(title)
+let rename = title => document->setTitle(title)
+let goToTop = () => document->root()->scrollTo(0, 0)
 ```
 
 | Form | JavaScript |
@@ -97,8 +100,11 @@ A [Task](task) is a function that returns a promise of a `Result`. Write that fu
 export const fetchName = (id) => async () => {
   try {
     const response = await fetch(`/users/${id}`);
+    if (!response.ok) return { _tag: "Err", error: `status ${response.status}` };
     const user = await response.json();
-    return { _tag: "Ok", value: user.name };
+    return typeof user?.name === "string"
+      ? { _tag: "Ok", value: user.name }
+      : { _tag: "Err", error: "the user has no name" };
   } catch (error) {
     return { _tag: "Err", error: String(error) };
   }
@@ -109,7 +115,7 @@ export const fetchName = (id) => async () => {
 extern fetchName : number -> Task<string, string> = "./api.js" "fetchName"
 ```
 
-Catch the errors in the JavaScript. Mochi has no `catch`, so an exception that crosses the border stops the program.
+Check the answer and catch the errors in the JavaScript. `fetch` does not fail for a status such as 404. Mochi has no `catch`, so an exception that crosses the border stops the program.
 
 ## React and Preact
 

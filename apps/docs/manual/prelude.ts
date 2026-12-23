@@ -59,12 +59,16 @@ export const preludeRows = (
   };
 };
 
-/** The prelude names that no `prelude` fence of the page describes. */
-export const missingNames = (fences: readonly Fence[]): readonly string[] => {
-  const described = new Set(
-    fences
-      .filter(({ language }) => language === "prelude")
-      .flatMap(({ code }) => entriesOf(code).map(([name]) => name)),
-  );
-  return NAMES.filter((name) => !described.has(name)).map((name) => `no entry for "${name}"`);
+/** The prelude names that the `prelude` fences of the page do not describe, or describe twice. */
+export const nameProblems = (fences: readonly Fence[]): readonly string[] => {
+  const names = fences
+    .filter(({ language }) => language === "prelude")
+    .flatMap(({ code }) => entriesOf(code).map(([name]) => name));
+  const described = new Set(names);
+  return [
+    ...NAMES.filter((name) => !described.has(name)).map((name) => `no entry for "${name}"`),
+    ...names
+      .filter((name, i) => names.indexOf(name) !== i)
+      .map((name) => `a second entry for "${name}"`),
+  ];
 };

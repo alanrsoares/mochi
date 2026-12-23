@@ -7,7 +7,7 @@ Run the commands from the root of the repository with `bun run mochi`.
 | `mochi dts app.mochi` | prints the type declarations |
 | `mochi build app.mochi` | compiles the file and its imports, and writes a `.js` beside each one |
 | `mochi fmt app.mochi` | prints the formatted source |
-| `mochi codemod edit.ts "src/**/*.mochi"` | changes source files with a script |
+| `mochi codemod edit.ts --write "src/**/*.mochi"` | changes source files with a script |
 
 A command that finds an error prints it with its position, and exits with a code that is not zero.
 
@@ -29,7 +29,7 @@ A command that finds an error prints it with its position, and exits with a code
 
 ## `codemod`
 
-The script is a TypeScript module. It gets the syntax tree of each file and returns a new one. `--check` reports the files that would change, and `--write` changes them.
+The script is a TypeScript module. It gets the syntax tree of each file and returns a new one. `--write` changes the files. Without it, the command only reports the files that would change, and `--check` also fails if there are any.
 
 ## Names that Mochi does not know
 

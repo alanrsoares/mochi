@@ -1,4 +1,4 @@
-Mochi can compile a program to one WebAssembly module. It gives the same results as the JavaScript output, and it is faster on some programs.
+Mochi can compile a program to one WebAssembly module. It computes the same results as the JavaScript output, and it is faster on some programs. One thing is different [for the caller](#run-it): a `bool`.
 
 ```mochi:area.mochi
 type Shape =
@@ -25,10 +25,14 @@ This writes `area.wasm`. Add `--watch` to build again after each change.
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 
 const module = wasmModule(await Bun.file("area.wasm").arrayBuffer());
-const { exports } = new WebAssembly.Instance(module, wasmImports(module));
+const { label } = new WebAssembly.Instance(module, wasmImports(module)).exports as {
+  label: (shape: { _tag: "Rect"; w: number; h: number }) => string;
+};
 
-exports.label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
+label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
 ```
+
+An export that gives a `bool` gives `1` or `0`, so do not compare it with `=== true`. A `bool` in a record, a variant or an array is `true` or `false`, as in JavaScript.
 
 The [playground](https://alanrsoares.github.io/mochi/playground.html) also builds and runs the module: choose WebAssembly under Generated code.
 
