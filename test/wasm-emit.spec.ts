@@ -3134,6 +3134,13 @@ export let app = (n: number, s: string) =>
       expect(wasm).toEqual(js);
     }
   });
+  test("a child with a number or a variant of the module in its branches", () => {
+    const src = `type VNode = | N(number)
+extern h : a -> b -> c -> VNode = "preact" "h"
+export let cond = (n: number) => <p>{n > 0 ? n : N(n)}</p>
+export let sw = (n: number) => <p>{switch n { | 0 => N(n) | _ => n }}</p>`;
+    expect(compileWasmSyncWith(src, opts)._tag).toBe("Ok");
+  });
   // The union unifies with `number`, so the type of the node has no string.
   test("a union in a conditional of type number is an error, not NaN", () => {
     const src = `let f = (c: bool, x: string | number) => c ? 1 : x

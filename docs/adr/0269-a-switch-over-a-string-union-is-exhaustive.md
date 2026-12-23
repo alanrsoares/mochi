@@ -33,7 +33,7 @@ strings and the arms name every member. The error names a member that no arm has
   inference after it.
 - `ModuleImports` has the constructors that a module imports, `reg`.
 - The emitted code does not change. A value from a host that is not a member reaches the
-  `non-exhaustive match` error, as for a variant.
+  `non-exhaustive match` error in JS, and a trap in WebAssembly, as for a variant.
 - `let f : Size -> number = size => switch size { ... }` still fails when the arms name two
   members. Inference reads the lambda before the annotation, and gives `size` the type
   `string`. Write the type on the parameter.

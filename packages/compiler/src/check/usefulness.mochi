@@ -494,13 +494,14 @@ let usefulBool = (m, heads, width, reg: Ctors.Registry, fuel) =>
 // A string that no row names: the first missing member of the union, or any new
 // string when a row's type holds every string.
 let missingStr = (col, names) =>
+  let named = Set.fromArray(names) in
   let members = col
     |> Array.flatMap(mp => switch mp { | MStr(_, ms) => [ms] | _ => [] }) in
     Array.contains([], members)
       ? Some(freshStr(names, 0))
       : members
         |> Array.flatMap(ms => ms)
-        |> Array.find(s => !Array.contains(s, names))
+        |> Array.find(s => !Set.has(s, named))
 
 let usefulStr = (m, col, names, width, reg: Ctors.Registry, fuel) => switch missingStr(col, names) {
   | None => tryHeads(

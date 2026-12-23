@@ -1540,12 +1540,14 @@ let genArm = (ctx: Context.WasmCtx, arm, slot, srep, out, extra: [Code.WasmRep])
         extra: b.extra
       })
 
-// The type of a value with a branch of each type in `reps`. A JS value beside a
-// number is a mixed union when the type of the node says so (ADR 0217, 0271).
+// The type of a value with a branch of each type in `reps`. Branches that differ
+// are a mixed union when the type of the node says so (ADR 0217, 0271).
 let branchRep = (ctx: Context.WasmCtx, reps: [Code.WasmRep], sp) =>
-  Array.contains(RStr, reps) && repAt(ctx, sp) == RStr
-    ? RStr
-    : reps |> Array.reduce((acc, r) => join(acc, r), RNever)
+  let rep = reps |> Array.reduce((acc, r) => join(acc, r), RNever) in
+  let differ = reps
+    |> Array.find(r => r != rep && r != RNever)
+    |> Option.isSome in
+    differ && repAt(ctx, sp) == RStr ? RStr : rep
 
 // `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
 // blocks so arm k starts where block k ends. A dispatch on the tag enters the

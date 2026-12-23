@@ -58,6 +58,8 @@ import {
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
+  _Set_fromArray,
+  _Set_has,
   _Str_concat,
   _Str_endsWith,
   _Str_join,
@@ -66,6 +68,7 @@ import {
   _eqHash,
   _hashStr,
   _keyOf,
+  _setAdd,
   eq,
   filter,
   length,
@@ -993,6 +996,7 @@ const usefulBool = (
     : prependWitness(MBool(!hasTrue), useful(defaultM(m), width - 1, reg, fuel));
 };
 const missingStr = (col: MP[], names: string[]): Option<string> => {
+  const named: Set<string> = _Set_fromArray(names);
   const members: string[][] = _Array_flatMap((mp: MP) => {
     const $match = mp;
     switch ($match._tag) {
@@ -1008,7 +1012,7 @@ const missingStr = (col: MP[], names: string[]): Option<string> => {
   return _Array_contains([] as string[], members)
     ? (Some(freshStr(names, 0)) as Option<string>)
     : _Array_find(
-        (s: string) => !_Array_contains(s, names),
+        (s: string) => !_Set_has(s, named),
         _Array_flatMap((ms: string[]) => ms, members),
       );
 };
