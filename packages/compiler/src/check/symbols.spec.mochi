@@ -136,6 +136,19 @@ test("a prelude namespace member resolves to the prelude, not a field", () =>
       spacedWhere(noOrigins, prelude, o => o.role == "use", "let m = Array.map")
     ))
 
+test("a field of a record type without a name is a field of the file", () =>
+  let src = "let f = (p: { x: number }) => p.x\nlet g : { x: T } = 1" in
+    assertEq(
+      [("def", 14), ("use", 32), ("use", 44)],
+      lex(src)
+        |> Result.flatMap(parse)
+        |> Result.map(stmts =>
+          indexWith("/m.mochi", noOrigins, noPrelude, stmts).occurrences
+            |> Array.filter(o => o.space == "field")
+            |> Array.map(o => (o.role, o.start)))
+        |> Result.unwrapOr([])
+    ))
+
 // ---- scope frames (ADR 0120) ----
 
 /// Each local scope as `start-end: names`, in the order the walk closes them.

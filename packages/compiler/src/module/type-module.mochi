@@ -9,6 +9,7 @@ import {
   exportedRegistry,
   tagEntryOf
 } from "../ast/ctors.mochi"
+import { declaredTypeNames } from "../ast/names.mochi"
 import { checkAllWith } from "../check/check.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { openMode } from "../compile/compile.mochi"
@@ -82,6 +83,9 @@ export let onlyAt = (path, scope: Map<string, Published>) => switch Map.get(path
 let withValue = (name, sc, res: Resolved) =>
   { ...res, mod: { ...res.mod, values: Map.set(name, sc, res.mod.values) } }
 
+let withTypes = (from, quals: TypeScope.QualScope, res: Resolved) =>
+  { ...res, mod: { ...res.mod, named: Map.set(from, quals, res.mod.named) } }
+
 let withError = (message, span: Ast.Span, res: Resolved) =>
   {
     ...res,
@@ -131,16 +135,21 @@ let importCtor = (name, span: Ast.Span, dep: Published, res: Resolved) => switch
 
 // A dependency that did not type published nothing. Its own errors say why, so
 // the names taken from it are not missing exports.
-let importName = (name, span: Ast.Span, from, dep: Option<Published>, res: Resolved) => switch dep {
+let importName = (name, span: Ast.Span, from, dep: Option<Published>, local: Set<string>, res: Resolved) => switch dep {
   | None => withValue(name, placeholder, res)
-  | Some(d) => switch Map.get(name, d.values) {
-      | None => withError(
-          "'${from}' has no export '${name}'",
-          span,
-          withValue(name, placeholder, res)
-        )
-      | Some(sc) => importCtor(name, span, d, withValue(name, sc, res))
-    }
+  | Some(d) => let isType = Set.has(name, d.quals.types) in
+    let typed = isType ? withTypes(from, d.quals, res) : res in
+      switch Map.get(name, d.values) {
+        | None when isType == true => Set.has(name, local)
+            ? withError("duplicate type '${name}'", span, typed)
+            : typed
+        | None => withError(
+            "'${from}' has no export '${name}'",
+            span,
+            withValue(name, placeholder, res)
+          )
+        | Some(sc) => importCtor(name, span, d, withValue(name, sc, typed))
+      }
 }
 
 let withVariants = (dep: Option<Published>, res: Resolved) => switch dep {
@@ -186,27 +195,40 @@ let importAlias = (alias, dep: Option<Published>, res: Resolved) => switch dep {
 }
 
 let resolveImports = (scope: Map<string, Published>, loaded: Load.Loaded) =>
-  loaded.stmts
-    |> Array.reduce(
-      (res, s) => switch s {
-        | Ast.SImport(names, from, _) => let dep = Map.get(
-            resolveImport(loaded.path, from),
-            scope
-          ) in
-            names
-              |> Array.reduce(
-                (acc, n) => importName(n.name, n.span, from, dep, acc),
-                withVariants(dep, res)
-              )
-        | Ast.SImportNs(alias, from, _) => let dep = Map.get(
-            resolveImport(loaded.path, from),
-            scope
-          ) in
-            importAlias(alias.name, dep, withVariants(dep, res))
-        | _ => res
-      },
-      nothing
-    )
+  let local = declaredTypeNames(loaded.stmts) in
+    loaded.stmts
+      |> Array.reduce(
+        (res, s) => switch s {
+          | Ast.SImport(names, from, _) => let dep = Map.get(
+              resolveImport(loaded.path, from),
+              scope
+            ) in
+              names
+                |> Array.reduce(
+                  (acc, n) => importName(n.name, n.span, from, dep, local, acc),
+                  withVariants(dep, res)
+                )
+          | Ast.SImportNs(alias, from, _) => let dep = Map.get(
+              resolveImport(loaded.path, from),
+              scope
+            ) in
+              importAlias(alias.name, dep, withVariants(dep, res))
+          | _ => res
+        },
+        nothing
+      )
+
+/// A typed module's statements without the names that it imports only as types.
+/// They have no runtime value, so an import of nothing else has no output.
+export let withoutTypeImports = m =>
+  m.program.stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport([_, ..._] as names, from, sp) => switch names |> filter((n: Ast.Name) => Map.has(n.name, m.imports.values)) {
+          | [] => []
+          | kept => [Ast.SImport(kept, from, sp)]
+        }
+      | _ => [s]
+    })
 
 /// typeModule : Map string Published -> Loaded -> bool -> Opts -> { errors, typed }
 /// Every error of one module, whose dependencies are in `scope`, and its typed
@@ -244,7 +266,11 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
                         reg: exportedRegistry(loaded.stmts),
                         variants: r.variants,
                         keys: exportedCtorKeys(loaded.stmts),
-                        quals: typeScope(loaded.stmts, res.mod.quals)
+                        quals: typeScope(
+                          loaded.stmts,
+                          res.mod.quals,
+                          res.mod.named
+                        )
                       }
                     }
                   )

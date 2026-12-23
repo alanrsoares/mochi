@@ -33,7 +33,6 @@ import {
 
 import * as Ast from "../ast/ast";
 import { arrowArity, conventionModule, isConvention } from "../ast/externs";
-import { typeSpan } from "../ast/spans";
 import {
   tokAt,
   spanOf,
@@ -42,13 +41,12 @@ import {
   errAt,
   expectTok,
   expectId,
-  expectLabel,
   expectStr,
   expectWord,
   listTo,
 } from "./cursor";
 import { parseExpr } from "./parse-expr";
-import { parseTypeApp, parseTypeExpr, parseAnnot } from "./parse-type";
+import { parseAliasField, parseTypeExpr, parseAnnot } from "./parse-type";
 import {
   TLet,
   TType,
@@ -62,11 +60,9 @@ import {
   TLbrace,
   TRbrace,
   TLbracket,
-  TSpread,
   TStar,
   TAt,
   TColon,
-  TQuestion,
   TLt,
   TGt,
   TSemi,
@@ -184,48 +180,6 @@ const ctorsLoop = (toks: LocTok[], pos: number, acc: Ctor[]): Result<[Ctor[], nu
           : (Ok(_tuple(cs, p)) as Result<[Ctor[], number], PErr>))(_Array_append(c, acc)),
     parseCtor(toks, pos),
   );
-const parseAliasField$ = (toks: LocTok[], pos: number): Result<[AliasField, number], PErr> =>
-  tokAt(toks, pos).tok._tag === "TSpread"
-    ? _Result_flatMap(
-        ([t, p]) =>
-          Ok(
-            _tuple(
-              { name: "", nameSpan: typeSpan(t), fieldType: t, optional: false, spread: true },
-              p,
-            ),
-          ) as Result<[AliasField, number], PErr>,
-        parseTypeApp(toks, pos + 1),
-      )
-    : _Result_flatMap(
-        ([nm, p]) =>
-          ((optional: boolean) =>
-            ((p1: number) =>
-              _Result_flatMap(
-                (p2) =>
-                  _Result_flatMap(
-                    ([t, p3]) =>
-                      Ok(
-                        _tuple(
-                          {
-                            name: nm.name,
-                            nameSpan: nm.span,
-                            fieldType: t,
-                            optional: optional,
-                            spread: false,
-                          },
-                          p3,
-                        ),
-                      ) as Result<[AliasField, number], PErr>,
-                    parseTypeExpr(toks, p2),
-                  ),
-                expectTok(TColon as Tok, toks, p1),
-              ))(optional ? p + 1 : p))(tokAt(toks, p).tok._tag === "TQuestion"),
-        expectLabel(toks, pos),
-      );
-const parseAliasField: _Curry<
-  [toks: LocTok[], pos: number],
-  Result<[AliasField, number], PErr>
-> = _curry(2, parseAliasField$);
 const typeParamsLoop: <B>(
   toks: LocTok[],
   pos: number,
@@ -519,39 +473,43 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
     (p) =>
-      tokAt(toks, p).tok._tag === "TStar"
-        ? _Result_flatMap(
-            (p1) =>
-              _Result_flatMap(
-                ([alias, p2]) =>
+      ((_v) =>
+        _v._tag === "TStr"
+          ? (({ value: from }) =>
+              Ok(
+                _tuple(Ast.SImport([] as Name[], from, toEnd(start, toks, p + 1)), p + 1),
+              ) as Result<[Stmt, number], PErr>)(_v)
+          : _v._tag === "TStar"
+            ? _Result_flatMap(
+                (p1) =>
                   _Result_flatMap(
-                    ([path, p3]) =>
-                      Ok(_tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3)) as Result<
-                        [Stmt, number],
-                        PErr
-                      >,
-                    parseFrom(toks, p2),
+                    ([alias, p2]) =>
+                      _Result_flatMap(
+                        ([path, p3]) =>
+                          Ok(
+                            _tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3),
+                          ) as Result<[Stmt, number], PErr>,
+                        parseFrom(toks, p2),
+                      ),
+                    expectId(toks, p1),
                   ),
-                expectId(toks, p1),
-              ),
-            expectWord("as", "in namespace import", toks, p + 1),
-          )
-        : _Result_flatMap(
-            (p1) =>
-              _Result_flatMap(
-                ([names, p2]) =>
+                expectWord("as", "in namespace import", toks, p + 1),
+              )
+            : _Result_flatMap(
+                (p1) =>
                   _Result_flatMap(
-                    ([path, p3]) =>
-                      Ok(_tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3)) as Result<
-                        [Stmt, number],
-                        PErr
-                      >,
-                    parseFrom(toks, p2),
+                    ([names, p2]) =>
+                      _Result_flatMap(
+                        ([path, p3]) =>
+                          Ok(
+                            _tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3),
+                          ) as Result<[Stmt, number], PErr>,
+                        parseFrom(toks, p2),
+                      ),
+                    listTo(TRbrace as Tok, expectId, toks, p1),
                   ),
-                listTo(TRbrace as Tok, expectId, toks, p1),
-              ),
-            expectTok(TLbrace as Tok, toks, p),
-          ),
+                expectTok(TLbrace as Tok, toks, p),
+              ))(tokAt(toks, p).tok),
     expectTok(TImport as Tok, toks, pos),
   );
 };

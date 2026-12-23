@@ -1151,6 +1151,25 @@ export let main = (x: number) => Array.length(g1) + x`;
     expect(ex.main?.(1)).toBe(24_902);
   }, 60_000);
 
+  test("a loop that ends with () is an effect", () => {
+    const src = `extern note : number -> () = "app:log" "note"
+let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
+export let f = (n: number) => {
+  times(n, i => note(i));
+  loop (i = 0) { i < 2 ? do { note(10 + i); recur(i + 1) } : () };
+  n
+}`;
+    const m = new WebAssembly.Module(bytesOf(src));
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    expect(fx.f?.(2)).toBe(2);
+    expect(calls).toEqual([0, 1, 10, 11]);
+  });
+
   test("a generic value compiles once per type instance, in its place (ADR 0187)", () => {
     const src = `extern note : number -> number = "app:log" "note"
 let a = note(1)
@@ -2399,6 +2418,20 @@ export let area = s => switch s { | Circle(r) => 3 * sq(r) | Rect(w, h) => w * h
 export let twice = (f, x) => f(f(x))
 export let down = n => n <= 0 ? 0 : down(n - 1)`;
 
+// ADR 0273: a wasm module has no host file to load.
+test("an import for effects links a Mochi module and rejects a host file", () => {
+  const files = {
+    "a.mochi": "export let a = 1\n",
+    "main.mochi": 'import "./a"\nexport let f = (n: number) => n + 1\n',
+    "css.mochi": 'import "./a"\nimport "./index.css"\nexport let f = (n: number) => n\n',
+  };
+  expect(graphExports(files, "main.mochi").f!(1)).toBe(2);
+  const r = buildGraph(files, "css.mochi");
+  expect(r._tag === "Err" && r.error.map((e) => e.message)).toEqual([
+    expect.stringContaining("wasm: cannot import './index.css', which is not a Mochi module"),
+  ]);
+});
+
 // A rebuild reuses each module whose source and imports stay the same (ADR 0233).
 test("a cached graph build infers only the edited modules again", () => {
   const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-cache-"));
@@ -2468,6 +2501,20 @@ export let mine = x => sq(x)`,
 
   test("an imported tail call stays a tail call", () => {
     expect(g.deep?.(1e6)).toBe(0);
+  });
+
+  test("a type imported by name has no runtime value (ADR 0274)", () => {
+    const t = graphExports(
+      {
+        "geo.mochi": `${geo}\nexport type Point = { x: number, y: number }`,
+        "main.mochi": `import { Shape, Point, area, Rect } from "./geo.mochi"
+let sum = (p: Point) => p.x + p.y
+let size : Shape -> number = s => area(s)
+export let f = (n: number) => sum({ x: n, y: 1 }) + size(Rect(n, 2))`,
+      },
+      "main.mochi",
+    );
+    expect(t.f?.(3)).toBe(4 + 6);
   });
 
   test("only the entry's exports are the module's", () => {
@@ -3046,11 +3093,12 @@ extern h : a -> b -> c -> VNode = "preact" "h"
 type ButtonProps = { kind: string, label: string }
 let Button = (props: ButtonProps) =>
   <button className={props.kind} disabled={props.kind == "off"}>{props.label}</button>
+let ui = { Button }
 export let app = (n: number) =>
   <div className="card" tabIndex={n}>
     <h1 className="title">{"Count \${show(n)}"}</h1>
     <Button kind="primary" label="Click me" />
-    <Button kind="off" label="No" />
+    <ui.Button kind="off" label="No" />
     It's {n} &amp; counting
     {n}
   </div>`;

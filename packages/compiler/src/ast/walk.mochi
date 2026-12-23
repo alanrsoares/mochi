@@ -93,6 +93,12 @@ export let children = e => switch e {
   | Ast.EInterp(parts, _) => interpExprs(parts)
 }
 
+/// A block of one expression is that expression.
+export let unblocked = e => switch e {
+  | Ast.EDo([only], _) => unblocked(only)
+  | _ => e
+}
+
 /// An expression with `f` applied to each of its `children`.
 export let mapChildren = (e, f) => switch e {
   | Ast.ERef(_, _) => e
@@ -320,4 +326,5 @@ export let typeChildren = te => switch te {
   | Ast.TyQual(_, _, _, args, _) => args
   | Ast.TyLit(_, _) => []
   | Ast.TyUnion(members, _) => members
+  | Ast.TyFields(fields, _) => fields |> map(f => f.fieldType)
 }

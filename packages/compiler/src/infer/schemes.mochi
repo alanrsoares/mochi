@@ -474,6 +474,14 @@ export let typeExprToType = (te, vars, st: Types.St, aliases: Map<string, AliasI
       expanding
     ) in
       (tUnion(ts), vars1, st1)
+  | Ast.TyFields(fields, _) => let (row, vars1, st1) = aliasFieldsFrom(
+      fields,
+      vars,
+      st,
+      aliases,
+      expanding
+    ) in
+      (tRecord(row), vars1, st1)
 }
 
 let aliasLocalVarsFrom = (params, args, st: Types.St) => switch params {
@@ -511,7 +519,7 @@ let spreadFieldsInto = (row, rest) => switch row {
 }
 
 let aliasFieldsFrom = (fields: [Ast.AliasField], vars, st: Types.St, aliases: Map<string, AliasInfo>, expanding) => switch fields {
-  | [] => (RowEmpty, st)
+  | [] => (RowEmpty, vars, st)
   | [fld, ...rest] => let (ft, vars1, st1) = typeExprToType(
       fld.fieldType,
       vars,
@@ -519,7 +527,7 @@ let aliasFieldsFrom = (fields: [Ast.AliasField], vars, st: Types.St, aliases: Ma
       aliases,
       expanding
     ) in
-    let (restRow, st2) = aliasFieldsFrom(
+    let (restRow, vars2, st2) = aliasFieldsFrom(
       rest,
       vars1,
       st1,
@@ -527,20 +535,21 @@ let aliasFieldsFrom = (fields: [Ast.AliasField], vars, st: Types.St, aliases: Ma
       expanding
     ) in
       fld.spread
-        ? (spreadRowInto(ft, restRow), st2)
+        ? (spreadRowInto(ft, restRow), vars2, st2)
         : rowHasLabel(fld.name, restRow)
-        ? (restRow, st2)
-        : (rField(fld.name, ft, restRow, fld.optional), st2)
+        ? (restRow, vars2, st2)
+        : (rField(fld.name, ft, restRow, fld.optional), vars2, st2)
 }
 
 /// Expand a record alias to its structural row. `args` binds its type params
 /// positionally; params past `args.length` become fresh generic vars.
 /// `expanding` breaks reference cycles (`type T = { self: T }`) by falling
 /// back to the bare nominal `con(name, args)` — finite, though that field
-/// then unifies nominally.
+/// then unifies nominally. The key of an alias two imports away has a prefix
+/// (`S.T`), and a type has no prefix.
 let aliasRow = (name, info, args, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
   Set.has(name, expanding)
-    ? (tCon(name, args), st)
+    ? (tCon(bareAliasName(name), args), st)
     : switch info.expr {
       | Some(te) => let (local, st1) = aliasLocalVarsFrom(
           info.params,
@@ -557,7 +566,7 @@ let aliasRow = (name, info, args, st: Types.St, aliases: Map<string, AliasInfo>,
           (t, st2)
       | None => let (local, st1) = aliasLocalVarsFrom(info.params, args, st) in
         let next = Set.add(name, expanding) in
-        let (row, st2) = aliasFieldsFrom(
+        let (row, _, st2) = aliasFieldsFrom(
           info.fields,
           local,
           st1,

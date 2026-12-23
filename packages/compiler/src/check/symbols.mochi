@@ -12,6 +12,7 @@
 // façade specs pin the behavior directly.
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, patSpan } from "../ast/spans.mochi"
+import { typeChildren } from "../ast/walk.mochi"
 
 /// A declaration site: the file it lives in and its name span.
 export type Loc = { path: string, start: number, end: number }
@@ -245,65 +246,86 @@ let bindNames = (env: SymEnv, names: [string], spans: [Ast.Span], i: number, fie
 
 // --- type expressions ---
 
-let walkTypes = (env: SymEnv, types: [Ast.TypeExpr], i: number) => switch Array.get(i, types) {
-  | None => []
-  | Some(t) => Array.concat(walkType(env, t), walkTypes(env, types, i + 1))
+let walkTypes = (env: SymEnv, types: [Ast.TypeExpr], i: number, fields: Map<string, Loc>) => switch Array.get(i, types) {
+  | None => none(fields)
+  | Some(t) => andThen(walkType(
+      env,
+      t,
+      fields
+    ), fs => walkTypes(env, types, i + 1, fs))
 }
 
-let walkType = (env: SymEnv, t: Ast.TypeExpr) => switch t {
-  | Ast.TyName(name, span) => upperStart(name)
-      ? use(env, "type", name, span)
-      : []
-  | Ast.TyArrow(from, to, _) => Array.concat(
-      walkType(env, from),
-      walkType(env, to)
+let walkType = (env: SymEnv, t: Ast.TypeExpr, fields: Map<string, Loc>) => switch t {
+  | Ast.TyName(name, span) => walked(
+      upperStart(name) ? use(env, "type", name, span) : [],
+      fields
     )
-  | Ast.TyApp(ctor, args, span) => Array.concat(
+  | Ast.TyApp(ctor, args, span) => prefixed(
       use(env, "type", ctor, span),
-      walkTypes(env, args, 0)
+      walkTypes(env, args, 0, fields)
     )
-  | Ast.TyTuple(elems, _) => walkTypes(env, elems, 0)
-  | Ast.TyList(elem, _) => walkType(env, elem)
   | Ast.TyQual(alias, name, nameSpan, args, _) =>
     // Indexed under the qualified name, which nothing binds: resolving it back
     // to the aliased module's declaration is a later slice.
-    Array.concat(
+    prefixed(
       use(env, "type", "${alias}.${name}", nameSpan),
-      walkTypes(env, args, 0)
+      walkTypes(env, args, 0, fields)
     )
-  | Ast.TyLit(_, _) => []
-  | Ast.TyUnion(members, _) => walkTypes(env, members, 0)
+  | Ast.TyFields(afs, _) => walkAliasFields(env, afs, 0, fields)
+  | _ => walkTypes(env, typeChildren(t), 0, fields)
 }
 
-let walkAnnot = (env: SymEnv, annot: Option<Ast.TypeExpr>) => switch annot {
-  | Some(t) => walkType(env, t)
-  | None => []
+let walkAliasFields = (env: SymEnv, afs: [Ast.AliasField], i: number, fields: Map<string, Loc>) => switch Array.get(i, afs) {
+  | None => none(fields)
+  | Some(f) => let label = f.spread
+      ? none(fields)
+      : touchField(env, f.name, f.nameSpan, fields) in
+      andThen(andThen(label, fs =>
+        walkType(
+          env,
+          f.fieldType,
+          fs
+        )), fs => walkAliasFields(env, afs, i + 1, fs))
+}
+
+let walkAnnot = (env: SymEnv, annot: Option<Ast.TypeExpr>, fields: Map<string, Loc>) => switch annot {
+  | Some(t) => walkType(env, t, fields)
+  | None => none(fields)
 }
 
 // --- parameters and patterns ---
 
+// The annotation and the default value of a labeled parameter.
+let walkLabeled = (env: SymEnv, annot: Option<Ast.TypeExpr>, defaultValue: Option<Ast.Expr>, fields: Map<string, Loc>) =>
+  andThen(walkAnnot(
+    env,
+    annot,
+    fields
+  ), fs => switch defaultValue {
+    | Some(e) => walkExpr(env, e, fs)
+    | None => none(fs)
+  })
+
 let bindParam = (env: SymEnv, param: Ast.LamParam, fields: Map<string, Loc>) => switch param {
-  | Ast.LPSpanned(Ast.LPName(name, annot), [span]) => let annotOccs = walkAnnot(
+  | Ast.LPSpanned(Ast.LPName(name, annot), [span]) => let a = walkAnnot(
       env,
-      annot
+      annot,
+      fields
     ) in
       parked(name)
-        ? bound(env, annotOccs, fields)
+        ? boundWith(env, a.occs, a)
         : let b = bindLocal(env, name, span) in
-          bound(b.env, Array.append(b.occ, annotOccs), fields)
-  | Ast.LPSpanned(Ast.LPLabeled(name, annot, _, defaultValue), [span]) => let annotOccs = walkAnnot(
+          boundWith(b.env, Array.append(b.occ, a.occs), a)
+  | Ast.LPSpanned(Ast.LPLabeled(name, annot, _, defaultValue), [span]) => let w = walkLabeled(
       env,
-      annot
+      annot,
+      defaultValue,
+      fields
     ) in
-    let dflt = switch defaultValue {
-      | Some(e) => walkExpr(env, e, fields)
-      | None => none(fields)
-    } in
-    let before = Array.concat(annotOccs, dflt.occs) in
       parked(name)
-        ? boundWith(env, before, dflt)
+        ? boundWith(env, w.occs, w)
         : let b = bindLocal(env, name, span) in
-          boundWith(b.env, Array.append(b.occ, before), dflt)
+          boundWith(b.env, Array.append(b.occ, w.occs), w)
   | Ast.LPSpanned(Ast.LPTuple(names), spans) => bindNames(
       env,
       names,
@@ -320,12 +342,14 @@ let bindParam = (env: SymEnv, param: Ast.LamParam, fields: Map<string, Loc>) => 
     )
   | Ast.LPName(_, annot) =>
     // Synthetic parameters carry no span and no user-visible name.
-    bound(env, walkAnnot(env, annot), fields)
-  | Ast.LPLabeled(_, annot, _, defaultValue) => let dflt = switch defaultValue {
-      | Some(e) => walkExpr(env, e, fields)
-      | None => none(fields)
-    } in
-      boundWith(env, Array.concat(walkAnnot(env, annot), dflt.occs), dflt)
+    let a = walkAnnot(env, annot, fields) in boundWith(env, a.occs, a)
+  | Ast.LPLabeled(_, annot, _, defaultValue) => let w = walkLabeled(
+      env,
+      annot,
+      defaultValue,
+      fields
+    ) in
+      boundWith(env, w.occs, w)
   | _ => bound(env, [], fields)
 }
 
@@ -594,10 +618,12 @@ let bindRun = (env: SymEnv, binders, i: number, fields: Map<string, Loc>) => swi
 
 let walkRunValues = (env: SymEnv, binders, i: number, fields: Map<string, Loc>) => switch Array.get(i, binders) {
   | None => none(fields)
-  | Some((_, _, annot, value)) => andThen(prefixed(
-      walkAnnot(env, annot),
-      walkExpr(env, value, fields)
-    ), fs => walkRunValues(env, binders, i + 1, fs))
+  | Some((_, _, annot, value)) => andThen(andThen(walkAnnot(
+      env,
+      annot,
+      fields
+    ), fs =>
+      walkExpr(env, value, fs)), fs => walkRunValues(env, binders, i + 1, fs))
 }
 
 let walkLetRun = (env: SymEnv, run: LetRun, fields: Map<string, Loc>) =>
@@ -674,7 +700,8 @@ let walkExpr = (env: SymEnv, expr: Ast.Expr, fields: Map<string, Loc>) => switch
       )
   | Ast.ELetIn(name, nameSpan, annot, value, body, _) => switch value {
       | Ast.ELambda(_, _, _) => walkLetRun(env, letRun(expr, []), fields)
-      | _ => let v = walkExpr(env, value, fields) in
+      | _ => let a = walkAnnot(env, annot, fields) in
+        let v = walkExpr(env, value, a.fields) in
         let scope = bindName(env, name, nameSpan, v.fields) in
         let inner = framed(
           env,
@@ -684,10 +711,7 @@ let walkExpr = (env: SymEnv, expr: Ast.Expr, fields: Map<string, Loc>) => switch
         ) in
           {
             occs: Array.concat(
-              Array.concat(
-                v.occs,
-                Array.concat(walkAnnot(env, annot), scope.occs)
-              ),
+              Array.concat(v.occs, Array.concat(a.occs, scope.occs)),
               inner.occs
             ),
             fields: inner.fields,
@@ -791,34 +815,41 @@ let topThen = (first: TopScope, occs: [SymOccurrence], top: Origins, fields: Map
 
 /// An imported name resolves to its export site when `origins` has it: a ctor
 /// (also seeded as a value, for non-call uses), then a value, then a type.
-/// Unresolved, the import itself is the def.
-let bindImport = (env: SymEnv, origins: Origins, acc: TopScope, name: string, span: Ast.Span) => switch (Map.get(name, origins.ctors), Map.get(name, origins.values), Map.get(name, origins.types)) {
-  | (Some(def), _, _) => topThen(
-      acc,
-      [occ(name, "ctor", def, span, "use")],
-      withValue(withCtor(acc.top, name, def), name, def),
-      acc.fields
-    )
-  | (None, Some(def), _) => topThen(
-      acc,
-      [occ(name, "value", def, span, "use")],
-      withValue(acc.top, name, def),
-      acc.fields
-    )
-  | (None, None, Some(def)) => topThen(
-      acc,
-      [occ(name, "type", def, span, "use")],
-      withType(acc.top, name, def),
-      acc.fields
-    )
-  | _ => let def = locOf(env, span) in
-      topThen(
-        acc,
-        [occ(name, "value", def, span, "def")],
-        withValue(acc.top, name, def),
-        acc.fields
-      )
-}
+/// A type can have the name of the ctor or value (ADR 0274). Unresolved, the import
+/// itself is the def.
+let bindImport = (env: SymEnv, origins: Origins, prior: TopScope, name: string, span: Ast.Span) =>
+  let acc : TopScope = {
+    ...prior,
+    top: Map.get(name, origins.types)
+      |> Option.mapOr(prior.top, def => withType(prior.top, name, def))
+  } in
+    switch (Map.get(name, origins.ctors), Map.get(name, origins.values), Map.get(name, origins.types)) {
+      | (Some(def), _, _) => topThen(
+          acc,
+          [occ(name, "ctor", def, span, "use")],
+          withValue(withCtor(acc.top, name, def), name, def),
+          acc.fields
+        )
+      | (None, Some(def), _) => topThen(
+          acc,
+          [occ(name, "value", def, span, "use")],
+          withValue(acc.top, name, def),
+          acc.fields
+        )
+      | (None, None, Some(def)) => topThen(
+          acc,
+          [occ(name, "type", def, span, "use")],
+          withType(acc.top, name, def),
+          acc.fields
+        )
+      | _ => let def = locOf(env, span) in
+          topThen(
+            acc,
+            [occ(name, "value", def, span, "def")],
+            withValue(acc.top, name, def),
+            acc.fields
+          )
+    }
 
 let bindImports = (env: SymEnv, origins: Origins, acc: TopScope, names, i: number) => switch Array.get(i, names) {
   | None => acc
@@ -915,26 +946,27 @@ let ctorFieldTypes = (ctors: [Ast.Ctor]) =>
   ctors |> Array.flatMap(c => c.fields |> Array.map(f => f.fieldType))
 
 let walkStmt = (env: SymEnv, stmt: Ast.Stmt, fields: Map<string, Loc>) => switch stmt {
-  | Ast.SLet(_, _, annot, value, _, _, _) => prefixed(
-      walkAnnot(env, annot),
-      walkExpr(env, value, fields)
-    )
+  | Ast.SLet(_, _, annot, value, _, _, _) => andThen(walkAnnot(
+      env,
+      annot,
+      fields
+    ), fs => walkExpr(env, value, fs))
   | Ast.SExpr(value, _) => walkExpr(env, value, fields)
-  | Ast.SExtern(_, _, _, typeExpr, _, _, _, _, _, _) => walked(
-      walkType(env, typeExpr),
+  | Ast.SExtern(_, _, _, typeExpr, _, _, _, _, _, _) => walkType(
+      env,
+      typeExpr,
       fields
     )
   | Ast.SType(_, _, _, ctors, alias, aliasType, _, _, _) => let aliasTypes = switch alias {
       | Some(afs) => afs |> Array.map(f => f.fieldType)
       | None => []
     } in
-      walked(
-        Array.concat(
-          walkTypes(env, Array.concat(ctorFieldTypes(ctors), aliasTypes), 0),
-          walkAnnot(env, aliasType)
-        ),
+      andThen(walkTypes(
+        env,
+        Array.concat(ctorFieldTypes(ctors), aliasTypes),
+        0,
         fields
-      )
+      ), fs => walkAnnot(env, aliasType, fs))
   | _ => none(fields)
 }
 

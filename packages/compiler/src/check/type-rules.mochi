@@ -171,8 +171,8 @@ let letAnnots = e =>
   ]
 
 // The type expressions a program WRITES — the positions typeExprToType lowers.
-// `let … in` annotations included.
-let writtenTypeExprs = stmts =>
+// `let … in` annotations included; parameter annotations are not (`paramAnnots`).
+export let writtenTypeExprs = stmts =>
   Array.flatMap(
     s => switch s {
       | Ast.SExtern(_, _, _, te, _, _, _, _, _, _) => [te]

@@ -1,5 +1,5 @@
 import type { LocTok } from "../lexer/lexer";
-import type { AliasField, Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, CtorField, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
@@ -17,8 +17,10 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_flatMap,
   _Array_prepend,
   _List_concat,
+  _Map_fromEntries,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -66,6 +68,7 @@ import {
   add,
   concat,
   eq,
+  filter,
   length,
   map,
   reduce,
@@ -75,7 +78,9 @@ import * as Ast from "../ast/ast";
 import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
-import { builtinTypesUsed, declaredTypeNames } from "../codegen/ts-names";
+import { declaredTypeNames } from "../ast/names";
+import { typeChildren } from "../ast/walk";
+import { builtinTypesUsed } from "../codegen/ts-names";
 import {
   RowEmpty,
   RowExtend,
@@ -91,6 +96,8 @@ import { jsDoc } from "../codegen/decls";
 import { foldAliasesAt } from "../infer/schemes";
 import { genericNames } from "./ts-types";
 import * as Schemes from "../infer/schemes";
+import { importedTypes } from "../infer/type-scope";
+import * as TypeScope from "../infer/type-scope";
 import {
   callerOpErrors,
   defaultOpts,
@@ -109,60 +116,17 @@ const writtenQualsIn = (
   te: TypeExpr,
   local: Set<string>,
   acc: Map<string, string>,
-): Map<string, string> => {
-  while (true) {
-    {
-      const $loopMatch = te;
-      if ($loopMatch._tag === "TyName") {
-        return acc;
-      }
-      if ($loopMatch._tag === "TyLit") {
-        return acc;
-      }
-      if ($loopMatch._tag === "TyArrow") {
-        const { from, to } = $loopMatch;
-        const $recur0 = to;
-        const $recur1 = local;
-        const $recur2 = writtenQualsIn(from, local, acc);
-        te = $recur0;
-        local = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch._tag === "TyApp") {
-        const { args } = $loopMatch;
-        return writtenQualsInAll(args, local, acc, 0);
-      }
-      if ($loopMatch._tag === "TyTuple") {
-        const { elems } = $loopMatch;
-        return writtenQualsInAll(elems, local, acc, 0);
-      }
-      if ($loopMatch._tag === "TyList") {
-        const { elem } = $loopMatch;
-        const $recur0 = elem;
-        const $recur1 = local;
-        const $recur2 = acc;
-        te = $recur0;
-        local = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch._tag === "TyUnion") {
-        const { members } = $loopMatch;
-        return writtenQualsInAll(members, local, acc, 0);
-      }
-      if ($loopMatch._tag === "TyQual") {
-        const { alias, name, args } = $loopMatch;
-        return ((acc1: Map<string, string>) => writtenQualsInAll(args, local, acc1, 0))(
-          _Set_has(name, local) || _Map_has(name, acc)
-            ? acc
-            : _Map_set(name, `${alias}.${name}`, acc),
-        );
-      }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+): Map<string, string> =>
+  writtenQualsInAll(
+    typeChildren(te),
+    local,
+    ((_v) =>
+      _v._tag === "TyQual" &&
+      (({ alias, name }) => !_Set_has(name, local) && !_Map_has(name, acc))(_v)
+        ? (({ alias, name }) => _Map_set(name, `${alias}.${name}`, acc))(_v)
+        : acc)(te),
+    0,
+  );
 const writtenQualsInAll = (
   tes: TypeExpr[],
   local: Set<string>,
@@ -423,6 +387,13 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
       const { members, span } = $match;
       return Ast.TyUnion(
         map((m: TypeExpr) => qualifyTe(m, qualify), members),
+        span,
+      );
+    }
+    case "TyFields": {
+      const { fields, span } = $match;
+      return Ast.TyFields(
+        map((f: AliasField) => ({ ...f, fieldType: qualifyTe(f.fieldType, qualify) }), fields),
         span,
       );
     }
@@ -720,6 +691,38 @@ const nsTypeImportsFrom = (stmts: Stmt[], body: string, seen: Set<string>, i: nu
   }
 };
 /**
+ * `import type { Shape } from "./shapes.mochi"` for the types that the body names.
+ * `quals` spells a type that is imported by name as itself (ADR 0274).
+ */
+const namedTypeImports = (stmts: Stmt[], body: string, quals: Map<string, string>): string[] =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SImport": {
+        const { names, from } = $match;
+        return ((_v) =>
+          _v.length === 0
+            ? ([] as string[])
+            : ((used) => [
+                `import type { ${_Str_join(
+                  ", ",
+                  map((n: Name) => n.name, used),
+                )} } from "${mochiDtsSpec(from)}";`,
+              ])(_v))(
+          filter(
+            (n: Name) =>
+              eq(_Map_get(n.name, quals), Some(n.name) as Option<string>) &&
+              _Str_contains(n.name, body),
+            names,
+          ),
+        );
+      }
+      default: {
+        return [] as string[];
+      }
+    }
+  }, stmts);
+/**
  * A recursive non-local alias cannot print structurally: the cycle hole is a
  * bare con (`Node`), and this file never imports that name. Point the hole at
  * the qualified spelling (`Ast.Node`) so the declaration keeps a reference the
@@ -866,10 +869,14 @@ export const emitDtsFromTypedWith: <A>(
   ) => {
     const local: Set<string> = declaredTypeNames(stmts);
     const quals: Map<string, string> = writtenQualsFrom(stmts, local, qualify, 0);
+    const named: string[] = filter(
+      (n: string) => eq(_Map_get(n, quals), Some(n) as Option<string>),
+      _Map_keys(quals),
+    );
     const recs: Map<string, string> = hostTypeRecs(
       dtsTypeNames,
       local,
-      qualConRecs(_Map_keys(quals), quals, aliases, localAliasNames(stmts, aliases), 0),
+      qualConRecs(_Map_keys(quals), quals, aliases, localAliasNames(stmts, aliases, named), 0),
     );
     const types: string[] = typeDeclsTs(
       stmts,
@@ -882,7 +889,7 @@ export const emitDtsFromTypedWith: <A>(
       stmts,
       env,
       aliases,
-      localAliasKeys(stmts, 0, [] as string[]),
+      concat(localAliasKeys(stmts, 0, [] as string[]), named),
       recs,
       quals,
       docs,
@@ -899,7 +906,10 @@ export const emitDtsFromTypedWith: <A>(
       : ([] as string[]);
     const imports: string[] = _Array_concat(
       curry,
-      nsTypeImportsFrom(stmts, body, _Set_fromArray([] as string[]), 0),
+      concat(
+        nsTypeImportsFrom(stmts, body, _Set_fromArray([] as string[]), 0),
+        namedTypeImports(stmts, body, quals),
+      ),
     );
     return length(imports) === 0
       ? body
@@ -1007,16 +1017,28 @@ const qualsFromAliases: <A>(
   },
 );
 /**
- * The graph's contribution to the qualify map: what each namespace alias
- * exports. `emitDtsFromTypedWith` merges this file's own written quals over it.
+ * The graph's contribution to the qualify map: each type that is imported by name,
+ * spelled as itself, and what each namespace alias exports.
+ * `emitDtsFromTypedWith` merges this file's own written quals over it.
  */
 export const qualifierMapOf: <A>(
+  stmts: Stmt[],
   quals: Map<string, { types: Set<string> } & A>,
-  local: Set<string>,
+  named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
 ) => Map<string, string> = _curry(
-  2,
-  <A>(quals: Map<string, { types: Set<string> } & A>, local: Set<string>) =>
-    qualsFromAliases(_Map_keys(quals), quals, local, new Map<string, string>(), 0),
+  3,
+  <A>(
+    stmts: Stmt[],
+    quals: Map<string, { types: Set<string> } & A>,
+    named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
+  ) => {
+    const local: Set<string> = declaredTypeNames(stmts);
+    const imported: [string, string][] = map(
+      ([name, ,]: [string, string]) => _tuple(name, name),
+      filter(([name, ,]: [string, string]) => !_Set_has(name, local), importedTypes(stmts, named)),
+    );
+    return qualsFromAliases(_Map_keys(quals), quals, local, _Map_fromEntries(imported), 0);
+  },
 );
 const emitDtsTextWith$ = (
   src: string,

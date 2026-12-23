@@ -5,7 +5,8 @@ import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
 import { paramBinds } from "../ast/names.mochi"
 import { typeSpan } from "../ast/spans.mochi"
-import { children, stmtExprs } from "../ast/walk.mochi"
+import { children, stmtExprs, typeChildren } from "../ast/walk.mochi"
+import { writtenTypeExprs } from "./type-rules.mochi"
 
 // Collection namespaces are built-in; binding one would shadow `List.map` and
 // desync codegen. A module may declare `Option` or `Result` again, with the
@@ -208,7 +209,17 @@ let repeatErrs = (what, names) =>
   }
 
 let repeatsInParams = (params, sp) =>
-  repeatErrs("parameter", Array.flatMap(p => paramNames(sp, p), params))
+  [
+    ...repeatErrs("parameter", Array.flatMap(p => paramNames(sp, p), params)),
+    ...params |> Array.flatMap(paramAnnots) |> Array.flatMap(repeatsInWritten)
+  ]
+
+let paramAnnots = p => switch p {
+  | Ast.LPSpanned(inner, _) => paramAnnots(inner)
+  | Ast.LPName(_, Some(te)) => [te]
+  | Ast.LPLabeled(_, Some(te), _, _) => [te]
+  | _ => []
+}
 
 let repeatsInExpr = e =>
   [
@@ -224,18 +235,29 @@ let repeatsInExpr = e =>
     ...Array.flatMap(repeatsInExpr, children(e))
   ]
 
-// The fields of a declared record, and the labels of each constructor. A spread has
-// no name, and a field may replace one that it gives (ADR 0154).
+// A spread has no name, and a field may replace one that it gives (ADR 0154).
+let repeatsInFields = (fields: [Ast.AliasField]) =>
+  repeatErrs(
+    "field",
+    fields
+      |> filter(f => !f.spread)
+      |> map(f => { name: f.name, span: f.nameSpan })
+  )
+
+// The record types without a name inside a written type.
+let repeatsInWritten = te =>
+  [
+    ...switch te {
+      | Ast.TyFields(fields, _) => repeatsInFields(fields)
+      | _ => []
+    },
+    ...Array.flatMap(repeatsInWritten, typeChildren(te))
+  ]
+
+// The fields of a declared record, and the labels of each constructor.
 let repeatsInType = stmt => switch stmt {
   | Ast.SType(_, _, _, ctors, alias, _, _, _, _) => [
-      ...alias
-        |> Option.mapOr([], fields =>
-          repeatErrs(
-            "field",
-            fields
-              |> filter(f => !f.spread)
-              |> map(f => { name: f.name, span: f.nameSpan })
-          )),
+      ...alias |> Option.mapOr([], repeatsInFields),
       ...Array.flatMap(
         c =>
           repeatErrs(
@@ -319,5 +341,6 @@ export let nameErrs = stmts =>
     ...Array.flatMap(stmtWordErrs, stmts),
     ...duplicateErrs(stmts),
     ...Array.flatMap(repeatsInType, stmts),
+    ...Array.flatMap(repeatsInWritten, writtenTypeExprs(stmts)),
     ...Array.flatMap(repeatsInExpr, stmtExprs(stmts))
   ]

@@ -230,3 +230,46 @@ test("dts qualifies an inferred imported variant (C5 dts)", () => {
   expect(dts).toContain('import type * as D from "./shapes.mochi";');
   expect(dts).toContain("D.Shape");
 });
+
+test("a record type without a name reads its fields in its own module (ADR 0275)", () => {
+  const files: Record<string, string> = {
+    "shapes.mochi": `export type Point = { x: number }
+export type Kind = | Round | Flat
+export type Shape = { at: { from: Point, kind: Kind }, size?: { w: number } }
+`,
+    "main.mochi": `import * as S from "./shapes"
+export let x = (s: S.Shape) => s.at.from.x
+export let kind = (p: { of: S.Kind }) => p.of
+`,
+  };
+  const r = emitDtsForFileWith(writeGraph(files, "main.mochi"), "@mochi/runtime", defaultOptions);
+  const out = unwrapOk(r);
+  expect(out).toContain("export declare const kind: (p: { of: S.Kind }) => S.Kind;");
+  expect(out).toContain("export declare const x:");
+});
+
+test("dts imports a type by name as the source does (ADR 0274)", () => {
+  const files: Record<string, string> = {
+    "shapes.mochi": `export type Shape = | Circle(number)
+export type Point = { x: number, y: number }
+export type Tree = { v: number, kids: [Tree] }
+`,
+    "main.mochi": `import { Shape, Circle, Point, Tree } from "./shapes"
+export type Holder = { shape: Shape, at: Point, tree?: Tree }
+export let x = (p: Point) => p.x
+export let one = Circle(1)
+`,
+    "far.mochi": `import * as M from "./main"
+export let at = (h: M.Holder) => h.tree
+`,
+  };
+  const dtsOf = (entry: string) =>
+    unwrapOk(emitDtsForFileWith(writeGraph(files, entry), "@mochi/runtime", defaultOptions));
+  expect(dtsOf("main.mochi")).toBe(`import type { Shape, Point, Tree } from "./shapes.mochi";
+export type Holder = { shape: Shape; at: Point; tree?: { v: number; kids: Tree[] } };
+export declare const x: (p: Point) => number;
+export declare const one: Shape;
+`);
+  // The path of an import is not a name that a type can have.
+  expect(dtsOf("far.mochi")).not.toContain("'./shapes'");
+});

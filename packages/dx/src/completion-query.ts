@@ -96,7 +96,7 @@ const importedNamespaceMembers = async (
   if (!imported) return null;
   const graph = await loadGraph(path, src, readFile);
   if (graph._tag === "Err") return null;
-  const targetPath = await resolveImport(path, imported.from);
+  const targetPath = resolveImport(path, imported.from);
   const target = graph.value.find((module) => module.path === targetPath);
   return !target
     ? null

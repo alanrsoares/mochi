@@ -3,6 +3,7 @@
 // Sync: the host reads return a `Result` directly.
 
 import * as Ast from "../ast/ast.mochi"
+import { isHostFile } from "../ast/externs.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parseWith } from "../parser/parser.mochi"
 import * as Plugins from "../extensions/plugin.mochi"
@@ -60,14 +61,26 @@ let parseModule = (path, src, plugins: Option<[Plugins.HostPlugin]>) => switch l
       |> Result.mapErr(e => atPath("parse", path, e))
 }
 
-/// The `from` specs of a module's imports, in source order.
-export let importFroms = stmts =>
+/// The path of the Mochi module that an import names. `bare` is an import with no
+/// names, and only that can name a host file, which gives `None` (ADR 0273).
+export let importPath : string -> string -> bool -> Option<string> = (importer, from, bare) =>
+  bare && isHostFile(from)
+    ? None
+    : let path = resolveImport(importer, from) in
+      bare && !Str.endsWith(".mochi", path) ? None : Some(path)
+
+/// Each Mochi module that `stmts` import, as its `from` and its path, in source
+/// order.
+export let importPaths : string -> [Ast.Stmt] -> [(string, string)] = (importer, stmts) =>
   stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SImport(_, from, _) => [from]
-      | Ast.SImportNs(_, from, _) => [from]
+      | Ast.SImport(names, from, _) => [(from, names == [])]
+      | Ast.SImportNs(_, from, _) => [(from, false)]
       | _ => []
     })
+    |> Array.flatMap(((from, bare)) =>
+      importPath(importer, from, bare)
+        |> Option.mapOr([], path => [(from, path)]))
 
 // The DFS accumulator: `state` marks each path "loading" (on the stack, so
 // re-entry is a cycle) or "done"; `order` collects modules in dependency order.
@@ -82,8 +95,7 @@ let visit = (path, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch Ma
       | Err(_) => Err(placeless("check", "cannot read module '${path}'"))
       | Ok(src) => let? stmts = parseModule(path, src, plugins) in
         let? deps = visitAll(
-          importFroms(stmts),
-          path,
+          importPaths(path, stmts) |> map(((_, dep)) => dep),
           { ...acc, state: Map.set(path, "loading", acc.state) },
           plugins
         ) in
@@ -96,15 +108,10 @@ let visit = (path, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch Ma
     }
 }
 
-// Visit each dep spec, resolved against `importer`.
-let visitAll = (froms, importer, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch froms {
+let visitAll = (paths, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch paths {
   | [] => Ok(acc)
-  | [from, ...rest] => let? next = visit(
-      resolveImport(importer, from),
-      acc,
-      plugins
-    ) in
-      visitAll(rest, importer, next, plugins)
+  | [path, ...rest] => let? next = visit(path, acc, plugins) in
+      visitAll(rest, next, plugins)
 }
 
 /// loadGraphWith : string -> Option [Plugin] -> Result [Loaded] MErr

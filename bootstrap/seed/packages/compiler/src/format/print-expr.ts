@@ -46,6 +46,7 @@ import {
   _Array_take,
   _List_concat,
   _Option_exists,
+  _Option_isNone,
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
@@ -65,7 +66,7 @@ import {
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, PIPE_PREC } from "../ast/operators";
 import { showTypeExpr } from "../ast/show-type-expr";
-import { exprSpan } from "../ast/spans";
+import { exprSpan, restOfBlock } from "../ast/spans";
 import { cat, flat, group, hardline, indent, join, line, softline, txt } from "../doc/doc";
 import { runFormatDocHooks, runFormatHooks } from "../extensions/extensions";
 import { escStrBody, strLit } from "../lexer/str-scan";
@@ -436,6 +437,14 @@ const letHeadText = (ctx: FmtCtx, head: LetHead): string => {
   }
 };
 /**
+ * `let x = v` and then `end`, which comes before a comment that ends the
+ * value's line.
+ */
+const bindD = (ctx: FmtCtx, head: LetHead, value: Expr, end: string): Doc => {
+  const valueD: Doc = cat([bareD(ctx, value, false), txt(end)]);
+  return afterD(ctx, `${letHeadText(ctx, head)} =`, " ", value, valueD);
+};
+/**
  * `let x = v in body`; when it overflows, `in` stays at the end of the value
  * line. A chain of `let … in let … in …` stays left-aligned, but a terminal
  * non-let body indents under `in` so a ternary branch's payload looks bound.
@@ -443,23 +452,48 @@ const letHeadText = (ctx: FmtCtx, head: LetHead): string => {
 const letD = (ctx: FmtCtx, head: LetHead, value: Expr, body: Expr): Doc => {
   const rest: Doc = cat([line, exprD$(ctx, body)]);
   const chained: boolean = ((_v) => (_v._tag === "SfLet" ? true : false))(formOf(ctx, body));
-  const valueD: Doc = cat([bareD(ctx, value, false), txt(" in")]);
-  return group(
-    cat([
-      afterD(ctx, `${letHeadText(ctx, head)} =`, " ", value, valueD),
-      chained ? rest : indent(rest),
-    ]),
+  return group(cat([bindD(ctx, head, value, " in"), chained ? rest : indent(rest)]));
+};
+const stmtsD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
+  join(
+    cat([txt(";"), hardline]),
+    map((x: Expr) => stmtD(ctx, x), exprs),
   );
+/**
+ * `let x = v;` and the statements that see `x` (ADR 0272), or an expression.
+ */
+const stmtD = (ctx: FmtCtx, e: Expr): Doc => {
+  const $match = formOf(ctx, e);
+  switch ($match._tag) {
+    case "SfLet": {
+      const { _0: head, _1: value, _2: body } = $match;
+      const $match$ = restOfBlock(body);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: rest } = $match$;
+          return noted(ctx, e, cat([bindD(ctx, head, value, ";"), hardline, stmtsD(ctx, rest)]));
+        }
+        case "None": {
+          return exprD$(ctx, e);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      return exprD$(ctx, e);
+    }
+  }
 };
-const doBlockD = (ctx: FmtCtx, exprs: Expr[]): Doc => {
-  const stmts: Doc[] = map((x: Expr) => exprD$(ctx, x), exprs);
-  return cat([
-    txt("{"),
-    indent(cat([hardline, join(cat([txt(";"), hardline]), stmts)])),
-    hardline,
-    txt("}"),
-  ]);
-};
+const doBlockD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
+  cat([txt("{"), indent(cat([hardline, stmtsD(ctx, exprs)])), hardline, txt("}")]);
+/**
+ * After `=>`, the parser reads `{` as a block only when it finds a `;` there, so
+ * a block with one expression keeps its `do`: `n => { n }` is a record.
+ */
+const needsDo: (exprs: Expr[]) => boolean = (exprs: Expr[]) =>
+  ((_v) => (_v.length === 1 ? (([only]) => _Option_isNone(restOfBlock(only)))(_v) : false))(exprs);
 const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
   const head: string = `${paramsText(ctx, params)} =>`;
   const sp: SpanAt = exprSpan(body);
@@ -473,7 +507,11 @@ const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
           ? cat([txt(`${head} `), exprD$(ctx, body)])
           : ((_v) =>
               _v._tag === "SfDo"
-                ? (({ _0: exprs }) => cat([txt(`${head} `), commented(doBlockD(ctx, exprs))]))(_v)
+                ? (({ _0: exprs }) =>
+                    cat([
+                      txt(needsDo(exprs) ? `${head} do ` : `${head} `),
+                      commented(doBlockD(ctx, exprs)),
+                    ]))(_v)
                 : below())(formOf(ctx, body)))(body);
 };
 /**

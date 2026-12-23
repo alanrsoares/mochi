@@ -27,7 +27,11 @@ import type {
 import { readFile, resolveImport } from "./host.mjs";
 
 export type { CompilerOptions };
-export { defaultOptions, editorOptions };
+export { defaultOptions, editorOptions, resolveImport };
+
+/** The paths of the Mochi modules that a module's statements import, in source order. */
+export const importedModules = (path: string, stmts: Stmt[]): string[] =>
+  seed.importPaths(path, stmts).map(([, dep]) => dep);
 
 /** A parsed graph module. `src` travels so each file's `"use open"` is visible. */
 export type CompilerGraphModule = { path: string; src: string; stmts: Stmt[] };
@@ -118,9 +122,11 @@ export const graphFiles = (entry: string): readonly string[] => {
     const src = readFile(file);
     if (src._tag === "Err") continue;
     // Space and line comments may stand between `from` and its string.
-    for (const [, from = ""] of src.value.matchAll(/\bfrom(?:\s|\/\/[^\n]*)*"([^"]+)"/g)) {
-      const dep = resolveImport(file, from);
-      if (dep.endsWith(".mochi")) files.add(dep);
+    for (const [, word, from = ""] of src.value.matchAll(
+      /\b(from|import)(?:\s|\/\/[^\n]*)*"([^"]+)"/g,
+    )) {
+      const dep = seed.importPath(file, from, word === "import");
+      if (dep._tag === "Some" && dep.value.endsWith(".mochi")) files.add(dep.value);
     }
   }
   return [...files];

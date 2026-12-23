@@ -163,35 +163,6 @@ export const createRecoveryGraphCache = (): CompilerRecoveryGraphCache => ({
 /** Memo key for one module's parse. */
 const parseKey = (path: string, src: string): string => JSON.stringify([path, src]);
 
-/** The resolver both graph walks use: `.mochi` siblings, then package exports. */
-const graphResolver = async (): Promise<(from: string, spec: string) => string> => {
-  const { createRequire } = await import("node:module");
-  const { dirname, resolve } = await import("node:path");
-  return (from, spec) => {
-    if (spec.startsWith(".") || spec.startsWith("/"))
-      return resolve(dirname(from), `${spec.replace(/\.mochi$/, "")}.mochi`);
-    try {
-      return createRequire(from).resolve(spec);
-    } catch {
-      return resolve(dirname(from), `${spec}.mochi`);
-    }
-  };
-};
-
-/** The module path an `import … from spec` in `from` resolves to, as the bootstrap graph resolves it. */
-export const resolveImport = async (from: string, spec: string): Promise<string> =>
-  (await graphResolver())(from, spec);
-
-/** The paths a module's `import` statements resolve to. */
-const importsOf = (
-  path: string,
-  stmts: readonly GraphStmt[],
-  resolveImport: (from: string, spec: string) => string,
-): string[] =>
-  stmts
-    .filter((stmt) => stmt._tag === "SImport" || stmt._tag === "SImportNs")
-    .map((stmt) => resolveImport(path, stmt.from!));
-
 import { inferTypesSync } from "../compile/sync.ts";
 import {
   type CompilerGraphModule,
@@ -199,6 +170,7 @@ import {
   exportedOrigins,
   freshInferGraphState,
   freshRecoveryGraphState,
+  importedModules,
   inferGraphTypesFrom,
   inferSliceOf,
   mergeInferStates,
@@ -219,6 +191,7 @@ export {
   emitDtsForFile,
   exportedOrigins,
   inferGraphTypes,
+  resolveImport,
   symbolIndex,
   symbolOccurrences,
 } from "./host.ts";
@@ -264,7 +237,6 @@ const loadGraphWith = (
 ): ResultAsync<LoadedModule[], CompilerDiagnostic> =>
   ResultAsync.defer(async () => {
     const { resolve } = await import("node:path");
-    const resolveImport = await graphResolver();
     const entryPath = resolve(entry);
     const loaded = new Map<string, LoadedModule>();
     const visiting = new Set<string>();
@@ -284,7 +256,7 @@ const loadGraphWith = (
       }
       const parsed = parseSource(abs, text, plugins, parses);
       if (parsed._tag === "Err") return parsed.error;
-      const deps = importsOf(abs, parsed.value, resolveImport);
+      const deps = importedModules(abs, parsed.value);
       for (const dep of deps) {
         const error = await visit(dep);
         if (error) return error;
@@ -500,7 +472,6 @@ export const checkGraphRecovering = async (
   plugins?: readonly CompilerPlugin[],
 ): Promise<CompilerDiagnostic[]> => {
   const { resolve } = await import("node:path");
-  const resolveImport = await graphResolver();
   const entryPath = resolve(entry);
   const entryParsed = recoverSource(entryPath, src, plugins, cache?.parses);
   if (entryParsed._tag === "Err") return [entryParsed.error];
@@ -545,7 +516,7 @@ export const checkGraphRecovering = async (
     }
     for (const error of parsed.value.diagnostics)
       dependencyErrors.push({ ...error, path: absolute });
-    const deps = importsOf(absolute, parsed.value.stmts, resolveImport);
+    const deps = importedModules(absolute, parsed.value.stmts);
     for (const dep of deps) await visit(dep);
     visiting.delete(absolute);
     loaded.set(absolute, { path: absolute, src: source, stmts: parsed.value.stmts, deps });

@@ -289,6 +289,17 @@ let linkModule = (st: LinkState, m: LinkModule, tail: Option<string>) =>
             []
           )
         ]
+      | Ast.SImport([], from, sp) when !Map.has(from, m.deps) => [
+          (
+            s,
+            [
+              errAt(
+                "wasm: cannot import '${from}', which is not a Mochi module",
+                sp
+              )
+            ]
+          )
+        ]
       | Ast.SImport(_, _, _) => []
       | Ast.SImportNs(_, _, _) => []
       | other => [(other, [])]

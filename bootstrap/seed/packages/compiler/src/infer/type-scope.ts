@@ -1,4 +1,4 @@
-import type { AliasField, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, St } from "./types";
 import type { AliasInfo } from "./schemes";
 
@@ -16,6 +16,7 @@ import {
   Some,
   _Array_flatMap,
   _Map_get,
+  _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
@@ -24,6 +25,7 @@ import {
   _PMap,
   _P_MIN,
   _Set_fromArray,
+  _Set_has,
   _curry,
   _eqHash,
   _hashStr,
@@ -42,10 +44,13 @@ import {
   _pPut,
   _pSame,
   _setAdd,
+  _tuple,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { declaredTypeNames } from "../ast/names";
 import * as Schemes from "./schemes";
 
 /**
@@ -154,81 +159,72 @@ const qualifyTe: <A>(te: TypeExpr, alias: string, from: Map<string, A>) => TypeE
           ? Ast.TyQual(alias, `${inner}.${name}`, nsp, args1, sp)
           : Ast.TyQual(inner, name, nsp, args1, sp);
       }
+      case "TyFields": {
+        const { fields, span: sp } = $match;
+        return Ast.TyFields(
+          map((f: AliasField) => qualifyField(f, alias, from), fields),
+          sp,
+        );
+      }
       default: {
         return te;
       }
     }
   },
 );
-const qualifyField: <A, B>(
-  fld: { fieldType: TypeExpr } & B,
-  alias: string,
-  from: Map<string, A>,
-) => { fieldType: TypeExpr } & B = _curry(
-  3,
-  <A, B>(fld: { fieldType: TypeExpr } & B, alias: string, from: Map<string, A>) => ({
+const qualifyField: <A>(fld: AliasField, alias: string, from: Map<string, A>) => AliasField =
+  _curry(3, <A>(fld: AliasField, alias: string, from: Map<string, A>) => ({
     ...fld,
     fieldType: qualifyTe(fld.fieldType, alias, from),
-  }),
-);
-const qualifyInfo: <A, B, C, D>(
-  info: { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & C)[]; params: A } & D,
+  }));
+const qualifyInfo: <B, C>(
+  info: { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & C,
   alias: string,
   from: Map<string, B>,
-) => { params: A; fields: ({ fieldType: TypeExpr } & C)[]; expr: Option<TypeExpr> } = _curry(
+) => AliasInfo = _curry(
   3,
-  <A, B, C, D>(
-    info: { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & C)[]; params: A } & D,
+  <B, C>(
+    info: { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & C,
     alias: string,
     from: Map<string, B>,
   ) => ({
     params: info.params,
-    fields: map((f: { fieldType: TypeExpr } & C) => qualifyField(f, alias, from), info.fields),
+    fields: map((f: AliasField) => qualifyField(f, alias, from), info.fields),
     expr: _Option_map((te: TypeExpr) => qualifyTe(te, alias, from), info.expr),
   }),
 );
-const qualAliasSeedFrom: <A, B, C>(
+const qualAliasSeedFrom: <B>(
   names: string[],
   alias: string,
-  from: Map<
-    string,
-    { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & B)[]; params: A } & C
-  >,
-  acc: Map<string, { params: A; fields: ({ fieldType: TypeExpr } & B)[]; expr: Option<TypeExpr> }>,
-) => Map<string, { params: A; fields: ({ fieldType: TypeExpr } & B)[]; expr: Option<TypeExpr> }> =
-  _curry(
-    4,
-    <A, B, C>(
-      names: string[],
-      alias: string,
-      from: Map<
-        string,
-        { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & B)[]; params: A } & C
-      >,
-      acc: Map<
-        string,
-        { params: A; fields: ({ fieldType: TypeExpr } & B)[]; expr: Option<TypeExpr> }
-      >,
-    ) =>
-      ((_v) =>
-        _v.length === 0
-          ? acc
-          : _v.length >= 1
-            ? (([n, ...rest]) =>
-                qualAliasSeedFrom(
-                  rest,
-                  alias,
-                  from,
-                  _Option_match(
-                    _Map_get(n, from),
-                    () => acc,
-                    (info) => _Map_set(`${alias}.${n}`, qualifyInfo(info, alias, from), acc),
-                  ),
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(names),
-  );
+  from: Map<string, { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & B>,
+  acc: Map<string, AliasInfo>,
+) => Map<string, AliasInfo> = _curry(
+  4,
+  <B>(
+    names: string[],
+    alias: string,
+    from: Map<string, { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & B>,
+    acc: Map<string, AliasInfo>,
+  ) =>
+    ((_v) =>
+      _v.length === 0
+        ? acc
+        : _v.length >= 1
+          ? (([n, ...rest]) =>
+              qualAliasSeedFrom(
+                rest,
+                alias,
+                from,
+                _Option_match(
+                  _Map_get(n, from),
+                  () => acc,
+                  (info) => _Map_set(`${alias}.${n}`, qualifyInfo(info, alias, from), acc),
+                ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(names),
+);
 const qualAliasSeed = (
   stmts: Stmt[],
   quals: Map<string, QualScope>,
@@ -256,18 +252,93 @@ const qualAliasSeed = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(stmts);
-const scopeAliases$ = (stmts: Stmt[], quals: Map<string, QualScope>): Map<string, AliasInfo> =>
-  aliasMapFrom(stmts, qualAliasSeed(stmts, quals, new Map<string, AliasInfo>()));
+const scopeAliases$ = (
+  stmts: Stmt[],
+  quals: Map<string, QualScope>,
+  named: Map<string, QualScope>,
+): Map<string, AliasInfo> =>
+  aliasMapFrom(
+    stmts,
+    namedAliasSeed(stmts, named, qualAliasSeed(stmts, quals, new Map<string, AliasInfo>())),
+  );
 /**
  * Every record alias a module's own type expressions can name: its
- * declarations plus each namespace import's, qualified (`Types.St`). An
+ * declarations, each one it imports by name (`named`, by import path, ADR 0274),
+ * plus each namespace import's, qualified (`Types.St`). An
  * importer seeds from THIS map rather than the dep's declarations alone, so a
  * qualified name inside a dep's alias still expands (`Infer.Types.St`).
  */
 export const scopeAliases: _Curry<
-  [stmts: Stmt[], quals: Map<string, QualScope>],
+  [stmts: Stmt[], quals: Map<string, QualScope>, named: Map<string, QualScope>],
   Map<string, AliasInfo>
-> = _curry(2, scopeAliases$);
+> = _curry(3, scopeAliases$);
+const importedTypes$ = (stmts: Stmt[], named: Map<string, QualScope>): [string, string][] =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SImport": {
+        const { names, from } = $match;
+        const $match$ = _Map_get(from, named);
+        switch ($match$._tag) {
+          case "None": {
+            return [] as [string, string][];
+          }
+          case "Some": {
+            const { value: dep } = $match$;
+            return _Array_flatMap(
+              (n: Name) =>
+                _Set_has(n.name, dep.types) ? [_tuple(n.name, from)] : ([] as [string, string][]),
+              names,
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        return [] as [string, string][];
+      }
+    }
+  }, stmts);
+/**
+ * Each type that a module imports by name, with the path of its import.
+ */
+export const importedTypes: _Curry<
+  [stmts: Stmt[], named: Map<string, QualScope>],
+  [string, string][]
+> = _curry(2, importedTypes$);
+const namedKey: (from: string) => string = (from: string) => `'${from}'`;
+const namedAliasSeed = (
+  stmts: Stmt[],
+  named: Map<string, QualScope>,
+  acc: Map<string, AliasInfo>,
+): Map<string, AliasInfo> => {
+  const local: Set<string> = declaredTypeNames(stmts);
+  return reduce(
+    _curry(2, (out: Map<string, AliasInfo>, [name, from]: [string, string]) => {
+      const dep: QualScope = _Map_getOr(
+        { types: new Set<string>(), aliases: new Map<string, AliasInfo>() },
+        from,
+        named,
+      );
+      const key: string = namedKey(from);
+      return ((_v) =>
+        _v._tag === "Some" && (({ value: info }) => !_Set_has(name, local))(_v)
+          ? (({ value: info }) =>
+              _Map_set(
+                name,
+                qualifyInfo(info, key, dep.aliases),
+                _Map_has(`${key}.${name}`, out)
+                  ? out
+                  : qualAliasSeedFrom(_Map_keys(dep.aliases), key, dep.aliases, out),
+              ))(_v)
+          : out)(_Map_get(name, dep.aliases));
+    }),
+    acc,
+    importedTypes$(stmts, named),
+  );
+};
 const exportedTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
   _Set_fromArray(
     _Array_flatMap(
@@ -279,15 +350,16 @@ const exportedTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
       stmts,
     ),
   );
-const typeScope$ = (stmts: Stmt[], quals: Map<string, QualScope>): QualScope => ({
-  types: exportedTypeNames(stmts),
-  aliases: scopeAliases$(stmts, quals),
-});
+const typeScope$ = (
+  stmts: Stmt[],
+  quals: Map<string, QualScope>,
+  named: Map<string, QualScope>,
+): QualScope => ({ types: exportedTypeNames(stmts), aliases: scopeAliases$(stmts, quals, named) });
 /**
  * What a module publishes to an importer of its types. `aliases` includes the
  * ones it imports itself, so resolution stays transitive.
  */
-export const typeScope: _Curry<[stmts: Stmt[], quals: Map<string, QualScope>], QualScope> = _curry(
-  2,
-  typeScope$,
-);
+export const typeScope: _Curry<
+  [stmts: Stmt[], quals: Map<string, QualScope>, named: Map<string, QualScope>],
+  QualScope
+> = _curry(3, typeScope$);

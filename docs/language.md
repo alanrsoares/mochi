@@ -48,6 +48,18 @@ let draw = ctx => {
 }
 ```
 
+A `let` in a block can end with `;`, and then its name is in scope for the
+statements after it ([ADR 0272](adr/0272-a-let-statement-in-a-block.md)). `let?`,
+`let!` and a tuple `let` work in the same way:
+
+```mochi
+let report = n => {
+  let doubled = n * 2;
+  log(show(doubled));
+  doubled + 1
+}
+```
+
 The formatter canonicalizes a nested `let _ = … in` chain to `do { … }`, and
 uses the brace form for arrow bodies. Because `{ field: value }` remains a
 record-valued arrow body, braces select sequencing only when they contain a
@@ -136,6 +148,9 @@ an optional field is expected; the reverse is not
 same holds for what an annotated lambda returns
 ([ADR 0270](adr/0270-a-lambda-returns-its-annotated-type.md)). JS emit leaves the field
 absent at runtime.
+
+A record type can stand in a place that takes a type, without a name
+([ADR 0275](adr/0275-a-record-type-without-a-name.md)): `(p: { x: number, y?: string }) => p.x`.
 
 A record literal, a record type and a constructor name each field once: `{ a: 1, a: 2 }` is an
 error. A field that replaces one of a `...` spread is not.
@@ -301,8 +316,14 @@ let sum = (xs) =>
 
 `recur` outside a loop, outside tail position, with the wrong arity, or beyond
 a lambda boundary is a check error; `recur` always targets the *nearest*
-enclosing loop. For iteration purely for effect, use
-`Array.forEach : (a -> unit) -> [a] -> unit` with `ignore` (ADR 0054).
+enclosing loop. For an effect on each item, use
+`Array.forEach : (a -> unit) -> [a] -> unit` (ADR 0054). A loop that is only for effects
+ends with `()`, so it is a statement and needs no `ignore`:
+
+```mochi
+let times = (count, draw) =>
+  loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
+```
 
 A function that calls itself in tail position with all of its arguments
 usually emits the same `while` loop, so it does not grow the stack on JS
@@ -499,3 +520,13 @@ to the following binding and surface in hover and `.d.ts`, and namespace imports
 A named import does not leak sibling constructors; `import * as S` does not
 seed bare `| Circle` — write `| S.Circle`. Fast pipe `->` is method-call tight
 (tighter than `++` / `+` / `*`); `|>` stays pipeline-loose ([ADR 0073](adr/0073-fast-pipe-precedence.md)).
+
+A named import brings a value, a constructor or a type: `import { Shape, Circle } from
+"./shapes"`. A type and its constructor can have one name, and the import brings both. A
+type has no runtime value, so the output does not import it
+([ADR 0274](adr/0274-a-type-is-imported-by-name.md)).
+
+`import "./start"` runs a module and binds no name. A path with an extension that is not
+`.mochi`, such as `import "./index.css"`, names a host file: the output imports it in the
+same place, and a build for WebAssembly is an error
+([ADR 0273](adr/0273-an-import-for-effects.md)).

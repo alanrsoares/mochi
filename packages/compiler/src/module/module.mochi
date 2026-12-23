@@ -5,7 +5,6 @@
 import { index, indexWith, originsOf } from "../check/symbols.mochi"
 import { codegenWith } from "../codegen/codegen.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
-import { declaredTypeNames } from "../codegen/ts-names.mochi"
 import * as Compile from "../compile/compile.mochi"
 import {
   emitDtsFromTypedWith,
@@ -21,7 +20,11 @@ import {
 import { checkGraph } from "./check-graph.mochi"
 import { loadGraphWith } from "./load.mochi"
 import { emitTsGraph } from "./ts-graph.mochi"
-import { mergeMap, typeGraphFrom } from "./type-module.mochi"
+import {
+  mergeMap,
+  typeGraphFrom,
+  withoutTypeImports
+} from "./type-module.mochi"
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph.mochi"
 // Editor queries and portable wasm. Hosts take them from the bundles; these
 // imports put them in the graph that `driver.mochi` reaches, which is what the
@@ -66,7 +69,7 @@ let emitJs = (m, opts: Compile.Opts) =>
   {
     path: m.loaded.path,
     js: codegenWith(
-      m.program.stmts,
+      withoutTypeImports(m),
       m.keys,
       opts.runtime,
       namespaceRuntime,
@@ -130,7 +133,7 @@ export let emitDtsForFileWith = (entry, runtimeImport, opts: Compile.Opts) =>
             m.program.stmts,
             m.program.env,
             aliases,
-            qualifierMapOf(m.imports.quals, declaredTypeNames(m.loaded.stmts)),
+            qualifierMapOf(m.loaded.stmts, m.imports.quals, m.imports.named),
             runtimeImport,
             opts.docs,
             dtsHooksFor(opts.plugins),

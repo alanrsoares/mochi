@@ -306,7 +306,7 @@ const letAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
       : ([] as TypeExpr[]))(e),
   ..._Array_flatMap(letAnnots, children(e)),
 ];
-const writtenTypeExprs: (stmts: Stmt[]) => TypeExpr[] = (stmts: Stmt[]) =>
+export const writtenTypeExprs: (stmts: Stmt[]) => TypeExpr[] = (stmts: Stmt[]) =>
   _Array_flatMap((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {

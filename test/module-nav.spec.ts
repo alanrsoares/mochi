@@ -69,11 +69,19 @@ test("moduleDefinitionAt opens an extern's host export", async () => {
 
 test("module path links cover each complete quoted specifier", () => {
   const src =
-    'import { point } from "./geometry.mochi"\nextern log : string -> string = "./host.mjs" "log"\n';
+    'import { point } from "./geometry.mochi"\nextern log : string -> string = "./host.mjs" "log"\nimport "./index.css"\nimport "./start"\n';
   const links = modulePathLinksAt(src, "/project/src/main.mochi");
   expect(links.map((link) => src.slice(link.span.start, link.span.end))).toEqual([
     '"./geometry.mochi"',
     '"./host.mjs"',
+    '"./index.css"',
+    '"./start"',
+  ]);
+  expect(links.map((link) => link.target.path)).toEqual([
+    "/project/src/geometry.mochi",
+    "/project/src/host.mjs",
+    "/project/src/index.css",
+    "/project/src/start.mochi",
   ]);
 });
 
@@ -151,4 +159,14 @@ test("bootstrap workspace symbols find across the graph", async () => {
   const main = await read(mainPath);
   const hits = await workspaceSymbolsFromGraph(mainPath, "hyp", read, main);
   expect(hits.some((h) => h.name === "hypot" && h.path === geomPath)).toBe(true);
+});
+
+test("a type imported by name goes to its declaration (ADR 0274)", async () => {
+  const dep = "export type User = User(string)\n";
+  const src = 'import { User } from "./models"\nlet f = (u: User) => u\n';
+  const readBoth = async (file: string): Promise<string> =>
+    file.endsWith("models.mochi") ? dep : src;
+  const path = "/project/src/main.mochi";
+  const def = await moduleDefinitionAt(path, src, src.lastIndexOf("User") + 1, readBoth);
+  expect(def).toEqual({ path: "/project/src/models.mochi", span: { start: 12, end: 16 } });
 });

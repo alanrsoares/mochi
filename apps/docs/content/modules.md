@@ -38,13 +38,30 @@ This is useful when two modules use the same names.
 
 ## Import a type
 
-The cases of a variant are imported by name, like values. To name a type of another module, import the whole module:
+A type is imported by name, like a value:
 
 ```mochi:label.mochi
-import * as Shapes from "./shapes"
+import { Shape, area } from "./shapes"
 
-export let label : Shapes.Shape -> string = shape => "area ${show(Shapes.area(shape))}"
+export let label : Shape -> string = shape => "area ${show(area(shape))}"
 ```
+
+The type does not bring its cases. Import the cases that you use, as `main.mochi` does with `Rect`. If a type and its case have the same name, the import brings both.
+
+After `import * as Shapes`, the type is `Shapes.Shape`.
+
+## Import a file for its effects
+
+`import` with only a path runs the file and gives you no names. It works for a Mochi module, and for a stylesheet or a JavaScript file:
+
+```mochi
+import "./start"
+import "./index.css"
+```
+
+A path with an extension other than `.mochi` goes to the output as you wrote it. Your bundler or your runtime loads that file. The imports in the output have the same order as in the source.
+
+TypeScript checks these imports too. With Vite, `vite/client` has the types for stylesheets.
 
 ## Rules
 

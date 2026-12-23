@@ -2,6 +2,7 @@
 // declarations, the imports, or the inferred types. Hosts choose the order and add prelude docs.
 import * as Ast from "../ast/ast.mochi"
 import { typeSpan } from "../ast/spans.mochi"
+import { typeChildren } from "../ast/walk.mochi"
 import * as Lexer from "../lexer/lexer.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
@@ -92,17 +93,6 @@ let hoverOf : [Candidate] -> number -> Option<Hover> = (candidates, offset) =>
 
 let undocumented = (code: string) => { code, doc: None }
 
-let typeParts = (t: Ast.TypeExpr) => switch t {
-  | Ast.TyArrow(from, to, _) => [from, to]
-  | Ast.TyApp(_, args, _) => args
-  | Ast.TyQual(_, _, _, args, _) => args
-  | Ast.TyTuple(elems, _) => elems
-  | Ast.TyList(elem, _) => [elem]
-  | Ast.TyUnion(members, _) => members
-  | Ast.TyLit(_, _) => []
-  | Ast.TyName(_, _) => []
-}
-
 // A written type and every type inside it, the outer one first.
 let inType : Ast.TypeExpr -> [Candidate] = t =>
   Array.prepend(
@@ -110,7 +100,10 @@ let inType : Ast.TypeExpr -> [Candidate] = t =>
       span: typeSpan(t),
       text: () => undocumented(renderHoverTypeExpr(t, "type "))
     },
-    typeParts(t) |> Array.flatMap(inType)
+    switch t {
+      | Ast.TyFields(fields, _) => fields |> Array.flatMap(inAliasField)
+      | _ => typeChildren(t) |> Array.flatMap(inType)
+    }
   )
 
 let inAliasField : Ast.AliasField -> [Candidate] = f =>
@@ -179,7 +172,13 @@ export let importHoverAt : [Ast.Stmt] -> Map<string, Schemes.Scheme> -> number -
           ]
         | Ast.SImport(names, from, _) => names
             |> Array.flatMap(n => switch Map.get(n.name, imports) {
-              | None => []
+              | None => [
+                  {
+                    span: n.span,
+                    text: () =>
+                      undocumented("import { ${n.name} }\nfrom ${show(from)}")
+                  }
+                ]
               | Some(scheme) => [
                   {
                     span: n.span,

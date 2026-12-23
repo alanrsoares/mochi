@@ -58,6 +58,18 @@ test("an exported binding's type crosses the boundary", async () => {
   if (isErr(r)) expect(unwrapErr(r)[0]!.message).toContain("cannot unify");
 });
 
+test("a component from a namespace has its props checked", () => {
+  const main = (tag: string) => ({
+    "/p/ui.mochi":
+      "type P = { label: string }\nexport let Card = (props: P) => <b>{props.label}</b>\n",
+    "/p/main.mochi": `import * as Ui from "./ui"\nlet el = ${tag}\n`,
+  });
+  const ok = unwrapOk(build(main('<Ui.Card label="x" />'), "/p/main.mochi"));
+  expect(jsFor(ok, "main.mochi")).toContain('h(Ui.Card, { label: "x" }, [])');
+  const bad = build(main("<Ui.Card label={1} />"), "/p/main.mochi");
+  expect(unwrapErr(bad)[0]!.message).toContain("cannot unify");
+});
+
 test("a polymorphic export instantiates fresh at each use site", async () => {
   const files = {
     "/p/id.mochi": "export let id = x => x\n",
@@ -348,4 +360,77 @@ test('a "use open" entry does not reuse its lenient dependency inference', async
     (await diagnose(files, "/open.mochi")).map((d) => d.message),
   );
   expect(asEntry.some((d) => d.message.includes("hostGlobal"))).toBe(true);
+});
+
+// ADR 0273: `import "./x"` runs a file and binds nothing.
+test("an import for effects keeps its place and its host path", async () => {
+  const files = {
+    "/p/start.mochi": 'extern log : string -> () = global "console" "log"\nlog("start")\n',
+    "/p/a.mochi": "export let a = 1\n",
+    "/p/main.mochi":
+      'import "./setup.js"\nimport "./start"\nimport { a } from "./a"\nimport "./index.css"\nimport "@scope/pkg/theme.css"\nexport let b = a\n',
+  };
+  const outs = unwrapOk(build(files, "/p/main.mochi"));
+  expect(outs.map((o) => o.path)).toEqual(["/p/start.mochi", "/p/a.mochi", "/p/main.mochi"]);
+  expect(jsFor(outs, "main.mochi")).toStartWith(
+    'import "./setup.js";\nimport "./start.js";\nimport { a } from "./a.js";\nimport "./index.css";\nimport "@scope/pkg/theme.css";\n',
+  );
+  expect(await diagnose(files, "/p/main.mochi")).toEqual([]);
+});
+
+test("an import for effects reads the module that it names", async () => {
+  const files = { "/p/bad.mochi": 'let x = 1 + "a"\n', "/p/main.mochi": 'import "./bad"\n' };
+  expect(unwrapErr(build(files, "/p/main.mochi"))[0]!.message).toContain("cannot unify");
+  const missing = build({ "/p/main.mochi": 'import "./none"\n' }, "/p/main.mochi");
+  expect(unwrapErr(missing)[0]!.message).toContain("cannot read module");
+  const [error] = await diagnose(files, "/p/main.mochi");
+  expect(error!.message).toContain("module './bad' failed to compile");
+});
+
+// ADR 0274: `import { T }` can name a type.
+const MODELS = `export type Point = { x: number, y: number }
+type Style = { fill: string }
+export type Mark = { at: Point, style?: Style }
+export type User = User(string)
+type Hidden = { h: number }
+`;
+
+test("a type is imported by name", async () => {
+  const files = {
+    "/p/models.mochi": MODELS,
+    "/p/main.mochi": `import { Point, Mark, User } from "./models"
+export let left = (m: Mark) => m.at.x
+export let name = (u: User) => switch u { | User(n) => n }
+export let p : Point = { x: 1, y: 2 }
+export let v = left({ at: p, style: { fill: "red" } })
+`,
+    "/p/types.mochi": `import { Point } from "./models"\nexport let f = (p: Point) => p.y\n`,
+  };
+  const outs = unwrapOk(build(files, "/p/main.mochi"));
+  // Only `User` is also a value.
+  expect(jsFor(outs, "main.mochi")).toContain('import { User } from "./models.js";');
+  expect(jsFor(unwrapOk(build(files, "/p/types.mochi")), "types.mochi")).not.toContain("import");
+  expect(await diagnose(files, "/p/main.mochi")).toEqual([]);
+});
+
+test.each([
+  [
+    "a type is not a value",
+    'import { Point } from "./models"\nlet a = Point\n',
+    "unbound variable 'Point'",
+  ],
+  ["a private type", 'import { Hidden } from "./models"\n', "has no export 'Hidden'"],
+  [
+    "a type that the file declares too",
+    'import { Point } from "./models"\ntype Point = { z: number }\n',
+    "duplicate type 'Point'",
+  ],
+  [
+    "the shape of the type",
+    'import { Point } from "./models"\nlet p : Point = { x: 1 }\n',
+    "missing",
+  ],
+])("an import of a type reports %s", (_, main, message) => {
+  const r = build({ "/p/models.mochi": MODELS, "/p/main.mochi": main }, "/p/main.mochi");
+  expect(unwrapErr(r)[0]!.message).toContain(message);
 });

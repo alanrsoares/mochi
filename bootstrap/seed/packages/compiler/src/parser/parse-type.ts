@@ -1,5 +1,5 @@
 import type { LocTok, Tok } from "../lexer/lexer";
-import type { TypeExpr } from "../ast/ast";
+import type { AliasField, TypeExpr } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "./cursor";
 
@@ -28,6 +28,7 @@ import {
   errAt,
   expectTok,
   expectId,
+  expectLabel,
   isUpper,
   sepTo,
   listTo,
@@ -38,6 +39,10 @@ import {
   TLparen,
   TRparen,
   TLbracket,
+  TLbrace,
+  TRbrace,
+  TSpread,
+  TQuestion,
   TRbracket,
   TDot,
   TColon,
@@ -88,6 +93,16 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
             expectTok(TRbracket as Tok, toks, p),
           ),
         parseTypeExpr$(toks, pos + 1),
+      );
+    }
+    case "TLbrace": {
+      return _Result_flatMap(
+        ([fields, p]) =>
+          Ok(_tuple(Ast.TyFields(fields, toEnd(sp, toks, p)), p)) as Result<
+            [TypeExpr, number],
+            PErr
+          >,
+        listTo(TRbrace as Tok, parseAliasField, toks, pos + 1),
       );
     }
     case "TStr": {
@@ -262,6 +277,48 @@ export const parseTypeExpr: _Curry<
   [toks: LocTok[], pos: number],
   Result<[TypeExpr, number], PErr>
 > = _curry(2, parseTypeExpr$);
+const parseAliasField$ = (toks: LocTok[], pos: number): Result<[AliasField, number], PErr> =>
+  tokAt(toks, pos).tok._tag === "TSpread"
+    ? _Result_flatMap(
+        ([t, p]) =>
+          Ok(
+            _tuple(
+              { name: "", nameSpan: typeSpan(t), fieldType: t, optional: false, spread: true },
+              p,
+            ),
+          ) as Result<[AliasField, number], PErr>,
+        parseTypeApp$(toks, pos + 1),
+      )
+    : _Result_flatMap(
+        ([nm, p]) =>
+          ((optional: boolean) =>
+            ((p1: number) =>
+              _Result_flatMap(
+                (p2) =>
+                  _Result_flatMap(
+                    ([t, p3]) =>
+                      Ok(
+                        _tuple(
+                          {
+                            name: nm.name,
+                            nameSpan: nm.span,
+                            fieldType: t,
+                            optional: optional,
+                            spread: false,
+                          },
+                          p3,
+                        ),
+                      ) as Result<[AliasField, number], PErr>,
+                    parseTypeExpr$(toks, p2),
+                  ),
+                expectTok(TColon as Tok, toks, p1),
+              ))(optional ? p + 1 : p))(tokAt(toks, p).tok._tag === "TQuestion"),
+        expectLabel(toks, pos),
+      );
+export const parseAliasField: _Curry<
+  [toks: LocTok[], pos: number],
+  Result<[AliasField, number], PErr>
+> = _curry(2, parseAliasField$);
 const parseAnnot$ = (toks: LocTok[], pos: number): Result<[Option<TypeExpr>, number], PErr> =>
   tokAt(toks, pos).tok._tag === "TColon"
     ? _Result_map(

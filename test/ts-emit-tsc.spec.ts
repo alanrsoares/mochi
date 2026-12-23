@@ -46,6 +46,24 @@ let each : Option<string> -> Item = o => switch o { | Some(d) => { label: "s", d
 let local = (k: number) => let f : string -> Item = label => { label, detail: show(k) } in Array.map(f, ["a", "b"]) |> Array.map((i: Item) => i.detail)
 let part = item("p")
 let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b").detail, each(Some("d")).detail, local(4))`,
+  // ADR 0272: a `let` statement in a block.
+  blockLet: `
+type Row = { b: number, text: string }
+export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
+export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
+  effectLoop: `
+extern note : number -> () = global "console" "log"
+let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
+export let all = (n: number) => { times(n, note); loop (i = 0) { i < n ? do { note(i); recur(i + 1) } : () }; n }
+loop (i = 0) { i < 2 ? do { note(i); recur(i + 1) } : () }`,
+  recordType: `
+type Size = { w: number, h?: number }
+type Shape = Circle({ r: number }) | Dot
+export let across : { x: number, y?: string } -> number = p => p.x
+export let grow = (p: { ...Size, by: { n: number } }) => { ...p, w: p.w + p.by.n }
+export let all = (xs: [{ x: number, y?: string }]) => xs |> map(across)
+export let swap : { a: a, b: b } -> { a: b, b: a } = p => { a: p.b, b: p.a }
+export let area = (s: Shape) => switch s { | Circle({ r }) => r | Dot => across({ x: 0 }) }`,
   // An aliased element before a rest reads the array twice (`$arr` defaults).
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
@@ -512,6 +530,24 @@ let Tag = (~label: string, ~tone: string = "rose", ~size?: number) => <i title={
       ),
     ),
   );
+  // The contract of an exported component accepts the props that its lambda takes.
+  writeFileSync(
+    `${DIR}inline-props.tsx`,
+    `import { h, type VNode } from "preact";\n${unwrapOk(
+      codegenTs(
+        `
+export let Card = (props: { label: string, tone?: "a" | "b", children?: VNode }) => {
+  let big = switch props.tone { | None => false | Some("a") => false | Some("b") => true };
+  <b>{props.label}{big ? "" : do { let n = 1; <i>{n}</i> }}</b>
+}
+export let Row = (~label: string, ~children: VNode) => <p>{label}{children}</p>
+let ui = { Card }
+export let app = <p><ui.Card label="x" /><ui.Card label="y" tone="b" /></p>
+`,
+        { runtimeImport: RUNTIME_IMPORT },
+      ),
+    )}`,
+  );
   writeFileSync(
     `${DIR}jsx-consumer.ts`,
     `
@@ -538,9 +574,11 @@ Button({ ...props, disabled: "no" });
         target: "es2020",
         module: "esnext",
         moduleResolution: "bundler",
+        jsx: "react",
+        jsxFactory: "h",
         paths: { preact: ["../../apps/docs/node_modules/preact"] },
       },
-      include: ["*.ts"],
+      include: ["*.ts", "*.tsx"],
     }),
   );
 });

@@ -1,4 +1,4 @@
-import type { TypeExpr } from "./ast";
+import type { AliasField, TypeExpr } from "./ast";
 
 import { _Str_join, _curry, length, map } from "@mochi/compiler/runtime";
 
@@ -48,11 +48,22 @@ export const showTypeExpr: (te: TypeExpr) => string = (te: TypeExpr) => {
       const { from, to } = $match;
       return `${parenArrow(from)} -> ${showTypeExpr(to)}`;
     }
+    case "TyFields": {
+      const { fields } = $match;
+      return length(fields) === 0 ? "{}" : `{ ${joinWith(showAliasField, ", ", fields)} }`;
+    }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
+/**
+ * One field of a record type: `x: T`, `x?: T` or `...T`.
+ */
+export const showAliasField: (f: AliasField) => string = (f: AliasField) =>
+  f.spread
+    ? `...${showTypeExpr(f.fieldType)}`
+    : `${f.name}${f.optional ? "?" : ""}: ${showTypeExpr(f.fieldType)}`;
 const parenArrow: (te: TypeExpr) => string = (te: TypeExpr) => {
   const $match = te;
   switch ($match._tag) {

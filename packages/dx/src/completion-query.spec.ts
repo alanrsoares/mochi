@@ -51,6 +51,12 @@ test("an imported component's literal prop values complete through the graph", a
   expect(labels(items)).toEqual(["amber", "rose"]);
 });
 
+test("a component of a namespace completes its props through the graph", async () => {
+  const src = 'import * as Ui from "./ui"\nlet el = <Ui.Badge ';
+  const items = await moduleCompleteAt("/p/main.mochi", src, src.length, memRead(IMPORTS));
+  expect(labels(items)).toEqual(["label", "tone"]);
+});
+
 const TW = {
   "/p/ui.mochi": `export extern tw : a = "@styled-cva/react" "default"
 export let Badge = tw.div("base", {

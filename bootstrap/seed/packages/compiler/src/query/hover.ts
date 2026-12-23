@@ -34,6 +34,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { typeSpan } from "../ast/spans";
+import { typeChildren } from "../ast/walk";
 import * as Lexer from "../lexer/lexer";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
@@ -135,48 +136,13 @@ const hoverOf = (candidates: Candidate[], offset: number): Option<Hover> =>
     ),
   );
 const undocumented: (code: string) => Hover = (code: string) => ({ code: code, doc: None });
-const typeParts: (t: TypeExpr) => TypeExpr[] = (t: TypeExpr) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyArrow": {
-      const { from, to } = $match;
-      return [from, to];
-    }
-    case "TyApp": {
-      const { args } = $match;
-      return args;
-    }
-    case "TyQual": {
-      const { args } = $match;
-      return args;
-    }
-    case "TyTuple": {
-      const { elems } = $match;
-      return elems;
-    }
-    case "TyList": {
-      const { elem } = $match;
-      return [elem];
-    }
-    case "TyUnion": {
-      const { members } = $match;
-      return members;
-    }
-    case "TyLit": {
-      return [] as TypeExpr[];
-    }
-    case "TyName": {
-      return [] as TypeExpr[];
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const inType: (t: TypeExpr) => Candidate[] = (t: TypeExpr) =>
   _Array_prepend(
     { span: typeSpan(t), text: () => undocumented(renderHoverTypeExpr(t, "type ")) },
-    _Array_flatMap(inType, typeParts(t)),
+    ((_v) =>
+      _v._tag === "TyFields"
+        ? (({ fields }) => _Array_flatMap(inAliasField, fields))(_v)
+        : _Array_flatMap(inType, typeChildren(t)))(t),
   );
 const inAliasField: (f: AliasField) => Candidate[] = (f: AliasField) =>
   _Array_prepend(
@@ -276,7 +242,14 @@ from ${show(from)}`),
             const $match$ = _Map_get(n.name, imports);
             switch ($match$._tag) {
               case "None": {
-                return [] as Candidate[];
+                return [
+                  {
+                    span: n.span,
+                    text: () =>
+                      undocumented(`import { ${n.name} }
+from ${show(from)}`),
+                  },
+                ];
               }
               case "Some": {
                 const { value: scheme } = $match$;

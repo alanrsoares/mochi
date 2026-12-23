@@ -176,8 +176,8 @@ const locate = async (
   if (errorPath !== undefined && resolve(errorPath) !== resolve(path)) {
     // Its suggestions are places in the dependency, so they are no edits for this file.
     const elsewhere = { ...error, suggestions: [] };
-    for (const candidate of src.matchAll(/from\s+["']([^"']+)["']/g)) {
-      if ((await resolveImport(path, candidate[1]!)) !== resolve(errorPath)) continue;
+    for (const candidate of src.matchAll(/\b(?:from|import)\s+["']([^"']+)["']/g)) {
+      if (resolveImport(path, candidate[1]!) !== resolve(errorPath)) continue;
       return from(
         elsewhere,
         path,
@@ -193,7 +193,7 @@ const locate = async (
     );
   }
   const line = lineAround(src, error.start, error.end);
-  const importAtError = /^\s*import\b.*\bfrom\s+["']([^"']+)["']/.exec(
+  const importAtError = /^\s*import\b(?:.*\bfrom)?\s+["']([^"']+)["']/.exec(
     src.slice(line.start, line.end),
   );
   return importAtError

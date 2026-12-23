@@ -1,7 +1,7 @@
 // The names a program's emitted code refers to, and the names it binds.
 
 import * as Ast from "../ast/ast.mochi"
-import { elemExprs, paramDefaults } from "../ast/walk.mochi"
+import { elemExprs, paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { someOf } from "./pattern.mochi"
 import { collapseLambda } from "./lam-params.mochi"
@@ -64,13 +64,13 @@ let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) => switch ctx->twinName(fn, argc
 /// `exprRefs` for the body of a function or a `let`. A match there is a `switch`
 /// (`tailSwitch`), so it calls no dispatch helper, and its arms end the same way.
 /// A match that goes on with a loop is the loop's.
-let tailRefs = (ctx: Gen.GCtx, e, acc) => switch e {
+let tailRefs = (ctx: Gen.GCtx, e, acc) => switch unblocked(e) {
   | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) && !someOf(a => hasRecur(a.body), arms) => Array.reduce(
       (r, a) => ctx->tailRefs(a.body, r),
       ctx->exprRefs(scrutinee, acc),
       arms
     )
-  | _ => ctx->exprRefs(e, acc)
+  | body => ctx->exprRefs(body, acc)
 }
 
 /// `acc` with every name that the emitted form of `e` refers to: source names,

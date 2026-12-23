@@ -116,6 +116,17 @@ test("hover qualifies an imported type through its namespace alias", async () =>
   expect(info?.code).toContain("D.E");
 });
 
+test("a type imported by name hovers with its module, and needs no alias (ADR 0274)", async () => {
+  const src =
+    'import * as D from "./ast.mochi"\nimport { E, A } from "./ast.mochi"\nlet f = (e: E) => e';
+  const read = memRead({ [DEP]: DEP_SRC });
+  const name = await moduleHoverAt(ENTRY, src, src.indexOf("E, A"), read);
+  expect(name?.code).toBe('import { E }\nfrom "./ast.mochi"');
+  const param = await moduleHoverAt(ENTRY, src, src.lastIndexOf("e"), read);
+  expect(param?.code).toContain("E");
+  expect(param?.code).not.toContain("D.E");
+});
+
 test("a locally declared type shadows the qualified name", async () => {
   const src =
     'import * as D from "./ast.mochi"\ntype E =\n  | Local\nlet f = e => switch e { | Local => 0 }';

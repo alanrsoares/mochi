@@ -1,4 +1,4 @@
-import type { Stmt } from "../ast/ast";
+import type { Name, Stmt } from "../ast/ast";
 import type { IErr, Suggestion } from "../infer/infer-err";
 import type { HostPlugin } from "../extensions/plugin";
 import type { StageErr, Stamped } from "../compile/compile";
@@ -34,12 +34,14 @@ import {
   _Array_flatMap,
   _Map_get,
   _Map_set,
+  _Option_mapOr,
   _PMap,
   _P_MIN,
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
   _Result_match,
+  _Str_endsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -57,9 +59,13 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _tuple,
+  eq,
+  map,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isHostFile } from "../ast/externs";
 import { lex } from "../lexer/lexer";
 import { parseWith } from "../parser/parser";
 import * as Plugins from "../extensions/plugin";
@@ -138,26 +144,54 @@ const parseModule = (
     }
   }
 };
+const importPath$ = (importer: string, from: string, bare: boolean): Option<string> =>
+  bare && isHostFile(from)
+    ? (None as Option<string>)
+    : ((path: string) =>
+        bare && !_Str_endsWith(".mochi", path)
+          ? (None as Option<string>)
+          : (Some(path) as Option<string>))(resolveImport$(importer, from));
 /**
- * The `from` specs of a module's imports, in source order.
+ * The path of the Mochi module that an import names. `bare` is an import with no
+ * names, and only that can name a host file, which gives `None` (ADR 0273).
  */
-export const importFroms: (stmts: Stmt[]) => string[] = (stmts: Stmt[]) =>
-  _Array_flatMap((s: Stmt) => {
-    const $match = s;
-    switch ($match._tag) {
-      case "SImport": {
-        const { from } = $match;
-        return [from];
+export const importPath: _Curry<
+  [importer: string, from: string, bare: boolean],
+  Option<string>
+> = _curry(3, importPath$);
+const importPaths$ = (importer: string, stmts: Stmt[]): [string, string][] =>
+  _Array_flatMap(
+    ([from, bare]: [string, boolean]) =>
+      _Option_mapOr(
+        [] as [string, string][],
+        (path: string) => [_tuple(from, path)],
+        importPath$(importer, from, bare),
+      ),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SImport": {
+          const { names, from } = $match;
+          return [_tuple(from, eq(names, [] as Name[]))];
+        }
+        case "SImportNs": {
+          const { from } = $match;
+          return [_tuple(from, false)];
+        }
+        default: {
+          return [] as [string, boolean][];
+        }
       }
-      case "SImportNs": {
-        const { from } = $match;
-        return [from];
-      }
-      default: {
-        return [] as string[];
-      }
-    }
-  }, stmts);
+    }, stmts),
+  );
+/**
+ * Each Mochi module that `stmts` import, as its `from` and its path, in source
+ * order.
+ */
+export const importPaths: _Curry<[importer: string, stmts: Stmt[]], [string, string][]> = _curry(
+  2,
+  importPaths$,
+);
 
 const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Acc, Stamped> =>
   ((_v) =>
@@ -178,8 +212,7 @@ const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Ac
                         order: _Array_append({ path: path, src: src, stmts: stmts }, deps.order),
                       }) as Result<Acc, Stamped>,
                     visitAll(
-                      importFroms(stmts),
-                      path,
+                      map(([, dep]: [string, string]) => dep, importPaths$(path, stmts)),
                       { ...acc, state: _Map_set(path, "loading", acc.state) },
                       plugins,
                     ),
@@ -187,24 +220,16 @@ const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Ac
                 parseModule(path, src, plugins) as Result<Stmt[], Stamped>,
               ),
           ))(_Map_get(path, acc.state));
-const visitAll = (
-  froms: string[],
-  importer: string,
-  acc: Acc,
-  plugins: Option<HostPlugin[]>,
-): Result<Acc, Stamped> =>
+const visitAll = (paths: string[], acc: Acc, plugins: Option<HostPlugin[]>): Result<Acc, Stamped> =>
   ((_v) =>
     _v.length === 0
       ? (Ok(acc) as Result<Acc, Stamped>)
       : _v.length >= 1
-        ? (([from, ...rest]) =>
-            _Result_flatMap(
-              (next) => visitAll(rest, importer, next, plugins),
-              visit(resolveImport$(importer, from), acc, plugins),
-            ))(_v)
+        ? (([path, ...rest]) =>
+            _Result_flatMap((next) => visitAll(rest, next, plugins), visit(path, acc, plugins)))(_v)
         : (() => {
             throw new Error("non-exhaustive match");
-          })())(froms);
+          })())(paths);
 const loadGraphWith$ = (entry: string, plugins: Option<HostPlugin[]>): Result<Loaded[], Stamped> =>
   _Result_map(
     (acc: Acc) => acc.order,

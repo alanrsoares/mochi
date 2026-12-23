@@ -923,6 +923,12 @@ const typeExprToType$ = (
         typeExprListToType(members, vars, st, aliases, expanding),
       );
     }
+    case "TyFields": {
+      const { fields } = $match;
+      return (([row, vars1, st1]: [Row, Map<string, Ty>, St]) => _tuple(tRecord(row), vars1, st1))(
+        aliasFieldsFrom(fields, vars, st, aliases, expanding),
+      );
+    }
     default: {
       throw new Error("non-exhaustive match");
     }
@@ -1028,19 +1034,19 @@ const aliasFieldsFrom = (
   st: St,
   aliases: Map<string, AliasInfo>,
   expanding: Set<string>,
-): [Row, St] =>
+): [Row, Map<string, Ty>, St] =>
   ((_v) =>
     _v.length === 0
-      ? _tuple(RowEmpty as Row, st)
+      ? _tuple(RowEmpty as Row, vars, st)
       : _v.length >= 1
         ? (([fld, ...rest]) =>
             (([ft, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-              (([restRow, st2]: [Row, St]) =>
+              (([restRow, vars2, st2]: [Row, Map<string, Ty>, St]) =>
                 fld.spread
-                  ? _tuple(spreadRowInto$(ft, restRow), st2)
+                  ? _tuple(spreadRowInto$(ft, restRow), vars2, st2)
                   : rowHasLabel$(fld.name, restRow)
-                    ? _tuple(restRow, st2)
-                    : _tuple(rField(fld.name, ft, restRow, fld.optional), st2))(
+                    ? _tuple(restRow, vars2, st2)
+                    : _tuple(rField(fld.name, ft, restRow, fld.optional), vars2, st2))(
                 aliasFieldsFrom(rest, vars1, st1, aliases, expanding),
               ))(typeExprToType$(fld.fieldType, vars, st, aliases, expanding)))(_v)
         : (() => {
@@ -1051,7 +1057,8 @@ const aliasFieldsFrom = (
  * positionally; params past `args.length` become fresh generic vars.
  * `expanding` breaks reference cycles (`type T = { self: T }`) by falling
  * back to the bare nominal `con(name, args)` — finite, though that field
- * then unifies nominally.
+ * then unifies nominally. The key of an alias two imports away has a prefix
+ * (`S.T`), and a type has no prefix.
  */
 const aliasRow = (
   name: string,
@@ -1062,13 +1069,13 @@ const aliasRow = (
   expanding: Set<string>,
 ): [Ty, St] =>
   _Set_has(name, expanding)
-    ? _tuple(tCon(name, args), st)
+    ? _tuple(tCon(bareAliasName(name), args), st)
     : _Option_match(
         info.expr,
         () =>
           (([local, st1]: [Map<string, Ty>, St]) => {
             const next: Set<string> = _Set_add(name, expanding);
-            return (([row, st2]: [Row, St]) => _tuple(tRecord(row), st2))(
+            return (([row, , st2]: [Row, Map<string, Ty>, St]) => _tuple(tRecord(row), st2))(
               aliasFieldsFrom(info.fields, local, st1, aliases, next),
             );
           })(aliasLocalVarsFrom(info.params, args, st)),

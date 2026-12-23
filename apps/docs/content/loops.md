@@ -82,3 +82,21 @@ extern log : string -> () = global "console" "log"
 
 let logAll = names => names |> Array.forEach(name => log(name))
 ```
+
+When there is no array, use a loop that ends with `()`. It has no result, so it can stand before other statements:
+
+```mochi
+extern log : string -> () = global "console" "log"
+
+let countdown = start => {
+  loop (n = start) {
+    n == 0
+      ? ()
+      : do {
+        log(show(n));
+        recur(n - 1)
+      }
+  };
+  log("Go")
+}
+```

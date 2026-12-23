@@ -81,6 +81,11 @@ let openTagStart = (s: string) =>
 let wordEnd = (s: string, start: number) =>
   loop (i = start) { codeIs(isWord, i, s) ? recur(i + 1) : i }
 
+// The end of a tag's name: `Card`, or `Layout.Card`.
+let tagNameEnd = (s: string, start: number) =>
+  let end = wordEnd(s, start) in
+    charIs(".", end, s) ? tagNameEnd(s, end + 1) : end
+
 let trimBlanks = (s: string) =>
   let end = loop (i = Str.length(s)) {
     charIs(" ", i - 1, s) || charIs("\t", i - 1, s) ? recur(i - 1) : i
@@ -122,7 +127,7 @@ let afterEquals = (attrs: string) =>
 export let attrTriggerAt : string -> number -> Option<AttrTrigger> = (src, offset) =>
   let text = Str.slice(0, offset, src) in
   let tagStart = openTagStart(text) in
-  let tagEnd = wordEnd(text, tagStart + 1) in
+  let tagEnd = tagNameEnd(text, tagStart + 1) in
     tagStart < 0 || !codeIs(isLetter, tagStart + 1, text)
       ? None
       : let tag = Str.slice(tagStart + 1, tagEnd, text) in

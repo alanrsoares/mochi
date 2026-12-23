@@ -1,0 +1,29 @@
+// A `let` statement in a block (ADR 0272).
+let steps = (n: number) => {
+  let a = n + 1;
+  let (b, c) = (a * 2, "c");
+  ignore(b);
+  let _ = c;
+  let pair = { b, text: c ++ show(a) };
+  pair
+}
+let sum = (x: Option<number>, y: number) => {
+  let? a = x;
+  let even = (k: number) => k == 0 ? true : odd(k - 1);
+  let odd = (k: number) => k == 0 ? false : even(k - 1);
+  Some((a + y, even(a)))
+}
+let count = (n: number) =>
+  loop (i = 0) {
+    do {
+      ignore(i);
+      let next = i + 1;
+      next > n ? next : recur(next)
+    }
+  }
+let answer = {
+  steps: steps(2),
+  some: sum(Some(4), 1),
+  none: sum(None, 1),
+  count: count(5)
+}

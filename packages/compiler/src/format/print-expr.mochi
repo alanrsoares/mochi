@@ -4,7 +4,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { FAST_PIPE_PREC, PIPE_PREC } from "../ast/operators.mochi"
 import { showTypeExpr } from "../ast/show-type-expr.mochi"
-import { exprSpan } from "../ast/spans.mochi"
+import { exprSpan, restOfBlock } from "../ast/spans.mochi"
 import {
   cat,
   flat,
@@ -267,6 +267,12 @@ let letHeadText = (ctx, head) => switch head {
   | Forms.LhBind(monad, p) => "let${monad == "Task" ? "!" : "?"} ${ctx->paramText(p)}"
 }
 
+/// `let x = v` and then `end`, which comes before a comment that ends the
+/// value's line.
+let bindD = (ctx, head, value, end) =>
+  let valueD = cat([ctx->bareD(value, false), txt(end)]) in
+    ctx->afterD("${ctx->letHeadText(head)} =", " ", value, valueD)
+
 /// `let x = v in body`; when it overflows, `in` stays at the end of the value
 /// line. A chain of `let … in let … in …` stays left-aligned, but a terminal
 /// non-let body indents under `in` so a ternary branch's payload looks bound.
@@ -278,29 +284,36 @@ let letD = (ctx, head, value, body) =>
     | Forms.SfLet(_, _, _) => true
     | _ => false
   } in
-  // `in` comes before a comment that ends the value's line.
-  let valueD = cat([ctx->bareD(value, false), txt(" in")]) in
-    group(
-      cat(
-        [
-          ctx->afterD("${ctx->letHeadText(head)} =", " ", value, valueD),
-          chained ? rest : indent(rest)
-        ]
-      )
-    )
+    group(cat([ctx->bindD(head, value, " in"), chained ? rest : indent(rest)]))
 
 // --- lambdas and blocks ------------------------------------------------------
 
+let stmtsD = (ctx, exprs) =>
+  join(cat([txt(";"), hardline]), exprs |> map(x => ctx->stmtD(x)))
+
+/// `let x = v;` and the statements that see `x` (ADR 0272), or an expression.
+let stmtD = (ctx, e) => switch ctx->formOf(e) {
+  | Forms.SfLet(head, value, body) => switch restOfBlock(body) {
+      | Some(rest) => ctx->noted(
+          e,
+          cat([ctx->bindD(head, value, ";"), hardline, ctx->stmtsD(rest)])
+        )
+      | None => ctx->exprD(e)
+    }
+  | _ => ctx->exprD(e)
+}
+
 let doBlockD = (ctx, exprs) =>
-  let stmts = exprs |> map(x => ctx->exprD(x)) in
-    cat(
-      [
-        txt("{"),
-        indent(cat([hardline, join(cat([txt(";"), hardline]), stmts)])),
-        hardline,
-        txt("}")
-      ]
-    )
+  cat(
+    [txt("{"), indent(cat([hardline, ctx->stmtsD(exprs)])), hardline, txt("}")]
+  )
+
+/// After `=>`, the parser reads `{` as a block only when it finds a `;` there, so
+/// a block with one expression keeps its `do`: `n => { n }` is a record.
+let needsDo = exprs => switch exprs {
+  | [only] => Option.isNone(restOfBlock(only))
+  | _ => false
+}
 
 let lambdaD = (ctx: FmtCtx, params, body) =>
   let head = "${ctx->paramsText(params)} =>" in
@@ -319,7 +332,10 @@ let lambdaD = (ctx: FmtCtx, params, body) =>
           cat([txt("${head} "), ctx->exprD(body)])
         | _ => switch ctx->formOf(body) {
             | Forms.SfDo(exprs) => cat(
-                [txt("${head} "), commented(ctx->doBlockD(exprs))]
+                [
+                  txt(needsDo(exprs) ? "${head} do " : "${head} "),
+                  commented(ctx->doBlockD(exprs))
+                ]
               )
             | _ => below()
           }

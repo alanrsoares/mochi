@@ -119,6 +119,7 @@ import {
   _Map_set,
   _Map_size,
   _Option_isNone,
+  _Option_mapOr,
   _Option_match,
   _PMap,
   _P_MIN,
@@ -152,6 +153,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { exprSpan, patSpan } from "../ast/spans";
+import { typeChildren } from "../ast/walk";
 
 const emptyOrigins: Origins = {
   values: new Map<string, Loc>(),
@@ -394,114 +396,137 @@ const bindNames = (
       : bound(env, [] as SymOccurrence[], fields))(
     _tuple(_Array_get(i, names), _Array_get(i, spans)),
   );
-const walkTypes = (env: SymEnv, types: TypeExpr[], i: number): SymOccurrence[] => {
+const walkTypes = (env: SymEnv, types: TypeExpr[], i: number, fields: Map<string, Loc>): Walked => {
   const $match = _Array_get(i, types);
   switch ($match._tag) {
     case "None": {
-      return [] as SymOccurrence[];
+      return none(fields);
     }
     case "Some": {
       const { value: t } = $match;
-      return _Array_concat(walkType(env, t), walkTypes(env, types, i + 1));
+      return andThen(walkType(env, t, fields), (fs: Map<string, Loc>) =>
+        walkTypes(env, types, i + 1, fs),
+      );
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-const walkType = (env: SymEnv, t: TypeExpr): SymOccurrence[] => {
-  while (true) {
-    {
-      const $loopMatch = t;
-      if ($loopMatch._tag === "TyName") {
-        const { name, span } = $loopMatch;
-        return upperStart(name) ? use(env, "type", name, span) : ([] as SymOccurrence[]);
-      }
-      if ($loopMatch._tag === "TyArrow") {
-        const { from, to } = $loopMatch;
-        return _Array_concat(walkType(env, from), walkType(env, to));
-      }
-      if ($loopMatch._tag === "TyApp") {
-        const { ctor, args, span } = $loopMatch;
-        return _Array_concat(use(env, "type", ctor, span), walkTypes(env, args, 0));
-      }
-      if ($loopMatch._tag === "TyTuple") {
-        const { elems } = $loopMatch;
-        return walkTypes(env, elems, 0);
-      }
-      if ($loopMatch._tag === "TyList") {
-        const { elem } = $loopMatch;
-        const $recur0 = env;
-        const $recur1 = elem;
-        env = $recur0;
-        t = $recur1;
-        continue;
-      }
-      if ($loopMatch._tag === "TyQual") {
-        const { alias, name, nameSpan, args } = $loopMatch;
-        return _Array_concat(
-          use(env, "type", `${alias}.${name}`, nameSpan),
-          walkTypes(env, args, 0),
-        );
-      }
-      if ($loopMatch._tag === "TyLit") {
-        return [] as SymOccurrence[];
-      }
-      if ($loopMatch._tag === "TyUnion") {
-        const { members } = $loopMatch;
-        return walkTypes(env, members, 0);
-      }
+const walkType = (env: SymEnv, t: TypeExpr, fields: Map<string, Loc>): Walked => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyName": {
+      const { name, span } = $match;
+      return walked(
+        upperStart(name) ? use(env, "type", name, span) : ([] as SymOccurrence[]),
+        fields,
+      );
+    }
+    case "TyApp": {
+      const { ctor, args, span } = $match;
+      return prefixed(use(env, "type", ctor, span), walkTypes(env, args, 0, fields));
+    }
+    case "TyQual": {
+      const { alias, name, nameSpan, args } = $match;
+      return prefixed(
+        use(env, "type", `${alias}.${name}`, nameSpan),
+        walkTypes(env, args, 0, fields),
+      );
+    }
+    case "TyFields": {
+      const { fields: afs } = $match;
+      return walkAliasFields(env, afs, 0, fields);
+    }
+    default: {
+      return walkTypes(env, typeChildren(t), 0, fields);
+    }
+  }
+};
+const walkAliasFields = (
+  env: SymEnv,
+  afs: AliasField[],
+  i: number,
+  fields: Map<string, Loc>,
+): Walked => {
+  const $match = _Array_get(i, afs);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: f } = $match;
+      const label: Walked = f.spread ? none(fields) : touchField(env, f.name, f.nameSpan, fields);
+      return andThen(
+        andThen(label, (fs: Map<string, Loc>) => walkType(env, f.fieldType, fs)),
+        (fs: Map<string, Loc>) => walkAliasFields(env, afs, i + 1, fs),
+      );
+    }
+    default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-const walkAnnot = (env: SymEnv, annot: Option<TypeExpr>): SymOccurrence[] => {
+const walkAnnot = (env: SymEnv, annot: Option<TypeExpr>, fields: Map<string, Loc>): Walked => {
   const $match = annot;
   switch ($match._tag) {
     case "Some": {
       const { value: t } = $match;
-      return walkType(env, t);
+      return walkType(env, t, fields);
     }
     case "None": {
-      return [] as SymOccurrence[];
+      return none(fields);
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
+const walkLabeled = (
+  env: SymEnv,
+  annot: Option<TypeExpr>,
+  defaultValue: Option<Expr>,
+  fields: Map<string, Loc>,
+): Walked =>
+  andThen(walkAnnot(env, annot, fields), (fs: Map<string, Loc>) => {
+    const $match = defaultValue;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: e } = $match;
+        return walkExpr(env, e, fs);
+      }
+      case "None": {
+        return none(fs);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
 const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): BoundScope =>
   ((_v) =>
     _v._tag === "LPSpanned" && _v.param._tag === "LPName" && _v.nameSpans.length === 1
       ? (({ param: { name, annot }, nameSpans: [span] }) =>
-          ((annotOccs: SymOccurrence[]) =>
+          ((a: Walked) =>
             parked(name)
-              ? bound(env, annotOccs, fields)
+              ? boundWith(env, a.occs, a)
               : ((b: { env: SymEnv; occ: SymOccurrence }) =>
-                  bound(b.env, _Array_append(b.occ, annotOccs), fields))(
-                  bindLocal(env, name, span),
-                ))(walkAnnot(env, annot)))(
+                  boundWith(b.env, _Array_append(b.occ, a.occs), a))(bindLocal(env, name, span)))(
+            walkAnnot(env, annot, fields),
+          ))(
           _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
             param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
           },
         )
       : _v._tag === "LPSpanned" && _v.param._tag === "LPLabeled" && _v.nameSpans.length === 1
         ? (({ param: { name, annot, defaultValue }, nameSpans: [span] }) =>
-            ((annotOccs: SymOccurrence[]) =>
-              ((dflt: Walked) =>
-                ((before: SymOccurrence[]) =>
-                  parked(name)
-                    ? boundWith(env, before, dflt)
-                    : ((b: { env: SymEnv; occ: SymOccurrence }) =>
-                        boundWith(b.env, _Array_append(b.occ, before), dflt))(
-                        bindLocal(env, name, span),
-                      ))(_Array_concat(annotOccs, dflt.occs)))(
-                _Option_match(
-                  defaultValue,
-                  () => none(fields),
-                  (e) => walkExpr(env, e, fields),
-                ),
-              ))(walkAnnot(env, annot)))(
+            ((w: Walked) =>
+              parked(name)
+                ? boundWith(env, w.occs, w)
+                : ((b: { env: SymEnv; occ: SymOccurrence }) =>
+                    boundWith(b.env, _Array_append(b.occ, w.occs), w))(bindLocal(env, name, span)))(
+              walkLabeled(env, annot, defaultValue, fields),
+            ))(
             _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
               param: Extract<
                 Extract<LamParam, { _tag: "LPSpanned" }>["param"],
@@ -529,16 +554,12 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
                 },
               )
             : _v._tag === "LPName"
-              ? (({ annot }) => bound(env, walkAnnot(env, annot), fields))(_v)
+              ? (({ annot }) =>
+                  ((a: Walked) => boundWith(env, a.occs, a))(walkAnnot(env, annot, fields)))(_v)
               : _v._tag === "LPLabeled"
                 ? (({ annot, defaultValue }) =>
-                    ((dflt: Walked) =>
-                      boundWith(env, _Array_concat(walkAnnot(env, annot), dflt.occs), dflt))(
-                      _Option_match(
-                        defaultValue,
-                        () => none(fields),
-                        (e) => walkExpr(env, e, fields),
-                      ),
+                    ((w: Walked) => boundWith(env, w.occs, w))(
+                      walkLabeled(env, annot, defaultValue, fields),
                     ))(_v)
                 : bound(env, [] as SymOccurrence[], fields))(param);
 const bindParams = (
@@ -1099,7 +1120,9 @@ const walkRunValues = (
       : _v._tag === "Some"
         ? (({ value: [, , annot, value] }) =>
             andThen(
-              prefixed(walkAnnot(env, annot), walkExpr(env, value, fields)),
+              andThen(walkAnnot(env, annot, fields), (fs: Map<string, Loc>) =>
+                walkExpr(env, value, fs),
+              ),
               (fs: Map<string, Loc>) => walkRunValues(env, binders, i + 1, fs),
             ))(_v as Extract<Option<[string, SpanAt, Option<TypeExpr>, Expr]>, { _tag: "Some" }>)
         : (() => {
@@ -1205,28 +1228,26 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked =>
                             letRun(expr, [] as [string, SpanAt, Option<TypeExpr>, Expr][]),
                             fields,
                           )
-                        : ((v: Walked) =>
-                            ((scope: BoundScope) =>
-                              ((inner: Walked) => ({
-                                occs: _Array_concat(
-                                  _Array_concat(
-                                    v.occs,
-                                    _Array_concat(walkAnnot(env, annot), scope.occs),
+                        : ((a: Walked) =>
+                            ((v: Walked) =>
+                              ((scope: BoundScope) =>
+                                ((inner: Walked) => ({
+                                  occs: _Array_concat(
+                                    _Array_concat(v.occs, _Array_concat(a.occs, scope.occs)),
+                                    inner.occs,
                                   ),
-                                  inner.occs,
-                                ),
-                                fields: inner.fields,
-                                frames: _Array_concat(v.frames, inner.frames),
-                              }))(
-                                framed(
-                                  env,
-                                  scope.env,
-                                  exprSpan(body),
-                                  walkExpr(scope.env, body, scope.fields),
-                                ),
-                              ))(bindName(env, name, nameSpan, v.fields)))(
-                            walkExpr(env, value, fields),
-                          ))(value))(_v)
+                                  fields: inner.fields,
+                                  frames: _Array_concat(v.frames, inner.frames),
+                                }))(
+                                  framed(
+                                    env,
+                                    scope.env,
+                                    exprSpan(body),
+                                    walkExpr(scope.env, body, scope.fields),
+                                  ),
+                                ))(bindName(env, name, nameSpan, v.fields)))(
+                              walkExpr(env, value, a.fields),
+                            ))(walkAnnot(env, annot, fields)))(value))(_v)
                 : _v._tag === "ELetBind"
                   ? (({ param, value, body }) =>
                       ((v: Walked) =>
@@ -1339,16 +1360,25 @@ const topThen = (
 /**
  * An imported name resolves to its export site when `origins` has it: a ctor
  * (also seeded as a value, for non-call uses), then a value, then a type.
- * Unresolved, the import itself is the def.
+ * A type can have the name of the ctor or value (ADR 0274). Unresolved, the import
+ * itself is the def.
  */
 const bindImport = (
   env: SymEnv,
   origins: Origins,
-  acc: TopScope,
+  prior: TopScope,
   name: string,
   span: SpanAt,
-): TopScope =>
-  ((_v) =>
+): TopScope => {
+  const acc: TopScope = {
+    ...prior,
+    top: _Option_mapOr(
+      prior.top,
+      (def: Loc) => withType(prior.top, name, def),
+      _Map_get(name, origins.types),
+    ),
+  };
+  return ((_v) =>
     _v[0]._tag === "Some"
       ? (([{ value: def }, ,]) =>
           topThen(
@@ -1404,6 +1434,7 @@ const bindImport = (
       _Map_get(name, origins.types),
     ),
   );
+};
 const bindImports: <A>(
   env: SymEnv,
   origins: Origins,
@@ -1588,7 +1619,9 @@ const walkStmt = (env: SymEnv, stmt: Stmt, fields: Map<string, Loc>): Walked => 
   switch ($match._tag) {
     case "SLet": {
       const { annot, value } = $match;
-      return prefixed(walkAnnot(env, annot), walkExpr(env, value, fields));
+      return andThen(walkAnnot(env, annot, fields), (fs: Map<string, Loc>) =>
+        walkExpr(env, value, fs),
+      );
     }
     case "SExpr": {
       const { value } = $match;
@@ -1596,7 +1629,7 @@ const walkStmt = (env: SymEnv, stmt: Stmt, fields: Map<string, Loc>): Walked => 
     }
     case "SExtern": {
       const { typeExpr } = $match;
-      return walked(walkType(env, typeExpr), fields);
+      return walkType(env, typeExpr, fields);
     }
     case "SType": {
       const { ctors, alias, aliasType } = $match;
@@ -1605,12 +1638,9 @@ const walkStmt = (env: SymEnv, stmt: Stmt, fields: Map<string, Loc>): Walked => 
         () => [] as TypeExpr[],
         (afs) => map((f: AliasField) => f.fieldType, afs),
       );
-      return walked(
-        _Array_concat(
-          walkTypes(env, _Array_concat(ctorFieldTypes(ctors), aliasTypes), 0),
-          walkAnnot(env, aliasType),
-        ),
-        fields,
+      return andThen(
+        walkTypes(env, _Array_concat(ctorFieldTypes(ctors), aliasTypes), 0, fields),
+        (fs: Map<string, Loc>) => walkAnnot(env, aliasType, fs),
       );
     }
     default: {

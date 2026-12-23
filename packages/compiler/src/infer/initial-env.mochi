@@ -22,12 +22,14 @@ export type ModuleImports = {
   values: Map<string, Schemes.Scheme>,
   namespaces: Map<string, Map<string, Schemes.Scheme>>,
   quals: Map<string, Scope.QualScope>,
+  named: Map<string, Scope.QualScope>,
   variants: Map<string, Types.VariantInfo>,
   reg: Ctors.Registry
 }
 /// The scheme of each imported value.
 /// The members of each `import * as Alias` (ADR 0002).
 /// The type scope of each `import * as Alias`.
+/// The type scope of each module that gives a type by name, by import path (ADR 0274).
 /// The payloads of imported variants, so `==` can see a `List` in one
 /// (ADR 0138).
 /// The constructors that patterns can name, for exhaustiveness.
@@ -36,6 +38,7 @@ export let noImports : ModuleImports = {
   values: #{},
   namespaces: #{},
   quals: noQuals,
+  named: noQuals,
   variants: #{},
   reg: emptyRegistry
 }
@@ -260,7 +263,7 @@ let seedImportsFrom = (keys, imports, env) => switch keys {
 export let initialCtx = (stmts, builtins, namespaces, open, imports: ModuleImports, plugins) =>
   let st0 = mkSt(1000) in
   let ops = seedBuiltins(builtins, #{}, st0) in
-  let aliasMap = scopeAliases(stmts, imports.quals) in
+  let aliasMap = scopeAliases(stmts, imports.quals, imports.named) in
   let (env1, st1) = registerUserCtorsFrom(stmts, aliasMap, ops, st0) in
   let (env2, st2) = registerBuiltinCtorsFrom(
     builtinDeclsFor(stmts),

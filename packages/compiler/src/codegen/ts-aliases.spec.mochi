@@ -84,13 +84,14 @@ test("an unambiguous alias of the same shape prints instead", () =>
 test("a declaration file prints only the names that it declares", () => {
   assertEq(
     #{ "end: number; start: number": "" },
-    localAliasNames([], #{ "Ast.Span": record(spanFields) })
+    localAliasNames([], #{ "Ast.Span": record(spanFields) }, [])
   );
   assertEq(
     #{ "end: number; start: number": "Span" },
     localAliasNames(
       declaresSpan,
-      #{ "Ast.Span": record(spanFields), "Span": record(spanFields) }
+      #{ "Ast.Span": record(spanFields), "Span": record(spanFields) },
+      []
     )
   )
 })
@@ -101,3 +102,9 @@ test("an alias's own declaration does not see its name", () =>
       #{},
       withoutOwnShape(spanFields, aliases, aliasNames([], aliases))
     ))
+
+test("a record type that is imported by name prints by name", () =>
+  assertEq(
+    Map.values(aliasNames([], #{ "Span": record(spanFields) })),
+    Map.values(localAliasNames([], #{ "Span": record(spanFields) }, ["Span"]))
+  ))

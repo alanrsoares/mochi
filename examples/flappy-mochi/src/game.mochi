@@ -43,16 +43,14 @@ let fade = (since, ticks) =>
 
 /// Calls `draw` with 0, 1, … `count - 1`.
 let times = (count, draw) =>
-  ignore(
-    loop (i = 0) {
-      i == count
-        ? i
-        : do {
-          draw(i);
-          recur(i + 1)
-        }
-    }
-  )
+  loop (i = 0) {
+    i == count
+      ? ()
+      : do {
+        draw(i);
+        recur(i + 1)
+      }
+  }
 
 /// The place of something that comes back after `span` units, for a depth of `z`.
 /// The camera sees more of the lake the farther it looks.
@@ -67,8 +65,8 @@ let drawLantern = (travel, time, i, z) =>
   )
 
 let drawFar : Rules.Game -> () = g => {
-  ignore(map((r: Rules.Ring) => ring(r.x, r.age, r.force), g.rings));
-  ignore(map((s: Rules.Skewer) => post(s.x), g.skewers));
+  g.rings |> Array.forEach((r: Rules.Ring) => ring(r.x, r.age, r.force));
+  g.skewers |> Array.forEach((s: Rules.Skewer) => post(s.x));
   scene(g.travel);
   gate(along(330, g.travel, 1900), -620);
   drawLantern(g.travel, g.time, 0, -420);
@@ -151,7 +149,7 @@ let drawDizzy : Rules.Game -> () = g =>
 /// Draws one frame and returns the score.
 export let draw : Rules.Game -> number = g => {
   drawFar(g);
-  ignore(map(s => drawSkewer(g, s), g.skewers));
+  g.skewers |> Array.forEach(s => drawSkewer(g, s));
   drawMochi(g);
   g.phase == Over && g.y > Rules.ground - 20 && g.sincePoint < 70
     ? splash(Rules.mochiX, g.sincePoint)

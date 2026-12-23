@@ -69,6 +69,18 @@ describe("effects run in source order", () => {
     expect(seen).toEqual([0, 1]);
   });
 
+  it("a loop that ends with () is an effect, also in the middle of a block", () => {
+    const src = `
+      let run = (log) => {
+        loop (i = 0) { i < 2 ? do { log(i); recur(i + 1) } : () };
+        log(10)
+      }`;
+    const seen: number[] = [];
+    const run = evalJs(src, "run") as (log: (n: number) => void) => void;
+    run((n) => seen.push(n));
+    expect(seen).toEqual([0, 1, 10]);
+  });
+
   it("runs the effect once per element, in order, and returns unit", () => {
     const src = `
       let out = (log) =>

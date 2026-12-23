@@ -8,7 +8,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
 import { linkModules } from "../wasm/link.mochi"
 import * as Load from "./load.mochi"
-import { atPath, importFroms, placeless, resolveImport } from "./load.mochi"
+import { atPath, importPaths, placeless } from "./load.mochi"
 import * as TypeModule from "./type-module.mochi"
 import { typeStrict } from "./type-module.mochi"
 
@@ -90,8 +90,7 @@ let inferPlaced = (placed: [WasmPlaced], cache, opts: Compile.Opts) =>
       (acc, p) => switch acc {
         | Err(_) => acc
         | Ok(st) => let deps = Map.fromEntries(
-            importFroms(p.loaded.stmts)
-              |> map(f => (f, resolveImport(p.path, f)))
+            importPaths(p.path, p.loaded.stmts)
           ) in
           let same = k =>
             k.src == p.loaded.src && 0 == Array.length(

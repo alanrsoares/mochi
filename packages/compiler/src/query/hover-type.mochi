@@ -65,9 +65,11 @@ let unionDoc = (members: [Layout.Doc]) => switch members {
     )
 }
 
+let fieldHead = (name, optional) => "${name}${optional ? "?" : ""}: "
+
 let rowFields = (row: Types.Row) => switch row {
-  | Types.RowExtend(label, fieldType, _, rest) => Array.prepend(
-      cat([txt(label ++ ": "), typeDoc(fieldType)]),
+  | Types.RowExtend(label, fieldType, optional, rest) => Array.prepend(
+      cat([txt(fieldHead(label, optional)), typeDoc(fieldType)]),
       rowFields(rest)
     )
   | Types.RowVar(id) => [txt("| 'r${show(id)}")]
@@ -109,6 +111,7 @@ let typeExprDoc = (t: Ast.TypeExpr) => switch t {
       args |> Array.map(typeExprDoc)
     )
   | Ast.TyLit(value, _) => txt(show(value))
+  | Ast.TyFields(fields, _) => recordDoc(fields |> Array.map(aliasFieldDoc))
   | Ast.TyUnion(members, _) => unionDoc(members |> Array.map(typeExprDoc))
   | Ast.TyArrow(from, to, _) => let parens = switch from {
       | Ast.TyArrow(_, _, _) => true
@@ -131,7 +134,12 @@ let ctorDoc = (c: Ast.Ctor) =>
     )
 
 let aliasFieldDoc = (f: Ast.AliasField) =>
-  cat([txt(f.spread ? "..." : f.name ++ ": "), typeExprDoc(f.fieldType)])
+  cat(
+    [
+      txt(f.spread ? "..." : fieldHead(f.name, f.optional)),
+      typeExprDoc(f.fieldType)
+    ]
+  )
 
 /// A type on one line, whatever its width (import schemes).
 export let showHoverType = (t: Types.Ty) => flat(typeDoc(t))

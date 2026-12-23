@@ -1,0 +1,20 @@
+// `import "./x"`: an import that binds no name (ADR 0273).
+import { assertEq, test, testEach } from "@mochi/test"
+import { dts, formatted, has, isFormatted, js, ts } from "./support.mochi"
+
+let src = "import \"./start\"\nimport \"./index.css\"\n\nexport let a = 1\n"
+
+test("both backends emit the import", () => {
+  has("import \"./start.js\";\nimport \"./index.css\";\n", js(src));
+  has("import \"./start\";\nimport \"./index.css\";\n", ts(src));
+  has("export declare const a", dts(src))
+})
+
+testEach(
+  "the formatter keeps it",
+  [src, "import \"./app.start.mochi\" // runs first\n"],
+  isFormatted
+)
+
+test("an empty name list is the same import", () =>
+  assertEq("import \"./a\"\n", formatted("import {} from \"./a\"")))

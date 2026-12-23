@@ -10,6 +10,7 @@ import {
   arrowArity,
   conventionOf,
   hostArity,
+  isHostFile,
   takesUnit
 } from "../ast/externs.mochi"
 import { hook2 } from "./gen-ctx.mochi"
@@ -188,7 +189,12 @@ let rewriteImportPath = (from, ext) =>
 // name an `.mochi` module (with or without extension); output targets `.js`.
 // Bare package specs keep their name (ADR 0015).
 // import * as Alias from "./mod" -> ESM namespace import (ADR 0002).
+// import "./mod" keeps its place; a host file keeps its path (ADR 0273).
 export let genImport = (s, ext) => switch s {
+  | Ast.SImport([], from, _) => let path = isHostFile(from)
+      ? from
+      : rewriteImportPath(from, ext) in
+      "import ${jsStringLit(path)};"
   | Ast.SImport(names, from, _) => let nameList = Str.join(
       ", ",
       names |> map(n => n.name)

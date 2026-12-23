@@ -143,4 +143,16 @@ let greet = name => {
 }
 ```
 
+A `let` with a semicolon gives a name to the lines after it:
+
+```mochi
+extern log : string -> () = global "console" "log"
+
+let greetAll = (first, second) => {
+  let names = "${first} and ${second}";
+  log("Hello, ${names}");
+  names
+}
+```
+
 `()` is the value that means "nothing useful". `ignore` throws away a result that you do not need.

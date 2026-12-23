@@ -1,0 +1,96 @@
+// A record type without a name (ADR 0275).
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  dts,
+  errorOf,
+  errorSpan,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  typeOf
+} from "./support.mochi"
+
+test("a binding, a parameter and a constructor take one", () => {
+  let across : { x: number } -> number = p => p.x;
+  let area = (s: { w: number, h: number }) => s.w * s.h;
+  assertEq((1, 6), (across({ x: 1 }), area({ w: 2, h: 3 })))
+})
+
+test("an optional field reads as an Option", () => {
+  let site = (p: { name: string, website?: string }) =>
+    Option.unwrapOr("none", p.website);
+  assertEq("none", site({ name: "Ada" }));
+  assertEq("lin.dev", site({ name: "Lin", website: "lin.dev" }))
+})
+
+testEach("it has the type of the named form", [
+  "{ x: number, y?: string }",
+  "[{ x: number }]",
+  "{ at: { x: number }, to?: { x: number } }",
+  "{}"
+], body =>
+  assertEq(
+    typeOf("f", "type P = ${body}\nlet f = (p: P) => 1"),
+    typeOf("f", "let f = (p: ${body}) => 1")
+  ))
+
+test("a type variable has one meaning in the whole signature", () =>
+  assertEq(
+    "{ a: 'a, b: 'b } -> { a: 'b, b: 'a }",
+    typeOf(
+      "f",
+      "let f : { a: a, b: b } -> { a: b, b: a } = p => { a: p.b, b: p.a }"
+    )
+  ))
+
+test("it can take the fields of another type", () =>
+  assertEq(
+    "{ w: number, h: string } -> string",
+    typeOf(
+      "f",
+      "type W = { w: number, h: number }\nlet f = (p: { ...W, h: string }) => p.h"
+    )
+  ))
+
+testEach("a wrong record is an error", [
+  (
+    "type: record missing field 'x'",
+    "let f = (p: { x: number }) => p.x\nlet a = f({ y: 1 })"
+  ),
+  ("check: duplicate field 'x'", "let f = (p: { x: number, x: string }) => 1"),
+  (
+    "check: duplicate field 'x'",
+    "let f : [{ x: number, x: string }] -> number = p => 1"
+  ),
+  ("parse: expected id, got rbrace", "let f : { x: } = 1")
+], ((message, src)) => assertEq(message, errorOf(src)))
+
+test("the error of a field that occurs twice is at the second one", () =>
+  assertEq(Some((20, 21)), errorSpan("let f = (p: { x: a, x: b }) => 1")))
+
+test("the output is as for a named type", () => {
+  let src = "export let f = (p: { x: number, y?: string }) => p.x";
+  has("const f = (p) => p.x;", js(src));
+  has(
+    "export declare const f: (p: { x: number; y?: string }) => number;",
+    dts(src)
+  )
+})
+
+testEach(
+  "the formatter keeps it",
+  [
+    "let f : { x: number } -> number = p => p.x\n",
+    "let f = (p: { x: number, y?: [string] }) => p.x\n",
+    "let f = (p: { ...M.A, x: {} }) => p.x\n",
+    "extern log : { level: string } -> () = global \"console\" \"log\"\n"
+  ],
+  isFormatted
+)
+
+test("the formatter keeps a comment that is inside it", () =>
+  has(
+    "// the x\n",
+    formatted("let f : {\n  // the x\n  x: number\n} -> number = p => p.x\n")
+  ))

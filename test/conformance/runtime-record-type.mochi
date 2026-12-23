@@ -1,0 +1,17 @@
+// A record type without a name (ADR 0275).
+let across : { x: number } -> number = p => p.x
+let site = (p: { name: string, website?: string }) =>
+  Option.unwrapOr("none", p.website)
+let names = (xs: [{ name: string }]) => xs |> map(p => p.name)
+type Shape =
+  | Circle({ r: number })
+  | Dot
+let width = s => switch s { | Circle(c) => c.r * 2 | Dot => 0 }
+let swap : { a: a, b: b } -> { a: b, b: a } = p => { a: p.b, b: p.a }
+let answer = {
+  across: across({ x: 3 }),
+  site: site({ name: "Ada" }),
+  names: names([{ name: "a" }, { name: "b" }]),
+  width: width(Circle({ r: 2 })) + width(Dot),
+  swap: swap({ a: 1, b: "s" })
+}

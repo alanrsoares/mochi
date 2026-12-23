@@ -1,7 +1,7 @@
 // Prints statements, with the blank lines and comments between them.
 
 import * as Ast from "../ast/ast.mochi"
-import { showTypeExpr } from "../ast/show-type-expr.mochi"
+import { showAliasField, showTypeExpr } from "../ast/show-type-expr.mochi"
 import {
   cat,
   group,
@@ -72,16 +72,11 @@ let destructured = (stmts, from, tmp) =>
     }
   }
 
-let aliasFieldText = (f: Ast.AliasField) =>
-  f.spread
-    ? "...${showTypeExpr(f.fieldType)}"
-    : "${f.name}${f.optional ? "?" : ""}: ${showTypeExpr(f.fieldType)}"
-
 /// What follows `type Name`. A Doc rather than a flat string: a long record
 /// alias breaks one field per line, and a comment can print above a constructor.
 let typeBodyD = (ctx: Print.FmtCtx, ctors, alias, aliasType) => switch (alias, aliasType) {
   | (Some(fields), _) => cat(
-      [txt(" = "), braced("{", "}", fields |> map(f => txt(aliasFieldText(f))))]
+      [txt(" = "), braced("{", "}", fields |> map(f => txt(showAliasField(f))))]
     )
   | (None, Some(te)) => txt(" = ${showTypeExpr(te)}")
   | (None, None) => let arms = ctors
@@ -98,6 +93,7 @@ let typeBodyD = (ctx: Print.FmtCtx, ctors, alias, aliasType) => switch (alias, a
 let exported = isExported => isExported ? "export " : ""
 
 let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
+  | Ast.SImport([], from, _) => txt("import ${strLit(from)}")
   | Ast.SImport(names, from, _) => group(
       cat(
         [

@@ -27,7 +27,9 @@ testEach("a type annotation round-trips through showTypeExpr", [
   "D.Shape",
   "D.Shape<a>",
   "\"rose\"",
-  "\"rose\" | \"amber\""
+  "\"rose\" | \"amber\"",
+  "{ x: number, y?: [string], ...M.A }",
+  "[{}]"
 ], annot => assertEq(shown(annot), annot))
 
 test("`()` prints as the unit sugar, not its reserved lowering", () =>

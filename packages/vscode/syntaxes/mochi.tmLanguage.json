@@ -43,9 +43,9 @@
       "patterns": [{ "include": "#jsx-children" }]
     },
     "jsx-component": {
-      "comment": "PascalCase / dotted component — <Card>, <UI.Button>",
+      "comment": "PascalCase / dotted component — <Card>, <UI.Button>, <ui.button>",
       "name": "meta.tag.jsx.mochi",
-      "begin": "(?<![A-Za-z0-9_.])(<)([A-Z][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)",
+      "begin": "(?<![A-Za-z0-9_.])(<)([A-Z][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*|[a-z][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+)",
       "beginCaptures": {
         "1": { "name": "punctuation.definition.tag.begin.mochi" },
         "2": { "name": "support.class.component.mochi" }

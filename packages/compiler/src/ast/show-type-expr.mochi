@@ -23,7 +23,16 @@ export let showTypeExpr = te => switch te {
   | Ast.TyLit(value, _) => strLit(value)
   | Ast.TyUnion(members, _) => joinWith(parenArrow, " | ", members)
   | Ast.TyArrow(from, to, _) => "${parenArrow(from)} -> ${showTypeExpr(to)}"
+  | Ast.TyFields(fields, _) => Array.length(fields) == 0
+      ? "{}"
+      : "{ ${joinWith(showAliasField, ", ", fields)} }"
 }
+
+/// One field of a record type: `x: T`, `x?: T` or `...T`.
+export let showAliasField = (f: Ast.AliasField) =>
+  f.spread
+    ? "...${showTypeExpr(f.fieldType)}"
+    : "${f.name}${f.optional ? "?" : ""}: ${showTypeExpr(f.fieldType)}"
 
 let parenArrow = te => switch te {
   | Ast.TyArrow(_, _, _) => "(${showTypeExpr(te)})"

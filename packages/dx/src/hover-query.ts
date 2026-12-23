@@ -59,7 +59,12 @@ export const moduleHoverAt = async (
   const imported = importHoverAt(stmts, offset, entry.imports);
   if (imported) return imported;
 
-  const localTypes = new Set(stmts.flatMap((s) => (s._tag === "SType" ? [s.name] : [])));
+  // A type that the module declares or imports by name needs no `Alias.`.
+  const localTypes = new Set(
+    stmts.flatMap((s) =>
+      s._tag === "SType" ? [s.name] : s._tag === "SImport" ? s.names.map((n) => n.name) : [],
+    ),
+  );
   const qualify = qualifierMap(entry.quals, localTypes);
   return (
     hoverFrom(entry.types, entry.aliases, offset, src, entryPath, qualify) ??

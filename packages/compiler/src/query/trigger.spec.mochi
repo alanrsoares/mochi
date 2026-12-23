@@ -31,6 +31,8 @@ testEach("an open tag completes a name or a string value", [
   ("<Tag a=\"x\" b", Some(AttrName("Tag", "b", 0))),
   ("<Tag $tone=\"ro", Some(AttrValue("Tag", "$tone", "ro", 0))),
   ("<Tag a = 'x y", Some(AttrValue("Tag", "a", "x y", 0))),
+  ("<Ui.Tag ", Some(AttrName("Ui.Tag", "", 0))),
+  ("<Ui.Tag a=\"x", Some(AttrValue("Ui.Tag", "a", "x", 0))),
   ("<Tag a=\"\n", Some(AttrValue("Tag", "a", "", 0))),
   ("<Tag a=", None),
   ("<Tag 1a", None),

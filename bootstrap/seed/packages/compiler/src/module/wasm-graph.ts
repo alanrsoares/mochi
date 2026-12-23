@@ -67,7 +67,6 @@ import {
   _pPut,
   _pSame,
   _push,
-  _tuple,
   concat,
   filter,
   length,
@@ -82,7 +81,7 @@ import * as Schemes from "../infer/schemes";
 import * as Types from "../infer/types";
 import { linkModules } from "../wasm/link";
 import * as Load from "./load";
-import { atPath, importFroms, placeless, resolveImport } from "./load";
+import { atPath, importPaths, placeless } from "./load";
 import * as TypeModule from "./type-module";
 import { typeStrict } from "./type-module";
 
@@ -193,9 +192,7 @@ const inferPlaced = (
           }
           case "Ok": {
             const { value: st } = $match;
-            const deps: Map<string, string> = _Map_fromEntries(
-              map((f: string) => _tuple(f, resolveImport(p.path, f)), importFroms(p.loaded.stmts)),
-            );
+            const deps: Map<string, string> = _Map_fromEntries(importPaths(p.path, p.loaded.stmts));
             const same: (a: WasmKept) => boolean = (k) =>
               k.src === p.loaded.src &&
               0 === length(filter((d: string) => _Array_contains(d, st.fresh), _Map_values(deps)));

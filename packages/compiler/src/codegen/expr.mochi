@@ -2,7 +2,7 @@
 // other, so they stay in one module.
 
 import * as Ast from "../ast/ast.mochi"
-import { paramDefaults } from "../ast/walk.mochi"
+import { paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
@@ -403,6 +403,9 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
       | PfFlat(fn, args) => "${ctx->genCalleeFor(fn, Array.length(args))}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})"
       | PfApply => "${ctx->genCallee(right)}(${ctx->genExpr(left)})"
     }
+  | Ast.EDo([only], _) =>
+    // The braces group the expression: `do { x => x }(1)`, `do { { a } }.a`.
+    ctx->genMember(unblocked(only))
   | Ast.EDo(exprs, _) => ctx->genDo(exprs)
   | Ast.ETernary(cond, thenE, elseE, _) => "(${ctx->genExpr(cond)} ? ${ctx->genExpr(thenE)} : ${ctx->genExpr(elseE)})"
   | Ast.EMatch(scrutinee, arms, _) => ctx->genMatch(scrutinee, arms)
@@ -641,9 +644,8 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
       ?
         // A let-in in loop-tail position stays a JS block rather than flattening
         // into the loop body: consecutive `let _ = … in` effects and shadowing
-        // rebinds would otherwise redeclare the same `const`. It takes the same
-        // ADR 0035 annotation the IIFE form does.
-        "{ const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)}; ${ctx->genLoopTail(body, params)} }"
+        // rebinds would otherwise redeclare the same `const`.
+        ctx->genLetBlock(name, value, ctx->genLoopTail(body, params))
       : "return ${ctx->genExpr(e)};"
   | Ast.EDo(exprs, _) => hasRecur(e)
       ? "{ ${ctx->genDoLoopTail(exprs, params)} }"
@@ -663,6 +665,17 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
       : "return ${ctx->genExpr(e)};"
   | _ => "return ${ctx->genExpr(e)};"
 }
+
+// A let-in as a block around the statements `rest`, with the ADR 0035 annotation
+// the IIFE form has. In `let b = b + 1` the value reads the outer `b`, so the
+// new `b` goes in an inner block.
+let genLetBlock = (ctx: Gen.GCtx, name, value, rest) =>
+  let hides = !isLambdaExpr(
+    value
+  ) && Set.has(name, ctx->exprRefs(value, Set.fromArray([]))) in
+  let first = hides ? ctx->tempName("$let") : name in
+  let inner = hides ? "{ const ${name} = ${first}; ${rest} }" : rest in
+    "{ const ${suffixOr(first, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)}; ${inner} }"
 
 let genDoLoopTail = (ctx: Gen.GCtx, exprs, params) => switch exprs {
   | [last] => ctx->genLoopTail(last, params)
@@ -714,14 +727,14 @@ let genLoopBlock = (ctx: Gen.GCtx, params, body) =>
 
 // A record literal as a concise arrow body must be parenthesized, else JS
 // parses `=> { ... }` as a statement block: `=> ({ x: 1 })`.
-let genLambdaBody = (ctx: Gen.GCtx, e) => switch e {
-  | Ast.ERecord(_, _, _) => "(${ctx->genExpr(e)})"
-  | _ => ctx->genExpr(e)
+let genLambdaBody = (ctx: Gen.GCtx, e) => switch unblocked(e) {
+  | Ast.ERecord(_, _, _) as record => "(${ctx->genExpr(record)})"
+  | body => ctx->genExpr(body)
 }
 
 /// The body of a `let` that binds by a function call. `tailRefs` relies on a
 /// match here being the same statements as at the end of a block.
-let genLetBody = (ctx: Gen.GCtx, e) => switch e {
+let genLetBody = (ctx: Gen.GCtx, e) => switch unblocked(e) {
   | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) => "{ ${ctx->genSwitch(scrutinee, arms)} }"
   | _ => ctx->genLambdaBody(e)
 }
@@ -760,7 +773,7 @@ let genHoistedDefault = (ctx: Gen.GCtx, labVar, lab) => switch lab {
 
 // Names the arrow's block declares besides the labels: the `let` chain and
 // a loop's parameters, which `genLambdaBodyIn` lowers into it.
-let blockNames = (e, acc) => switch e {
+let blockNames = (e, acc) => switch unblocked(e) {
   | Ast.ELetIn(name, _, _, _, body, _) => blockNames(body, Set.add(name, acc))
   | Ast.ELoop(params, _, _) => Array.reduce(
       (s, p) => Set.add(p.name, s),
@@ -828,7 +841,7 @@ let letBlockLoop = (ctx: Gen.GCtx, e, seen, decls) =>
 // `outer`: names that earlier values mention, outside the open group.
 // `group`: names that the open lambda group mentions; `inGroup` whether a
 // group is open.
-let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switch e {
+let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switch unblocked(e) {
   | Ast.ELetIn(name, _, _, value, body, _) => let isLam = switch value {
       | Ast.ELambda(_, _, _) => true
       | _ => false
@@ -858,7 +871,7 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
           joins ? Set.union(group, refs) : isLam ? refs : Set.fromArray([]),
           isLam
         )
-  | _ => (decls, e, seen)
+  | rest => (decls, rest, seen)
 }
 
 // A let-chain directly under a lambda lowers to a block body of `const`s

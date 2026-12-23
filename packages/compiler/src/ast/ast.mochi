@@ -108,6 +108,8 @@ export type TypeExpr =
   // `"rose"` / `"rose" | "amber"` in type position (ADR 0081).
   | TyLit(value: string, span: Span)
   | TyUnion(members: [TypeExpr], span: Span)
+  // `{ x: number, y?: string }`, a record type without a name (ADR 0275).
+  | TyFields(fields: [AliasField], span: Span)
 
 export type CtorField = { name: Option<string>, fieldType: TypeExpr }
 /// `tagKey`/`tagLit` are the runtime discriminant property and its literal for this
@@ -133,6 +135,7 @@ export type Stmt =
   // `curried` marks a host written `a => b => c` rather than `(a, b) => c` — a
   // calling convention like `send`/`new`, not a property of the type (ADR 0064).
   | SExtern(name: string, nameSpan: Span, params: [string], typeExpr: TypeExpr, module: string, imported: string, curried: bool, exported: bool, doc: Option<string>, span: Span)
+  // `names` is empty for an import that only runs the module: `import "./a"`.
   | SImport(names: [Name], from: string, span: Span)
   // import * as Alias from "./mod" — whole module as a user namespace (ADR 0002).
   | SImportNs(alias: Name, from: string, span: Span)

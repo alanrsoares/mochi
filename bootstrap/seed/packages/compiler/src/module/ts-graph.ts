@@ -75,12 +75,13 @@ import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";
 import { hostArity } from "../ast/externs";
 import { externModuleDts } from "../codegen/ts-externs";
-import { declaredTypeNames } from "../codegen/ts-names";
+import { declaredTypeNames } from "../ast/names";
 import { emitTsModule } from "../codegen/typescript";
 import * as Compile from "../compile/compile";
 import { bindingHooksFor } from "../extensions/extensions";
-import { noQuals, scopeAliases } from "../infer/type-scope";
-import { mergeMap } from "./type-module";
+import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope";
+import { resolveImport } from "./load";
+import { mergeMap, withoutTypeImports } from "./type-module";
 import { relSpec as $relSpec } from "./host.mjs";
 const relSpec = _curry(2, $relSpec);
 import { externDtsPath as $externDtsPath } from "./host.mjs";
@@ -450,47 +451,59 @@ const externBindingsInto: <A>(
       stmts,
     ),
 );
-const emitTs: <A, B, C, D, E, F>(
+const emitTs: <A, B, C, D, E, F, G, H>(
   m: {
-    loaded: { stmts: Stmt[]; path: string; src: string } & A;
+    loaded: { stmts: Stmt[]; path: string; src: string } & B;
+    imports: {
+      values: Map<string, A>;
+      named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+    } & C;
     program: {
       stmts: Stmt[];
       aliases: Map<string, AliasInfo>;
       env: Map<string, Scheme>;
-      types: ({ span: SpanAt; ty: Ty } & B)[];
-      letParams: ({ span: SpanAt; ty: Ty } & C)[];
-    } & D;
+      types: ({ span: SpanAt; ty: Ty } & D)[];
+      letParams: ({ span: SpanAt; ty: Ty } & E)[];
+    } & F;
     keys: Map<string, string[]>;
-  } & E,
+  } & G,
   aliases: Map<string, AliasInfo>,
-  owners: { dupNames: string[]; owner: Map<string, string> } & F,
+  owners: { dupNames: string[]; owner: Map<string, string> } & H,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
   5,
-  <A, B, C, D, E, F>(
+  <A, B, C, D, E, F, G, H>(
     m: {
-      loaded: { stmts: Stmt[]; path: string; src: string } & A;
+      loaded: { stmts: Stmt[]; path: string; src: string } & B;
+      imports: {
+        values: Map<string, A>;
+        named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+      } & C;
       program: {
         stmts: Stmt[];
         aliases: Map<string, AliasInfo>;
         env: Map<string, Scheme>;
-        types: ({ span: SpanAt; ty: Ty } & B)[];
-        letParams: ({ span: SpanAt; ty: Ty } & C)[];
-      } & D;
+        types: ({ span: SpanAt; ty: Ty } & D)[];
+        letParams: ({ span: SpanAt; ty: Ty } & E)[];
+      } & F;
       keys: Map<string, string[]>;
-    } & E,
+    } & G,
     aliases: Map<string, AliasInfo>,
-    owners: { dupNames: string[]; owner: Map<string, string> } & F,
+    owners: { dupNames: string[]; owner: Map<string, string> } & H,
     runtimeImport: string,
     opts: Opts,
   ) => {
     const stmts: Stmt[] = m.loaded.stmts;
     const body: string = emitTsModule(
-      m.program.stmts,
+      withoutTypeImports(m),
       {
         ...m.program,
-        aliases: aliasesForTs(aliases, scopeAliases(stmts, noQuals), owners.dupNames),
+        aliases: aliasesForTs(
+          aliases,
+          scopeAliases(stmts, noQuals, m.imports.named),
+          owners.dupNames,
+        ),
       },
       m.keys,
       runtimeImport,
@@ -501,7 +514,13 @@ const emitTs: <A, B, C, D, E, F>(
       body,
       m.loaded.path,
       declaredTypeNames(stmts),
-      owners.owner,
+      reduce(
+        _curry(2, (acc: Map<string, string>, [name, from]: [string, string]) =>
+          _Map_set(name, resolveImport(m.loaded.path, from), acc),
+        ),
+        owners.owner,
+        importedTypes(stmts, m.imports.named),
+      ),
     );
     return Compile.withDirectives(
       length(lines) === 0
@@ -562,34 +581,42 @@ ${body}`,
  * Each module's TypeScript at its `.mochi` path (the writer swaps the extension),
  * then the extern sidecars, which already carry their own.
  */
-export const emitTsGraph: <A, B, C, D, E>(
+export const emitTsGraph: <A, B, C, D, E, F, G>(
   mods: ({
-    loaded: { stmts: Stmt[]; path: string; src: string } & A;
+    loaded: { stmts: Stmt[]; path: string; src: string } & B;
     program: {
       aliases: Map<string, AliasInfo>;
       stmts: Stmt[];
       env: Map<string, Scheme>;
-      types: ({ span: SpanAt; ty: Ty } & B)[];
-      letParams: ({ span: SpanAt; ty: Ty } & C)[];
-    } & D;
+      types: ({ span: SpanAt; ty: Ty } & C)[];
+      letParams: ({ span: SpanAt; ty: Ty } & D)[];
+    } & E;
+    imports: {
+      values: Map<string, A>;
+      named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+    } & F;
     keys: Map<string, string[]>;
-  } & E)[],
+  } & G)[],
   runtimeImport: string,
   opts: Opts,
 ) => { path: string; js: string }[] = _curry(
   3,
-  <A, B, C, D, E>(
+  <A, B, C, D, E, F, G>(
     mods: ({
-      loaded: { stmts: Stmt[]; path: string; src: string } & A;
+      loaded: { stmts: Stmt[]; path: string; src: string } & B;
       program: {
         aliases: Map<string, AliasInfo>;
         stmts: Stmt[];
         env: Map<string, Scheme>;
-        types: ({ span: SpanAt; ty: Ty } & B)[];
-        letParams: ({ span: SpanAt; ty: Ty } & C)[];
-      } & D;
+        types: ({ span: SpanAt; ty: Ty } & C)[];
+        letParams: ({ span: SpanAt; ty: Ty } & D)[];
+      } & E;
+      imports: {
+        values: Map<string, A>;
+        named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+      } & F;
       keys: Map<string, string[]>;
-    } & E)[],
+    } & G)[],
     runtimeImport: string,
     opts: Opts,
   ) => {
@@ -614,12 +641,16 @@ export const emitTsGraph: <A, B, C, D, E>(
             aliases: Map<string, AliasInfo>;
             stmts: Stmt[];
             env: Map<string, Scheme>;
-            types: ({ span: SpanAt; ty: Ty } & B)[];
-            letParams: ({ span: SpanAt; ty: Ty } & C)[];
-          } & D;
-          loaded: { stmts: Stmt[]; path: string; src: string } & A;
+            types: ({ span: SpanAt; ty: Ty } & C)[];
+            letParams: ({ span: SpanAt; ty: Ty } & D)[];
+          } & E;
+          loaded: { stmts: Stmt[]; path: string; src: string } & B;
+          imports: {
+            values: Map<string, A>;
+            named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+          } & F;
           keys: Map<string, string[]>;
-        } & E,
+        } & G,
       ) => {
         const aliases: Map<string, AliasInfo> = mergeMap(m.program.aliases, st.aliases);
         return {

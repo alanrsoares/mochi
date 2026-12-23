@@ -58,6 +58,7 @@ import {
   TSpread,
   TMinus,
   TSlash,
+  TDot,
   TLt,
   TGt,
   TStr,
@@ -104,6 +105,31 @@ let makeJsxCall = (tagExpr, fields, spreadOpt, children, startTok, toks, endPos)
       Some("jsx"),
       fullSpan
     )
+
+// `.Code` after a tag name: a component of a module or of a record.
+let tagMembers = (toks, pos, name, tag) =>
+  tokAt(toks, pos).tok == TDot
+    ? let? (member, p) = expectLabel(toks, pos + 1) in
+      tagMembers(
+        toks,
+        p,
+        "${name}.${member.name}",
+        Ast.EField(
+          tag,
+          member.name,
+          false,
+          { start: exprSpan(tag).start, end: member.span.end }
+        )
+      )
+    : Ok(({ name, tag }, pos))
+
+/// The name of a tag as it is written, and its expression: a string for an
+/// element, and a reference for a component.
+let parseTagName = (toks, pos) =>
+  let? (id, p) = expectId(toks, pos) in
+    isUpper(id.name) || tokAt(toks, p).tok == TDot
+      ? tagMembers(toks, p, id.name, Ast.ERef(id.name, id.span))
+      : Ok(({ name: id.name, tag: Ast.EStr(id.name, id.span) }, p))
 
 /// The value after `=`: a string, or an expression in braces.
 let jsxAttrValue = (toks, pos, name, parseExpr) =>
@@ -257,9 +283,9 @@ let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
     lt.tok == TLt && nxt.tok == TSlash
       ? expectedTag == ""
         ? let? p1 = expectTok(TGt, toks, pos + 2) in Ok((acc, p1))
-        : let? (closingId, p1) = expectId(toks, pos + 2) in
+        : let? (closing, p1) = parseTagName(toks, pos + 2) in
         let? p2 = expectTok(TGt, toks, p1) in
-          closingId.name == expectedTag
+          closing.name == expectedTag
             ? Ok((acc, p2))
             : errAt("mismatched JSX closing tag", lt)
       : lt.tok == TLt && !isTextNext(nxt.tok)
@@ -321,11 +347,7 @@ let parseJsx = (toks, pos, parseExpr) =>
             ),
             p1
           )))
-      : let? (firstId, p1) = expectId(toks, pos + 1) in
-      let tagRef = isUpper(firstId.name)
-        ? Ast.ERef(firstId.name, firstId.span)
-        : Ast.EStr(firstId.name, firstId.span) in
-      let tagNameStr = firstId.name in
+      : let? (opening, p1) = parseTagName(toks, pos + 1) in
         parseJsxAttributes(toks, p1, [], None, parseExpr)
           |> Result.flatMap(((fields, spreadOpt, p2)) =>
             let isSelfClosing = tokAt(toks, p2).tok == TSlash in
@@ -335,7 +357,7 @@ let parseJsx = (toks, pos, parseExpr) =>
               isSelfClosing
                 ? Ok((
                   makeJsxCall(
-                    tagRef,
+                    opening.tag,
                     fields,
                     spreadOpt,
                     [],
@@ -345,11 +367,11 @@ let parseJsx = (toks, pos, parseExpr) =>
                   ),
                   p3
                 ))
-                : parseJsxChildren(tagNameStr, toks, p3, [], parseExpr)
+                : parseJsxChildren(opening.name, toks, p3, [], parseExpr)
                   |> Result.flatMap(((children, p4)) =>
                     Ok((
                       makeJsxCall(
-                        tagRef,
+                        opening.tag,
                         fields,
                         spreadOpt,
                         children,
@@ -770,8 +792,7 @@ let isHandlerLabel = label =>
 
 let componentPropFieldTs = (label, t, api) => switch t {
   | TyVar(_) => isHandlerLabel(label) ? "() => void" : "unknown"
-  | TyCon("VNode", _) => let printed = vnodeTs(api) in
-      printed == "any" ? "unknown" : printed
+  | TyCon("VNode", _) => vnodeTs(api)
   | _ => api.tsType(t)
 }
 

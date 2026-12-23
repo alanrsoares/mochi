@@ -45,3 +45,13 @@ test("imports pattern is included ahead of braces and keywords", () => {
   expect(importsAt).toBeLessThan(bracesAt);
   expect(importsAt).toBeLessThan(keywordsAt);
 });
+
+test("a dotted tag is a component with one name, so its closing tag ends it", () => {
+  const { begin, end } = grammar.repository["jsx-component"];
+  for (const name of ["Card", "Layout.Code", "ui.card", "ui.kit.Row"]) {
+    const open = `<${name} x={1}>`.match(begin);
+    expect(open?.[2]).toBe(name);
+    expect(`</${name}>`).toMatch(new RegExp(end.replace("\\2", name)));
+  }
+  expect("<div>".match(begin)).toBeNull();
+});

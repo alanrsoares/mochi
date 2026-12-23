@@ -1,4 +1,5 @@
 import type {
+  AliasField,
   Expr,
   Field,
   InterpPart,
@@ -277,6 +278,14 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
     }
   }
 };
+/**
+ * A block of one expression is that expression.
+ */
+export const unblocked: (e: Expr) => Expr = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "EDo" && _v.exprs.length === 1
+      ? (({ exprs: [only] }) => unblocked(only))(_v as Extract<Expr, { _tag: "EDo" }>)
+      : e)(e);
 const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
   const $match = e;
   switch ($match._tag) {
@@ -725,6 +734,10 @@ export const typeChildren: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
     case "TyUnion": {
       const { members } = $match;
       return members;
+    }
+    case "TyFields": {
+      const { fields } = $match;
+      return map((f: AliasField) => f.fieldType, fields);
     }
     default: {
       throw new Error("non-exhaustive match");

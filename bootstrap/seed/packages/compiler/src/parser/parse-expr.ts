@@ -39,9 +39,11 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_get,
   _Array_prepend,
   _Option_isSome,
   _Option_map,
+  _Option_mapOr,
   _Result_flatMap,
   _Result_map,
   _curry,
@@ -63,7 +65,7 @@ import {
   operatorOf,
   PIPE_PREC,
 } from "../ast/operators";
-import { exprSpan, patSpan } from "../ast/spans";
+import { exprSpan, patSpan, restOfBlock } from "../ast/spans";
 import { labelOf } from "../ast/walk";
 import { runParseHooks } from "../extensions/extensions";
 import {
@@ -458,11 +460,13 @@ const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean
   }
 };
 /**
- * `= value in body`, the rest of every local binding.
+ * `= value in body`, the rest of every local binding. For a statement of a
+ * block it can be `= value;`, and the statements after it are the body.
  */
 const bindingRest = (
   toks: LocTok[],
   pos: number,
+  inBlock: boolean,
   hooks: ((
     a: LocTok[],
     b: number,
@@ -473,17 +477,56 @@ const bindingRest = (
     (p) =>
       _Result_flatMap(
         ([value, p1]) =>
-          _Result_flatMap(
-            (p2) =>
-              _Result_flatMap(
-                ([body, p3]) => Ok(_tuple(value, body, p3)) as Result<[Expr, Expr, number], PErr>,
-                parseExpr$(toks, p2, hooks),
-              ),
-            expectWord("in", "after let binding", toks, p1),
-          ),
+          ((_v) =>
+            _v._tag === "TSemi" && inBlock === true
+              ? _Result_flatMap(
+                  ([body, p2]) => Ok(_tuple(value, body, p2)) as Result<[Expr, Expr, number], PErr>,
+                  blockRest(toks, p1, hooks),
+                )
+              : _v._tag === "TRbrace" && inBlock === true
+                ? (errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
+                    [Expr, Expr, number],
+                    PErr
+                  >)
+                : _Result_flatMap(
+                    (p2) =>
+                      _Result_flatMap(
+                        ([body, p3]) =>
+                          Ok(_tuple(value, body, p3)) as Result<[Expr, Expr, number], PErr>,
+                        parseExpr$(toks, p2, hooks),
+                      ),
+                    expectWord("in", "after let binding", toks, p1),
+                  ))(tokAt(toks, p1).tok),
         parseExpr$(toks, p, hooks),
       ),
     expectTok(TEq as Tok, toks, pos),
+  );
+/**
+ * The statements after the `;` at `pos`, as the body of the `let` before them.
+ * `restOfBlock` tells this body from one after `in`.
+ */
+const blockRest = (
+  toks: LocTok[],
+  pos: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Expr, number], PErr> =>
+  _Result_flatMap(
+    ([rest, p]) =>
+      ((start: SpanAt) =>
+        ((last: SpanAt) =>
+          Ok(
+            ((_v) =>
+              _v.length === 1 && (([only]) => _Option_isSome(restOfBlock(only)))(_v)
+                ? (([only]) => _tuple(only, p))(_v)
+                : _tuple(Ast.EDo(rest, spanning(start, last)), p))(rest),
+          ) as Result<[Expr, number], PErr>)(
+          _Option_mapOr(start, exprSpan, _Array_get(length(rest) - 1, rest)),
+        ))(spanOf(tokAt(toks, pos + 1))),
+    nextDoExprs(toks, pos, [] as Expr[], hooks),
   );
 /**
  * `let? param = …` or `let! param = …`, from the parameter on: the Option|Result
@@ -495,6 +538,7 @@ const parseLetBind = (
   start: SpanAt,
   monad: string,
   pos: number,
+  inBlock: boolean,
   hooks: ((
     a: LocTok[],
     b: number,
@@ -509,7 +553,7 @@ const parseLetBind = (
           Ok(
             _tuple(Ast.ELetBind(param, paramSpan, monad, value, body, toEnd(start, toks, p1)), p1),
           ) as Result<[Expr, number], PErr>,
-        bindingRest(toks, p, hooks),
+        bindingRest(toks, p, inBlock, hooks),
       ),
     parseParam(toks, pos),
   );
@@ -517,6 +561,7 @@ const parseLetBind = (
 const parseLetIn = (
   toks: LocTok[],
   pos: number,
+  inBlock: boolean,
   hooks: ((
     a: LocTok[],
     b: number,
@@ -528,9 +573,9 @@ const parseLetIn = (
     (p) =>
       ((_v) =>
         _v._tag === "TQuestion"
-          ? parseLetBind(toks, start, "Result", p + 1, hooks)
+          ? parseLetBind(toks, start, "Result", p + 1, inBlock, hooks)
           : _v._tag === "TBang"
-            ? parseLetBind(toks, start, "Task", p + 1, hooks)
+            ? parseLetBind(toks, start, "Task", p + 1, inBlock, hooks)
             : _v._tag === "TLparen"
               ? ((paramStart: SpanAt) =>
                   _Result_flatMap(
@@ -551,7 +596,7 @@ const parseLetIn = (
                             ) as Result<[Expr, number], PErr>)(
                             Ast.ELambda([param], body, toEnd(paramStart, toks, p2)),
                           ),
-                        bindingRest(toks, p1, hooks),
+                        bindingRest(toks, p1, inBlock, hooks),
                       ),
                     parseParam(toks, p),
                   ))(spanOf(tokAt(toks, p)))
@@ -574,7 +619,7 @@ const parseLetIn = (
                                 p3,
                               ),
                             ) as Result<[Expr, number], PErr>,
-                          bindingRest(toks, p2, hooks),
+                          bindingRest(toks, p2, inBlock, hooks),
                         ),
                       parseAnnot(toks, p1),
                     ),
@@ -911,7 +956,7 @@ const parseExprBp = (
   const $match = tokAt(toks, pos).tok;
   switch ($match._tag) {
     case "TLet": {
-      return parseLetIn(toks, pos, hooks);
+      return parseLetIn(toks, pos, false, hooks);
     }
     default: {
       return minBp === 0 && looksLikeLambda(toks, pos)
@@ -1841,15 +1886,28 @@ const parseDoExprs = (
     ([expr, p]) =>
       ((next: Expr[]) =>
         tokAt(toks, p).tok._tag === "TSemi"
-          ? tokAt(toks, p + 1).tok._tag === "TRbrace"
-            ? (errAt("do block cannot end with a semicolon", tokAt(toks, p)) as Result<
-                [Expr[], number],
-                PErr
-              >)
-            : parseDoExprs(toks, p + 1, next, hooks)
+          ? nextDoExprs(toks, p, next, hooks)
           : (Ok(_tuple(next, p)) as Result<[Expr[], number], PErr>))(_Array_append(expr, acc)),
-    parseExpr$(toks, pos, hooks),
+    tokAt(toks, pos).tok._tag === "TLet"
+      ? parseLetIn(toks, pos, true, hooks)
+      : parseExpr$(toks, pos, hooks),
   );
+const nextDoExprs = (
+  toks: LocTok[],
+  pos: number,
+  acc: Expr[],
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Expr[], number], PErr> =>
+  tokAt(toks, pos + 1).tok._tag === "TRbrace"
+    ? (errAt("do block cannot end with a semicolon", tokAt(toks, pos)) as Result<
+        [Expr[], number],
+        PErr
+      >)
+    : parseDoExprs(toks, pos + 1, acc, hooks);
 const parseLoop = (
   toks: LocTok[],
   pos: number,
