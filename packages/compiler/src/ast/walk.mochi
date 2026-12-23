@@ -326,4 +326,5 @@ export let typeChildren = te => switch te {
   | Ast.TyQual(_, _, _, args, _) => args
   | Ast.TyLit(_, _) => []
   | Ast.TyUnion(members, _) => members
+  | Ast.TyFields(fields, _) => fields |> map(f => f.fieldType)
 }

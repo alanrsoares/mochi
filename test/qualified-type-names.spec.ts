@@ -231,6 +231,23 @@ test("dts qualifies an inferred imported variant (C5 dts)", () => {
   expect(dts).toContain("D.Shape");
 });
 
+test("a record type without a name reads its fields in its own module (ADR 0275)", () => {
+  const files: Record<string, string> = {
+    "shapes.mochi": `export type Point = { x: number }
+export type Kind = | Round | Flat
+export type Shape = { at: { from: Point, kind: Kind }, size?: { w: number } }
+`,
+    "main.mochi": `import * as S from "./shapes"
+export let x = (s: S.Shape) => s.at.from.x
+export let kind = (p: { of: S.Kind }) => p.of
+`,
+  };
+  const r = emitDtsForFileWith(writeGraph(files, "main.mochi"), "@mochi/runtime", defaultOptions);
+  const out = unwrapOk(r);
+  expect(out).toContain("export declare const kind: (p: { of: S.Kind }) => S.Kind;");
+  expect(out).toContain("export declare const x:");
+});
+
 test("dts imports a type by name as the source does (ADR 0274)", () => {
   const files: Record<string, string> = {
     "shapes.mochi": `export type Shape = | Circle(number)

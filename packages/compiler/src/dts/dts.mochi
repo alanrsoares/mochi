@@ -11,6 +11,7 @@ import { localAliasNames } from "../codegen/ts-aliases.mochi"
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings.mochi"
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
+import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
 import {
   RowEmpty,
@@ -46,26 +47,20 @@ import {
 /// Fold `D.Shape` written in this file back to a name the emitted `.d.ts` can
 /// resolve, without needing the module graph: single-file dts sees the `tqual`
 /// nodes even though it cannot see the dependency's exports.
-let writtenQualsIn = (te, local, acc) => switch te {
-  | Ast.TyName(_, _) => acc
-  | Ast.TyLit(_, _) => acc
-  | Ast.TyArrow(from, to, _) => writtenQualsIn(
-      to,
-      local,
-      writtenQualsIn(from, local, acc)
-    )
-  | Ast.TyApp(_, args, _) => writtenQualsInAll(args, local, acc, 0)
-  | Ast.TyTuple(elems, _) => writtenQualsInAll(elems, local, acc, 0)
-  | Ast.TyList(elem, _) => writtenQualsIn(elem, local, acc)
-  | Ast.TyUnion(members, _) => writtenQualsInAll(members, local, acc, 0)
-  | Ast.TyQual(alias, name, _, args, _) => let acc1 = Set.has(
-      name,
-      local
-    ) || Map.has(name, acc)
-      ? acc
-      : Map.set(name, "${alias}.${name}", acc) in
-      writtenQualsInAll(args, local, acc1, 0)
-}
+let writtenQualsIn = (te, local, acc) =>
+  writtenQualsInAll(
+    typeChildren(te),
+    local,
+    switch te {
+      | Ast.TyQual(alias, name, _, _, _) when !Set.has(name, local) && !Map.has(name, acc) => Map.set(
+          name,
+          "${alias}.${name}",
+          acc
+        )
+      | _ => acc
+    },
+    0
+  )
 
 let writtenQualsInAll = (tes, local, acc, i) => switch Array.get(i, tes) {
   | None => acc
@@ -182,6 +177,10 @@ let qualifyTe = (te, qualify) => switch te {
   | Ast.TyLit(value, span) => Ast.TyLit(value, span)
   | Ast.TyUnion(members, span) => Ast.TyUnion(
       members |> map(m => qualifyTe(m, qualify)),
+      span
+    )
+  | Ast.TyFields(fields, span) => Ast.TyFields(
+      fields |> map(f => { ...f, fieldType: qualifyTe(f.fieldType, qualify) }),
       span
     )
 }

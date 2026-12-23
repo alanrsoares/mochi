@@ -159,81 +159,72 @@ const qualifyTe: <A>(te: TypeExpr, alias: string, from: Map<string, A>) => TypeE
           ? Ast.TyQual(alias, `${inner}.${name}`, nsp, args1, sp)
           : Ast.TyQual(inner, name, nsp, args1, sp);
       }
+      case "TyFields": {
+        const { fields, span: sp } = $match;
+        return Ast.TyFields(
+          map((f: AliasField) => qualifyField(f, alias, from), fields),
+          sp,
+        );
+      }
       default: {
         return te;
       }
     }
   },
 );
-const qualifyField: <A, B>(
-  fld: { fieldType: TypeExpr } & B,
-  alias: string,
-  from: Map<string, A>,
-) => { fieldType: TypeExpr } & B = _curry(
-  3,
-  <A, B>(fld: { fieldType: TypeExpr } & B, alias: string, from: Map<string, A>) => ({
+const qualifyField: <A>(fld: AliasField, alias: string, from: Map<string, A>) => AliasField =
+  _curry(3, <A>(fld: AliasField, alias: string, from: Map<string, A>) => ({
     ...fld,
     fieldType: qualifyTe(fld.fieldType, alias, from),
-  }),
-);
-const qualifyInfo: <A, B, C, D>(
-  info: { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & C)[]; params: A } & D,
+  }));
+const qualifyInfo: <B, C>(
+  info: { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & C,
   alias: string,
   from: Map<string, B>,
-) => { params: A; fields: ({ fieldType: TypeExpr } & C)[]; expr: Option<TypeExpr> } = _curry(
+) => AliasInfo = _curry(
   3,
-  <A, B, C, D>(
-    info: { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & C)[]; params: A } & D,
+  <B, C>(
+    info: { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & C,
     alias: string,
     from: Map<string, B>,
   ) => ({
     params: info.params,
-    fields: map((f: { fieldType: TypeExpr } & C) => qualifyField(f, alias, from), info.fields),
+    fields: map((f: AliasField) => qualifyField(f, alias, from), info.fields),
     expr: _Option_map((te: TypeExpr) => qualifyTe(te, alias, from), info.expr),
   }),
 );
-const qualAliasSeedFrom: <A, B, C>(
+const qualAliasSeedFrom: <B>(
   names: string[],
   alias: string,
-  from: Map<
-    string,
-    { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & B)[]; params: A } & C
-  >,
-  acc: Map<string, { params: A; fields: ({ fieldType: TypeExpr } & B)[]; expr: Option<TypeExpr> }>,
-) => Map<string, { params: A; fields: ({ fieldType: TypeExpr } & B)[]; expr: Option<TypeExpr> }> =
-  _curry(
-    4,
-    <A, B, C>(
-      names: string[],
-      alias: string,
-      from: Map<
-        string,
-        { expr: Option<TypeExpr>; fields: ({ fieldType: TypeExpr } & B)[]; params: A } & C
-      >,
-      acc: Map<
-        string,
-        { params: A; fields: ({ fieldType: TypeExpr } & B)[]; expr: Option<TypeExpr> }
-      >,
-    ) =>
-      ((_v) =>
-        _v.length === 0
-          ? acc
-          : _v.length >= 1
-            ? (([n, ...rest]) =>
-                qualAliasSeedFrom(
-                  rest,
-                  alias,
-                  from,
-                  _Option_match(
-                    _Map_get(n, from),
-                    () => acc,
-                    (info) => _Map_set(`${alias}.${n}`, qualifyInfo(info, alias, from), acc),
-                  ),
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(names),
-  );
+  from: Map<string, { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & B>,
+  acc: Map<string, AliasInfo>,
+) => Map<string, AliasInfo> = _curry(
+  4,
+  <B>(
+    names: string[],
+    alias: string,
+    from: Map<string, { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & B>,
+    acc: Map<string, AliasInfo>,
+  ) =>
+    ((_v) =>
+      _v.length === 0
+        ? acc
+        : _v.length >= 1
+          ? (([n, ...rest]) =>
+              qualAliasSeedFrom(
+                rest,
+                alias,
+                from,
+                _Option_match(
+                  _Map_get(n, from),
+                  () => acc,
+                  (info) => _Map_set(`${alias}.${n}`, qualifyInfo(info, alias, from), acc),
+                ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(names),
+);
 const qualAliasSeed = (
   stmts: Stmt[],
   quals: Map<string, QualScope>,

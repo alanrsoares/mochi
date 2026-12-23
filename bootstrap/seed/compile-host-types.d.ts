@@ -49,7 +49,8 @@ export type TypeExpr =
   | { _tag: "TyList"; elem: TypeExpr; span: Span }
   | { _tag: "TyQual"; alias: string; name: string; nameSpan: Span; args: TypeExpr[]; span: Span }
   | { _tag: "TyLit"; value: string; span: Span }
-  | { _tag: "TyUnion"; members: TypeExpr[]; span: Span };
+  | { _tag: "TyUnion"; members: TypeExpr[]; span: Span }
+  | { _tag: "TyFields"; fields: AliasField[]; span: Span };
 export type TypeAt = { span: SpanAt; ty: Ty; sym: Option<BinderSym> };
 export type Opts = {
   open: boolean;

@@ -149,6 +149,9 @@ same holds for what an annotated lambda returns
 ([ADR 0270](adr/0270-a-lambda-returns-its-annotated-type.md)). JS emit leaves the field
 absent at runtime.
 
+A record type can stand in a place that takes a type, without a name
+([ADR 0275](adr/0275-a-record-type-without-a-name.md)): `(p: { x: number, y?: string }) => p.x`.
+
 A record literal, a record type and a constructor name each field once: `{ a: 1, a: 2 }` is an
 error. A field that replaces one of a `...` spread is not.
 

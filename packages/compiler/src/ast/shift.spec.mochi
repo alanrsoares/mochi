@@ -15,7 +15,7 @@ testEach("a shifted program is the program at that offset", [
   ("imports", "import { a, b } from \"./m\"\nimport * as M from \"./n\""),
   (
     "types",
-    "type T<a> = | A(a) | B(x: number) | C\nexport type R = { f: number -> string, t: (number, [bool]), m: Map<string, M.T> }"
+    "type T<a> = | A(a) | B(x: number) | C\nexport type R = { f: number -> string, t: (number, [bool]), m: Map<string, M.T> }\nlet f : [{ x: number, y?: { z: T } }] = []"
   ),
   ("externs", "extern now : () -> number = \"./h.mjs\" \"now\""),
   (

@@ -40,7 +40,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { showTypeExpr } from "../ast/show-type-expr";
+import { showAliasField, showTypeExpr } from "../ast/show-type-expr";
 import { cat, group, hardline, indent, join, marksIn, txt, verbatim } from "../doc/doc";
 import { strLit } from "../lexer/str-scan";
 import * as Comments from "./comments";
@@ -165,10 +165,6 @@ const destructured = (stmts: Stmt[], from: number, tmp: string): string[] => {
     return _step.value;
   }
 };
-const aliasFieldText: (f: AliasField) => string = (f: AliasField) =>
-  f.spread
-    ? `...${showTypeExpr(f.fieldType)}`
-    : `${f.name}${f.optional ? "?" : ""}: ${showTypeExpr(f.fieldType)}`;
 /**
  * What follows `type Name`. A Doc rather than a flat string: a long record
  * alias breaks one field per line, and a comment can print above a constructor.
@@ -187,7 +183,7 @@ const typeBodyD = (
             braced(
               "{",
               "}",
-              map((f: AliasField) => txt(aliasFieldText(f)), fields),
+              map((f: AliasField) => txt(showAliasField(f)), fields),
             ),
           ]))(
           _v as [

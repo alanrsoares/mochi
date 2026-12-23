@@ -109,6 +109,7 @@ let typeExprDoc = (t: Ast.TypeExpr) => switch t {
       args |> Array.map(typeExprDoc)
     )
   | Ast.TyLit(value, _) => txt(show(value))
+  | Ast.TyFields(fields, _) => recordDoc(fields |> Array.map(aliasFieldDoc))
   | Ast.TyUnion(members, _) => unionDoc(members |> Array.map(typeExprDoc))
   | Ast.TyArrow(from, to, _) => let parens = switch from {
       | Ast.TyArrow(_, _, _) => true

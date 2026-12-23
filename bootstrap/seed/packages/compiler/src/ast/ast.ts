@@ -84,7 +84,8 @@ export type TypeExpr =
   | { _tag: "TyList"; elem: TypeExpr; span: Span }
   | { _tag: "TyQual"; alias: string; name: string; nameSpan: Span; args: TypeExpr[]; span: Span }
   | { _tag: "TyLit"; value: string; span: Span }
-  | { _tag: "TyUnion"; members: TypeExpr[]; span: Span };
+  | { _tag: "TyUnion"; members: TypeExpr[]; span: Span }
+  | { _tag: "TyFields"; fields: AliasField[]; span: Span };
 export type CtorField = { name: Option<string>; fieldType: TypeExpr };
 /**
  * `tagKey`/`tagLit` are the runtime discriminant property and its literal for this
@@ -401,6 +402,10 @@ export const TyLit = _curry(2, (value, span) => ({ _tag: "TyLit", value, span })
 ) => TypeExpr;
 export const TyUnion = _curry(2, (members, span) => ({ _tag: "TyUnion", members, span })) as (
   members: TypeExpr[],
+  span: Span,
+) => TypeExpr;
+export const TyFields = _curry(2, (fields, span) => ({ _tag: "TyFields", fields, span })) as (
+  fields: AliasField[],
   span: Span,
 ) => TypeExpr;
 

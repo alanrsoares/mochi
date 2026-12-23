@@ -144,7 +144,15 @@ export type TypeExpr =
   | { _tag: "TyList"; elem: TypeExpr; span: Span }
   | { _tag: "TyQual"; alias: string; name: string; nameSpan: Span; args: TypeExpr[]; span: Span }
   | { _tag: "TyLit"; value: string; span: Span }
-  | { _tag: "TyUnion"; members: TypeExpr[]; span: Span };
+  | { _tag: "TyUnion"; members: TypeExpr[]; span: Span }
+  | { _tag: "TyFields"; fields: AliasField[]; span: Span };
+export type AliasField = {
+  name: string;
+  nameSpan: Span;
+  fieldType: TypeExpr;
+  optional: boolean;
+  spread: boolean;
+};
 export type MatchArm = { pattern: Pattern; guard: Option<Expr>; body: Expr };
 export type Pattern =
   | { _tag: "PWild"; span: Span }
@@ -290,13 +298,6 @@ export type Ctor = {
   span: Span;
 };
 export type CtorField = { name: Option<string>; fieldType: TypeExpr };
-export type AliasField = {
-  name: string;
-  nameSpan: Span;
-  fieldType: TypeExpr;
-  optional: boolean;
-  spread: boolean;
-};
 export type Name = { name: string; span: Span };
 export type Origins = {
   values: Map<string, Loc>;

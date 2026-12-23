@@ -79,6 +79,7 @@ import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
 import { declaredTypeNames } from "../ast/names";
+import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
 import {
   RowEmpty,
@@ -115,60 +116,17 @@ const writtenQualsIn = (
   te: TypeExpr,
   local: Set<string>,
   acc: Map<string, string>,
-): Map<string, string> => {
-  while (true) {
-    {
-      const $loopMatch = te;
-      if ($loopMatch._tag === "TyName") {
-        return acc;
-      }
-      if ($loopMatch._tag === "TyLit") {
-        return acc;
-      }
-      if ($loopMatch._tag === "TyArrow") {
-        const { from, to } = $loopMatch;
-        const $recur0 = to;
-        const $recur1 = local;
-        const $recur2 = writtenQualsIn(from, local, acc);
-        te = $recur0;
-        local = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch._tag === "TyApp") {
-        const { args } = $loopMatch;
-        return writtenQualsInAll(args, local, acc, 0);
-      }
-      if ($loopMatch._tag === "TyTuple") {
-        const { elems } = $loopMatch;
-        return writtenQualsInAll(elems, local, acc, 0);
-      }
-      if ($loopMatch._tag === "TyList") {
-        const { elem } = $loopMatch;
-        const $recur0 = elem;
-        const $recur1 = local;
-        const $recur2 = acc;
-        te = $recur0;
-        local = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch._tag === "TyUnion") {
-        const { members } = $loopMatch;
-        return writtenQualsInAll(members, local, acc, 0);
-      }
-      if ($loopMatch._tag === "TyQual") {
-        const { alias, name, args } = $loopMatch;
-        return ((acc1: Map<string, string>) => writtenQualsInAll(args, local, acc1, 0))(
-          _Set_has(name, local) || _Map_has(name, acc)
-            ? acc
-            : _Map_set(name, `${alias}.${name}`, acc),
-        );
-      }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+): Map<string, string> =>
+  writtenQualsInAll(
+    typeChildren(te),
+    local,
+    ((_v) =>
+      _v._tag === "TyQual" &&
+      (({ alias, name }) => !_Set_has(name, local) && !_Map_has(name, acc))(_v)
+        ? (({ alias, name }) => _Map_set(name, `${alias}.${name}`, acc))(_v)
+        : acc)(te),
+    0,
+  );
 const writtenQualsInAll = (
   tes: TypeExpr[],
   local: Set<string>,
@@ -429,6 +387,13 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
       const { members, span } = $match;
       return Ast.TyUnion(
         map((m: TypeExpr) => qualifyTe(m, qualify), members),
+        span,
+      );
+    }
+    case "TyFields": {
+      const { fields, span } = $match;
+      return Ast.TyFields(
+        map((f: AliasField) => ({ ...f, fieldType: qualifyTe(f.fieldType, qualify) }), fields),
         span,
       );
     }

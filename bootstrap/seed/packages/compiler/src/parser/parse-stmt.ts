@@ -33,7 +33,6 @@ import {
 
 import * as Ast from "../ast/ast";
 import { arrowArity, conventionModule, isConvention } from "../ast/externs";
-import { typeSpan } from "../ast/spans";
 import {
   tokAt,
   spanOf,
@@ -42,13 +41,12 @@ import {
   errAt,
   expectTok,
   expectId,
-  expectLabel,
   expectStr,
   expectWord,
   listTo,
 } from "./cursor";
 import { parseExpr } from "./parse-expr";
-import { parseTypeApp, parseTypeExpr, parseAnnot } from "./parse-type";
+import { parseAliasField, parseTypeExpr, parseAnnot } from "./parse-type";
 import {
   TLet,
   TType,
@@ -62,11 +60,9 @@ import {
   TLbrace,
   TRbrace,
   TLbracket,
-  TSpread,
   TStar,
   TAt,
   TColon,
-  TQuestion,
   TLt,
   TGt,
   TSemi,
@@ -184,48 +180,6 @@ const ctorsLoop = (toks: LocTok[], pos: number, acc: Ctor[]): Result<[Ctor[], nu
           : (Ok(_tuple(cs, p)) as Result<[Ctor[], number], PErr>))(_Array_append(c, acc)),
     parseCtor(toks, pos),
   );
-const parseAliasField$ = (toks: LocTok[], pos: number): Result<[AliasField, number], PErr> =>
-  tokAt(toks, pos).tok._tag === "TSpread"
-    ? _Result_flatMap(
-        ([t, p]) =>
-          Ok(
-            _tuple(
-              { name: "", nameSpan: typeSpan(t), fieldType: t, optional: false, spread: true },
-              p,
-            ),
-          ) as Result<[AliasField, number], PErr>,
-        parseTypeApp(toks, pos + 1),
-      )
-    : _Result_flatMap(
-        ([nm, p]) =>
-          ((optional: boolean) =>
-            ((p1: number) =>
-              _Result_flatMap(
-                (p2) =>
-                  _Result_flatMap(
-                    ([t, p3]) =>
-                      Ok(
-                        _tuple(
-                          {
-                            name: nm.name,
-                            nameSpan: nm.span,
-                            fieldType: t,
-                            optional: optional,
-                            spread: false,
-                          },
-                          p3,
-                        ),
-                      ) as Result<[AliasField, number], PErr>,
-                    parseTypeExpr(toks, p2),
-                  ),
-                expectTok(TColon as Tok, toks, p1),
-              ))(optional ? p + 1 : p))(tokAt(toks, p).tok._tag === "TQuestion"),
-        expectLabel(toks, pos),
-      );
-const parseAliasField: _Curry<
-  [toks: LocTok[], pos: number],
-  Result<[AliasField, number], PErr>
-> = _curry(2, parseAliasField$);
 const typeParamsLoop: <B>(
   toks: LocTok[],
   pos: number,

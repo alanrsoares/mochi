@@ -28,6 +28,14 @@ test("the narrowest written type wins", () =>
       assertEq(None, syntax(src, 4))
     })
 
+test("a field of a record type without a name hovers as a property", () =>
+  let src = "let f    : { x: [number] } = 1" in
+    do {
+      assertEq(Some("(property) x: [number]"), syntax(src, 14));
+      assertEq(Some("type number"), syntax(src, 18));
+      assertEq(Some("type { x: [number] }"), syntax(src, 12))
+    })
+
 test("a declaration hovers with its doc, a ctor with its scheme", () =>
   let src = "/// Two.\ntype T = A | B(x: number)" in
     do {

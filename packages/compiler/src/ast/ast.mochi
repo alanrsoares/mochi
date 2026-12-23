@@ -108,6 +108,8 @@ export type TypeExpr =
   // `"rose"` / `"rose" | "amber"` in type position (ADR 0081).
   | TyLit(value: string, span: Span)
   | TyUnion(members: [TypeExpr], span: Span)
+  // `{ x: number, y?: string }`, a record type without a name (ADR 0275).
+  | TyFields(fields: [AliasField], span: Span)
 
 export type CtorField = { name: Option<string>, fieldType: TypeExpr }
 /// `tagKey`/`tagLit` are the runtime discriminant property and its literal for this

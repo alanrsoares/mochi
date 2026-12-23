@@ -252,6 +252,10 @@ export const typeSpan: (t: TypeExpr) => Span = (t: TypeExpr) => {
       const { span: sp } = $match;
       return sp;
     }
+    case "TyFields": {
+      const { span: sp } = $match;
+      return sp;
+    }
     default: {
       throw new Error("non-exhaustive match");
     }

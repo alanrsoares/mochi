@@ -225,7 +225,9 @@ export type TypeExpr =
   /** `"rose"` — string singleton in type position (ADR 0081). */
   | { kind: "tlit"; value: string; span: Span }
   /** `"rose" | "amber"` — finite union; parser never emits a singleton. */
-  | { kind: "tunion"; members: TypeExpr[]; span: Span };
+  | { kind: "tunion"; members: TypeExpr[]; span: Span }
+  /** `{ x: number, y?: string }` — a record type without a name (ADR 0275). */
+  | { kind: "tfields"; fields: AliasField[]; span: Span };
 
 export type Stmt =
   /**

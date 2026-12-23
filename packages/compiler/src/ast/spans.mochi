@@ -75,6 +75,7 @@ export let typeSpan = (t: Ast.TypeExpr) => switch t {
   | Ast.TyQual(_, _, _, _, sp) => sp
   | Ast.TyLit(_, sp) => sp
   | Ast.TyUnion(_, sp) => sp
+  | Ast.TyFields(_, sp) => sp
 }
 
 export let spanKey = (sp: Ast.Span) => "${show(sp.start)}:${show(sp.end)}"

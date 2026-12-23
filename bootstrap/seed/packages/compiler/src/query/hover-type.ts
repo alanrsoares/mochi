@@ -137,6 +137,10 @@ const typeExprDoc: (t: TypeExpr) => Doc = (t: TypeExpr) => {
       const { value } = $match;
       return txt(show(value));
     }
+    case "TyFields": {
+      const { fields } = $match;
+      return recordDoc(map(aliasFieldDoc, fields));
+    }
     case "TyUnion": {
       const { members } = $match;
       return unionDoc(map(typeExprDoc, members));

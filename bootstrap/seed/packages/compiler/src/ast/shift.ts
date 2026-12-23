@@ -79,11 +79,24 @@ const shTy = (t: TypeExpr, d: number): TypeExpr => {
         shiftSpan$(sp, d),
       );
     }
+    case "TyFields": {
+      const { fields: fs, span: sp } = $match;
+      return Ast.TyFields(shFields(fs, d), shiftSpan$(sp, d));
+    }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
+const shFields = (fs: AliasField[], d: number): AliasField[] =>
+  map(
+    (f: AliasField) => ({
+      ...f,
+      nameSpan: shiftSpan$(f.nameSpan, d),
+      fieldType: shTy(f.fieldType, d),
+    }),
+    fs,
+  );
 const shPat = (p: Pattern, d: number): Pattern => {
   const $match = p;
   switch ($match._tag) {
@@ -465,18 +478,7 @@ const shiftStmt$ = (s: Stmt, d: number): Stmt => {
           }),
           ctors,
         ),
-        _Option_map(
-          (fs: AliasField[]) =>
-            map(
-              (f: AliasField) => ({
-                ...f,
-                nameSpan: shiftSpan$(f.nameSpan, d),
-                fieldType: shTy(f.fieldType, d),
-              }),
-              fs,
-            ),
-          alias,
-        ),
+        _Option_map((fs: AliasField[]) => shFields(fs, d), alias),
         _Option_map((t: TypeExpr) => shTy(t, d), aliasType),
         ex,
         doc,

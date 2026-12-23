@@ -11,6 +11,7 @@ import type {
   PatField,
   Pattern,
   Stmt,
+  TypeExpr,
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
@@ -64,7 +65,8 @@ import * as Ast from "../ast/ast";
 import { checkErr } from "../ast/ctors";
 import { paramBinds } from "../ast/names";
 import { typeSpan } from "../ast/spans";
-import { children, stmtExprs } from "../ast/walk";
+import { children, stmtExprs, typeChildren } from "../ast/walk";
+import { writtenTypeExprs } from "./type-rules";
 const reservedNames: string[] = [
   "Array",
   "List",
@@ -320,11 +322,30 @@ const repeatErrs: <C, D>(
     }
   },
 );
-const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] =>
-  repeatErrs(
+const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] => [
+  ...repeatErrs(
     "parameter",
     _Array_flatMap((p: LamParam) => paramNames(sp, p), params),
-  );
+  ),
+  ..._Array_flatMap(repeatsInWritten, _Array_flatMap(paramAnnots, params)),
+];
+const paramAnnots: (p: LamParam) => TypeExpr[] = (p: LamParam) =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => paramAnnots(inner))(_v)
+      : _v._tag === "LPName" && _v.annot._tag === "Some"
+        ? (({ annot: { value: te } }) => [te])(
+            _v as Extract<LamParam, { _tag: "LPName" }> & {
+              annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "Some" }>;
+            },
+          )
+        : _v._tag === "LPLabeled" && _v.annot._tag === "Some"
+          ? (({ annot: { value: te } }) => [te])(
+              _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+                annot: Extract<Extract<LamParam, { _tag: "LPLabeled" }>["annot"], { _tag: "Some" }>;
+              },
+            )
+          : ([] as TypeExpr[]))(p);
 const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
     _v._tag === "ELambda"
@@ -340,24 +361,26 @@ const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
           : ([] as PErr[]))(e),
   ..._Array_flatMap(repeatsInExpr, children(e)),
 ];
+const repeatsInFields: (fields: AliasField[]) => PErr[] = (fields: AliasField[]) =>
+  repeatErrs(
+    "field",
+    map(
+      (f: AliasField) => ({ name: f.name, span: f.nameSpan }),
+      filter((f: AliasField) => !f.spread, fields),
+    ),
+  );
+const repeatsInWritten: (te: TypeExpr) => PErr[] = (te: TypeExpr) => [
+  ...((_v) =>
+    _v._tag === "TyFields" ? (({ fields }) => repeatsInFields(fields))(_v) : ([] as PErr[]))(te),
+  ..._Array_flatMap(repeatsInWritten, typeChildren(te)),
+];
 const repeatsInType: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
   const $match = stmt;
   switch ($match._tag) {
     case "SType": {
       const { ctors, alias } = $match;
       return [
-        ..._Option_mapOr(
-          [] as PErr[],
-          (fields: AliasField[]) =>
-            repeatErrs(
-              "field",
-              map(
-                (f: AliasField) => ({ name: f.name, span: f.nameSpan }),
-                filter((f: AliasField) => !f.spread, fields),
-              ),
-            ),
-          alias,
-        ),
+        ..._Option_mapOr([] as PErr[], repeatsInFields, alias),
         ..._Array_flatMap(
           (c: Ctor) =>
             repeatErrs(
@@ -509,5 +532,6 @@ export const nameErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => [
   ..._Array_flatMap(stmtWordErrs, stmts),
   ...duplicateErrs(stmts),
   ..._Array_flatMap(repeatsInType, stmts),
+  ..._Array_flatMap(repeatsInWritten, writtenTypeExprs(stmts)),
   ..._Array_flatMap(repeatsInExpr, stmtExprs(stmts)),
 ];

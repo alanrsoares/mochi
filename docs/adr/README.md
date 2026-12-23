@@ -306,6 +306,7 @@ What else was on the table and why not.
 | [0272](0272-a-let-statement-in-a-block.md) | A `let` statement in a block | Accepted |
 | [0273](0273-an-import-for-effects.md) | An import for effects | Accepted |
 | [0274](0274-a-type-is-imported-by-name.md) | A type is imported by name | Accepted |
+| [0275](0275-a-record-type-without-a-name.md) | A record type without a name | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

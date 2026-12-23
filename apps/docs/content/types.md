@@ -91,6 +91,14 @@ let a = plain("tea").detail // => None
 let b = full("tea", "green").detail // => Some("green")
 ```
 
+A record type can also stand in an annotation without a name. Use this for a type that only one function needs:
+
+```mochi
+let shout = (post: { title: string, tag?: string }) => Str.toUpper(post.title)
+
+let a = shout({ title: "Mochi" }) // => "MOCHI"
+```
+
 Type names and type parameters start with a capital letter. A parameter goes in angle brackets:
 
 ```mochi

@@ -1,4 +1,5 @@
 import type {
+  AliasField,
   Expr,
   Field,
   InterpPart,
@@ -733,6 +734,10 @@ export const typeChildren: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
     case "TyUnion": {
       const { members } = $match;
       return members;
+    }
+    case "TyFields": {
+      const { fields } = $match;
+      return map((f: AliasField) => f.fieldType, fields);
     }
     default: {
       throw new Error("non-exhaustive match");

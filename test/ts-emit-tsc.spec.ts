@@ -51,6 +51,14 @@ let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b"
 type Row = { b: number, text: string }
 export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
 export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
+  recordType: `
+type Size = { w: number, h?: number }
+type Shape = Circle({ r: number }) | Dot
+export let across : { x: number, y?: string } -> number = p => p.x
+export let grow = (p: { ...Size, by: { n: number } }) => { ...p, w: p.w + p.by.n }
+export let all = (xs: [{ x: number, y?: string }]) => xs |> map(across)
+export let swap : { a: a, b: b } -> { a: b, b: a } = p => { a: p.b, b: p.a }
+export let area = (s: Shape) => switch s { | Circle({ r }) => r | Dot => across({ x: 0 }) }`,
   // An aliased element before a rest reads the array twice (`$arr` defaults).
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }

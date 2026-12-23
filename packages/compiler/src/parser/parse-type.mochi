@@ -10,6 +10,7 @@ import {
   errAt,
   expectTok,
   expectId,
+  expectLabel,
   isUpper,
   sepTo,
   listTo
@@ -20,6 +21,10 @@ import {
   TLparen,
   TRparen,
   TLbracket,
+  TLbrace,
+  TRbrace,
+  TSpread,
+  TQuestion,
   TRbracket,
   TDot,
   TColon,
@@ -54,6 +59,13 @@ let parseTypeAtom = (toks, pos) =>
       | TLbracket => let? (elem, p) = parseTypeExpr(toks, pos + 1) in
         let? p2 = expectTok(TRbracket, toks, p) in
           Ok((Ast.TyList(elem, toEnd(sp, toks, p2)), p2))
+      | TLbrace => let? (fields, p) = listTo(
+          TRbrace,
+          parseAliasField,
+          toks,
+          pos + 1
+        ) in
+          Ok((Ast.TyFields(fields, toEnd(sp, toks, p)), p))
       | TStr(value) => Ok((Ast.TyLit(value, sp), pos + 1))
       | _ => let? (nm, p) = expectId(toks, pos) in
           // `Alias.Name` — an alias-qualified type name (ADR 0046). Only
@@ -149,6 +161,40 @@ export let parseTypeExpr = (toks, pos) =>
       ? let? (to, p2) = toks->parseTypeExpr(p + 1) in
         Ok((Ast.TyArrow(from, to, spanning(typeSpan(from), typeSpan(to))), p2))
       : Ok((from, p))
+
+// `expectLabel`: a record type must be able to describe a host shape whose field
+// is spelled like a mochi keyword — `{ type: string }` (ADR 0077).
+//
+// `...A` splices another record alias's fields in (ADR 0154): the entry carries
+// the aliased type and no name, and a later field of the same name wins.
+export let parseAliasField = (toks, pos) =>
+  tokAt(toks, pos).tok == TSpread
+    ? let? (t, p) = parseTypeApp(toks, pos + 1) in
+      Ok((
+        {
+          name: "",
+          nameSpan: typeSpan(t),
+          fieldType: t,
+          optional: false,
+          spread: true
+        },
+        p
+      ))
+    : let? (nm, p) = expectLabel(toks, pos) in
+    let optional = tokAt(toks, p).tok == TQuestion in
+    let p1 = optional ? p + 1 : p in
+    let? p2 = expectTok(TColon, toks, p1) in
+    let? (t, p3) = parseTypeExpr(toks, p2) in
+      Ok((
+        {
+          name: nm.name,
+          nameSpan: nm.span,
+          fieldType: t,
+          optional,
+          spread: false
+        },
+        p3
+      ))
 
 /// An optional `: T` after a binding or parameter name (ADR 0044).
 export let parseAnnot = (toks, pos) =>

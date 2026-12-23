@@ -1,0 +1,9 @@
+{
+  "answer": {
+    "across": 3,
+    "site": "none",
+    "names": ["a", "b"],
+    "width": 4,
+    "swap": { "a": "s", "b": 1 }
+  }
+}

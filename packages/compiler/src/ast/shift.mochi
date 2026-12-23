@@ -36,7 +36,17 @@ let shTy = (t, d) => switch t {
       ts |> map(a => shTy(a, d)),
       shiftSpan(sp, d)
     )
+  | Ast.TyFields(fs, sp) => Ast.TyFields(shFields(fs, d), shiftSpan(sp, d))
 }
+
+let shFields = (fs: [Ast.AliasField], d) =>
+  fs
+    |> map(f =>
+      {
+        ...f,
+        nameSpan: shiftSpan(f.nameSpan, d),
+        fieldType: shTy(f.fieldType, d)
+      })
 
 let shPat = (p, d) => switch p {
   | Ast.PWild(sp) => Ast.PWild(shiftSpan(sp, d))
@@ -241,15 +251,7 @@ export let shiftStmt = (s, d) => switch s {
               |> map(f => { name: f.name, fieldType: shTy(f.fieldType, d) }),
             span: shiftSpan(c.span, d)
           }),
-      alias
-        |> Option.map(fs =>
-          fs
-            |> map(f =>
-              {
-                ...f,
-                nameSpan: shiftSpan(f.nameSpan, d),
-                fieldType: shTy(f.fieldType, d)
-              })),
+      alias |> Option.map(fs => shFields(fs, d)),
       aliasType |> Option.map(t => shTy(t, d)),
       ex,
       doc,

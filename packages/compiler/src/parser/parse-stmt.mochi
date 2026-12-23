@@ -6,7 +6,6 @@ import {
   conventionModule,
   isConvention
 } from "../ast/externs.mochi"
-import { typeSpan } from "../ast/spans.mochi"
 import {
   tokAt,
   spanOf,
@@ -15,13 +14,12 @@ import {
   errAt,
   expectTok,
   expectId,
-  expectLabel,
   expectStr,
   expectWord,
   listTo
 } from "./cursor.mochi"
 import { parseExpr } from "./parse-expr.mochi"
-import { parseTypeApp, parseTypeExpr, parseAnnot } from "./parse-type.mochi"
+import { parseAliasField, parseTypeExpr, parseAnnot } from "./parse-type.mochi"
 import {
   TLet,
   TType,
@@ -35,11 +33,9 @@ import {
   TLbrace,
   TRbrace,
   TLbracket,
-  TSpread,
   TStar,
   TAt,
   TColon,
-  TQuestion,
   TLt,
   TGt,
   TSemi,
@@ -111,40 +107,6 @@ let ctorsLoop = (toks, pos, acc) =>
   let? (c, p) = toks->parseCtor(pos) in
   let cs = Array.append(c, acc) in
     tokAt(toks, p).tok == TBar ? toks->ctorsLoop(p + 1, cs) : Ok((cs, p))
-
-// `expectLabel`: a record type must be able to describe a host shape whose field
-// is spelled like a mochi keyword — `{ type: string }` (ADR 0077).
-//
-// `...A` splices another record alias's fields in (ADR 0154): the entry carries
-// the aliased type and no name, and a later field of the same name wins.
-let parseAliasField = (toks, pos) =>
-  tokAt(toks, pos).tok == TSpread
-    ? let? (t, p) = parseTypeApp(toks, pos + 1) in
-      Ok((
-        {
-          name: "",
-          nameSpan: typeSpan(t),
-          fieldType: t,
-          optional: false,
-          spread: true
-        },
-        p
-      ))
-    : let? (nm, p) = expectLabel(toks, pos) in
-    let optional = tokAt(toks, p).tok == TQuestion in
-    let p1 = optional ? p + 1 : p in
-    let? p2 = expectTok(TColon, toks, p1) in
-    let? (t, p3) = parseTypeExpr(toks, p2) in
-      Ok((
-        {
-          name: nm.name,
-          nameSpan: nm.span,
-          fieldType: t,
-          optional,
-          spread: false
-        },
-        p3
-      ))
 
 let typeParamsLoop = (toks, pos, acc) => switch tokAt(toks, pos).tok {
   | TId(name) => typeParamsLoop(toks, pos + 1, Array.append(name, acc))

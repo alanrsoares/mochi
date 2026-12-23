@@ -69,6 +69,10 @@ let qualifyTe = (te, alias, from) => switch te {
       Map.has("${inner}.${name}", from)
         ? Ast.TyQual(alias, "${inner}.${name}", nsp, args1, sp)
         : Ast.TyQual(inner, name, nsp, args1, sp)
+  | Ast.TyFields(fields, sp) => Ast.TyFields(
+      fields |> map(f => qualifyField(f, alias, from)),
+      sp
+    )
   | _ =>
     // Nothing to resolve.
     te
