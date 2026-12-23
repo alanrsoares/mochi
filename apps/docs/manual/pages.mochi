@@ -16,6 +16,11 @@ export let groups : [Group] = [
         slug: "quick-start",
         title: "Quick start",
         summary: "Install the compiler, write one file and run it."
+      },
+      {
+        slug: "from-typescript",
+        title: "For TypeScript developers",
+        summary: "What looks different, side by side."
       }
     ]
   },
@@ -81,6 +86,56 @@ export let groups : [Group] = [
         slug: "modules",
         title: "Modules",
         summary: "Split a program into files, and choose what each one exports."
+      }
+    ]
+  },
+  {
+    title: "JavaScript and TypeScript",
+    pages: [
+      {
+        slug: "externs",
+        title: "Use JavaScript from Mochi",
+        summary: "Give a type to a package, a browser object or your own file, and call it."
+      },
+      {
+        slug: "typescript",
+        title: "Use Mochi from TypeScript",
+        summary: "Import a Mochi module into a TypeScript project, with its types."
+      },
+      {
+        slug: "webassembly",
+        title: "WebAssembly",
+        summary: "Compile a program to one small, fast module."
+      }
+    ]
+  },
+  {
+    title: "Tools",
+    pages: [
+      {
+        slug: "command-line",
+        title: "Command line",
+        summary: "Compile, build and format from the terminal."
+      },
+      {
+        slug: "editor",
+        title: "Editor",
+        summary: "Errors, types and completion in VS Code."
+      }
+    ]
+  },
+  {
+    title: "Reference",
+    pages: [
+      {
+        slug: "cheatsheet",
+        title: "Cheatsheet",
+        summary: "The syntax on one page."
+      },
+      {
+        slug: "prelude",
+        title: "Prelude",
+        summary: "The functions that are always there, with their types."
       }
     ]
   }

@@ -1,0 +1,47 @@
+Mochi can compile a program to one WebAssembly module. It gives the same results as the JavaScript output, and it is faster on some programs.
+
+```mochi:area.mochi
+type Shape =
+  | Circle(r: number)
+  | Rect(w: number, h: number)
+
+let area = (shape: Shape) => switch shape {
+  | Circle(r) => pi * r * r
+  | Rect(w, h) => w * h
+}
+
+export let label = (shape: Shape) => "area ${show(area(shape))}"
+```
+
+```bash
+bun run mochi build --emit=wasm area.mochi
+```
+
+This writes `area.wasm`. Add `--watch` to build again after each change.
+
+## Run it
+
+```ts
+import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+
+const module = wasmModule(await Bun.file("area.wasm").arrayBuffer());
+const { exports } = new WebAssembly.Instance(module, wasmImports(module));
+
+exports.label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
+```
+
+The [playground](https://alanrsoares.github.io/mochi/playground.html) also builds and runs the module: choose WebAssembly under Generated code.
+
+## When to use it
+
+- Work on trees, arrays, maps and sorting was 1.4 to 5 times as fast as the JavaScript output in [the benchmark](https://github.com/alanrsoares/mochi/blob/main/docs/wasm-ast-benchmark.md).
+- Work that mostly splits and joins text is slower.
+- Each call from JavaScript converts its arguments and its result. Keep the loop inside the module.
+
+## What it needs
+
+The engine must have WebAssembly garbage collection. The project tests Bun 1.5, Node 24 and 26, Safari 27.2 and Cloudflare Workers.
+
+## Limits
+
+An export cannot take or return a function, a `Set`, a `Map`, a `Dict` or a `List`. The compiler tells you where. The [full list](https://github.com/alanrsoares/mochi/blob/main/docs/wasm.md#known-limits) is in the repository.

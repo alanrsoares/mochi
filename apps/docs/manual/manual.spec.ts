@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { h, raw, toHtml } from "./html";
 import { fenceSlot, renderMarkdown } from "./markdown";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
+import { missingNames, preludeRows } from "./prelude";
 import { claimsOf, fileProblems, sampleOf } from "./samples";
 
 const mochi = (code: string, language = "mochi") => sampleOf("/", { language, code });
@@ -77,4 +78,25 @@ test("reading order", () => {
     next: { value: { slug: "quick-start" } },
   });
   expect(new Set(allPages.map(({ slug }) => pagePath(slug))).size).toBe(allPages.length);
+});
+
+test("the prelude reference has the compiler's type for each name", () => {
+  const { rows, problems } = preludeRows("map Calls `f`.\nnope Text.\nadd");
+  expect(rows[0]).toEqual({
+    id: "fn-map",
+    name: "map",
+    signature: "(a -> b) -> [a] -> [b]",
+    note: [
+      { text: "Calls ", code: false },
+      { text: "f", code: true },
+      { text: ".", code: false },
+    ],
+  });
+  expect(problems).toEqual(['the prelude has no "nope"', '"add" has no description']);
+});
+
+test("a prelude name with no entry is a problem", () => {
+  const missing = missingNames([{ language: "prelude", code: "map Calls f." }]);
+  expect(missing).toContain('no entry for "filter"');
+  expect(missing).not.toContain('no entry for "map"');
 });
