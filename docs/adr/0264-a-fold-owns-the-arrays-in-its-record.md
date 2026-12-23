@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Extends:** [ADR 0262](0262-a-tail-call-and-a-fold-append-in-place.md)
+- **Amended by:** [ADR 0265](0265-an-append-in-a-branch-of-an-argument-is-in-place.md) (the order of the items of two appends)
 - **Refs:** [ADR 0254](0254-a-fold-writes-to-its-own-map-in-place.md)
 
 ## Context

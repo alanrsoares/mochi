@@ -52,6 +52,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _setAdd,
   add,
   filter,
@@ -305,7 +306,7 @@ const repeatErrs: <C, D>(
             const $recur1: Set<string> = _Set_add(n.name, seen);
             const $recur2 =
               n.name !== "_" && _Set_has(n.name, seen)
-                ? [...errors, checkErr(`duplicate ${what} '${n.name}'`, n.span)]
+                ? _push(errors, checkErr(`duplicate ${what} '${n.name}'`, n.span))
                 : errors;
             i = $recur0;
             seen = $recur1;
@@ -481,7 +482,7 @@ const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
               const $recur2: PErr[] =
                 prevCtor && n.ctor
                   ? errors
-                  : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
+                  : _push(errors, checkErr(`duplicate top-level name '${n.name}'`, n.span));
               i = $recur0;
               seen = $recur1;
               errors = $recur2;

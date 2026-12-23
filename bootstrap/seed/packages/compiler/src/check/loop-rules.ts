@@ -34,6 +34,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _setAdd,
   add,
   concat,
@@ -63,7 +64,7 @@ const loopParamErrors: <C, D>(
           const $recur0: number = i + 1;
           const $recur1: Set<string> = _Set_add(p.name, seen);
           const $recur2 = _Set_has(p.name, seen)
-            ? [...errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)]
+            ? _push(errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan))
             : errors;
           i = $recur0;
           seen = $recur1;

@@ -94,6 +94,18 @@ let gather = (xs: [number]) => Array.reduce((acc: Acc, x) => x > 1 ? { ...acc, s
 let count = (xs: [number]) => Array.reduce((acc, x) => let (seen, n) = acc in ([...seen, Some(x)], n + 1), ([], 0), xs)
 let nested = (xs: [string]) => Array.reduce(((s, errs), x) => x == "" ? (s, errs ++ [x]) : ({ ...s, out: s.out ++ [x] }, errs), ({ out: [], id: 1 }, []), xs)
 export let halves = (f: a -> bool, xs: [a]) => Array.reduce(((yes, no), x) => f(x) ? (yes ++ [x], no) : (yes, no ++ [x]), ([], []), xs)`,
+  // ADR 0265: a loop pushes in a branch of an argument.
+  ownBranches: `
+type Shape = Sq(number) | Dot
+type Row = { id: number, note?: string }
+let shapes = (n: number) => loop (i = 0, acc = []) { i > n ? acc : recur(i + 1, i > 1 ? acc ++ [Sq(i)] : i == 1 ? acc ++ [Dot, Sq(i)] : acc) }
+let options = (n: number) => loop (i = 0, acc = []) { i > n ? acc : recur(i + 1, i == 1 ? [None] : acc ++ [Some(i)]) }
+let rows = (xs: [Row]) => loop (i = 0, acc = []) { switch Array.get(i, xs) { | Some(x) => recur(i + 1, x.id > 1 ? Array.append({ ...x, id: 1 }, acc) : acc) | None => acc } }
+let single = loop (acc = [1]) { Array.length(acc) > 5 ? acc : recur(Array.contains(2, acc) ? acc ++ [3] : acc ++ [2]) }
+let joinFrom = (sep, parts, i, acc) => switch Array.get(i, parts) { | None => acc | Some(p) => joinFrom(sep, parts, i + 1, i == 0 ? Array.append(p, acc) : Array.append(p, Array.append(sep, acc))) }
+export let join = (sep: a, parts: [a]) => joinFrom(sep, parts, 0, [])
+let pick = (f: a -> Option<b>, xs: [a], i: number, acc: [b]) => i >= Array.length(xs) ? acc : pick(f, xs, i + 1, switch Array.get(i, xs) |> Option.flatMap(f) { | Some(y) => Array.append(y, acc) | None => acc })
+export let picked = (f: a -> Option<b>, xs: [a]) => pick(f, xs, 0, [])`,
   // ADR 0261: a guarded arm falls through, and a step narrows the element.
   guardedScan: `
 type Size = { w: number, h: number }

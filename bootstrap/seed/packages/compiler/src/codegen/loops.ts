@@ -1080,22 +1080,15 @@ const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> =>
             )
           : (None as Option<[Expr, Expr, SpanAt]>))(flatPipe(e));
 const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
-  isHeld(held, e)
-    ? (Some(e) as Option<Expr>)
-    : ((_v) =>
-        _v._tag === "Some" &&
-        (({ value: [xs, ys, sp] }) => isHeld(held, xs))(
+  ((_v) =>
+    _v._tag === "Some" &&
+    (({ value: [xs, ys, sp] }) => isHeld(held, xs) && onlyReads(own, held, ys))(
+      _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+    )
+      ? (({ value: [xs, ys, sp] }) => Some(growBy(ys, sp)) as Option<Expr>)(
           _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
         )
-          ? (({ value: [xs, ys, sp] }) =>
-              onlyReads(own, held, ys)
-                ? (Some(growBy(ys, sp)) as Option<Expr>)
-                : (None as Option<Expr>))(
-              _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-            )
-          : isArrayLit(e) && onlyReads(own, held, e)
-            ? (Some(e) as Option<Expr>)
-            : (None as Option<Expr>))(appendOf(own, e));
+      : nextValue(own, [] as string[], held, e))(appendOf(own, e));
 const ownedAt = (
   own: Own,
   held: Map<string, string[]>,
@@ -1990,6 +1983,22 @@ const nextColl = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
           nextArray(own, held, e),
         ),
       );
+const keepsOrder = (own: Own, e: Expr, xs: Expr, ys: Expr): boolean =>
+  ((_v) =>
+    _v._tag === "ECall" && (({ fn }) => helperOf(own, fn) === "_Array_append")(_v)
+      ? (({ fn }) => isStill(ys) || stillItems(own, xs))(_v)
+      : true)(flatPipe(e));
+const stillItems = (own: Own, e: Expr): boolean =>
+  ((_v) =>
+    _v._tag === "Some"
+      ? (({ value: [xs, ys] }) => isStill(ys) && stillItems(own, xs))(
+          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+        )
+      : _v._tag === "None"
+        ? isStill(e)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(appendOf(own, e));
 const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
   ((_v) =>
     _v._tag === "Some" &&
@@ -1999,7 +2008,7 @@ const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr>
       ? (({ value: [xs, ys, sp] }) =>
           isHeld(held, xs)
             ? (Some(extendBy(xs, ys, sp)) as Option<Expr>)
-            : mentions(held, ys)
+            : mentions(held, ys) || !keepsOrder(own, e, xs, ys)
               ? (None as Option<Expr>)
               : _Option_map((x: Expr) => extendBy(x, ys, sp), nextArray(own, held, xs)))(
           _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
@@ -2237,7 +2246,7 @@ const tailRecurs: (e: Expr) => Expr[][] = (e: Expr) => {
 };
 const growsAt = (body: Expr, k: number): boolean =>
   someOf(
-    (args: Expr[]) => _Option_isSome(_Option_flatMap(growOf, _Array_get(k, args))),
+    (args: Expr[]) => _Option_exists((a: Expr) => !isRef(a) && !isArrayLit(a), _Array_get(k, args)),
     tailRecurs(body),
   );
 const onlyGrows$ = (body: Expr, k: number): boolean => {

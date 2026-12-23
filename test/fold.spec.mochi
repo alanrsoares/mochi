@@ -379,6 +379,14 @@ testEach("a fold copies an array in its value that other code may hold", [
     )
   },
   {
+    label: "the items of two appends would run in another order",
+    src: foldOf(
+      "acc, x",
+      "{ a: Array.append(g(1), Array.append(g(2), acc.a)) }",
+      "{ a: [] }"
+    )
+  },
+  {
     label: "another field keeps it",
     src: foldOf(
       "acc, x",
