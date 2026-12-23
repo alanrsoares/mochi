@@ -93,7 +93,7 @@ let squares =
 // => [4, 16, 36]
 ```
 
-This computes six squares, not a million.
+This computes eight squares, not a million: `take` asks for one more item before it stops.
 
 ## Each collection has its own functions
 

@@ -42,7 +42,9 @@ export const renderMarkdown = (source: string, hrefOf: (link: string) => string)
     text: (text) => Bun.escapeHTML(text),
     heading: (children, { level }) => {
       const text = textOf(children);
-      const id = slugOf(text);
+      const slug = slugOf(text);
+      const same = headings.filter((heading) => slugOf(heading.text) === slug).length;
+      const id = same === 0 ? slug : `${slug}-${same + 1}`;
       headings.push({ id, text, level });
       return `<h${level} id="${id}"><a href="#${id}">${children}</a></h${level}>`;
     },

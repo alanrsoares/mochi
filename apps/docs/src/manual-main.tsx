@@ -19,11 +19,13 @@ const addCopyButton = (sample: Element): void => {
   button.textContent = "Copy";
   button.className = "py-2 text-fur-deep underline-offset-4 hover:underline";
   button.addEventListener("click", async () => {
-    const copied = await navigator.clipboard.writeText(code).then(
-      () => true,
-      () => false,
-    );
-    button.textContent = copied ? "Copied" : "Copy failed";
+    try {
+      // `clipboard` is missing on a page without https.
+      await navigator.clipboard.writeText(code);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Copy failed";
+    }
     setTimeout(() => {
       button.textContent = "Copy";
     }, 1500);

@@ -77,6 +77,13 @@ let app = <Button label="Save" onClick={() => ()} />
 
 ## What it compiles to
 
-Each tag becomes a call to `h`. Preact exports a function with that name, and any library with an `h` in the same form works. Your build adds the import.
+Each tag becomes a call to `h`. Preact exports a function with that name, and any library with an `h` in the same form works. The Vite plugin adds `h` to each file. `mochi build` does not, so there you give the files an `h` yourself.
 
-A fragment, `<>…</>`, becomes a call to `h` with the name `"Fragment"`. The Vite plugin adds an `h` that gives Preact its own `Fragment` for that name. In another build, wrap `h` in the same way.
+A fragment, `<>…</>`, becomes a call to `h` with the name `"Fragment"`. Preact wants its own `Fragment` in place of the name. The Vite plugin's `h` makes this change, and an `h` of your own must do the same:
+
+```js
+import { Fragment, h as preactH } from "preact";
+
+const h = (tag, props, children) =>
+  preactH(tag === "Fragment" ? Fragment : tag, props, children);
+```

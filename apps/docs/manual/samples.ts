@@ -64,15 +64,20 @@ export const claimsOf = (code: string): readonly Claim[] => {
   return claims;
 };
 
+/** `claim`, made longer until the sample does not have it. */
+const freeName = (code: string, name = "claim"): string =>
+  code.includes(name) ? freeName(code, `${name}_`) : name;
+
 /** The claims that are false, or that do not compile. */
 const falseClaims = (code: string): readonly string[] => {
   const claims = claimsOf(code);
   if (claims.length === 0) return [];
+  const claim = freeName(code);
   // `==` and not `eq`, which a sample can define again.
-  const checks = claims.map(({ name, value }, i) => `let claim${i} = (${name}) == (${value})`);
+  const checks = claims.map(({ name, value }, i) => `let ${claim}${i} = (${name}) == (${value})`);
   const js = compile([code, ...checks].join("\n"));
   if (isErr(js)) return js.error.map((e) => `in a "// =>" comment: ${e.message}`);
-  const names = claims.map((_, i) => `claim${i}`).join(", ");
+  const names = claims.map((_, i) => `${claim}${i}`).join(", ");
   const results = new Function("h", `${js.value.replace(/^export /gm, "")}\nreturn [${names}];`)(
     () => null,
   ) as readonly boolean[];

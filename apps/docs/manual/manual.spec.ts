@@ -29,6 +29,11 @@ test("Markdown gives headings, page links and one slot for each code block", () 
   expect(page.html).toContain(fenceSlot(0));
 });
 
+test("two headings with one text have different ids", () => {
+  const { headings } = renderMarkdown("## Example\n\n## Example\n", (link) => link);
+  expect(headings.map(({ id }) => id)).toEqual(["example", "example-2"]);
+});
+
 test("a value comment belongs to the binding before it", () => {
   expect(claimsOf("let a = 1 // => 1\nlet b =\n  2\n// => 2\n// no claim")).toEqual([
     { name: "a", value: "1" },
@@ -44,6 +49,7 @@ test("a false comment, a broken sample and a fail sample that compiles are probl
   expect((await mochi("let eq = (a, b) => true\nlet x = 1 // => 2")).problems).toEqual([
     "x is not 2",
   ]);
+  expect((await mochi("let claim0 = 1 // => 2")).problems).toEqual(["claim0 is not 2"]);
   expect((await mochi('let a = 1 + "1"')).problems).toHaveLength(1);
   expect((await mochi("let a = 1", "mochi,fail")).problems).toHaveLength(1);
   const failed = await mochi('let a = 1 + "1"', "mochi,fail");
