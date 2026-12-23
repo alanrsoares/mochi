@@ -46,12 +46,18 @@ test.each(COMMANDS.map((c) => [c.join(" "), c] as const))(
   "mochi %s places an error in the module that has it",
   (_, command) => {
     expect(stderrOf(...command, "type-entry.mochi")).toEndWith(
-      'type.mochi:3:37: cannot unify number with "s"',
+      [
+        'type.mochi:3:37: cannot unify number with "s"',
+        '3 | export let bad = (x: number) => x + "s"',
+        `  | ${" ".repeat(36)}^^^`,
+      ].join("\n"),
     );
-    expect(stderrOf(...command, "parse-entry.mochi")).toEndWith(
-      "parse.mochi:3:20: expected rparen, got colon",
+    expect(stderrOf(...command, "parse-entry.mochi")).toContain(
+      "parse.mochi:3:20: expected rparen, got colon\n3 | export let bad = (x: number => x\n",
     );
-    expect(stderrOf(...command, "own.mochi")).toBe('own.mochi:2:20: cannot unify number with "s"');
+    expect(stderrOf(...command, "own.mochi")).toStartWith(
+      'own.mochi:2:20: cannot unify number with "s"\n2 | export let b = a + "s"\n',
+    );
   },
 );
 
@@ -71,4 +77,25 @@ test("mochi --help prints the usage and succeeds", () => {
   const run = Bun.spawnSync([process.execPath, CLI, "--help"], { cwd: dir });
   expect(run.exitCode).toBe(0);
   expect(run.stdout.toString()).toStartWith("usage: mochi");
+});
+
+test("an error shows the line, a mark under the name and the help", () => {
+  writeFileSync(join(dir, "name.mochi"), "let total = 1\n\tlet a = totl + 1\n");
+  expect(stderrOf("name.mochi")).toBe(
+    [
+      "name.mochi:2:10: unbound variable 'totl'",
+      "2 | \tlet a = totl + 1",
+      "  | \t        ^^^^",
+      "help: did you mean 'total'?",
+    ].join("\n"),
+  );
+});
+
+test("an error at the end of the file still has a mark", () => {
+  writeFileSync(join(dir, "end.mochi"), "let x = (1 +\n");
+  expect(stderrOf("end.mochi")).toEndWith("2 | \n  | ^");
+});
+
+test("a word that is no file and no command prints the usage", () => {
+  expect(stderrOf("biuld", "own.mochi")).toStartWith("unknown command 'biuld'\nusage: mochi");
 });
