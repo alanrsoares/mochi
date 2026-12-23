@@ -13,7 +13,7 @@
   },
   "peerDependencies": {
     "@onrails/result": "^0.4.0",
-    "@re-reduced/core": "^0.3.2",
-    "@re-reduced/preact": "^0.2.3"
+    "@re-reduced/core": "^0.4.1",
+    "@re-reduced/preact": "^0.2.5"
   }
 }

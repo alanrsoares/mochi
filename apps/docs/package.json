@@ -21,7 +21,7 @@
     "@mochi/plugin-styled-cva": "workspace:*",
     "@mochi/vite-plugin": "workspace:*",
     "@preact/signals": "^2.11.3",
-    "@re-reduced/preact": "^0.2.3",
+    "@re-reduced/preact": "^0.2.5",
     "@styled-cva/react": "^0.7.3",
     "gsap": "^3.15.0",
     "lucide-preact": "^1.50.0",

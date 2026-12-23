@@ -159,9 +159,7 @@ let gameContainer = defineContainer(
         fx.onChange(s =>
           s.highScore.value, (value, _prev, _ctx) =>
           [Intent.storageSet(highScoreKey, value)]),
-        // Mount-once load: `onEnter` fires on the false→true edge only.
-        fx.onEnter(_ =>
-          true, ctx =>
+        fx.onMount(ctx =>
           [
             Intent.query(
               {

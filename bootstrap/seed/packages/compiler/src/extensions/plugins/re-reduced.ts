@@ -650,11 +650,18 @@ const inferReaction: <A, B, C, D>(
                   [Option<string>, Expr[]][1],
                 ],
               )
-            : (([, args]) =>
-                _Result_map(
-                  ([, st1]: [A[], { next: number } & C]) => st1,
-                  inferAll(api, args, st),
-                ))(_v))(site),
+            : _v[0]._tag === "Some" && _v[0].value === "onMount" && _v[1].length >= 1
+              ? (([, [run]]) => expect(api, run, tArrow(ctx, tEmit), st))(
+                  _v as [
+                    Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
+                    [Option<string>, Expr[]][1],
+                  ],
+                )
+              : (([, args]) =>
+                  _Result_map(
+                    ([, st1]: [A[], { next: number } & C]) => st1,
+                    inferAll(api, args, st),
+                  ))(_v))(site),
 );
 const inferReactions: <A, B, C, D>(
   api: {
@@ -1090,6 +1097,42 @@ const inferUseSelect: <A, B>(
       api.inferExpr(store, st),
     ),
 );
+const inferUseSelectWith: <A, B>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], A>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, A>;
+  } & B,
+  store: Expr,
+  selector: Expr,
+  equals: Expr,
+  rest: Expr[],
+  st: St,
+) => Result<[Ty, St], A> = _curry(
+  6,
+  <A, B>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], A>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, A>;
+    } & B,
+    store: Expr,
+    selector: Expr,
+    equals: Expr,
+    rest: Expr[],
+    st: St,
+  ) =>
+    _Result_flatMap(
+      ([result, st1]) =>
+        _Result_flatMap(
+          (st2) =>
+            _Result_flatMap(
+              ([, st3]) => Ok(_tuple(result, st3)) as Result<[Ty, St], A>,
+              inferAll(api, rest, st2),
+            ),
+          expect(api, equals, tArrow(result, tArrow(result, tBool)), st1),
+        ),
+      inferUseSelect(api, store, selector, [] as Expr[], st),
+    ),
+);
 const inferUseWatch: <A, B>(
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], A>;
@@ -1224,7 +1267,18 @@ const inferIntent: <A, B, C, D>(
                     ),
                   inferAll(api, args, st),
                 ))(_v)
-            : (Ok(None) as Result<Option<[Ty, { next: number } & C]>, B>))(_tuple(method, args)),
+            : _v[0] === "storageRemove" && _v[1].length >= 1
+              ? (([, [key]]) =>
+                  _Result_flatMap(
+                    ([ts, st1]) =>
+                      _Result_map(
+                        (st2: { next: number } & C) =>
+                          Some(_tuple(tIntent, st2)) as Option<[Ty, { next: number } & C]>,
+                        unifyFirst(api, ts, tString, st1, exprSpan(key)),
+                      ),
+                    inferAll(api, args, st),
+                  ))(_v)
+              : (Ok(None) as Result<Option<[Ty, { next: number } & C]>, B>))(_tuple(method, args)),
 );
 const unifyFirst: <A, B, C, D, E, F>(
   api: { unify: (a: A, b: B, c: C, d: D) => Result<C, E> } & F,
@@ -1293,27 +1347,33 @@ export const inferReReducedCall: <A, B>(
                   (typed: [Ty, St]) => Some(typed) as Option<[Ty, St]>,
                   inferUseSelect(api, store, selector, rest, st),
                 ))(_v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]])
-            : _v[0]._tag === "ERef" && _v[0].name === "useWatch" && _v[1].length >= 3
-              ? (([, [store, selector, run]]) =>
+            : _v[0]._tag === "ERef" && _v[0].name === "useSelectWith" && _v[1].length >= 3
+              ? (([, [store, selector, equals, ...rest]]) =>
                   _Result_map(
                     (typed: [Ty, St]) => Some(typed) as Option<[Ty, St]>,
-                    inferUseWatch(api, store, selector, run, st),
+                    inferUseSelectWith(api, store, selector, equals, rest, st),
                   ))(_v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]])
-              : _v[0]._tag === "EField" &&
-                  _v[0].target._tag === "ERef" &&
-                  _v[0].target.name === "Intent"
-                ? (([{ name: method }]) => inferIntent(api, method, args, st))(
-                    _v as [
-                      Extract<[Expr, Expr[]][0], { _tag: "EField" }> & {
-                        target: Extract<
-                          Extract<[Expr, Expr[]][0], { _tag: "EField" }>["target"],
-                          { _tag: "ERef" }
-                        >;
-                      },
-                      [Expr, Expr[]][1],
-                    ],
-                  )
-                : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, IErr>))(
+              : _v[0]._tag === "ERef" && _v[0].name === "useWatch" && _v[1].length >= 3
+                ? (([, [store, selector, run]]) =>
+                    _Result_map(
+                      (typed: [Ty, St]) => Some(typed) as Option<[Ty, St]>,
+                      inferUseWatch(api, store, selector, run, st),
+                    ))(_v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]])
+                : _v[0]._tag === "EField" &&
+                    _v[0].target._tag === "ERef" &&
+                    _v[0].target.name === "Intent"
+                  ? (([{ name: method }]) => inferIntent(api, method, args, st))(
+                      _v as [
+                        Extract<[Expr, Expr[]][0], { _tag: "EField" }> & {
+                          target: Extract<
+                            Extract<[Expr, Expr[]][0], { _tag: "EField" }>["target"],
+                            { _tag: "ERef" }
+                          >;
+                        },
+                        [Expr, Expr[]][1],
+                      ],
+                    )
+                  : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, IErr>))(
       _tuple(fn, args),
     ),
 );
