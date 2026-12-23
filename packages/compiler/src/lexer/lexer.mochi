@@ -91,6 +91,7 @@ type Comment =
 // Built from its code: the seed lexer predates the `\r` escape.
 let cr = Str.fromCode(13)
 let isSpace = c => c == " " || (c == "\t" || (c == "\n" || c == cr))
+let isIndent = c => c == " " || c == "\t"
 // Membership in a char set allocates no `Option` per scanned character.
 let digitChars = Set.fromArray(Str.split("", "0123456789"))
 // `$` is an ordinary identifier char (ADR 0047), so `$tone` is one TId.
@@ -370,18 +371,21 @@ type Mode =
   | MText(rest: Mode)
   | MHole(depth: number, rest: Mode)
 
-// The token `back` places before the end of `buf`.
+// The token `back` places before the end of `buf`; `TEof` before the first one.
 let recentTok = (back, buf: [[LocTok]]) =>
-  let n = Array.length(buf) in
-    Array.get(n - 1, buf)
-      |> Option.flatMap(run =>
-        let k = Array.length(run) - 1 - back in
-          k >= 0
-            ? Array.get(k, run)
-            : Array.get(n - 2, buf)
-              |> Option.flatMap(prev =>
-                Array.get(Array.length(prev) + k, prev)))
-      |> Option.map((t: LocTok) => t.tok)
+  loop (n = Array.length(buf) - 1, k = back) {
+    switch Array.get(n, buf) {
+      | None => TEof
+      | Some(run) => k < Array.length(run)
+          ? Array.get(Array.length(run) - 1 - k, run)
+            |> Option.mapOr(TEof, (t: LocTok) => t.tok)
+          : recur(n - 1, k - Array.length(run))
+    }
+  }
+
+let isDot = t => switch t { | TDot => true | _ => false }
+let isLparen = t => switch t { | TLparen => true | _ => false }
+let isSlash = t => switch t { | TSlash => true | _ => false }
 
 // Can `t` be the last token of an expression? A keyword can: `x.type` is one.
 let endsExpr = t => switch t {
@@ -409,19 +413,18 @@ let opensTag = (src, i) =>
   Str.get(i + 1, src) |> Option.exists(c => c == ">" || isIdStart(c))
 
 // Is the `<` at `i` a tag? After an expression it is an operator, and so it is
-// in a section, `(<x)`. The `(` of a call is not a section.
+// in a section, `(<x)`. The `(` of a call is not a section. A label ends an
+// expression whatever its name is: `x.in`, `x.switch`.
 let startsJsx = (src, i, toks) =>
-  let ends = back => recentTok(back, toks) |> Option.exists(t => endsExpr(t)) in
-    opensTag(
-      src,
-      i
-    ) && !ends(0) && (recentTok(0, toks) != Some(TLparen) || ends(1))
+  let ends = back =>
+    endsExpr(recentTok(back, toks)) || isDot(recentTok(back + 1, toks)) in
+    opensTag(src, i) && !ends(0) && (!isLparen(recentTok(0, toks)) || ends(1))
 
 // The mode after the token `tok` at `i`; `toks` holds the tokens before it.
 let modeAfter = (tok, src, i, toks, mode) => switch tok {
   | TLt => startsJsx(src, i, toks) ? MTag(mode) : mode
   | TGt => switch mode {
-      | MTag(rest) => recentTok(0, toks) == Some(TSlash) ? rest : MText(rest)
+      | MTag(rest) => isSlash(recentTok(0, toks)) ? rest : MText(rest)
       | MCloseTag(rest) => rest
       | _ => mode
     }
@@ -497,18 +500,6 @@ let inTag = mode => switch mode {
   | _ => false
 }
 
-let codeTok = (src, i, c, toks, mode) =>
-  let? next = c == ">" && inTag(mode)
-    ? Ok({ tok: TGt, stop: i + 1 })
-    : nextTok(src, i, c) in
-    Ok(
-      {
-        tok: next.tok,
-        stop: next.stop,
-        mode: modeAfter(next.tok, src, i, toks, mode)
-      }
-    )
-
 // One step per token. State mirrors the TS locals: `doc` is the pending
 // own-line `///` block, `nlRun` counts newlines since the last comment
 // (>= 2 = a blank line, which breaks doc attachment), `lineTok` says whether
@@ -553,7 +544,14 @@ let go = (src, recovering, i0, doc0, nlRun0, lineTok0, toks0) =>
               toks,
               mode
             )
-            : recur(i + 1, doc, nlRun, lineTok, toks, mode)
+            : recur(
+              scanWhile(isIndent, src, i + 1),
+              doc,
+              nlRun,
+              lineTok,
+              toks,
+              mode
+            )
         | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => switch scanComment(src, i, lineTok) {
             | Trailing(stop) => recur(stop, doc, nlRun, lineTok, toks, mode)
             | PlainOwn(stop) => recur(stop, [], 0, lineTok, toks, mode)
@@ -570,7 +568,15 @@ let go = (src, recovering, i0, doc0, nlRun0, lineTok0, toks0) =>
             | Err(e) => rereads(recovering, mode) ? lexWith(src, 1) : Err(e)
             | Ok(next) => recur(next.stop, [], 0, true, next.toks, mode)
           }
-        | Some(c) => switch codeTok(src, i, c, toks, mode) {
+        | Some(">") when inTag(mode) => recur(
+            i + 1,
+            [],
+            0,
+            true,
+            tokAt(TGt, i, i + 1, doc, toks),
+            modeAfter(TGt, src, i, toks, mode)
+          )
+        | Some(c) => switch nextTok(src, i, c) {
             | Err(e) => rereads(recovering, mode) ? lexWith(src, 1) : Err(e)
             | Ok(next) => recur(
                 next.stop,
@@ -578,7 +584,7 @@ let go = (src, recovering, i0, doc0, nlRun0, lineTok0, toks0) =>
                 0,
                 true,
                 tokAt(next.tok, i, next.stop, doc, toks),
-                next.mode
+                modeAfter(next.tok, src, i, toks, mode)
               )
           }
       }
