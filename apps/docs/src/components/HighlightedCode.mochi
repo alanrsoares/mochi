@@ -32,7 +32,7 @@ let hasError : [ErrorSpan] -> Span -> bool = (errors, span) =>
     span.start < error.end && span.start + Str.length(
       span.text
     ) > error.start in
-    span.start >= 0 && Array.length(filter(isOver, errors)) > 0
+    span.start >= 0 && Array.some(isOver, errors)
 
 export let HighlightedCode : Props -> VNode = props =>
   let height = show(props.lineHeightPx) ++ "px" in

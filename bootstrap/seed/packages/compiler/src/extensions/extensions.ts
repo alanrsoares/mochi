@@ -17,6 +17,7 @@ import {
   _Array_concat,
   _Array_find,
   _Array_get,
+  _Array_some,
   _Option_match,
   _Result_match,
   _curry,
@@ -85,7 +86,7 @@ export const resolvePlugins: <A, B>(
               map((b: { name: A } & B) => shadowing(ps, b), builtins),
               filter(
                 (p: { name: A } & B) =>
-                  length(filter((b: { name: A } & B) => eq(b.name, p.name), builtins)) === 0,
+                  !_Array_some((b: { name: A } & B) => eq(b.name, p.name), builtins),
                 ps,
               ),
             );

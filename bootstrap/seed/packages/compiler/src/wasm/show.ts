@@ -13,17 +13,17 @@ import {
   _Array_contains,
   _Array_dedupe,
   _Array_dedupeBy,
-  _Array_find,
+  _Array_every,
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Map_keys,
   _Option_flatMap,
   _Option_isNone,
-  _Option_isSome,
   _Option_mapOr,
   _Option_unwrapOr,
   _Set_fromArray,
@@ -134,7 +134,7 @@ const showRoots: <A>(
                     case "RRef": {
                       const { base: i } = $match;
                       const reach: number[] = eqReach(all, i);
-                      return _Option_isSome(_Array_find((j: number) => !showable(all, j), reach))
+                      return _Array_some((j: number) => !showable(all, j), reach)
                         ? ([] as number[])
                         : [i];
                     }
@@ -191,11 +191,9 @@ const showable: <A>(
               isTupleRec(r) ||
               length(r.labels) < 2 ||
               (length(r.labels) <= maxOrd &&
-                _Option_isNone(
-                  _Array_find(
-                    (l: string) => l === "_tag" || _Option_isSome(_Str_toNumber(l)),
-                    r.labels,
-                  ),
+                _Array_every(
+                  (l: string) => l !== "_tag" && _Option_isNone(_Str_toNumber(l)),
+                  r.labels,
                 )))(_v)
           : true)(shape)
     );

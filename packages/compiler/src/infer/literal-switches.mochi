@@ -43,7 +43,7 @@ let hasString = p => switch p {
   | Ast.POr(alts, _) => anyString(alts)
   | _ => false
 }
-let anyString = pats => pats |> Array.find(hasString) |> Option.isSome
+let anyString = (pats: [Ast.Pattern]) => Array.some(hasString, pats)
 
 // A catch-all is always the last arm: the checker rejects an arm after it.
 let hasCatchAllArm = (arms: [Ast.MatchArm]) => switch lastItem(arms) {

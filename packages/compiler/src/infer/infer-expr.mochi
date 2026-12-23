@@ -232,7 +232,7 @@ let reachesList = t => switch t {
   | TyCon("List", _) => true
   | TyCon("Task", _) => false
   | TyCon("Promise", _) => false
-  | TyCon(_, targs) => Array.length(Array.filter(reachesList, targs)) > 0
+  | TyCon(_, targs) => Array.some(reachesList, targs)
   | TyRecord(row) => rowReachesList(row)
   | _ => false
 }
@@ -370,8 +370,8 @@ let unifyAny = (ctx: Env.Ctx, types, t, st: Types.St, sp) => switch types {
 // too: it unifies with its member, and the member alone would be too narrow. A
 // type variable takes the first type, never the mix: other uses read it.
 let addBranch = (ctx: Env.Ctx, mayMix, types, t, st: Types.St, sp) =>
-  let shown = [...types, t] |> map(b => widenLits(zonk(b, st))) in
-  let mixes = Array.length(shown |> filter(mayMix)) == Array.length(shown) in
+  let mixes = [...types, t]
+    |> Array.every(b => mayMix(widenLits(zonk(b, st)))) in
   let isUnion = switch zonk(t, st) { | TyOneOf(_) => true | _ => false } in
     switch ctx->unifyAny(types, t, st, sp) {
       | Ok(st1) => Ok((

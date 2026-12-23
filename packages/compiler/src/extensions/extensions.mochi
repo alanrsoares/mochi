@@ -38,10 +38,7 @@ export let resolvePlugins = (pluginsOpt, builtins) => switch pluginsOpt {
       ? []
       : Array.concat(
         Array.map(b => shadowing(ps, b), builtins),
-        Array.filter(
-          p => Array.length(Array.filter(b => b.name == p.name, builtins)) == 0,
-          ps
-        )
+        Array.filter(p => !Array.some(b => b.name == p.name, builtins), ps)
       )
 }
 

@@ -111,14 +111,13 @@ import {
   _Array_append,
   _Array_concat,
   _Array_contains,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _Map_get,
   _Map_keys,
   _Map_set,
   _Map_size,
-  _Option_isNone,
   _Option_mapOr,
   _Option_match,
   _PMap,
@@ -1066,11 +1065,9 @@ const letRun = (e: Expr, acc: [string, SpanAt, Option<TypeExpr>, Expr][]): LetRu
           const $loopMatch = value;
           if ($loopMatch._tag === "ELambda") {
             if (
-              _Option_isNone(
-                _Array_find(
-                  ([bound, , , ,]: [string, SpanAt, Option<TypeExpr>, Expr]) => bound === name,
-                  acc,
-                ),
+              !_Array_some(
+                ([bound, , , ,]: [string, SpanAt, Option<TypeExpr>, Expr]) => bound === name,
+                acc,
               )
             ) {
               const $recur0 = body;

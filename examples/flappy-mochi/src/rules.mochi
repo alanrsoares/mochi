@@ -108,9 +108,7 @@ let play : Game -> Game = g =>
   let points = Array.length(
     filter(isPassed, moved)
   ) - Array.length(filter(isPassed, g.skewers)) in
-  let isOver = y + feet > ground || Array.length(
-    filter(s => hits(y, s), skewers)
-  ) > 0 in
+  let isOver = y + feet > ground || Array.some(s => hits(y, s), skewers) in
     {
       ...g,
       y: y < 20 ? 20 : y,

@@ -36,7 +36,6 @@ dist
 !/examples/flappy-mochi/vite.config.ts
 !/examples/flappy-mochi/src/main.ts
 !/examples/flappy-mochi/src/stage.ts
-/examples/flappy-mochi/src/*.wasm
 !/examples/snake/vite.config.ts
 !/examples/snake/mochi.plugins.ts
 !/examples/snake/src/**/*.ts

@@ -70,9 +70,7 @@ let tailsOf = (paths: [string]) =>
           p,
           loop (k = 1) {
             let t = lastSegs(k, p) in
-              Array.length(
-                Array.filter(q => q != p && lastSegs(k, q) == t, paths)
-              ) == 0 || t == p
+              !Array.some(q => q != p && lastSegs(k, q) == t, paths) || t == p
                 ? t
                 : recur(k + 1)
           }

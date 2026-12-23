@@ -39,15 +39,14 @@ import {
   None,
   Some,
   _Array_concat,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
+  _Array_some,
   _Array_take,
   _List_concat,
   _Option_exists,
   _Option_isNone,
-  _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
   _Str_join,
@@ -103,7 +102,7 @@ const noted = (ctx: FmtCtx, e: Expr, doc: Doc): Doc =>
   withComments(ctx.notes, EXPR, exprSpan(e), doc);
 const isLed = (ctx: FmtCtx, e: Expr): boolean => hasLead(ctx.notes, EXPR, exprSpan(e));
 const anyLed = (ctx: FmtCtx, exprs: Expr[]): boolean =>
-  _Option_isSome(_Array_find((e: Expr) => isLed(ctx, e), exprs));
+  _Array_some((e: Expr) => isLed(ctx, e), exprs);
 /**
  * An operand of an infix form, without its comments. An open-ended operand
  * always takes parentheses. Else precedence decides, and on the right EQUAL

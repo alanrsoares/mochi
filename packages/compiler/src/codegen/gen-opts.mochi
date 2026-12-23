@@ -117,7 +117,7 @@ export let isPrimTy = t => switch t {
   | TyCon("string", []) => true
   | TyCon("bool", []) => true
   | TySingleton(_, _) => true
-  | TyOneOf(members) => Array.find(m => !isPrimTy(m), members) |> Option.isNone
+  | TyOneOf(members) => Array.every(m => isPrimTy(m), members)
   | _ => false
 }
 
@@ -127,8 +127,7 @@ export let isPrimTy = t => switch t {
 export let isTsPrimTy = t => switch t {
   | TyCon("bool", []) => false
   | TySingleton("bool", _) => false
-  | TyOneOf(members) => Array.find(m => !isTsPrimTy(m), members)
-      |> Option.isNone
+  | TyOneOf(members) => Array.every(m => isTsPrimTy(m), members)
   | _ => isPrimTy(t)
 }
 

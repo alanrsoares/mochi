@@ -1,6 +1,5 @@
 /** Starts the WebAssembly game: loads it, sends it taps, and asks it for frames. */
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
-import gameUrl from "./game.wasm?url";
+import startGame from "./game.mochi?wasm";
 import { createStage } from "./stage";
 
 const STEP = 1000 / 60;
@@ -31,12 +30,7 @@ const saveBest = (best: number): void => {
 
 const run = async (canvas: HTMLCanvasElement, note: HTMLElement): Promise<void> => {
   const stage = createStage(canvas);
-  const bytes = await fetch(gameUrl).then((response) => response.arrayBuffer());
-  const module = wasmModule(bytes);
-  const instance = new WebAssembly.Instance(module, {
-    ...wasmImports(module),
-    "./stage.ts": stage,
-  });
+  const instance = await startGame({ "./stage.ts": stage });
   const game = instance.exports as unknown as Game;
 
   let state = game.start(Date.now() % 65536);

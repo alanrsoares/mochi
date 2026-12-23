@@ -401,7 +401,7 @@ export let crossings = (low, externs, tys) =>
           : None)
           |> Option.flatMap(s => sigIn(s.ty, Array.length(params), tys))
           |> Option.flatMap(sig =>
-            Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) == 0
+            !Array.some(isRef, [sig.result] ++ sig.params)
               ? sig.result == RUnit ? Some([]) : None
               : bndReach(tys, sig))
           |> Option.mapOr([], reach => [(name, reach)])
@@ -410,15 +410,16 @@ export let crossings = (low, externs, tys) =>
   let externReach = externs
     |> Array.flatMap(x => bndReach(tys, x.sig) |> Option.unwrapOr([])) in
   let externBool = externs
-    |> Array.find(x =>
+    |> Array.some(x =>
       Array.contains(
         RI32,
         x.sig.params
       ) || Array.contains(
         XAny,
         x.params
-      ) || x.result == XAny || (Option.isSome(x.val) && x.result == XRep(RI32)))
-    |> Option.isSome in
+      ) || x.result == XAny || (Option.isSome(
+        x.val
+      ) && x.result == XRep(RI32))) in
   let tasks = low.types
     |> Array.flatMap(taskResults)
     |> Array.flatMap(t => valueReach(tys, t))
@@ -461,7 +462,7 @@ export let crossings = (low, externs, tys) =>
     ++ tasks
     ++ memberIds
     |> Array.dedupe in
-  let some = f => ids |> Array.find(i => f(eqShape(tys, i))) |> Option.isSome in
+  let some = f => ids |> Array.some(i => f(eqShape(tys, i))) in
     {
       ids,
       wrapped: Set.fromArray(exportReach |> map(nr => let (n, _) = nr in n)),
@@ -476,11 +477,10 @@ export let crossings = (low, externs, tys) =>
           RUnit,
           eqParts(s)
         )) || (anyAt ++ members
-        |> Array.find(t => switch t {
+        |> Array.some(t => switch t {
           | Types.TyFn(_, u) => repOf(u, tys.bases) == Some(RUnit)
           | u => repOf(u, tys.bases) == Some(RUnit)
-        })
-        |> Option.isSome),
+        })),
       order: some(s => switch s { | EqRecord(r) => r.ord | _ => false })
     }
 

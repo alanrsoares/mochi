@@ -35,15 +35,15 @@ import {
   Some,
   _Array_append,
   _Array_concat,
-  _Array_find,
+  _Array_every,
   _Array_flatMap,
   _Array_get,
   _Array_range,
+  _Array_some,
   _Map_get,
   _Map_keys,
   _Option_contains,
   _Option_exists,
-  _Option_isNone,
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
@@ -375,7 +375,7 @@ const isEntityName: (name: string) => boolean = (name: string) => {
   const chars: string[] = _Str_chars(
     _Str_startsWith("#", name) ? _Str_slice(1, _Str_length(name), name) : name,
   );
-  return length(chars) > 0 && length(filter((c: string) => !isAlnum(c), chars)) === 0;
+  return length(chars) > 0 && _Array_every((c: string) => isAlnum(c), chars);
 };
 /**
  * `text` with its entities decoded, or the name of one that is not known. An
@@ -677,9 +677,7 @@ const isChildType: (t: Ty) => boolean = (t: Ty) =>
           : _v._tag === "TySingleton"
             ? true
             : _v._tag === "TyOneOf"
-              ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isChildType(m), members)))(
-                  _v,
-                )
+              ? (({ members }) => _Array_every(isChildType, members))(_v)
               : false)(t);
 const inferJsxArrElems: <A, B, C, D>(
   elements: SeqElem[],
@@ -1498,11 +1496,9 @@ const propFieldsFrom: <A>(
   },
 );
 const hasField = (fields: string[], name: string): boolean =>
-  _Option_isSome(
-    _Array_find(
-      (f: string) => _Str_startsWith(`${name}:`, f) || _Str_startsWith(`${name}?:`, f),
-      fields,
-    ),
+  _Array_some(
+    (f: string) => _Str_startsWith(`${name}:`, f) || _Str_startsWith(`${name}?:`, f),
+    fields,
   );
 /**
  * An open prop row takes the conventional host extras rather than an index

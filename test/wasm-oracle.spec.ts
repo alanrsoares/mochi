@@ -242,6 +242,19 @@ let out = run(3)`,
     `let out = (Array.range(0, 4), Array.range(2, 2), Array.range(3, 1), Array.range(0.5, 3), Array.range(-2, 0.5), Array.range(0, 0 / 0), Array.range(0, 3) |> map(i => i * i), Array.range(9007199254740992, 9007199254740994))`,
   ),
   inline(
+    "Array.findIndex, some, every and mapIndexed (ADR 0276)",
+    `let atMost2 = (n: number) => n > 2 ? 1 + atMost2(n) : n
+let is2 = n => atMost2(n) == 2
+let none : [number] = []
+let found = (Array.findIndex(is2, [1, 2, 3]), Array.findIndex(is2, [1]), Array.findIndex(is2, none))
+let some = (Array.some(is2, [1, 2, 3]), Array.some(is2, [1]), Array.some(is2, none))
+let every = (Array.every(n => !is2(n), [1, 2, 3]), Array.every(is2, [2, 2]), Array.every(is2, none))
+let from = n => i => n - i
+let mapped = (Array.mapIndexed((s, i) => (i, s), ["a", "b"]), Array.mapIndexed(from, [5, 5]), Array.mapIndexed(add, [1, 1]), Array.mapIndexed(from, none))
+let partial = [[1], [2], []] |> map(Array.some(is2))`,
+    ["found", "some", "every", "mapped", "partial"],
+  ),
+  inline(
     "deep self tail calls (ADR 0202)",
     `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
 let sum = (k: number) =>

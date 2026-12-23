@@ -264,9 +264,7 @@ export let lowerProgram = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [T
       ++ (lifted.lifted |> map(l => l.ty))
   ) in
   let dictName = Set.fromArray(["Dict"]) in
-  let dicts = typedIn
-    |> Array.find(t => mentions(dictName, t.ty))
-    |> Option.isSome in
+  let dicts = typedIn |> Array.some(t => mentions(dictName, t.ty)) in
   let taskRefErrs = valuesOf(stmts)
     |> Array.flatMap(value =>
       bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts))) in

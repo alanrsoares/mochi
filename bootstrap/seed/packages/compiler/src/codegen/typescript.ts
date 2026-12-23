@@ -7,13 +7,10 @@ import type { GenOpts } from "./gen-opts";
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_append,
-  _Array_find,
+  _Array_some,
   _Array_sort,
   _List_concat,
-  _Option_isSome,
   _Set_fromArray,
   _Set_has,
   _Str_contains,
@@ -50,7 +47,7 @@ const hasJsx: (e: Expr) => boolean = (e: Expr) =>
     _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "jsx"
       ? true
       : anyJsx(children(e)))(e);
-const anyJsx: (es: Expr[]) => boolean = (es: Expr[]) => _Option_isSome(_Array_find(hasJsx, es));
+const anyJsx: (es: Expr[]) => boolean = (es: Expr[]) => _Array_some(hasJsx, es);
 /**
  * Helpers that this backend writes as infix operators, so a use in the AST does
  * not mean a use in the text.

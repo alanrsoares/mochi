@@ -220,9 +220,7 @@ let isEntityName = name =>
   let chars = Str.chars(
     Str.startsWith("#", name) ? Str.slice(1, Str.length(name), name) : name
   ) in
-    Array.length(
-      chars
-    ) > 0 && Array.length(Array.filter(c => !isAlnum(c), chars)) == 0
+    Array.length(chars) > 0 && Array.every(c => isAlnum(c), chars)
 
 /// `text` with its entities decoded, or the name of one that is not known. An
 /// `&` that starts no entity is itself.
@@ -397,9 +395,7 @@ let isChildType = t => switch t {
   | TyCon("number", []) => true
   | TyCon("VNode", []) => true
   | TySingleton(_, _) => true
-  | TyOneOf(members) => members
-      |> Array.find(m => !isChildType(m))
-      |> Option.isNone
+  | TyOneOf(members) => members |> Array.every(isChildType)
   | _ => false
 }
 
@@ -810,11 +806,10 @@ let propFieldsFrom = (row, api, acc) => switch row {
 }
 
 let hasField = (fields, name) =>
-  Array.find(
+  Array.some(
     f => Str.startsWith("${name}:", f) || Str.startsWith("${name}?:", f),
     fields
   )
-    |> Option.isSome
 
 /// An open prop row takes the conventional host extras rather than an index
 /// signature, which would fight `onX: () => void` under `--strict`.

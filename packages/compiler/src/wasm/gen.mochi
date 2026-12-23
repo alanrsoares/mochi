@@ -869,7 +869,7 @@ let mixedUse = (ctx: Context.WasmCtx, f, tag, args) =>
   let checked = tag == Some("op")
     ? name != "and" && name != "or"
     : name == "compare" || name == "show" && builtin in
-    checked && (Array.find(a => mixedAt(ctx, a), args) |> Option.isSome)
+    checked && Array.some(a => mixedAt(ctx, a), args)
 
 // `==`, `compare` and `show` on a mixed union run the runtime's on the JS
 // values, as the JS backend does: each operand boxes first (ADR 0218).
@@ -1389,11 +1389,10 @@ let fieldReps = (r: Code.WasmRec, labels: [string], reps: [Code.WasmRep]) =>
 // every field. Other operands do not change.
 let fitPair = (ctx: Context.WasmCtx, s) => switch s.reps {
   | [ra, rb] when ra != rb => switch (recOf(ctx, ra), recOf(ctx, rb)) {
-      | (Some(a), Some(b)) => let wide = Array.find(
-          l => !Array.contains(l, a.labels),
+      | (Some(a), Some(b)) => let wide = Array.every(
+          l => Array.contains(l, a.labels),
           b.labels
         )
-          |> Option.isNone
           ? ra
           : rb in
           fitSeq(ctx, s, [wide, wide])

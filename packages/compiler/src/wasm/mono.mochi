@@ -85,7 +85,7 @@ let applyOpt = (s: Subst, t) => switch t {
 }
 let applyAll = (s: Subst, ts) =>
   let pairs = ts |> map(a => (a, applyOpt(s, a))) in
-    Array.find(p => let (_, o) = p in Option.isSome(o), pairs) |> Option.isSome
+    Array.some(p => let (_, o) = p in Option.isSome(o), pairs)
       ? Some(pairs |> map(p => let (a, o) = p in o |> Option.unwrapOr(a)))
       : None
 let applyRowOpt = (s: Subst, row) => switch row {
@@ -154,8 +154,7 @@ let matchRow = (p, c, s: Subst) =>
       Some(s)
     ) in
   let rest = cfs
-    |> Array.filter(g =>
-      Array.find(f => f.label == g.label, pfs) |> Option.isNone)
+    |> Array.filter(g => !Array.some(f => f.label == g.label, pfs))
     |> Array.reverse
     |> Array.reduce(
       (acc, g) => Types.RowExtend(g.label, g.ty, g.optional, acc),
@@ -292,7 +291,7 @@ let deep = (no, t) => switch widenLits(t) {
   | Types.TyCon(n, args) => !Array.contains(
       n,
       no
-    ) && !(Array.find(a => !deep(no, a), args) |> Option.isSome)
+    ) && !Array.some(a => !deep(no, a), args)
   | Types.TyRecord(row) => rowDeep(no, row)
   | Types.TyFn(_, _) => false
   | _ => true
@@ -365,7 +364,7 @@ let mapKey = (m, t) =>
 // Whether a type holds a function anywhere: a value of it may be called.
 let holdsFn = t => switch t {
   | Types.TyFn(_, _) => true
-  | Types.TyCon(_, args) => Array.find(holdsFn, args) |> Option.isSome
+  | Types.TyCon(_, args) => Array.some(holdsFn, args)
   | Types.TyRecord(row) => rowHoldsFn(row)
   | _ => false
 }
@@ -578,9 +577,7 @@ let localLets = e => localLetsIn(e, [])
 // already in the group starts the next group, as `localGroup` does (ADR 0197).
 let localLetsIn = (e, pre) => switch e {
   | Ast.ELetIn(name, nsp, _, value, body, sp) => let lam = isLambda(value) in
-    let pre2 = Array.find(m => m.name == name, pre) |> Option.isSome
-      ? []
-      : pre in
+    let pre2 = Array.some(m => m.name == name, pre) ? [] : pre in
       [{ name, nsp, body, sp, pre: lam ? pre2 |> map(m => m.value) : [] }]
         ++ localLetsIn(value, [])
         ++ localLetsIn(body, lam ? pre2 ++ [{ name, value }] : [])
@@ -754,9 +751,7 @@ let fixedBy = (tvs: Set<number>, t) =>
   let free = freeInType(t) in
     Set.size(
       free.rv
-    ) == 0 && (Set.toArray(free.tv)
-      |> Array.find(v => !Set.has(v, tvs))
-      |> Option.isNone)
+    ) == 0 && (Set.toArray(free.tv) |> Array.every(v => Set.has(v, tvs)))
 
 // `caps` as the first parameters of a function of type `ty`.
 let withCaps = (caps: [(string, Types.Ty)], ty) =>
@@ -836,8 +831,7 @@ let hoistIn = (e, c: HoistCtx) => switch e {
           |> Array.flatMap(x => freeRefs(x, bound))
           |> Array.filter(r => nameOf(r) == n) in
     let selfOnly = g =>
-      Array.find(r => nameOf(r) != g.name, localRefs(g.name))
-        |> Option.isNone in
+      Array.every(r => nameOf(r) == g.name, localRefs(g.name)) in
     let manyTys = g =>
       let own = freeRefs(groupLambda(g), Set.empty)
         |> map(r => let (_, rsp) = r in spanKey(rsp))
@@ -849,9 +843,7 @@ let hoistIn = (e, c: HoistCtx) => switch e {
               ? []
               : tyAt(rsp) |> Option.mapOr([], t => [t]))
         |> Array.dedupe in
-        Array.length(
-          ts
-        ) > 1 || (Array.find(t => !fixedBy(c.tvs, t), ts) |> Option.isSome) in
+        Array.length(ts) > 1 || Array.some(t => !fixedBy(c.tvs, t), ts) in
     let plain = group |> Array.filter(g => isGeneric(g) && selfOnly(g)) in
     // A generic sibling that a moved member names moves too.
     let wanted = loop (ms = group
@@ -885,7 +877,7 @@ let hoistIn = (e, c: HoistCtx) => switch e {
       Set.has(n, hidden) ? "${n}$cap${show(ns0.start)}" : n in
     // A capture has one type, which its parameter takes. An alias is bound
     // outside the group, so it cannot stand for a member.
-    let typable = Array.find(
+    let typable = !Array.some(
       g =>
         let caps = capsAll(wanted |> map(m => m.name), g.name)
           |> Array.dedupe in
@@ -893,18 +885,16 @@ let hoistIn = (e, c: HoistCtx) => switch e {
             caps
           ) != Array.length(
             caps |> map(ct => let (n, _) = ct in n) |> Array.dedupe
-          ) || (Array.find(
+          ) || Array.some(
             ct =>
               let (n, t) = ct in
                 Option.isNone(
                   t
                 ) || (Set.has(n, hidden) && Array.contains(n, names)),
             caps
-          )
-            |> Option.isSome),
+          ),
       wanted
-    )
-      |> Option.isNone in
+    ) in
     let picked = typable ? wanted : plain in
     let pickedNames = picked |> map(g => g.name) in
     let moveOf = g =>
@@ -1372,9 +1362,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
             argAt(i, sc.ty) |> Option.mapOr(acc, a => Schemes.collect(a, acc))
           )
       } in
-        !(Array.find(v => Set.has(v, free.tv), sc.vars)
-          |> Option.isSome) && !(Array.find(v => Set.has(v, free.rv), sc.rvars)
-          |> Option.isSome)
+        !Array.some(
+          v => Set.has(v, free.tv),
+          sc.vars
+        ) && !Array.some(v => Set.has(v, free.rv), sc.rvars)
     | None => false
   } in
   // Queue an instance of `n` with each of its type variables at unit and each

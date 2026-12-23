@@ -27,11 +27,10 @@ let WIDTH = 80
 /// verbatim; attaching it too would print it twice.
 let inErrorSpan = (stmts, c: Comments.Comment) =>
   stmts
-    |> Array.find(s => switch s {
+    |> Array.some(s => switch s {
       | Ast.SError(sp) => c.start >= sp.start && c.start < sp.end
       | _ => false
     })
-    |> Option.isSome
 
 /// Directives (`"use open"`, `"use client"`, …) are not statements — the
 /// parser skips them (ADR 0160) — so the printer restores the prologue's source

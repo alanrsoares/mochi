@@ -17,12 +17,11 @@ import {
   None,
   Some,
   _Array_append,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _Array_take,
   _Option_isNone,
-  _Option_isSome,
   _Option_mapOr,
   _Option_match,
   _Str_join,
@@ -289,9 +288,7 @@ const hasBlankLine: (gap: string) => boolean = (gap: string) =>
   ((_v) =>
     _v.length >= 1
       ? (([, ...rest]) =>
-          _Option_isSome(
-            _Array_find((l: string) => _Str_trim(l) === "", _Array_take(length(rest) - 1, rest)),
-          ))(_v)
+          _Array_some((l: string) => _Str_trim(l) === "", _Array_take(length(rest) - 1, rest)))(_v)
       : false)(_Str_split("\n", gap));
 /**
  * The break before what starts at `start`, after what ended at `prevEnd`.

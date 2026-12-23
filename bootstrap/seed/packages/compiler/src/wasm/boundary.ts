@@ -27,6 +27,7 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -793,7 +794,7 @@ export const crossings: <A, B, C, D, E, F>(
                   (reach: number[]) => [_tuple(name, reach)],
                   _Option_flatMap(
                     (sig: WasmSig) =>
-                      length(filter(isRef, concat([sig.result], sig.params))) === 0
+                      !_Array_some(isRef, concat([sig.result], sig.params))
                         ? sig.result._tag === "RUnit"
                           ? (Some([] as number[]) as Option<number[]>)
                           : (None as Option<number[]>)
@@ -817,23 +818,15 @@ export const crossings: <A, B, C, D, E, F>(
       ) => _Option_unwrapOr([] as number[], bndReach(tys, x.sig)),
       externs,
     );
-    const externBool: boolean = _Option_isSome(
-      _Array_find(
-        (
-          x: {
-            sig: WasmSig;
-            params: WasmXPos[];
-            result: WasmXPos;
-            val: Option<A>;
-            name: string;
-          } & E,
-        ) =>
-          _Array_contains(RI32 as WasmRep, x.sig.params) ||
-          _Array_contains(XAny as WasmXPos, x.params) ||
-          x.result._tag === "XAny" ||
-          (_Option_isSome(x.val) && eq(x.result, XRep(RI32 as WasmRep))),
-        externs,
-      ),
+    const externBool: boolean = _Array_some(
+      (
+        x: { sig: WasmSig; params: WasmXPos[]; result: WasmXPos; val: Option<A>; name: string } & E,
+      ) =>
+        _Array_contains(RI32 as WasmRep, x.sig.params) ||
+        _Array_contains(XAny as WasmXPos, x.params) ||
+        x.result._tag === "XAny" ||
+        (_Option_isSome(x.val) && eq(x.result, XRep(RI32 as WasmRep))),
+      externs,
     );
     const tasks: number[] = _Array_dedupe(
       _Array_flatMap((t: Ty) => valueReach(tys, t), _Array_flatMap(taskResults, low.types)),
@@ -952,7 +945,7 @@ export const crossings: <A, B, C, D, E, F>(
       ),
     );
     const some: (a: (a: WasmEqShape) => boolean) => boolean = (f: (a: WasmEqShape) => boolean) =>
-      _Option_isSome(_Array_find((i: number) => f(eqShape(tys, i)), ids));
+      _Array_some((i: number) => f(eqShape(tys, i)), ids);
     return {
       ids: ids,
       wrapped: _Set_fromArray(
@@ -965,23 +958,21 @@ export const crossings: <A, B, C, D, E, F>(
       unions: unions,
       units:
         some((s: WasmEqShape) => _Array_contains(RUnit as WasmRep, eqParts(s))) ||
-        _Option_isSome(
-          _Array_find(
-            (t: Ty) => {
-              const $match = t;
-              switch ($match._tag) {
-                case "TyFn": {
-                  const { to: u } = $match;
-                  return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
-                }
-                default: {
-                  const u = $match;
-                  return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
-                }
+        _Array_some(
+          (t: Ty) => {
+            const $match = t;
+            switch ($match._tag) {
+              case "TyFn": {
+                const { to: u } = $match;
+                return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
               }
-            },
-            concat(anyAt, members),
-          ),
+              default: {
+                const u = $match;
+                return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
+              }
+            }
+          },
+          concat(anyAt, members),
         ),
       order: some((s: WasmEqShape) => {
         const $match = s;

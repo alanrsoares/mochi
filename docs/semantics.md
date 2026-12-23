@@ -173,6 +173,13 @@ Backed by `test/wasm-emit.spec.ts` ("arrays agree with the JS backend") and
   length, and binds `rest` to the elements after the listed ones.
 - `map`, `filter`, `reduce` and `flatMap` call their function once per
   element, first to last. `reduce(f, init, xs)` is `f(…f(init, x1)…, xn)`.
+- `Array.mapIndexed(f, xs)` is `[f(x0, 0), f(x1, 1), …]`, called first to last
+  ([ADR 0276](adr/0276-array-position-and-test-functions.md)).
+- `Array.findIndex(p, xs)` is `Some` of the first index whose element passes `p`,
+  or `None`. `Array.some(p, xs)` is `true` when an element passes, and
+  `Array.every(p, xs)` when all pass, so on `[]` they are `false` and `true`.
+  Each one calls `p` first to last, and does not call it after the element that
+  decides the answer.
 - `Array.range(lo, hi)` is `lo`, `lo + 1`, `lo + 1 + 1`, … while the value is
   below `hi`: the values of the lazy `range(lo, hi)`, in an array. It is
   empty when `hi <= lo` or a bound is `NaN`. Past 2^53, where `+ 1` cannot

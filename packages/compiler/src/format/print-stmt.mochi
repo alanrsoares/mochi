@@ -143,8 +143,7 @@ let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
 /// reads as adjacent.
 let hasBlankLine = gap => switch Str.split("\n", gap) {
   | [_, ...rest] => Array.take(Array.length(rest) - 1, rest)
-      |> Array.find(l => Str.trim(l) == "")
-      |> Option.isSome
+      |> Array.some(l => Str.trim(l) == "")
   | _ => false
 }
 

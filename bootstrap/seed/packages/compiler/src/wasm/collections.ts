@@ -8,6 +8,7 @@ import type { Option, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -24,7 +25,6 @@ import {
   _list,
   concat,
   eq,
-  filter,
   length,
   map,
   show,
@@ -137,8 +137,7 @@ const lazySwitch: <A, B>(arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) =
 ) =>
   _Option_isSome(
     _Array_find((a: { pattern: Pattern; guard: Option<A> } & B) => isListPat(a.pattern), arms),
-  ) &&
-  length(filter((a: { guard: Option<A>; pattern: Pattern } & B) => !lowerableArm(a), arms)) === 0;
+  ) && _Array_every((a: { guard: Option<A>; pattern: Pattern } & B) => lowerableArm(a), arms);
 const lowerCollections$ = (e: Expr, tyAt: Map<string, Ty>): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => lowerCollections$(x, tyAt);
   return ((_v) =>

@@ -1131,6 +1131,25 @@ export const _Array_find: {
   for (const x of xs) if (p(x)) return Some(x);
   return None;
 });
+export const _Array_findIndex: {
+  <A>(a: (a: A) => boolean): (b: A[]) => Option<number>;
+  <A>(a: (a: A) => boolean, b: A[]): Option<number>;
+} = _curry(2, (p: any, xs: any) => {
+  const i = xs.findIndex((x: any) => p(x));
+  return i < 0 ? None : Some(i);
+});
+export const _Array_some: {
+  <A>(a: (a: A) => boolean): (b: A[]) => boolean;
+  <A>(a: (a: A) => boolean, b: A[]): boolean;
+} = _curry(2, (p: any, xs: any) => xs.some((x: any) => p(x)));
+export const _Array_every: {
+  <A>(a: (a: A) => boolean): (b: A[]) => boolean;
+  <A>(a: (a: A) => boolean, b: A[]): boolean;
+} = _curry(2, (p: any, xs: any) => xs.every((x: any) => p(x)));
+export const _Array_mapIndexed: {
+  <A, B>(a: (a: A, b: number) => B): (b: A[]) => B[];
+  <A, B>(a: (a: A, b: number) => B, b: A[]): B[];
+} = _curry(2, (f: any, xs: any) => xs.map((x: any, i: number) => f(x)(i)));
 export const _Array_reverse: <A>(a: A[]) => A[] = (xs: any) => [...xs].reverse();
 // The eager `range` (ADR 0203): the same values, by the same `+ 1` steps.
 export const _Array_range: {

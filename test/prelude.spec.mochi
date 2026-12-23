@@ -82,6 +82,49 @@ test("Array builds a new array and keeps its source", () => {
   assertEq([1], Array.prepend(1, []))
 })
 
+test("Array finds a position, asks one or all, and maps with the position", () => {
+  let big = n => n > 2 in
+    do {
+      assertEq(
+        (Some(1), None, None),
+        (
+          Array.findIndex(big, [1, 3, 4]),
+          Array.findIndex(big, [1, 2]),
+          Array.findIndex(big, [])
+        )
+      );
+      assertEq(
+        (true, false, false),
+        (Array.some(big, [1, 3]), Array.some(big, [1]), Array.some(big, []))
+      );
+      assertEq(
+        (true, false, true),
+        (
+          Array.every(big, [3, 4]),
+          Array.every(big, [3, 1]),
+          Array.every(big, [])
+        )
+      )
+    };
+  assertEq(
+    ["0a", "1b"],
+    ["a", "b"] |> Array.mapIndexed((s, i) => "${show(i)}${s}")
+  );
+  // The function can also take its arguments one at a time.
+  let from = n => i => n - i in
+    assertEq([5, 4, 3], Array.mapIndexed(from, [5, 5, 5]))
+})
+
+test("findIndex, some and every stop at the first answer", () =>
+  // A call for the item after the answer does not end.
+  let atMost2 = n => n > 2 ? 1 + atMost2(n) : n in
+  let xs = [1, 2, 3] in
+    do {
+      assertEq(Some(1), Array.findIndex(n => atMost2(n) == 2, xs));
+      assertEq(true, Array.some(n => atMost2(n) == 2, xs));
+      assertEq(false, Array.every(n => atMost2(n) != 2, xs))
+    })
+
 test("show prints a value as its literal", () => {
   assertEq(["42", "3.5"], [42, 3.5] |> map(show));
   assertEq(("true", "\"hi\""), (show(true), show("hi")));

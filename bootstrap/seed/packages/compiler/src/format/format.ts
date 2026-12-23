@@ -14,6 +14,7 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _Array_sortBy,
   _Option_isSome,
   _Option_mapOr,
@@ -59,20 +60,18 @@ const inErrorSpan = (
   stmts: Stmt[],
   c: { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean },
 ): boolean =>
-  _Option_isSome(
-    _Array_find((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SError": {
-          const { span: sp } = $match;
-          return c.start >= sp.start && c.start < sp.end;
-        }
-        default: {
-          return false;
-        }
+  _Array_some((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SError": {
+        const { span: sp } = $match;
+        return c.start >= sp.start && c.start < sp.end;
       }
-    }, stmts),
-  );
+      default: {
+        return false;
+      }
+    }
+  }, stmts);
 /**
  * Directives (`"use open"`, `"use client"`, …) are not statements — the
  * parser skips them (ADR 0160) — so the printer restores the prologue's source
