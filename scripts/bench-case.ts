@@ -53,7 +53,8 @@ const CASES: Record<string, () => void | Promise<void>> = {
       throw new Error(`check example failed: ${JSON.stringify(errs).slice(0, 500)}`);
   },
   "graph-compile:modules": graph("examples/modules/main.mochi"),
-  "graph-compile:bootstrap-lexer": graph("packages/compiler/src/lexer/lexer.mochi"),
+  // A fixed copy: with the live file, a longer lexer read as a slower compiler.
+  "graph-compile:bootstrap-lexer": graph("bench/graph/lexer.mochi"),
   // A wide node: a pass that is quadratic in a node's children shows here.
   "compile-wasm:wide-array": async () => {
     const { compileWasmSyncWith } = await import("@mochi/compiler/compile/sync");

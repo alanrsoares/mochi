@@ -86,11 +86,9 @@ import {
   _Array_take,
   _Option_contains,
   _Option_exists,
-  _Option_flatMap,
-  _Option_map,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
-  _Result_flatMap,
   _Result_map,
   _Result_match,
   _Set_fromArray,
@@ -177,6 +175,7 @@ const Trailing = (stop: number): Comment => ({ _tag: "Trailing", stop });
 const cr: string = _Str_fromCode(13);
 const isSpace: (c: string) => boolean = (c: string) =>
   c === " " || c === "\t" || c === "\n" || c === cr;
+const isIndent: (c: string) => boolean = (c: string) => c === " " || c === "\t";
 const digitChars: Set<string> = _Set_fromArray(_Str_split("", "0123456789"));
 const idStartChars: Set<string> = _Set_fromArray(
   _Str_split("", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"),
@@ -673,23 +672,67 @@ const MHole = _curry(2, (depth, rest) => ({ _tag: "MHole", depth, rest })) as (
   depth: number,
   rest: Mode,
 ) => Mode;
-const recentTok = (back: number, buf: LocTok[][]): Option<Tok> => {
-  const n: number = length(buf);
-  return _Option_map(
-    (t: LocTok) => t.tok,
-    _Option_flatMap(
-      (run: LocTok[]) => {
-        const k: number = length(run) - 1 - back;
-        return k >= 0
-          ? _Array_get(k, run)
-          : _Option_flatMap(
-              (prev: LocTok[]) => _Array_get(length(prev) + k, prev),
-              _Array_get(n - 2, buf),
+const recentTok = (back: number, buf: LocTok[][]): Tok => {
+  let n: number = length(buf) - 1;
+  let k: number = back;
+  while (true) {
+    if (Number.isInteger(n) && n >= 0 && n < buf.length) {
+      {
+        const $loopMatch = buf[n];
+        {
+          const run = $loopMatch;
+          if (k < length(run)) {
+            return _Option_mapOr(
+              TEof as Tok,
+              (t: LocTok) => t.tok,
+              _Array_get(length(run) - 1 - k, run),
             );
-      },
-      _Array_get(n - 1, buf),
-    ),
-  );
+          } else {
+            const $recur0: number = n - 1;
+            const $recur1: number = k - length(run);
+            n = $recur0;
+            k = $recur1;
+            continue;
+          }
+        }
+      }
+    } else {
+      return TEof as Tok;
+    }
+  }
+};
+const isDot: (t: Tok) => boolean = (t: Tok) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TDot": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isLparen: (t: Tok) => boolean = (t: Tok) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TLparen": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isSlash: (t: Tok) => boolean = (t: Tok) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TSlash": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
 };
 const endsExpr: (t: Tok) => boolean = (t: Tok) => {
   const $match = t;
@@ -752,12 +795,8 @@ const opensTag = (src: string, i: number): boolean =>
   _Option_exists((c: string) => c === ">" || isIdStart(c), _Str_get(i + 1, src));
 const startsJsx = (src: string, i: number, toks: LocTok[][]): boolean => {
   const ends: (a: number) => boolean = (back: number) =>
-    _Option_exists((t: Tok) => endsExpr(t), recentTok(back, toks));
-  return (
-    opensTag(src, i) &&
-    !ends(0) &&
-    (!eq(recentTok(0, toks), Some(TLparen as Tok) as Option<Tok>) || ends(1))
-  );
+    endsExpr(recentTok(back, toks)) || isDot(recentTok(back + 1, toks));
+  return opensTag(src, i) && !ends(0) && (!isLparen(recentTok(0, toks)) || ends(1));
 };
 const modeAfter = (tok: Tok, src: string, i: number, toks: LocTok[][], mode: Mode): Mode => {
   const $match = tok;
@@ -770,7 +809,7 @@ const modeAfter = (tok: Tok, src: string, i: number, toks: LocTok[][], mode: Mod
       switch ($match$._tag) {
         case "MTag": {
           const { rest } = $match$;
-          return eq(recentTok(0, toks), Some(TSlash as Tok) as Option<Tok>) ? rest : MText(rest);
+          return isSlash(recentTok(0, toks)) ? rest : MText(rest);
         }
         case "MCloseTag": {
           const { rest } = $match$;
@@ -927,33 +966,6 @@ const inTag: (mode: Mode) => boolean = (mode: Mode) => {
     }
   }
 };
-const codeTok = (
-  src: string,
-  i: number,
-  c: string,
-  toks: LocTok[][],
-  mode: Mode,
-): Result<
-  { tok: Tok; stop: number; mode: Mode },
-  { message: string; start: number; end: number }
-> =>
-  _Result_flatMap(
-    (next) =>
-      Ok({
-        tok: next.tok,
-        stop: next.stop,
-        mode: modeAfter(next.tok, src, i, toks, mode),
-      }) as Result<
-        { tok: Tok; stop: number; mode: Mode },
-        { message: string; start: number; end: number }
-      >,
-    c === ">" && inTag(mode)
-      ? (Ok({ tok: TGt as Tok, stop: i + 1 }) as Result<
-          { tok: Tok; stop: number },
-          { message: string; start: number; end: number }
-        >)
-      : nextTok(src, i, c),
-  );
 const go = (
   src: string,
   recovering: number,
@@ -1028,7 +1040,7 @@ const go = (
               enclosing = $recur5;
               continue;
             } else {
-              const $recur0: number = i + 1;
+              const $recur0: number = scanWhile(isIndent, src, i + 1);
               const $recur1: string[] = doc;
               const $recur2: number = nlRun;
               const $recur3: boolean = lineTok;
@@ -1128,10 +1140,27 @@ const go = (
             throw new Error("non-exhaustive match");
           }
         }
+        if ($loopMatch === ">") {
+          if (inTag(mode)) {
+            const $recur0: number = i + 1;
+            const $recur1: string[] = [] as string[];
+            const $recur2: number = 0;
+            const $recur3: boolean = true;
+            const $recur4: LocTok[][] = tokAt(TGt as Tok, i, i + 1, doc, toks);
+            const $recur5: Mode = modeAfter(TGt as Tok, src, i, toks, mode);
+            i = $recur0;
+            doc = $recur1;
+            nlRun = $recur2;
+            lineTok = $recur3;
+            toks = $recur4;
+            enclosing = $recur5;
+            continue;
+          }
+        }
         {
           const c = $loopMatch;
           {
-            const $loopMatch = codeTok(src, i, c, toks, mode);
+            const $loopMatch = nextTok(src, i, c);
             if ($loopMatch._tag === "Err") {
               const { error: e } = $loopMatch;
               return rereads(recovering, mode)
@@ -1145,7 +1174,7 @@ const go = (
               const $recur2: number = 0;
               const $recur3: boolean = true;
               const $recur4: LocTok[][] = tokAt(next.tok, i, next.stop, doc, toks);
-              const $recur5: Mode = next.mode;
+              const $recur5: Mode = modeAfter(next.tok, src, i, toks, mode);
               i = $recur0;
               doc = $recur1;
               nlRun = $recur2;

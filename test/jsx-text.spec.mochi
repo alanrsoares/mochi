@@ -57,6 +57,8 @@ testEach("errors", [
 testEach("a `<` after an expression is an operator", [
   ("let f = (a, b) => a <b", "a < b"),
   ("let f = r => r.type <r.x", "r.type < r.x"),
+  ("let f = r => r.in<r.x && r.x>0", "(r.in < r.x) && (r.x > 0)"),
+  ("let f = r => r.switch<r.x", "r.switch < r.x"),
   ("let g = b => (<b)", "$s < b"),
   ("let f = (g, b) => g(1) <b", "g(1) < b")
 ], ((src, want)) => has(want, js(src)))
