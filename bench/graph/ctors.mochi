@@ -1,0 +1,302 @@
+// packages/compiler/src/ast/ctors.mochi — constructor knowledge, in mochi. The twin of
+// src/ctors.ts (tickets 0024/0029): ONE derivation from `type` decls, read by
+// check.mochi (registry: arity + exhaustiveness), infer.mochi (builtin decls →
+// ctor schemes), and codegen.mochi (runtime destructure keys). Before this
+// module the Some/None/Ok/Err facts were hardcoded three times — names+arity
+// in check, full decls in infer, field-key lists in codegen — and drift
+// between the copies had no direct guard.
+//
+// No cross-module type-name imports (the ast.mochi rule): consumers hold the
+// registry as a structural value and re-declare its record shape locally
+// where they annotate (ADR 0005).
+
+import * as Ast from "./ast.mochi"
+
+// --- shared shapes (checker and usefulness import these) ---
+
+export type CtorInfo = { owner: string, arity: number }
+export type Registry = {
+  ctors: Map<string, CtorInfo>,
+  types: Map<string, [string]>
+}
+
+let emptyRegistry : Registry = { ctors: #{}, types: #{} }
+
+/// The primitive type names legal in a ctor field / type expression. Shared by
+/// check (stray-type-var validation) and any future prim consumer — previously
+/// check.mochi's private `ctorPrims`.
+export let primTypeNames = ["number", "int", "float", "string", "bool", "unit"]
+
+// --- runtime field keys ---
+
+// A constructor's runtime field keys: a labelled field uses its label, an
+// unlabelled one its position (`_0`, `_1`). The emitted factory and the
+// pattern destructure must agree; both derive from here.
+let keysOfFrom = (fields, i) => switch Array.get(i, fields) {
+  | None => []
+  | Some(f) => Array.prepend(
+      Option.unwrapOr("_${show(i)}", f.name),
+      fields->keysOfFrom(i + 1)
+    )
+}
+export let keysOf = fields => fields->keysOfFrom(0)
+
+// --- builtin variant decls (the single hardcoded copy) ---
+
+// Builtin variant ctors (Option/Result) — the transparent bit prelude.ts
+// hands the checker as data. Hardcoded ONCE here (the generated prelude shim
+// carries no decl-level table); every consumer derives its projection —
+// registry arity, ctor schemes, runtime keys — from this array.
+let builtinSpan = { start: 0, end: 0 }
+let builtinCtor = (name, fields) =>
+  { name, fields, tagKey: "_tag", tagLit: name, span: builtinSpan }
+let valueField = (label, ty) =>
+  [{ name: Some(label), fieldType: Ast.TyName(ty, builtinSpan) }]
+export let builtinTypeDecls = [
+  {
+    name: "Option",
+    params: ["a"],
+    ctors: [
+      builtinCtor("Some", valueField("value", "a")),
+      builtinCtor("None", [])
+    ]
+  },
+  {
+    name: "Result",
+    params: ["a", "e"],
+    ctors: [
+      builtinCtor("Ok", valueField("value", "a")),
+      builtinCtor("Err", valueField("error", "e"))
+    ]
+  }
+]
+
+let declaresType = (stmts, i, name) => switch Array.get(i, stmts) {
+  | None => false
+  | Some(Ast.SType(n, _, _, _, _, _, _, _, _)) => n == name
+      ? true
+      : stmts->declaresType(i + 1, name)
+  | Some(_) => stmts->declaresType(i + 1, name)
+}
+
+/// The builtin decls a program does NOT declare again: a user `type` of the same
+/// name replaces the builtin one, whose shape it must have (ADR 0257). Consumers seed from this list so all three
+/// passes share one shadowing semantics.
+export let builtinDeclsFor = stmts =>
+  builtinTypeDecls |> filter(bt => !declaresType(stmts, 0, bt.name))
+
+/// The builtin decls a program does declare again.
+export let redeclaredBuiltins = stmts =>
+  builtinTypeDecls |> filter(bt => stmts->declaresType(0, bt.name))
+
+// A builtin constructor has one payload at most.
+let withLabelOf = (builtin: [Ast.CtorField], fields: [Ast.CtorField]) => switch (builtin, fields) {
+  | ([b], [f]) => [{ ...f, name: b.name }]
+  | _ => fields
+}
+
+// `ctors` with the payload labels of the builtin's constructors.
+let withLabelsOf = (builtin, ctors) =>
+  ctors
+    |> map((c: Ast.Ctor) => switch Array.find(b => b.name == c.name, builtin) {
+      | Some(b) => { ...c, fields: withLabelOf(b.fields, c.fields) }
+      | None => c
+    })
+
+/// A module's own `Option` or `Result` with the payload labels of the builtin,
+/// so its values are the prelude's (ADR 0257). The checker has verified that
+/// the shapes agree.
+export let labelBuiltins = stmts => switch redeclaredBuiltins(stmts) {
+  | [] => stmts
+  | decls => stmts
+      |> map(s => switch s {
+        | Ast.SType(name, nameSpan, params, ctors, alias, aliasType, exported, doc, sp) => switch Array.find(bt => bt.name == name, decls) {
+            | Some(bt) => Ast.SType(
+                name,
+                nameSpan,
+                params,
+                withLabelsOf(bt.ctors, ctors),
+                alias,
+                aliasType,
+                exported,
+                doc,
+                sp
+              )
+            | None => s
+          }
+        | _ => s
+      })
+}
+
+// --- registry (check's projection: owner + arity + exhaustiveness lists) ---
+
+let seedRegCtorsFrom = (ctors, i, owner, acc) => switch Array.get(i, ctors) {
+  | None => acc
+  | Some(c) => ctors->seedRegCtorsFrom(
+      i + 1,
+      owner,
+      Map.has(c.name, acc)
+        ? acc
+        : Map.set(c.name, { owner, arity: Array.length(c.fields) }, acc)
+    )
+}
+
+// Seed the builtin variant types unless the program declares its own type of
+// that name — user redeclarations win, with no duplicate error.
+let seedRegDeclsFrom = (decls, i, reg) => switch Array.get(i, decls) {
+  | None => reg
+  | Some(bt) => seedRegDeclsFrom(
+      decls,
+      i + 1,
+      {
+        ctors: bt.ctors->seedRegCtorsFrom(0, bt.name, reg.ctors),
+        types: Map.set(bt.name, bt.ctors |> map(c => c.name), reg.types)
+      }
+    )
+}
+
+/// A checker error at a span.
+export let checkErr = (message, sp) => { message, start: sp.start, end: sp.end }
+
+let ctorsInto = (ctors, i, owner, sp, acc) => switch Array.get(i, ctors) {
+  | None => Ok(acc)
+  | Some(c) => Map.has(c.name, acc)
+      ? Err(checkErr("duplicate constructor '${c.name}'", sp))
+      : ctors->ctorsInto(
+        i + 1,
+        owner,
+        sp,
+        Map.set(c.name, { owner, arity: Array.length(c.fields) }, acc)
+      )
+}
+
+let buildLoop = (stmts, i, reg) => switch Array.get(i, stmts) {
+  | None => Ok(reg)
+  | Some(Ast.SType(name, _, _, ctors, _, _, _, _, sp)) => Map.has(
+      name,
+      reg.types
+    )
+      ? Err(checkErr("duplicate type '${name}'", sp))
+      : ctors->ctorsInto(0, name, sp, reg.ctors)
+        |> Result.flatMap(cs =>
+          stmts->buildLoop(
+            i + 1,
+            {
+              ctors: cs,
+              types: Map.set(name, ctors |> map(c => c.name), reg.types)
+            }
+          ))
+  | Some(_) => stmts->buildLoop(i + 1, reg)
+}
+
+/// The failing builder — check's entry point: duplicate-decl detection lives
+/// here, at the single derivation, so no later pass can see a registry check
+/// didn't vouch for.
+export let buildRegistry = stmts =>
+  stmts->buildLoop(0, emptyRegistry)
+    |> Result.map(reg => seedRegDeclsFrom(stmts->builtinDeclsFor(), 0, reg))
+
+// The registry a module publishes: only its EXPORTED variant types (and their
+// full ctor sets), no builtin seed, no dup-check — threaded into an importer's
+// check so a switch on an imported variant is exhaustiveness-checked against
+// every constructor.
+let exportedRegLoop = (stmts, i0, reg0) =>
+  loop (i = i0, reg = reg0) {
+    switch stmts |> Array.get(i) {
+      | None => reg
+      | Some(Ast.SType(name, _, _, ctors, _, _, true, _, _)) => recur(
+          i + 1,
+          {
+            ctors: ctors->seedRegCtorsFrom(0, name, reg.ctors),
+            types: Map.set(name, ctors |> map(c => c.name), reg.types)
+          }
+        )
+      | Some(_) => recur(i + 1, reg)
+    }
+  }
+export let exportedRegistry = stmts => stmts->exportedRegLoop(0, emptyRegistry)
+
+// --- ctor keys (codegen's projection: runtime destructure keys) ---
+
+// A custom discriminant (ADR 0156) rides in the key registry as `[key, lit]` under
+// `@tag:<ctor>` (`@` cannot start an identifier); defaults add no entry.
+export let tagEntryOf = name => "@tag:${name}"
+
+let withTag = (m: Map<string, [string]>, name: string, tagKey: string, tagLit: string) =>
+  tagKey == "_tag" && tagLit == name
+    ? Map.delete(tagEntryOf(name), m)
+    : Map.set(tagEntryOf(name), [tagKey, tagLit], m)
+
+let ctorKeysInto = (ctors, i, m: Map<string, [string]>) => switch ctors |> Array.get(i) {
+  | None => m
+  | Some({ name, fields, tagKey, tagLit }) => ctors->ctorKeysInto(
+      i + 1,
+      withTag(Map.set(name, fields->keysOf(), m), name, tagKey, tagLit)
+    )
+}
+
+/// A ctor's registry key: bare `Click`, or `E.Click` through `import * as E`
+/// (ADR 0082) — the qualified form keeps it distinct from a local `Click`.
+export let ctorKeyOf = (ctor: string, ns: Option<string>) => switch ns {
+  | Some(alias) => "${alias}.${ctor}"
+  | None => ctor
+}
+
+// `Click` out of a registry key `E.Click` — the literal never carries the alias.
+let bareCtor = (ctor: string) => switch Str.split(".", ctor) {
+  | [_, name] => name
+  | _ => ctor
+}
+
+/// A ctor's runtime discriminant `(key, literal)` — `("_tag", name)` unless
+/// `@tag`/`@as` overrode it. The one lookup codegen and the TS backend share.
+export let tagOf = (keys: Map<string, [string]>, ctor: string) => switch Map.get(tagEntryOf(ctor), keys) {
+  | Some([key, lit]) => (key, lit)
+  | _ => ("_tag", bareCtor(ctor))
+}
+
+// Every declared ctor's keys (user decls override imported seed keys).
+let ctorKeysFrom = (stmts, i, m) => switch Array.get(i, stmts) {
+  | None => m
+  | Some(Ast.SType(_, _, _, ctors, _, _, _, _, _)) => stmts->ctorKeysFrom(
+      i + 1,
+      ctors->ctorKeysInto(0, m)
+    )
+  | Some(_) => stmts->ctorKeysFrom(i + 1, m)
+}
+export let ctorKeysFromStmts = (stmts, m) => stmts->ctorKeysFrom(0, m)
+
+let seedKeyCtorsFrom = (ctors, i, m) => switch ctors |> Array.get(i) {
+  | None => m
+  | Some({ name, fields }) => seedKeyCtorsFrom(
+      ctors,
+      i + 1,
+      m |> Map.has(name) ? m : m |> Map.set(name, fields->keysOf())
+    )
+}
+let seedKeyDeclsFrom = (decls, i, m) => switch decls |> Array.get(i) {
+  | None => m
+  | Some({ ctors }) => decls->seedKeyDeclsFrom(
+      i + 1,
+      ctors->seedKeyCtorsFrom(0, m)
+    )
+}
+
+/// Seed builtin variant ctor keys (Some/Ok/…) unless the program declares its
+/// own type of that name, or the key is already present (a user decl or an
+/// imported ctor's keys win).
+export let seedBuiltinCtorKeys = (stmts, m) =>
+  seedKeyDeclsFrom(builtinDeclsFor(stmts), 0, m)
+
+// The field keys of a module's EXPORTED ctors — threaded into an importer's
+// codegen so a pattern on an imported variant destructures the right runtime
+// keys (`Some(value)` → `{ value }`, not positional `{ _0 }`).
+let exportedCtorKeysFrom = (stmts, i, m) => switch Array.get(i, stmts) {
+  | None => m
+  | Some(Ast.SType(_, _, _, ctors, _, _, true, _, _)) => stmts->exportedCtorKeysFrom(
+      i + 1,
+      ctors->ctorKeysInto(0, m)
+    )
+  | Some(_) => stmts->exportedCtorKeysFrom(i + 1, m)
+}
+export let exportedCtorKeys = stmts => stmts->exportedCtorKeysFrom(0, #{})

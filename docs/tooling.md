@@ -198,6 +198,8 @@ comments on pull requests. Two sets of cases feed one report:
   bundles `bench/codspeed.ts` for Node; `bun run bench:codspeed` runs it
   uninstrumented. It runs in a worker with a 512 MB stack, because the self-hosted
   compiler relies on the proper tail calls JavaScriptCore implements and V8 does not.
+  `compile ctors` compiles the fixed copy in `bench/graph`, so only a compiler change
+  moves it. The `fmt` cases read live files, so an edit to one of those also counts.
 
 ## Mochi specs (`*.spec.mochi`)
 
