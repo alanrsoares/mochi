@@ -1,6 +1,13 @@
 // A `let` statement in a block (ADR 0272).
 import { assertEq, test, testEach } from "@mochi/test"
-import { errorOf, formatted, has, isFormatted, js } from "./support.mochi"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  valueOf
+} from "./support.mochi"
 
 test("a let is in scope for the statements after it", () => {
   let a = 2;
@@ -50,6 +57,15 @@ test("the JS is the same as with `in`", () =>
     js("let f = n => let a = n + 1 in let b = a in a * b"),
     js("let f = n => { let a = n + 1; let b = a; a * b }")
   ))
+
+// `mochi fmt` can rewrite these, so they are source text.
+testEach("a block of one expression groups it", [
+  ("do { x => x + 1 }(3)", 4),
+  ("3 |> do { x => x * 2 }", 6),
+  ("do { { a: 1 } }.a", 1),
+  ("do { do { x => do { { a: x } } } }(5).a", 5),
+  ("(do { do { { a: 1 } }; do { x => x }; 2 })", 2)
+], ((src, want)) => assertEq(want, valueOf("out", "let out = ${src}")))
 
 testEach("errors", [
   ("do { let a = 1 }", "parse: do block needs a final expression"),

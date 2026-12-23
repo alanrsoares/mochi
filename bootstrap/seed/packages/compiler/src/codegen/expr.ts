@@ -691,7 +691,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                                           throw new Error("non-exhaustive match");
                                         })())(pipeForm(ctx, left, right, fast, sp)))(_v)
                           : _v._tag === "EDo" && _v.exprs.length === 1
-                            ? (({ exprs: [only] }) => genExpr$(ctx, only))(
+                            ? (({ exprs: [only] }) => genMember(ctx, unblocked(only)))(
                                 _v as Extract<Expr, { _tag: "EDo" }>,
                               )
                             : _v._tag === "EDo"
@@ -1243,17 +1243,11 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
       )});`
     : `${decls} ${run}`;
 };
-const genLambdaBody = (ctx: GCtx, e: Expr): string => {
-  const $match = unblocked(e);
-  switch ($match._tag) {
-    case "ERecord": {
-      return `(${genExpr$(ctx, e)})`;
-    }
-    default: {
-      return genExpr$(ctx, e);
-    }
-  }
-};
+const genLambdaBody = (ctx: GCtx, e: Expr): string =>
+  ((_v) =>
+    _v._tag === "ERecord"
+      ? ((record) => `(${genExpr$(ctx, record)})`)(_v)
+      : ((body) => genExpr$(ctx, body))(_v))(unblocked(e));
 /**
  * The body of a `let` that binds by a function call. `tailRefs` relies on a
  * match here being the same statements as at the end of a block.

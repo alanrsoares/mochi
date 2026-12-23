@@ -403,7 +403,9 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
       | PfFlat(fn, args) => "${ctx->genCalleeFor(fn, Array.length(args))}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})"
       | PfApply => "${ctx->genCallee(right)}(${ctx->genExpr(left)})"
     }
-  | Ast.EDo([only], _) => ctx->genExpr(only)
+  | Ast.EDo([only], _) =>
+    // The braces group the expression: `do { x => x }(1)`, `do { { a } }.a`.
+    ctx->genMember(unblocked(only))
   | Ast.EDo(exprs, _) => ctx->genDo(exprs)
   | Ast.ETernary(cond, thenE, elseE, _) => "(${ctx->genExpr(cond)} ? ${ctx->genExpr(thenE)} : ${ctx->genExpr(elseE)})"
   | Ast.EMatch(scrutinee, arms, _) => ctx->genMatch(scrutinee, arms)
@@ -716,8 +718,8 @@ let genLoopBlock = (ctx: Gen.GCtx, params, body) =>
 // A record literal as a concise arrow body must be parenthesized, else JS
 // parses `=> { ... }` as a statement block: `=> ({ x: 1 })`.
 let genLambdaBody = (ctx: Gen.GCtx, e) => switch unblocked(e) {
-  | Ast.ERecord(_, _, _) => "(${ctx->genExpr(e)})"
-  | _ => ctx->genExpr(e)
+  | Ast.ERecord(_, _, _) as record => "(${ctx->genExpr(record)})"
+  | body => ctx->genExpr(body)
 }
 
 /// The body of a `let` that binds by a function call. `tailRefs` relies on a
