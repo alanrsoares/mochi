@@ -79,6 +79,7 @@ import {
   _tuple,
   concat,
   eq,
+  filter,
   gt,
   length,
   map,
@@ -3293,11 +3294,23 @@ const genArm = (
           ))(indexed(plan.binds)))(ctx.base + length(extra)),
     patPlan(ctx, arm.pattern, concat([32], uleb(slot)), srep),
   );
+const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep => {
+  const rep: WasmRep = reduce(
+    _curry(2, (acc: WasmRep, r: WasmRep) => join(acc, r)),
+    RNever as WasmRep,
+    reps,
+  );
+  const others: WasmRep[] = filter((r: WasmRep) => !eq(r, rep) && r._tag !== "RNever", reps);
+  const mixed: boolean =
+    length(others) > 0 && (rep._tag === "RStr" || _Array_contains(RStr as WasmRep, others));
+  return mixed ? join(repAt(ctx, sp), rep) : rep;
+};
 const genMatch = (
   ctx: WasmCtx,
   scrut: Expr,
   arms: MatchArm[],
   extra: WasmRep[],
+  sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const gs: Result<WasmGen, HookErr[]> = gen$({ ...ctx, tail: false }, scrut, extra);
   const se: WasmRep[] = extraOr(gs, extra);
@@ -3365,10 +3378,10 @@ const genMatch = (
                     _tuple([] as number[][], ex),
                   ),
                 ))(
-                reduce(
-                  _curry(2, (r: WasmRep, g: WasmGen) => join(r, g.rep)),
-                  RNever as WasmRep,
-                  gens,
+                branchRep(
+                  ctx,
+                  map((g: WasmGen) => g.rep, gens),
+                  sp,
                 ),
               ))(
               _v as [
@@ -3877,7 +3890,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
                               ? (({ left, right, fast, span: sp }) =>
                                   gen$(ctx, pipeCall(left, right, fast, sp), extra))(_v)
                               : _v._tag === "ETernary"
-                                ? (({ cond: c, thenE: t, elseE: f }) =>
+                                ? (({ cond: c, thenE: t, elseE: f, span: sp }) =>
                                     ((branch: WasmCtx) =>
                                       ((gc: Result<WasmGen, HookErr[]>) =>
                                         ((gt: Result<WasmGen, HookErr[]>) =>
@@ -3888,20 +3901,31 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
                                               _v[2]._tag === "Ok"
                                                 ? (([{ value: a }, { value: b }, { value: d }]) =>
                                                     ((rep: WasmRep) =>
-                                                      Ok({
-                                                        code: concat(
-                                                          a.code,
-                                                          block(
-                                                            4,
+                                                      ((b1: WasmGen) =>
+                                                        ((d1: WasmGen) =>
+                                                          Ok({
+                                                            code: concat(
+                                                              a.code,
+                                                              block(
+                                                                4,
+                                                                rep,
+                                                                concat(
+                                                                  concat(b1.code, [5]),
+                                                                  d1.code,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                            rep: rep,
+                                                            extra: d1.extra,
+                                                          }) as Result<WasmGen, HookErr[]>)(
+                                                          fitTo$(
+                                                            ctx,
+                                                            { ...d, extra: b1.extra },
                                                             rep,
-                                                            concat(concat(b.code, [5]), d.code),
                                                           ),
-                                                        ),
-                                                        rep: rep,
-                                                        extra: d.extra,
-                                                      }) as Result<WasmGen, HookErr[]>)(
-                                                      join(b.rep, d.rep),
-                                                    ))(
+                                                        ))(
+                                                        fitTo$(ctx, { ...b, extra: d.extra }, rep),
+                                                      ))(branchRep(ctx, [b.rep, d.rep], sp)))(
                                                     _v as [
                                                       Extract<
                                                         [
@@ -4099,8 +4123,8 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
                                                   gen$({ ...ctx, tail: false }, target, extra),
                                                 ))(_v)
                                             : _v._tag === "EMatch"
-                                              ? (({ scrutinee: scrut, arms }) =>
-                                                  genMatch(ctx, scrut, arms, extra))(_v)
+                                              ? (({ scrutinee: scrut, arms, span: sp }) =>
+                                                  genMatch(ctx, scrut, arms, extra, sp))(_v)
                                               : _v._tag === "EArr"
                                                 ? (({ elements: elems, span: sp }) =>
                                                     genArr(ctx, elems, extra, sp))(_v)

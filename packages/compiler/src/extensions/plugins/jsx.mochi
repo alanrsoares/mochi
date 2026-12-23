@@ -4,7 +4,6 @@
 // Parse hooks are Result/(toks, pos) + a `parseExpr` callback for `{…}` holes.
 
 import * as Ast from "../../ast/ast.mochi"
-import { slotExpr } from "../../ast/walk.mochi"
 import { exprSpan } from "../../ast/spans.mochi"
 import {
   recordBinder,
@@ -17,6 +16,7 @@ import {
   TyFn,
   TyVar,
   TyCon,
+  TyOneOf,
   TyRecord,
   RowExtend,
   RowEmpty,
@@ -367,22 +367,33 @@ let parseJsxAtom = (toks, pos, parseExpr) =>
 
 // ---------------------------------------------------------------- infer
 
-let inferJsxArrElems = (elements, st, inferExpr) => switch elements {
-  | [] => Ok(st)
-  | [el, ...rest] => inferExpr(slotExpr(el), st)
-      |> Result.flatMap(((_, st1)) => inferJsxArrElems(rest, st1, inferExpr))
+// A child is text, a number or markup, so a conditional or a `switch` in a child
+// hole may give one of these in each branch (ADR 0271).
+let isChildType = t => switch t {
+  | TyCon("string", []) => true
+  | TyCon("number", []) => true
+  | TyCon("VNode", []) => true
+  | TyOneOf(members) => members
+      |> Array.find(m => !isChildType(m))
+      |> Option.isNone
+  | _ => false
 }
 
-let inferJsxChildren = (children, st, inferExpr) => switch children {
+let inferJsxArrElems = (elements, st, api) => switch elements {
   | [] => Ok(st)
-  | [Ast.EArr(elements, _), ...rest] => inferJsxArrElems(
-      elements,
-      st,
-      inferExpr
-    )
-      |> Result.flatMap(st1 => inferJsxChildren(rest, st1, inferExpr))
-  | [child, ...rest] => inferExpr(child, st)
-      |> Result.flatMap(((_, st1)) => inferJsxChildren(rest, st1, inferExpr))
+  | [el, ...rest] => let typed = switch el {
+      | Ast.SEExpr(child) => api.inferMixed(child, isChildType, st)
+      | Ast.SESpread(items) => api.inferExpr(items, st)
+    } in
+      typed |> Result.flatMap(((_, st1)) => inferJsxArrElems(rest, st1, api))
+}
+
+let inferJsxChildren = (children, st, api) => switch children {
+  | [] => Ok(st)
+  | [Ast.EArr(elements, _), ...rest] => inferJsxArrElems(elements, st, api)
+      |> Result.flatMap(st1 => inferJsxChildren(rest, st1, api))
+  | [child, ...rest] => api.inferExpr(child, st)
+      |> Result.flatMap(((_, st1)) => inferJsxChildren(rest, st1, api))
 }
 
 /// Walk a row for `label`; open tails / missing labels → None.
@@ -656,7 +667,7 @@ let inferJsxCall = (tagExpr, propsExpr, restArgs, st, api) =>
     |> Result.flatMap(((tagT, st1)) =>
       api.inferExpr(propsExpr, st1)
         |> Result.flatMap(((propsT, st2)) =>
-          inferJsxChildren(restArgs, st2, api.inferExpr)
+          inferJsxChildren(restArgs, st2, api)
             |> Result.flatMap(st3 =>
               let zonkedTag = zonk(tagT, st3) in
                 switch zonkedTag {

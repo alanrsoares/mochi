@@ -45,7 +45,16 @@ A child is markup, a string or a number. Use `show` for other values.
 
 ## Conditions
 
-Both sides of a condition must be markup. `<></>` is the empty markup:
+In the braces of a child, each side of a condition can be markup, a string or a number. The empty string shows nothing:
+
+```mochi
+let Inbox = props =>
+  <p>Inbox {props.count == 0 ? "" : <b>{props.count}</b>}</p>
+
+let app = <Inbox count={3} />
+```
+
+In all other places, both sides must have the same type. `<></>` is the empty markup:
 
 ```mochi
 let Badge = props => props.count > 0 ? <b>{props.count}</b> : <></>

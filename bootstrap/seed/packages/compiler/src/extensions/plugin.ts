@@ -8,11 +8,14 @@ import type { IErr } from "../infer/infer-err";
 
 /**
  * The API an `inferCall` plugin hook is handed (ADR 0011 6).
+ * `inferMixed` infers an expression whose own branches may have different types
+ * when the function accepts each of them (ADR 0271).
  * `passTo` relates an argument to a parameter as a call does: the argument may
  * leave out an optional field (ADR 0098).
  */
 export type InferApi = {
   inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+  inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
   unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
   passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
 };

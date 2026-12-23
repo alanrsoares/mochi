@@ -340,6 +340,7 @@ export const parseRecovering: <A, B, C, D, E>(
             passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
             inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
             unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
           } & D,
         ) => Result<Option<[Ty, St]>, IErr>
       >;
@@ -379,6 +380,7 @@ export const parseRecovering: <A, B, C, D, E>(
               passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
               inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
               unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+              inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
             } & D,
           ) => Result<Option<[Ty, St]>, IErr>
         >;
@@ -432,6 +434,7 @@ export const parseWith: <A, B, C, D, E>(
             passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
             inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
             unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
           } & D,
         ) => Result<Option<[Ty, St]>, IErr>
       >;
@@ -471,6 +474,7 @@ export const parseWith: <A, B, C, D, E>(
               passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
               inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
               unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+              inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
             } & D,
           ) => Result<Option<[Ty, St]>, IErr>
         >;

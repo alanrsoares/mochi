@@ -226,6 +226,7 @@ export type VariantInfo = { arms: VariantArm[] };
 export type VariantArm = { params: Ty[]; fields: Ty[] };
 export type InferApi = {
   inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+  inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
   unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
   passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
 };

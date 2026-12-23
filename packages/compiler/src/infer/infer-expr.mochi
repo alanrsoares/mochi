@@ -64,6 +64,7 @@ import {
   tLit,
   tRecord,
   tTuple,
+  tUnion,
   tUnit,
   TyCon,
   TyFn,
@@ -336,13 +337,42 @@ let inferNormalCall = (ctx: Env.Ctx, fn, args, st: Types.St) => switch (fn, args
   | _ => ctx->inferApplied(fn, args, st)
 }
 
-let inferTernary = (ctx: Env.Ctx, cond, thenE, elseE, st: Types.St) =>
+// `left` and `right` are the types of two branches. When they do not unify and
+// `mayMix` accepts both, the value is of either type (ADR 0271).
+let joinBranch = (ctx: Env.Ctx, mayMix, left, right, st: Types.St, sp) => switch ctx->unifyAt(left, right, st, sp) {
+  | Ok(st1) => Ok((left, st1))
+  | Err(e) => let l = widenLits(zonk(left, st)) in
+    let r = widenLits(zonk(right, st)) in
+      mayMix(l) && mayMix(r) ? Ok((tUnion([l, r]), st)) : Err(e)
+}
+
+// The branches of a conditional or a `switch` have one type.
+let neverMix = _ => false
+
+// `inferExpr` where the branches of `e` itself may mix the types that `mayMix`
+// accepts. What is inside a branch follows the usual rule.
+let inferMixed = (ctx: Env.Ctx, e, mayMix, st: Types.St) =>
+  let mixed = switch e {
+    | Ast.ETernary(cond, thenE, elseE, _) => Some(
+        ctx->inferTernary(cond, thenE, elseE, mayMix, st)
+      )
+    | Ast.EMatch(scrutinee, arms, _) => Some(
+        ctx->inferMatch(scrutinee, arms, mayMix, st)
+      )
+    | _ => None
+  } in
+    switch mixed {
+      | Some(r) => r
+          |> Result.map(((t, st1)) => (t, recordAt(exprSpan(e), t, st1)))
+      | None => ctx->inferExpr(e, st)
+    }
+
+let inferTernary = (ctx: Env.Ctx, cond, thenE, elseE, mayMix, st: Types.St) =>
   let? (condT, st1) = ctx->inferExpr(cond, st) in
   let? st2 = ctx->unifyAt(condT, tBool, st1, exprSpan(cond)) in
-  let? (thenT, st3) = ctx->inferExpr(thenE, st2) in
-  let? (elseT, st4) = ctx->inferExpr(elseE, st3) in
-  let? st5 = ctx->unifyAt(thenT, elseT, st4, exprSpan(elseE)) in
-    Ok((thenT, st5))
+  let? (thenT, st3) = ctx->inferMixed(thenE, mayMix, st2) in
+  let? (elseT, st4) = ctx->inferMixed(elseE, mayMix, st3) in
+    ctx->joinBranch(mayMix, thenT, elseT, st4, exprSpan(elseE))
 
 let inferBindBody = (ctx: Env.Ctx, param, paramSpan, body, payloadT, mkBody, st: Types.St) =>
   let (paramT, bodyEnv, st1) = bindParam(param, ctx.env, st) in
@@ -572,8 +602,8 @@ let mergeEnvBindingsFrom = (keys, bindings, env) => switch keys {
 let mergeEnvBindings = (bindings, env) =>
   mergeEnvBindingsFrom(Map.keys(bindings), bindings, env)
 
-let inferArms = (ctx: Env.Ctx, scrutT, resultT, arms, st: Types.St) => switch arms {
-  | [] => Ok(st)
+let inferArms = (ctx: Env.Ctx, scrutT, resultT, arms, mayMix, st: Types.St) => switch arms {
+  | [] => Ok((resultT, st))
   | [arm, ...rest] => let? (patT, bindings, st1) = ctx->inferPat(
       arm.pattern,
       st
@@ -585,15 +615,21 @@ let inferArms = (ctx: Env.Ctx, scrutT, resultT, arms, st: Types.St) => switch ar
       | Some(g) => let? (guardT, stg) = armCtx->inferExpr(g, st2) in
           ctx->unifyAt(tBool, guardT, stg, exprSpan(g))
     } in
-    let? (bodyT, st4) = armCtx->inferExpr(arm.body, st3) in
-    let? st5 = ctx->unifyAt(resultT, bodyT, st4, exprSpan(arm.body)) in
-      ctx->inferArms(scrutT, resultT, rest, st5)
+    let? (bodyT, st4) = armCtx->inferMixed(arm.body, mayMix, st3) in
+    let? (joinT, st5) = ctx->joinBranch(
+      mayMix,
+      resultT,
+      bodyT,
+      st4,
+      exprSpan(arm.body)
+    ) in
+      ctx->inferArms(scrutT, joinT, rest, mayMix, st5)
 }
 
-let inferMatch = (ctx: Env.Ctx, scrutinee, arms, st: Types.St) =>
+let inferMatch = (ctx: Env.Ctx, scrutinee, arms, mayMix, st: Types.St) =>
   let? (scrutT, st1) = ctx->inferExpr(scrutinee, st) in
   let (resultT, st2) = freshVar(st1) in
-  let? st3 = ctx->inferArms(scrutT, resultT, arms, st2) in Ok((resultT, st3))
+    ctx->inferArms(scrutT, resultT, arms, mayMix, st2)
 
 /// The type of `e` and the state. Records every node's type at its span, so the
 /// TypeScript backend can annotate lambda parameters and empty literals
@@ -730,6 +766,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
     )
   | Ast.ECall(fn, args, origin, _) => let api = {
       inferExpr: (e, st0) => ctx->inferExpr(e, st0),
+      inferMixed: (e, mayMix, st0) => ctx->inferMixed(e, mayMix, st0),
       unify: (left, right, st0, sp) => ctx->unifyAt(left, right, st0, sp),
       passTo: (argT, paramT, st0, sp) =>
         domainNeedsFits(paramT, st0)
@@ -759,6 +796,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
       cond,
       thenE,
       elseE,
+      neverMix,
       st
     )
   | Ast.ERecord(fields, spread, sp) => switch spread {
@@ -795,7 +833,12 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
   | Ast.EList(elements, _) => ctx->inferSeqSlots("List", elements, st)
   | Ast.ESet(elements, _) => ctx->inferSeqSlots("Set", elements, st)
   | Ast.EMap(entries, _) => ctx->inferMapExpr(entries, st)
-  | Ast.EMatch(scrutinee, arms, _) => ctx->inferMatch(scrutinee, arms, st)
+  | Ast.EMatch(scrutinee, arms, _) => ctx->inferMatch(
+      scrutinee,
+      arms,
+      neverMix,
+      st
+    )
   | Ast.ELoop(params, body, _) => let? (frame, bodyEnv, bodyOwner, st1) = ctx->inferLoopParamsFrom(
       params,
       0,

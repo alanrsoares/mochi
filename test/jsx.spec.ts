@@ -263,6 +263,38 @@ describe("component prop contracts (ADR 0055)", () => {
   });
 });
 
+// A child is text, a number or markup, and so is each branch in a child hole.
+describe("branches of a child (ADR 0271)", () => {
+  const PRE = "type S = | A | B(number) | C\n";
+  const errorsIn = (body: string) => {
+    const r = compile(`${PRE}let f = (c: bool, n: number, s: S) => ${body}`);
+    return isErr(r) ? r.error.map((d) => d.message) : [];
+  };
+
+  it.each([
+    '<p>{c ? "" : <b>x</b>}</p>',
+    "<p>{c ? <b>x</b> : n}</p>",
+    '<p>{c ? "none" : n}</p>',
+    '<p>{c ? "" : n > 1 ? n : <i />}</p>',
+    '<p>{switch s { | A => "" | B(x) => x | C => <i /> }}</p>',
+    '<p>{switch s { | A => "" | B(x) => c ? x : <i /> | C => "c" }}</p>',
+    '<>{c ? "" : <b>x</b>}</>',
+  ])("may differ: %s", (body) => {
+    expect(errorsIn(body)).toEqual([]);
+  });
+
+  it.each([
+    ['<p>{c ? "" : true}</p>', 'cannot unify "" with bool'],
+    ['<p>{c ? "" : Some(1)}</p>', 'cannot unify "" with Option'],
+    ['c ? "" : <b />', 'cannot unify "" with VNode'],
+    ['<p>{let x = c ? "" : <b /> in x}</p>', 'cannot unify "" with VNode'],
+    ['<p title={c ? "" : n} />', 'cannot unify "" with number'],
+    ['<p>{c ? show(c ? "" : <b />) : ""}</p>', 'cannot unify "" with VNode'],
+  ])("one type elsewhere: %s", (body, message) => {
+    expect(errorsIn(body).join("\n")).toContain(message);
+  });
+});
+
 describe("intrinsic HTML element prop validation (ADR 0096)", () => {
   it("validates standard HTML attributes and literal types", () => {
     const src = `

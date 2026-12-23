@@ -3059,6 +3059,31 @@ export let app = (n: number) =>
       expect(wasm).toEqual(js);
     }
   });
+  test("a child whose branches are text, a number or markup (ADR 0271)", () => {
+    const src = `extern type VNode
+extern h : a -> b -> c -> VNode = "preact" "h"
+type Row = | Empty | Count(number) | Named(string)
+let cell = (row: Row, on: bool) => <td>{switch row {
+  | Empty => ""
+  | Count(n) => on ? n : <i>{n}</i>
+  | Named(s) => <b>{s}</b>
+}}</td>
+export let app = (n: number, s: string) =>
+  <tr>
+    {n > 1 ? "" : <b>x</b>}
+    {n > 1 ? n : <b>x</b>}
+    {n > 1 ? s : n}
+    {n > 5 ? <i /> : n > 1 ? s : 7}
+    {cell(Empty, true)}
+    {cell(Count(n), n > 1)}
+    {cell(Count(2), false)}
+    {cell(Named(s), true)}
+  </tr>`;
+    for (const n of [0, 3, 9]) {
+      const [wasm, js] = run(src, "app", n, "text");
+      expect(wasm).toEqual(js);
+    }
+  });
   test("a closure and a record at type-variable extern parameters", () => {
     const src = `extern twice : a -> b -> string = "app:host" "twice"
 type P = { x: number, tag: string }

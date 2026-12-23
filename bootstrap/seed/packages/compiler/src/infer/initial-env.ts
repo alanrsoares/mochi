@@ -607,6 +607,71 @@ const initialCtx$ = (
               suggestions: { title: string; start: number; end: number; replaceWith: string }[];
             }
           >;
+          inferMixed: (
+            a: Expr,
+            b: (a: Ty) => boolean,
+            c: {
+              tv: Map<number, Map<number, Ty>>;
+              rv: Map<number, Map<number, Row>>;
+              next: number;
+              recorded: {
+                cur: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[];
+                full: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[][];
+              };
+              letSpans: Map<string, { start: number; end: number }>;
+              letUses: Map<string, Ty[]>;
+              eqVars: Set<number>;
+              ordVars: Set<number>;
+              eqRows: Set<number>;
+              ordRows: Set<number>;
+              variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+              marks: Map<string, string>;
+            },
+          ) => Result<
+            [
+              Ty,
+              {
+                tv: Map<number, Map<number, Ty>>;
+                rv: Map<number, Map<number, Row>>;
+                next: number;
+                recorded: {
+                  cur: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[];
+                  full: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[][];
+                };
+                letSpans: Map<string, { start: number; end: number }>;
+                letUses: Map<string, Ty[]>;
+                eqVars: Set<number>;
+                ordVars: Set<number>;
+                eqRows: Set<number>;
+                ordRows: Set<number>;
+                variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                marks: Map<string, string>;
+              },
+            ],
+            {
+              message: string;
+              start: number;
+              end: number;
+              help: Option<string>;
+              suggestions: { title: string; start: number; end: number; replaceWith: string }[];
+            }
+          >;
           unify: (
             a: Ty,
             b: Ty,
@@ -890,6 +955,71 @@ export const initialCtx: _Curry<
             inferExpr: (
               a: Expr,
               b: {
+                tv: Map<number, Map<number, Ty>>;
+                rv: Map<number, Map<number, Row>>;
+                next: number;
+                recorded: {
+                  cur: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[];
+                  full: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[][];
+                };
+                letSpans: Map<string, { start: number; end: number }>;
+                letUses: Map<string, Ty[]>;
+                eqVars: Set<number>;
+                ordVars: Set<number>;
+                eqRows: Set<number>;
+                ordRows: Set<number>;
+                variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                marks: Map<string, string>;
+              },
+            ) => Result<
+              [
+                Ty,
+                {
+                  tv: Map<number, Map<number, Ty>>;
+                  rv: Map<number, Map<number, Row>>;
+                  next: number;
+                  recorded: {
+                    cur: {
+                      span: { start: number; end: number };
+                      ty: Ty;
+                      sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                    }[];
+                    full: {
+                      span: { start: number; end: number };
+                      ty: Ty;
+                      sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                    }[][];
+                  };
+                  letSpans: Map<string, { start: number; end: number }>;
+                  letUses: Map<string, Ty[]>;
+                  eqVars: Set<number>;
+                  ordVars: Set<number>;
+                  eqRows: Set<number>;
+                  ordRows: Set<number>;
+                  variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                  marks: Map<string, string>;
+                },
+              ],
+              {
+                message: string;
+                start: number;
+                end: number;
+                help: Option<string>;
+                suggestions: { title: string; start: number; end: number; replaceWith: string }[];
+              }
+            >;
+            inferMixed: (
+              a: Expr,
+              b: (a: Ty) => boolean,
+              c: {
                 tv: Map<number, Map<number, Ty>>;
                 rv: Map<number, Map<number, Row>>;
                 next: number;
