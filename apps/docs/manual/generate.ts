@@ -15,11 +15,12 @@ import type { Fence } from "./markdown";
 
 // The preload must be in place before the first `.mochi` import.
 const { allPages, groups, neighbours, pagePath } = await import("./pages.mochi");
-const { ManualPage, PreludeList, Sample } = await import("./layout.mochi");
+const { Example, ManualPage, PreludeList, Sample } = await import("./layout.mochi");
 const { forLayout, fromLayout, raw, toHtml } = await import("./html");
 const { fenceSlot, renderMarkdown } = await import("./markdown");
 const { fileProblems, sampleOf, targetsOf } = await import("./samples");
 const { Landing } = await import("./landing.mochi");
+const { exampleTitles } = await import("./examples");
 const { nameProblems, preludeRows } = await import("./prelude");
 const { highlightMochiCode } = await import("../src/lib/highlight.mochi");
 
@@ -67,6 +68,16 @@ const blockOf = async (fence: Fence): Promise<Block> => {
       ids: rows.map(({ id }) => id),
       problems,
     };
+  }
+  if (fence.language === "example") {
+    const title = exampleTitles[fence.code];
+    if (title === undefined) return { html: "", ids: [], problems: [`no example "${fence.code}"`] };
+    const node = Example({
+      title,
+      src: `${BASE}examples/${fence.code}/index.html`,
+      sourceHref: `${REPO}/tree/main/examples/${fence.code}`,
+    });
+    return { html: toHtml(fromLayout(node)), ids: [], problems: [] };
   }
   const { sample, problems } = await sampleOf(BASE, fence);
   const node = Sample({ ...sample, code: [...sample.code], output: [...sample.output] });

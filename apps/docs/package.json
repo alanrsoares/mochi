@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun ../../scripts/gen-mochi-dts.ts && bun manual/generate.ts && bunx --bun vite",
-    "build": "bun ../../scripts/gen-benchmark-widget.ts && bun ../../scripts/gen-mochi-dts.ts && bun manual/generate.ts && bunx --bun vite build",
+    "dev": "bun ../../scripts/gen-mochi-dts.ts && bun manual/examples.ts && bun manual/generate.ts && bunx --bun vite",
+    "build": "bun ../../scripts/gen-benchmark-widget.ts && bun ../../scripts/gen-mochi-dts.ts && bun manual/examples.ts && bun manual/generate.ts && bunx --bun vite build",
     "preview": "bunx --bun vite preview",
     "gen:manual": "bun manual/generate.ts",
     "gen:benchmarks": "bun ../../scripts/gen-benchmark-widget.ts",
-    "qa": "bun ../../scripts/gen-benchmark-widget.ts --check && bun ../../scripts/gen-mochi-dts.ts && bun check && bun test && bun manual/generate.ts && bunx --bun vite build"
+    "qa": "bun ../../scripts/gen-benchmark-widget.ts --check && bun ../../scripts/gen-mochi-dts.ts && bun check && bun test && bun manual/examples.ts && bun manual/generate.ts && bunx --bun vite build"
   },
   "dependencies": {
     "@mochi/compiler": "workspace:*",

@@ -33,6 +33,10 @@ dist
 
 # examples/snake is a real Vite app (dogfoods the mochi Vite plugin) — its
 # hand-written TS is source, not `mochi build --emit=ts` output; un-ignore it.
+!/examples/flappy-mochi/vite.config.ts
+!/examples/flappy-mochi/src/main.ts
+!/examples/flappy-mochi/src/stage.ts
+/examples/flappy-mochi/src/*.wasm
 !/examples/snake/vite.config.ts
 !/examples/snake/mochi.plugins.ts
 !/examples/snake/src/**/*.ts
@@ -98,3 +102,6 @@ test/conformance/.candidate/
 # The manual, generated from content/ by apps/docs/manual/generate.ts.
 /apps/docs/docs/
 /apps/docs/index.html
+
+# Example apps, built into the docs site by apps/docs/manual/examples.ts.
+/apps/docs/public/examples/

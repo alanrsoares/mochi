@@ -76,6 +76,40 @@ export let Sample : SampleProps -> VNode = props =>
       </details>}
   </figure>
 
+export type ExampleProps = { title: string, src: string, sourceHref: string }
+
+/// An example app that runs in the page. `apps/docs/manual/examples.ts` builds it.
+export let Example : ExampleProps -> VNode = props =>
+  <figure
+    className="my-6 overflow-hidden rounded-panel border-2 border-line bg-foam"
+  >
+    <figcaption
+      className="flex min-h-10 items-center gap-4 border-line border-b bg-peach px-4 font-mono text-2xs text-mute"
+    >
+      <span>{props.title}</span>
+      <span className="ml-auto flex items-center gap-4">
+        <a
+          href={props.sourceHref}
+          className="py-2 text-fur-deep underline-offset-4 hover:underline"
+        >
+          {"Source"}
+        </a>
+        <a
+          href={props.src}
+          className="py-2 text-fur-deep underline-offset-4 hover:underline"
+        >
+          {"Full page"}
+        </a>
+      </span>
+    </figcaption>
+    <iframe
+      src={props.src}
+      title={props.title}
+      loading="lazy"
+      className="block h-[min(44rem,80svh)] w-full"
+    />
+  </figure>
+
 type NotePart = { text: string, code: bool }
 type PreludeRow = {
   id: string,

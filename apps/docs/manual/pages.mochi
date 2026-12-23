@@ -125,6 +125,16 @@ export let groups : [Group] = [
     ]
   },
   {
+    title: "Examples",
+    pages: [
+      {
+        slug: "examples",
+        title: "Example apps",
+        summary: "Complete programs in Mochi, with one that you can play here."
+      }
+    ]
+  },
+  {
     title: "Reference",
     pages: [
       {

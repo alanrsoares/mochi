@@ -1,0 +1,191 @@
+/// Draws Flappy Mochi. This is the entry of the WebAssembly module: `main.ts`
+/// calls `start`, `flap`, `tick` and `draw`, and `stage.ts` holds the GPU. All
+/// that moves gets its place and its pose here; the shaders give it its form.
+import * as Rules from "./rules.mochi"
+import { Over, Playing, Ready } from "./rules.mochi"
+
+extern sin : number -> number = global "Math" "sin"
+
+/// A ring on the water, for the next scene: x, age in ticks, strength.
+extern ring : number -> number -> number -> () = "./stage.ts" "ring"
+/// Something that stands in the water, for the next scene: x.
+extern post : number -> () = "./stage.ts" "post"
+/// The sky, the hills and the lake: distance flown.
+extern scene : number -> () = "./stage.ts" "scene"
+/// A gate in the lake: x, z. A negative z is far away.
+extern gate : number -> number -> () = "./stage.ts" "gate"
+/// A floating lantern: x, z, brightness.
+extern lantern : number -> number -> number -> () = "./stage.ts" "lantern"
+/// Two sticks of dango: x, end of the upper one, end of the lower one, fright, shake, height to look at.
+extern skewer : number -> number -> number -> number -> number -> number -> () = "./stage.ts" "skewer"
+/// Moves one joint of Mochi: name, value. `mochi.glsl` lists the joints.
+extern pose : string -> number -> () = "./stage.ts" "pose"
+/// Mochi in the last pose: x, y.
+extern mochi : number -> number -> () = "./stage.ts" "mochi"
+/// A gold star: x, y, z, size, turn.
+extern star : number -> number -> number -> number -> number -> () = "./stage.ts" "star"
+/// The drops of a splash: x, age in ticks.
+extern splash : number -> number -> () = "./stage.ts" "splash"
+/// Petals in the wind. The host leaves them out for reduced motion.
+extern petals : () -> () = "./stage.ts" "petals"
+/// Text with its middle at x, y: text, x, y, size, height of the wave in it.
+extern label : string -> number -> number -> number -> number -> () = "./stage.ts" "label"
+
+export let start : number -> Rules.Game = seed => Rules.start(seed)
+export let flap : Rules.Game -> Rules.Game = g => Rules.flap(g)
+export let tick : Rules.Game -> Rules.Game = g => Rules.tick(g)
+
+let clamp = (low, high, n) => max(low, min(high, n))
+
+/// Goes from 1 to 0 in `ticks`, fast at first.
+let fade = (since, ticks) =>
+  let left = clamp(0, 1, 1 - since / ticks) in left * left
+
+/// Calls `draw` with 0, 1, … `count - 1`.
+let times = (count, draw) =>
+  ignore(
+    loop (i = 0) {
+      i == count
+        ? i
+        : do {
+          draw(i);
+          recur(i + 1)
+        }
+    }
+  )
+
+/// The place of something that comes back after `span` units, for a depth of `z`.
+/// The camera sees more of the lake the farther it looks.
+let along = (first, travel, span) =>
+  let x = (first - travel) % span in (x < 0 ? x + span : x) - span / 2 + 180
+
+let drawLantern = (travel, time, i, z) =>
+  lantern(
+    along(i * 271, travel, 900 - z * 0.6),
+    z,
+    0.94 + 0.06 * sin(time * 0.21 + i * 2)
+  )
+
+let drawFar : Rules.Game -> () = g => {
+  ignore(map((r: Rules.Ring) => ring(r.x, r.age, r.force), g.rings));
+  ignore(map((s: Rules.Skewer) => post(s.x), g.skewers));
+  scene(g.travel);
+  gate(along(330, g.travel, 1900), -620);
+  drawLantern(g.travel, g.time, 0, -420);
+  drawLantern(g.travel, g.time, 1, -300);
+  drawLantern(g.travel, g.time, 2, -190);
+  drawLantern(g.travel, g.time, 3, -90)
+}
+
+/// The dango beside the gap look at Mochi. They take fright when Mochi comes near,
+/// and the stick shakes when Mochi goes past or hits it.
+let drawSkewer : Rules.Game -> Rules.Skewer -> () = (g, s) =>
+  let away = s.x - Rules.mochiX in
+  let fright = clamp(0, 1, 1.6 - abs(away - 15) / 60) in
+  let isHit = g.phase == Over && abs(away) < 60 in
+  let shake = isHit
+    ? fade(g.time, 50) * 1.6
+    : away < 0 && away > -50
+    ? 0.5 * fade(-away, 50)
+    : 0 in
+    skewer(s.x, s.gap - s.half, s.gap + s.half, fright, shake, g.y)
+
+/// Every joint follows the flight: a flap stretches the body, lifts the nose and
+/// folds the ears; a fall drops them again.
+let drawMochi : Rules.Game -> () = g =>
+  let isOver = g.phase == Over in
+  let isReady = g.phase == Ready in
+  let isWet = isOver && g.vy == 0 && g.y > Rules.ground - 20 in
+  let hover = isReady ? sin(g.time * 0.07) * 8 : 0 in
+  let vy = isReady ? 0 - sin(g.time * 0.07 + 1.6) * 1.5 : g.vy in
+  let kick = isReady ? 0.2 : fade(g.sinceFlap, 16) in
+  let bob = isWet ? sin(g.time * 0.09) * 2.5 : 0 in
+  let tumble = isOver && !isWet ? 0 - min(g.time * 0.06, 1.1) : 0 in
+    do {
+      pose(
+        "Pitch",
+        isWet
+          ? 0.35 + sin(g.time * 0.07) * 0.08
+          : clamp(-0.75, 0.42, 0 - vy * 0.062) + tumble
+      );
+      pose("Stretch", 1 + kick * 0.11 - clamp(0, 0.06, vy * 0.008));
+      pose("Nod", clamp(-0.22, 0.25, vy * 0.03));
+      pose(
+        "Ears",
+        clamp(0, 1, 0.12 + kick * 0.6 - vy * 0.03 + sin(g.time * 0.16) * 0.07)
+      );
+      pose("Wag", sin(g.time * (isOver ? 0.06 : 0.42)));
+      pose("Paddle", isOver ? sin(g.time * 0.08) : sin(g.time * 0.3));
+      pose("Blink", isOver ? 1 : g.time % 170 < 7 ? 1 : 0);
+      pose("Mouth", isOver ? 0.35 : max(kick, isReady ? 0.7 : 0.45));
+      pose("Power", isOver ? 0 : 0.35 + kick * 0.65);
+      mochi(Rules.mochiX, g.y + hover - bob)
+    }
+
+/// Stars jump out of Mochi for a point.
+let drawPoint : Rules.Game -> () = g =>
+  let age = g.sincePoint in
+    age < 34
+      ? times(3, i =>
+        star(
+          Rules.mochiX + 24 + age * (0.6 + i * 0.6),
+          g.y - 34 - age * (2.2 - i * 0.7) + age * age * 0.04,
+          20,
+          (9 - i * 1.5) * min(1, age / 5) * (1 - age / 40),
+          age * 0.17 + i
+        ))
+      : ()
+
+/// Stars go round the head after a crash.
+let drawDizzy : Rules.Game -> () = g =>
+  times(4, i =>
+    let turn = g.time * 0.07 + i * 1.571 in
+      star(
+        Rules.mochiX + 14 + sin(turn) * 34,
+        g.y - 46 + sin(turn + 1.571) * 5,
+        sin(turn + 1.571) * 34,
+        7,
+        turn * 2
+      ))
+
+/// Draws one frame and returns the score.
+export let draw : Rules.Game -> number = g => {
+  drawFar(g);
+  ignore(map(s => drawSkewer(g, s), g.skewers));
+  drawMochi(g);
+  g.phase == Over && g.y > Rules.ground - 20 && g.sincePoint < 70
+    ? splash(Rules.mochiX, g.sincePoint)
+    : ();
+  lantern(along(700, g.travel, 1500), 130, 1);
+  petals();
+  switch g.phase {
+    | Ready => do {
+        label("Flappy", 180, 96, 78, 3);
+        label("Mochi", 180, 170, 88, 3);
+        label("Tap or press Space", 180, 400, 23, 0)
+      }
+    | Playing => do {
+        drawPoint(g);
+        label(
+          show(g.score),
+          180,
+          66,
+          64 + (g.score > 0 ? 22 * fade(g.sincePoint, 16) : 0),
+          0
+        )
+      }
+    | Over => do {
+        drawDizzy(g);
+        label("Splash!", 180, 110, 74, 3);
+        label(
+          g.score == 1 ? "1 skewer" : "${show(g.score)} skewers",
+          180,
+          180,
+          36,
+          0
+        );
+        g.time > 30 ? label("Tap to fly again", 180, 400, 23, 0) : ()
+      }
+  };
+  g.score
+}
