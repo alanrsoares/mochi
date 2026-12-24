@@ -1,5 +1,5 @@
 import type { LocTok } from "../lexer/lexer";
-import type { AliasField, Ctor, CtorField, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, CtorField, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
@@ -19,6 +19,7 @@ import {
   _Array_concat,
   _Array_flatMap,
   _Array_prepend,
+  _Array_range,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -40,6 +41,7 @@ import {
   _Set_toArray,
   _Str_contains,
   _Str_endsWith,
+  _Str_fromCode,
   _Str_join,
   _Str_length,
   _Str_slice,
@@ -78,7 +80,7 @@ import * as Ast from "../ast/ast";
 import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
-import { packageSpec } from "../ast/externs";
+import { firstCallArity, packageSpec, takesUnit } from "../ast/externs";
 import { declaredTypeNames } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
@@ -481,6 +483,29 @@ const requiresComment: <A, B>(
     : `/** @requires ${_Str_join(", ", parts)} */
 `;
 };
+/**
+ * An exported extern as a `let` with the same first call, so that both print one
+ * way. A host that takes `()` gives a lambda with no parameters, and a host value
+ * gives a name.
+ */
+const externAsLet: (s: Stmt) => Stmt = (s: Stmt) =>
+  ((_v) =>
+    _v._tag === "SExtern" && _v.exported === true
+      ? (({ name, nameSpan, typeExpr: te, module: modName, doc, span: sp }) =>
+          ((host: Expr) =>
+            ((params: LamParam[]) =>
+              ((value: Expr) =>
+                Ast.SLet(name, nameSpan, None as Option<TypeExpr>, value, true, doc, sp))(
+                eq(params, [] as LamParam[])
+                  ? host
+                  : Ast.ELambda(takesUnit(te) ? ([] as LamParam[]) : params, host, sp),
+              ))(
+              map(
+                (i: number) => Ast.LPName(_Str_fromCode(97 + i), None as Option<TypeExpr>),
+                _Array_range(0, firstCallArity(modName, te)),
+              ),
+            ))(Ast.ERef(name, sp)))(_v)
+      : s)(s);
 /**
  * `export declare const` per top-level binding that has an inferred scheme.
  * `$`-prefixed synthetic binders declare nothing.
@@ -888,8 +913,9 @@ export const emitDtsFromTypedWith: <A>(
       aliases,
       recs,
     );
+    const lets: Stmt[] = map(externAsLet, stmts);
     const bindings: string[] = bindingDeclsFrom(
-      stmts,
+      lets,
       env,
       aliases,
       concat(localAliasKeys(stmts, 0, [] as string[]), named),
@@ -901,7 +927,7 @@ export const emitDtsFromTypedWith: <A>(
       0,
     );
     const core: string = _Str_join("\n", concat(types, bindings));
-    const builtins: Set<string> = _Set_fromArray(builtinTypesUsed(stmts, env, "", core));
+    const builtins: Set<string> = _Set_fromArray(builtinTypesUsed(lets, env, "", core));
     const body: string = `${_Str_join("\n", concat(concat(builtinDeclsTs(builtins), types), bindings))}
 `;
     const curry: string[] = _Str_contains("_Curry<", body)

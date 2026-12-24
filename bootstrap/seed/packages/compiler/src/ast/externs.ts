@@ -161,6 +161,19 @@ const hostArity$ = (modName: string, te: TypeExpr): number =>
  * `arrowArity` when the host returns a function.
  */
 export const hostArity: _Curry<[modName: string, te: TypeExpr], number> = _curry(2, hostArity$);
+const firstCallArity$ = (modName: string, te: TypeExpr): number => {
+  const host: number = hostArity$(modName, te);
+  const written: number = callArity(te);
+  return host < written ? host : written;
+};
+/**
+ * The parameters that a caller gives in the first call. It is less than
+ * `hostArity` for a method that takes `()`: `a -> () -> b` is `a => () => b`.
+ */
+export const firstCallArity: _Curry<[modName: string, te: TypeExpr], number> = _curry(
+  2,
+  firstCallArity$,
+);
 /**
  * What a signature gives after `n` parameters.
  */

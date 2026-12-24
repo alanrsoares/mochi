@@ -96,6 +96,12 @@ export let hostArity = (modName, te) => switch (conventionOf(modName), te) {
   | _ => callArity(te)
 }
 
+/// The parameters that a caller gives in the first call. It is less than
+/// `hostArity` for a method that takes `()`: `a -> () -> b` is `a => () => b`.
+export let firstCallArity = (modName, te) =>
+  let host = hostArity(modName, te) in
+  let written = callArity(te) in host < written ? host : written
+
 /// What a signature gives after `n` parameters.
 let resultAfter = (n, te) => switch te {
   | Ast.TyArrow(_, to, _) when n > 0 => resultAfter(n - 1, to)

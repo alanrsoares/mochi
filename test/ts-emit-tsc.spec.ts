@@ -549,6 +549,49 @@ let Tag = (~label: string, ~tone: string = "rose", ~size?: number) => <i title={
       ),
     ),
   );
+  // The declarations of exported externs. The file is a `.ts`, because `skipLibCheck`
+  // skips the errors in a `.d.ts`.
+  writeFileSync(
+    `${DIR}externs.ts`,
+    unwrapOk(
+      emitDts(
+        `
+export extern type Canvas
+export extern pi : number = global "Math" "PI"
+export extern pow : number -> number -> number = global "Math" "pow"
+export extern make : () -> Canvas = "./host" "make"
+export extern find : Canvas -> string -> Option<Canvas> = nullable send "find"
+export extern read : string -> Result<Option<string>, HostError> = try nullable global "read"
+export extern load : Task<string -> number, HostError> = lazy "./host" "load"
+export extern stop : Canvas -> () -> () = send "stop"
+export extern each<A, B> : (A -> B) -> [A] -> [B] = "./host" "each"
+`,
+        { runtimeImport: RUNTIME_IMPORT },
+      ),
+    ),
+  );
+  writeFileSync(
+    `${DIR}externs-consumer.ts`,
+    `
+import { type Canvas, each, find, load, make, pi, pow, read, stop } from "./externs";
+export const powers: number[] = [pow(pi, 2), pow(pi)(2)];
+export const canvas: Canvas = make();
+const found = find(canvas)("a");
+export const next: Canvas = found._tag === "Some" ? found.value : canvas;
+const text = read("k");
+export const shown: string = text._tag === "Err" ? text.error.message : text.value._tag;
+export const size = async (): Promise<number> => {
+  const loaded = await load();
+  return loaded._tag === "Ok" ? loaded.value("a") : 0;
+};
+stop(canvas)();
+export const lengths: number[] = each((s: string) => s.length, ["a"]);
+// @ts-expect-error The host takes numbers.
+pow("a", 2);
+// @ts-expect-error A Canvas is opaque.
+find({}, "a");
+`,
+  );
   // The contract of an exported component accepts the props that its lambda takes.
   writeFileSync(
     `${DIR}inline-props.tsx`,

@@ -1,1 +1,11 @@
+export declare const useState: <A, B>(a: A) => [A, (a: A) => B];
+export declare const useLazyState: <A, B>(a: () => A) => [A, (a: A) => B];
+export declare const useEffect: <A, B, C>(a: () => A, b: B) => C;
+export declare const useCallback: <A, B>(a: A, b: B) => A;
+export declare const useLayoutEffect: <A, B, C>(a: () => A, b: B) => C;
+export declare const useRef: <A, B>(a: A) => B;
+export declare const useMemo: <A, B>(a: () => A, b: B) => A;
+export declare const hookDeps2: <A, B, C>(a: A, b: B) => C;
+export declare const hookDeps1: <A, B>(a: A) => B;
+export declare const hookDeps0: <A>() => A;
 export declare const counter: (step: number) => { n: number; label: string; tab: string; bump: () => void; doubled: number };
