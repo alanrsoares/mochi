@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "b7c752fa8304deacf64c0adb4c1e1c0ec72dbb55",
+  "sourceRevision": "c94982bedf2220c09c42783646b5d23f52b53af8",
   "emitted": {
     "compile-host-types.d.ts": "1f1d2505095964ff7cacb7c92e697d47669ca48313182ddf67e576cd4f1bbbf1",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -38,7 +38,7 @@
     "packages/compiler/src/codegen/ts-aliases.ts": "353fcd3d97cae49f455f65b65d998190329c64f6b73bb92fdc60cdd5bad62021",
     "packages/compiler/src/codegen/ts-bindings.ts": "cf44faf73f124c85f4426f9e0dbf05c531395a7f0d44ea41f8f2251829c2dc82",
     "packages/compiler/src/codegen/ts-decls.ts": "653793822a5bc44e4035be485b52b57d8e9dd16aa8092493d79d95b235fbefe5",
-    "packages/compiler/src/codegen/ts-externs.ts": "4d0f9f9dfe48fb3406056cb802099dfe1da453cecd79e13fb7517767565f2315",
+    "packages/compiler/src/codegen/ts-externs.ts": "e1e2c9e75179f3ce6eaa89e86f4ebfd48f62b86ff1162ae23ee345431c67538d",
     "packages/compiler/src/codegen/ts-hooks.ts": "878d4d245ac51c53a2f968af9579274db527fa42999d4e24fe0d251992927297",
     "packages/compiler/src/codegen/ts-names.ts": "6ade285470e95bdf6902b3a010f301c31ac0de19929184f011e7c7a7fae0976d",
     "packages/compiler/src/codegen/typescript.ts": "b8fbf24e95ca4f50aab03bd1f86326aec5df6f6c9e3cf6b55efb7630dc90a7c1",
@@ -167,7 +167,7 @@
     "packages/compiler/src/codegen/ts-aliases.ts": "79d281c1dd55e201e0ea0a2628ce9cf0aff92180b08cdef6423816af4c6e8ee5",
     "packages/compiler/src/codegen/ts-bindings.ts": "8e7f6f03d979da8bc07b1230807b28fff3198c1cdaf968460f6561e748c66bfb",
     "packages/compiler/src/codegen/ts-decls.ts": "c67b56359f9d9696d2cdc74fcc0545baa737f39e57ce50acf7f04ea3de19e051",
-    "packages/compiler/src/codegen/ts-externs.ts": "afe5dcd5b1fa4e6c75fa7200049f0c1d4f9fc96ef34bb98bc0c10bc35469e35a",
+    "packages/compiler/src/codegen/ts-externs.ts": "14f9640020ed955ee879a067855c1e6d5dcceb964f6329a526cf5fb9aca409a0",
     "packages/compiler/src/codegen/ts-hooks.ts": "85cfae7f7d863a6b8259f226ccfc10908b88b33e1552781d57b8486e29c2b41e",
     "packages/compiler/src/codegen/ts-names.ts": "abd8cd8bbd8ce5a18f026206b1bd5152a1cfa40488751fb105a1d86c7d8d47f5",
     "packages/compiler/src/codegen/typescript.ts": "ca696eeeae303ea8a0de036769ef52dcd183741ba2197fdb8e97a7cd0c04300d",

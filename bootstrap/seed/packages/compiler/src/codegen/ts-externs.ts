@@ -304,22 +304,40 @@ const rawType = (words: string[], t: Ty, arity: number): Ty =>
  * TypeScript, so that export needs another name for its declaration.
  */
 const externDecl: <A, B>(
+  defaultName: string,
   e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B,
-) => string = <A, B>(
-  e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B,
-) => {
-  const arity: number = e.arity;
-  const t: Ty = rawType(e.words, e.scheme.ty, arity);
-  const ts: string =
-    arity === 0
-      ? hostValueType(t)
-      : _Array_contains("curried", e.words)
-        ? curriedHostType(t, arity)
-        : flatHostType(t, arity);
-  return e.imported === "default"
-    ? `declare const _default: ${ts};
-export default _default;`
-    : `export declare const ${e.imported}: ${ts};`;
+) => string = _curry(
+  2,
+  <A, B>(
+    defaultName: string,
+    e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B,
+  ) => {
+    const arity: number = e.arity;
+    const t: Ty = rawType(e.words, e.scheme.ty, arity);
+    const ts: string =
+      arity === 0
+        ? hostValueType(t)
+        : _Array_contains("curried", e.words)
+          ? curriedHostType(t, arity)
+          : flatHostType(t, arity);
+    return e.imported === "default"
+      ? `declare const ${defaultName}: ${ts};
+export default ${defaultName};`
+      : `export declare const ${e.imported}: ${ts};`;
+  },
+);
+const freeName = (name: string, taken: string[]): string => {
+  while (true) {
+    if (_Array_contains(name, taken)) {
+      const $recur0 = `_${name}`;
+      const $recur1 = taken;
+      name = $recur0;
+      taken = $recur1;
+      continue;
+    } else {
+      return name;
+    }
+  }
 };
 /**
  * The declaration file of one JS host, with the builtin variants it names. Two
@@ -337,8 +355,17 @@ export const externModuleDts: <A, B>(
       externs,
     ),
   );
+  const defaultName: string = freeName(
+    "_default",
+    map(
+      (e: { imported: string; scheme: { ty: Ty } & A; arity: number; words: string[] } & B) =>
+        e.imported,
+      externs,
+    ),
+  );
   const decls: string[] = map(
-    externDecl,
+    (e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B) =>
+      externDecl(defaultName, e),
     _Array_dedupeBy(
       (e: { imported: string; scheme: { ty: Ty } & A; arity: number; words: string[] } & B) =>
         e.imported,

@@ -39,6 +39,12 @@ testEach("a runtime helper accepts each grouping of its arguments", [
 let host = (imported, ty, words, arity) =>
   { imported, words, arity, scheme: { vars: [], rvars: [], ty } }
 
+test("the declaration of a default export hides no other export", () =>
+  assertEq(
+    "declare const __default: number;\nexport default __default;\nexport declare const _default: string;\n",
+    externModuleDts([host("default", num, [], 0), host("_default", str, [], 0)])
+  ))
+
 testEach("a host binding is one declaration", [
   (host("n", num, [], 0), "export declare const n: number;\n"),
   (

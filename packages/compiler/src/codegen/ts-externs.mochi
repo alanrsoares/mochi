@@ -139,7 +139,7 @@ let rawType = (words, t, arity) => switch (t, arity) {
 /// `imported` is the name that the JS module exports, not the Mochi one, and
 /// `arity` the number of arguments that the host takes. `default` is a word of
 /// TypeScript, so that export needs another name for its declaration.
-let externDecl = e =>
+let externDecl = (defaultName, e) =>
   let arity = e.arity in
   let t = rawType(e.words, e.scheme.ty, arity) in
   let ts = arity == 0
@@ -148,12 +148,19 @@ let externDecl = e =>
     ? curriedHostType(t, arity)
     : flatHostType(t, arity) in
     e.imported == "default"
-      ? "declare const _default: ${ts};\nexport default _default;"
+      ? "declare const ${defaultName}: ${ts};\nexport default ${defaultName};"
       : "export declare const ${e.imported}: ${ts};"
+
+// `name`, with as many `_` in front as it needs to differ from each of `taken`.
+let freeName = (name, taken) =>
+  Array.contains(name, taken) ? freeName("_${name}", taken) : name
 
 /// The declaration file of one JS host, with the builtin variants it names. Two
 /// Mochi names can bind one export; a second declaration would be a TS2323.
 export let externModuleDts = externs =>
   let names = typeNamesIn(externs |> map(e => e.scheme.ty)) in
-  let decls = externs |> Array.dedupeBy(e => e.imported) |> map(externDecl) in
+  let defaultName = freeName("_default", externs |> map(e => e.imported)) in
+  let decls = externs
+    |> Array.dedupeBy(e => e.imported)
+    |> map(e => externDecl(defaultName, e)) in
     "${Str.join("\n", builtinDeclsTs(names) ++ decls)}\n"

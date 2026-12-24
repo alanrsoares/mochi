@@ -51,6 +51,10 @@ come from a canvas, so no file exports them.
   is also the same.
 - The JavaScript of the page is 123 kB, and 106 kB before. Most of it is the host code of the
   WebAssembly module and the text of the shaders.
+- A cell that starts empty needs its type: `let at : Cell<Option<Frame>> = cell(None)`. The
+  compiler gives `let at = cell(None)` a type for each use, so one place can write a number and
+  another can read a string. Each `set` extern has this fault, also before this decision. #324
+  has the item for the compiler.
 - A cell can hide a change from the reader of a program, as a ref does. So it is in the web
   package and not in the prelude.
 - The name of a uniform is still text, and a wrong name has no error. The uniforms of a

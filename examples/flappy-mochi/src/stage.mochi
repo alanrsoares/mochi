@@ -171,7 +171,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
   // The score makes a new text for each point, so the oldest text goes.
   let keep = (made: Letters) => {
     let all = Array.append(made, at.value.letters);
-    let old = Array.take(length(all) - maxLetters, all);
+    let old = Array.take(max(0, length(all) - maxLetters), all);
     old |> Array.forEach((l: Letters) => Webgl.deleteTexture(gl, l.texture));
     change(at, now => { ...now, letters: Array.drop(length(old), all) })
   };
