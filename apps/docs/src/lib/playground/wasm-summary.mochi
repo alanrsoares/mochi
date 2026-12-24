@@ -1,0 +1,132 @@
+"use open"
+
+// The playground's WebAssembly view (issue #214): the size, the imports and the exports of the
+// module, and the value of each export that takes no argument, run on the wasm backend. A
+// module has no text form here, so this summary is it.
+
+extern type Bytes
+extern type Module
+extern type ModuleClass
+extern type InstanceClass
+extern type Instance
+extern type Imports
+extern type Exports
+extern type Value
+extern type Expr
+extern type Param
+extern type Program
+extern type Stmt
+
+type Diagnostic = { message: string }
+type ImportEntry = { module: string }
+type ExportEntry = { name: string, kind: string }
+type Options = {
+  open: bool,
+  runtime: bool,
+  docs: bool,
+  moduleExt: string,
+  strictEntry: bool
+}
+
+extern compileWasm : string -> Options -> Result<Bytes, [Diagnostic]> = "@mochi/compiler/compile/sync" "compileWasmSyncWith"
+extern wasmModule : Bytes -> Result<Module, HostError> = try "@mochi/compiler/wasm/host" "wasmModule"
+extern wasmImports : Module -> Result<Imports, HostError> = try "@mochi/compiler/wasm/host" "wasmImports"
+extern moduleClass : ModuleClass = global "WebAssembly" "Module"
+extern importsIn : ModuleClass -> Module -> [ImportEntry] = send "imports"
+extern exportsIn : ModuleClass -> Module -> [ExportEntry] = send "exports"
+extern instanceClass : InstanceClass = global "WebAssembly" "Instance"
+extern construct : InstanceClass -> (Module, Imports) -> Result<Instance, HostError> = try global "Reflect" "construct"
+extern exportsOf : Instance -> Exports = get "exports"
+extern valueAt : Exports -> string -> Value = get_index
+extern lengthOf : Value -> number = get "length"
+/// The second argument is `this`.
+extern call : Value -> string -> Result<Value, HostError> = try send "call"
+extern byteLength : Bytes -> number = get "byteLength"
+extern inLocale : number -> string -> string = send "toLocaleString"
+
+extern parseProgram : string -> Result<Program, Diagnostic> = "@mochi/compiler/syntax" "parseProgram"
+extern stmtsOf : Program -> [Stmt] = get "stmts"
+extern stmtTag : Stmt -> string = get "_tag"
+extern nameOf : Stmt -> string = get "name"
+extern bodyOf : Stmt -> Expr = get "value"
+extern exprTag : Expr -> string = get "_tag"
+extern paramsOf : Expr -> [Param] = get "params"
+
+/// The number of parameters of each top-level lambda. WebAssembly passes unit as a parameter
+/// (ADR 0186), so the `length` of a module function counts `()` as one.
+let aritiesOf = source => switch parseProgram(source) {
+  | Err(_) => Map.empty
+  | Ok(program) => stmtsOf(program)
+      |> filter(s => stmtTag(s) == "SLet" && exprTag(bodyOf(s)) == "ELambda")
+      |> map(s => (nameOf(s), Array.length(paramsOf(bodyOf(s)))))
+      |> Map.fromEntries
+}
+
+let counts = names =>
+  Array.dedupe(names)
+    |> map(name =>
+      name ++ " ×" ++ show(Array.length(filter(n => n == name, names))))
+    |> Str.join(", ")
+
+// shortcut: an export with no argument runs on the compile worker, so a program that never
+// returns holds the next compile until the page ends the worker.
+let exportLine = (arities, exports, entry: ExportEntry) =>
+  let name = entry.name in
+  let value = valueAt(exports, name) in
+    entry.kind != "function"
+      ? name ++ " // = " ++ show(value)
+      : let arity = Map.get(name, arities)
+        |> Option.unwrapOr(lengthOf(value)) in
+      let params = Array.range(0, arity)
+        |> map(i => "a" ++ show(i))
+        |> Str.join(", ") in
+        arity > 0
+          ? name ++ "(" ++ params ++ ")"
+          : switch call(value, "") {
+            | Ok(result) => name ++ "() // => " ++ show(result)
+            | Err(e) => name ++ "() // throws: " ++ e.message
+          }
+
+let instanceOf = bytes =>
+  let? wasm = wasmModule(bytes) in
+  let? imports = wasmImports(wasm) in
+  let? instance = construct(instanceClass, (wasm, imports)) in
+    Ok((wasm, exportsOf(instance)))
+
+/// The WebAssembly view of `source`, as text in JavaScript comments.
+export let wasmSummary : string -> string = source =>
+  let options = {
+    open: false,
+    runtime: true,
+    docs: true,
+    moduleExt: ".js",
+    strictEntry: false
+  } in
+    switch compileWasm(source, options) {
+      | Err(errors) => Str.join(
+          "\n",
+          [
+            "// Not yet in the WebAssembly subset:",
+            ...map((d: Diagnostic) => "// - " ++ d.message, errors)
+          ]
+        )
+      | Ok(bytes) => switch instanceOf(bytes) {
+          | Err(e) => "// This browser cannot run the module: " ++ e.message
+          | Ok((wasm, exports)) => let imports = importsIn(moduleClass, wasm)
+              |> map((i: ImportEntry) => i.module) in
+              Str.join(
+                "\n",
+                [
+                  "// app.wasm: "
+                    ++ inLocale(byteLength(bytes), "en")
+                    ++ " bytes (WasmGC)",
+                  "// imports: " ++ (imports == [] ? "none" : counts(imports)),
+                  "",
+                  ...map(
+                    exportLine(aritiesOf(source), exports),
+                    exportsIn(moduleClass, wasm)
+                  )
+                ]
+              )
+        }
+    }

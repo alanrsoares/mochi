@@ -1,0 +1,89 @@
+"use open"
+
+// One compile for the playground. It runs in the worker, or on the page without one.
+
+import { performanceNow } from "@mochi/web/time"
+import { pretty } from "../pretty.mochi"
+import { Failure, failure } from "./problem.mochi"
+import { wasmSummary } from "./wasm-summary.mochi"
+
+export type Emit = {
+  js: string,
+  ts: string,
+  dts: string,
+  wasm: string,
+  ms: number
+}
+
+extern type TypeNames
+extern type Diagnostic
+extern type Suggestion
+type Span = { start: number, end: number }
+type Place = { line: number, col: number }
+type Options = { runtimeImport: string, dtsTypeNames: TypeNames }
+type Targets = { js: string, ts: string, dts: string }
+
+extern preactDtsTypeNames : TypeNames = "@mochi/plugin-preact" "preactDtsTypeNames"
+extern compileTargets : string -> Options -> Result<Result<Targets, [Diagnostic]>, HostError> = try "@mochi/compiler" "compileTargets"
+extern lineCol : string -> number -> Place = "@mochi/compiler/span" "lineCol"
+extern messageOf : Diagnostic -> string = get "message"
+extern spanOf : Diagnostic -> Option<Span> = nullable get "span"
+extern helpOf : Diagnostic -> Option<string> = nullable get "help"
+extern suggestionsOf : Diagnostic -> Option<[Suggestion]> = nullable get "suggestions"
+extern titleOf : Suggestion -> Option<string> = nullable get "title"
+extern replacementOf : Suggestion -> string = get "replaceWith"
+
+let noteOf = suggestion =>
+  titleOf(suggestion)
+    |> Option.unwrapOr("Replace with " ++ replacementOf(suggestion))
+
+let notesOf = diagnostic =>
+  [
+    ...Option.mapOr([], help => [help], helpOf(diagnostic)),
+    ...map(noteOf, suggestionsOf(diagnostic) |> Option.unwrapOr([]))
+  ]
+
+let problemOf = (source, diagnostic) =>
+  let message = messageOf(diagnostic) in
+  let notes = notesOf(diagnostic) in
+    switch spanOf(diagnostic) {
+      | None => { message, where: "", notes, start: 0, end: 0 }
+      | Some({ start, end }) => let at = lineCol(source, start) in
+          {
+            message,
+            where: "Line " ++ show(at.line) ++ ", column " ++ show(at.col),
+            notes,
+            start,
+            end
+          }
+    }
+
+/// `ms` is the time of the compiler, without the formatter and the WebAssembly view. That view
+/// runs the program, so `beforeRun` comes just before it.
+export let compileSource : string -> (() -> ()) -> Task<Emit, Failure> = (source, beforeRun) =>
+  let! start = Task.of(()) |> Task.map(performanceNow) in
+  let compiled = compileTargets(
+    source,
+    {
+      runtimeImport: "@mochi/compiler/runtime",
+      dtsTypeNames: preactDtsTypeNames
+    }
+  ) in
+  let ms = performanceNow() - start in
+    switch compiled {
+      | Err(e) => Task.fail(failure(e.message, ms))
+      | Ok(Err(errors)) => Task.fail(
+          { problems: map(problemOf(source), errors), ms }
+        )
+      | Ok(Ok({ js, ts, dts })) => Task.all(
+          [pretty(js), pretty(ts), pretty(dts)]
+        )
+          |> Task.mapErr(message => failure(message, ms))
+          |> Task.map(texts => switch texts {
+            | [js, ts, dts, ..._] => do {
+                beforeRun();
+                { js, ts, dts, wasm: wasmSummary(source), ms }
+              }
+            | _ => { js, ts, dts, wasm: "", ms }
+          })
+    }

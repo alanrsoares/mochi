@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { wasmSummary } from "./wasm-summary";
+import { wasmSummary } from "./wasm-summary.mochi";
 
 describe("playground WebAssembly view (#214)", () => {
   test("runs each no-argument export and lists the others with their arity", () => {
