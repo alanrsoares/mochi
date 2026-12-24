@@ -5,26 +5,20 @@ import { ThemeToggleBtn } from "../ui/primitives"
 import { Icon } from "../host/icon.host"
 
 import {
-  COLOR_SCHEME_KEY,
   cyclePref,
+  onPrefChange,
   prefIcon,
-  prefLabel
+  prefLabel,
+  readPref,
+  resolveScheme,
+  setPref
 } from "../lib/color-scheme"
-
-extern readPref : () -> string = "../lib/color-scheme" "readPref"
-extern resolveScheme : string -> string = "../lib/color-scheme" "resolveScheme"
-extern setPref : string -> string = "../lib/color-scheme" "setPref"
-
-/// The type of the cleanup is `A`: see the note in AboutScrolly.
-extern listenStorage<A> : (string -> ()) -> A = "../lib/color-scheme" "listenStorage"
 
 export type Props = {}
 
 export let ColorSchemeToggle : Props -> VNode = _ =>
   let (pref, setPrefState) = useLazyState(() => readPref()) in
-  let _fx = useEffect(() =>
-    listenStorage(key =>
-      key == COLOR_SCHEME_KEY || key == "" ? setPrefState(readPref()) : ())
+  let _fx = useEffect(() => onPrefChange(() => setPrefState(readPref()))
   )(hookDeps0()) in
   let resolved = resolveScheme(pref) in
   let next = cyclePref(pref) in

@@ -20,6 +20,7 @@
     "@mochi/plugin-re-reduced": "workspace:*",
     "@mochi/plugin-styled-cva": "workspace:*",
     "@mochi/vite-plugin": "workspace:*",
+    "@mochi/web": "workspace:*",
     "@preact/signals": "^2.11.3",
     "@re-reduced/preact": "^0.2.5",
     "@styled-cva/react": "^0.7.3",

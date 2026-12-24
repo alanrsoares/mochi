@@ -9,6 +9,11 @@ extern type InputElement
 extern type Storage
 extern type Frame
 extern type Cleanup
+extern type Style
+extern type MediaQuery
+extern type StorageEvent
+extern type Window
+extern type Listener
 
 export extern document : () -> Document = "@mochi/web/runtime" "document"
 export extern getElementById : Document -> string -> Option<Element> = "@mochi/web/runtime" "getElementById"
@@ -23,3 +28,48 @@ export extern every : number -> (() -> ()) -> Cleanup = "@mochi/web/runtime" "ev
 export extern pickRandom<T> : T -> [T] -> T = "@mochi/web/runtime" "pickRandom"
 export extern requestFrame : (number -> ()) -> Frame = "@mochi/web/runtime" "requestFrame"
 export extern cancelFrame : Frame -> () = "@mochi/web/runtime" "cancelFrame"
+
+/// The text that `localStorage` has for a key. A browser can refuse the storage, as in a
+/// private window, and that is the `Err`.
+export extern storedText : string -> Result<Option<string>, HostError> = try nullable global "localStorage" "getItem"
+export extern storeText : string -> string -> Result<(), HostError> = try global "localStorage" "setItem"
+export extern forgetText : string -> Result<(), HostError> = try global "localStorage" "removeItem"
+
+/// The `<html>` element.
+export extern rootElement : Document -> Element = get "documentElement"
+export extern setAttribute : Element -> string -> string -> () = send "setAttribute"
+export extern styleOf : Element -> Style = get "style"
+export extern setProperty : Style -> string -> string -> () = send "setProperty"
+
+extern matchMedia : string -> Result<MediaQuery, HostError> = try global "matchMedia"
+extern matches : MediaQuery -> bool = get "matches"
+extern onQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "addEventListener"
+extern offQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "removeEventListener"
+extern windowOf : Document -> Window = get "defaultView"
+extern onWindow : Window -> string -> (StorageEvent -> ()) -> () = send "addEventListener"
+extern offWindow : Window -> string -> (StorageEvent -> ()) -> () = send "removeEventListener"
+extern keyOf : StorageEvent -> Option<string> = nullable get "key"
+
+/// Whether a media query matches now. It is `false` where there are no media queries.
+export let mediaMatches = query =>
+  matchMedia(query) |> Result.map(matches) |> Result.unwrapOr(false)
+
+/// Runs `run` when the answer of a media query changes, until the cleanup runs.
+export let onMediaChange : string -> (() -> ()) -> () -> () = (query, run) => switch matchMedia(query) {
+  | Err(_) => () => ()
+  | Ok(media) => let listener = _ => run() in
+      do {
+        onQuery(media, "change", listener);
+        () => offQuery(media, "change", listener)
+      }
+}
+
+/// Runs `run` with the key that another tab changed, until the cleanup runs. The key is
+/// `None` when the other tab removed all of them.
+export let onStorage : (Option<string> -> ()) -> () -> () = run =>
+  let page = windowOf(document()) in
+  let listener = event => run(keyOf(event)) in
+    do {
+      onWindow(page, "storage", listener);
+      () => offWindow(page, "storage", listener)
+    }
