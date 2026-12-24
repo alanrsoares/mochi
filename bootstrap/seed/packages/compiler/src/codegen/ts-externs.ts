@@ -300,7 +300,8 @@ const rawType = (words: string[], t: Ty, arity: number): Ty =>
           : t)(_tuple(t, arity));
 /**
  * `imported` is the name that the JS module exports, not the Mochi one, and
- * `arity` the number of arguments that the host takes.
+ * `arity` the number of arguments that the host takes. `default` is a word of
+ * TypeScript, so that export needs another name for its declaration.
  */
 const externDecl: <A, B>(
   e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B,
@@ -315,7 +316,10 @@ const externDecl: <A, B>(
       : _Array_contains("curried", e.words)
         ? curriedHostType(t, arity)
         : flatHostType(t, arity);
-  return `export declare const ${e.imported}: ${ts};`;
+  return e.imported === "default"
+    ? `declare const _default: ${ts};
+export default _default;`
+    : `export declare const ${e.imported}: ${ts};`;
 };
 /**
  * The declaration file of one JS host, with the builtin variants it names. Two

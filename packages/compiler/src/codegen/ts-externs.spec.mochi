@@ -41,6 +41,10 @@ let host = (imported, ty, words, arity) =>
 
 testEach("a host binding is one declaration", [
   (host("n", num, [], 0), "export declare const n: number;\n"),
+  (
+    host("default", num, [], 0),
+    "declare const _default: number;\nexport default _default;\n"
+  ),
   // A value cannot bind a variable.
   (
     host("xs", tCon("Array", [tVar(1)]), [], 0),

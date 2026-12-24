@@ -137,7 +137,8 @@ let rawType = (words, t, arity) => switch (t, arity) {
 }
 
 /// `imported` is the name that the JS module exports, not the Mochi one, and
-/// `arity` the number of arguments that the host takes.
+/// `arity` the number of arguments that the host takes. `default` is a word of
+/// TypeScript, so that export needs another name for its declaration.
 let externDecl = e =>
   let arity = e.arity in
   let t = rawType(e.words, e.scheme.ty, arity) in
@@ -146,7 +147,9 @@ let externDecl = e =>
     : Array.contains("curried", e.words)
     ? curriedHostType(t, arity)
     : flatHostType(t, arity) in
-    "export declare const ${e.imported}: ${ts};"
+    e.imported == "default"
+      ? "declare const _default: ${ts};\nexport default _default;"
+      : "export declare const ${e.imported}: ${ts};"
 
 /// The declaration file of one JS host, with the builtin variants it names. Two
 /// Mochi names can bind one export; a second declaration would be a TS2323.
