@@ -37,12 +37,12 @@ import {
   _Set_fromArray,
   _Set_has,
   _Str_codeAt,
-  _Str_fromCode,
   _Str_get,
   _Str_join,
   _Str_length,
   _Str_slice,
   _Str_startsWith,
+  _Str_toLower,
   _Str_trim,
   _compare,
   _compareFieldNames,
@@ -125,6 +125,10 @@ const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
  */
 export const letterAt: (i: number) => string = (i: number) =>
   _Option_unwrapOr(`T${show(i)}`, _Str_get(i, letters));
+/**
+ * The name of a parameter that has none: `a`, `b`, … then `t26`, `t27`, ….
+ */
+export const paramLetter: (i: number) => string = (i: number) => _Str_toLower(letterAt(i));
 /**
  * Generic names for both type and row variables. The fresh supply is shared,
  * so the two lists have no colliding ids.
@@ -418,10 +422,7 @@ const tsArrow = (fromT: Ty, toT: Ty, env: TsEnv): string =>
 const tsArrowParams = (fromT: Ty, toT: Ty, env: TsEnv, i: number, params: string[]): string => {
   while (true) {
     {
-      const params1: string[] = _Array_append(
-        `${_Str_fromCode(97 + i)}: ${tsOfRaw(fromT, env)}`,
-        params,
-      );
+      const params1: string[] = _Array_append(`${paramLetter(i)}: ${tsOfRaw(fromT, env)}`, params);
       {
         const $loopMatch = toT;
         if ($loopMatch._tag === "TyFn") {

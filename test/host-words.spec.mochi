@@ -148,6 +148,7 @@ testEach("a signature that does not have the type of the words", [
   ("extern a : N = lazy \"./x\"", "'lazy' needs"),
   ("extern a : Task<N, HostError> = try lazy \"./x\"", "'lazy' takes no other"),
   ("extern a : N -> N = meta \"resolve\"", "'meta' reads a value"),
+  ("extern a : N = new \"Date\"", "'new' needs the type of a function"),
   ("extern a : Option<N> = nullable nullable get \"q\"", "written twice"),
   (
     "extern a<HostError> : N -> Result<E, HostError> = try send \"q\"",

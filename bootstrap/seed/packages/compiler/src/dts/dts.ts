@@ -42,7 +42,6 @@ import {
   _Set_toArray,
   _Str_contains,
   _Str_endsWith,
-  _Str_fromCode,
   _Str_join,
   _Str_length,
   _Str_slice,
@@ -81,7 +80,7 @@ import * as Ast from "../ast/ast";
 import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
-import { conventionOf, firstCallArity, packageSpec, takesUnit, wrapsResult } from "../ast/externs";
+import { conventionOf, firstCallArity, packageSpec, takesUnit } from "../ast/externs";
 import { declaredTypeNames } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
@@ -98,7 +97,7 @@ import {
 } from "../infer/types";
 import { jsDoc } from "../codegen/decls";
 import { foldAliasesAt } from "../infer/schemes";
-import { genericNames } from "./ts-types";
+import { genericNames, paramLetter } from "./ts-types";
 import * as Schemes from "../infer/schemes";
 import { importedTypes } from "../infer/type-scope";
 import * as TypeScope from "../infer/type-scope";
@@ -492,8 +491,11 @@ const requiresComment: <A, B>(
  * Whether an extern is a default import with no wrapper. Its host takes all of its
  * arguments in one call (ADR 0009).
  */
-const isRawDefault = (modName: string, imported: string, words: string[]): boolean =>
-  imported === "default" && conventionOf(modName)._tag === "None" && !wrapsResult(words);
+const isRawDefault: <A>(modName: string, imported: string, words: A[]) => boolean = _curry(
+  3,
+  <A>(modName: string, imported: string, words: A[]) =>
+    imported === "default" && conventionOf(modName)._tag === "None" && eq(words, [] as A[]),
+);
 /**
  * An exported extern as a `let` with the same first call, so that both print one
  * way. A host that takes `()` gives a lambda with no parameters, and a host value
@@ -526,11 +528,32 @@ const externAsLet = (s: Stmt, env: Map<string, Scheme>): Stmt =>
                 _Option_exists((sc: Scheme) => eq(sc.vars, [] as number[]), _Map_get(name, env)),
               ))(
               map(
-                (i: number) => Ast.LPName(_Str_fromCode(97 + i), None as Option<TypeExpr>),
+                (i: number) => Ast.LPName(paramLetter(i), None as Option<TypeExpr>),
                 _Array_range(0, firstCallArity(modName, te)),
               ),
             ))(Ast.ERef(name, sp)))(_v)
       : s)(s);
+/**
+ * `ty` with `fold` on each parameter and on the result. The arrows of the written
+ * lambdas stay, because an alias of a function type would hide a call.
+ */
+const foldCalls = (ty: Ty, value: Expr, fold: (a: Ty) => Ty): Ty => {
+  const $match = value;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body } = $match;
+      return foldParams(ty, eq(params, [] as LamParam[]) ? 1 : length(params), body, fold);
+    }
+    default: {
+      return fold(ty);
+    }
+  }
+};
+const foldParams = (ty: Ty, n: number, body: Expr, fold: (a: Ty) => Ty): Ty =>
+  ((_v) =>
+    _v._tag === "TyFn" && (({ from, to }) => n > 0)(_v)
+      ? (({ from, to }) => TyFn(fold(from), foldParams(to, n - 1, body, fold)))(_v)
+      : foldCalls(ty, body, fold))(ty);
 /**
  * `export declare const` per top-level binding that has an inferred scheme.
  * `$`-prefixed synthetic binders declare nothing.
@@ -627,7 +650,9 @@ const bindingDeclsFrom: <A>(
                                 {
                                   vars: sc.vars,
                                   rvars: sc.rvars,
-                                  ty: foldAliasesAt(ty, keys, aliases),
+                                  ty: foldCalls(ty, value, (t: Ty) =>
+                                    foldAliasesAt(t, keys, aliases),
+                                  ),
                                 },
                                 value,
                                 recs,
