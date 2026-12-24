@@ -142,6 +142,8 @@ export let wordsErr = (words, modName, te) =>
       )
       : kind == "meta" && arrowArity(te) > 0
       ? Some("'meta' reads a value, so its type cannot be a function")
+      : kind == "new" && arrowArity(te) == 0
+      ? Some("'new' needs the type of a function, like () -> Date")
       : Array.contains("curried", words) && kind != ""
       ? Some(
         "'curried' applies to a module extern, not a JS convention — give the host's module and export instead"

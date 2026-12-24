@@ -32,6 +32,12 @@ test("a curried host is applied one argument at a time", () => {
   expect(js(CURRIED)).toContain("const add = _curry(2, ($a0, $a1) => $add($a0)($a1));");
 });
 
+test("a curried default host is applied one argument at a time", () => {
+  const out = js('extern add : number -> number -> number = curried "./m" "default"\n');
+  expect(out).toContain('import { default as $add } from "./m";');
+  expect(out).toContain("const add = _curry(2, ($a0, $a1) => $add($a0)($a1));");
+});
+
 test("arity 3 nests the applications", () => {
   const src = 'extern f : a -> b -> c -> d = curried "./m" "f"\n';
   expect(js(src)).toContain("_curry(3, ($a0, $a1, $a2) => $f($a0)($a1)($a2));");
