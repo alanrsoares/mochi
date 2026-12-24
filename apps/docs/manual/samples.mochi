@@ -15,17 +15,19 @@ import {
   plainSpan
 } from "../src/lib/highlight.mochi"
 import { encodeSharedCode } from "../src/lib/shared-code.mochi"
+import { Fault, Line, linesOf } from "./lines.mochi"
 import { Fence } from "./markdown.mochi"
 
+/// `code` is what the reader copies, and `lines` is what the page shows.
 export type Sample = {
   label: string,
-  code: [SpanTok],
-  output: [SpanTok],
-  error: string,
+  code: string,
+  lines: [Line],
+  output: [Line],
   playgroundHref: string
 }
 export type SampleOutcome = { sample: Sample, problems: [string] }
-export type Target = { id: string, label: string, code: [SpanTok] }
+export type Target = { id: string, label: string, code: [Line] }
 export type Claim = { name: string, value: string }
 
 extern type Diagnostic
@@ -37,6 +39,7 @@ extern compile : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "com
 extern compileTargets : string -> { runtime: bool } -> Result<Targets, [Diagnostic]> = "@mochi/compiler" "compileTargets"
 extern formatError : Diagnostic -> string -> string = "@mochi/compiler" "formatError"
 extern messageOf : Diagnostic -> string = get "message"
+extern spanOf : Diagnostic -> Option<{ start: number, end: number }> = nullable get "span"
 extern checkGraph : string -> string -> (string -> Promise<string>) -> Promise<Result<Nothing, [Diagnostic]>> = "@mochi/compiler/graph" "checkGraph"
 extern format : string -> { parser: string, printWidth: number } -> Promise<string> = "prettier" "format"
 extern programOf : string -> string -> Program = new "Function"
@@ -53,6 +56,7 @@ let letName = Regex.make("^let (\\w+)", "")
 let exportWord = Regex.make("^export ", "gm")
 let importLine = Regex.make("^import ", "m")
 let fileLanguage = Regex.make("^mochi:(.+)$", "")
+let errorPlace = Regex.make("^\\w+( at [\\d:]+)?: ", "")
 
 /// The first group of `regex` in `text`.
 let groupOf = (regex, text) => switch Regex.find(regex, text) {
@@ -60,7 +64,10 @@ let groupOf = (regex, text) => switch Regex.find(regex, text) {
   | _ => None
 }
 
+/// What the page shows above a sample. Mochi code needs no label.
 let labelOf = language => switch language {
+  | "mochi" => ""
+  | "mochi,fail" => ""
   | "bash" => "terminal"
   | "js" => "JavaScript"
   | "ts" => "TypeScript"
@@ -78,7 +85,7 @@ let highlight = (language, code) =>
 
 let formatted = (parser, printWidth, code) =>
   Task.fromPromise(() => format(code, { parser, printWidth }))
-    |> Task.map(text => highlightJsCode(Str.trim(text)))
+    |> Task.map(text => linesOf([], highlightJsCode(Str.trim(text))))
 
 let targetOf = ((id, label, output)) =>
   formatted("typescript", 60, output) |> Task.map(code => { id, label, code })
@@ -194,25 +201,38 @@ let compiled = (base, code, sample: Sample) => switch compileTargets(code, { run
       )
 }
 
-let rejected = (code, sample: Sample) => switch compile(code) {
-  | Err(errors) => {
-      sample: {
-        ...sample,
-        error: errors |> map(e => formatError(e, code)) |> Str.join("\n")
-      },
+/// The message shows at its line, so it does not name the place. An error with no place is
+/// about the first line.
+let faultOf = code =>
+  error =>
+    let place = spanOf(error) |> Option.unwrapOr({ start: 0, end: 0 }) in
+      {
+        start: place.start,
+        end: place.end,
+        text: formatError(error, code) |> Regex.replace(errorPlace, "")
+      }
+
+/// What the compiler says about `code`. It is empty if the code compiles.
+export let faultsOf : string -> [Fault] = code => switch compile(code) {
+  | Err(errors) => map(faultOf(code), errors)
+  | Ok(_) => []
+}
+
+let rejected = (code, sample: Sample) => switch faultsOf(code) {
+  | [] => { sample, problems: ["it compiles, but the fence says `fail`"] }
+  | faults => {
+      sample: { ...sample, lines: linesOf(faults, highlightMochiCode(code)) },
       problems: []
     }
-  | Ok(_) => { sample, problems: ["it compiles, but the fence says `fail`"] }
 }
 
 export let sampleOf : string -> Fence -> Task<SampleOutcome, HostError> = (base, { language, code }) =>
   let sample = {
-    label: language == "mochi,fail"
-      ? "does not compile"
-      : groupOf(fileLanguage, language) |> Option.unwrapOr(labelOf(language)),
-    code: highlight(language, code),
+    label: groupOf(fileLanguage, language)
+      |> Option.unwrapOr(labelOf(language)),
+    code,
+    lines: linesOf([], highlight(language, code)),
     output: [],
-    error: "",
     playgroundHref: ""
   } in
     switch language {

@@ -4,8 +4,10 @@
 // A sample that does not compile, a false `// =>` comment or a link to nowhere is a problem.
 import { readText, removeFolder, writeText } from "@mochi/node/files"
 import { highlightMochiCode } from "../src/lib/highlight"
+import { casesOf } from "./cases"
 import { Landing } from "./landing"
 import { Example, ManualPage, PreludeList, Sample } from "./layout"
+import { linesOf } from "./lines"
 import { Fence, fenceSlot, renderMarkdown } from "./markdown.mochi"
 import { allPages, groups, neighbours, Page, pagePath } from "./pages.mochi"
 import { nameProblems, preludeRows } from "./prelude"
@@ -171,52 +173,67 @@ let sectionOf : string -> Task<Section, HostError> = source =>
         )
     }
 
-/// `content/home.md` starts with the sample of the hero. Each `##` after it is one feature: its
-/// text, a link to the manual and one sample.
+let homePage : string -> Section -> Section -> [Section] -> Task<Built, HostError> = (template, hero, output, features) =>
+  let sections = [hero, output, ...features] in
+  let cases = casesOf(hero.code) in
+  let toPage = targets =>
+    {
+      name: "home",
+      path: "index.html",
+      html: documentOf(
+        template,
+        "Mochi: functional programming that plays nicely with TypeScript",
+        "A small typed language that compiles to readable JavaScript and strict TypeScript.",
+        Landing(
+          {
+            base: BASE,
+            repo: REPO,
+            cases,
+            output: {
+              id: output.id,
+              text: raw(output.text),
+              source: linesOf([], highlightMochiCode(output.code)),
+              targets
+            },
+            features: map(
+              (part: Section) =>
+                {
+                  id: part.id,
+                  text: raw(part.text),
+                  sample: raw(part.block.html)
+                },
+              features
+            )
+          }
+        )
+      ),
+      ids: map((part: Section) => part.id, sections),
+      links: Array.flatMap((part: Section) => part.links, sections),
+      problems: Array.length(cases.cases) == 3
+        ? Array.flatMap((part: Section) => part.block.problems, sections)
+        : ["the first sample must have three cases, as `.cases` in index.css"]
+    } in
+    targetsOf(output.code) |> Task.map(toPage)
+
+/// `content/home.md` starts with the sample of the hero. The first `##` shows what its sample
+/// compiles to. Each `##` after it is one feature: its text, a link to the manual and one sample.
 let homeOf : string -> string -> Task<Built, HostError> = (root, template) =>
   readText(root ++ "/content/home.md")
     |> Task.andThen(source =>
       Str.split("\n## ", source)
         |> Array.mapIndexed((part, i) => i == 0 ? part : "## " ++ part)
         |> Task.traverse(sectionOf))
-    |> Task.andThen((sections: [Section]) =>
-      let code = Array.head(sections)
-        |> Option.mapOr("", (hero: Section) => hero.code) in
-      let features = Array.drop(1, sections) in
-        targetsOf(code)
-          |> Task.map(targets =>
-            {
-              name: "home",
-              path: "index.html",
-              html: documentOf(
-                template,
-                "Mochi: functional programming that plays nicely with TypeScript",
-                "A small typed language that compiles to readable JavaScript and strict TypeScript.",
-                Landing(
-                  {
-                    base: BASE,
-                    repo: REPO,
-                    source: highlightMochiCode(code),
-                    targets,
-                    features: map(
-                      (part: Section) =>
-                        {
-                          id: part.id,
-                          text: raw(part.text),
-                          sample: raw(part.block.html)
-                        },
-                      features
-                    )
-                  }
-                )
-              ),
-              ids: map((part: Section) => part.id, features),
-              links: Array.flatMap((part: Section) => part.links, features),
-              problems: Array.flatMap(
-                (part: Section) => part.block.problems,
-                sections
-              )
-            }))
+    |> Task.andThen((sections: [Section]) => switch sections {
+      | [hero, output, ...features] => homePage(
+          template,
+          hero,
+          output,
+          features
+        )
+      | _ => Task.fail(
+          { name: "Error", message: "home.md: it needs two samples or more" }
+        )
+    })
 
 /// What is wrong in `pages`, with the links that go to no page or heading.
 export let problemsIn : [Built] -> [string] = pages =>

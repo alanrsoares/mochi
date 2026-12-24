@@ -2,112 +2,118 @@
 // components have no hooks and no event handlers.
 import { groups, pagePath } from "./pages"
 import { tokenClass } from "../src/lib/highlight"
+import { actionLink } from "../src/ui/links"
+import { Line } from "./lines.mochi"
 
 extern h<A, B, C, D> : A -> B -> C -> D = "./html" "h"
 
 type Page = { slug: string, title: string, summary: string }
 type Heading = { id: string, text: string, level: number }
-export type Span = { text: string, kind: string, start: number }
 
 export type SampleProps = {
   label: string,
-  code: [Span],
-  output: [Span],
-  error: string,
+  code: string,
+  lines: [Line],
+  output: [Line],
   playgroundHref: string
 }
 
-export type CodeProps = { spans: [Span] }
+export let partClass = part =>
+  (part.kind == "plain" ? "" : tokenClass(part.kind))
+    ++ (part.isWrong
+      ? " underline decoration-fur decoration-wavy underline-offset-4"
+      : "")
+
+/// The text of one line.
+export let CodeLine = props =>
+  <>
+    {map(
+      part => switch partClass(part) {
+        | "" => <span>{part.text}</span>
+        | className => <span className={className}>{part.text}</span>
+      },
+      props.line.parts
+    )}
+  </>
+
+export type CodeProps = { lines: [Line], className: string }
 
 export let Code : CodeProps -> VNode = props =>
   <pre
     tabIndex={0}
-    className="overflow-x-auto px-4 py-3.5 font-mono text-[0.8125rem] leading-relaxed text-ink"
+    className={"overflow-x-auto font-mono text-ink leading-relaxed "
+      ++ props.className}
   >
     <code>
       {map(
-        span =>
-          span.kind == "plain"
-            ? <span>{span.text}</span>
-            : <span className={tokenClass(span.kind)}>{span.text}</span>,
-        props.spans
+        line =>
+          <>
+            <CodeLine line={line} />
+            {"\n"}
+            {line.note == ""
+              ? <></>
+              : <span
+                className="my-2 block whitespace-pre-wrap rounded-lg bg-fur px-3.5 py-2 font-semibold text-on-fur"
+              >
+                {line.note}
+              </span>}
+          </>,
+        props.lines
       )}
     </code>
   </pre>
 
-/// One code block: its source, what the compiler says or emits, and a link that
-/// opens it in the playground. An empty string or array leaves a part out.
+/// Code that stands on its own, on the page's colour for code.
+export let slab = "rounded-panel bg-slab px-5 py-4 text-[0.875rem]"
+
+/// One code block. What the compiler says is below the line that it is about. A script adds
+/// the copy button to `data-actions`. An empty string or array leaves a part out.
 export let Sample : SampleProps -> VNode = props =>
-  <figure
-    className="manual-sample my-6 overflow-hidden rounded-panel border-2 border-line bg-foam"
-  >
-    <figcaption
-      className="flex min-h-10 items-center gap-4 border-line border-b bg-peach px-4 font-mono text-2xs text-mute"
+  <figure className="manual-sample my-6" data-code={props.code}>
+    {props.label == ""
+      ? <></>
+      : <figcaption className="mb-1.5 text-mute text-sm">
+        {props.label}
+      </figcaption>}
+    <Code lines={props.lines} className={slab} />
+    <div
+      className="mt-1 flex flex-wrap items-start gap-x-5 text-sm"
+      data-actions=""
     >
-      <span>{props.label}</span>
-      <span className="ml-auto flex items-center gap-4" data-actions="">
-        {props.playgroundHref == ""
-          ? <></>
-          : <a
-            href={props.playgroundHref}
-            className="py-2 text-fur-deep underline-offset-4 hover:underline"
+      {props.playgroundHref == ""
+        ? <></>
+        : <a href={props.playgroundHref} className={actionLink}>
+          {"Open in playground"}
+        </a>}
+      {Array.length(props.output) == 0
+        ? <></>
+        : <details className="order-last open:w-full">
+          <summary
+            className={"w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden "
+              ++ actionLink}
           >
-            {"Open in playground"}
-          </a>}
-      </span>
-    </figcaption>
-    <Code spans={props.code} />
-    {props.error == ""
-      ? <></>
-      : <pre
-        className="whitespace-pre-wrap border-line border-t-2 border-dashed px-4 py-3 font-mono text-2xs text-plum leading-relaxed"
-      >
-        {props.error}
-      </pre>}
-    {Array.length(props.output) == 0
-      ? <></>
-      : <details className="border-line border-t">
-        <summary
-          className="cursor-pointer px-4 py-2.5 font-mono text-2xs text-mute hover:text-ink"
-        >
-          {"JavaScript output"}
-        </summary>
-        <Code spans={props.output} />
-      </details>}
+            {"See the JavaScript"}
+          </summary>
+          <Code lines={props.output} className={"mt-1.5 " ++ slab} />
+        </details>}
+    </div>
   </figure>
 
 export type ExampleProps = { title: string, src: string, sourceHref: string }
 
 /// An example app that runs in the page. `apps/docs/manual/examples.ts` builds it.
 export let Example : ExampleProps -> VNode = props =>
-  <figure
-    className="my-6 overflow-hidden rounded-panel border-2 border-line bg-foam"
-  >
-    <figcaption
-      className="flex min-h-10 items-center gap-4 border-line border-b bg-peach px-4 font-mono text-2xs text-mute"
-    >
-      <span>{props.title}</span>
-      <span className="ml-auto flex items-center gap-4">
-        <a
-          href={props.sourceHref}
-          className="py-2 text-fur-deep underline-offset-4 hover:underline"
-        >
-          {"Source"}
-        </a>
-        <a
-          href={props.src}
-          className="py-2 text-fur-deep underline-offset-4 hover:underline"
-        >
-          {"Full page"}
-        </a>
-      </span>
-    </figcaption>
+  <figure className="my-6">
     <iframe
       src={props.src}
       title={props.title}
       loading="lazy"
-      className="block h-[min(44rem,80svh)] w-full"
+      className="block h-[min(44rem,80svh)] w-full rounded-panel bg-slab"
     />
+    <figcaption className="mt-1 flex flex-wrap items-center gap-x-5 text-sm">
+      <a href={props.src} className={actionLink}>{"Open on a full page"}</a>
+      <a href={props.sourceHref} className={actionLink}>{"See the source"}</a>
+    </figcaption>
   </figure>
 
 type NotePart = { text: string, code: bool }
@@ -154,7 +160,7 @@ let Sidebar = props =>
           <p className="font-display font-bold text-ink text-sm">
             {group.title}
           </p>
-          <ul className="mt-2 border-line border-l-2">
+          <ul className="mt-1">
             {map(
               page =>
                 <li>
@@ -162,13 +168,13 @@ let Sidebar = props =>
                     ? <a
                       href={props.base ++ pagePath(page.slug)}
                       ariaCurrent="page"
-                      className="-ml-0.5 block border-fur border-l-2 py-1.5 pl-4 font-semibold text-ink text-sm"
+                      className="-mx-2.5 block rounded-lg bg-fur px-2.5 py-1.5 font-semibold text-on-fur text-sm"
                     >
                       {page.title}
                     </a>
                     : <a
                       href={props.base ++ pagePath(page.slug)}
-                      className="block py-1.5 pl-4 text-mute text-sm transition-colors hover:text-ink"
+                      className="block py-1.5 text-mute text-sm transition-colors hover:text-ink"
                     >
                       {page.title}
                     </a>}
@@ -203,11 +209,12 @@ let Neighbour = props => switch props.page {
   | Some(page) => <a
       href={props.base ++ pagePath(page.slug)}
       rel={props.rel}
-      className={"group block rounded-panel border-2 border-line px-5 py-4 transition-colors hover:border-fur "
-        ++ props.align}
+      className={"group block py-3 " ++ props.align}
     >
-      <span className="block text-mute text-xs">{props.label}</span>
-      <span className="mt-1 block font-display font-semibold text-ink">
+      <span className="block text-mute text-sm">{props.label}</span>
+      <span
+        className="mt-1 block font-bold text-ink text-xl underline decoration-2 decoration-fur underline-offset-6 group-hover:decoration-ink"
+      >
         {page.title}
       </span>
     </a>
@@ -227,7 +234,7 @@ export let shell = (base, current, content) =>
     <div
       id="site-header"
       data-current={current}
-      className="sticky top-0 z-50 h-[58px] border-line border-b-2 bg-paper"
+      className="sticky top-0 z-50 h-14 bg-paper"
     >
       <a
         href={base}
@@ -257,9 +264,7 @@ export let ManualPage : ManualPageProps -> VNode = props =>
     <div
       className="mx-auto max-w-6xl px-4 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[13rem_minmax(0,1fr)_11rem]"
     >
-      <details
-        className="mt-5 rounded-panel border-2 border-line bg-foam lg:hidden"
-      >
+      <details className="mt-3 rounded-panel bg-slab lg:hidden">
         <summary className="cursor-pointer px-4 py-3 text-sm">
           <span className="text-mute">{props.group ++ " / "}</span>
           <span className="font-semibold">{props.page.title}</span>
@@ -270,24 +275,24 @@ export let ManualPage : ManualPageProps -> VNode = props =>
       </details>
       <nav ariaLabel="Manual" className="hidden lg:block">
         <div
-          className="sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto py-10"
+          className="-mx-2.5 sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto px-2.5 py-10"
         >
           <Sidebar current={props.page.slug} base={props.base} />
         </div>
       </nav>
       <main id="content" className="min-w-0 pt-8 pb-20 lg:pt-10">
         <h1
-          className="text-balance font-display font-extrabold text-4xl text-ink tracking-tight"
+          className="text-balance font-extrabold text-[clamp(2.5rem,6vw,4rem)] text-ink leading-none tracking-tighter"
         >
           {props.page.title}
         </h1>
-        <p className="mt-3 max-w-prose text-lg text-mute leading-relaxed">
+        <p className="mt-4 max-w-prose text-mute text-xl leading-snug">
           {props.page.summary}
         </p>
         <div className="manual-prose mt-8">{props.body}</div>
         <nav
           ariaLabel="Next pages"
-          className="mt-14 grid grid-cols-1 gap-4 sm:grid-cols-2"
+          className="mt-16 grid grid-cols-1 gap-x-8 sm:grid-cols-2"
         >
           <Neighbour
             page={props.prev}

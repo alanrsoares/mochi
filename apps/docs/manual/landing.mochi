@@ -1,18 +1,21 @@
 // The landing page. The samples and the text of the features are in `content/home.md`.
-import * as Layout from "./layout"
-import { Code, shell } from "./layout"
+import { primaryLink, secondaryLink, titleLink } from "../src/ui/links"
+import { Cases } from "./cases.mochi"
+import { Code, CodeLine, shell } from "./layout"
+import { Line } from "./lines.mochi"
 import { pagePath } from "./pages"
 
 extern h<A, B, C, D> : A -> B -> C -> D = "./html" "h"
 
-type Target = { id: string, label: string, code: [Layout.Span] }
+type Target = { id: string, label: string, code: [Line] }
+type Output = { id: string, text: VNode, source: [Line], targets: [Target] }
 type Feature = { id: string, text: VNode, sample: VNode }
 
 export type LandingProps = {
   base: string,
   repo: string,
-  source: [Layout.Span],
-  targets: [Target],
+  cases: Cases,
+  output: Output,
   features: [Feature]
 }
 
@@ -36,130 +39,191 @@ let paths : [Path] = [
   }
 ]
 
-let primaryLink = "inline-flex min-h-11 items-center rounded-full bg-fur px-6 font-bold text-on-fur shadow-cta transition-colors hover:bg-fur/85 focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
-let secondaryLink = "inline-flex min-h-11 items-center rounded-full border-2 border-line-strong bg-foam px-6 font-bold text-ink transition-colors hover:border-fur focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-2"
+let wide = "mx-auto max-w-6xl px-4 sm:px-6"
+let sectionTitle = "font-bold text-3xl leading-tight tracking-tight sm:text-4xl"
 
-/// The source and what it compiles to. The tabs are radio buttons, so they work
-/// with no script (`.compiled` in index.css).
-let Compiled = props =>
-  <div
-    className="compiled grid overflow-hidden rounded-panel border-2 border-line bg-foam shadow-soft lg:grid-cols-2"
-  >
-    <section ariaLabel="Mochi source" className="min-w-0">
-      <p
-        className="flex h-11 items-center border-line border-b bg-peach px-4 font-mono text-mute text-xs"
-      >
-        {"shapes.mochi"}
-      </p>
-      <Code spans={props.source} />
-    </section>
-    <fieldset
-      className="min-w-0 border-line border-t-2 lg:border-t-0 lg:border-l-2"
+/// The page starts with this case out, so that it shows what the compiler says.
+let OUT = 2
+
+let whenIn = i => show(i) ++ "-in"
+let whenOut = i => show(i) ++ "-out"
+
+let Lines = props =>
+  <>{map(line => <div><CodeLine line={line} /></div>, props.lines)}</>
+
+let caseButton = "ml-auto inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-xl border-2 px-4 font-bold font-sans text-base outline-fur outline-offset-2 peer-focus-visible:outline-2 "
+
+/// One case, with a check box that takes it out. The box and `.cases` in index.css do the
+/// work, so it needs no script.
+let Case = props =>
+  <div className="relative flex min-h-13 items-center gap-4">
+    <input
+      type="checkbox"
+      id={"case-" ++ show(props.i)}
+      ariaLabel={"Keep the case " ++ props.name}
+      checked={props.i != OUT}
+      className="peer sr-only"
+    />
+    <div data-when={whenIn(props.i)}><CodeLine line={props.line} /></div>
+    <div
+      data-when={whenOut(props.i)}
+      className="ml-[2ch] h-10 flex-1 rounded-lg border-2 border-fur-deep border-dashed"
+    />
+    <label
+      htmlFor={"case-" ++ show(props.i)}
+      data-when={whenIn(props.i)}
+      className={caseButton ++ "border-line text-ink hover:border-fur"}
     >
-      <legend className="sr-only">{"What the compiler writes"}</legend>
-      <div
-        className="flex h-11 items-stretch gap-5 border-line border-b bg-peach px-4 font-mono text-xs"
-      >
-        {map(
-          target =>
-            <span className="flex">
-              <input
-                type="radio"
-                name="target"
-                id={"target-" ++ target.id}
-                checked={target.id == "js"}
-                className="sr-only"
-              />
-              <label
-                htmlFor={"target-" ++ target.id}
-                className="flex cursor-pointer items-center border-transparent border-b-2 text-mute transition-colors hover:text-ink"
-              >
-                {target.label}
-              </label>
-            </span>,
-          props.targets
-        )}
-      </div>
+      {"Take out"}
+    </label>
+    <label
+      htmlFor={"case-" ++ show(props.i)}
+      data-when={whenOut(props.i)}
+      className={caseButton ++ "border-fur bg-fur text-on-fur hover:bg-fur/85"}
+    >
+      {"Put back"}
+    </label>
+  </div>
+
+let choiceClass = choice =>
+  "whitespace-pre-wrap px-5 py-4 font-semibold sm:px-9 "
+    ++ (choice.compiles ? "bg-ok-soft text-ok" : "bg-fur text-on-fur")
+
+let MissingCase = props =>
+  <div
+    data-theme="dark"
+    className="cases overflow-hidden rounded-[1.25rem] bg-code-surface font-mono text-ink"
+  >
+    <div
+      className="whitespace-pre-wrap px-5 py-6 text-[clamp(0.8125rem,1.9vw,1.4375rem)] leading-normal sm:px-9 sm:py-8"
+    >
       {map(
-        target =>
-          <div data-target={target.id}><Code spans={target.code} /></div>,
-        props.targets
+        line =>
+          Array.length(line.parts) == 0
+            ? <div className="h-[0.8em]" />
+            : <div><CodeLine line={line} /></div>,
+        props.cases.before
       )}
-    </fieldset>
+      {Array.mapIndexed(
+        (item, i) => <Case i={i} name={item.name} line={item.line} />,
+        props.cases.cases
+      )}
+      <Lines lines={props.cases.after} />
+    </div>
+    <div ariaLive="polite" className="text-sm leading-normal sm:text-lg">
+      {map(
+        choice =>
+          <p
+            data-when={choice.kept
+              |> Array.mapIndexed((kept, i) => kept ? whenIn(i) : whenOut(i))
+              |> Str.join(" ")}
+            className={choiceClass(choice)}
+          >
+            {choice.compiles
+              ? "It compiles. " ++ choice.message
+              : choice.message}
+          </p>,
+        props.cases.choices
+      )}
+    </div>
   </div>
 
 let Hero = props =>
-  <section className="hero-wash border-line border-b-2">
-    <div className="mx-auto max-w-6xl px-4 pt-12 pb-16 sm:px-6 lg:pt-16">
-      <div className="grid items-center gap-10 lg:grid-cols-[1.25fr_1fr]">
-        <div>
-          <h1
-            className="text-balance font-display font-extrabold text-4xl leading-hero tracking-tight sm:text-5xl"
-          >
-            {"Functional programming that plays nicely with TypeScript"}
-          </h1>
-          <p className="mt-5 max-w-xl text-lg text-mute leading-relaxed">
-            {"Mochi is a small typed language. It finds your types, catches the case you forgot, and compiles to JavaScript that you can read."}
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a
-              href={props.base ++ pagePath("quick-start")}
-              className={primaryLink}
-            >
-              {"Get started"}
-            </a>
-            <a href={props.base ++ "playground.html"} className={secondaryLink}>
-              {"Try it in the browser"}
-            </a>
-          </div>
-        </div>
-        <img
-          src={props.base ++ "illustrations/mochi_coder_mascot.webp"}
-          alt="Mochi, a corgi, at a keyboard"
-          width={1376}
-          height={768}
-          className="hidden aspect-video w-full rounded-frame border-2 border-line object-cover shadow-soft lg:block"
-        />
-      </div>
-      <div className="mt-12">
-        <Compiled source={props.source} targets={props.targets} />
+  <section className={wide ++ " pt-8 lg:pt-12"}>
+    <div className="flex flex-wrap items-end justify-between gap-x-8">
+      <h1
+        className="mb-6 font-extrabold text-[clamp(2.75rem,8.4vw,6.5rem)] leading-none tracking-tighter lg:mb-10"
+      >
+        {"Forget a case."}
+        <br />
+        {"Mochi names it."}
+      </h1>
+      <img
+        src={props.base ++ "logo.webp"}
+        alt="Mochi, a round corgi"
+        width={640}
+        height={640}
+        className="-mb-5 relative ml-auto w-32 sm:w-44 lg:w-60"
+      />
+    </div>
+    <MissingCase cases={props.cases} />
+    <div
+      className="mt-8 flex flex-wrap items-center justify-between gap-x-12 gap-y-6"
+    >
+      <p className="max-w-[34em] text-xl leading-normal">
+        {"Mochi is a small typed language. It finds your types, catches the case you forgot, and compiles to JavaScript that you can read."}
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <a href={props.base ++ pagePath("quick-start")} className={primaryLink}>
+          {"Get started"}
+        </a>
+        <a href={props.base ++ "playground.html"} className={secondaryLink}>
+          {"Open the playground"}
+        </a>
       </div>
     </div>
   </section>
 
-let Paths = props =>
-  <nav ariaLabel="Where to start" className="mx-auto max-w-6xl px-4 sm:px-6">
-    <ul className="grid gap-4 md:grid-cols-3">
-      {map(
-        path =>
-          <li>
-            <a
-              href={props.base ++ path.href}
-              className="block h-full rounded-panel border-2 border-line bg-foam px-6 py-5 transition-colors hover:border-fur focus-visible:outline-2 focus-visible:outline-fur"
-            >
-              <span className="block font-bold font-display text-lg">
-                {path.title}
-              </span>
-              <span className="mt-1.5 block text-mute text-sm leading-relaxed">
-                {path.body}
-              </span>
-            </a>
-          </li>,
-        paths
-      )}
-    </ul>
-  </nav>
+/// A source and what it compiles to. The tabs are radio buttons, so they work with no script
+/// (`.compiled` in index.css).
+let Compiled = props =>
+  <section ariaLabelledBy={props.output.id} className={wide}>
+    <div className="manual-prose">{props.output.text}</div>
+    <div className="compiled mt-6 grid gap-x-14 gap-y-4 lg:grid-cols-[5fr_7fr]">
+      <Code
+        lines={props.output.source}
+        className="min-w-0 text-[0.9375rem] lg:pt-14"
+      />
+      <fieldset className="min-w-0">
+        <legend className="sr-only">{"What the compiler writes"}</legend>
+        <div className="flex h-11 items-stretch gap-6">
+          {map(
+            target =>
+              <span className="flex">
+                <input
+                  type="radio"
+                  name="target"
+                  id={"target-" ++ target.id}
+                  checked={target.id == "js"}
+                  className="sr-only"
+                />
+                <label
+                  htmlFor={"target-" ++ target.id}
+                  className="flex cursor-pointer items-center border-transparent border-b-3 text-mute transition-colors hover:text-ink"
+                >
+                  {target.label}
+                </label>
+              </span>,
+            props.output.targets
+          )}
+        </div>
+        {map(
+          target =>
+            <div data-target={target.id} className="mt-3">
+              <Code
+                lines={target.code}
+                className="rounded-panel bg-slab px-5 py-4 text-[0.875rem]"
+              />
+            </div>,
+          props.output.targets
+        )}
+      </fieldset>
+    </div>
+  </section>
 
+/// The samples have no plate here: the page has one, for the first sample.
 let Features = props =>
-  <div className="mx-auto max-w-6xl divide-y-2 divide-line px-4 sm:px-6">
+  <div className={wide ++ " space-y-16 lg:space-y-20"}>
     {map(
       feature =>
         <section
           ariaLabelledBy={feature.id}
-          className="grid items-start gap-x-14 gap-y-6 py-12 lg:grid-cols-[5fr_7fr]"
+          className="grid items-start gap-x-14 gap-y-5 lg:grid-cols-[5fr_7fr]"
         >
           <div className="manual-prose">{feature.text}</div>
-          <div className="min-w-0 [&_.manual-sample]:my-0">
+          <div
+            className="min-w-0 [&_.manual-sample]:my-0 [&_pre]:bg-transparent [&_pre]:p-0 [&_pre]:text-[0.9375rem] lg:[&_pre]:pt-1.5"
+          >
             {feature.sample}
           </div>
         </section>,
@@ -167,23 +231,39 @@ let Features = props =>
     )}
   </div>
 
-let Status = props =>
-  <section className="border-line border-y-2 bg-peach">
-    <div
-      className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-14 sm:px-6 lg:grid-cols-[1fr_auto]"
-    >
-      <div>
-        <h2 className="font-display font-extrabold text-3xl tracking-tight">
-          {"Early, and it compiles itself"}
-        </h2>
-        <p className="mt-3 max-w-2xl leading-relaxed">
-          {"The compiler is written in Mochi, and the TypeScript that it writes for itself has no tsc --strict errors. The packages are not on npm yet and the syntax can still change, so try it on something small first."}
-        </p>
-      </div>
-      <a href={props.repo} className={secondaryLink}>
-        {"See the source on GitHub"}
-      </a>
+let Paths = props =>
+  <nav ariaLabelledBy="start" className="bg-peach py-12 lg:py-14">
+    <div className={wide}>
+      <h2 id="start" className={sectionTitle}>
+        {"Where do you want to start?"}
+      </h2>
+      <ul className="mt-6 grid gap-x-14 gap-y-6 md:grid-cols-3">
+        {map(
+          path =>
+            <li>
+              <a
+                href={props.base ++ path.href}
+                className={"text-xl " ++ titleLink}
+              >
+                {path.title}
+              </a>
+              <p className="mt-2 text-mute leading-relaxed">{path.body}</p>
+            </li>,
+          paths
+        )}
+      </ul>
     </div>
+  </nav>
+
+let Status = props =>
+  <section className={wide ++ " py-14 lg:py-20"}>
+    <h2 className={sectionTitle}>{"Early, and it compiles itself"}</h2>
+    <p className="mt-3 mb-6 max-w-2xl leading-relaxed">
+      {"The compiler is written in Mochi, and the TypeScript that it writes for itself has no tsc --strict errors. The packages are not on npm yet and the syntax can still change, so try it on something small first."}
+    </p>
+    <a href={props.repo} className={secondaryLink}>
+      {"See the source on GitHub"}
+    </a>
   </section>
 
 export let Landing : LandingProps -> VNode = props =>
@@ -191,9 +271,12 @@ export let Landing : LandingProps -> VNode = props =>
     props.base,
     "",
     <main id="content">
-      <Hero base={props.base} source={props.source} targets={props.targets} />
-      <div className="py-12"><Paths base={props.base} /></div>
-      <Features features={props.features} />
+      <Hero base={props.base} cases={props.cases} />
+      <div className="space-y-16 py-20 lg:space-y-24 lg:py-28">
+        <Compiled output={props.output} />
+        <Features features={props.features} />
+      </div>
+      <Paths base={props.base} />
       <Status repo={props.repo} />
     </main>
   )

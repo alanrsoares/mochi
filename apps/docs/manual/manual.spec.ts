@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { runTask } from "../src/lib/task";
+import { casesOf } from "./cases.mochi";
 import { h, raw, toHtml } from "./html";
 import { type Fence, fenceSlot, renderMarkdown } from "./markdown.mochi";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
@@ -66,7 +67,27 @@ test("a false comment, a broken sample and a fail sample that compiles are probl
   expect((await mochi("let a = 1", "mochi,fail")).problems).toHaveLength(1);
   const failed = await mochi('let a = 1 + "1"', "mochi,fail");
   expect(failed.problems).toEqual([]);
-  expect(failed.sample.error).toContain("TypeError");
+  expect(failed.sample.lines[0]?.note).toBe('cannot unify number with "1"');
+});
+
+test("a message is below its line, and marks the code that it is about", async () => {
+  const { sample } = await mochi('let a = 1\nlet b = a + "1"\nlet c = 2', "mochi,fail");
+  expect(sample.lines.map(({ note }) => note !== "")).toEqual([false, true, false]);
+  const wrong = sample.lines.flatMap(({ parts }) => parts.filter(({ isWrong }) => isWrong));
+  expect(wrong.map(({ text }) => text)).toEqual(['"1"']);
+});
+
+test("each choice of cases has what the compiler says about it", () => {
+  const { before, cases, after, choices } = casesOf(
+    "type T = | A | B(string)\n\nlet f = t => switch t {\n  | A => 1\n  | B(_) => 2\n}",
+  );
+  expect([before.length, cases.map(({ name }) => name), after.length]).toEqual([3, ["A", "B"], 1]);
+  expect(choices).toEqual([
+    { kept: [true, true], compiles: true, message: "f: T -> number" },
+    { kept: [true, false], compiles: false, message: "non-exhaustive switch on 'T': missing B" },
+    { kept: [false, true], compiles: false, message: "non-exhaustive switch on 'T': missing A" },
+    { kept: [false, false], compiles: false, message: "switch needs at least one | arm" },
+  ]);
 });
 
 test("only a sample with no import opens in the playground", async () => {

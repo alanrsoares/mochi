@@ -3,31 +3,6 @@
 // styled-cva factories (ADR 0009). Call-form only.
 import { tw } from "@mochi/plugin-styled-cva/tw"
 
-export let BadgeShell = tw.div(
-  "inline-flex items-center gap-2 px-3 py-1 font-mono text-2xs font-bold"
-    ++ " uppercase tracking-wider rounded-full border-2 shadow-sm",
-  {
-    variants: {
-      $tone: {
-        rose: "text-fur-deep bg-fur-subtle border-fur-border",
-        amber: "text-plum bg-lavender-subtle border-lavender",
-        emerald: "text-ok bg-ok-soft border-ok-border"
-      }
-    },
-    defaultVariants: { $tone: "rose" }
-  }
-)
-
-export let BadgePulse = tw.aside(
-  "size-1.5 rounded-full",
-  {
-    variants: {
-      $tone: { rose: "bg-fur", amber: "bg-lavender-deep", emerald: "bg-ok" }
-    },
-    defaultVariants: { $tone: "rose" }
-  }
-)
-
 export let NavLink = tw.a("hover:text-fur-deep transition-colors")
 
 export let SectionEyebrow = tw.div(
