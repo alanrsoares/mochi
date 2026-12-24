@@ -11,6 +11,7 @@ import "@mochi/bun/preload";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { repoPath } from "../../../scripts/lib";
+import { runTask } from "../src/lib/task";
 import type { Fence } from "./markdown.mochi";
 
 // The preload must be in place before the first `.mochi` import.
@@ -18,7 +19,7 @@ const { allPages, groups, neighbours, pagePath } = await import("./pages.mochi")
 const { Example, ManualPage, PreludeList, Sample } = await import("./layout.mochi");
 const { forLayout, fromLayout, raw, toHtml } = await import("./html");
 const { fenceSlot, renderMarkdown } = await import("./markdown.mochi");
-const { fileProblems, sampleOf, targetsOf } = await import("./samples");
+const { fileProblems, sampleOf, targetsOf } = await import("./samples.mochi");
 const { Landing } = await import("./landing.mochi");
 const { exampleTitles } = await import("./examples");
 const { nameProblems, preludeRows } = await import("./prelude.mochi");
@@ -79,8 +80,8 @@ const blockOf = async (fence: Fence): Promise<Block> => {
     });
     return { html: toHtml(fromLayout(node)), ids: [], problems: [] };
   }
-  const { sample, problems } = await sampleOf(BASE, fence);
-  const node = Sample({ ...sample, code: [...sample.code], output: [...sample.output] });
+  const { sample, problems } = await runTask(sampleOf(BASE, fence));
+  const node = Sample(sample);
   return {
     html: toHtml(fromLayout(node)),
     ids: [],
@@ -98,7 +99,7 @@ const build = async (page: Page) => {
   );
   const problems = [
     ...blocks.flatMap((block) => block.problems),
-    ...(await fileProblems(fences)),
+    ...(await runTask(fileProblems(fences))),
     ...(page.slug === "prelude" ? nameProblems(fences) : []),
   ];
   const vnode = ManualPage({
@@ -145,7 +146,7 @@ const buildHome = async () => {
     base: BASE,
     repo: REPO,
     source: [...highlightMochiCode(hero.fence.code)],
-    targets: [...(await targetsOf(hero.fence.code))],
+    targets: await runTask(targetsOf(hero.fence.code)),
     features: features.map(({ id, text, block }) => ({
       id,
       text: forLayout(raw(text)),

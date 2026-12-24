@@ -11,3 +11,10 @@ import type { Result, Task } from "@mochi/compiler/runtime";
 
 export { err, ok } from "@onrails/result";
 export type { Result, Task };
+
+/** The value of `task`. Its error is thrown, for a script or a test that must stop there. */
+export const runTask = async <A, E>(task: Task<A, E>): Promise<A> => {
+  const result = await task();
+  if (result._tag === "Err") throw new Error("the task failed", { cause: result.error });
+  return result.value;
+};

@@ -14,7 +14,7 @@ type Token = { tag: string, value: string, start: number, end: number }
 
 /// Closed token shape — pins bootstrap/TS schemes (open-row link mismatch
 /// under Array.append([]) / spread, same class as packages/compiler/src/infer/scc.mochi ADR note).
-type SpanTok = { text: string, kind: string, start: number }
+export type SpanTok = { text: string, kind: string, start: number }
 
 let keywords = Set.fromArray(
   ["let", "type", "extern", "switch", "loop", "recur", "do", "import", "export"]
@@ -86,7 +86,7 @@ export let tokenClass = kind => switch kind {
 }
 
 /// Plain span sentinel: `start: -1` means no byte offset (a gap).
-let plainSpan = (text, start) => { text, kind: "plain", start }
+export let plainSpan = (text, start) => { text, kind: "plain", start }
 
 /// The text between two tokens: space, and the comments that the lexer drops.
 let gapSpan = text =>

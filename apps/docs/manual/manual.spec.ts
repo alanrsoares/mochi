@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
+import { runTask } from "../src/lib/task";
 import { h, raw, toHtml } from "./html";
-import { fenceSlot, renderMarkdown } from "./markdown.mochi";
+import { type Fence, fenceSlot, renderMarkdown } from "./markdown.mochi";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
 import { nameProblems, preludeRows } from "./prelude.mochi";
-import { claimsOf, fileProblems, sampleOf } from "./samples";
+import { claimsOf, fileProblems, sampleOf } from "./samples.mochi";
 
-const mochi = (code: string, language = "mochi") => sampleOf("/", { language, code });
+const mochi = (code: string, language = "mochi") => runTask(sampleOf("/", { language, code }));
+const problemsOf = (fences: Fence[]) => runTask(fileProblems(fences));
 
 test("h escapes text and attributes, and maps DOM names", () => {
   const node = h("a", { className: "x", ariaLabel: 'a "b"', hidden: true, key: "k" }, [
@@ -76,8 +78,8 @@ test("only a sample with no import opens in the playground", async () => {
 test("the files of one page are checked together", async () => {
   const lib = { language: "mochi:lib.mochi", code: "export let a = 1" };
   const main = (code: string) => ({ language: "mochi:main.mochi", code });
-  expect(await fileProblems([lib, main('import { a } from "./lib"\nlet b = a + 1')])).toEqual([]);
-  expect(await fileProblems([lib, main('import { c } from "./lib"')])).toHaveLength(1);
+  expect(await problemsOf([lib, main('import { a } from "./lib"\nlet b = a + 1')])).toEqual([]);
+  expect(await problemsOf([lib, main('import { c } from "./lib"')])).toHaveLength(1);
 });
 
 test("reading order", () => {

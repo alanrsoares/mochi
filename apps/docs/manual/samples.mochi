@@ -1,0 +1,243 @@
+"use open"
+
+// The code blocks of the manual. Each one is compiled, so a sample that stops working stops
+// the build. The language of the fence says what to expect:
+//
+// - `mochi`: it compiles. A comment `// => value` states the value of the binding before it,
+//   and the value is checked.
+// - `mochi,fail`: it does not compile. The page shows the compiler's message.
+// - `mochi:math.mochi`: a file. The files of one page are checked together.
+
+import {
+  SpanTok,
+  highlightJsCode,
+  highlightMochiCode,
+  plainSpan
+} from "../src/lib/highlight.mochi"
+import { encodeSharedCode } from "../src/lib/shared-code.mochi"
+import { Fence } from "./markdown.mochi"
+
+export type Sample = {
+  label: string,
+  code: [SpanTok],
+  output: [SpanTok],
+  error: string,
+  playgroundHref: string
+}
+export type SampleOutcome = { sample: Sample, problems: [string] }
+export type Target = { id: string, label: string, code: [SpanTok] }
+export type Claim = { name: string, value: string }
+
+extern type Diagnostic
+extern type Program
+extern type Nothing
+type Targets = { js: string, ts: string, dts: string }
+
+extern compile : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "compile"
+extern compileTargets : string -> { runtime: bool } -> Result<Targets, [Diagnostic]> = "@mochi/compiler" "compileTargets"
+extern formatError : Diagnostic -> string -> string = "@mochi/compiler" "formatError"
+extern messageOf : Diagnostic -> string = get "message"
+extern checkGraph : string -> string -> (string -> Promise<string>) -> Promise<Result<Nothing, [Diagnostic]>> = "@mochi/compiler/graph" "checkGraph"
+extern format : string -> { parser: string, printWidth: number } -> Promise<string> = "prettier" "format"
+extern programOf : string -> string -> Program = new "Function"
+/// The first argument is `this`, and the second is `h`.
+extern run : Program -> string -> (() -> ()) -> Result<[bool], HostError> = try send "call"
+extern encodeUri : string -> string = global "encodeURIComponent"
+extern found : string -> Promise<string> = global "Promise" "resolve"
+extern missing : string -> Promise<string> = global "Promise" "reject"
+
+let jsLanguage = Regex.make("^(js|ts|tsx|json)$", "")
+let claimLine = Regex.make("// => .+$", "gm")
+let topLevel = Regex.make("(^|\\n)(export )?$", "")
+let letName = Regex.make("^let (\\w+)", "")
+let exportWord = Regex.make("^export ", "gm")
+let importLine = Regex.make("^import ", "m")
+let fileLanguage = Regex.make("^mochi:(.+)$", "")
+
+/// The first group of `regex` in `text`.
+let groupOf = (regex, text) => switch Regex.find(regex, text) {
+  | Some({ groups: [Some(group), ..._] }) => Some(group)
+  | _ => None
+}
+
+let labelOf = language => switch language {
+  | "bash" => "terminal"
+  | "js" => "JavaScript"
+  | "ts" => "TypeScript"
+  | "tsx" => "TypeScript"
+  | "json" => "JSON"
+  | _ => language
+}
+
+let highlight = (language, code) =>
+  Str.startsWith("mochi", language)
+    ? highlightMochiCode(code)
+    : Regex.test(jsLanguage, language)
+    ? highlightJsCode(code)
+    : [plainSpan(code, -1)]
+
+let formatted = (parser, printWidth, code) =>
+  Task.fromPromise(() => format(code, { parser, printWidth }))
+    |> Task.map(text => highlightJsCode(Str.trim(text)))
+
+let targetOf = ((id, label, output)) =>
+  formatted("typescript", 60, output) |> Task.map(code => { id, label, code })
+
+/// Each text output of the compiler for `code`, as the landing page shows them.
+export let targetsOf : string -> Task<[Target], HostError> = code => switch compileTargets(code, { runtime: false }) {
+  | Err(_) => Task.of([])
+  | Ok({ js, ts, dts }) => Task.traverse(
+      targetOf,
+      [
+        ("js", "JavaScript", js),
+        ("ts", "TypeScript", ts),
+        ("dts", "Declarations", dts)
+      ]
+    )
+}
+
+let claimsIn = (name, comment) =>
+  Regex.findAll(claimLine, comment)
+    |> map(line =>
+      {
+        name,
+        value: Str.slice(6, Str.length(line.text), line.text) |> Str.trim
+      })
+
+/// Each `// => value`, with the name of the `let` that it is about. The tokens tell a comment
+/// from a string that has `// =>` in it.
+export let claimsOf : string -> [Claim] = code =>
+  let step = (state: { name: string, claims: [Claim] }, span: SpanTok) =>
+    let isLet = span.kind == "keyword" && span.text == "let" && Regex.test(
+      topLevel,
+      Str.slice(0, span.start, code)
+    ) in
+      span.kind == "comment"
+        ? {
+          ...state,
+          claims: [...state.claims, ...claimsIn(state.name, span.text)]
+        }
+        : isLet
+        ? {
+          ...state,
+          name: groupOf(letName, Str.slice(span.start, Str.length(code), code))
+            |> Option.unwrapOr("")
+        }
+        : state in
+  let last = reduce(step, { name: "", claims: [] }, highlightMochiCode(code)) in
+    last.claims
+
+/// `claim`, made longer until the sample does not have it.
+let freeName : string -> string -> string = (code, name) =>
+  Str.contains(name, code) ? freeName(code, name ++ "_") : name
+
+/// The claims that are false, or that do not compile.
+let falseClaims = code =>
+  let claims = claimsOf(code) in
+  let claim = freeName(code, "claim") in
+  // `==` and not `eq`, which a sample can define again.
+  let checks = claims
+    |> Array.mapIndexed((c, i) =>
+      "let "
+        ++ claim
+        ++ show(i)
+        ++ " = ("
+        ++ c.name
+        ++ ") == ("
+        ++ c.value
+        ++ ")") in
+  let names = claims
+    |> Array.mapIndexed((_, i) => claim ++ show(i))
+    |> Str.join(", ") in
+    claims == []
+      ? []
+      : switch compile(Str.join("\n", [code, ...checks])) {
+        | Err(errors) => map(
+            e => "in a \"// =>\" comment: " ++ messageOf(e),
+            errors
+          )
+        | Ok(js) => let body = Regex.replace(exportWord, "", js)
+            ++ "\nreturn ["
+            ++ names
+            ++ "];" in
+            switch programOf("h", body)->run("", () => ()) {
+              | Err(e) => ["it does not run: " ++ e.message]
+              | Ok(results) => claims
+                  |> Array.mapIndexed((c, i) =>
+                    Array.get(i, results) == Some(true)
+                      ? []
+                      : [c.name ++ " is not " ++ c.value])
+                  |> Array.flatMap(problems => problems)
+            }
+      }
+
+/// With no import, the playground can run it.
+let playgroundHref = (base, code, js) =>
+  Regex.test(importLine, js)
+    ? Task.of("")
+    : encodeSharedCode(code)
+      |> Task.map(shared =>
+        base ++ "playground.html?code=" ++ encodeUri(shared))
+      |> Task.recover(_ => Task.of(""))
+
+let compiled = (base, code, sample: Sample) => switch compileTargets(code, { runtime: false }) {
+  | Err(errors) => Task.of(
+      { sample, problems: map(e => formatError(e, code), errors) }
+    )
+  | Ok({ js }) => let! output = formatted("babel", 78, js) in
+    let! href = playgroundHref(base, code, js) in
+      Task.of(
+        {
+          sample: { ...sample, output, playgroundHref: href },
+          problems: falseClaims(code)
+        }
+      )
+}
+
+let rejected = (code, sample: Sample) => switch compile(code) {
+  | Err(errors) => {
+      sample: {
+        ...sample,
+        error: errors |> map(e => formatError(e, code)) |> Str.join("\n")
+      },
+      problems: []
+    }
+  | Ok(_) => { sample, problems: ["it compiles, but the fence says `fail`"] }
+}
+
+export let sampleOf : string -> Fence -> Task<SampleOutcome, HostError> = (base, { language, code }) =>
+  let sample = {
+    label: language == "mochi,fail"
+      ? "does not compile"
+      : groupOf(fileLanguage, language) |> Option.unwrapOr(labelOf(language)),
+    code: highlight(language, code),
+    output: [],
+    error: "",
+    playgroundHref: ""
+  } in
+    switch language {
+      | "mochi" => compiled(base, code, sample)
+      | "mochi,fail" => Task.of(rejected(code, sample))
+      | _ => Task.of({ sample, problems: [] })
+    }
+
+/// The errors of a page's `mochi:<file>` blocks, checked as one program.
+export let fileProblems : [Fence] -> Task<[string], HostError> = fences =>
+  let files = fences
+    |> Array.flatMap((f: Fence) => switch groupOf(fileLanguage, f.language) {
+      | Some(file) => [(file, f.code)]
+      | None => []
+    }) in
+  let sources = Map.fromEntries(files) in
+  let read = path => switch Map.get(Str.slice(1, Str.length(path), path), sources) {
+    | Some(code) => found(code)
+    | None => missing("no such file " ++ path)
+  } in
+  let problemsOf = ((file, code)) =>
+    Task.fromPromise(() => checkGraph("/" ++ file, code, read))
+      |> Task.map(result => switch result {
+        | Ok(_) => []
+        | Err(errors) => map(e => file ++ ": " ++ messageOf(e), errors)
+      }) in
+    Task.traverse(problemsOf, files)
+      |> Task.map(Array.flatMap(errors => errors))
