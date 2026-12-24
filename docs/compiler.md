@@ -148,7 +148,9 @@ vectors and each swizzle, and `infer/vectors.mochi` writes them as records of nu
 backend reads them ([ADR 0281](adr/0281-operators-on-vectors.md),
 [ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)). It does the same for a call of
 `mochi:gpu` with vectors. That module is `gpu/gpu.mochi`, and `resolveImport` in `module/host.mjs`
-finds it ([ADR 0283](adr/0283-the-compiler-supplies-mochi-gpu.md)). `==` on two values of
+finds it ([ADR 0283](adr/0283-the-compiler-supplies-mochi-gpu.md)). A type does not keep the size of
+`[Vec3; 10]`. It stays in the AST as `TySized`, and `infer/sized-arrays.mochi` checks the record
+around it. `==` on two values of
 one closed record type compares the fields
 ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)); `%` calls the prelude's
 `mod`, which is floored. The main difference is that some generic nested patterns need a

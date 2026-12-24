@@ -48,6 +48,7 @@ export type TypeExpr =
   | { _tag: "TyApp"; ctor: string; args: TypeExpr[]; span: Span }
   | { _tag: "TyTuple"; elems: TypeExpr[]; span: Span }
   | { _tag: "TyList"; elem: TypeExpr; span: Span }
+  | { _tag: "TySized"; elem: TypeExpr; size: number; sizeSpan: Span; span: Span }
   | { _tag: "TyQual"; alias: string; name: string; nameSpan: Span; args: TypeExpr[]; span: Span }
   | { _tag: "TyLit"; value: string; span: Span }
   | { _tag: "TyUnion"; members: TypeExpr[]; span: Span }

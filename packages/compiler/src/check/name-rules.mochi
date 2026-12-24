@@ -226,7 +226,7 @@ let repeatErrs = (what, names) =>
 let repeatsInParams = (params, sp) =>
   [
     ...repeatErrs("parameter", Array.flatMap(p => paramNames(sp, p), params)),
-    ...params |> Array.flatMap(paramAnnots) |> Array.flatMap(repeatsInWritten)
+    ...params |> Array.flatMap(paramAnnots) |> Array.flatMap(writtenErrs)
   ]
 
 let paramAnnots = p => switch p {
@@ -259,14 +259,21 @@ let repeatsInFields = (fields: [Ast.AliasField]) =>
       |> map(f => { name: f.name, span: f.nameSpan })
   )
 
-// The record types without a name inside a written type.
-let repeatsInWritten = te =>
+// The rules of a written type: a record type in it names each field once, and
+// `writtenTypeExprs` has removed each `[T; n]` that is in its place.
+let writtenErrs = te =>
   [
     ...switch te {
       | Ast.TyFields(fields, _) => repeatsInFields(fields)
+      | Ast.TySized(_, _, _, sp) => [
+          checkErr(
+            "an array with a size can only be a field of a declared record type, as in 'type Uniforms = { points: [Vec3; 10] }'",
+            sp
+          )
+        ]
       | _ => []
     },
-    ...Array.flatMap(repeatsInWritten, typeChildren(te))
+    ...Array.flatMap(writtenErrs, typeChildren(te))
   ]
 
 // The fields of a declared record, and the labels of each constructor.
@@ -356,6 +363,6 @@ export let nameErrs = stmts =>
     ...Array.flatMap(stmtWordErrs, stmts),
     ...duplicateErrs(stmts),
     ...Array.flatMap(repeatsInType, stmts),
-    ...Array.flatMap(repeatsInWritten, writtenTypeExprs(stmts)),
+    ...Array.flatMap(writtenErrs, writtenTypeExprs(stmts)),
     ...Array.flatMap(repeatsInExpr, stmtExprs(stmts))
   ]

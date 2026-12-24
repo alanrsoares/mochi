@@ -373,6 +373,10 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
       const { elem, span } = $match;
       return Ast.TyList(qualifyTe(elem, qualify), span);
     }
+    case "TySized": {
+      const { elem, size, sizeSpan, span } = $match;
+      return Ast.TySized(qualifyTe(elem, qualify), size, sizeSpan, span);
+    }
     case "TyQual": {
       const { alias, name, nameSpan, args, span } = $match;
       return Ast.TyQual(

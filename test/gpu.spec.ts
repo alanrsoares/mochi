@@ -1,6 +1,7 @@
 // The module `mochi:gpu` (ADR 0283): its types and errors, and the same values as JS and as wasm.
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { emitDts } from "@mochi/compiler";
 import { checkGraph, inferEntryGraphTypes } from "@mochi/compiler/graph";
 import { buildModulesTsWith, buildModulesWith, buildWasmWith } from "@mochi/compiler/module";
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
@@ -75,6 +76,32 @@ describe("errors", () => {
   });
 });
 
+describe("an array with a size (ADR 0282)", () => {
+  const uniforms = (imports: string, fields: string) =>
+    checkGraph(ENTRY, `${imports}\ntype U = { ${fields} }`, read);
+
+  test.each([
+    ['import { Vec3 } from "mochi:gpu"', "a: [Vec3; 10], b: Vec3"],
+    ['import * as Gpu from "mochi:gpu"', "a: [Gpu.Vec3; 10], b: Gpu.Vec3"],
+    ['import { Rings } from "./gpu-shapes.mochi"', "...Rings, b: [number; 2]"],
+  ])("%s", async (imports, fields) => {
+    expect((await uniforms(imports, fields))._tag).toBe("Ok");
+    const checked = await uniforms(imports, `${fields}, name: string`);
+    if (checked._tag === "Ok") throw new Error("no error");
+    expect(checked.error.map((e) => e.message)).toEqual([
+      expect.stringContaining("the field 'name' cannot be a uniform"),
+    ]);
+  });
+
+  test("a file without its module graph gives no error for an imported type", () => {
+    for (const src of [
+      'import { Vec3 } from "mochi:gpu"\ntype U = { a: [Vec3; 10] }',
+      'import * as Gpu from "mochi:gpu"\ntype U = { a: [Gpu.Vec3; 10] }',
+    ])
+      expect(emitDts(src)._tag).toBe("Ok");
+  });
+});
+
 test("a call on vectors is one record, and the output names the compiler's package", () => {
   const built = buildModulesWith(SHAPES, opts);
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
@@ -96,7 +123,7 @@ test("wasm gives the values of JS", async () => {
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
   const module = wasmModule(built.value);
   const wasm = new WebAssembly.Instance(module, wasmImports(module)).exports;
-  const names = ["boxAt", "unit", "light", "blend", "wave", "piped"] as const;
+  const names = ["boxAt", "unit", "light", "blend", "wave", "piped", "rings"] as const;
   type Shape = (x: number, y: number) => number;
   const js: Record<(typeof names)[number], Shape> = await import(SHAPES);
   for (const name of names)

@@ -306,6 +306,11 @@ const letAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
       : ([] as TypeExpr[]))(e),
   ..._Array_flatMap(letAnnots, children(e)),
 ];
+const sizeAllowed: (f: AliasField) => TypeExpr = (f: AliasField) =>
+  ((_v) =>
+    _v._tag === "TySized" && (({ elem }) => !f.spread)(_v)
+      ? (({ elem }) => elem)(_v)
+      : ((te) => te)(_v))(f.fieldType);
 export const writtenTypeExprs: (stmts: Stmt[]) => TypeExpr[] = (stmts: Stmt[]) =>
   _Array_flatMap((s: Stmt) => {
     const $match = s;
@@ -336,7 +341,7 @@ export const writtenTypeExprs: (stmts: Stmt[]) => TypeExpr[] = (stmts: Stmt[]) =
           ..._Option_match(
             alias,
             () => [] as TypeExpr[],
-            (fields) => map((f: AliasField) => f.fieldType, fields),
+            (fields) => map(sizeAllowed, fields),
           ),
           ..._Option_match(
             aliasType,

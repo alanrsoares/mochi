@@ -342,3 +342,19 @@ testEach("an element that never closes ends at the next declaration", [
       )
   | Err(_) => false |> ok
 })
+
+// A shader printer reads the size from the declared type (ADR 0282).
+test("an array with a size keeps the size and its span", () => {
+  let src = "type U = { a: [Vec3; 10] }";
+  let size = switch lex(src) |> Result.flatMap(parse) {
+    | Ok([Ast.SType(_, _, _, _, Some([{ fieldType: Ast.TySized(_, n, at, sp) }]), _, _, _, _)]) => Some((
+        n,
+        at.start,
+        at.end,
+        sp.start,
+        sp.end
+      ))
+    | _ => None
+  };
+  assertEq(Some((10, 21, 23, 14, 24)), size)
+})

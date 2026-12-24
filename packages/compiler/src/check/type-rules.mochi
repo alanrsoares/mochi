@@ -170,6 +170,13 @@ let letAnnots = e =>
     ...Array.flatMap(letAnnots, children(e))
   ]
 
+// A field of a declared record is the only place for `[T; n]` (ADR 0282), so there
+// the rules see the type of its items. `name-rules.mochi` rejects every other one.
+let sizeAllowed = (f: Ast.AliasField) => switch f.fieldType {
+  | Ast.TySized(elem, _, _, _) when !f.spread => elem
+  | te => te
+}
+
 // The type expressions a program WRITES — the positions typeExprToType lowers.
 // `let … in` annotations included; parameter annotations are not (`paramAnnots`).
 export let writtenTypeExprs = stmts =>
@@ -184,7 +191,7 @@ export let writtenTypeExprs = stmts =>
       | Ast.SType(_, _, _, ctors, alias, aliasType, _, _, _) => [
           ...Array.flatMap(c => map(f => f.fieldType, c.fields), ctors),
           ...switch alias {
-            | Some(fields) => map(f => f.fieldType, fields)
+            | Some(fields) => map(sizeAllowed, fields)
             | None => []
           },
           ...switch aliasType { | Some(te) => [te] | None => [] }

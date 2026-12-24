@@ -133,6 +133,10 @@ const typeExprDoc: (t: TypeExpr) => Doc = (t: TypeExpr) => {
       const { elem } = $match;
       return cat([txt("["), typeExprDoc(elem), txt("]")]);
     }
+    case "TySized": {
+      const { elem, size } = $match;
+      return cat([txt("["), typeExprDoc(elem), txt(`; ${show(size)}]`)]);
+    }
     case "TyQual": {
       const { alias, name, args } = $match;
       return appliedDoc(`${alias}.${name}`, map(typeExprDoc, args));

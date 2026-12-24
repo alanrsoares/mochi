@@ -1,6 +1,6 @@
 import type { AliasField, TypeExpr } from "./ast";
 
-import { _Str_join, _curry, length, map } from "@mochi/compiler/runtime";
+import { _Str_join, _curry, length, map, show } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
 import { strLit } from "../lexer/str-scan";
@@ -30,6 +30,10 @@ export const showTypeExpr: (te: TypeExpr) => string = (te: TypeExpr) => {
     case "TyList": {
       const { elem } = $match;
       return `[${showTypeExpr(elem)}]`;
+    }
+    case "TySized": {
+      const { elem, size } = $match;
+      return `[${showTypeExpr(elem)}; ${show(size)}]`;
     }
     case "TyQual": {
       const { alias, name, args } = $match;

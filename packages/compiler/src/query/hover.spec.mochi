@@ -36,6 +36,15 @@ test("a field of a record type without a name hovers as a property", () =>
       assertEq(Some("type { x: [number] }"), syntax(src, 12))
     })
 
+test("an array with a size hovers with it", () =>
+  let src = "type U = { a: [number; 3] }" in
+    do {
+      assertEq(Some("type [number; 3]"), syntax(src, 23));
+      assertEq(Some("type number"), syntax(src, 16));
+      assertEq(Some("(property) a: [number; 3]"), syntax(src, 11));
+      assertEq(Some(src), syntax(src, 5))
+    })
+
 test("a declaration hovers with its doc, a ctor with its scheme", () =>
   let src = "/// Two.\ntype T = A | B(x: number)" in
     do {

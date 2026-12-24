@@ -83,6 +83,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "let-groups",
       "infer-expr",
       "literal-switches",
+      "sized-arrays",
       "infer",
       "lexer",
       "module",

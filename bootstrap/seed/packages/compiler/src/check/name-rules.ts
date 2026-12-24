@@ -333,7 +333,7 @@ const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] => [
     "parameter",
     _Array_flatMap((p: LamParam) => paramNames(sp, p), params),
   ),
-  ..._Array_flatMap(repeatsInWritten, _Array_flatMap(paramAnnots, params)),
+  ..._Array_flatMap(writtenErrs, _Array_flatMap(paramAnnots, params)),
 ];
 const paramAnnots: (p: LamParam) => TypeExpr[] = (p: LamParam) =>
   ((_v) =>
@@ -375,10 +375,19 @@ const repeatsInFields: (fields: AliasField[]) => PErr[] = (fields: AliasField[])
       filter((f: AliasField) => !f.spread, fields),
     ),
   );
-const repeatsInWritten: (te: TypeExpr) => PErr[] = (te: TypeExpr) => [
+const writtenErrs: (te: TypeExpr) => PErr[] = (te: TypeExpr) => [
   ...((_v) =>
-    _v._tag === "TyFields" ? (({ fields }) => repeatsInFields(fields))(_v) : ([] as PErr[]))(te),
-  ..._Array_flatMap(repeatsInWritten, typeChildren(te)),
+    _v._tag === "TyFields"
+      ? (({ fields }) => repeatsInFields(fields))(_v)
+      : _v._tag === "TySized"
+        ? (({ span: sp }) => [
+            checkErr(
+              "an array with a size can only be a field of a declared record type, as in 'type Uniforms = { points: [Vec3; 10] }'",
+              sp,
+            ),
+          ])(_v)
+        : ([] as PErr[]))(te),
+  ..._Array_flatMap(writtenErrs, typeChildren(te)),
 ];
 const repeatsInType: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
   const $match = stmt;
@@ -538,6 +547,6 @@ export const nameErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => [
   ..._Array_flatMap(stmtWordErrs, stmts),
   ...duplicateErrs(stmts),
   ..._Array_flatMap(repeatsInType, stmts),
-  ..._Array_flatMap(repeatsInWritten, writtenTypeExprs(stmts)),
+  ..._Array_flatMap(writtenErrs, writtenTypeExprs(stmts)),
   ..._Array_flatMap(repeatsInExpr, stmtExprs(stmts)),
 ];

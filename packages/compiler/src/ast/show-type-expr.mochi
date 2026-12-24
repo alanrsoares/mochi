@@ -16,6 +16,7 @@ export let showTypeExpr = te => switch te {
   | Ast.TyApp(ctor, args, _) => "${ctor}<${joinWith(showTypeExpr, ", ", args)}>"
   | Ast.TyTuple(elems, _) => "(${joinWith(showTypeExpr, ", ", elems)})"
   | Ast.TyList(elem, _) => "[${showTypeExpr(elem)}]"
+  | Ast.TySized(elem, size, _, _) => "[${showTypeExpr(elem)}; ${show(size)}]"
   | Ast.TyQual(alias, name, _, args, _) => let head = "${alias}.${name}" in
       Array.length(args) == 0
         ? head

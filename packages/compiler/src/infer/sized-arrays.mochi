@@ -1,0 +1,111 @@
+// An array with a size, `[Vec3; 10]`, is only for a record that can be the uniforms
+// of a shader (ADR 0282). `type-scope.mochi` knows what each field stands for, so the
+// rule runs here and not in the checker.
+
+import * as Ast from "../ast/ast.mochi"
+import { showTypeExpr } from "../ast/show-type-expr.mochi"
+import { typeSpan } from "../ast/spans.mochi"
+import { typeErrHelp } from "./infer-err.mochi"
+import * as Start from "./initial-env.mochi"
+import { isUpperStart, typeExprToType } from "./schemes.mochi"
+import * as Schemes from "./schemes.mochi"
+import { mkSt, RowEmpty, RowExtend, TyCon, TyRecord } from "./types.mochi"
+
+let isSized = (f: Ast.AliasField) => switch f.fieldType {
+  | Ast.TySized(_, _, _, _) => true
+  | _ => false
+}
+
+// A number, a `bool`, or a closed record of them.
+let isShaderValue = t => switch t {
+  | TyCon(name, _) => name == "number" || name == "bool"
+  | TyRecord(row) => isShaderRow(row)
+  | _ => false
+}
+
+let isShaderRow = row => switch row {
+  | RowEmpty => true
+  | RowExtend(_, t, false, rest) => isShaderValue(t) && isShaderRow(rest)
+  | _ => false
+}
+
+let isUniform = (name, t, unsized) => switch t {
+  | TyCon("Array", [item]) => isShaderValue(
+      item
+    ) && !Array.contains(name, unsized)
+  | _ => isShaderValue(t)
+}
+
+// The first field that cannot be a uniform. `unsized` names the fields that the
+// record writes with no size: a type does not keep the size of an array.
+let badField = (row, unsized) => switch row {
+  | RowExtend(name, t, optional, rest) => !optional && isUniform(
+      name,
+      t,
+      unsized
+    )
+      ? badField(rest, unsized)
+      : Some(name)
+  | _ => None
+}
+
+let recordErrs = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasInfo>) => switch Array.find(isSized, fields) {
+  | None => []
+  | Some(sized) => let sp = typeSpan(sized.fieldType) in
+    let (t, _, _) = typeExprToType(
+      Ast.TyFields(fields, sp),
+      #{},
+      mkSt(0),
+      aliases,
+      Set.fromArray([])
+    ) in
+    let unsized = fields
+      |> filter(f => !f.spread && !isSized(f))
+      |> map(f => f.name) in
+    let bad = switch t {
+      | TyRecord(row) => badField(row, unsized)
+      | _ => None
+    } in
+      switch bad {
+        | None => []
+        | Some(name) => [
+            typeErrHelp(
+              "'${showTypeExpr(sized.fieldType)}' needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform",
+              sp,
+              "a uniform is a number, a bool, a closed record of them, or an array of them with a size"
+            )
+          ]
+      }
+}
+
+// Is each type that the module imports known? In a file without its module graph, or
+// next to a dependency with errors, an imported name can stand for any type.
+let importsKnown = (stmts, imports: Start.ModuleImports) =>
+  stmts
+    |> Array.every(s => switch s {
+      | Ast.SImport(names, from, _) => names
+          |> Array.every((n: Ast.Name) =>
+            !isUpperStart(
+              n.name
+            ) || Map.has(
+              n.name,
+              imports.reg.ctors
+            ) || (Map.get(from, imports.named)
+              |> Option.exists(dep => Set.has(n.name, dep.types))))
+      | Ast.SImportNs(alias, _, _) => Map.has(alias.name, imports.quals)
+      | _ => true
+    })
+
+/// An error for each record type that has an array with a size and a field that
+/// cannot be a uniform.
+export let sizedArrayErrs = (stmts, imports: Start.ModuleImports, aliases: Map<string, Schemes.AliasInfo>) =>
+  importsKnown(stmts, imports)
+    ? stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SType(_, _, _, _, Some(fields), _, _, _, _) => recordErrs(
+            fields,
+            aliases
+          )
+        | _ => []
+      })
+    : []

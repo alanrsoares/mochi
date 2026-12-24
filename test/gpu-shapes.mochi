@@ -50,3 +50,15 @@ export let wave = (x: number, y: number) =>
     s.x * 10 + s.y + Gpu.length(v4(x, y, 1, 1))
 
 export let piped = (x: number, y: number) => v2(x, y) |> length |> max(_, 1)
+
+export type Rings = { uRings: [Vec3; 10], uTime: number }
+
+let nearest = (u: Rings, p: Vec3) =>
+  Array.reduce(
+    (d, ring: Vec3) => Gpu.min(d, length(p - ring) + u.uTime),
+    100,
+    u.uRings
+  )
+
+export let rings = (x: number, y: number) =>
+  nearest({ uRings: [v3(1, 2, 3), v3(x, 0, y)], uTime: 0.5 }, v3(x, y, 1))

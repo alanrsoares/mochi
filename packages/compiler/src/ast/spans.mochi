@@ -72,6 +72,7 @@ export let typeSpan = (t: Ast.TypeExpr) => switch t {
   | Ast.TyApp(_, _, sp) => sp
   | Ast.TyTuple(_, sp) => sp
   | Ast.TyList(_, sp) => sp
+  | Ast.TySized(_, _, _, sp) => sp
   | Ast.TyQual(_, _, _, _, sp) => sp
   | Ast.TyLit(_, sp) => sp
   | Ast.TyUnion(_, sp) => sp

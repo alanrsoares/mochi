@@ -1,0 +1,141 @@
+// An array with a size, for the uniforms of a shader (ADR 0282).
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  dts,
+  errorOf,
+  errorsOf,
+  errorSpan,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  ts,
+  typeOf
+} from "./support.mochi"
+
+type Point = { x: number, y: number }
+type Uniforms = { uPoints: [Point; 3], uTime: number }
+
+test("its value is a plain array of any length", () => {
+  let widths = (u: Uniforms) => u.uPoints |> map(p => p.x);
+  assertEq(
+    [1, 2],
+    widths({ uPoints: [{ x: 1, y: 0 }, { x: 2, y: 0 }], uTime: 0 })
+  );
+  assertEq([], widths({ uPoints: [], uTime: 0 }))
+})
+
+test("for inference it is the array without the size", () =>
+  assertEq(
+    typeOf("f", "type U = { a: [number] }\nlet f = (u: U) => u.a"),
+    typeOf("f", "type U = { a: [number; 4] }\nlet f = (u: U) => u.a")
+  ))
+
+let P = "type P = { x: number, y: number }\n"
+
+testEach("a record of these fields can be the uniforms", [
+  "a: [number; 1]",
+  "a: [bool; 2], b: bool",
+  "a: [int; 2], b: float",
+  "a: [P; 10], b: P",
+  "a: [{ at: P, on: bool }; 2]",
+  "a: [P; 10], b: [number; 3]",
+  "...P, a: [P; 10]",
+  "...B, a: [P; 10]",
+  "...N, a: [P; 10], name: number"
+], fields =>
+  assertEq(
+    "",
+    errorOf(
+      "${P}type B = { b: [P; 2] }\ntype N = { name: string }\ntype U = { ${fields} }"
+    )
+  ))
+
+testEach("another field gives an error that names it", [
+  ("name", "name: string, a: [P; 10]"),
+  ("a", "a: [string; 10]"),
+  ("a", "a: [Option<number>; 10]"),
+  ("a", "a: [{ x?: number }; 10]"),
+  ("a", "a?: [P; 10]"),
+  ("t", "a: [P; 10], t?: number"),
+  ("xs", "a: [P; 10], xs: [number]"),
+  ("f", "a: [P; 10], f: number -> number"),
+  ("p", "a: [P; 10], p: { name: string }"),
+  ("t", "a: [P; 10], t: t"),
+  ("name", "...N, a: [P; 10]")
+], ((name, fields)) =>
+  has(
+    "needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform",
+    errorOf("${P}type N = { name: string }\ntype U<t> = { ${fields} }")
+  ))
+
+test("that error is at the array", () =>
+  assertEq(
+    Some((28, 39)),
+    errorSpan("type U = { name: string, a: [number; 3] }")
+  ))
+
+let misplaced = "check: an array with a size can only be a field of a declared record type, as in 'type Uniforms = { points: [Vec3; 10] }'"
+
+testEach("another place gives an error", [
+  ("let a : [number; 3] = []", (8, 19)),
+  ("type A = [number; 3]", (9, 20)),
+  ("type A = | A([number; 3])", (13, 24)),
+  ("let f = (a: [number; 3]) => a", (12, 23)),
+  ("let f = (~a: [number; 3] = []) => a", (13, 24)),
+  ("let f = x => let a : [number; 3] = [] in x", (21, 32)),
+  ("let f = (u: { a: [number; 3] }) => u", (17, 28)),
+  ("extern f : [number; 3] -> number = \"m\" \"f\"", (11, 22)),
+  ("type U = { a: [[number; 3]; 2] }", (15, 26)),
+  ("type U = { a: Option<[number; 3]> }", (21, 32)),
+  ("type U = { ...[number; 3] }", (14, 25))
+], ((src, span)) => {
+  assertEq(misplaced, errorOf(src));
+  assertEq(Some(span), errorSpan(src))
+})
+
+testEach("a wrong size gives an error at the size", [
+  ("0", (23, 24)),
+  ("-3", (23, 25)),
+  ("2.5", (23, 26)),
+  ("2.0", (23, 26)),
+  ("010", (23, 26)),
+  ("n", (23, 24)),
+  ("\"3\"", (23, 26)),
+  ("", (23, 24))
+], ((size, span)) => {
+  let src = "type U = { a: [number; ${size}] }";
+  assertEq(
+    "parse: the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
+    errorOf(src)
+  );
+  assertEq(Some(span), errorSpan(src))
+})
+
+test("the parser goes on after a wrong size", () =>
+  assertEq(
+    [
+      "parse: the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
+      "parse: unexpected token rparen"
+    ],
+    errorsOf("type U = { a: [number; 0] }\nlet b = 1\nlet c = )")
+  ))
+
+test("the output has a plain array", () => {
+  let src = "export type U = { a: [number; 3] }\nexport let f = (u: U) => u.a";
+  has("const f = (u) => u.a;", js(src));
+  has("a: number[]", dts(src));
+  has("a: number[]", ts(src))
+})
+
+testEach(
+  "the formatter keeps it",
+  ["type U = { a: [Vec3; 10], t: number }\n", "type U = { a: [G.Vec3; 10] }\n"],
+  isFormatted
+)
+
+test("the formatter sets its spaces", () =>
+  assertEq(
+    "type U = { a: [Vec3; 10] }\n",
+    formatted("type U = {a:[ Vec3;10 ]}")
+  ))
