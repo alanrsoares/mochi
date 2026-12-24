@@ -314,6 +314,7 @@ Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
   `match`, `delay`, `all`, `race` and `traverse` behave as on JS. `all` settles
   `Err` on the first failure, keeps input order, and aborts the other
   children's signal. `race` settles on the first task to settle.
+- `Regex` is a diagnostic on wasm ([ADR 0279](adr/0279-regular-expressions-in-the-prelude.md)).
 - `Task.fromPromise` and an extern with `try`, `nullable`, `curried`, `meta` or `lazy`
   are diagnostics on wasm ([ADR 0278](adr/0278-an-extern-says-how-its-host-fails.md)).
 - An extern that returns a `Task` gives the JS backend's thunk. The task

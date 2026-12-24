@@ -43,6 +43,11 @@ const res = (t: Type, e: Type): Type => tCon("Result", [t, e]);
 const task = (t: Type, e: Type): Type => tCon("Task", [t, e]);
 const promise = (t: Type): Type => tCon("Promise", [t]);
 const abortSignal: Type = tCon("AbortSignal", []);
+const regex: Type = tCon("Regex", []);
+/** One match: a group that took no part is `None` (ADR 0279). */
+const regexMatch: Type = tRecord(
+  rExtend("text", tString, rExtend("index", tNumber, rExtend("groups", arr(opt(tString)), rEmpty))),
+);
 /** What a host threw or rejected with. A signature writes it `HostError` (ADR 0278). */
 const hostError: Type = tRecord(rExtend("name", tString, rExtend("message", tString, rEmpty)));
 
@@ -311,6 +316,16 @@ export const preludeNamespaces: Record<string, Record<string, Type>> = {
     chars: tArrow(tString, arr(tString)), // s -> [string] (code-point split)
     toNumber: tArrow(tString, opt(tNumber)), // s -> Option number (None if NaN)
   },
+  // JavaScript regular expressions (ADR 0279). The subject comes last.
+  Regex: {
+    make: tArrow(tString, tArrow(tString, regex)), // pattern -> flags -> Regex  (throws)
+    parse: tArrow(tString, tArrow(tString, res(regex, hostError))), // pattern -> flags -> Result Regex HostError
+    test: tArrow(regex, tArrow(tString, tBool)), // r -> s -> bool
+    find: tArrow(regex, tArrow(tString, opt(regexMatch))), // r -> s -> Option match
+    findAll: tArrow(regex, tArrow(tString, arr(regexMatch))), // r -> s -> [match]
+    replace: tArrow(regex, tArrow(tString, tArrow(tString, tString))), // r -> repl -> s -> string
+    replaceWith: tArrow(regex, tArrow(tArrow(regexMatch, tString), tArrow(tString, tString))), // r -> (match -> string) -> s -> string
+  },
 };
 
 /** `Ns.member` → JS identifier codegen emits. Array reuses eager defs; List → `_List_*`. */
@@ -444,6 +459,15 @@ export const namespaceRuntime: Record<string, Record<string, string>> = {
     fromCode: "_Str_fromCode",
     chars: "_Str_chars",
     toNumber: "_Str_toNumber",
+  },
+  Regex: {
+    make: "_Regex_make",
+    parse: "_Regex_parse",
+    test: "_Regex_test",
+    find: "_Regex_find",
+    findAll: "_Regex_findAll",
+    replace: "_Regex_replace",
+    replaceWith: "_Regex_replaceWith",
   },
 };
 

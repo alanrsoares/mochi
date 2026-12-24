@@ -1,0 +1,95 @@
+// The `Regex` namespace (ADR 0279).
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, ts } from "./support.mochi"
+
+let word = Regex.make("[a-z]+", "")
+let pair = Regex.make("(\\w)=(\\d)?", "g")
+
+testEach("test", [
+  (word, "12 ab", true),
+  (word, "12", false),
+  (Regex.make("^TEA", "i"), "tea time", true)
+], ((r, text, want)) => assertEq(want, Regex.test(r, text)))
+
+test("a call does not depend on the calls before it", () => {
+  let twice = ["a=1", "a=1"];
+  assertEq([true, true], twice |> map(Regex.test(pair)));
+  assertEq(
+    [Some("a=1"), Some("a=1")],
+    twice |> map(s => Regex.find(pair, s) |> Option.map(m => m.text))
+  );
+  assertEq([1, 1], twice |> map(s => Array.length(Regex.findAll(pair, s))))
+})
+
+test("find gives the first match, its place and its groups", () => {
+  assertEq(
+    Some({ text: "b=2", index: 3, groups: [Some("b"), Some("2")] }),
+    Regex.find(pair, "-- b=2 c=3")
+  );
+  assertEq(
+    Some({ text: "b=", index: 0, groups: [Some("b"), None] }),
+    "b=" |> Regex.find(pair)
+  );
+  assertEq(None, Regex.find(pair, "--"))
+})
+
+test("find sees the text before the match", () => {
+  assertEq(
+    Some(3),
+    Regex.find(Regex.make("(?<=b)a", ""), "a ba") |> Option.map(m => m.index)
+  );
+  assertEq(
+    Some(2),
+    Regex.find(Regex.make("^b", "m"), "a\nb") |> Option.map(m => m.index)
+  )
+})
+
+test("findAll finds each match, with and without g", () => {
+  let places = r => Regex.findAll(r, "ab 1 cd") |> map(m => (m.text, m.index));
+  assertEq([("ab", 0), ("cd", 5)], places(word));
+  assertEq(places(word), places(Regex.make("[a-z]+", "g")));
+  assertEq(3, Array.length(Regex.findAll(Regex.make("", ""), "ab")))
+})
+
+test("replace changes each match, and its text has no special characters", () => {
+  assertEq("$& 1 $&", Regex.replace(word, "$&", "ab 1 cd"));
+  assertEq("-a-b-", Regex.replace(Regex.make("", ""), "-", "ab"));
+  assertEq(
+    "  | a\n  | b",
+    "a\nb" |> Regex.replace(Regex.make("^", "gm"), "  | ")
+  );
+  assertEq(
+    "AB@0 1 CD@5",
+    "ab 1 cd"
+      |> Regex.replaceWith(word, m => "${Str.toUpper(m.text)}@${show(m.index)}")
+  )
+})
+
+test("parse gives the error of a wrong pattern", () => {
+  assertEq(
+    Ok(true),
+    Regex.parse("a", "") |> Result.map(r => Regex.test(r, "a"))
+  );
+  assertEq(
+    Err("SyntaxError"),
+    Regex.parse("(", "") |> Result.map(_ => 0) |> Result.mapErr(e => e.name)
+  );
+  assertEq(
+    Err("SyntaxError"),
+    Regex.parse("a", "?") |> Result.map(_ => 0) |> Result.mapErr(e => e.name)
+  )
+})
+
+test("two are equal when their pattern and flags are", () => {
+  assertEq(true, Regex.make("a", "i") == Regex.make("a", "i"));
+  assertEq(false, Regex.make("a", "") == Regex.make("b", ""));
+  assertEq(false, Regex.make("a", "") == Regex.make("a", "i"))
+})
+
+test("the type is RegExp in TypeScript, and its name is taken", () => {
+  has(
+    "(r: RegExp) => boolean",
+    ts("export let f = (r: Regex) => Regex.test(r, \"a\")")
+  );
+  has("'Regex' is a reserved", errorOf("extern type Regex"))
+})

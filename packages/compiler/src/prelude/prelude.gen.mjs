@@ -4509,6 +4509,352 @@ const _namespaces = {
         ]
       }
     }
+  },
+  "Regex": {
+    "make": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "string",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "string",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Regex",
+          "args": []
+        }
+      }
+    },
+    "parse": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "string",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "string",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Result",
+          "args": [
+            {
+              "_tag": "TyCon",
+              "name": "Regex",
+              "args": []
+            },
+            {
+              "_tag": "TyRecord",
+              "row": {
+                "_tag": "RowExtend",
+                "label": "name",
+                "fieldType": {
+                  "_tag": "TyCon",
+                  "name": "string",
+                  "args": []
+                },
+                "optional": false,
+                "rest": {
+                  "_tag": "RowExtend",
+                  "label": "message",
+                  "fieldType": {
+                    "_tag": "TyCon",
+                    "name": "string",
+                    "args": []
+                  },
+                  "optional": false,
+                  "rest": {
+                    "_tag": "RowEmpty"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "test": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "Regex",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "string",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "bool",
+          "args": []
+        }
+      }
+    },
+    "find": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "Regex",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "string",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Option",
+          "args": [
+            {
+              "_tag": "TyRecord",
+              "row": {
+                "_tag": "RowExtend",
+                "label": "text",
+                "fieldType": {
+                  "_tag": "TyCon",
+                  "name": "string",
+                  "args": []
+                },
+                "optional": false,
+                "rest": {
+                  "_tag": "RowExtend",
+                  "label": "index",
+                  "fieldType": {
+                    "_tag": "TyCon",
+                    "name": "number",
+                    "args": []
+                  },
+                  "optional": false,
+                  "rest": {
+                    "_tag": "RowExtend",
+                    "label": "groups",
+                    "fieldType": {
+                      "_tag": "TyCon",
+                      "name": "Array",
+                      "args": [
+                        {
+                          "_tag": "TyCon",
+                          "name": "Option",
+                          "args": [
+                            {
+                              "_tag": "TyCon",
+                              "name": "string",
+                              "args": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "optional": false,
+                    "rest": {
+                      "_tag": "RowEmpty"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "findAll": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "Regex",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "string",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Array",
+          "args": [
+            {
+              "_tag": "TyRecord",
+              "row": {
+                "_tag": "RowExtend",
+                "label": "text",
+                "fieldType": {
+                  "_tag": "TyCon",
+                  "name": "string",
+                  "args": []
+                },
+                "optional": false,
+                "rest": {
+                  "_tag": "RowExtend",
+                  "label": "index",
+                  "fieldType": {
+                    "_tag": "TyCon",
+                    "name": "number",
+                    "args": []
+                  },
+                  "optional": false,
+                  "rest": {
+                    "_tag": "RowExtend",
+                    "label": "groups",
+                    "fieldType": {
+                      "_tag": "TyCon",
+                      "name": "Array",
+                      "args": [
+                        {
+                          "_tag": "TyCon",
+                          "name": "Option",
+                          "args": [
+                            {
+                              "_tag": "TyCon",
+                              "name": "string",
+                              "args": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "optional": false,
+                    "rest": {
+                      "_tag": "RowEmpty"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "replace": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "Regex",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "string",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyFn",
+          "from": {
+            "_tag": "TyCon",
+            "name": "string",
+            "args": []
+          },
+          "to": {
+            "_tag": "TyCon",
+            "name": "string",
+            "args": []
+          }
+        }
+      }
+    },
+    "replaceWith": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "Regex",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyFn",
+          "from": {
+            "_tag": "TyRecord",
+            "row": {
+              "_tag": "RowExtend",
+              "label": "text",
+              "fieldType": {
+                "_tag": "TyCon",
+                "name": "string",
+                "args": []
+              },
+              "optional": false,
+              "rest": {
+                "_tag": "RowExtend",
+                "label": "index",
+                "fieldType": {
+                  "_tag": "TyCon",
+                  "name": "number",
+                  "args": []
+                },
+                "optional": false,
+                "rest": {
+                  "_tag": "RowExtend",
+                  "label": "groups",
+                  "fieldType": {
+                    "_tag": "TyCon",
+                    "name": "Array",
+                    "args": [
+                      {
+                        "_tag": "TyCon",
+                        "name": "Option",
+                        "args": [
+                          {
+                            "_tag": "TyCon",
+                            "name": "string",
+                            "args": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "optional": false,
+                  "rest": {
+                    "_tag": "RowEmpty"
+                  }
+                }
+              }
+            }
+          },
+          "to": {
+            "_tag": "TyCon",
+            "name": "string",
+            "args": []
+          }
+        },
+        "to": {
+          "_tag": "TyFn",
+          "from": {
+            "_tag": "TyCon",
+            "name": "string",
+            "args": []
+          },
+          "to": {
+            "_tag": "TyCon",
+            "name": "string",
+            "args": []
+          }
+        }
+      }
+    }
   }
 };
 const _namespaceRuntime = {
@@ -4641,6 +4987,15 @@ const _namespaceRuntime = {
     "fromCode": "_Str_fromCode",
     "chars": "_Str_chars",
     "toNumber": "_Str_toNumber"
+  },
+  "Regex": {
+    "make": "_Regex_make",
+    "parse": "_Regex_parse",
+    "test": "_Regex_test",
+    "find": "_Regex_find",
+    "findAll": "_Regex_findAll",
+    "replace": "_Regex_replace",
+    "replaceWith": "_Regex_replaceWith"
   }
 };
 const _preludeJsDefs = {
@@ -4919,6 +5274,22 @@ const _preludeJsDefs = {
   "_Str_fromCode": "const _Str_fromCode = (n) => String.fromCharCode(n);",
   "_Str_chars": "const _Str_chars = (s) => [...s];",
   "_Str_toNumber": "const _Str_toNumber = (s) => {\n  const n = Number(s);\n  return Number.isNaN(n) ? None : Some(n);\n};",
+  "_Regex_make$": "const _Regex_make$ = (pattern, flags) => Object.assign(new RegExp(pattern, flags), { pattern, options: flags });",
+  "_Regex_make": "const _Regex_make = _curry(2, _Regex_make$);",
+  "_Regex_parse$": "const _Regex_parse$ = (pattern, flags) => _try(() => _Regex_make(pattern, flags));",
+  "_Regex_parse": "const _Regex_parse = _curry(2, _Regex_parse$);",
+  "_Regex_test$": "const _Regex_test$ = (r, s) => s.search(r) >= 0;",
+  "_Regex_test": "const _Regex_test = _curry(2, _Regex_test$);",
+  "_regexMatch": "const _regexMatch = (m) => ({\n  text: m[0],\n  index: m.index,\n  groups: m.slice(1).map(_opt)\n});",
+  "_regexAll": "const _regexAll = (r, s) => [\n  ...s.matchAll(r.global ? r : new RegExp(r.source, `${r.flags}g`))\n];",
+  "_Regex_findAll$": "const _Regex_findAll$ = (r, s) => _regexAll(r, s).map(_regexMatch);",
+  "_Regex_findAll": "const _Regex_findAll = _curry(2, _Regex_findAll$);",
+  "_Regex_find$": "const _Regex_find$ = (r, s) => {\n  const at = s.search(r);\n  if (at < 0)\n    return None;\n  const y = new RegExp(r.source, `${r.flags.replace(/[gy]/g, \"\")}y`);\n  y.lastIndex = at;\n  return Some(_regexMatch(y.exec(s)));\n};",
+  "_Regex_find": "const _Regex_find = _curry(2, _Regex_find$);",
+  "_Regex_replaceWith$": "const _Regex_replaceWith$ = (r, f, s) => {\n  let out = \"\";\n  let end = 0;\n  for (const m of _regexAll(r, s)) {\n    out += s.slice(end, m.index) + f(_regexMatch(m));\n    end = m.index + m[0].length;\n  }\n  return out + s.slice(end);\n};",
+  "_Regex_replaceWith": "const _Regex_replaceWith = _curry(3, _Regex_replaceWith$);",
+  "_Regex_replace$": "const _Regex_replace$ = (r, repl, s) => _Regex_replaceWith(r, () => repl, s);",
+  "_Regex_replace": "const _Regex_replace = _curry(3, _Regex_replace$);",
   "_Task_of": "const _Task_of = (x) => () => Promise.resolve(Ok(x));",
   "_Task_fail": "const _Task_fail = (e) => () => Promise.resolve(Err(e));",
   "_Task_map$": "const _Task_map$ = (f, t) => (signal) => t(signal).then((r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r);",
@@ -5745,6 +6116,65 @@ const _runtimeDeps = {
     "Some",
     "None",
     "Number"
+  ],
+  "_Regex_make$": [
+    "Object",
+    "RegExp"
+  ],
+  "_Regex_make": [
+    "_curry",
+    "_Regex_make$"
+  ],
+  "_Regex_parse$": [
+    "_try",
+    "_Regex_make"
+  ],
+  "_Regex_parse": [
+    "_curry",
+    "_Regex_parse$"
+  ],
+  "_Regex_test": [
+    "_curry",
+    "_Regex_test$"
+  ],
+  "_regexMatch": [
+    "_opt"
+  ],
+  "_regexAll": [
+    "RegExp"
+  ],
+  "_Regex_findAll$": [
+    "_regexMatch",
+    "_regexAll"
+  ],
+  "_Regex_findAll": [
+    "_curry",
+    "_Regex_findAll$"
+  ],
+  "_Regex_find$": [
+    "Some",
+    "None",
+    "_regexMatch",
+    "RegExp"
+  ],
+  "_Regex_find": [
+    "_curry",
+    "_Regex_find$"
+  ],
+  "_Regex_replaceWith$": [
+    "_regexMatch",
+    "_regexAll"
+  ],
+  "_Regex_replaceWith": [
+    "_curry",
+    "_Regex_replaceWith$"
+  ],
+  "_Regex_replace$": [
+    "_Regex_replaceWith"
+  ],
+  "_Regex_replace": [
+    "_curry",
+    "_Regex_replace$"
   ],
   "_Task_of": [
     "Ok",

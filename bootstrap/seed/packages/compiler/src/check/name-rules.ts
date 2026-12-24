@@ -77,6 +77,7 @@ const reservedNames: string[] = [
   "Result",
   "Task",
   "Str",
+  "Regex",
 ];
 const redeclarableTypes: string[] = ["Option", "Result"];
 const namespaceErrs: <C>(

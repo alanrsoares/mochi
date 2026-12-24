@@ -114,6 +114,22 @@ Str.fromCode The character with a code.
 Str.toNumber Reads a number. Text that is not a number gives `None`, and empty text gives `Some(0)`.
 ```
 
+## Regex
+
+A pattern has the syntax of JavaScript. In a string, write each `\` two times: `Regex.make("\\d+", "")`. The second argument has the flags, such as `"i"`.
+
+A match is a record: `text`, `index` and `groups`. A group is an `Option`, because it can take no part in the match.
+
+```prelude
+Regex.make Makes a regular expression. A wrong pattern stops the program, so use it for a pattern that you write.
+Regex.parse The same, as a `Result`. Use it for a pattern that a user writes.
+Regex.test True if the text has a match.
+Regex.find The first match, if there is one.
+Regex.findAll All the matches.
+Regex.replace Puts a text in the place of each match.
+Regex.replaceWith The same, with a function that gives the text for a match.
+```
+
 ## Option
 
 See [Option and Result](option-and-result).

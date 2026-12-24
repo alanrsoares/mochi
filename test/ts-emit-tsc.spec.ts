@@ -77,6 +77,16 @@ export let allBig = [1, 2] |> Array.every(x => x > 1)
 export let shifted = Array.mapIndexed(add)
 export let ranked = (rows: [Row]) => rows |> Array.mapIndexed((row, i) => { name: row.name, rank: i + 1 })
 export let pairs = Array.mapIndexed(x => i => (i, x), ["a"])`,
+  // ADR 0279: whole calls, partial calls, and a match with its groups.
+  regex: `
+let word = Regex.make("([a-z])([0-9])?", "i")
+export let isWord = Regex.test(word)
+export let first = (s: string) => Regex.find(word, s) |> Option.map(m => m.index)
+export let digits = (s: string) => Regex.findAll(word, s) |> Array.flatMap(m => switch m.groups { | [_, Some(d)] => [d] | _ => [] })
+export let loud = Regex.replaceWith(word, m => Str.toUpper(m.text))
+export let gone = (s: string) => s |> Regex.replace(word, "")
+export let safe = (p: string) => Regex.parse(p, "") |> Result.mapErr(e => e.message)
+export let same : Regex -> bool = r => r == word`,
   // ADR 0260: a scan reads the raw element, whose type is not the `Option`'s.
   arrayScan: `
 type Size = { w: number, h: number }

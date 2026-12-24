@@ -1122,6 +1122,154 @@ export const namespaces = new Map([
       ],
     ]),
   ],
+  [
+    "Regex",
+    new Map([
+      [
+        "make",
+        Types.TyFn(
+          Types.TyCon("string", [] as Ty[]),
+          Types.TyFn(Types.TyCon("string", [] as Ty[]), Types.TyCon("Regex", [] as Ty[])),
+        ),
+      ],
+      [
+        "parse",
+        Types.TyFn(
+          Types.TyCon("string", [] as Ty[]),
+          Types.TyFn(
+            Types.TyCon("string", [] as Ty[]),
+            Types.TyCon("Result", [
+              Types.TyCon("Regex", [] as Ty[]),
+              Types.TyRecord(
+                Types.RowExtend(
+                  "name",
+                  Types.TyCon("string", [] as Ty[]),
+                  false,
+                  Types.RowExtend(
+                    "message",
+                    Types.TyCon("string", [] as Ty[]),
+                    false,
+                    Types.RowEmpty,
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ],
+      [
+        "test",
+        Types.TyFn(
+          Types.TyCon("Regex", [] as Ty[]),
+          Types.TyFn(Types.TyCon("string", [] as Ty[]), Types.TyCon("bool", [] as Ty[])),
+        ),
+      ],
+      [
+        "find",
+        Types.TyFn(
+          Types.TyCon("Regex", [] as Ty[]),
+          Types.TyFn(
+            Types.TyCon("string", [] as Ty[]),
+            Types.TyCon("Option", [
+              Types.TyRecord(
+                Types.RowExtend(
+                  "text",
+                  Types.TyCon("string", [] as Ty[]),
+                  false,
+                  Types.RowExtend(
+                    "index",
+                    Types.TyCon("number", [] as Ty[]),
+                    false,
+                    Types.RowExtend(
+                      "groups",
+                      Types.TyCon("Array", [
+                        Types.TyCon("Option", [Types.TyCon("string", [] as Ty[])]),
+                      ]),
+                      false,
+                      Types.RowEmpty,
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ],
+      [
+        "findAll",
+        Types.TyFn(
+          Types.TyCon("Regex", [] as Ty[]),
+          Types.TyFn(
+            Types.TyCon("string", [] as Ty[]),
+            Types.TyCon("Array", [
+              Types.TyRecord(
+                Types.RowExtend(
+                  "text",
+                  Types.TyCon("string", [] as Ty[]),
+                  false,
+                  Types.RowExtend(
+                    "index",
+                    Types.TyCon("number", [] as Ty[]),
+                    false,
+                    Types.RowExtend(
+                      "groups",
+                      Types.TyCon("Array", [
+                        Types.TyCon("Option", [Types.TyCon("string", [] as Ty[])]),
+                      ]),
+                      false,
+                      Types.RowEmpty,
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ],
+      [
+        "replace",
+        Types.TyFn(
+          Types.TyCon("Regex", [] as Ty[]),
+          Types.TyFn(
+            Types.TyCon("string", [] as Ty[]),
+            Types.TyFn(Types.TyCon("string", [] as Ty[]), Types.TyCon("string", [] as Ty[])),
+          ),
+        ),
+      ],
+      [
+        "replaceWith",
+        Types.TyFn(
+          Types.TyCon("Regex", [] as Ty[]),
+          Types.TyFn(
+            Types.TyFn(
+              Types.TyRecord(
+                Types.RowExtend(
+                  "text",
+                  Types.TyCon("string", [] as Ty[]),
+                  false,
+                  Types.RowExtend(
+                    "index",
+                    Types.TyCon("number", [] as Ty[]),
+                    false,
+                    Types.RowExtend(
+                      "groups",
+                      Types.TyCon("Array", [
+                        Types.TyCon("Option", [Types.TyCon("string", [] as Ty[])]),
+                      ]),
+                      false,
+                      Types.RowEmpty,
+                    ),
+                  ),
+                ),
+              ),
+              Types.TyCon("string", [] as Ty[]),
+            ),
+            Types.TyFn(Types.TyCon("string", [] as Ty[]), Types.TyCon("string", [] as Ty[])),
+          ),
+        ),
+      ],
+    ]),
+  ],
 ]);
 /**
  * namespace -> member -> emitted JS name, for codegen.
@@ -1282,6 +1430,18 @@ export const namespaceRuntime = new Map([
       ["fromCode", "_Str_fromCode"],
       ["chars", "_Str_chars"],
       ["toNumber", "_Str_toNumber"],
+    ]),
+  ],
+  [
+    "Regex",
+    new Map([
+      ["make", "_Regex_make"],
+      ["parse", "_Regex_parse"],
+      ["test", "_Regex_test"],
+      ["find", "_Regex_find"],
+      ["findAll", "_Regex_findAll"],
+      ["replace", "_Regex_replace"],
+      ["replaceWith", "_Regex_replaceWith"],
     ]),
   ],
 ]);
@@ -1786,6 +1946,43 @@ export const preludeJsDefs = new Map([
     "_Str_toNumber",
     "const _Str_toNumber = (s) => {\n  const n = Number(s);\n  return Number.isNaN(n) ? None : Some(n);\n};",
   ],
+  [
+    "_Regex_make$",
+    "const _Regex_make$ = (pattern, flags) => Object.assign(new RegExp(pattern, flags), { pattern, options: flags });",
+  ],
+  ["_Regex_make", "const _Regex_make = _curry(2, _Regex_make$);"],
+  [
+    "_Regex_parse$",
+    "const _Regex_parse$ = (pattern, flags) => _try(() => _Regex_make(pattern, flags));",
+  ],
+  ["_Regex_parse", "const _Regex_parse = _curry(2, _Regex_parse$);"],
+  ["_Regex_test$", "const _Regex_test$ = (r, s) => s.search(r) >= 0;"],
+  ["_Regex_test", "const _Regex_test = _curry(2, _Regex_test$);"],
+  [
+    "_regexMatch",
+    "const _regexMatch = (m) => ({\n  text: m[0],\n  index: m.index,\n  groups: m.slice(1).map(_opt)\n});",
+  ],
+  [
+    "_regexAll",
+    "const _regexAll = (r, s) => [\n  ...s.matchAll(r.global ? r : new RegExp(r.source, `${r.flags}g`))\n];",
+  ],
+  ["_Regex_findAll$", "const _Regex_findAll$ = (r, s) => _regexAll(r, s).map(_regexMatch);"],
+  ["_Regex_findAll", "const _Regex_findAll = _curry(2, _Regex_findAll$);"],
+  [
+    "_Regex_find$",
+    'const _Regex_find$ = (r, s) => {\n  const at = s.search(r);\n  if (at < 0)\n    return None;\n  const y = new RegExp(r.source, `${r.flags.replace(/[gy]/g, "")}y`);\n  y.lastIndex = at;\n  return Some(_regexMatch(y.exec(s)));\n};',
+  ],
+  ["_Regex_find", "const _Regex_find = _curry(2, _Regex_find$);"],
+  [
+    "_Regex_replaceWith$",
+    'const _Regex_replaceWith$ = (r, f, s) => {\n  let out = "";\n  let end = 0;\n  for (const m of _regexAll(r, s)) {\n    out += s.slice(end, m.index) + f(_regexMatch(m));\n    end = m.index + m[0].length;\n  }\n  return out + s.slice(end);\n};',
+  ],
+  ["_Regex_replaceWith", "const _Regex_replaceWith = _curry(3, _Regex_replaceWith$);"],
+  [
+    "_Regex_replace$",
+    "const _Regex_replace$ = (r, repl, s) => _Regex_replaceWith(r, () => repl, s);",
+  ],
+  ["_Regex_replace", "const _Regex_replace = _curry(3, _Regex_replace$);"],
   ["_Task_of", "const _Task_of = (x) => () => Promise.resolve(Ok(x));"],
   ["_Task_fail", "const _Task_fail = (e) => () => Promise.resolve(Err(e));"],
   [
@@ -1955,6 +2152,14 @@ export const runtimeArity = new Map([
   ["_Str_replace", 3],
   ["_Str_get", 2],
   ["_Str_codeAt", 2],
+  ["_Regex_make", 2],
+  ["_Regex_parse", 2],
+  ["_Regex_test", 2],
+  ["_regexAll", 2],
+  ["_Regex_findAll", 2],
+  ["_Regex_find", 2],
+  ["_Regex_replaceWith", 3],
+  ["_Regex_replace", 3],
   ["_Task_map", 2],
   ["_Task_mapErr", 2],
   ["_Task_andThen", 2],
@@ -2173,6 +2378,21 @@ export const runtimeDeps = new Map([
   ["_Str_codeAt", ["_curry", "_Str_codeAt$"]],
   ["_Str_fromCode", ["String"]],
   ["_Str_toNumber", ["Some", "None", "Number"]],
+  ["_Regex_make$", ["Object", "RegExp"]],
+  ["_Regex_make", ["_curry", "_Regex_make$"]],
+  ["_Regex_parse$", ["_try", "_Regex_make"]],
+  ["_Regex_parse", ["_curry", "_Regex_parse$"]],
+  ["_Regex_test", ["_curry", "_Regex_test$"]],
+  ["_regexMatch", ["_opt"]],
+  ["_regexAll", ["RegExp"]],
+  ["_Regex_findAll$", ["_regexMatch", "_regexAll"]],
+  ["_Regex_findAll", ["_curry", "_Regex_findAll$"]],
+  ["_Regex_find$", ["Some", "None", "_regexMatch", "RegExp"]],
+  ["_Regex_find", ["_curry", "_Regex_find$"]],
+  ["_Regex_replaceWith$", ["_regexMatch", "_regexAll"]],
+  ["_Regex_replaceWith", ["_curry", "_Regex_replaceWith$"]],
+  ["_Regex_replace$", ["_Regex_replaceWith"]],
+  ["_Regex_replace", ["_curry", "_Regex_replace$"]],
   ["_Task_of", ["Ok", "Promise"]],
   ["_Task_fail", ["Err", "Promise"]],
   ["_Task_map$", ["Ok"]],
