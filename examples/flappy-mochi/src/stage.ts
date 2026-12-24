@@ -25,6 +25,8 @@ const POSTS = 3;
 const NOWHERE = -9999;
 const MAX_PIXELS_HIGH = 1280;
 const SLOW_FRAME = 24;
+/** How far the nose of the rocket points above the back of Mochi, as the camera sees it. */
+const ROCKET_TILT = 0.25;
 const FONT = '800 96px ui-rounded, "Arial Rounded MT Bold", Outfit, system-ui, sans-serif';
 /** Pixels of a letter texture that the distance covers on each side of an edge. */
 const REACH = 13;
@@ -275,7 +277,7 @@ export const createStage = (canvas: HTMLCanvasElement) => {
       if (power > 0) {
         const pitch = pose.uPitch ?? 0;
         // The nozzle in the plane of the stage, turned with Mochi.
-        const [back, up] = [-25, 19];
+        const [back, up] = [-29, 14];
         const nozzle = [
           x + back * Math.cos(pitch) - up * Math.sin(pitch),
           WATER - y + back * Math.sin(pitch) + up * Math.cos(pitch),
@@ -284,7 +286,7 @@ export const createStage = (canvas: HTMLCanvasElement) => {
         draw(programs.flame, {
           uCenter: nozzle,
           uHalf: [60, 60],
-          uPitch: pitch,
+          uPitch: pitch + ROCKET_TILT,
           uPower: power,
           uMirror: 0,
         });
