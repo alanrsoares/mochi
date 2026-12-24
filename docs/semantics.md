@@ -28,6 +28,8 @@ Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
   exact IEEE remainder (fmod) with the sign of the dividend. The result has
   the sign of `b`. `5 % 0` is `NaN`, and `5 % Infinity` is `NaN` because the
   formula adds `Infinity`.
+- `+ - *` and unary `-` on vectors are these operations on each field, and each
+  operand runs once ([ADR 0281](adr/0281-operators-on-vectors.md)).
 - `<`, `<=`, `>`, `>=` are the IEEE comparisons: any comparison with `NaN` is
   `false`.
 - `==` on numbers is `===`: `0 == -0` is `true`, and `NaN == NaN` is `false`.

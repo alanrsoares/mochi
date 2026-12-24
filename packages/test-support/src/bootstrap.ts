@@ -266,6 +266,7 @@ const CTOR_MODULES = [
   "type-rules",
   "types",
   "schemes",
+  "vectors",
   "scc",
   "infer-err",
   "infer-ctx",

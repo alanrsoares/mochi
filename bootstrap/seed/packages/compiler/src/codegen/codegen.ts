@@ -56,6 +56,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { localBinderNames } from "../ast/names";
+import { lowerStmtVectors } from "../infer/vectors";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { arrTempKey } from "./pattern";
@@ -358,7 +359,7 @@ const codegenWith$ = (
   runtimeDeps: Map<string, string[]>,
   opts: GenOpts,
 ): string => {
-  const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: opts.primOperand }, stmts0);
+  const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: opts.primOperand }, lowerStmtVectors(stmts0));
   const named: GCtx = moduleCtx(
     stmts,
     imported,
@@ -451,7 +452,7 @@ export const runtimeDepNames: <A>(
     runtimeDeps: Map<string, string[]>,
     prim: Option<(a: Expr) => boolean>,
   ) => {
-    const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: prim }, stmts0);
+    const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: prim }, lowerStmtVectors(stmts0));
     return runtimeImports(
       moduleCtx(stmts, imported, ns, jsDefs, runtimeDeps, jsGenOpts, false),
       stmts,

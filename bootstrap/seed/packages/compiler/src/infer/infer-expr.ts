@@ -32,15 +32,19 @@ import {
   Some,
   _Array_append,
   _Array_every,
+  _Array_find,
   _Array_get,
   _Array_prepend,
+  _Array_reverse,
   _Array_some,
   _Map_get,
   _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_isSome,
   _Option_match,
+  _Option_unwrapOr,
   _PMap,
   _P_MIN,
   _Result_flatMap,
@@ -68,9 +72,11 @@ import {
   _pSame,
   _tuple,
   eq,
+  filter,
   length,
   map,
   max,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -129,6 +135,7 @@ import {
   zonk,
 } from "./types";
 import * as Types from "./types";
+import { vectorFields, vectorMark, vectorOps, vectorTy } from "./vectors";
 const inferLoopParamsFrom = (
   ctx: Ctx,
   params: LoopParam[],
@@ -539,7 +546,224 @@ const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St]
     ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
     inferExpr$(ctx, fn, st),
   );
-const inferOpCall = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> => {
+const inferOperands = (
+  ctx: Ctx,
+  fnT: Ty,
+  args: Expr[],
+  st: St,
+): Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St], IErr> =>
+  ((_v) =>
+    _v.length === 0
+      ? (Ok(
+          _tuple([] as { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], st),
+        ) as Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St], IErr>)
+      : _v.length >= 1
+        ? (([arg, ...rest]) =>
+            _Result_flatMap(
+              ([argT, st1]) =>
+                ((found: Ty) =>
+                  ((fields: Option<string>) =>
+                    (([resultT, st2]: [Ty, St]) => {
+                      const sp: SpanAt = exprSpan(arg);
+                      return _Result_flatMap(
+                        (st3) =>
+                          ((known: boolean) =>
+                            _Result_flatMap(
+                              ([operands, st4]) =>
+                                Ok(
+                                  _tuple(
+                                    [
+                                      { ty: found, sp: sp, fields: fields, known: known },
+                                      ...operands,
+                                    ],
+                                    st4,
+                                  ),
+                                ) as Result<
+                                  [
+                                    {
+                                      ty: Ty;
+                                      sp: SpanAt;
+                                      fields: Option<string>;
+                                      known: boolean;
+                                    }[],
+                                    St,
+                                  ],
+                                  IErr
+                                >,
+                              inferOperands(ctx, resultT, rest, st3),
+                            ))(((_v) => (_v._tag === "TyVar" ? false : true))(found)),
+                        unifyAt(
+                          ctx,
+                          fnT,
+                          tArrow(_Option_isSome(fields) ? tNumber : argT, resultT),
+                          st2,
+                          sp,
+                        ),
+                      );
+                    })(freshVar(st1)))(
+                    ((_v) =>
+                      _v._tag === "TyRecord"
+                        ? vectorFields(zonk(found, st1))
+                        : (None as Option<string>))(found),
+                  ))(resolve(argT, st1)),
+              inferExpr$(ctx, arg, st),
+            ))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(args);
+const inferArith = (
+  ctx: Ctx,
+  e: Expr,
+  fn: Expr,
+  fnT: Ty,
+  args: Expr[],
+  st: St,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([operands, st1]) =>
+      ((_v) =>
+        _v.length === 0
+          ? (Ok(_tuple(tNumber, st1)) as Result<[Ty, St], IErr>)
+          : _v.length >= 1
+            ? (([first, ...others]) =>
+                ((_v) =>
+                  _v[0]._tag === "Some"
+                    ? (([{ value: o }]) =>
+                        Err(
+                          typeErrHelp(
+                            "this operand can be a number or a vector",
+                            o.sp,
+                            "write its type, for example `(k: number) => v * k`",
+                          ),
+                        ) as Result<[Ty, St], IErr>)(
+                        _v as [
+                          Extract<
+                            [
+                              Option<{
+                                known: boolean;
+                                fields: Option<string>;
+                                sp: SpanAt;
+                                ty: Ty;
+                              }>,
+                              Option<{
+                                fields: Option<string>;
+                                known: boolean;
+                                sp: SpanAt;
+                                ty: Ty;
+                              }>,
+                            ][0],
+                            { _tag: "Some" }
+                          >,
+                          [
+                            Option<{ known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }>,
+                            Option<{ fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }>,
+                          ][1],
+                        ],
+                      )
+                    : _v[1]._tag === "Some"
+                      ? (([, { value: o }]) =>
+                          Err(
+                            typeErr(
+                              `an operator needs two vectors with the same fields, got ${showType(zonk(first.ty, st1))} and ${showType(zonk(o.ty, st1))}`,
+                              o.sp,
+                            ),
+                          ) as Result<[Ty, St], IErr>)(
+                          _v as [
+                            [
+                              Option<{
+                                known: boolean;
+                                fields: Option<string>;
+                                sp: SpanAt;
+                                ty: Ty;
+                              }>,
+                              Option<{
+                                fields: Option<string>;
+                                known: boolean;
+                                sp: SpanAt;
+                                ty: Ty;
+                              }>,
+                            ][0],
+                            Extract<
+                              [
+                                Option<{
+                                  known: boolean;
+                                  fields: Option<string>;
+                                  sp: SpanAt;
+                                  ty: Ty;
+                                }>,
+                                Option<{
+                                  fields: Option<string>;
+                                  known: boolean;
+                                  sp: SpanAt;
+                                  ty: Ty;
+                                }>,
+                              ][1],
+                              { _tag: "Some" }
+                            >,
+                          ],
+                        )
+                      : ((fields: string) =>
+                          ((vecT: Ty) =>
+                            ((opT: Ty) =>
+                              ((origin: string) =>
+                                Ok(
+                                  _tuple(vecT, mark(e, origin, recordAt(exprSpan(fn), opT, st1))),
+                                ) as Result<[Ty, St], IErr>)(
+                                vectorMark(
+                                  fields,
+                                  map(
+                                    (o: {
+                                      fields: Option<string>;
+                                      known: boolean;
+                                      sp: SpanAt;
+                                      ty: Ty;
+                                    }) => _Option_isSome(o.fields),
+                                    operands,
+                                  ),
+                                ),
+                              ))(
+                              reduce(
+                                _curry(
+                                  2,
+                                  (
+                                    t: Ty,
+                                    o: {
+                                      fields: Option<string>;
+                                      known: boolean;
+                                      sp: SpanAt;
+                                      ty: Ty;
+                                    },
+                                  ) => tArrow(_Option_isSome(o.fields) ? vecT : tNumber, t),
+                                ),
+                                vecT,
+                                _Array_reverse(operands),
+                              ),
+                            ))(vectorTy(fields)))(_Option_unwrapOr("", first.fields)))(
+                  _tuple(
+                    _Array_find(
+                      (o: { known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }) =>
+                        !o.known,
+                      operands,
+                    ),
+                    _Array_find(
+                      (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
+                        !eq(o.fields, first.fields),
+                      others,
+                    ),
+                  ),
+                ))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(
+        filter(
+          (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
+            _Option_isSome(o.fields),
+          operands,
+        ),
+      ),
+    inferOperands(ctx, fnT, args, recordAt(exprSpan(fn), fnT, st)),
+  );
+const inferOpCall = (ctx: Ctx, e: Expr, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
@@ -549,7 +773,9 @@ const inferOpCall = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St],
         case "Some": {
           const { value: sc } = $match$;
           return (([t, st1]: [Ty, St]) =>
-            inferAppliedAt(ctx, fn, t, args, true, recordAt(exprSpan(fn), t, st1)))(
+            _Set_has(name, vectorOps)
+              ? inferArith(ctx, e, fn, t, args, st1)
+              : inferAppliedAt(ctx, fn, t, args, true, recordAt(exprSpan(fn), t, st1)))(
             instantiate(sc, st),
           );
         }
@@ -1505,7 +1731,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
             claimed,
             () =>
               eq(origin, Some("op") as Option<string>)
-                ? inferOpCall(ctx, fn, args, st)
+                ? inferOpCall(ctx, e, fn, args, st)
                 : inferNormalCall(ctx, fn, args, st),
             (r) => Ok(r) as Result<[Ty, St], IErr>,
           ),

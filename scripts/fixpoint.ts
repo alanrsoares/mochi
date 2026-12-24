@@ -51,6 +51,7 @@ const MODULES = [
   "packages/compiler/src/prelude/prelude.gen",
   "packages/compiler/src/ast/ctors",
   "packages/compiler/src/infer/schemes",
+  "packages/compiler/src/infer/vectors",
   "packages/compiler/src/infer/scc",
   "packages/compiler/src/infer/infer-err",
   "packages/compiler/src/extensions/plugin",

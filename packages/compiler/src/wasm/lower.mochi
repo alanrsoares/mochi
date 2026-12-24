@@ -8,6 +8,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import { unpattern, unpatternTys } from "./unpattern.mochi"
 import { collectionTys, lowerCollections } from "./collections.mochi"
 import { etaCtors, etaTys } from "./eta.mochi"
+import { lowerStmtVectors, vectorTys } from "../infer/vectors.mochi"
 import { liftProgram } from "./lift.mochi"
 import { monomorphize } from "./mono.mochi"
 import { unsupportedAt, indexed } from "./code.mochi"
@@ -150,7 +151,10 @@ let mapValues = (f, stmts) =>
 /// each name in `items` and `declEnv` each name the program declares. `types`
 /// lists every type of a node once, and `generic` names each function that got
 /// no instance.
-export let lowerProgram = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], lib0) =>
+export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: [Types.TypeAt], lib0) =>
+  // Operators on vectors are operators on numbers from here on (ADR 0281).
+  let stmts = lowerStmtVectors(stmts0) in
+  let typedIn = typedIn0 ++ (valuesOf(stmts0) |> Array.flatMap(vectorTys)) in
   // The helpers' nullary lambdas and calls take a unit, as a program's do.
   let lib = { ...lib0, stmts: lib0.stmts |> mapValues(unpattern) } in
   // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a

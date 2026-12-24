@@ -1,0 +1,62 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { showType, TyRecord } from "./types.mochi"
+import {
+  lowerStmtVectors,
+  vectorFields,
+  vectorMark,
+  vectorTy,
+  vectorTys
+} from "./vectors.mochi"
+
+testEach("the type of a vector gives its fields back", [
+  { fields: "xy", shown: "{ x: number, y: number }" },
+  { fields: "xyz", shown: "{ x: number, y: number, z: number }" },
+  { fields: "xyzw", shown: "{ x: number, y: number, z: number, w: number }" }
+], c =>
+  assertEq(
+    (Some(c.fields), c.shown),
+    (vectorFields(vectorTy(c.fields)), showType(vectorTy(c.fields)))
+  ))
+
+test("other fields are no vector", () =>
+  assertEq(
+    [None, None],
+    [vectorFields(vectorTy("x")), vectorFields(vectorTy("xz"))]
+  ))
+
+test("a mark tells the fields and the kind of each operand", () =>
+  assertEq("op xyz vn", vectorMark("xyz", [true, false])))
+
+let nodes = e => [e, ...children(e) |> Array.flatMap(nodes)]
+
+let V = "type V = { x: number, y: number }\n"
+
+testEach("each node that the lowering makes has one type", [
+  {
+    label: "a tree",
+    src: "let f = (a: V, b: V, k: number) => (a - b) * k + a"
+  },
+  { label: "a prefix", src: "let f = (a: V) => -a * -2 - 1" },
+  {
+    label: "calls",
+    src: "let f = (a: V, g: V -> V) => g(a + g(a)) * a.x - g(a)"
+  }
+], c => switch typedProgram(V ++ c.src) {
+  | Err(_) => assertEq("a typed program", c.src)
+  | Ok((stmts, r)) => let made = stmtExprs(stmts)
+      |> Array.flatMap(vectorTys)
+      |> map(t => spanKey(t.span)) in
+    let typed = Set.fromArray((r.types |> map(t => spanKey(t.span))) ++ made) in
+    let untyped = stmtExprs(lowerStmtVectors(stmts))
+      |> Array.flatMap(nodes)
+      |> map(e => spanKey(exprSpan(e)))
+      |> Array.filter(key => !Set.has(key, typed)) in
+      assertEq(
+        ([], Array.length(Array.dedupe(made))),
+        (untyped, Array.length(made))
+      )
+})

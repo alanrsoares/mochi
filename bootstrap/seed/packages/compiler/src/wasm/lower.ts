@@ -66,6 +66,7 @@ import * as Schemes from "../infer/schemes";
 import { unpattern, unpatternTys } from "./unpattern";
 import { collectionTys, lowerCollections } from "./collections";
 import { etaCtors, etaTys } from "./eta";
+import { lowerStmtVectors, vectorTys } from "../infer/vectors";
 import { liftProgram } from "./lift";
 import { monomorphize } from "./mono";
 import { unsupportedAt, indexed } from "./code";
@@ -269,9 +270,9 @@ const mapValues = (f: (a: Expr) => Expr, stmts: Stmt[]): Stmt[] =>
     }
   }, stmts);
 const lowerProgram$ = (
-  stmts: Stmt[],
+  stmts0: Stmt[],
   env0: Map<string, Scheme>,
-  typedIn: TypeAt[],
+  typedIn0: TypeAt[],
   lib0: MonoLib,
 ): {
   items: LiftItem[];
@@ -284,6 +285,8 @@ const lowerProgram$ = (
   errs: HookErr[];
   taskErrs: HookErr[];
 } => {
+  const stmts: Stmt[] = lowerStmtVectors(stmts0);
+  const typedIn: TypeAt[] = concat(typedIn0, _Array_flatMap(vectorTys, valuesOf(stmts0)));
   const lib: MonoLib = { ...lib0, stmts: mapValues(unpattern, lib0.stmts) };
   const declared: string[] = _Array_flatMap((s: Stmt) => {
     const $match = s;
@@ -474,7 +477,7 @@ const lowerProgram$ = (
  * no instance.
  */
 export const lowerProgram: _Curry<
-  [stmts: Stmt[], env0: Map<string, Scheme>, typedIn: TypeAt[], lib0: MonoLib],
+  [stmts0: Stmt[], env0: Map<string, Scheme>, typedIn0: TypeAt[], lib0: MonoLib],
   {
     items: LiftItem[];
     env: Map<string, Scheme>;

@@ -75,6 +75,7 @@ import {
   zonk
 } from "./types.mochi"
 import * as Types from "./types.mochi"
+import { vectorFields, vectorMark, vectorOps, vectorTy } from "./vectors.mochi"
 
 // loop params: inits infer in the OUTER ctx; each binds monomorphic —
 // `recur` rebinds them, so generalizing would let iterations disagree. Each
@@ -321,12 +322,84 @@ let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) =>
   let? (fnT, st1) = ctx->inferExpr(fn, st) in
     ctx->inferAppliedAt(fn, fnT, args, false, st1)
 
+// The operands of `+`, `-` and `*`. A vector stays as it is, and every other
+// operand is a `number`, as the type of the operator says.
+let inferOperands = (ctx: Env.Ctx, fnT, args, st: Types.St) => switch args {
+  | [] => Ok(([], st))
+  | [arg, ...rest] => let? (argT, st1) = ctx->inferExpr(arg, st) in
+    let found = resolve(argT, st1) in
+    let fields = switch found {
+      | TyRecord(_) => vectorFields(zonk(found, st1))
+      | _ => None
+    } in
+    let (resultT, st2) = freshVar(st1) in
+    let sp = exprSpan(arg) in
+    let? st3 = ctx->unifyAt(
+      fnT,
+      tArrow(Option.isSome(fields) ? tNumber : argT, resultT),
+      st2,
+      sp
+    ) in
+    let known = switch found { | TyVar(_) => false | _ => true } in
+    let? (operands, st4) = ctx->inferOperands(resultT, rest, st3) in
+      Ok(([{ ty: found, sp, fields, known }, ...operands], st4))
+}
+
+// `+`, `-` and `*` on two numbers, on two vectors with the same fields, or on a
+// vector and a number (ADR 0281). An operand of an unknown type is a number, but
+// next to a vector it could be either, so there the program must say it.
+let inferArith = (ctx: Env.Ctx, e, fn, fnT, args, st: Types.St) =>
+  let? (operands, st1) = ctx->inferOperands(
+    fnT,
+    args,
+    recordAt(exprSpan(fn), fnT, st)
+  ) in
+    switch operands |> Array.filter(o => Option.isSome(o.fields)) {
+      | [] => Ok((tNumber, st1))
+      | [first, ...others] => switch (operands |> Array.find(o => !o.known), others |> Array.find(o => o.fields != first.fields)) {
+          | (Some(o), _) => Err(
+              typeErrHelp(
+                "this operand can be a number or a vector",
+                o.sp,
+                "write its type, for example `(k: number) => v * k`"
+              )
+            )
+          | (_, Some(o)) => Err(
+              typeErr(
+                "an operator needs two vectors with the same fields, got ${showType(zonk(first.ty, st1))} and ${showType(zonk(o.ty, st1))}",
+                o.sp
+              )
+            )
+          | _ => let fields = first.fields |> Option.unwrapOr("") in
+            let vecT = vectorTy(fields) in
+            let opT = operands
+              |> Array.reverse
+              |> Array.reduce(
+                (t, o) => tArrow(Option.isSome(o.fields) ? vecT : tNumber, t),
+                vecT
+              ) in
+            let origin = vectorMark(
+              fields,
+              operands |> map(o => Option.isSome(o.fields))
+            ) in
+              Ok((vecT, mark(e, origin, recordAt(exprSpan(fn), opT, st1))))
+        }
+    }
+
 // An operator call resolves its callee in the prelude, not in `env`: a module
 // that rebinds `add` must not capture `a + b` (ADR 0161).
-let inferOpCall = (ctx: Env.Ctx, fn, args, st: Types.St) => switch fn {
+let inferOpCall = (ctx: Env.Ctx, e, fn, args, st: Types.St) => switch fn {
   | Ast.ERef(name, _) => switch Map.get(name, ctx.ops) {
       | Some(sc) => let (t, st1) = instantiate(sc, st) in
-          ctx->inferAppliedAt(fn, t, args, true, recordAt(exprSpan(fn), t, st1))
+          Set.has(name, vectorOps)
+            ? ctx->inferArith(e, fn, t, args, st1)
+            : ctx->inferAppliedAt(
+              fn,
+              t,
+              args,
+              true,
+              recordAt(exprSpan(fn), t, st1)
+            )
       | None => ctx->inferApplied(fn, args, st)
     }
   | _ => ctx->inferApplied(fn, args, st)
@@ -847,7 +920,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
       switch claimed {
         | Some(r) => Ok(r)
         | None => origin == Some("op")
-            ? ctx->inferOpCall(fn, args, st)
+            ? ctx->inferOpCall(e, fn, args, st)
             : ctx->inferNormalCall(fn, args, st)
       }
   | Ast.EPipe(left, right, fast, sp) => ctx->inferExpr(

@@ -1,0 +1,34 @@
+// `+`, `-` and `*` on vectors (ADR 0281).
+type Vec2 = { x: number, y: number }
+type Vec3 = { x: number, y: number, z: number }
+type Vec4 = { x: number, y: number, z: number, w: number }
+
+let v3 = (x: number, y: number, z: number) => { x, y, z }
+let p = v3(1, 2, 3)
+let c = v3(10, 20, 30)
+let k = 2
+
+let added = p + c
+let taken = c - p
+let scaled = p * c
+let withNumbers = [p + 1, 1 + p, p - 1, 1 - p, p * k, k * p]
+let turned = -p
+
+let place = (p: Vec3, at: Vec3, k: number) => (p - at) * k + v3(1, 1, 1)
+/// A vector in an argument, in an argument of an operand, and in a field.
+let nested = {
+  at: place(p + p, place(p, c, k) - p * place(c, p, 1), p.x + 1),
+  flat: { x: 1, y: 2 } * { x: 3, y: 4 }
+}
+
+let step = (at: Vec2, d: Vec2) => at + d * 0.5
+let walked = loop (i = 0, at = { x: 0, y: 1 }) {
+  i == 4 ? at : recur(i + 1, step(at, { x: i, y: -1 }) + 1)
+}
+
+let total = [p, c, p * c]
+  |> map((v: Vec3) => v - p)
+  |> Array.reduce((sum: Vec3, v: Vec3) => sum + v, v3(0, 0, 0))
+
+let premultiplied = (color: Vec4, cover: number) => color * cover
+let four = premultiplied({ x: 1, y: 0.5, z: 0.25, w: 1 }, 0.5)

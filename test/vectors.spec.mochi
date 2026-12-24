@@ -1,0 +1,71 @@
+// `+`, `-` and `*` on vectors (ADR 0281). The conformance case `runtime-vectors`
+// has the values on each backend.
+import { assertEq, check, float, pair, test, testEach } from "@mochi/test"
+import { errorOf, js, typeOf } from "./support.mochi"
+
+type Vec3 = { x: number, y: number, z: number }
+
+let some = (a, b) => { x: a, y: b, z: a - b }
+
+check("each field is the operator on numbers", pair(
+  float,
+  float
+), ((a, b)) =>
+  let p : Vec3 = some(a, b) in
+  let q : Vec3 = some(b, 3) in
+    assertEq(
+      {
+        x: (p.x - q.x) * a + q.x,
+        y: (p.y - q.y) * a + q.y,
+        z: (p.z - q.z) * a + q.z
+      },
+      (p - q) * a + q
+    ))
+
+test("one record for a tree of operators, and each call runs once", () =>
+  assertEq(
+    "const f = (p, g, k) => { const $v79 = g(p); return { x: (((p.x - $v79.x) * k) + 1), y: (((p.y - $v79.y) * k) + 1) }; };",
+    Str.trim(
+      js(
+        "type V = { x: number, y: number }\nlet f = (p: V, g: V -> V, k: number) => (p - g(p)) * k + 1"
+      )
+    )
+  ))
+
+testEach("an operand of an unknown type is a number", [
+  { src: "let f = (a, b) => a + b", want: "number -> number -> number" },
+  { src: "let f = (a, b) => (a - b) * 2", want: "number -> number -> number" },
+  { src: "let f = a => -a", want: "number -> number" }
+], c => assertEq(c.want, typeOf("f", c.src)))
+
+let vecs = "let f = (v: { x: number, y: number }, w: { x: number, y: number, z: number }"
+
+testEach("next to a vector it must have a type", [
+  { src: "${vecs}, k) => v * k" },
+  { src: "${vecs}, k) => k * v" },
+  { src: "${vecs}) => [v] |> map((+ v))" }
+], c =>
+  assertEq("type: this operand can be a number or a vector", errorOf(c.src)))
+
+testEach("what is not a vector", [
+  {
+    label: "vectors of two sizes",
+    src: "${vecs}) => v + w",
+    want: "type: an operator needs two vectors with the same fields, got { x: number, y: number } and { x: number, y: number, z: number }"
+  },
+  {
+    label: "other fields",
+    src: "let f = (c: { r: number, g: number }) => c + c",
+    want: "type: cannot unify number with { r: number, g: number }"
+  },
+  {
+    label: "a field that is not a number",
+    src: "let f = (c: { x: number, y: string }) => c + c",
+    want: "type: cannot unify number with { x: number, y: string }"
+  },
+  {
+    label: "a division",
+    src: "${vecs}) => v / 2",
+    want: "type: cannot unify number with { x: number, y: number }"
+  }
+], c => assertEq(c.want, errorOf(c.src)))
