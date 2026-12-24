@@ -65,7 +65,7 @@ import {
   _Map_set,
   _Option_isNone,
   _Option_map,
-  _Option_mapOr,
+  _Option_unwrapOr,
   _PMap,
   _PSet,
   _P_MIN,
@@ -74,6 +74,7 @@ import {
   _Set_union,
   _Str_join,
   _Str_length,
+  _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -341,11 +342,19 @@ const glslType$ = (
                     ))(glslType$(item, path, sp, st)))(_v as Extract<Ty, { _tag: "TyCon" }>)
               : _v._tag === "TyRecord"
                 ? (({ row }) => recordType(wide, row, path, sp, st))(_v)
-                : _v._tag === "TyVar"
-                  ? badType("a value of an unknown type: write its type", path, sp, st)
-                  : _v._tag === "TyFn"
-                    ? badType("a function that is known only when the program runs", path, sp, st)
-                    : badType(`a value of the type ${showType(wide)}`, path, sp, st))(wide);
+                : _v._tag === "TyCon" && (({ name }) => _Str_startsWith("[;", name))(_v)
+                  ? (({ name }) =>
+                      badType(
+                        "an array in a record of the uniforms: make it a uniform",
+                        path,
+                        sp,
+                        st,
+                      ))(_v)
+                  : _v._tag === "TyVar"
+                    ? badType("a value of an unknown type: write its type", path, sp, st)
+                    : _v._tag === "TyFn"
+                      ? badType("a function that is known only when the program runs", path, sp, st)
+                      : badType(`a value of the type ${showType(wide)}`, path, sp, st))(wide);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -458,18 +467,33 @@ const structLabels$ = (t: Ty, st: GlslState): string[] => {
  */
 export const structLabels: _Curry<[t: Ty, st: GlslState], string[]> = _curry(2, structLabels$);
 /**
- * The names in a uniform or a varying that the host cannot give to the shader.
+ * The names in the uniforms or the varyings that the host cannot give to the shader. The
+ * field of a struct can have another spelling than its label, which the host does not know.
  */
-export const badHostNames: (fields: { label: string; ty: Ty }[]) => string[] = (
-  fields: { label: string; ty: Ty }[],
+export const badHostNames: <A>(fields: ({ label: string; ty: Ty } & A)[]) => string[] = <A>(
+  fields: ({ label: string; ty: Ty } & A)[],
 ) =>
   _Array_flatMap(
-    (f: { label: string; ty: Ty }) =>
-      isGlslName(f.label)
-        ? ((_v) =>
-            _v._tag === "TyRecord"
-              ? (({ row }) => _Option_mapOr([] as string[], badHostNames, closedFields(row)))(_v)
-              : ([] as string[]))(f.ty)
-        : [f.label],
+    (f: { label: string; ty: Ty } & A) => (isGlslName(f.label) ? badLabels(f.ty) : [f.label]),
     fields,
   );
+const badLabels: (t: Ty) => string[] = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyCon": {
+      const { args: items } = $match;
+      return _Array_flatMap(badLabels, items);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return _Array_flatMap(
+        (f: { label: string; ty: Ty }) =>
+          fieldName(f.label) === f.label ? badLabels(f.ty) : [f.label],
+        _Option_unwrapOr([] as { label: string; ty: Ty }[], closedFields(row)),
+      );
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};

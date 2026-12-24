@@ -18,7 +18,7 @@ import {
 import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan, patSpan, spanKey } from "../ast/spans.mochi"
 import { children, unblocked } from "../ast/walk.mochi"
-import { showType, takeArrows, TyCon } from "../infer/types.mochi"
+import { showType, takeArrows } from "../infer/types.mochi"
 import * as Types from "../infer/types.mochi"
 import { applyTy, matchTy } from "../wasm/mono.mochi"
 import {
@@ -198,7 +198,17 @@ let letValue = (name, value, at: GlslCtx, cx: GlslCtx, sp, st: Glsl.GlslState) =
             | GlslCode(_, _, _) => r.st.lines == [] && reachOf(r.v) == 0
                 ? constValue(name, r.v, value, at, r.st)
                 : valueFunction(name, value, at, r.st)
-            | _ => r
+            | GlslBad => r
+            | _ =>
+              // The lines have no place: a function can read them from anywhere.
+              r.st.lines == []
+                ? r
+                : bad(
+                  "a function next to a value that needs statements: give the value its own name at the top level",
+                  at,
+                  exprSpan(value),
+                  r.st
+                )
           } in
             {
               v: made.v,
@@ -245,8 +255,14 @@ let refValue = (name, cx: GlslCtx, sp, st) => switch Map.get(name, cx.env) {
       ? topValue(name, cx.mod, cx, sp, st)
       : switch Map.get(name, cx.mod.named) {
         | Some(path) => fromModule(name, path, cx, sp, st)
-        | None => { v: GlslBuiltin(name, false), st }
+        | None => builtin(name, cx, sp, st)
       }
+}
+
+// A name of the prelude. One that is not a function, such as `pi`, has no GLSL.
+let builtin = (name, cx: GlslCtx, sp, st) => switch typeAt(cx, sp) {
+  | Types.TyCon(_, _) => bad("'${name}'", cx, sp, st)
+  | _ => { v: GlslBuiltin(name, false), st }
 }
 
 let fromModule = (name, path, cx: GlslCtx, sp, st) => switch Map.get(path, cx.mods) {
@@ -310,10 +326,15 @@ let staticError = v => switch (capturedIn(v), v) {
   | (Some(name), _) => Some(
       "a function argument that uses the local name '${name}'"
     )
-  | (None, GlslRecord(fields)) when Array.some(f => reachOf(f) == 2, Map.values(fields)) => Some(
-      "a record that has functions and also values of the function around it"
+  | (None, GlslRecord(_)) when readsLocal(v) => Some(
+      "a record of functions or of uniforms that also has a local value"
     )
   | _ => None
+}
+
+let readsLocal = v => switch v {
+  | GlslRecord(fields) => Map.values(fields) |> Array.some(readsLocal)
+  | _ => reachOf(v) == 2
 }
 
 let isStatic = v => switch v {
@@ -722,10 +743,12 @@ let evalField = (target, name, optional, cx: GlslCtx, sp, st) => switch target {
       sp,
       st
     )
-  | Ast.ERef(ns, _) when isNamespace(ns, cx) => {
-      v: GlslBuiltin("${ns}.${name}", false),
+  | Ast.ERef(ns, _) when isNamespace(ns, cx) => builtin(
+      "${ns}.${name}",
+      cx,
+      sp,
       st
-    }
+    )
   | _ => let r = evalExpr(target, cx, st) in
       optional
         ? bad("an optional field", cx, sp, r.st)
@@ -933,17 +956,7 @@ let evalOp = (op, args, cx: GlslCtx, sp, st) => switch (op, args) {
   | ("mod", _) => let r = evalCodes(args, cx, st) in
       { v: callCode("mod", r.vs, 0), st: r.st }
   | ("concat", _) => bad("'++'", cx, sp, st)
-  | _ => let r = evalCodes(args, cx, st) in
-      isOrder(op) && !Array.some(a => isNumber(a, cx), args)
-        ? bad("an order of values that are not numbers", cx, sp, r.st)
-        : { v: opCode(op, r.vs), st: r.st }
-}
-
-let isOrder = op => Array.contains(op, ["lt", "lte", "gt", "gte"])
-
-let isNumber = (e, cx: GlslCtx) => switch typeAt(cx, exprSpan(e)) {
-  | TyCon("number", _) => true
-  | _ => false
+  | _ => let r = evalCodes(args, cx, st) in { v: opCode(op, r.vs), st: r.st }
 }
 
 // `Array.get(i, u.uRings)`: the item, or `None` outside the array.
@@ -1007,7 +1020,7 @@ let evalInto = (e, sink: GlslSink, cx: GlslCtx, st: Glsl.GlslState) => switch e 
   | Ast.ELetIn(_, _, _, _, _, _) => let bound = bindLet(e, cx, st) in
       evalInto(bound.body, sink, { ...bound.cx, hint: cx.hint }, bound.st)
   | Ast.ECall(Ast.ELambda([param], body, sp), [value], None, _) =>
-    // `let { a, b } = v in body`.
+    // `v |> f(_, 1)` is a call of a lambda.
     let r = evalKept(value, paramHint(param), cx, st) in
     let bound = bindParam(param, r.v, sp, cx, r.st) in
       evalInto(body, sink, bound.cx, bound.st)

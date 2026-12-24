@@ -125,20 +125,29 @@ let sizeOf = name =>
     ? Str.toNumber(Str.slice(2, Str.length(name) - 1, name))
     : None
 
+// The aliases that the module at `path` can name.
+let aliasesAt = (path, sources: [GlslSource]) =>
+  sources
+    |> Array.find((m: GlslSource) => m.path == path)
+    |> Option.mapOr(#{}, (m: GlslSource) => withSizes(m.aliases))
+
 // The type that the source gives to parameter `i` of the entry, or else the one that
-// inference found.
-let declaredParam = (i, annot, value, inferred, aliases) =>
+// inference found. The entry can be a name for the function `fn` of another module.
+let declaredParam = (i, annot, path, fn: Glsl.GlslClosure, inferred, sources) =>
   let types = switch annot {
-    | Some(te) => let (params, _) = takeArrows(aliasedType(te, aliases), 2) in
+    | Some(te) => let (params, _) = takeArrows(
+        aliasedType(te, aliasesAt(path, sources)),
+        2
+      ) in
         params
     | None => []
   } in
-    switch (Array.get(i, types), value) {
-      | (Some(t), _) => t
-      | (None, Ast.ELambda(params, _, _)) => Array.get(i, params)
+    switch Array.get(i, types) {
+      | Some(t) => t
+      | None => Array.get(i, fn.params)
           |> Option.flatMap(annotOf)
-          |> Option.mapOr(inferred, te => aliasedType(te, aliases))
-      | _ => inferred
+          |> Option.mapOr(inferred, te =>
+            aliasedType(te, aliasesAt(fn.path, sources)))
     }
 
 let annotOf = p => switch p {
@@ -156,7 +165,7 @@ let hostFields = (what, t, path, sp, st) => switch t {
             |> Array.reduce(
               (acc, name) =>
                 cannotUse(
-                  "the name '${name}' for ${what}: GLSL keeps it",
+                  "the name '${name}' for ${what}: a shader cannot have it",
                   path,
                   sp,
                   acc
@@ -180,6 +189,13 @@ let noFields = (what, path, sp, st) =>
     )
   }
 
+// The host sets these names, so nothing else in the shader can have one.
+let reserve = (fields, st: Glsl.GlslState) =>
+  {
+    ...st,
+    globals: Set.union(st.globals, Set.fromArray(fields |> map(f => f.label)))
+  }
+
 type GlslHost = {
   values: Map<string, Glsl.GlslValue>,
   lines: [string],
@@ -188,11 +204,11 @@ type GlslHost = {
 
 let noHost : Glsl.GlslState -> GlslHost = st => { values: #{}, lines: [], st }
 
-let withHost = (host: GlslHost, name, value, line, st: Glsl.GlslState) =>
+let withHost = (host: GlslHost, name, value, line, st) =>
   {
     values: Map.set(name, value, host.values),
     lines: Array.append(line, host.lines),
-    st: { ...st, globals: Set.add(name, st.globals) }
+    st
   }
 
 // One uniform for each field, with the same name.
@@ -228,9 +244,9 @@ let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
       )
 }
 
-let addVarying = (host: GlslHost, name, t, path, sp) =>
+let addVarying = (host: GlslHost, name, t, uniforms: GlslHost, path, sp) =>
   let isNumbers = Option.isSome(vectorFields(t)) || showType(t) == "number" in
-    Set.has(name, host.st.globals)
+    Map.has(name, uniforms.values)
       ? {
         ...host,
         st: cannotUse(
@@ -278,7 +294,7 @@ export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl
     | Some(m) => m.stmts
         |> Array.flatMap(s => switch s {
           | Ast.SLet(own, span, annot, value, _, _, _) => own == name
-              ? [{ span, annot, value, aliases: m.aliases }]
+              ? [{ span, annot, value }]
               : []
           | _ => []
         })
@@ -292,7 +308,7 @@ export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl
           e.span,
           e.annot,
           e.value,
-          withSizes(e.aliases),
+          sources,
           startState(name, recordNames(sources))
         )
       | _ => noEntry(
@@ -302,7 +318,7 @@ export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl
         )
     }
 
-let shaderOf = (mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, sp: Ast.Span, annot, value, aliases, st0) =>
+let shaderOf = (mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, sp: Ast.Span, annot, value, sources, st0) =>
   let cx = topCtx(mods, mod, name) in
   let fn = evalExpr(Ast.ERef(name, sp), cx, st0) in
   let t = Map.getOr(Types.tVar(-1), spanKey(exprSpan(value)), mod.types) in
@@ -310,27 +326,28 @@ let shaderOf = (mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, 
     switch (fn.v, shape) {
       | (GlslFn(closure), ([uniformsT, varyingsT], result)) when isPixel(result) => let us = hostFields(
           "the uniforms",
-          declaredParam(0, annot, value, uniformsT, aliases),
+          declaredParam(0, annot, mod.path, closure, uniformsT, sources),
           mod.path,
           sp,
           fn.st
         ) in
+        let vs = hostFields(
+          "the varyings",
+          declaredParam(1, annot, mod.path, closure, varyingsT, sources),
+          mod.path,
+          sp,
+          us.st
+        ) in
         let uniforms = us.fields
           |> Array.reduce(
             (host, f) => host->addUniform(f.label, f.ty, mod.path, sp),
-            noHost(us.st)
+            noHost(reserve(us.fields ++ vs.fields, vs.st))
           ) in
-        let vs = hostFields(
-          "the varyings",
-          declaredParam(1, annot, value, varyingsT, aliases),
-          mod.path,
-          sp,
-          uniforms.st
-        ) in
         let varyings = vs.fields
           |> Array.reduce(
-            (host, f) => host->addVarying(f.label, f.ty, mod.path, sp),
-            noHost(vs.st)
+            (host, f) =>
+              host->addVarying(f.label, f.ty, uniforms, mod.path, sp),
+            noHost(uniforms.st)
           ) in
         let args = [
           { v: GlslRecord(uniforms.values), sp },

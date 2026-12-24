@@ -274,7 +274,10 @@ out, so the text has `a + b`, `q.xz` and `mix(a, b, t)`.
 - `Option<T>` is a struct with the fields `some` and `value`.
 - `Array.get(i, u.uRings)` is the only function of `Array`. It gives `None` outside the
   array, as on the CPU.
-- A top-level value is a `const`. If it needs statements, it is a function.
+- A top-level value is a `const`. If it needs statements, it is a function. A function
+  or a record of functions cannot have such a value beside it.
+- The host sets the uniforms and the varyings by name. So each of them keeps its name, also
+  a field of a struct, and all else in the shader gets another one.
 
 `glsl.spec.mochi` has the text of small shaders and one test for each error.
 `test/glsl.spec.ts` prints the paper lantern of Flappy Mochi. No test compiles the text with

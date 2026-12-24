@@ -204,6 +204,12 @@ export let glslType = (t, path, sp, st: GlslState) =>
                 value.st
               )
           | Types.TyRecord(row) => recordType(wide, row, path, sp, st)
+          | Types.TyCon(name, _) when Str.startsWith("[;", name) => badType(
+              "an array in a record of the uniforms: make it a uniform",
+              path,
+              sp,
+              st
+            )
           | Types.TyVar(_) => badType(
               "a value of an unknown type: write its type",
               path,
@@ -264,14 +270,17 @@ export let structLabels = (t, st: GlslState) => switch Map.get(showType(canon(wi
   | None => []
 }
 
-/// The names in a uniform or a varying that the host cannot give to the shader.
+/// The names in the uniforms or the varyings that the host cannot give to the shader. The
+/// field of a struct can have another spelling than its label, which the host does not know.
 export let badHostNames = fields =>
   fields
-    |> Array.flatMap(f =>
-      isGlslName(f.label)
-        ? switch f.ty {
-          | Types.TyRecord(row) => closedFields(row)
-              |> Option.mapOr([], badHostNames)
-          | _ => []
-        }
-        : [f.label])
+    |> Array.flatMap(f => isGlslName(f.label) ? badLabels(f.ty) : [f.label])
+
+let badLabels = t => switch t {
+  | Types.TyCon(_, items) => Array.flatMap(badLabels, items)
+  | Types.TyRecord(row) => closedFields(row)
+      |> Option.unwrapOr([])
+      |> Array.flatMap(f =>
+        fieldName(f.label) == f.label ? badLabels(f.ty) : [f.label])
+  | _ => []
+}

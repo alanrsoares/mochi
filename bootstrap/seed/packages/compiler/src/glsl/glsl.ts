@@ -1,7 +1,7 @@
 import type { AliasField, Ctor, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, St, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
-import type { GlslErr, GlslState, GlslValue } from "./glsl-state";
+import type { GlslClosure, GlslErr, GlslState, GlslValue } from "./glsl-state";
 import type { GlslArg, GlslCtx, GlslModule } from "./glsl-expr";
 
 /**
@@ -30,9 +30,11 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
+  _Map_has,
   _Map_keys,
   _Map_set,
   _Option_flatMap,
@@ -41,11 +43,9 @@ import {
   _Option_match,
   _Option_unwrapOr,
   _PMap,
-  _PSet,
   _P_MIN,
-  _Set_add,
   _Set_fromArray,
-  _Set_has,
+  _Set_union,
   _Str_join,
   _Str_length,
   _Str_slice,
@@ -55,6 +55,7 @@ import {
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -70,7 +71,7 @@ import {
   _pSame,
   _setAdd,
   _tuple,
-  add,
+  concat,
   eq,
   map,
   mod,
@@ -224,36 +225,45 @@ const sizeOf: (name: string) => Option<number> = (name: string) =>
   _Str_startsWith("[;", name)
     ? _Str_toNumber(_Str_slice(2, _Str_length(name) - 1, name))
     : (None as Option<number>);
+const aliasesAt = (path: string, sources: GlslSource[]): Map<string, AliasInfo> =>
+  _Option_mapOr(
+    new Map<string, AliasInfo>(),
+    (m: GlslSource) => withSizes(m.aliases),
+    _Array_find((m: GlslSource) => m.path === path, sources),
+  );
 const declaredParam = (
   i: number,
   annot: Option<TypeExpr>,
-  value: Expr,
+  path: string,
+  fn: GlslClosure,
   inferred: Ty,
-  aliases: Map<string, AliasInfo>,
+  sources: GlslSource[],
 ): Ty => {
   const types: Ty[] = _Option_match(
     annot,
     () => [] as Ty[],
-    (te) => (([params, ,]: [Ty[], Ty]) => params)(takeArrows(aliasedType(te, aliases), 2)),
+    (te) =>
+      (([params, ,]: [Ty[], Ty]) => params)(
+        takeArrows(aliasedType(te, aliasesAt(path, sources)), 2),
+      ),
   );
-  return ((_v) =>
-    _v[0]._tag === "Some"
-      ? (([{ value: t }]) => t)(
-          _v as [Extract<[Option<Ty>, Expr][0], { _tag: "Some" }>, [Option<Ty>, Expr][1]],
-        )
-      : _v[0]._tag === "None" && _v[1]._tag === "ELambda"
-        ? (([, { params }]) =>
-            _Option_mapOr(
-              inferred,
-              (te: TypeExpr) => aliasedType(te, aliases),
-              _Option_flatMap(annotOf, _Array_get(i, params)),
-            ))(
-            _v as [
-              Extract<[Option<Ty>, Expr][0], { _tag: "None" }>,
-              Extract<[Option<Ty>, Expr][1], { _tag: "ELambda" }>,
-            ],
-          )
-        : inferred)(_tuple(_Array_get(i, types), value));
+  const $match = _Array_get(i, types);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: t } = $match;
+      return t;
+    }
+    case "None": {
+      return _Option_mapOr(
+        inferred,
+        (te: TypeExpr) => aliasedType(te, aliasesAt(fn.path, sources)),
+        _Option_flatMap(annotOf, _Array_get(i, fn.params)),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const annotOf: (p: LamParam) => Option<TypeExpr> = (p: LamParam) => {
   while (true) {
@@ -291,7 +301,7 @@ const hostFields = (
             fields: fields,
             st: reduce(
               _curry(2, (acc: GlslState, name: string) =>
-                cannotUse(`the name '${name}' for ${what}: GLSL keeps it`, path, sp, acc),
+                cannotUse(`the name '${name}' for ${what}: a shader cannot have it`, path, sp, acc),
               ),
               st,
               badHostNames(fields),
@@ -323,6 +333,16 @@ const noFields: <A>(
     st: cannotUse(`${what} without a record type that has all the fields`, path, sp, st),
   }),
 );
+const reserve: <A>(fields: ({ label: string } & A)[], st: GlslState) => GlslState = _curry(
+  2,
+  <A>(fields: ({ label: string } & A)[], st: GlslState) => ({
+    ...st,
+    globals: _Set_union(
+      st.globals,
+      _Set_fromArray(map((f: { label: string } & A) => f.label, fields)),
+    ),
+  }),
+);
 
 const noHost: (st: GlslState) => GlslHost = (st: GlslState) => ({
   values: new Map<string, GlslValue>(),
@@ -334,11 +354,25 @@ const withHost = (
   name: string,
   value: GlslValue,
   line: string,
-  st: GlslState,
+  st: {
+    consts: string[];
+    entry: string;
+    errs: { end: number; message: string; path: string; start: number }[];
+    functions: string[];
+    globals: Set<string>;
+    inWork: string[];
+    lines: string[];
+    locals: Set<string>;
+    made: Map<string, GlslValue>;
+    own: Set<string>;
+    structText: string[];
+    structs: Map<string, { labels: string[]; name: string; zero: string }>;
+    typeNames: Map<string, string>;
+  },
 ): GlslHost => ({
   values: _Map_set(name, value, host.values),
   lines: _Array_append(line, host.lines),
-  st: { ...st, globals: _Set_add(name, st.globals) },
+  st: st,
 });
 const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanAt): GlslHost =>
   ((_v) =>
@@ -373,9 +407,16 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
             withHost(host, name, pathCode(name, 1), `uniform ${type_.name} ${name};`, type_.st))(
             glslType(t, path, sp, host.st),
           ))(t);
-const addVarying = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanAt): GlslHost => {
+const addVarying = (
+  host: GlslHost,
+  name: string,
+  t: Ty,
+  uniforms: GlslHost,
+  path: string,
+  sp: SpanAt,
+): GlslHost => {
   const isNumbers: boolean = _Option_isSome(vectorFields(t)) || showType(t) === "number";
-  return _Set_has(name, host.st.globals)
+  return _Map_has(name, uniforms.values)
     ? { ...host, st: cannotUse(`'${name}' as a uniform and also as a varying`, path, sp, host.st) }
     : isNumbers
       ? ((type_: { name: string; zero: string; st: GlslState }) =>
@@ -414,20 +455,9 @@ const glslShader$ = (
   const mods: Map<string, GlslModule> = _Map_fromEntries(
     map((m: GlslSource) => _tuple(m.path, moduleOf(m)), sources),
   );
-  const entry: Option<{
-    span: SpanAt;
-    annot: Option<TypeExpr>;
-    value: Expr;
-    aliases: Map<string, AliasInfo>;
-  }> = _Option_match(
+  const entry: Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }> = _Option_match(
     _Array_find((m: GlslSource) => m.path === path, sources),
-    () =>
-      None as Option<{
-        span: SpanAt;
-        annot: Option<TypeExpr>;
-        value: Expr;
-        aliases: Map<string, AliasInfo>;
-      }>,
+    () => None as Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>,
     (m) =>
       _Array_head(
         _Array_flatMap((s: Stmt) => {
@@ -436,21 +466,11 @@ const glslShader$ = (
             case "SLet": {
               const { name: own, nameSpan: span, annot, value } = $match;
               return own === name
-                ? [{ span: span, annot: annot, value: value, aliases: m.aliases }]
-                : ([] as {
-                    span: SpanAt;
-                    annot: Option<TypeExpr>;
-                    value: Expr;
-                    aliases: Map<string, AliasInfo>;
-                  }[]);
+                ? [{ span: span, annot: annot, value: value }]
+                : ([] as { span: SpanAt; annot: Option<TypeExpr>; value: Expr }[]);
             }
             default: {
-              return [] as {
-                span: SpanAt;
-                annot: Option<TypeExpr>;
-                value: Expr;
-                aliases: Map<string, AliasInfo>;
-              }[];
+              return [] as { span: SpanAt; annot: Option<TypeExpr>; value: Expr }[];
             }
           }
         }, m.stmts),
@@ -466,31 +486,21 @@ const glslShader$ = (
             e.span,
             e.annot,
             e.value,
-            withSizes(e.aliases),
+            sources,
             startState(name, recordNames(sources)),
           ))(
           _v as [
             Extract<
               [
                 Option<GlslModule>,
-                Option<{
-                  span: SpanAt;
-                  annot: Option<TypeExpr>;
-                  value: Expr;
-                  aliases: Map<string, AliasInfo>;
-                }>,
+                Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>,
               ][0],
               { _tag: "Some" }
             >,
             Extract<
               [
                 Option<GlslModule>,
-                Option<{
-                  span: SpanAt;
-                  annot: Option<TypeExpr>;
-                  value: Expr;
-                  aliases: Map<string, AliasInfo>;
-                }>,
+                Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>,
               ][1],
               { _tag: "Some" }
             >,
@@ -516,7 +526,7 @@ const shaderOf = (
   sp: SpanAt,
   annot: Option<TypeExpr>,
   value: Expr,
-  aliases: Map<string, AliasInfo>,
+  sources: GlslSource[],
   st0: GlslState,
 ): Result<string, GlslErr[]> => {
   const cx: GlslCtx = topCtx(mods, mod, name);
@@ -531,8 +541,8 @@ const shaderOf = (
     )
       ? (([{ fn: closure }, [[uniformsT, varyingsT], result]]) =>
           ((us: { fields: { label: string; ty: Ty }[]; st: GlslState }) =>
-            ((uniforms: GlslHost) =>
-              ((vs: { fields: { label: string; ty: Ty }[]; st: GlslState }) =>
+            ((vs: { fields: { label: string; ty: Ty }[]; st: GlslState }) =>
+              ((uniforms: GlslHost) =>
                 ((varyings: GlslHost) =>
                   ((args: GlslArg[]) =>
                     ((out: { name: string; st: GlslState }) =>
@@ -572,31 +582,31 @@ const shaderOf = (
                   ]))(
                   reduce(
                     _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
-                      addVarying(host, f.label, f.ty, mod.path, sp),
+                      addVarying(host, f.label, f.ty, uniforms, mod.path, sp),
                     ),
-                    noHost(vs.st),
+                    noHost(uniforms.st),
                     vs.fields,
                   ),
                 ))(
-                hostFields(
-                  "the varyings",
-                  declaredParam(1, annot, value, varyingsT, aliases),
-                  mod.path,
-                  sp,
-                  uniforms.st,
+                reduce(
+                  _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
+                    addUniform(host, f.label, f.ty, mod.path, sp),
+                  ),
+                  noHost(reserve(concat(us.fields, vs.fields), vs.st)),
+                  us.fields,
                 ),
               ))(
-              reduce(
-                _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
-                  addUniform(host, f.label, f.ty, mod.path, sp),
-                ),
-                noHost(us.st),
-                us.fields,
+              hostFields(
+                "the varyings",
+                declaredParam(1, annot, mod.path, closure, varyingsT, sources),
+                mod.path,
+                sp,
+                us.st,
               ),
             ))(
             hostFields(
               "the uniforms",
-              declaredParam(0, annot, value, uniformsT, aliases),
+              declaredParam(0, annot, mod.path, closure, uniformsT, sources),
               mod.path,
               sp,
               fn.st,

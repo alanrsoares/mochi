@@ -591,6 +591,34 @@ testEach("what a shader cannot use is an error at its place", [
     errors: [("x => x + k", "a function argument that uses the local name 'k'")]
   },
   {
+    label: "a local value deep in a record of functions",
+    decls: "let sq = (x: number) => x * x\nlet both = (p, y: number) => p.q.one(y) + p.q.k\nlet f = (x: number) => both({ q: { one: sq, k: x } }, 1)",
+    use: "f(1)",
+    errors: [
+      (
+        "{ q: { one: sq, k: x } }",
+        "a record of functions or of uniforms that also has a local value"
+      )
+    ]
+  },
+  {
+    label: "statements beside a function at the top level",
+    decls: "let sq = (x: number) => x * x\nlet p = { f: sq, k: loop (i = 0) { i > 3 ? i : recur(i + 1) } }",
+    use: "p.f(p.k)",
+    errors: [
+      (
+        "{ f: sq, k: loop (i = 0) { i > 3 ? i : recur(i + 1) } }",
+        "a function next to a value that needs statements: give the value its own name at the top level"
+      )
+    ]
+  },
+  {
+    label: "a constant of the prelude",
+    decls: "let f = (x: number) => x",
+    use: "f(pi)",
+    errors: [("pi", "'pi'")]
+  },
+  {
     label: "a call with too few arguments",
     decls: "let add2 = (a: number, b: number) => a + b",
     use: "(let g = add2(1) in g(1))",
@@ -631,7 +659,22 @@ testEach("the uniforms and the varyings must fit GLSL", [
   {
     label: "a name that GLSL keeps",
     decls: "type W = { sample: number }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
-    error: "cannot use the name 'sample' for the uniforms: GLSL keeps it"
+    error: "cannot use the name 'sample' for the uniforms: a shader cannot have it"
+  },
+  {
+    label: "a name that GLSL keeps, in an item of an array",
+    decls: "type P = { half: number, on: bool }\ntype W = { ps: [P; 2] }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the name 'half' for the uniforms: a shader cannot have it"
+  },
+  {
+    label: "a field that gets another spelling in the struct",
+    decls: "type P = { x_f: number, on: bool }\ntype W = { p: P }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the name 'x_f' for the uniforms: a shader cannot have it"
+  },
+  {
+    label: "an array in a record of the uniforms",
+    decls: "type P = { xs: [number; 2] }\ntype W = { p: P }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use an array in a record of the uniforms: make it a uniform"
   },
   {
     label: "one name for a uniform and a varying",
@@ -652,6 +695,36 @@ testEach("the uniforms and the varyings must fit GLSL", [
   let src = "${head}${c.decls}" in
     errorsIn(src, [("main", src)])
       |> assertEq([("fragment", "the shader 'fragment' ${c.error}")]))
+
+// The lines of a shader that start with one of `starts`.
+let linesOf = (starts, src) => switch shaderOf([("main", "${head}${src}")]) {
+  | Err(es) => es |> map(e => e.message)
+  | Ok(text) => text
+      |> Str.split("\n")
+      |> Array.filter(line =>
+        starts |> Array.some(start => Str.startsWith(start, line)))
+}
+
+test("a struct does not take the name of a uniform or a varying", () =>
+  linesOf(
+    ["struct P", "uniform", "in "],
+    "type P = { a: number, on: bool }\ntype Q = { b: number, on: bool }\ntype W = { p: P, P: number }\ntype X = { Q: number }\nlet q = { b: 1, on: true }\nexport let fragment = (u: W, io: X) => Some(v4(u.p.a, u.P, io.Q, q.b))"
+  )
+    |> assertEq(
+      [
+        "struct P_2 { float a; bool on; };",
+        "uniform P_2 p;",
+        "uniform float P;",
+        "in float Q;"
+      ]
+    ))
+
+test("the entry can be another name for a function", () =>
+  linesOf(
+    ["uniform float"],
+    "let shape = (u: U, io: V) => Some(v4(u.uTime, 0, 0, 1))\nexport let fragment = shape"
+  )
+    |> assertEq(["uniform float uTime;", "uniform float uPosts[3];"]))
 
 test("the entry must be in the module", () =>
   errorsIn("", [("main", head)])

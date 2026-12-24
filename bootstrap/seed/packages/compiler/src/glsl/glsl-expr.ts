@@ -117,7 +117,7 @@ import { freeRefs, groupLambda, localGroup, paramBinds, patBinds } from "../ast/
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan, patSpan, spanKey } from "../ast/spans";
 import { children, unblocked } from "../ast/walk";
-import { showType, takeArrows, TyCon } from "../infer/types";
+import { showType, takeArrows } from "../infer/types";
 import * as Types from "../infer/types";
 import { applyTy, matchTy } from "../wasm/mono";
 import {
@@ -329,7 +329,16 @@ const letValue = (
                       ? eq(r.st.lines, [] as string[]) && reachOf(r.v) === 0
                         ? constValue(name, r.v, value, at, r.st)
                         : valueFunction(name, value, at, r.st)
-                      : r)(r.v),
+                      : _v._tag === "GlslBad"
+                        ? r
+                        : eq(r.st.lines, [] as string[])
+                          ? r
+                          : bad(
+                              "a function next to a value that needs statements: give the value its own name at the top level",
+                              at,
+                              exprSpan(value),
+                              r.st,
+                            ))(r.v),
                 ))(evalExpr$(value, at, started)))({
               ...openBlock(st),
               own: _Set_fromArray([] as string[]),
@@ -393,12 +402,28 @@ const refValue = (
         ? topValue(name, cx.mod, cx, sp, st)
         : _Option_match(
             _Map_get(name, cx.mod.named),
-            () => ({ v: GlslBuiltin(name, false), st: st }),
+            () => builtin(name, cx, sp, st),
             (path) => fromModule(name, path, cx, sp, st),
           );
     }
     default: {
       throw new Error("non-exhaustive match");
+    }
+  }
+};
+const builtin = (
+  name: string,
+  cx: GlslCtx,
+  sp: SpanAt,
+  st: GlslState,
+): { v: GlslValue; st: GlslState } => {
+  const $match = typeAt(cx, sp);
+  switch ($match._tag) {
+    case "TyCon": {
+      return bad(`'${name}'`, cx, sp, st);
+    }
+    default: {
+      return { v: GlslBuiltin(name, false), st: st };
     }
   }
 };
@@ -520,25 +545,23 @@ const staticError: (v: GlslValue) => Option<string> = (v: GlslValue) =>
             [Option<string>, GlslValue][1],
           ],
         )
-      : _v[0]._tag === "None" &&
-          _v[1]._tag === "GlslRecord" &&
-          (([, { fields }]) =>
-            _Array_some((f: GlslValue) => reachOf(f) === 2, _Map_values(fields)))(
-            _v as [
-              Extract<[Option<string>, GlslValue][0], { _tag: "None" }>,
-              Extract<[Option<string>, GlslValue][1], { _tag: "GlslRecord" }>,
-            ],
-          )
-        ? (([, { fields }]) =>
-            Some(
-              "a record that has functions and also values of the function around it",
-            ) as Option<string>)(
-            _v as [
-              Extract<[Option<string>, GlslValue][0], { _tag: "None" }>,
-              Extract<[Option<string>, GlslValue][1], { _tag: "GlslRecord" }>,
-            ],
-          )
+      : _v[0]._tag === "None" && _v[1]._tag === "GlslRecord" && readsLocal(v)
+        ? (Some(
+            "a record of functions or of uniforms that also has a local value",
+          ) as Option<string>)
         : (None as Option<string>))(_tuple(capturedIn(v), v));
+const readsLocal: (v: GlslValue) => boolean = (v: GlslValue) => {
+  const $match = v;
+  switch ($match._tag) {
+    case "GlslRecord": {
+      const { fields } = $match;
+      return _Array_some(readsLocal, _Map_values(fields));
+    }
+    default: {
+      return reachOf(v) === 2;
+    }
+  }
+};
 const isStatic: (v: GlslValue) => boolean = (v: GlslValue) => {
   const $match = v;
   switch ($match._tag) {
@@ -1203,7 +1226,7 @@ const evalField = (
     (({ name: alias }) => !isLocal(alias, cx) && _Map_has(alias, cx.mod.quals))(_v)
       ? (({ name: alias }) => fromModule(name, _Map_getOr("", alias, cx.mod.quals), cx, sp, st))(_v)
       : _v._tag === "ERef" && (({ name: ns }) => isNamespace(ns, cx))(_v)
-        ? (({ name: ns }) => ({ v: GlslBuiltin(`${ns}.${name}`, false), st: st }))(_v)
+        ? (({ name: ns }) => builtin(`${ns}.${name}`, cx, sp, st))(_v)
         : ((r: { v: GlslValue; st: GlslState }) =>
             optional ? bad("an optional field", cx, sp, r.st) : readField(r.v, name, cx, sp, r.st))(
             evalExpr$(target, cx, st),
@@ -1545,16 +1568,9 @@ const evalOp = (
               }))(evalCodes(args, cx, st))
             : _v[0] === "concat"
               ? bad("'++'", cx, sp, st)
-              : ((r: { st: GlslState; vs: GlslValue[] }) =>
-                  isOrder(op) && !_Array_some((a: Expr) => isNumber(a, cx), args)
-                    ? bad("an order of values that are not numbers", cx, sp, r.st)
-                    : { v: opCode(op, r.vs), st: r.st })(evalCodes(args, cx, st)))(
-    _tuple(op, args),
-  );
-const isOrder: (op: string) => boolean = (op: string) =>
-  _Array_contains(op, ["lt", "lte", "gt", "gte"]);
-const isNumber = (e: Expr, cx: GlslCtx): boolean =>
-  ((_v) => (_v._tag === "TyCon" && _v.name === "number" ? true : false))(typeAt(cx, exprSpan(e)));
+              : ((r: { st: GlslState; vs: GlslValue[] }) => ({ v: opCode(op, r.vs), st: r.st }))(
+                  evalCodes(args, cx, st),
+                ))(_tuple(op, args));
 const evalItem = (
   args: Expr[],
   cx: GlslCtx,
