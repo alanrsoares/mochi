@@ -1,0 +1,350 @@
+/// The GPU under the game: `game.mochi` imports each function of the record that
+/// `createStage` gives.
+import * as Canvas from "@mochi/web/canvas"
+import { Cell, cell, change, write } from "@mochi/web/cell"
+import { onEvent, preventDefault } from "@mochi/web/dom"
+import { reloadPage } from "@mochi/web/location"
+import { mediaMatches } from "@mochi/web/media"
+import { performanceNow } from "@mochi/web/time"
+import * as Webgl from "@mochi/web/webgl"
+import { Float, Floats, Uniform, Vec2, Vec3, Vec3s } from "@mochi/web/webgl"
+import { drawLetters, letterSize, reach } from "./letters.mochi"
+
+extern type CanvasElement
+extern type Gl
+extern type Texture
+
+extern flakesFrag : string = "./shaders/flakes.frag?raw" "default"
+extern flakesVert : string = "./shaders/flakes.vert?raw" "default"
+extern flameFrag : string = "./shaders/flame.frag?raw" "default"
+extern gateGlsl : string = "./shaders/gate.glsl?raw" "default"
+extern labelFrag : string = "./shaders/label.frag?raw" "default"
+extern lanternGlsl : string = "./shaders/lantern.glsl?raw" "default"
+extern mochiGlsl : string = "./shaders/mochi.glsl?raw" "default"
+extern quadVert : string = "./shaders/quad.vert?raw" "default"
+extern sceneFrag : string = "./shaders/scene.frag?raw" "default"
+extern shapesGlsl : string = "./shaders/shapes.glsl?raw" "default"
+extern skewerGlsl : string = "./shaders/skewer.glsl?raw" "default"
+extern solidGlsl : string = "./shaders/solid.glsl?raw" "default"
+extern starGlsl : string = "./shaders/star.glsl?raw" "default"
+extern worldGlsl : string = "./shaders/world.glsl?raw" "default"
+
+extern sin : number -> number = global "Math" "sin"
+extern cos : number -> number = global "Math" "cos"
+
+// The stage of the rules: 360 by 640 units, with y down. The water is at `water`.
+let width = 360
+let height = 640
+let water = 560
+// The sizes of the arrays in `world.glsl`.
+let ringCount = 10
+let postCount = 3
+/// Far outside the stage, for an array entry that is not in use.
+let nowhere = -9999
+let maxPixelsHigh = 1280
+/// A frame that takes more milliseconds is slow.
+let slowFrame = 24
+/// How far the nose of the rocket points above the back of Mochi, as the camera sees it.
+let rocketTilt = 0.25
+let maxLetters = 24
+
+type Values = [(string, Uniform)]
+/// `seen` has the number of the last frame that gave the piece its shared values.
+type Piece = { program: Webgl.Program, seen: Cell<number> }
+type Pieces = {
+  scene: Piece,
+  mochi: Piece,
+  skewer: Piece,
+  gate: Piece,
+  lantern: Piece,
+  star: Piece,
+  flame: Piece,
+  label: Piece,
+  flakes: Piece
+}
+type Letters = { text: string, texture: Texture, width: number, height: number }
+
+/// What the stage knows between two calls. `rings` and `posts` wait for the next scene, and
+/// `pose` has the joints of Mochi. `quality` is the part of the pixels that the GPU can draw.
+type Now = {
+  rings: [number],
+  posts: [number],
+  pose: Dict<number>,
+  shared: Values,
+  frame: number,
+  quality: number,
+  last: number,
+  average: number,
+  letters: [Letters]
+}
+
+let fragment = parts => Str.join("\n", ["#version 300 es", worldGlsl, ...parts])
+let sculpted = piece =>
+  fragment(["uniform vec3 uCenter;", shapesGlsl, piece, solidGlsl])
+
+let compileAll : Gl -> Result<Pieces, string> = gl =>
+  let piece = (vertex, source) =>
+    Webgl.compileProgram(gl, vertex, source)
+      |> Result.map(program => { program, seen: cell(-1) }) in
+  let? scene = piece(quadVert, fragment([sceneFrag])) in
+  let? mochi = piece(quadVert, sculpted(mochiGlsl)) in
+  let? skewer = piece(quadVert, sculpted(skewerGlsl)) in
+  let? gate = piece(quadVert, sculpted(gateGlsl)) in
+  let? lantern = piece(quadVert, sculpted(lanternGlsl)) in
+  let? star = piece(quadVert, sculpted(starGlsl)) in
+  let? flame = piece(quadVert, fragment([flameFrag])) in
+  let? label = piece(quadVert, fragment([labelFrag])) in
+  let? flakes = piece(
+    Str.replace("WORLD", worldGlsl, flakesVert),
+    fragment([flakesFrag])
+  ) in
+    Ok({ scene, mochi, skewer, gate, lantern, star, flame, label, flakes })
+
+/// Fewer pixels for a GPU that cannot keep up.
+let adapt : number -> Now -> Now = (time, now) =>
+  let average = now.average + (min(
+    time - now.last,
+    100
+  ) - now.average) * 0.04 in
+  let next = { ...now, frame: now.frame + 1, last: time, average } in
+    next.frame < 60 || average < slowFrame || now.quality < 0.4
+      ? next
+      : { ...next, quality: now.quality * 0.8, average: 16 }
+
+/// The first `count` numbers of `xs`, with `other` where there are fewer.
+let filled = (count, other, xs) =>
+  Array.range(0, count) |> map(i => Array.get(i, xs) |> Option.unwrapOr(other))
+
+let resize : Gl -> CanvasElement -> number -> () = (gl, canvas, quality) =>
+  let shown = min(
+    Canvas.shownHeight(canvas) * Canvas.pixelRatio(),
+    maxPixelsHigh
+  ) in
+  let high = max(round(shown * quality), 320) in
+  let wide = round(high * width / height) in
+    Canvas.canvasHeight(canvas) == high
+      ? ()
+      : do {
+        Canvas.resizeCanvas(canvas, wide, high);
+        Webgl.viewport(gl, 0, 0, wide, high)
+      }
+
+let stageOf = (gl, canvas, pieces: Pieces) => {
+  let at : Cell<Now> = cell(
+    {
+      rings: [],
+      posts: [],
+      pose: Dict.empty,
+      shared: [],
+      frame: 0,
+      quality: 1,
+      last: performanceNow(),
+      average: 16,
+      letters: []
+    }
+  );
+  let set = (piece: Piece, values: Values) =>
+    values
+      |> Array.forEach(((name, value)) =>
+        Webgl.setUniform(gl, piece.program, name, value));
+  let use = (piece: Piece, values: Values) => {
+    Webgl.useProgram(gl, piece.program);
+    piece.seen.value == at.value.frame
+      ? ()
+      : do {
+        write(piece.seen, at.value.frame);
+        set(piece, at.value.shared)
+      };
+    set(piece, values)
+  };
+  let draw = (piece: Piece, values: Values) => {
+    use(piece, values);
+    Webgl.drawQuad(gl)
+  };
+  let drawFlat = (piece: Piece, values: Values) =>
+    draw(piece, [("uMirror", Float(0)), ...values]);
+  /// A piece and, below it, its image in the water.
+  let place = (piece: Piece, values: Values) => {
+    draw(piece, [("uMirror", Float(1)), ...values]);
+    drawFlat(piece, values)
+  };
+  // The score makes a new text for each point, so the oldest text goes.
+  let keep = (made: Letters) => {
+    let all = Array.append(made, at.value.letters);
+    let old = Array.take(max(0, length(all) - maxLetters), all);
+    old |> Array.forEach((l: Letters) => Webgl.deleteTexture(gl, l.texture));
+    change(at, now => { ...now, letters: Array.drop(length(old), all) })
+  };
+  let lettersOf : string -> Option<Letters> = text =>
+    let known = Array.find((l: Letters) => l.text == text, at.value.letters) in
+      Option.isSome(known)
+        ? known
+        : drawLetters(text)
+          |> Option.map(image => {
+            let made = {
+              text,
+              texture: Webgl.redTexture(gl, image),
+              width: Canvas.canvasWidth(image),
+              height: Canvas.canvasHeight(image)
+            };
+            keep(made);
+            made
+          });
+  /// The flame at the nozzle, which is in the plane of the stage and turns with Mochi.
+  let drawFlame = (x, y, pitch, power) => {
+    let back = -29;
+    let up = 14;
+    drawFlat(
+      pieces.flame,
+      [
+        (
+          "uCenter",
+          Vec3(
+            x + back * cos(pitch) - up * sin(pitch),
+            water - y + back * sin(pitch) + up * cos(pitch),
+            0
+          )
+        ),
+        ("uHalf", Vec2(60, 60)),
+        ("uPitch", Float(pitch + rocketTilt)),
+        ("uPower", Float(power))
+      ]
+    )
+  };
+  {
+    ring: (x, age, strength) =>
+      change(at, now =>
+        { ...now, rings: Array.concat(now.rings, [x, age / 60, strength]) }),
+    post: x => change(at, now => { ...now, posts: Array.append(x, now.posts) }),
+    scene: travel => {
+      let time = performanceNow();
+      change(at, now => adapt(time, now));
+      resize(gl, canvas, at.value.quality);
+      change(at, now =>
+        {
+          ...now,
+          shared: [
+            ("uTime", Float(time / 1000 % 3600)),
+            ("uTravel", Float(travel)),
+            ("uPixel", Float(height / Canvas.canvasHeight(canvas))),
+            ("uRings", Vec3s(filled(ringCount * 3, 0, now.rings))),
+            ("uPosts", Floats(filled(postCount, nowhere, now.posts)))
+          ],
+          rings: [],
+          posts: []
+        });
+      // The quad has a margin for the pieces; the scene does without it.
+      drawFlat(
+        pieces.scene,
+        [
+          ("uCenter", Vec3(width / 2, water - height / 2, 0)),
+          ("uHalf", Vec2(width / 2 / 1.06, height / 2 / 1.06))
+        ]
+      )
+    },
+    gate: (x, z) =>
+      place(
+        pieces.gate,
+        [
+          ("uCenter", Vec3(x, 75, z)),
+          ("uHalf", Vec2(104, 100)),
+          ("uDepth", Float(14))
+        ]
+      ),
+    lantern: (x, z, flicker) =>
+      place(
+        pieces.lantern,
+        [
+          ("uCenter", Vec3(x, 14, z)),
+          ("uHalf", Vec2(22, 22)),
+          ("uDepth", Float(22)),
+          ("uFlicker", Float(flicker))
+        ]
+      ),
+    skewer: (x, top, bottom, fright, shake, lookY) =>
+      place(
+        pieces.skewer,
+        [
+          ("uCenter", Vec3(x, water - height / 2, 0)),
+          ("uHalf", Vec2(34, height / 2)),
+          ("uDepth", Float(30)),
+          ("uTop", Float(water - top)),
+          ("uBottom", Float(water - bottom)),
+          ("uFright", Float(fright)),
+          ("uShake", Float(shake)),
+          ("uLook", Vec3(112, water - lookY, 0))
+        ]
+      ),
+    pose: (joint, value) =>
+      change(at, now => { ...now, pose: Dict.set(joint, value, now.pose) }),
+    mochi: (x, y) => {
+      let pose = at.value.pose;
+      let power = Dict.getOr(0, "Power", pose);
+      power > 0 ? drawFlame(x, y, Dict.getOr(0, "Pitch", pose), power) : ();
+      place(
+        pieces.mochi,
+        [
+          ("uCenter", Vec3(x, water - y, 0)),
+          ("uHalf", Vec2(66, 62)),
+          ("uDepth", Float(58)),
+          ...map(
+            ((joint, value)) => ("u" ++ joint, Float(value)),
+            Dict.entries(pose)
+          )
+        ]
+      )
+    },
+    star: (x, y, z, size, spin) =>
+      drawFlat(
+        pieces.star,
+        [
+          ("uCenter", Vec3(x, water - y, z)),
+          ("uHalf", Vec2(size * 1.1, size * 1.1)),
+          ("uDepth", Float(size)),
+          ("uSize", Float(size)),
+          ("uSpin", Float(spin))
+        ]
+      ),
+    splash: (x, age) => {
+      use(
+        pieces.flakes,
+        [("uDrops", Float(1)), ("uSplash", Vec2(x, age / 60))]
+      );
+      Webgl.drawQuads(gl, 46)
+    },
+    petals: () =>
+      mediaMatches("(prefers-reduced-motion: reduce)")
+        ? ()
+        : do {
+          use(pieces.flakes, [("uDrops", Float(0))]);
+          Webgl.drawQuads(gl, 34)
+        },
+    label: (text, x, y, size, wave) =>
+      lettersOf(text)
+        |> Option.mapOr((), (l: Letters) => {
+          let unit = size / letterSize;
+          Webgl.bindTexture(gl, l.texture);
+          drawFlat(
+            pieces.label,
+            [
+              ("uCenter", Vec3(x, water - y, 0)),
+              ("uHalf", Vec2(l.width * unit / 2, l.height * unit / 2)),
+              ("uReach", Float(reach * unit)),
+              ("uWave", Float(wave))
+            ]
+          )
+        })
+  }
+}
+
+/// The stage on a canvas. The error says why the GPU cannot draw it.
+export let createStage = canvas => switch Webgl.webgl2(canvas) {
+  | None => Err("no WebGL 2")
+  | Some(gl) => do {
+      // A phone can take the GPU away from a page that is in the background.
+      ignore(onEvent(canvas, "webglcontextlost", preventDefault));
+      ignore(onEvent(canvas, "webglcontextrestored", _ => reloadPage()));
+      Webgl.startQuads(gl);
+      compileAll(gl) |> Result.map(pieces => stageOf(gl, canvas, pieces))
+    }
+}

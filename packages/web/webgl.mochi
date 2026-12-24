@@ -1,0 +1,174 @@
+/// WebGL 2: programs, their uniforms, textures, and quads.
+///
+/// A quad has no vertices in memory. The vertex shader makes its four corners from
+/// `gl_VertexID`.
+
+extern type CanvasElement
+extern type Gl
+extern type GlProgram
+extern type Shader
+extern type Info
+extern type Place
+extern type Texture
+extern type VertexArray
+
+type Options = { alpha: bool, antialias: bool }
+extern contextOf : CanvasElement -> string -> Options -> Option<Gl> = nullable send "getContext"
+
+/// WebGL 2 on a canvas that hides what is under it. It is `None` when the browser has no
+/// WebGL 2.
+export let webgl2 = canvas =>
+  contextOf(canvas, "webgl2", { alpha: false, antialias: false })
+
+extern vertexKind : Gl -> number = get "VERTEX_SHADER"
+extern fragmentKind : Gl -> number = get "FRAGMENT_SHADER"
+extern compileStatus : Gl -> number = get "COMPILE_STATUS"
+extern linkStatus : Gl -> number = get "LINK_STATUS"
+extern activeUniforms : Gl -> number = get "ACTIVE_UNIFORMS"
+extern createShader : Gl -> number -> Option<Shader> = nullable send "createShader"
+extern shaderSource : Gl -> Shader -> string -> () = send "shaderSource"
+extern compileShader : Gl -> Shader -> () = send "compileShader"
+extern isCompiled : Gl -> Shader -> number -> bool = send "getShaderParameter"
+extern shaderLog : Gl -> Shader -> Option<string> = nullable send "getShaderInfoLog"
+extern createProgram : Gl -> Option<GlProgram> = nullable send "createProgram"
+extern attachShader : Gl -> GlProgram -> Shader -> () = send "attachShader"
+extern linkProgram : Gl -> GlProgram -> () = send "linkProgram"
+extern isLinked : Gl -> GlProgram -> number -> bool = send "getProgramParameter"
+extern programNumber : Gl -> GlProgram -> number -> number = send "getProgramParameter"
+extern programLog : Gl -> GlProgram -> Option<string> = nullable send "getProgramInfoLog"
+extern activeUniform : Gl -> GlProgram -> number -> Option<Info> = nullable send "getActiveUniform"
+extern nameOf : Info -> string = get "name"
+extern placeOf : Gl -> GlProgram -> string -> Option<Place> = nullable send "getUniformLocation"
+
+/// A program, and the place of each uniform that its shaders use.
+export type Program = { program: GlProgram, places: Dict<Place> }
+
+let noGpu = "the GPU is not available"
+
+let shaderOf : Gl -> number -> string -> Result<Shader, string> = (gl, kind, source) => switch createShader(gl, kind) {
+  | None => Err(noGpu)
+  | Some(shader) => do {
+      shaderSource(gl, shader, source);
+      compileShader(gl, shader);
+      isCompiled(gl, shader, compileStatus(gl))
+        ? Ok(shader)
+        : Err(
+          Option.unwrapOr("a shader did not compile", shaderLog(gl, shader))
+        )
+    }
+}
+
+/// WebGL gives an array the name of its first item, `uRings[0]`.
+let placesOf : Gl -> GlProgram -> Dict<Place> = (gl, program) =>
+  Array.range(0, programNumber(gl, program, activeUniforms(gl)))
+    |> Array.flatMap(i => switch activeUniform(gl, program, i) |> Option.map(nameOf) {
+      | None => []
+      | Some(name) => switch placeOf(gl, program, name) {
+          | None => []
+          | Some(place) => [(Str.replace("[0]", "", name), place)]
+        }
+    })
+    |> Dict.fromEntries
+
+let link : Gl -> Shader -> Shader -> Result<Program, string> = (gl, vertex, fragment) => switch createProgram(gl) {
+  | None => Err(noGpu)
+  | Some(program) => do {
+      attachShader(gl, program, vertex);
+      attachShader(gl, program, fragment);
+      linkProgram(gl, program);
+      isLinked(gl, program, linkStatus(gl))
+        ? Ok({ program, places: placesOf(gl, program) })
+        : Err(
+          Option.unwrapOr("a program did not link", programLog(gl, program))
+        )
+    }
+}
+
+/// Makes a program from a vertex shader and a fragment shader. The error is the text of the
+/// GLSL compiler.
+export let compileProgram : Gl -> string -> string -> Result<Program, string> = (gl, vertex, fragment) =>
+  let? v = shaderOf(gl, vertexKind(gl), vertex) in
+  let? f = shaderOf(gl, fragmentKind(gl), fragment) in link(gl, v, f)
+
+extern useGlProgram : Gl -> GlProgram -> () = send "useProgram"
+export let useProgram : Gl -> Program -> () = (gl, p) =>
+  useGlProgram(gl, p.program)
+
+/// A value for a uniform. `Floats` and `Vec3s` are for an array of `float` and of `vec3`.
+export type Uniform =
+  | Float(number)
+  | Vec2(number, number)
+  | Vec3(number, number, number)
+  | Floats([number])
+  | Vec3s([number])
+
+extern uniform1f : Gl -> Place -> number -> () = send "uniform1f"
+extern uniform2f : Gl -> Place -> number -> number -> () = send "uniform2f"
+extern uniform3f : Gl -> Place -> number -> number -> number -> () = send "uniform3f"
+extern uniform1fv : Gl -> Place -> [number] -> () = send "uniform1fv"
+extern uniform3fv : Gl -> Place -> [number] -> () = send "uniform3fv"
+
+/// Sets a uniform of the program in use. A name that its shaders do not use has no effect.
+export let setUniform : Gl -> Program -> string -> Uniform -> () = (gl, p, name, value) => switch Dict.get(name, p.places) {
+  | None => ()
+  | Some(place) => switch value {
+      | Float(x) => uniform1f(gl, place, x)
+      | Vec2(x, y) => uniform2f(gl, place, x, y)
+      | Vec3(x, y, z) => uniform3f(gl, place, x, y, z)
+      | Floats(xs) => uniform1fv(gl, place, xs)
+      | Vec3s(xs) => uniform3fv(gl, place, xs)
+    }
+}
+
+extern createVertexArray : Gl -> VertexArray = send "createVertexArray"
+extern bindVertexArray : Gl -> VertexArray -> () = send "bindVertexArray"
+extern blend : Gl -> number = get "BLEND"
+extern one : Gl -> number = get "ONE"
+extern oneMinusAlpha : Gl -> number = get "ONE_MINUS_SRC_ALPHA"
+extern enable : Gl -> number -> () = send "enable"
+extern blendFunc : Gl -> number -> number -> () = send "blendFunc"
+extern triangleStrip : Gl -> number = get "TRIANGLE_STRIP"
+extern drawArrays : Gl -> number -> number -> number -> () = send "drawArrays"
+extern drawInstances : Gl -> number -> number -> number -> number -> () = send "drawArraysInstanced"
+export extern viewport : Gl -> number -> number -> number -> number -> () = send "viewport"
+
+/// Makes the context ready for quads. A colour must come from the shader with its alpha
+/// already in it.
+export let startQuads : Gl -> () = gl => {
+  bindVertexArray(gl, createVertexArray(gl));
+  enable(gl, blend(gl));
+  blendFunc(gl, one(gl), oneMinusAlpha(gl))
+}
+export let drawQuad : Gl -> () = gl => drawArrays(gl, triangleStrip(gl), 0, 4)
+/// Draws `count` quads. The shader tells them apart by `gl_InstanceID`.
+export let drawQuads : Gl -> number -> () = (gl, count) =>
+  drawInstances(gl, triangleStrip(gl), 0, 4, count)
+
+extern texture2d : Gl -> number = get "TEXTURE_2D"
+extern red8 : Gl -> number = get "R8"
+extern red : Gl -> number = get "RED"
+extern bytes : Gl -> number = get "UNSIGNED_BYTE"
+extern minFilter : Gl -> number = get "TEXTURE_MIN_FILTER"
+extern linear : Gl -> number = get "LINEAR"
+extern wrapS : Gl -> number = get "TEXTURE_WRAP_S"
+extern wrapT : Gl -> number = get "TEXTURE_WRAP_T"
+extern clampToEdge : Gl -> number = get "CLAMP_TO_EDGE"
+extern createTexture : Gl -> Texture = send "createTexture"
+extern bindGlTexture : Gl -> number -> Texture -> () = send "bindTexture"
+extern texImage : Gl -> number -> number -> number -> number -> number -> CanvasElement -> () = send "texImage2D"
+extern texNumber : Gl -> number -> number -> number -> () = send "texParameteri"
+export extern deleteTexture : Gl -> Texture -> () = send "deleteTexture"
+export let bindTexture : Gl -> Texture -> () = (gl, texture) =>
+  bindGlTexture(gl, texture2d(gl), texture)
+
+/// A texture with the red channel of a canvas. It has no copies for smaller sizes.
+export let redTexture : Gl -> CanvasElement -> Texture = (gl, canvas) => {
+  let texture = createTexture(gl);
+  let kind = texture2d(gl);
+  bindTexture(gl, texture);
+  texImage(gl, kind, 0, red8(gl), red(gl), bytes(gl), canvas);
+  texNumber(gl, kind, minFilter(gl), linear(gl));
+  texNumber(gl, kind, wrapS(gl), clampToEdge(gl));
+  texNumber(gl, kind, wrapT(gl), clampToEdge(gl));
+  texture
+}

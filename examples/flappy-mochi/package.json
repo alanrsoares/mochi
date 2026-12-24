@@ -9,6 +9,9 @@
     "preview": "bunx --bun vite preview",
     "qa": "bun check"
   },
+  "dependencies": {
+    "@mochi/web": "workspace:*"
+  },
   "devDependencies": {
     "@mochi/test": "workspace:*",
     "@mochi/vite-plugin": "workspace:*",

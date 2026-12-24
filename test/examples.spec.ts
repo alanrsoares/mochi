@@ -672,6 +672,10 @@ let out = (
   ]);
 });
 
+test("examples/flappy-mochi/src/main.mochi builds with the web bindings", () => {
+  expect(build("examples/flappy-mochi/src/main.mochi").length).toBeGreaterThan(0);
+});
+
 test("examples/life/main.mochi builds with the Bun terminal bindings", () => {
   expect(build("examples/life/main.mochi").length).toBeGreaterThan(0);
 });

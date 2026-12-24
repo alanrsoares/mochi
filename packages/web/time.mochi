@@ -1,5 +1,7 @@
 /// The clock, the timers and the frames of the browser.
 
+import { Cell, cell, write } from "./cell.mochi"
+
 extern type Performance
 extern type Timer
 extern type Frame
@@ -30,3 +32,26 @@ export let every : number -> (() -> ()) -> () -> () = (ms, run) =>
 
 export let requestFrame = run => startFrame(self, run)
 export let cancelFrame = frame => stopFrame(self, frame)
+
+/// The cell has the frame that a loop waits for. It is `None` after the cleanup, also when
+/// the cleanup runs while a frame draws.
+let schedule : Cell<Option<Frame>> -> (number -> ()) -> () = (next, draw) =>
+  write(
+    next,
+    Some(
+      requestFrame(time => {
+        draw(time);
+        Option.isSome(next.value) ? schedule(next, draw) : ()
+      })
+    )
+  )
+
+/// Runs `draw` with the time of each frame, until the cleanup runs.
+export let everyFrame : (number -> ()) -> () -> () = draw => {
+  let next : Cell<Option<Frame>> = cell(None);
+  schedule(next, draw);
+  () => {
+    Option.mapOr((), cancelFrame, next.value);
+    write(next, None)
+  }
+}

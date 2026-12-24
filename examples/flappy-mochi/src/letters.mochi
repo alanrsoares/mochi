@@ -1,0 +1,60 @@
+/// Letters for the label shader: a picture of a text that holds, for each pixel, the
+/// distance to the edge of a letter.
+import * as Canvas from "@mochi/web/canvas"
+
+let font = "800 96px ui-rounded, \"Arial Rounded MT Bold\", Outfit, system-ui, sans-serif"
+
+/// The height of the letters in pixels.
+export let letterSize = 96
+
+/// The pixels that the distance covers on each side of an edge.
+export let reach = 13
+
+let prepare = ctx => {
+  Canvas.setFont(ctx, font);
+  Canvas.setTextAlign(ctx, "center");
+  Canvas.setTextBaseline(ctx, "middle");
+  Canvas.setLineJoin(ctx, "round")
+}
+
+let grey = level => let n = show(level) in "rgb(${n} ${n} ${n})"
+
+/// Draws `text` as a distance to its edges: mid grey on an edge, white inside. Strokes from
+/// wide to narrow make the steps, outside first and then inside. It is `None` when the
+/// browser gives no 2D context.
+export let drawLetters = text =>
+  let canvas = Canvas.newCanvas(1, 1) in
+  let? ctx = Canvas.context2d(canvas) in
+    do {
+      Canvas.setFont(ctx, font);
+      let width = ceil(Canvas.textWidth(ctx, text)) + reach * 4;
+      let height = letterSize + reach * 4;
+      let inside = Canvas.newCanvas(width, height);
+      // A new size clears the canvas and its settings.
+      Canvas.resizeCanvas(canvas, width, height);
+      Canvas.context2d(inside)
+        |> Option.map(inner => {
+          let x = width / 2;
+          let y = height / 2;
+          prepare(ctx);
+          prepare(inner);
+          Canvas.setFillStyle(ctx, "#000");
+          Canvas.fillRect(ctx, 0, 0, width, height);
+          Canvas.setFillStyle(inner, "#fff");
+          Canvas.fillText(inner, text, x, y);
+          Canvas.setComposite(inner, "source-atop");
+          Array.range(0, reach * 2)
+            |> Array.forEach(i => {
+              let far = reach - i / 2;
+              let step = far / reach * 127;
+              Canvas.setLineWidth(ctx, far * 2);
+              Canvas.setStrokeStyle(ctx, grey(128 - step));
+              Canvas.strokeText(ctx, text, x, y);
+              Canvas.setLineWidth(inner, far * 2);
+              Canvas.setStrokeStyle(inner, grey(128 + step));
+              Canvas.strokeText(inner, text, x, y)
+            });
+          Canvas.drawCanvas(ctx, inside, 0, 0);
+          canvas
+        })
+    }

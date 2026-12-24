@@ -1,5 +1,5 @@
-/// Draws Flappy Mochi. This is the entry of the WebAssembly module: `main.ts`
-/// calls `start`, `flap`, `tick` and `draw`, and `stage.ts` holds the GPU. All
+/// Draws Flappy Mochi. This is the entry of the WebAssembly module: `main.mochi`
+/// calls `start`, `flap`, `tick` and `draw`, and `stage.mochi` holds the GPU. All
 /// that moves gets its place and its pose here; the shaders give it its form.
 import * as Rules from "./rules.mochi"
 import { Over, Playing, Ready } from "./rules.mochi"
@@ -7,29 +7,29 @@ import { Over, Playing, Ready } from "./rules.mochi"
 extern sin : number -> number = global "Math" "sin"
 
 /// A ring on the water, for the next scene: x, age in ticks, strength.
-extern ring : number -> number -> number -> () = "./stage.ts" "ring"
+extern ring : number -> number -> number -> () = "stage" "ring"
 /// Something that stands in the water, for the next scene: x.
-extern post : number -> () = "./stage.ts" "post"
+extern post : number -> () = "stage" "post"
 /// The sky, the hills and the lake: distance flown.
-extern scene : number -> () = "./stage.ts" "scene"
+extern scene : number -> () = "stage" "scene"
 /// A gate in the lake: x, z. A negative z is far away.
-extern gate : number -> number -> () = "./stage.ts" "gate"
+extern gate : number -> number -> () = "stage" "gate"
 /// A floating lantern: x, z, brightness.
-extern lantern : number -> number -> number -> () = "./stage.ts" "lantern"
+extern lantern : number -> number -> number -> () = "stage" "lantern"
 /// Two sticks of dango: x, end of the upper one, end of the lower one, fright, shake, height to look at.
-extern skewer : number -> number -> number -> number -> number -> number -> () = "./stage.ts" "skewer"
+extern skewer : number -> number -> number -> number -> number -> number -> () = "stage" "skewer"
 /// Moves one joint of Mochi: name, value. `mochi.glsl` lists the joints.
-extern pose : string -> number -> () = "./stage.ts" "pose"
+extern pose : string -> number -> () = "stage" "pose"
 /// Mochi in the last pose: x, y.
-extern mochi : number -> number -> () = "./stage.ts" "mochi"
+extern mochi : number -> number -> () = "stage" "mochi"
 /// A gold star: x, y, z, size, turn.
-extern star : number -> number -> number -> number -> number -> () = "./stage.ts" "star"
+extern star : number -> number -> number -> number -> number -> () = "stage" "star"
 /// The drops of a splash: x, age in ticks.
-extern splash : number -> number -> () = "./stage.ts" "splash"
+extern splash : number -> number -> () = "stage" "splash"
 /// Petals in the wind. The host leaves them out for reduced motion.
-extern petals : () -> () = "./stage.ts" "petals"
+extern petals : () -> () = "stage" "petals"
 /// Text with its middle at x, y: text, x, y, size, height of the wave in it.
-extern label : string -> number -> number -> number -> number -> () = "./stage.ts" "label"
+extern label : string -> number -> number -> number -> number -> () = "stage" "label"
 
 export let start : number -> Rules.Game = seed => Rules.start(seed)
 export let flap : Rules.Game -> Rules.Game = g => Rules.flap(g)

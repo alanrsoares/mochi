@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 
 // This package has no generated declarations, so the types are written here.
 type Cleanup = () => void;
+type Cell<A> = { readonly value: A };
+type FakeShader = { source: string };
 type Web = {
   after: (ms: number, run: () => void) => Cleanup;
   every: (ms: number, run: () => void) => Cleanup;
@@ -17,9 +19,21 @@ type Web = {
   canvasRefSeed: unknown;
   setFillStyle: (ctx: object, color: string) => void;
   startCanvasLoop: (ref: object, draw: (ctx: object, time: number) => void) => Cleanup;
+  everyFrame: (draw: (time: number) => void) => Cleanup;
+  cell: <A>(value: A) => Cell<A>;
+  change: <A>(at: Cell<A>, next: (value: A) => A) => void;
+  onEvent: (target: EventTarget, name: string, run: (event: Event) => void) => Cleanup;
+  compileProgram: (
+    gl: object,
+    vertex: string,
+    fragment: string,
+  ) => { _tag: string; error?: string; value?: unknown };
+  setUniform: (gl: object, program: unknown, name: string, value: unknown) => void;
+  Vec2: (x: number, y: number) => unknown;
+  Vec3s: (xs: readonly number[]) => unknown;
 };
 
-const modules = ["dom", "clipboard", "storage", "location", "time", "canvas"].map(
+const modules = ["dom", "clipboard", "storage", "location", "time", "canvas", "cell", "webgl"].map(
   (name) => import(new URL(`../${name}.mochi`, import.meta.url).href),
 );
 const web: Web = Object.assign({}, ...(await Promise.all(modules)));
@@ -165,4 +179,55 @@ test("a copy that the browser refuses is an error value", async () => {
   put("navigator", {});
   expect((await web.copyText("c")())._tag).toBe("Err");
   expect(copied).toEqual(["a"]);
+});
+
+test("a cell keeps the newest state between events and frames", () => {
+  const { draw, waiting } = fakeFrames();
+  const target = new EventTarget();
+  const at = web.cell({ taps: 0, time: 0 });
+  const stopTaps = web.onEvent(target, "tap", () =>
+    web.change(at, (now) => ({ ...now, taps: now.taps + 1 })),
+  );
+  const stopFrames = web.everyFrame((time) => web.change(at, (now) => ({ ...now, time })));
+  target.dispatchEvent(new Event("tap"));
+  draw(16);
+  target.dispatchEvent(new Event("tap"));
+  expect(at.value).toEqual({ taps: 2, time: 16 });
+  stopTaps();
+  stopFrames();
+  target.dispatchEvent(new Event("tap"));
+  expect(waiting()).toBe(0);
+  expect(at.value).toEqual({ taps: 2, time: 16 });
+});
+
+test("a uniform goes to its place, and the text of a shader error comes back", () => {
+  const calls: unknown[][] = [];
+  const names = ["uHalf", "uRings[0]"];
+  const gl = {
+    ACTIVE_UNIFORMS: "count",
+    createShader: () => ({ source: "" }),
+    shaderSource: (shader: FakeShader, source: string) => {
+      shader.source = source;
+    },
+    compileShader: () => undefined,
+    getShaderParameter: (shader: FakeShader) => shader.source !== "wrong",
+    getShaderInfoLog: () => "ERROR: 0:1",
+    createProgram: () => ({}),
+    attachShader: () => undefined,
+    linkProgram: () => undefined,
+    getProgramParameter: (_: unknown, what: unknown) => (what === "count" ? names.length : true),
+    getActiveUniform: (_: unknown, i: number) => ({ name: names[i] }),
+    getUniformLocation: (_: unknown, name: string) => name,
+    uniform2f: (...args: unknown[]) => void calls.push(args),
+    uniform3fv: (...args: unknown[]) => void calls.push(args),
+  };
+  expect(web.compileProgram(gl, "vertex", "wrong")).toEqual({ _tag: "Err", error: "ERROR: 0:1" });
+  const made = web.compileProgram(gl, "vertex", "fragment");
+  web.setUniform(gl, made.value, "uHalf", web.Vec2(1, 2));
+  web.setUniform(gl, made.value, "uRings", web.Vec3s([1, 2, 3]));
+  web.setUniform(gl, made.value, "uNotUsed", web.Vec2(1, 2));
+  expect(calls).toEqual([
+    ["uHalf", 1, 2],
+    ["uRings[0]", [1, 2, 3]],
+  ]);
 });

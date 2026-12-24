@@ -3,10 +3,11 @@
 /// Canvas lookup and context creation are nullable in the browser, so both
 /// return `Option` rather than exposing a null sentinel to Mochi code.
 
+import { everyFrame } from "./time.mochi"
+
 extern type CanvasElement
 extern type Context2D
 extern type Document
-extern type Frame
 extern type Window
 // `globalThis` is always there, and each function reads it at the call. So the import works
 // without a browser, and a spec can put a fake in place.
@@ -28,38 +29,35 @@ export let canvasById = id => switch elementOf(documentOf(self), id) {
   | _ => None
 }
 
+extern create : Document -> string -> CanvasElement = send "createElement"
+export extern canvasWidth : CanvasElement -> number = get "width"
+export extern canvasHeight : CanvasElement -> number = get "height"
+extern setWidth : CanvasElement -> number -> () = set "width"
+extern setHeight : CanvasElement -> number -> () = set "height"
+/// The height that the canvas has on the page, in CSS pixels.
+export extern shownHeight : CanvasElement -> number = get "clientHeight"
+extern ratioOf : Window -> number = get "devicePixelRatio"
+/// The pixels of the screen for one CSS pixel.
+export let pixelRatio = () => ratioOf(self)
+
+/// Gives a canvas its size in pixels. This also clears it.
+export let resizeCanvas : CanvasElement -> number -> number -> () = (canvas, width, height) => {
+  setWidth(canvas, width);
+  setHeight(canvas, height)
+}
+/// A canvas that is not on the page.
+export let newCanvas : number -> number -> CanvasElement = (width, height) => {
+  let canvas = create(documentOf(self), "canvas");
+  resizeCanvas(canvas, width, height);
+  canvas
+}
+
 export let context2d = canvas => contextOf(canvas, "2d")
-
-extern startFrame : Window -> (number -> ()) -> Frame = send "requestAnimationFrame"
-extern stopFrame : Window -> Frame -> () = send "cancelAnimationFrame"
-
-/// The frame that a loop waits for. It is `None` after the cleanup, also when the cleanup
-/// runs while a frame draws.
-type Slot = { frame: Option<Frame> }
-extern setFrame : Slot -> Option<Frame> -> () = set "frame"
-
-let schedule = (slot, draw) =>
-  setFrame(
-    slot,
-    Some(
-      startFrame(self, time => {
-        draw(time);
-        Option.isSome(slot.frame) ? schedule(slot, draw) : ()
-      })
-    )
-  )
 
 /// Draws each frame of a canvas until the cleanup runs.
 export let startCanvasLoop : Ref<CanvasElement> -> (Context2D -> number -> ()) -> () -> () = (canvasRef, draw) => switch attached(canvasRef) |> Option.flatMap(context2d) {
   | None => () => ()
-  | Some(ctx) => let slot = { frame: None } in
-      do {
-        schedule(slot, time => draw(ctx, time));
-        () => {
-          Option.mapOr((), frame => stopFrame(self, frame), slot.frame);
-          setFrame(slot, None)
-        }
-      }
+  | Some(ctx) => everyFrame(time => draw(ctx, time))
 }
 
 export extern clearRect : Context2D -> number -> number -> number -> number -> () = send "clearRect"
@@ -81,3 +79,17 @@ export extern setLineWidth : Context2D -> number -> () = set "lineWidth"
 export extern setLineCap : Context2D -> string -> () = set "lineCap"
 export extern setLineJoin : Context2D -> string -> () = set "lineJoin"
 export extern setGlobalAlpha : Context2D -> number -> () = set "globalAlpha"
+export extern setComposite : Context2D -> string -> () = set "globalCompositeOperation"
+export extern drawCanvas : Context2D -> CanvasElement -> number -> number -> () = send "drawImage"
+
+extern type Metrics
+extern measure : Context2D -> string -> Metrics = send "measureText"
+extern widthOf : Metrics -> number = get "width"
+/// The width that a text gets in the font of the context.
+export let textWidth : Context2D -> string -> number = (ctx, text) =>
+  widthOf(measure(ctx, text))
+export extern setFont : Context2D -> string -> () = set "font"
+export extern setTextAlign : Context2D -> string -> () = set "textAlign"
+export extern setTextBaseline : Context2D -> string -> () = set "textBaseline"
+export extern fillText : Context2D -> string -> number -> number -> () = send "fillText"
+export extern strokeText : Context2D -> string -> number -> number -> () = send "strokeText"

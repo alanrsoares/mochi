@@ -311,6 +311,7 @@ What else was on the table and why not.
 | [0277](0277-vite-imports-a-module-as-wasm.md) | Vite imports a Mochi module as WebAssembly | Accepted |
 | [0278](0278-an-extern-says-how-its-host-fails.md) | An extern says how its host fails | Accepted |
 | [0279](0279-regular-expressions-in-the-prelude.md) | Regular expressions are in the prelude | Accepted |
+| [0280](0280-a-cell-keeps-state-between-browser-events.md) | A cell keeps state between browser events | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
