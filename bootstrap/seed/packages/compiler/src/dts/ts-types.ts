@@ -284,11 +284,27 @@ const shapeJoined = (ts: Ty[], vars: Map<number, string>): string =>
     map((t: Ty) => shapeType(t, vars), ts),
   );
 /**
+ * `shapeType` visits each level of a type, so it widens only a union here. To
+ * widen the full type at each level is quadratic in its depth. A bare
+ * singleton goes to `tsOf`, which widens it.
+ */
+const widenUnion: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      return widenLits(t);
+    }
+    default: {
+      return t;
+    }
+  }
+};
+/**
  * Type text for a shape key. Same spelling as `tsOf` with an empty index,
  * except a closed record's fields are sorted at every depth.
  */
 const shapeType = (t: Ty, vars: Map<number, string>): string => {
-  const $match = widenLits(t);
+  const $match = widenUnion(t);
   if ($match._tag === "TyRecord") {
     const { row } = $match;
     const $match$ = shapeFieldsFrom(row, vars);
@@ -310,7 +326,7 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const inner: string = shapeType(elem, vars);
-    return arrayText(widenLits(elem), inner);
+    return arrayText(widenUnion(elem), inner);
   }
   if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
     const {
@@ -1572,6 +1588,7 @@ const headLetters: <A, B>(names: Map<A, string>, pins: Map<A, B>) => string = _c
  * return cannot disagree about it. `head` omits pinned letters — they are
  * concrete type text now, not parameters. `pins` is the id → text map a
  * non-function binding can print with, leaving every unpinned var `unknown`.
+ * A pin needs a letter, so a scheme without variables skips the search.
  */
 export const schemeRender: <B>(
   sc: { vars: number[]; rvars: number[]; ty: Ty } & B,
@@ -1580,7 +1597,8 @@ export const schemeRender: <B>(
   2,
   <B>(sc: { vars: number[]; rvars: number[]; ty: Ty } & B, recs: Map<string, string>) => {
     const names: Map<number, string> = genericNames(sc);
-    const pins: Map<number, string> = pinAliasVars(sc.ty, tsEnv$(names, recs));
+    const pins: Map<number, string> =
+      _Map_size(names) === 0 ? new Map<number, string>() : pinAliasVars(sc.ty, tsEnv$(names, recs));
     return {
       env: tsEnv$(overlayPins(_Map_keys(pins), pins, names, 0), recs),
       head: headLetters(names, pins),

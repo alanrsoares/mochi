@@ -129,6 +129,23 @@ test("rowShapeKey keeps distinct literal unions apart", () => {
   )
 })
 
+test("rowShapeKey widens a bare literal at each depth, and keeps a union", () =>
+  let inner = tRecord(rExtend("k", tLit("x"), RowEmpty)) in
+  let both = tUnion([tLit("x"), inner]) in
+  let wide = tRecord(rExtend("k", tPrim("string"), RowEmpty)) in
+  let keyOf = ty => rowShapeKey(rExtend("f", ty, RowEmpty), #{}) in
+    do {
+      assertEq(Some("f: string"), keyOf(tLit("x")));
+      assertEq(Some("f: string[]"), keyOf(tCon("Array", [tLit("x")])));
+      assertEq(Some("f: { k: string }[]"), keyOf(tCon("Array", [inner])));
+      assertEq(Some("f: \"x\" | { k: string }"), keyOf(both));
+      assertEq(Some("f: { k: string }"), keyOf(tUnion([inner, wide])));
+      assertEq(
+        Some("f: (\"x\" | { k: string })[]"),
+        keyOf(tCon("Array", [both]))
+      )
+    })
+
 test("rowShapeKey sorts a nested record", () =>
   let fwd = tCon(
     "Array",
@@ -185,6 +202,15 @@ test("a generic field pins so the row prints as the alias", () =>
     locIdx
   ) in
     assertEq("LocTok", tsOf(tRecord(locTok), rendered.env)))
+
+test("a scheme without variables has no pins and still prints the alias", () =>
+  let ty = tArrow(tPrim("number"), tRecord(span)) in
+  let rendered = schemeRender({ vars: [], rvars: [], ty }, spanIdx) in
+    do {
+      assertEq(0, Map.size(rendered.pins));
+      assertEq("", rendered.head);
+      assertEq("(a: number) => Span", tsOf(ty, rendered.env))
+    })
 
 test("a closed span of scheme variables pins to Span, the open parameter does not", () =>
   let ty = tArrow(

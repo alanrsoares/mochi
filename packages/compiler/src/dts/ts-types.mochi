@@ -140,9 +140,14 @@ let arrayText = (elem, inner) =>
 let shapeJoined = (ts, vars) =>
   Str.join(", ", ts |> map(t => shapeType(t, vars)))
 
+/// `shapeType` visits each level of a type, so it widens only a union here. To
+/// widen the full type at each level is quadratic in its depth. A bare
+/// singleton goes to `tsOf`, which widens it.
+let widenUnion = t => switch t { | TyOneOf(_) => widenLits(t) | _ => t }
+
 /// Type text for a shape key. Same spelling as `tsOf` with an empty index,
 /// except a closed record's fields are sorted at every depth.
-let shapeType = (t, vars) => switch widenLits(t) {
+let shapeType = (t, vars) => switch widenUnion(t) {
   | TyRecord(row) => switch shapeFieldsFrom(row, vars) {
       | None => tsOf(t, plainEnv(vars))
       | Some(fs) => Array.length(fs) == 0
@@ -150,7 +155,7 @@ let shapeType = (t, vars) => switch widenLits(t) {
           : "{ ${Str.join("; ", Array.sort(fs))} }"
     }
   | TyCon("Array", [elem]) => let inner = shapeType(elem, vars) in
-      arrayText(widenLits(elem), inner)
+      arrayText(widenUnion(elem), inner)
   | TyCon("List", [elem]) => "Iterable<${shapeType(elem, vars)}>"
   | TyCon("Dict", [elem]) => "Record<string, ${shapeType(elem, vars)}>"
   | TyCon("Task", [value, error]) => "() => Promise<Result<${shapeType(value, vars)}, ${shapeType(error, vars)}>>"
@@ -625,9 +630,12 @@ let headLetters = (names, pins) =>
 /// return cannot disagree about it. `head` omits pinned letters — they are
 /// concrete type text now, not parameters. `pins` is the id → text map a
 /// non-function binding can print with, leaving every unpinned var `unknown`.
+/// A pin needs a letter, so a scheme without variables skips the search.
 export let schemeRender = (sc, recs) =>
   let names = genericNames(sc) in
-  let pins = pinAliasVars(sc.ty, tsEnv(names, recs)) in
+  let pins = Map.size(names) == 0
+    ? #{}
+    : pinAliasVars(sc.ty, tsEnv(names, recs)) in
     {
       env: tsEnv(overlayPins(Map.keys(pins), pins, names, 0), recs),
       head: headLetters(names, pins),
