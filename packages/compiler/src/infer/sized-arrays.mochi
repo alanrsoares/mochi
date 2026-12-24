@@ -29,43 +29,56 @@ let isShaderRow = row => switch row {
   | _ => false
 }
 
-let isUniform = (name, t, unsized) => switch t {
-  | TyCon("Array", [item]) => isShaderValue(
-      item
-    ) && !Array.contains(name, unsized)
+let isUniform = t => switch t {
+  | TyCon("[;]", [item]) => isShaderValue(item)
   | _ => isShaderValue(t)
 }
 
-// The first field that cannot be a uniform. `unsized` names the fields that the
-// record writes with no size: a type does not keep the size of an array.
-let badField = (row, unsized) => switch row {
-  | RowExtend(name, t, optional, rest) => !optional && isUniform(
-      name,
-      t,
-      unsized
-    )
-      ? badField(rest, unsized)
+// The first field that cannot be a uniform.
+let badField = row => switch row {
+  | RowExtend(name, t, optional, rest) => !optional && isUniform(t)
+      ? badField(rest)
       : Some(name)
   | _ => None
 }
+
+// A type does not keep the size of an array, so here `[T; n]` is a type of its own,
+// also in the records that a field or a `...` names. No source can spell its name.
+let marked = (fields: [Ast.AliasField]) =>
+  fields
+    |> map(f => switch f.fieldType {
+      | Ast.TySized(elem, _, _, sp) => {
+          ...f,
+          fieldType: Ast.TyApp("[;]", [elem], sp)
+        }
+      | _ => f
+    })
+
+let markedAliases = (aliases: Map<string, Schemes.AliasInfo>) =>
+  Map.keys(aliases)
+    |> Array.reduce(
+      (acc, name) => switch Map.get(name, acc) {
+        | Some(info) => Map.set(
+            name,
+            { ...info, fields: marked(info.fields) },
+            acc
+          )
+        | None => acc
+      },
+      aliases
+    )
 
 let recordErrs = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasInfo>) => switch Array.find(isSized, fields) {
   | None => []
   | Some(sized) => let sp = typeSpan(sized.fieldType) in
     let (t, _, _) = typeExprToType(
-      Ast.TyFields(fields, sp),
+      Ast.TyFields(marked(fields), sp),
       #{},
       mkSt(0),
-      aliases,
+      markedAliases(aliases),
       Set.fromArray([])
     ) in
-    let unsized = fields
-      |> filter(f => !f.spread && !isSized(f))
-      |> map(f => f.name) in
-    let bad = switch t {
-      | TyRecord(row) => badField(row, unsized)
-      | _ => None
-    } in
+    let bad = switch t { | TyRecord(row) => badField(row) | _ => None } in
       switch bad {
         | None => []
         | Some(name) => [
@@ -83,15 +96,10 @@ let recordErrs = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasIn
 let importsKnown = (stmts, imports: Start.ModuleImports) =>
   stmts
     |> Array.every(s => switch s {
-      | Ast.SImport(names, from, _) => names
-          |> Array.every((n: Ast.Name) =>
-            !isUpperStart(
-              n.name
-            ) || Map.has(
-              n.name,
-              imports.reg.ctors
-            ) || (Map.get(from, imports.named)
-              |> Option.exists(dep => Set.has(n.name, dep.types))))
+      | Ast.SImport(names, from, _) => Map.has(
+          from,
+          imports.named
+        ) || !Array.some((n: Ast.Name) => isUpperStart(n.name), names)
       | Ast.SImportNs(alias, _, _) => Map.has(alias.name, imports.quals)
       | _ => true
     })

@@ -42,12 +42,14 @@ testEach("a record of these fields can be the uniforms", [
   "a: [P; 10], b: [number; 3]",
   "...P, a: [P; 10]",
   "...B, a: [P; 10]",
-  "...N, a: [P; 10], name: number"
+  "...N, a: [P; 10], name: number",
+  "b: [number], ...B, a: [P; 10]",
+  "...L, a: [P; 10], xs: [number; 3]"
 ], fields =>
   assertEq(
     "",
     errorOf(
-      "${P}type B = { b: [P; 2] }\ntype N = { name: string }\ntype U = { ${fields} }"
+      "${P}type B = { b: [P; 2] }\ntype N = { name: string }\ntype L = { xs: [number] }\ntype U = { ${fields} }"
     )
   ))
 
@@ -62,11 +64,15 @@ testEach("another field gives an error that names it", [
   ("f", "a: [P; 10], f: number -> number"),
   ("p", "a: [P; 10], p: { name: string }"),
   ("t", "a: [P; 10], t: t"),
-  ("name", "...N, a: [P; 10]")
+  ("name", "...N, a: [P; 10]"),
+  ("xs", "...L, a: [P; 10]"),
+  ("s", "a: [P; 10], s: S")
 ], ((name, fields)) =>
   has(
     "needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform",
-    errorOf("${P}type N = { name: string }\ntype U<t> = { ${fields} }")
+    errorOf(
+      "${P}type N = { name: string }\ntype L = { xs: [number] }\ntype S = { a: [P; 2] }\ntype U<t> = { ${fields} }"
+    )
   ))
 
 test("that error is at the array", () =>

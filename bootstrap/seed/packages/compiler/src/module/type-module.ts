@@ -267,7 +267,7 @@ const importName = (
     case "Some": {
       const { value: d } = $match;
       const isType: boolean = _Set_has(name, d.quals.types);
-      const typed: Resolved = isType ? withTypes(from, d.quals, res) : res;
+      const typed: Resolved = withTypes(from, d.quals, res);
       return ((_v) =>
         _v._tag === "None" && isType === true
           ? _Set_has(name, local)

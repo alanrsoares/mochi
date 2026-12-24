@@ -9,20 +9,37 @@ import type { Option, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
-  _Array_contains,
   _Array_every,
   _Array_find,
   _Array_flatMap,
+  _Array_some,
   _Map_get,
   _Map_has,
-  _Option_exists,
+  _Map_keys,
+  _Map_set,
+  _PMap,
+  _P_MIN,
   _Set_fromArray,
-  _Set_has,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
   _setAdd,
-  filter,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -67,27 +84,19 @@ const isShaderRow: (row: Row) => boolean = (row: Row) =>
       : _v._tag === "RowExtend" && _v.optional === false
         ? (({ fieldType: t, rest }) => isShaderValue(t) && isShaderRow(rest))(_v)
         : false)(row);
-const isUniform: <A>(name: A, t: Ty, unsized: A[]) => boolean = _curry(
-  3,
-  <A>(name: A, t: Ty, unsized: A[]) =>
-    ((_v) =>
-      _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-        ? (({ args: [item] }) => isShaderValue(item) && !_Array_contains(name, unsized))(
-            _v as Extract<Ty, { _tag: "TyCon" }>,
-          )
-        : isShaderValue(t))(t),
-);
-const badField = (row: Row, unsized: string[]): Option<string> => {
+const isUniform: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "[;]" && _v.args.length === 1
+      ? (({ args: [item] }) => isShaderValue(item))(_v as Extract<Ty, { _tag: "TyCon" }>)
+      : isShaderValue(t))(t);
+const badField: (row: Row) => Option<string> = (row: Row) => {
   while (true) {
     {
       const $loopMatch = row;
       if ($loopMatch._tag === "RowExtend") {
         const { label: name, fieldType: t, optional, rest } = $loopMatch;
-        if (!optional && isUniform(name, t, unsized)) {
-          const $recur0 = rest;
-          const $recur1 = unsized;
-          row = $recur0;
-          unsized = $recur1;
+        if (!optional && isUniform(t)) {
+          row = rest;
           continue;
         } else {
           return Some(name) as Option<string>;
@@ -97,6 +106,41 @@ const badField = (row: Row, unsized: string[]): Option<string> => {
     }
   }
 };
+const marked: (fields: AliasField[]) => AliasField[] = (fields: AliasField[]) =>
+  map((f: AliasField) => {
+    const $match = f.fieldType;
+    switch ($match._tag) {
+      case "TySized": {
+        const { elem, span: sp } = $match;
+        return { ...f, fieldType: Ast.TyApp("[;]", [elem], sp) };
+      }
+      default: {
+        return f;
+      }
+    }
+  }, fields);
+const markedAliases: (aliases: Map<string, AliasInfo>) => Map<string, AliasInfo> = (
+  aliases: Map<string, AliasInfo>,
+) =>
+  reduce(
+    _curry(2, (acc: Map<string, AliasInfo>, name: string) => {
+      const $match = _Map_get(name, acc);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: info } = $match;
+          return _Map_set(name, { ...info, fields: marked(info.fields) }, acc);
+        }
+        case "None": {
+          return acc;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }),
+    aliases,
+    _Map_keys(aliases),
+  );
 const recordErrs = (fields: AliasField[], aliases: Map<string, AliasInfo>): IErr[] => {
   const $match = _Array_find(isSized, fields);
   switch ($match._tag) {
@@ -107,14 +151,8 @@ const recordErrs = (fields: AliasField[], aliases: Map<string, AliasInfo>): IErr
       const { value: sized } = $match;
       const sp: SpanAt = typeSpan(sized.fieldType);
       return (([t, , ,]: [Ty, Map<string, Ty>, St]) => {
-        const unsized: string[] = map(
-          (f: AliasField) => f.name,
-          filter((f: AliasField) => !f.spread && !isSized(f), fields),
-        );
         const bad: Option<string> = ((_v) =>
-          _v._tag === "TyRecord"
-            ? (({ row }) => badField(row, unsized))(_v)
-            : (None as Option<string>))(t);
+          _v._tag === "TyRecord" ? (({ row }) => badField(row))(_v) : (None as Option<string>))(t);
         const $match$ = bad;
         switch ($match$._tag) {
           case "None": {
@@ -136,10 +174,10 @@ const recordErrs = (fields: AliasField[], aliases: Map<string, AliasInfo>): IErr
         }
       })(
         typeExprToType(
-          Ast.TyFields(fields, sp),
+          Ast.TyFields(marked(fields), sp),
           new Map<string, Ty>(),
           mkSt(0),
-          aliases,
+          markedAliases(aliases),
           _Set_fromArray([] as string[]),
         ),
       );
@@ -155,16 +193,8 @@ const importsKnown = (stmts: Stmt[], imports: ModuleImports): boolean =>
     switch ($match._tag) {
       case "SImport": {
         const { names, from } = $match;
-        return _Array_every(
-          (n: Name) =>
-            !isUpperStart(n.name) ||
-            _Map_has(n.name, imports.reg.ctors) ||
-            _Option_exists(
-              (dep: { types: Set<string>; aliases: Map<string, AliasInfo> }) =>
-                _Set_has(n.name, dep.types),
-              _Map_get(from, imports.named),
-            ),
-          names,
+        return (
+          _Map_has(from, imports.named) || !_Array_some((n: Name) => isUpperStart(n.name), names)
         );
       }
       case "SImportNs": {

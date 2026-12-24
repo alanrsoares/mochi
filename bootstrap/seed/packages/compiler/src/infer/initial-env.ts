@@ -70,7 +70,7 @@ import * as Types from "./types";
  * The scheme of each imported value.
  * The members of each `import * as Alias` (ADR 0002).
  * The type scope of each `import * as Alias`.
- * The type scope of each module that gives a type by name, by import path (ADR 0274).
+ * The type scope of each module that gives a name, by import path (ADR 0274).
  * The payloads of imported variants, so `==` can see a `List` in one
  * (ADR 0138).
  * The constructors that patterns can name, for exhaustiveness.

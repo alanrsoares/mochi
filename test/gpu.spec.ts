@@ -93,6 +93,16 @@ describe("an array with a size (ADR 0282)", () => {
     ]);
   });
 
+  test("an imported value with an uppercase name does not stop the rule", async () => {
+    const checked = await checkGraph(
+      ENTRY,
+      'import { Card } from "./card.mochi"\ntype U = { a: [number; 2], name: string }',
+      async (path) => (path.endsWith("/card.mochi") ? "export let Card = x => x + 1" : read(path)),
+    );
+    if (checked._tag === "Ok") throw new Error("no error");
+    expect(checked.error[0]?.message).toContain("the field 'name' cannot be a uniform");
+  });
+
   test("a file without its module graph gives no error for an imported type", () => {
     for (const src of [
       'import { Vec3 } from "mochi:gpu"\ntype U = { a: [Vec3; 10] }',
