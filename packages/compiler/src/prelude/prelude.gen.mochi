@@ -1191,7 +1191,7 @@ export let preludeJsDefs : Map<string, string> = #{
   "Some": "const Some = (value) => ({ _tag: \"Some\", value });",
   "None": "const None = { _tag: \"None\" };",
   "_opt": "const _opt = (v) => v != null ? { _tag: \"Some\", value: v } : { _tag: \"None\" };",
-  "_hostError": "const _hostError = (e) => typeof e?.message === \"string\" ? { name: String(e.name ?? \"Error\"), message: e.message } : { name: \"Error\", message: String(e) };",
+  "_hostError": "const _hostError = (e) => {\n  try {\n    const message = e?.message;\n    return typeof message === \"string\" ? { name: String(e.name ?? \"Error\"), message } : { name: \"Error\", message: String(e) };\n  } catch {\n    return { name: \"Error\", message: \"the host threw a value that has no text\" };\n  }\n};",
   "_try": "const _try = (f) => {\n  try {\n    return Ok(f());\n  } catch (e) {\n    return Err(_hostError(e));\n  }\n};",
   "Ok": "const Ok = (value) => ({ _tag: \"Ok\", value });",
   "Err": "const Err = (error) => ({ _tag: \"Err\", error });",

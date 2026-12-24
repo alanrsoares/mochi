@@ -2116,6 +2116,11 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       0,
     ],
     [
+      'extern abs : number -> Option<number> = nullable "wasm" "abs"\nexport let f = (n: number) => do { abs(n); n }',
+      "nullable extern 'abs'",
+      0,
+    ],
+    [
       'extern on : number -> () -> number = "m" "on"\nexport let f = (n: number) => on(n)()',
       "extern 'on' whose host returns a function",
       0,

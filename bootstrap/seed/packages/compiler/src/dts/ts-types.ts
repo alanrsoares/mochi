@@ -488,7 +488,17 @@ const tsOfRaw = (t: Ty, env: TsEnv): string =>
                             ? (({ members }) =>
                                 _Str_join(
                                   " | ",
-                                  map((m: Ty) => tsOfRaw(m, env), members),
+                                  map((m: Ty) => {
+                                    const text: string = tsOfRaw(m, env);
+                                    return ((_v) =>
+                                      _v._tag === "TyFn"
+                                        ? `(${text})`
+                                        : _v._tag === "TyCon" &&
+                                            _v.name === "Task" &&
+                                            _v.args.length === 2
+                                          ? `(${text})`
+                                          : text)(m);
+                                  }, members),
                                 ))(_v)
                             : (() => {
                                 throw new Error("non-exhaustive match");

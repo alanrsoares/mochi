@@ -251,7 +251,18 @@ let tsOfRaw = (t, env: TsEnv) => switch t {
   | TyRecord(row) => tsRow(row, env)
   | TySingleton("string", value) => "\"${value}\""
   | TySingleton(_, value) => value
-  | TyOneOf(members) => Str.join(" | ", members |> map(m => tsOfRaw(m, env)))
+  | TyOneOf(members) => Str.join(
+      " | ",
+      members
+        |> map(m =>
+          let text = tsOfRaw(m, env) in
+            // `() => A | null` is a function that returns a union.
+            switch m {
+              | TyFn(_, _) => "(${text})"
+              | TyCon("Task", [_, _]) => "(${text})"
+              | _ => text
+            })
+    )
 }
 
 /// A scheme variable prints as `A`, `B`, … then `T26`. A nominal type named
