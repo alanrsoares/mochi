@@ -1,12 +1,12 @@
 /**
  * Compile orchestration: owns the worker-backed compiler's lifecycle, the
  * stale-result sequence guard, and the debounced auto-run. One interface —
- * `{ …emit, diagnostics, compiling, evaluate }` — so races and fallbacks are
+ * `{ …emit, problems, compiling, evaluate }` — so races and fallbacks are
  * testable without the editor UI.
  */
-import type { Diagnostic } from "@mochi/compiler";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { createPlaygroundCompiler } from "../lib/playground/compiler";
+import type { Problem } from "../lib/playground/problem.mochi";
 import { formatStatus, type PlaygroundStatus } from "../lib/playground/status.mochi";
 
 const COMPILE_DEBOUNCE_MS = 280;
@@ -17,7 +17,7 @@ export type PlaygroundCompile = {
   outputDts: string;
   outputWasm: string;
   outputSource: string | null;
-  diagnostics: Diagnostic[];
+  problems: Problem[];
   compileMs: number | null;
   compiling: boolean;
   evaluate: (source: string) => void;
@@ -33,7 +33,7 @@ export function usePlaygroundCompile(
   const [outputDts, setOutputDts] = useState("");
   const [outputWasm, setOutputWasm] = useState("");
   const [outputSource, setOutputSource] = useState<string | null>(null);
-  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [problems, setProblems] = useState<Problem[]>([]);
   const [compileMs, setCompileMs] = useState<number | null>(null);
   const [compiling, setCompiling] = useState(false);
   const compileSeq = useRef(0);
@@ -54,7 +54,7 @@ export function usePlaygroundCompile(
         if (seq !== compileSeq.current) return;
         setCompiling(false);
         if (result._tag === "Ok") {
-          setDiagnostics([]);
+          setProblems([]);
           setOutputSource(source);
           setOutputJs(result.value.js);
           setOutputTs(result.value.ts);
@@ -69,16 +69,7 @@ export function usePlaygroundCompile(
         setOutputDts("");
         setOutputWasm("");
         setCompileMs(result.error.ms);
-        if (result.error.diagnostics) {
-          setDiagnostics(result.error.diagnostics);
-          return;
-        }
-        setDiagnostics([
-          {
-            kind: "check",
-            message: result.error.message ?? "Compilation failed",
-          },
-        ]);
+        setProblems(result.error.problems);
       });
   }, []);
 
@@ -95,7 +86,7 @@ export function usePlaygroundCompile(
     outputDts,
     outputWasm,
     outputSource,
-    diagnostics,
+    problems,
     compileMs,
     compiling,
     evaluate,

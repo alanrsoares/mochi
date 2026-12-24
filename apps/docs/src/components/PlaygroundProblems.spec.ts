@@ -1,21 +1,12 @@
 import { expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
-import { readRepo } from "@mochi/test-support";
-import { unwrapOk } from "@onrails/result";
 import { type Html, h, toHtml } from "../../manual/html";
-import type { Props } from "./PlaygroundProblems.mochi";
+import { PlaygroundProblems, type Props } from "./PlaygroundProblems.mochi";
 
 // The component gets its `h` from Vite, so the test gives it one that makes a string.
-const js = unwrapOk(
-  compile(readRepo(import.meta.url, "apps/docs/src/components/PlaygroundProblems.mochi")),
-)
-  .replace(/^import .*$/gm, "")
-  .replace(/^export /gm, "");
-const PlaygroundProblems = new Function("h", `${js}\nreturn PlaygroundProblems;`)(h) as (
-  props: Props,
-) => Html;
+Object.assign(globalThis, { h });
+const render = PlaygroundProblems as unknown as (props: Props) => Html;
 const show = (props: Partial<Props>): string =>
-  toHtml(PlaygroundProblems({ problems: [], hasRun: true, onSelect: () => undefined, ...props }));
+  toHtml(render({ problems: [], hasRun: true, onSelect: () => undefined, ...props }));
 
 test("a problem with a place is a button, with its notes", () => {
   const at = { message: "unbound x", where: "Line 1, column 5", notes: ["Did you mean y?"] };

@@ -1,0 +1,17 @@
+"use open"
+
+/// `where` is "" for a problem that has no place in the source.
+export type Problem = {
+  message: string,
+  where: string,
+  notes: [string],
+  start: number,
+  end: number
+}
+
+/// `ms` is the time of the compiler.
+export type Failure = { problems: [Problem], ms: number }
+
+/// A failure that has no place in the source.
+export let failure : string -> number -> Failure = (message, ms) =>
+  { problems: [{ message, where: "", notes: [], start: 0, end: 0 }], ms }

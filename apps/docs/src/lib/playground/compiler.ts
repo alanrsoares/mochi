@@ -5,11 +5,12 @@
  * `compile` returns a Mochi `Task` (ADR 0006); `compile(source)()` starts it.
  */
 import { err, type Result, type Task } from "../task";
+import type { Emit } from "./compile.mochi";
 import type { CompileWorkerRequest, CompileWorkerResponse } from "./compile.worker";
-import type { PlaygroundCompileErr, PlaygroundCompileOk } from "./compile-sync";
+import { type Failure, failure } from "./problem.mochi";
 
-type CompileTask = Task<PlaygroundCompileOk, PlaygroundCompileErr>;
-type Settle = (result: Result<PlaygroundCompileOk, PlaygroundCompileErr>) => void;
+type CompileTask = Task<Emit, Failure>;
+type Settle = (result: Result<Emit, Failure>) => void;
 
 export type PlaygroundCompiler = {
   compile: (source: string) => CompileTask;
@@ -22,7 +23,7 @@ const RUN_LIMIT_MS = 3000;
 const compileOnPage =
   (source: string): CompileTask =>
   async () =>
-    (await import("./compile-sync")).compileSyncTask(source)();
+    (await import("./compile.mochi")).compileSource(source, () => undefined)();
 
 export const createPlaygroundCompiler = (runLimitMs = RUN_LIMIT_MS): PlaygroundCompiler => {
   let seq = 0;
@@ -36,7 +37,7 @@ export const createPlaygroundCompiler = (runLimitMs = RUN_LIMIT_MS): PlaygroundC
     clearTimeout(runTimer);
     worker?.terminate();
     worker = null;
-    for (const settle of pending.values()) settle(err({ message, ms: 0 }));
+    for (const settle of pending.values()) settle(err(failure(message, 0)));
     pending.clear();
   };
 

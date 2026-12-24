@@ -4,10 +4,11 @@ import { preactDtsTypeNames } from "@mochi/plugin-preact";
 import { readRepo } from "@mochi/test-support";
 import { unwrapOk } from "@onrails/result";
 import { pretty } from "../pretty.mochi";
+import { compileSource } from "./compile.mochi";
 import type { CompileWorkerRequest } from "./compile.worker";
-import { compileSyncTask } from "./compile-sync";
 import { createPlaygroundCompiler } from "./compiler";
 
+const compile = (source: string) => compileSource(source, () => undefined)();
 const read = (p: string): string => readRepo(import.meta.url, p);
 
 describe("playground compile Task (ADR 0006)", () => {
@@ -17,7 +18,7 @@ describe("playground compile Task (ADR 0006)", () => {
       runtimeImport: "@mochi/compiler/runtime",
       dtsTypeNames: preactDtsTypeNames,
     });
-    const result = await compileSyncTask(source)();
+    const result = await compile(source);
     expect(expected._tag).toBe("Ok");
     expect(result._tag).toBe("Ok");
     if (expected._tag !== "Ok" || result._tag !== "Ok") return;
@@ -30,7 +31,7 @@ describe("playground compile Task (ADR 0006)", () => {
   });
   test("playground declarations preserve checked props and Preact results", async () => {
     const source = read("apps/docs/src/examples/presets/jsx.mochi");
-    const result = await compileSyncTask(source)();
+    const result = await compile(source);
     expect(result._tag).toBe("Ok");
     if (result._tag !== "Ok") return;
     expect(result.value.dts).toContain('(props: Props) => import("preact").VNode');
@@ -38,7 +39,7 @@ describe("playground compile Task (ADR 0006)", () => {
     expect(result.value.dts).not.toContain("any");
   });
   test("Task-shaped compile settles Ok with js/ts/dts on clean source", async () => {
-    const result = await compileSyncTask("let x = 1\nlet app = x\n")();
+    const result = await compile("let x = 1\nlet app = x\n");
     expect(result._tag).toBe("Ok");
     if (result._tag !== "Ok") return;
     expect(result.value.js).toContain("const x = 1");
@@ -47,11 +48,11 @@ describe("playground compile Task (ADR 0006)", () => {
     expect(result.value.ms).toBeGreaterThanOrEqual(0);
   });
 
-  test("Task-shaped compile settles Err with diagnostics on bad source", async () => {
-    const result = await compileSyncTask("let x = \n")();
+  test("Task-shaped compile settles Err with the problems of a bad source", async () => {
+    const result = await compile("let x = \n");
     expect(result._tag).toBe("Err");
     if (result._tag !== "Err") return;
-    expect("diagnostics" in result.error ? result.error.diagnostics?.length : 0).toBeGreaterThan(0);
+    expect(result.error.problems[0]).toMatchObject({ where: "Line 2, column 1", start: 9 });
     expect(result.error.ms).toBeGreaterThanOrEqual(0);
   });
 });
@@ -82,7 +83,7 @@ test("a program that does not finish ends its worker, and the next compile gets 
     const compiler = createPlaygroundCompiler(10);
     expect(await compiler.compile("loop")()).toMatchObject({
       _tag: "Err",
-      error: { message: expect.stringContaining("did not finish") },
+      error: { problems: [{ message: expect.stringContaining("did not finish"), where: "" }] },
     });
     expect((await compiler.compile("fixed")())._tag).toBe("Ok");
     expect(workers).toEqual(["start", "end", "start"]);

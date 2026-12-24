@@ -1,8 +1,8 @@
-import type { Diagnostic } from "@mochi/compiler";
 import { lineCol } from "@mochi/compiler/span";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { presetEntries } from "../lib/playground/presets.mochi";
 import { clearPreview, renderPreview } from "../lib/playground/preview";
+import type { Problem } from "../lib/playground/problem.mochi";
 import {
   markedRun,
   persistAutorun,
@@ -12,7 +12,7 @@ import {
 import { EditorInput, EditorMirror, PaneTab } from "../ui/primitives.mochi";
 import { HighlightedCode } from "./HighlightedCode.mochi";
 import { Icon } from "./Icon";
-import { PlaygroundProblems, type Problem } from "./PlaygroundProblems.mochi";
+import { PlaygroundProblems } from "./PlaygroundProblems.mochi";
 import { PlaygroundExamples, PlaygroundRight } from "./PlaygroundRight.mochi";
 import { PlaygroundView } from "./PlaygroundView.mochi";
 import { playgroundStatus, usePlaygroundCompile } from "./use-playground-compile";
@@ -67,22 +67,8 @@ const SPLIT_MIN = 30;
 const SPLIT_MAX = 70;
 const clampSplit = (pct: number): number => Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, pct));
 
-const problemOf = (d: Diagnostic, code: string): Problem => {
-  const at = d.span ? lineCol(code, d.span.start) : null;
-  return {
-    message: d.message,
-    where: at ? `Line ${at.line}, column ${at.col}` : "",
-    notes: [
-      ...(d.help ? [d.help] : []),
-      ...(d.suggestions ?? []).map((s) => s.title ?? `Replace with ${s.replaceWith}`),
-    ],
-    start: d.span?.start ?? 0,
-    end: d.span?.end ?? 0,
-  };
-};
-
-const diagSpans = (diags: readonly Diagnostic[]): { start: number; end: number }[] =>
-  diags.flatMap((d) => (d.span ? [{ start: d.span.start, end: d.span.end }] : []));
+const spansOf = (problems: readonly Problem[]): { start: number; end: number }[] =>
+  problems.filter(({ where }) => where !== "").map(({ start, end }) => ({ start, end }));
 
 export function Playground() {
   const source = usePlaygroundSource();
@@ -96,7 +82,7 @@ export function Playground() {
     outputDts,
     outputWasm,
     outputSource,
-    diagnostics,
+    problems,
     compileMs,
     compiling,
     evaluate,
@@ -152,13 +138,13 @@ export function Playground() {
   useLayoutEffect(() => {
     const el = previewRef.current;
     if (!el) return;
-    if (diagnostics.length > 0 || activeTab !== "preview" || !outputJs) {
+    if (problems.length > 0 || activeTab !== "preview" || !outputJs) {
       clearPreview(el);
       return;
     }
     markedRun(() => renderPreview(el, outputJs));
     return () => clearPreview(el);
-  }, [diagnostics, activeTab, outputJs]);
+  }, [problems, activeTab, outputJs]);
 
   const handleFormat = useCallback(async () => {
     const { format } = await import("@mochi/dx/format");
@@ -219,9 +205,9 @@ export function Playground() {
     });
   };
 
-  const problemCount = diagnostics.length;
-  const errorSpans = diagSpans(diagnostics);
-  const statusOk = diagnostics.length === 0;
+  const problemCount = problems.length;
+  const errorSpans = spansOf(problems);
+  const statusOk = problems.length === 0;
   const { text: statusText, state: statusState } = playgroundStatus(compiling, compileMs, statusOk);
   const tabs = RESULT_VIEWS.map((tab, index) => (
     <PaneTab
@@ -268,7 +254,7 @@ export function Playground() {
           The UI bound to <code>app</code>, including Task results.
         </p>
       </div>
-      {diagnostics.length > 0 ? (
+      {problems.length > 0 ? (
         <div className="space-y-3 px-4 py-6 sm:px-6">
           <p className="font-semibold text-sm">Fix the source to see its result.</p>
           <button
@@ -367,18 +353,14 @@ export function Playground() {
           <p role="status" className="px-4 py-6 text-mute text-sm">
             {compiling
               ? "Compiling your source…"
-              : diagnostics.length
+              : problems.length
                 ? "Generated code is unavailable until the source compiles."
                 : "Run your source to generate code."}
           </p>
         )}
       </div>
     ) : activeTab === "problems" ? (
-      <PlaygroundProblems
-        problems={diagnostics.map((d) => problemOf(d, code))}
-        hasRun={compileMs !== null}
-        onSelect={goToProblem}
-      />
+      <PlaygroundProblems problems={problems} hasRun={compileMs !== null} onSelect={goToProblem} />
     ) : null;
 
   return (
