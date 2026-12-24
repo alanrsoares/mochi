@@ -39,7 +39,7 @@ ingest host `.d.ts` files or expose arbitrary property mutation.
 
 `@mochi/web/dom` had grown to hold storage, media queries, the address and timers. The
 package stays one, because all of it needs a browser. Its modules are now `dom`, `canvas`,
-`storage`, `media`, `location` and `time`.
+`storage`, `media`, `location`, `clipboard` and `time`.
 
 The runtime adapter is gone. The extern words of ADR 0278 say what it did: `nullable` makes an
 `Option`, and `try` makes a `Result`. The listeners, the timers and the frame loop are Mochi
@@ -50,3 +50,7 @@ Each module reads the browser through `globalThis` at the call, not when it load
 
 A host gets a package of its own when a program needs it. `@mochi/node`, on the `node:`
 modules that Bun also has, waits for the first program that reads files or starts a process.
+
+`@mochi/node` has its first user now: the generator of the manual reads and writes files. Its
+one module is `files`, with `readText`, `writeText` and `removeFolder`. Each returns a `Task`,
+so a file that is not there is an error value.

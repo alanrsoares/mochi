@@ -42,6 +42,7 @@
       "dependencies": {
         "@mochi/compiler": "workspace:*",
         "@mochi/dx": "workspace:*",
+        "@mochi/node": "workspace:*",
         "@mochi/plugin-preact": "workspace:*",
         "@mochi/plugin-re-reduced": "workspace:*",
         "@mochi/plugin-styled-cva": "workspace:*",
@@ -181,6 +182,10 @@
         "vscode-languageserver": "^10.1.2",
         "vscode-languageserver-textdocument": "^1.0.15",
       },
+    },
+    "packages/node": {
+      "name": "@mochi/node",
+      "version": "0.1.0",
     },
     "packages/plugin-preact": {
       "name": "@mochi/plugin-preact",
@@ -494,6 +499,8 @@
     "@mochi/json": ["@mochi/json@workspace:packages/json"],
 
     "@mochi/lsp": ["@mochi/lsp@workspace:packages/lsp"],
+
+    "@mochi/node": ["@mochi/node@workspace:packages/node"],
 
     "@mochi/plugin-preact": ["@mochi/plugin-preact@workspace:packages/plugin-preact"],
 

@@ -1,0 +1,258 @@
+// The static pages, which Vite takes as input: the manual, one page for each
+// `content/<slug>.md`, and the landing page, from `content/home.md`.
+//
+// A sample that does not compile, a false `// =>` comment or a link to nowhere is a problem.
+import { readText, removeFolder, writeText } from "@mochi/node/files"
+import { highlightMochiCode } from "../src/lib/highlight"
+import { Landing } from "./landing"
+import { Example, ManualPage, PreludeList, Sample } from "./layout"
+import { Fence, fenceSlot, renderMarkdown } from "./markdown.mochi"
+import { allPages, groups, neighbours, Page, pagePath } from "./pages.mochi"
+import { nameProblems, preludeRows } from "./prelude"
+import { fileProblems, sampleOf, targetsOf } from "./samples"
+
+extern raw : string -> VNode = "./html" "raw"
+extern toHtml : VNode -> string = "./html" "toHtml"
+extern exampleTitles : Dict<string> = "./examples" "exampleTitles"
+extern escapeHtml : string -> string = global "Bun" "escapeHTML"
+
+let BASE = "/mochi/"
+let REPO = "https://github.com/alanrsoares/mochi"
+
+/// `ids` are the ids in `html` that a link can go to.
+type Block = { html: string, ids: [string], problems: [string] }
+
+/// `name` is the name of the file in `content/`, and `path` is the page to write.
+type Built = {
+  name: string,
+  path: string,
+  html: string,
+  ids: [string],
+  links: [string],
+  problems: [string]
+}
+
+let hrefOf = link => switch Str.split("#", link) {
+  | [slug] => BASE ++ pagePath(slug)
+  | [slug, ...anchor] => BASE ++ pagePath(slug) ++ "#" ++ Str.join("#", anchor)
+  | _ => BASE
+}
+
+let documentOf = (template, title, summary, body) =>
+  template
+    |> Str.replace("{title}", escapeHtml(title))
+    |> Str.replace("{summary}", escapeHtml(summary))
+    |> Str.replace("{body}", toHtml(body))
+
+let exampleBlock : string -> Block = name => switch Dict.get(name, exampleTitles) {
+  | None => { html: "", ids: [], problems: ["no example \"${name}\""] }
+  | Some(title) => {
+      html: toHtml(
+        Example(
+          {
+            title,
+            src: "${BASE}examples/${name}/index.html",
+            sourceHref: "${REPO}/tree/main/examples/${name}"
+          }
+        )
+      ),
+      ids: [],
+      problems: []
+    }
+}
+
+let preludeBlock : string -> Block = code =>
+  let list = preludeRows(code) in
+    {
+      html: toHtml(PreludeList({ rows: list.rows })),
+      ids: map(row => row.id, list.rows),
+      problems: list.problems
+    }
+
+let quoted = code =>
+  Str.split("\n", code) |> map(line => "  | " ++ line) |> Str.join("\n")
+
+let blockOf : Fence -> Task<Block, HostError> = fence => switch fence.language {
+  | "prelude" => Task.of(preludeBlock(fence.code))
+  | "example" => Task.of(exampleBlock(fence.code))
+  | _ => sampleOf(BASE, fence)
+      |> Task.map(({ sample, problems }) =>
+        {
+          html: toHtml(Sample(sample)),
+          ids: [],
+          problems: map(
+            problem => problem ++ "\n" ++ quoted(fence.code),
+            problems
+          )
+        })
+}
+
+let withBlocks = (html, blocks) =>
+  blocks
+    |> Array.mapIndexed((block, i) => (fenceSlot(i), block.html))
+    |> reduce((text, (slot, block)) => Str.replace(slot, block, text), html)
+
+let groupOf = slug =>
+  Array.find(
+    group => Array.some(page => page.slug == slug, group.pages),
+    groups
+  )
+    |> Option.mapOr("", group => group.title)
+
+let pageOf : string -> string -> Page -> Task<Built, HostError> = (root, template, page) =>
+  readText("${root}/content/${page.slug}.md")
+    |> Task.andThen(source =>
+      let text = renderMarkdown(source, hrefOf) in
+      let near = neighbours(page.slug) in
+      let finish = ((blocks, fileErrors)) =>
+        {
+          name: page.slug,
+          path: pagePath(page.slug) ++ "index.html",
+          html: documentOf(
+            template,
+            page.title ++ " · Mochi",
+            page.summary,
+            ManualPage(
+              {
+                base: BASE,
+                page,
+                group: groupOf(page.slug),
+                body: raw(withBlocks(text.html, blocks)),
+                headings: text.headings,
+                prev: near.prev,
+                next: near.next,
+                editHref: "${REPO}/edit/main/apps/docs/content/${page.slug}.md"
+              }
+            )
+          ),
+          ids: Array.concat(
+            map(heading => heading.id, text.headings),
+            Array.flatMap((block: Block) => block.ids, blocks)
+          ),
+          links: text.links,
+          problems: [
+            ...Array.flatMap((block: Block) => block.problems, blocks),
+            ...fileErrors,
+            ...page.slug == "prelude" ? nameProblems(text.fences) : []
+          ]
+        } in
+        Task.traverse(blockOf, text.fences)
+          |> Task.andThen(blocks =>
+            fileProblems(text.fences)
+              |> Task.map(errors => finish((blocks, errors)))))
+
+/// One part of `content/home.md`: its text, and its one sample.
+type Section = {
+  id: string,
+  text: string,
+  code: string,
+  links: [string],
+  block: Block
+}
+
+let sectionOf : string -> Task<Section, HostError> = source =>
+  let text = renderMarkdown(source, hrefOf) in
+    switch text.fences {
+      | [fence, ..._] => blockOf(fence)
+          |> Task.map(block =>
+            {
+              id: Array.head(text.headings)
+                |> Option.mapOr("", first => first.id),
+              text: withBlocks(text.html, [{ ...block, html: "" }]),
+              code: fence.code,
+              links: text.links,
+              block
+            })
+      | _ => Task.fail(
+          {
+            name: "Error",
+            message: "home.md: no sample in \"${Str.slice(0, 40, source)}\""
+          }
+        )
+    }
+
+/// `content/home.md` starts with the sample of the hero. Each `##` after it is one feature: its
+/// text, a link to the manual and one sample.
+let homeOf : string -> string -> Task<Built, HostError> = (root, template) =>
+  readText(root ++ "/content/home.md")
+    |> Task.andThen(source =>
+      Str.split("\n## ", source)
+        |> Array.mapIndexed((part, i) => i == 0 ? part : "## " ++ part)
+        |> Task.traverse(sectionOf))
+    |> Task.andThen((sections: [Section]) =>
+      let code = Array.head(sections)
+        |> Option.mapOr("", (hero: Section) => hero.code) in
+      let features = Array.drop(1, sections) in
+        targetsOf(code)
+          |> Task.map(targets =>
+            {
+              name: "home",
+              path: "index.html",
+              html: documentOf(
+                template,
+                "Mochi: functional programming that plays nicely with TypeScript",
+                "A small typed language that compiles to readable JavaScript and strict TypeScript.",
+                Landing(
+                  {
+                    base: BASE,
+                    repo: REPO,
+                    source: highlightMochiCode(code),
+                    targets,
+                    features: map(
+                      (part: Section) =>
+                        {
+                          id: part.id,
+                          text: raw(part.text),
+                          sample: raw(part.block.html)
+                        },
+                      features
+                    )
+                  }
+                )
+              ),
+              ids: map((part: Section) => part.id, features),
+              links: Array.flatMap((part: Section) => part.links, features),
+              problems: Array.flatMap(
+                (part: Section) => part.block.problems,
+                sections
+              )
+            }))
+
+/// What is wrong in `pages`, with the links that go to no page or heading.
+export let problemsIn : [Built] -> [string] = pages =>
+  let anchors = pages
+    |> Array.flatMap((page: Built) =>
+      Array.prepend(page.name, map(id => page.name ++ "#" ++ id, page.ids)))
+    |> Set.fromArray in
+  let isLost = (page, link) =>
+    !Set.has(Str.startsWith("#", link) ? page.name ++ link : link, anchors) in
+    pages
+      |> Array.flatMap((page: Built) =>
+        Array.filter(link => isLost(page, link), page.links)
+          |> map(link => "no page \"${link}\"")
+          |> Array.concat(page.problems)
+          |> map(problem => "content/${page.name}.md: ${problem}"))
+
+/// Writes the pages in `root`, the folder of the app, and returns their number. If a page has a
+/// problem, it writes none, and the error has all the problems.
+export let writeSite : string -> Task<number, HostError> = root =>
+  readText(root ++ "/manual/document.html")
+    |> Task.andThen(template =>
+      Task.all(
+        [
+          homeOf(root, template),
+          ...map(page => pageOf(root, template, page), allPages)
+        ]
+      ))
+    |> Task.andThen(pages => switch problemsIn(pages) {
+      | [] => removeFolder(root ++ "/docs")
+          |> Task.andThen(_ =>
+            Task.traverse(
+              (page: Built) => writeText("${root}/${page.path}", page.html),
+              pages
+            ))
+          |> Task.map(_ => Array.length(pages))
+      | problems => Task.fail(
+          { name: "Error", message: Str.join("\n\n", problems) }
+        )
+    })

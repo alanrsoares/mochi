@@ -1,0 +1,20 @@
+/// The files on the disk.
+
+extern dirname : string -> string = "node:path" "dirname"
+extern read : string -> string -> Promise<string> = "node:fs/promises" "readFile"
+extern write : string -> string -> Promise<()> = "node:fs/promises" "writeFile"
+extern makeFolder : string -> { recursive: bool } -> Promise<()> = "node:fs/promises" "mkdir"
+extern remove : string -> { recursive: bool, force: bool } -> Promise<()> = "node:fs/promises" "rm"
+
+/// The text of the file at `path`.
+export let readText : string -> Task<string, HostError> = path =>
+  Task.fromPromise(() => read(path, "utf8"))
+
+/// Writes `text` to the file at `path`, and makes the folders that it needs.
+export let writeText : string -> string -> Task<(), HostError> = (path, text) =>
+  Task.fromPromise(() => makeFolder(dirname(path), { recursive: true }))
+    |> Task.andThen(_ => Task.fromPromise(() => write(path, text)))
+
+/// Removes the folder at `path` and all that is in it. It is no error if there is none.
+export let removeFolder : string -> Task<(), HostError> = path =>
+  Task.fromPromise(() => remove(path, { recursive: true, force: true }))
