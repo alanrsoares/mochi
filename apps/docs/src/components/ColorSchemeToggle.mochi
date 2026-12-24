@@ -2,7 +2,7 @@
 
 import { useLazyState, useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
 import { ThemeToggleBtn } from "../ui/primitives"
-import { Icon } from "../host/icon.host"
+import { Icon } from "./Icon"
 
 import {
   cyclePref,

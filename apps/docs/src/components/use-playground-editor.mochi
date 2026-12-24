@@ -1,0 +1,174 @@
+"use open"
+
+// The source editor. The text that shows is the coloured copy, `EditorMirror`. The textarea
+// over it is transparent, and takes the keys, the caret and the selection.
+import {
+  hookDeps0,
+  setRef,
+  useLayoutEffect,
+  useRef,
+  useState
+} from "@mochi/plugin-preact/hooks"
+import {
+  clientHeight,
+  eventElement,
+  focus,
+  hasShift,
+  inputValue,
+  keyOf,
+  preventDefault,
+  refElement,
+  scrollLeft,
+  scrollTop,
+  selectionEnd,
+  selectionStart,
+  selectText,
+  setScrollLeft,
+  setScrollTop
+} from "@mochi/web/dom"
+import { requestFrame } from "@mochi/web/time"
+import { EditorInput, EditorMirror } from "../ui/primitives"
+import { HighlightedCode } from "./HighlightedCode"
+
+extern type Styles
+extern stylesOf<E> : E -> Styles = global "getComputedStyle"
+extern lineHeightIn : Styles -> string = get "lineHeight"
+extern parseFloat : string -> number = global "parseFloat"
+
+/// `text-xs` (12px) × `leading-relaxed` (1.625), until the real height is measured.
+let LINE_HEIGHT = 19.5
+/// The `p-4` at the top of the editor, for the bar of the active line.
+let PAD_TOP = 16
+
+let px = n => show(n) ++ "px"
+
+let lineAt = (index, text) =>
+  Str.slice(0, index, text) |> Str.split("\n") |> Array.length
+
+/// `view` is the editor. `goTo(start, end)` selects a part of the source and shows it.
+export let usePlaygroundEditor = (code, setCode, errorSpans) =>
+  let editorRef = useRef(()) in
+  let mirrorRef = useRef(()) in
+  let gutterRef = useRef(()) in
+  // Escape was the last key, so Tab leaves the editor.
+  let tabLeaves = useRef(false) in
+  let (activeLine, setActiveLine) = useState(1) in
+  let (top, setTop) = useState(0) in
+  let (lineHeight, setLineHeight) = useState(LINE_HEIGHT) in
+  let lineCount = lineAt(Str.length(code), code) in
+  let syncCursor = el =>
+    setActiveLine(lineAt(selectionStart(el), inputValue(el))) in
+  let syncScroll = el => {
+    setTop(scrollTop(el));
+    refElement(gutterRef)
+      |> Option.mapOr((), gutter => setScrollTop(gutter, scrollTop(el)));
+    refElement(mirrorRef)
+      |> Option.mapOr((), mirror => {
+        setScrollTop(mirror, scrollTop(el));
+        setScrollLeft(mirror, scrollLeft(el))
+      })
+  } in
+  let indent = el =>
+    let start = selectionStart(el) in
+    let text = inputValue(el) in
+      do {
+        setCode(
+          Str.slice(0, start, text)
+            ++ "  "
+            ++ Str.slice(selectionEnd(el), Str.length(text), text)
+        );
+        requestFrame(_ => {
+          selectText(el, start + 2, start + 2);
+          syncCursor(el)
+        })
+          |> ignore
+      } in
+  let onKeyDown = event =>
+    let leaves = tabLeaves.current || hasShift(event) in
+      do {
+        setRef(tabLeaves, keyOf(event) == "Escape");
+        keyOf(event) == "Tab" && !leaves
+          ? do {
+            preventDefault(event);
+            indent(eventElement(event))
+          }
+          : ()
+      } in
+  let goTo = (start, end) =>
+    refElement(editorRef)
+      |> Option.mapOr((), el => {
+        focus(el);
+        selectText(el, start, end);
+        setScrollTop(
+          el,
+          (lineAt(start, code) - 1) * lineHeight - clientHeight(el) / 2
+        );
+        syncCursor(el)
+      }) in
+  let rowStyle = { lineHeight: px(lineHeight) } in
+  let barTop = PAD_TOP + (min(activeLine, lineCount) - 1) * lineHeight - top in
+    do {
+      // The bar of the active line needs the real height of a line in this font.
+      useLayoutEffect(
+        () =>
+          refElement(editorRef)
+            |> Option.mapOr((), el =>
+              let measured = parseFloat(lineHeightIn(stylesOf(el))) in
+                measured > 0 ? setLineHeight(measured) : ()),
+        hookDeps0()
+      );
+      {
+        goTo,
+        view: <div
+          className="relative flex min-h-0 flex-1 overflow-hidden bg-foam"
+        >
+          <pre
+            ref={gutterRef}
+            aria-hidden="true"
+            className="m-0 select-none overflow-hidden whitespace-pre border-line border-r px-2 py-4 text-right font-mono text-2xs text-mute"
+            style={rowStyle}
+          >
+            {Array.range(1, lineCount + 1) |> map(show) |> Str.join("\n")}
+          </pre>
+          <div className="relative min-w-0 flex-1">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bg-fur/10"
+              style={{ height: px(lineHeight), top: px(barTop) }}
+            />
+            <EditorMirror ref={mirrorRef} style={rowStyle}>
+              <HighlightedCode
+                code={code}
+                lang="mochi"
+                errorSpans={errorSpans}
+                lineHeightPx={lineHeight}
+              />
+            </EditorMirror>
+            <EditorInput
+              ref={editorRef}
+              style={rowStyle}
+              value={code}
+              onInput={event =>
+                let el = eventElement(event) in
+                  do {
+                    setCode(inputValue(el));
+                    syncCursor(el)
+                  }}
+              onKeyDown={onKeyDown}
+              onClick={event => syncCursor(eventElement(event))}
+              onKeyUp={event => syncCursor(eventElement(event))}
+              onScroll={event => syncScroll(eventElement(event))}
+              spellcheck={false}
+              autoComplete="off"
+              autoCorrect="off"
+              ariaLabel="Mochi source"
+              aria-describedby="editor-keys"
+            />
+            <p id="editor-keys" className="sr-only">
+              Tab makes an indent. To leave the editor, press Escape and then
+              Tab.
+            </p>
+          </div>
+        </div>
+      }
+    }

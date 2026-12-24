@@ -1,10 +1,7 @@
 "use open"
 
-// Playground chrome — toolbar + body slot. Compile / hooks / refs stay in
-// Playground.tsx (let-in → IIFE breaks Rules of Hooks).
-// This declaration-only component is emitted independently; imported TSX UI
-// components are intentionally host-provided at that boundary.
-import { Icon } from "../host/icon.host"
+// The bar over the playground, and a slot for its body.
+import { Icon } from "./Icon"
 import { StatusLabel, ToolBtn, ToolBtnSolid } from "../ui/primitives"
 import { when } from "../lib/vnode"
 

@@ -6,6 +6,7 @@
   "exports": {
     "./dom": "./dom.mochi",
     "./canvas": "./canvas.mochi",
+    "./clipboard": "./clipboard.mochi",
     "./location": "./location.mochi",
     "./media": "./media.mochi",
     "./storage": "./storage.mochi",

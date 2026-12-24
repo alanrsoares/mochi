@@ -801,7 +801,7 @@ test("a graph naming imported TYPES through a namespace alias builds (C5 slice b
 
 // ADR 0055 — the blessed prop-contract exemplar: the annotated docs component
 // keeps its alias name in the sidecar (not an open props bag), so the TSX
-// consumer (Playground.tsx) is checked against the mochi contract.
+// consumer is checked against the mochi contract.
 test("annotated docs component sidecar names its Props alias (ADR 0055)", () => {
   const src = read("apps/docs/src/components/PlaygroundView.mochi");
   const dts = unwrapOk(emitDts(src));

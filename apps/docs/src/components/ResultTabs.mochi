@@ -1,0 +1,70 @@
+"use open"
+
+// The tabs over the result. The arrow keys, Home and End move between them.
+import {
+  document,
+  focus,
+  getElementById,
+  keyOf,
+  preventDefault
+} from "@mochi/web/dom"
+import { PaneTab } from "../ui/primitives"
+import { Icon, IconName } from "./Icon"
+
+export type Props = {
+  active: string,
+  problemCount: number,
+  onSelect: string -> ()
+}
+
+type View = { id: string, label: string, icon: IconName }
+
+let views : [View] = [
+  { id: "preview", label: "Preview", icon: "play" },
+  { id: "code", label: "Generated code", icon: "code" },
+  { id: "problems", label: "Problems", icon: "circle-alert" }
+]
+let last = Array.length(views) - 1
+
+export let tabId = id => "result-tab-" ++ id
+
+let nextIndex = (key, index) => switch key {
+  | "ArrowRight" => Some(index == last ? 0 : index + 1)
+  | "ArrowLeft" => Some(index == 0 ? last : index - 1)
+  | "Home" => Some(0)
+  | "End" => Some(last)
+  | _ => None
+}
+
+export let ResultTabs : Props -> VNode = props =>
+  let onKeyDown = (index, event) =>
+    nextIndex(keyOf(event), index)
+      |> Option.flatMap(next => Array.get(next, views))
+      |> Option.mapOr((), (view: View) => {
+        preventDefault(event);
+        props.onSelect(view.id);
+        getElementById(document(), tabId(view.id)) |> Option.mapOr((), focus)
+      }) in
+  let tab = (view: View, index) =>
+    let isActive = view.id == props.active in
+      <PaneTab
+        key={view.id}
+        id={tabId(view.id)}
+        role="tab"
+        aria-selected={isActive}
+        aria-controls="result-panel"
+        tabIndex={isActive ? 0 : -1}
+        onClick={_ => props.onSelect(view.id)}
+        onKeyDown={event => onKeyDown(index, event)}
+        $active={isActive ? "on" : "off"}
+        className="px-2.5 focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-[-2px] sm:px-3"
+      >
+        <Icon name={view.icon} className="hidden size-3.5 shrink-0 sm:block" />
+        {view.label}
+        {view.id == "problems" && props.problemCount > 0
+          ? <span className="rounded bg-fur/15 px-1.5 text-fur-deep">
+            {props.problemCount}
+          </span>
+          : ""}
+      </PaneTab> in
+    <>{Array.mapIndexed(tab, views)}</>

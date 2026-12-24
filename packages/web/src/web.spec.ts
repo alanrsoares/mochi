@@ -7,6 +7,9 @@ type Web = {
   every: (ms: number, run: () => void) => Cleanup;
   document: () => unknown;
   onKeyDown: (doc: unknown, run: (key: string) => void) => Cleanup;
+  onKeyEvent: (doc: unknown, run: (event: unknown) => void) => Cleanup;
+  hasCommand: (event: unknown) => boolean;
+  copyText: (text: string) => () => Promise<{ _tag: string }>;
   urlParam: (name: string) => unknown;
   setUrlParam: (name: string, value: string) => void;
   storedText: (key: string) => { _tag: string };
@@ -16,7 +19,7 @@ type Web = {
   startCanvasLoop: (ref: object, draw: (ctx: object, time: number) => void) => Cleanup;
 };
 
-const modules = ["dom", "storage", "location", "time", "canvas"].map(
+const modules = ["dom", "clipboard", "storage", "location", "time", "canvas"].map(
   (name) => import(new URL(`../${name}.mochi`, import.meta.url).href),
 );
 const web: Web = Object.assign({}, ...(await Promise.all(modules)));
@@ -138,4 +141,28 @@ test("a canvas loop draws each frame until its cleanup, also from a draw", () =>
 
   web.startCanvasLoop({ current: web.canvasRefSeed }, () => undefined);
   expect(waiting()).toBe(0);
+});
+
+test("a key event tells its command key, and the cleanup ends the listener", () => {
+  const page = new EventTarget();
+  const seen: boolean[] = [];
+  const stop = web.onKeyEvent(page, (event) => void seen.push(web.hasCommand(event)));
+  const press = (keys: object) => page.dispatchEvent(Object.assign(new Event("keydown"), keys));
+  press({ metaKey: true, ctrlKey: false });
+  press({ metaKey: false, ctrlKey: true });
+  press({ metaKey: false, ctrlKey: false });
+  stop();
+  press({ metaKey: true, ctrlKey: false });
+  expect(seen).toEqual([true, true, false]);
+});
+
+test("a copy that the browser refuses is an error value", async () => {
+  const copied: string[] = [];
+  put("navigator", { clipboard: { writeText: async (text: string) => void copied.push(text) } });
+  expect((await web.copyText("a")())._tag).toBe("Ok");
+  put("navigator", { clipboard: { writeText: () => Promise.reject(new Error("refused")) } });
+  expect((await web.copyText("b")())._tag).toBe("Err");
+  put("navigator", {});
+  expect((await web.copyText("c")())._tag).toBe("Err");
+  expect(copied).toEqual(["a"]);
 });

@@ -1,0 +1,61 @@
+"use open"
+
+// The bar between the editor and the result. A pointer or the arrow keys move it.
+import { eventElement, keyOf, preventDefault } from "@mochi/web/dom"
+
+/// The part of the width that the editor has, in percent.
+export type Props = { percent: number, onPercent: number -> () }
+
+type Rect = { left: number, width: number }
+extern rectOf<E> : E -> Rect = send "getBoundingClientRect"
+extern parentOf<E, P> : E -> Option<P> = nullable get "parentElement"
+extern pointerOf<V> : V -> number = get "pointerId"
+extern clientX<V> : V -> number = get "clientX"
+extern capture<E> : E -> number -> () = send "setPointerCapture"
+extern hasCapture<E> : E -> number -> bool = send "hasPointerCapture"
+extern round : number -> number = global "Math" "round"
+
+let SPLIT_MIN = 30
+let SPLIT_MAX = 70
+
+export let EditorSplitter : Props -> VNode = props =>
+  let moveTo = percent =>
+    props.onPercent(min(SPLIT_MAX, max(SPLIT_MIN, percent))) in
+  let onPointerDown = event => {
+    preventDefault(event);
+    capture(eventElement(event), pointerOf(event))
+  } in
+  let onPointerMove = event =>
+    let bar = eventElement(event) in
+      switch parentOf(bar) {
+        | Some(row) when hasCapture(bar, pointerOf(event)) => let rect = rectOf(
+            row
+          ) in
+            moveTo((clientX(event) - rect.left) / rect.width * 100)
+        | _ => ()
+      } in
+  let onKeyDown = event =>
+    let step = switch keyOf(event) {
+      | "ArrowLeft" => Some(-5)
+      | "ArrowRight" => Some(5)
+      | "Home" => Some(-100)
+      | "End" => Some(100)
+      | _ => None
+    } in
+      step
+        |> Option.mapOr((), by => {
+          preventDefault(event);
+          moveTo(props.percent + by)
+        }) in
+    <hr
+      aria-label="Editor width"
+      aria-orientation="vertical"
+      aria-valuemin={SPLIT_MIN}
+      aria-valuemax={SPLIT_MAX}
+      aria-valuenow={round(props.percent)}
+      tabIndex={0}
+      className="m-0 hidden h-auto w-2 shrink-0 cursor-col-resize touch-none items-center justify-center border-0 bg-peach before:h-8 before:w-1 before:rounded-full before:bg-line-strong hover:bg-fur/20 focus-visible:bg-fur lg:flex"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onKeyDown={onKeyDown}
+    />

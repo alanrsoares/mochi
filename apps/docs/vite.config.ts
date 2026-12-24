@@ -102,7 +102,6 @@ const manualWatch = (): Plugin => ({
 
 const mochi = (): Plugin =>
   mochiPlugin({
-    jsxPragmaHeader: 'import { h } from "preact";\n',
     runtimePlugins: docsRuntimePlugins,
   });
 
