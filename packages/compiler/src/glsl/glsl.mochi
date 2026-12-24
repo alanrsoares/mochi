@@ -1,0 +1,379 @@
+// A GLSL ES 3.00 fragment shader from a function of the graph (ADR 0282). The entry is
+// `(uniforms, varyings) => Option<Vec4>`, and `None` discards the pixel. The printer reads
+// the marks of inference on the vectors (ADR 0281, 0283), so it prints `a + b`, `q.xz` and
+// `mix(a, b, t)`.
+
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { typeExprToType } from "../infer/schemes.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { mkSt, showType, takeArrows, tArrow } from "../infer/types.mochi"
+import * as Types from "../infer/types.mochi"
+import { vectorFields } from "../infer/vectors.mochi"
+import { canon } from "../wasm/mono.mochi"
+import { pathCode, textOf } from "./glsl-code.mochi"
+import { callFn, evalExpr, topCtx } from "./glsl-expr.mochi"
+import * as Walk from "./glsl-expr.mochi"
+import {
+  badHostNames,
+  cannotUse,
+  closedFields,
+  GlslArray,
+  GlslFn,
+  GlslRecord,
+  glslType,
+  indented,
+  newGlobal,
+  newLocal,
+  startState
+} from "./glsl-state.mochi"
+import * as Glsl from "./glsl-state.mochi"
+
+/// A typed module. `imports` has the path of each module that it names, and `aliases` the
+/// types that it can name.
+export type GlslSource = {
+  path: string,
+  gpu: bool,
+  stmts: [Ast.Stmt],
+  types: [Types.TypeAt],
+  aliases: Map<string, Schemes.AliasInfo>,
+  imports: Map<string, string>
+}
+
+let topNames = stmt => switch stmt {
+  | Ast.SLet(name, _, _, _, _, _, _) => [(name, stmt)]
+  | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [(name, stmt)]
+  | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors
+      |> map(c => (c.name, stmt))
+  | _ => []
+}
+
+let moduleOf = (m: GlslSource) =>
+  let from = spec => Map.getOr("", spec, m.imports) in
+    {
+      path: m.path,
+      gpu: m.gpu,
+      tops: Map.fromEntries(Array.flatMap(topNames, m.stmts)),
+      named: m.stmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SImport(names, spec, _) => names
+              |> map(n => (n.name, from(spec)))
+          | _ => []
+        })
+        |> Map.fromEntries,
+      quals: m.stmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SImportNs(alias, spec, _) => [(alias.name, from(spec))]
+          | _ => []
+        })
+        |> Map.fromEntries,
+      types: m.types |> map(t => (spanKey(t.span), t.ty)) |> Map.fromEntries
+    }
+
+let aliasedType = (te, aliases: Map<string, Schemes.AliasInfo>) =>
+  let (t, _, _) = typeExprToType(
+    te,
+    #{},
+    mkSt(0),
+    aliases,
+    Set.fromArray([])
+  ) in
+    t
+
+// The declared name of each record type, for the names of the structs.
+let recordNames = (mods: [GlslSource]) =>
+  mods
+    |> Array.flatMap((m: GlslSource) =>
+      m.stmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SType(name, _, [], _, Some(_), _, _, _, sp) => [
+              (
+                showType(canon(aliasedType(Ast.TyName(name, sp), m.aliases))),
+                name
+              )
+            ]
+          | _ => []
+        }))
+    |> Map.fromEntries
+
+// A type does not keep the size of an array, so here `[T; 10]` is the type `[;10]`. No
+// source can spell its name.
+let withSizes = (aliases: Map<string, Schemes.AliasInfo>) =>
+  Map.keys(aliases)
+    |> Array.reduce(
+      (acc, name) => switch Map.get(name, acc) {
+        | Some(info) => Map.set(
+            name,
+            { ...info, fields: info.fields |> map(sizedField) },
+            acc
+          )
+        | None => acc
+      },
+      aliases
+    )
+
+let sizedField = (f: Ast.AliasField) => switch f.fieldType {
+  | Ast.TySized(elem, size, _, sp) => {
+      ...f,
+      fieldType: Ast.TyApp("[;${show(size)}]", [elem], sp)
+    }
+  | _ => f
+}
+
+let sizeOf = name =>
+  Str.startsWith("[;", name)
+    ? Str.toNumber(Str.slice(2, Str.length(name) - 1, name))
+    : None
+
+// The type that the source gives to parameter `i` of the entry, or else the one that
+// inference found.
+let declaredParam = (i, annot, value, inferred, aliases) =>
+  let types = switch annot {
+    | Some(te) => let (params, _) = takeArrows(aliasedType(te, aliases), 2) in
+        params
+    | None => []
+  } in
+    switch (Array.get(i, types), value) {
+      | (Some(t), _) => t
+      | (None, Ast.ELambda(params, _, _)) => Array.get(i, params)
+          |> Option.flatMap(annotOf)
+          |> Option.mapOr(inferred, te => aliasedType(te, aliases))
+      | _ => inferred
+    }
+
+let annotOf = p => switch p {
+  | Ast.LPSpanned(inner, _) => annotOf(inner)
+  | Ast.LPName(_, annot) => annot
+  | _ => None
+}
+
+// The fields of the uniforms or of the varyings, or an error.
+let hostFields = (what, t, path, sp, st) => switch t {
+  | Types.TyRecord(row) => switch closedFields(row) {
+      | Some(fields) => {
+          fields,
+          st: badHostNames(fields)
+            |> Array.reduce(
+              (acc, name) =>
+                cannotUse(
+                  "the name '${name}' for ${what}: GLSL keeps it",
+                  path,
+                  sp,
+                  acc
+                ),
+              st
+            )
+        }
+      | None => noFields(what, path, sp, st)
+    }
+  | _ => noFields(what, path, sp, st)
+}
+
+let noFields = (what, path, sp, st) =>
+  {
+    fields: [],
+    st: cannotUse(
+      "${what} without a record type that has all the fields",
+      path,
+      sp,
+      st
+    )
+  }
+
+type GlslHost = {
+  values: Map<string, Glsl.GlslValue>,
+  lines: [string],
+  st: Glsl.GlslState
+}
+
+let noHost : Glsl.GlslState -> GlslHost = st => { values: #{}, lines: [], st }
+
+let withHost = (host: GlslHost, name, value, line, st: Glsl.GlslState) =>
+  {
+    values: Map.set(name, value, host.values),
+    lines: Array.append(line, host.lines),
+    st: { ...st, globals: Set.add(name, st.globals) }
+  }
+
+// One uniform for each field, with the same name.
+let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
+  | Types.TyCon(con, [item]) when Option.isSome(sizeOf(con)) => let type_ = glslType(
+      item,
+      path,
+      sp,
+      host.st
+    ) in
+    let size = sizeOf(con) |> Option.unwrapOr(0) in
+      host->withHost(
+        name,
+        GlslArray(name, size),
+        "uniform ${type_.name} ${name}[${show(size)}];",
+        type_.st
+      )
+  | Types.TyCon("Array", _) => {
+      ...host,
+      st: cannotUse(
+        "the uniform '${name}': an array needs a size, such as '[number; 10]'",
+        path,
+        sp,
+        host.st
+      )
+    }
+  | _ => let type_ = glslType(t, path, sp, host.st) in
+      host->withHost(
+        name,
+        pathCode(name, 1),
+        "uniform ${type_.name} ${name};",
+        type_.st
+      )
+}
+
+let addVarying = (host: GlslHost, name, t, path, sp) =>
+  let isNumbers = Option.isSome(vectorFields(t)) || showType(t) == "number" in
+    Set.has(name, host.st.globals)
+      ? {
+        ...host,
+        st: cannotUse(
+          "'${name}' as a uniform and also as a varying",
+          path,
+          sp,
+          host.st
+        )
+      }
+      : isNumbers
+      ? let type_ = glslType(t, path, sp, host.st) in
+        host->withHost(
+          name,
+          pathCode(name, 1),
+          "in ${type_.name} ${name};",
+          type_.st
+        )
+      : {
+        ...host,
+        st: cannotUse(
+          "the varying '${name}': a varying is a number or a vector",
+          path,
+          sp,
+          host.st
+        )
+      }
+
+let section = (lines: [string]) => lines == [] ? [] : ["", ...lines]
+
+let isPixel = t => switch t {
+  | Types.TyCon("Option", [color]) => vectorFields(color) == Some("xyzw")
+  | _ => false
+}
+
+let noEntry = (message, path, sp: Ast.Span) =>
+  Err([{ path, message, start: sp.start, end: sp.end }])
+
+/// The text of the fragment shader for the function `name` of the module at `path`, or
+/// every error. `sources` has the modules of the graph.
+export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl.GlslErr]> = (sources, path, name) =>
+  let mods = sources
+    |> map((m: GlslSource) => (m.path, moduleOf(m)))
+    |> Map.fromEntries in
+  let entry = switch Array.find((m: GlslSource) => m.path == path, sources) {
+    | Some(m) => m.stmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SLet(own, span, annot, value, _, _, _) => own == name
+              ? [{ span, annot, value, aliases: m.aliases }]
+              : []
+          | _ => []
+        })
+        |> Array.head
+    | None => None
+  } in
+    switch (Map.get(path, mods), entry) {
+      | (Some(mod), Some(e)) => mods->shaderOf(
+          mod,
+          name,
+          e.span,
+          e.annot,
+          e.value,
+          withSizes(e.aliases),
+          startState(name, recordNames(sources))
+        )
+      | _ => noEntry(
+          "there is no function '${name}' for a shader",
+          path,
+          { start: 0, end: 0 }
+        )
+    }
+
+let shaderOf = (mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, sp: Ast.Span, annot, value, aliases, st0) =>
+  let cx = topCtx(mods, mod, name) in
+  let fn = evalExpr(Ast.ERef(name, sp), cx, st0) in
+  let t = Map.getOr(Types.tVar(-1), spanKey(exprSpan(value)), mod.types) in
+  let shape = takeArrows(t, 2) in
+    switch (fn.v, shape) {
+      | (GlslFn(closure), ([uniformsT, varyingsT], result)) when isPixel(result) => let us = hostFields(
+          "the uniforms",
+          declaredParam(0, annot, value, uniformsT, aliases),
+          mod.path,
+          sp,
+          fn.st
+        ) in
+        let uniforms = us.fields
+          |> Array.reduce(
+            (host, f) => host->addUniform(f.label, f.ty, mod.path, sp),
+            noHost(us.st)
+          ) in
+        let vs = hostFields(
+          "the varyings",
+          declaredParam(1, annot, value, varyingsT, aliases),
+          mod.path,
+          sp,
+          uniforms.st
+        ) in
+        let varyings = vs.fields
+          |> Array.reduce(
+            (host, f) => host->addVarying(f.label, f.ty, mod.path, sp),
+            noHost(vs.st)
+          ) in
+        let args = [
+          { v: GlslRecord(uniforms.values), sp },
+          { v: GlslRecord(varyings.values), sp }
+        ] in
+        let out = newGlobal("outColor", varyings.st) in
+        let color = callFn(closure, args, t, cx, sp, out.st) in
+        let pixel = glslType(result, mod.path, sp, color.st) in
+        let local = newLocal("color", pixel.st) in
+          pixel.st.errs == []
+            ? Ok(
+              Str.join(
+                "\n",
+                [
+                  "#version 300 es",
+                  "precision highp float;",
+                  "precision highp int;",
+                  ...section(pixel.st.structText),
+                  ...section(uniforms.lines),
+                  ...section(varyings.lines),
+                  "out vec4 ${out.name};",
+                  ...section(pixel.st.consts),
+                  ...pixel.st.functions |> Array.flatMap(f => ["", f]),
+                  "",
+                  "void main() {",
+                  ...indented(
+                    [
+                      "${pixel.name} ${local.name} = ${textOf(color.v)};",
+                      "if (!${local.name}.some) discard;",
+                      "${out.name} = ${local.name}.value;"
+                    ]
+                  ),
+                  "}",
+                  ""
+                ]
+              )
+            )
+            : Err(pixel.st.errs)
+      | _ => fn.st.errs == []
+          ? noEntry(
+            "the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'",
+            mod.path,
+            sp
+          )
+          : Err(fn.st.errs)
+    }

@@ -1,0 +1,163 @@
+// The part of `world.glsl` that the lantern needs: the camera, the light, the sky and the
+// water.
+import {
+  abs,
+  clamp,
+  cos,
+  dot,
+  exp,
+  floor,
+  fract,
+  length,
+  max,
+  mix,
+  pow,
+  reflect,
+  sin,
+  smoothstep,
+  v2,
+  v3,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+
+export let eye = v3(180, 130, 900)
+let tau = 6.283185307
+
+/// The middle of the horizon: x, y, radius.
+let sun = v3(62, 40, 50)
+let key = v3(-0.424, 0.707, 0.566)
+let back = v3(0.52, 0.42, -0.744)
+let keyLight = v3(1, 0.95, 0.88)
+let backLight = v3(1, 0.62, 0.38)
+
+// Colours are written as sRGB and mixed as light.
+export let rgb = (r: number, g: number, b: number) => pow(v3(r, g, b), 2.2)
+export let display = (light: Vec3) => pow(max(light, 0), 1 / 2.2)
+
+let hash = (p: Vec2) =>
+  let a = fract(p * v2(123.34, 456.21)) in
+  let b = a + dot(a, a + 45.32) in fract(b.x * b.y)
+
+let noise = (p: Vec2) =>
+  let i = floor(p) in
+  let f = fract(p) in
+  let u = f * f * (3 - f * 2) in
+    mix(
+      mix(hash(i), hash(i + v2(1, 0)), u.x),
+      mix(hash(i + v2(0, 1)), hash(i + 1), u.x),
+      u.y
+    )
+
+/// `v` turned by the angle `a`.
+export let turn = (a: number, v: Vec2) =>
+  let c = cos(a) in let s = sin(a) in v2(c * v.x + s * v.y, c * v.y - s * v.x)
+
+// The sky without its hills, `q` in units from the middle of the horizon.
+let skyGlow = (q: Vec2) =>
+  let h = clamp(q.y / 430, 0, 1) in
+  let c = mix(rgb(1, 0.8, 0.6), rgb(0.98, 0.6, 0.56), smoothstep(0, 0.2, h)) in
+  let c = mix(c, rgb(0.72, 0.42, 0.66), smoothstep(0.14, 0.45, h)) in
+  let c = mix(c, rgb(0.36, 0.29, 0.6), smoothstep(0.38, 0.72, h)) in
+  let c = mix(c, rgb(0.17, 0.15, 0.38), smoothstep(0.66, 1, h)) in
+  let glow = length((q - sun.xy) * v2(0.8, 1)) in
+    c + rgb(1, 0.62, 0.36) * exp(-glow / 90) * 0.55
+
+// Rings that a flap or a fall sends over the water. The slope is in xy, the height in z.
+let rings = (u, at: Vec2) =>
+  let sent = loop (i = 0, sum = v3(0, 0, 0)) {
+    switch Array.get(i, u.uRings) {
+      | None => sum
+      | Some(ring) when ring.z <= 0 => recur(i + 1, sum)
+      | Some(ring) => let off = at - v2(ring.x, 0) in
+        let far = max(length(off), 0.001) in
+        let x = far - 14 - ring.y * 105 in
+        let envelope = exp(
+          -x * x / 700
+        ) * exp(-ring.y * 1.3) * smoothstep(0, 0.1, ring.y) in
+        // Longer waves run ahead of shorter ones, so a ring opens out as it travels.
+        let height = -cos(
+          tau * x / (20 * (1 + 0.6 * ring.y))
+        ) * envelope * ring.z in
+        let slope = off * (1 / far) * height in
+          recur(i + 1, sum + v3(slope.x, slope.y, height))
+    }
+  } in
+    // Each skewer stands in the water and keeps small rings round it.
+    loop (i = 0, sum = sent) {
+      switch Array.get(i, u.uPosts) {
+        | None => sum
+        | Some(post) => let off = at - v2(post, 0) in
+          let far = max(length(off), 0.001) in
+          let height = cos(
+            tau * (far / 13 - u.uTime * 0.9)
+          ) * exp(-max(far - 20, 0) / 24) * 0.4 in
+          let slope = off * (1 / far) * height in
+            recur(i + 1, sum + v3(slope.x, slope.y, height))
+      }
+    }
+
+// The slope of the water at a point (x, z), without the detail that is too fine to draw.
+export let water = (u, at: Vec2) =>
+  let far = eye.z - at.y in
+  let p = v2(at.x + u.uTravel, at.y) in
+  let t = u.uTime in
+  let swell = (dir: Vec2, freq: number, phase: number, size: number) =>
+    dir * cos(dot(p, dir) * freq + phase) * size in
+  let slow = swell(
+    v2(0.6, 0.8),
+    0.045,
+    t * 1.1,
+    0.03
+  ) + swell(
+    v2(-0.7, 0.7),
+    0.085,
+    t * 1.6,
+    0.026
+  ) + swell(v2(0.2, 1), 0.16, -t * 2.1, 0.02) in
+  let grain = v2(noise(p * 0.06 + t * 0.4), noise(p * 0.06 - t * 0.35 + 9)) in
+  let slope = (slow + (grain - 0.5) * 0.075) * (1 / (1 + far * far / 4000000)) in
+  let ring = rings(u, at) in
+  let bent = slope + ring.xy * 0.3 in v3(bent.x, bent.y, ring.z)
+
+// Light that the waves throw up on what is above them.
+let caustic = (u, p: Vec2) =>
+  let t = u.uTime * 0.8 in
+  let q = loop (i = 1, q = p * 0.055) {
+    i == 4
+      ? q
+      : recur(
+        i + 1,
+        q + v2(sin(q.y * 1.7 + t + i), cos(q.x * 1.5 - t * 0.9 + i * 2)) * 0.6
+      )
+  } in
+    pow(0.5 + 0.5 * sin(q.x + q.y), 6)
+
+/// One look for all the sculpted pieces: soft light that goes a little under the
+/// surface, the sunset from behind, the sky in the gloss and the water from below.
+export let shade = (u, color: Vec3, p: Vec3, n: Vec3, rd: Vec3, open: number, gloss: number, soft: number) =>
+  let wrap = clamp((dot(n, key) + soft) / (1 + soft), 0, 1) in
+  let bleed = pow(color, 0.55) * v3(1, 0.55, 0.45) in
+  let direct = keyLight * 1.25 * mix(
+    bleed * wrap,
+    wrap,
+    smoothstep(0, 0.55, wrap)
+  ) in
+  let sky = mix(
+    rgb(0.62, 0.38, 0.52),
+    rgb(0.68, 0.66, 0.92),
+    n.y * 0.5 + 0.5
+  ) in
+  let low = exp(-max(p.y, 0) / 130) * clamp(0.35 - n.y, 0, 1) in
+  let wet = caustic(u, p.xz + p.xy + v2(u.uTravel, 0)) in
+  let light = direct + sky * 0.75 * open + backLight * low * (0.25 + 1.1 * wet) in
+  let facing = clamp(dot(n, -rd), 0, 1) in
+  let edge = pow(1 - facing, 3) in
+  let bounce = reflect(rd, n) in
+  let shine = pow(clamp(dot(bounce, key), 0, 1), mix(8, 90, gloss)) in
+  let above = skyGlow(v2(bounce.x, abs(bounce.y)) * 400) in
+    color * light + backLight * edge * smoothstep(
+      -0.2,
+      0.7,
+      dot(n, back)
+    ) * 1.7 * open + keyLight * shine * gloss * 1.1 + above * gloss * (0.05 + 0.5 * edge) * open

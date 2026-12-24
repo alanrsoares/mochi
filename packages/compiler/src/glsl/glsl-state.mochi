@@ -1,0 +1,277 @@
+// What the GLSL printer knows while it walks a shader: the text so far, the names that
+// it used, the errors, and the struct of each type.
+
+import * as Ast from "../ast/ast.mochi"
+import { isGlslName, fieldName, freshName, glslWords } from "./glsl-names.mochi"
+import { showType } from "../infer/types.mochi"
+import * as Types from "../infer/types.mochi"
+import { widenLits } from "../infer/schemes.mochi"
+import { vectorFields } from "../infer/vectors.mochi"
+import { canon } from "../wasm/mono.mochi"
+
+/// A function that is known at build time. `env` has the local names around it, `group`
+/// the local functions beside it, and `subst` the types of the instance that it is in.
+export type GlslClosure = {
+  path: string,
+  name: string,
+  params: [Ast.LamParam],
+  body: Ast.Expr,
+  span: Ast.Span,
+  env: Map<string, GlslValue>,
+  group: [GlslMember],
+  tv: Map<number, Types.Ty>,
+  rv: Map<number, Types.Row>
+}
+export type GlslMember = { name: string, lambda: Ast.Expr }
+
+/// What an expression gives. Only `GlslCode` is there when the shader runs. Its `prec`
+/// says how tightly the text binds, and `reach` who can use it: 0 is a constant, 1 a
+/// value of the whole shader, 2 a value of one function.
+export type GlslValue =
+  | GlslCode(text: string, prec: number, reach: number)
+  | GlslFn(fn: GlslClosure)
+  // A function of `mochi:gpu`, or of the prelude.
+  | GlslBuiltin(name: string, gpu: bool)
+  // The uniforms, the varyings, or a record of functions.
+  | GlslRecord(fields: Map<string, GlslValue>)
+  | GlslArray(name: string, size: number)
+  // A value with an error, which is in the state.
+  | GlslBad
+
+export type GlslErr = {
+  path: string,
+  message: string,
+  start: number,
+  end: number
+}
+
+/// A struct: its name, its labels in the order of the constructor, and the text of a
+/// value with only zeros.
+type GlslStruct = { name: string, labels: [string], zero: string }
+
+export type GlslState = {
+  entry: string,
+  errs: [GlslErr],
+  globals: Set<string>,
+  locals: Set<string>,
+  own: Set<string>,
+  typeNames: Map<string, string>,
+  structs: Map<string, GlslStruct>,
+  structText: [string],
+  consts: [string],
+  functions: [string],
+  made: Map<string, GlslValue>,
+  inWork: [string],
+  lines: [string]
+}
+// The names of the whole shader, of any function, and of the present function.
+// The top-level values and the copies of functions that are ready, and the ones in work.
+// The lines of the present block.
+export let startState : string -> Map<string, string> -> GlslState = (entry, typeNames) =>
+  {
+    entry,
+    errs: [],
+    globals: glslWords,
+    locals: Set.fromArray([]),
+    own: Set.fromArray([]),
+    typeNames,
+    structs: #{},
+    structText: [],
+    consts: [],
+    functions: [],
+    made: #{},
+    inWork: [],
+    lines: []
+  }
+
+/// The state with an error. One place has at most one.
+export let cannotUse = (what, path, sp: Ast.Span, st: GlslState) =>
+  st.errs
+    |> Array.some(e => e.path == path && e.start == sp.start && e.end == sp.end)
+    ? st
+    : {
+      ...st,
+      errs: Array.append(
+        {
+          path,
+          message: "the shader '${st.entry}' cannot use ${what}",
+          start: sp.start,
+          end: sp.end
+        },
+        st.errs
+      )
+    }
+
+export let addLine = (text, st: GlslState) =>
+  { ...st, lines: Array.append(text, st.lines) }
+
+/// The state at the start of a block, and the state after it, with the lines that were
+/// there before.
+export let openBlock = (st: GlslState) => { ...st, lines: [] }
+export let closeBlock = (before: GlslState, st: GlslState) =>
+  { ...st, lines: before.lines }
+
+export let indented = lines => lines |> map(line => "  ${line}")
+
+export let newGlobal = (hint, st: GlslState) =>
+  let name = freshName(hint, Set.union(st.globals, st.locals)) in
+    { name, st: { ...st, globals: Set.add(name, st.globals) } }
+
+export let newLocal = (hint, st: GlslState) =>
+  let name = freshName(hint, Set.union(st.globals, st.own)) in
+    {
+      name,
+      st: {
+        ...st,
+        own: Set.add(name, st.own),
+        locals: Set.add(name, st.locals)
+      }
+    }
+
+/// The fields of a closed row, in its order, or `None` when it is open or has an
+/// optional field.
+export let closedFields = row => switch row {
+  | Types.RowEmpty => Some([])
+  | Types.RowExtend(label, ty, false, rest) => closedFields(rest)
+      |> Option.map(fields => [{ label, ty }, ...fields])
+  | _ => None
+}
+
+let addStruct = (key, name, fields, st: GlslState) =>
+  let made = newGlobal(name, st) in
+  let body = fields |> map(f => "${f.type_} ${f.name};") |> Str.join(" ") in
+  let zeros = fields |> map(f => f.zero) |> Str.join(", ") in
+  let struct = {
+    name: made.name,
+    labels: fields |> map(f => f.label),
+    zero: "${made.name}(${zeros})"
+  } in
+    {
+      name: struct.name,
+      zero: struct.zero,
+      st: {
+        ...made.st,
+        structs: Map.set(key, struct, made.st.structs),
+        structText: Array.append(
+          "struct ${made.name} { ${body} };",
+          made.st.structText
+        )
+      }
+    }
+
+let structType = (key, name, fields, st: GlslState) => switch Map.get(key, st.structs) {
+  | Some(found) => { name: found.name, zero: found.zero, st }
+  | None => addStruct(key, name, fields, st)
+}
+
+let badType = (what, path, sp, st) =>
+  { name: "float", zero: "0.0", st: cannotUse(what, path, sp, st) }
+
+/// Is `t` a struct in GLSL?
+export let isStruct = t =>
+  let wide = widenLits(t) in
+    Option.isNone(
+      vectorFields(wide)
+    ) && !Array.contains(showType(wide), ["number", "bool"])
+
+/// The GLSL type of `t`, and its text with only zeros. A new struct goes into the state.
+export let glslType = (t, path, sp, st: GlslState) =>
+  let wide = widenLits(t) in
+    switch vectorFields(wide) {
+      | Some(fields) => let name = "vec${show(Str.length(fields))}" in
+          { name, zero: "${name}(0.0)", st }
+      | None => switch wide {
+          | Types.TyCon("number", _) => { name: "float", zero: "0.0", st }
+          | Types.TyCon("bool", _) => { name: "bool", zero: "false", st }
+          | Types.TyCon("Option", [item]) => let value = glslType(
+              item,
+              path,
+              sp,
+              st
+            ) in
+              structType(
+                "Option ${value.name}",
+                "Option_${value.name}",
+                [
+                  { label: "some", name: "some", type_: "bool", zero: "false" },
+                  {
+                    label: "value",
+                    name: "value",
+                    type_: value.name,
+                    zero: value.zero
+                  }
+                ],
+                value.st
+              )
+          | Types.TyRecord(row) => recordType(wide, row, path, sp, st)
+          | Types.TyVar(_) => badType(
+              "a value of an unknown type: write its type",
+              path,
+              sp,
+              st
+            )
+          | Types.TyFn(_, _) => badType(
+              "a function that is known only when the program runs",
+              path,
+              sp,
+              st
+            )
+          | _ => badType("a value of the type ${showType(wide)}", path, sp, st)
+        }
+    }
+
+let recordType = (t, row, path, sp, st: GlslState) => switch closedFields(row) {
+  | None => badType(
+      "an open record or an optional field: write a record type with all its fields",
+      path,
+      sp,
+      st
+    )
+  | Some([]) => badType("a record with no fields", path, sp, st)
+  | Some(fields) => let key = showType(canon(t)) in
+      switch Map.get(key, st.structs) {
+        | Some(found) => { name: found.name, zero: found.zero, st }
+        | None => let all = fields
+            |> Array.reduce(
+              (acc, f) =>
+                let type_ = glslType(f.ty, path, sp, acc.st) in
+                  {
+                    fields: Array.append(
+                      {
+                        label: f.label,
+                        name: fieldName(f.label),
+                        type_: type_.name,
+                        zero: type_.zero
+                      },
+                      acc.fields
+                    ),
+                    st: type_.st
+                  },
+              { fields: [], st }
+            ) in
+            structType(
+              key,
+              Map.getOr("Record", key, st.typeNames),
+              all.fields,
+              all.st
+            )
+      }
+}
+
+/// The labels of the struct of the record type `t`, in the order of its constructor.
+export let structLabels = (t, st: GlslState) => switch Map.get(showType(canon(widenLits(t))), st.structs) {
+  | Some(found) => found.labels
+  | None => []
+}
+
+/// The names in a uniform or a varying that the host cannot give to the shader.
+export let badHostNames = fields =>
+  fields
+    |> Array.flatMap(f =>
+      isGlslName(f.label)
+        ? switch f.ty {
+          | Types.TyRecord(row) => closedFields(row)
+              |> Option.mapOr([], badHostNames)
+          | _ => []
+        }
+        : [f.label])

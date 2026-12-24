@@ -1,0 +1,32 @@
+// A shader from a graph (ADR 0282): the graph is typed once, and the printer reads its
+// modules.
+
+import { gpuModule } from "../ast/externs.mochi"
+import * as Compile from "../compile/compile.mochi"
+import { glslShader } from "../glsl/glsl.mochi"
+import { checkGraph } from "./check-graph.mochi"
+import * as Load from "./load.mochi"
+import { atPath, importPaths, resolveImport } from "./load.mochi"
+
+/// compileGraphGlsl : [Loaded] -> string -> Opts -> Result string [MErr]
+/// The fragment shader of the function `name` in the last module of the graph.
+export let compileGraphGlsl = (graph: [Load.Loaded], name, opts: Compile.Opts) =>
+  let checked = checkGraph(graph, opts) in
+    switch (checked.errors, Array.get(Array.length(graph) - 1, graph)) {
+      | ([], Some(entry)) => let gpu = resolveImport(entry.path, gpuModule) in
+          checked.mods
+            |> map(m =>
+              {
+                path: m.loaded.path,
+                gpu: m.loaded.path == gpu,
+                stmts: m.program.stmts,
+                types: m.program.types,
+                aliases: m.program.aliases,
+                imports: importPaths(m.loaded.path, m.loaded.stmts)
+                  |> Map.fromEntries
+              })
+            |> glslShader(_, entry.path, name)
+            |> Result.mapErr(errs =>
+              errs |> map(e => atPath("check", e.path, e)))
+      | (errors, _) => Err(errors)
+    }

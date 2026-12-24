@@ -109,7 +109,7 @@ export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
 /**
  * The names a pattern binds. An or-pattern's alternatives bind the same names.
  */
-const patBinds: (p: Pattern) => string[] = (p: Pattern) => {
+export const patBinds: (p: Pattern) => string[] = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {
     case "PBind": {

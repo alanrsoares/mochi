@@ -1,5 +1,5 @@
-import type { Span, Stmt } from "../ast/ast";
-import type { Ty, TypeAt, VariantInfo } from "../infer/types";
+import type { Stmt } from "../ast/ast";
+import type { SpanAt, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HostPlugin } from "../extensions/plugin";
 import type { ModuleImports } from "../infer/initial-env";
@@ -34,6 +34,7 @@ import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { checkGraph } from "./check-graph";
+import { compileGraphGlsl } from "./glsl-graph";
 import { loadGraphWith } from "./load";
 import { emitTsGraph } from "./ts-graph";
 import { mergeMap, typeGraphFrom, withoutTypeImports } from "./type-module";
@@ -96,7 +97,7 @@ const defaultOpts: Opts = {
 const emitJs: <A, B, C, D, E, F, G>(
   m: {
     imports: { values: Map<string, A> } & C;
-    program: { stmts: Stmt[]; types: ({ ty: Ty; span: Span } & D)[] } & E;
+    program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & D)[] } & E;
     keys: Map<string, string[]>;
     loaded: { src: string; stmts: Stmt[]; path: B } & F;
   } & G,
@@ -106,7 +107,7 @@ const emitJs: <A, B, C, D, E, F, G>(
   <A, B, C, D, E, F, G>(
     m: {
       imports: { values: Map<string, A> } & C;
-      program: { stmts: Stmt[]; types: ({ ty: Ty; span: Span } & D)[] } & E;
+      program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & D)[] } & E;
       keys: Map<string, string[]>;
       loaded: { src: string; stmts: Stmt[]; path: B } & F;
     } & G,
@@ -378,3 +379,28 @@ export const buildWasmWith: _Curry<[entry: string, opts: Opts], Result<number[],
   2,
   buildWasmWith$,
 );
+const buildGlslWith$ = (entry: string, name: string, opts: Opts): Result<string, MErr[]> => {
+  const $match = loadGraphWith(entry, opts.plugins);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err([e]) as Result<string, MErr[]>;
+    }
+    case "Ok": {
+      const { value: graph } = $match;
+      return compileGraphGlsl(graph, name, opts);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * buildGlslWith : string -> string -> Opts -> Result string [MErr]
+ * The fragment shader of the function `name` in the entry file, as GLSL ES 3.00
+ * (ADR 0282).
+ */
+export const buildGlslWith: _Curry<
+  [entry: string, name: string, opts: Opts],
+  Result<string, MErr[]>
+> = _curry(3, buildGlslWith$);

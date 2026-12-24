@@ -1,0 +1,1250 @@
+// The walk of a shader. It runs each expression as far as it can at build time: a
+// function, a record of functions and the uniforms are values that the walk knows, and
+// all else becomes GLSL text. An expression that GLSL can only write as statements, such
+// as a `switch`, gets a local variable.
+//
+// A call of a function that is known makes one GLSL function for each set of its function
+// arguments and types. A local function that reads local names has no place outside, so
+// its body goes to the place of the call.
+
+import * as Ast from "../ast/ast.mochi"
+import {
+  freeRefs,
+  groupLambda,
+  localGroup,
+  paramBinds,
+  patBinds
+} from "../ast/names.mochi"
+import { pipeAsCall } from "../ast/pipe.mochi"
+import { exprSpan, patSpan, spanKey } from "../ast/spans.mochi"
+import { children, unblocked } from "../ast/walk.mochi"
+import { showType, takeArrows, TyCon } from "../infer/types.mochi"
+import * as Types from "../infer/types.mochi"
+import { applyTy, matchTy } from "../wasm/mono.mochi"
+import {
+  allOf,
+  callCode,
+  choiceCode,
+  fieldCode,
+  fieldsCall,
+  ifLines,
+  isPath,
+  numberCode,
+  numberText,
+  opCode,
+  pathCode,
+  reachOf,
+  termCode,
+  textOf
+} from "./glsl-code.mochi"
+import { fieldName } from "./glsl-names.mochi"
+import {
+  addLine,
+  cannotUse,
+  closeBlock,
+  GlslArray,
+  GlslBad,
+  GlslBuiltin,
+  GlslCode,
+  GlslFn,
+  GlslRecord,
+  glslType,
+  indented,
+  isStruct,
+  newGlobal,
+  newLocal,
+  openBlock,
+  structLabels
+} from "./glsl-state.mochi"
+import * as Glsl from "./glsl-state.mochi"
+
+/// A module of the graph. `tops` has the statement of each top-level name, `named` the
+/// module of each imported name, `quals` the module of each `import * as`, and `types`
+/// the type of each node.
+export type GlslModule = {
+  path: string,
+  gpu: bool,
+  tops: Map<string, Ast.Stmt>,
+  named: Map<string, string>,
+  quals: Map<string, string>,
+  types: Map<string, Types.Ty>
+}
+
+/// Where the walk is. `hint` is a name for the next local variable, and `loopVars` the
+/// variables that a `recur` writes.
+export type GlslCtx = {
+  mods: Map<string, GlslModule>,
+  mod: GlslModule,
+  env: Map<string, Glsl.GlslValue>,
+  tv: Map<number, Types.Ty>,
+  rv: Map<number, Types.Row>,
+  loopVars: [string],
+  hint: string
+}
+
+/// A place in no function of `mod`.
+export let topCtx : Map<string, GlslModule> -> GlslModule -> string -> GlslCtx = (mods, mod, hint) =>
+  { mods, mod, env: #{}, tv: #{}, rv: #{}, loopVars: [], hint }
+
+// Where a block puts its value: in the variable `to`, or in the result of the function.
+// `leave` says that the block is in a loop, which must then end.
+type GlslSink = { to: Option<string>, leave: bool }
+
+let substOf = (cx: GlslCtx) => { tv: cx.tv, rv: cx.rv }
+
+let typeAt = (cx: GlslCtx, sp: Ast.Span) => switch Map.get(spanKey(sp), cx.mod.types) {
+  | Some(t) => applyTy(substOf(cx), t)
+  | None => Types.tVar(-1)
+}
+
+let bad = (what, cx: GlslCtx, sp: Ast.Span, st: Glsl.GlslState) =>
+  { v: GlslBad, st: cannotUse(what, cx.mod.path, sp, st) }
+
+let atRuntime = "a function that is known only when the program runs"
+
+// `v` as text, or an error when it is a value that only the build knows.
+let asCode = (v, cx, sp, st) => switch v {
+  | GlslFn(_) => bad(atRuntime, cx, sp, st)
+  | GlslBuiltin(_, _) => bad(atRuntime, cx, sp, st)
+  | GlslRecord(_) => bad(
+      "a record of functions or of uniforms as a value",
+      cx,
+      sp,
+      st
+    )
+  | GlslArray(_, _) => bad(
+      "an array as a value: read one item with 'Array.get'",
+      cx,
+      sp,
+      st
+    )
+  | _ => { v, st }
+}
+
+let bind = (name, v, cx: GlslCtx) => { ...cx, env: Map.set(name, v, cx.env) }
+
+// Names without a value, after an error. They cause no more errors.
+let bindBad = (names, cx: GlslCtx) =>
+  names |> Array.reduce((acc, name) => bind(name, GlslBad, acc), cx)
+
+// ---- Names ----
+
+// The function that a lambda is, in its place. `a => b => c` takes both arguments.
+let closureOf = (name, params, body, span, group, cx: GlslCtx) => switch unblocked(body) {
+  | Ast.ELambda([_, ..._] as more, inner, _) when params != [] => closureOf(
+      name,
+      params ++ more,
+      inner,
+      span,
+      group,
+      cx
+    )
+  | _ => GlslFn(
+      {
+        path: cx.mod.path,
+        name,
+        params,
+        body,
+        span,
+        env: cx.env,
+        group,
+        tv: cx.tv,
+        rv: cx.rv
+      }
+    )
+}
+
+// The value of a name that `mod` has at its top level.
+let topValue = (name, mod: GlslModule, cx: GlslCtx, sp, st: Glsl.GlslState) =>
+  mod.gpu
+    ? { v: GlslBuiltin(name, true), st }
+    : switch Map.get(name, mod.tops) {
+      | Some(Ast.SLet(_, _, _, value, _, _, _)) => letValue(
+          name,
+          value,
+          topCtx(cx.mods, mod, name),
+          cx,
+          sp,
+          st
+        )
+      | Some(Ast.SExtern(_, _, _, _, _, _, _, _, _, _)) => bad(
+          "the extern '${name}'",
+          cx,
+          sp,
+          st
+        )
+      | _ => bad("'${name}'", cx, sp, st)
+    }
+
+// The value of the top-level `let` at `at`. A constant is a `const`, and any other value
+// is a function without arguments.
+let letValue = (name, value, at: GlslCtx, cx: GlslCtx, sp, st: Glsl.GlslState) =>
+  let key = "${at.mod.path}#${name}" in
+    switch (value, Map.get(key, st.made)) {
+      | (Ast.ELambda(params, body, span), _) => {
+          v: closureOf(name, params, body, span, [], at),
+          st
+        }
+      | (_, Some(v)) => { v, st }
+      | _ => Array.contains(key, st.inWork)
+          ? bad(recursion(name), cx, sp, st)
+          : let started = {
+            ...openBlock(st),
+            own: Set.fromArray([]),
+            inWork: Array.append(key, st.inWork)
+          } in
+          let r = evalExpr(value, at, started) in
+          let made = switch r.v {
+            | GlslCode(_, _, _) => r.st.lines == [] && reachOf(r.v) == 0
+                ? constValue(name, r.v, value, at, r.st)
+                : valueFunction(name, value, at, r.st)
+            | _ => r
+          } in
+            {
+              v: made.v,
+              st: {
+                ...closeBlock(st, made.st),
+                own: st.own,
+                inWork: st.inWork,
+                made: Map.set(key, made.v, made.st.made)
+              }
+            }
+    }
+
+let valueFunction = (name, value, at: GlslCtx, st: Glsl.GlslState) =>
+  let made = makeFunction(
+    name,
+    [],
+    value,
+    typeAt(at, exprSpan(value)),
+    at,
+    { ...st, own: Set.fromArray([]) }
+  ) in
+    { v: callCode(made.name, [], 1), st: made.st }
+
+let constValue = (name, v, value, at: GlslCtx, st) =>
+  let sp = exprSpan(value) in
+  let type_ = glslType(typeAt(at, sp), at.mod.path, sp, st) in
+  let named = newGlobal(name, type_.st) in
+    {
+      v: pathCode(named.name, 0),
+      st: {
+        ...named.st,
+        consts: Array.append(
+          "const ${type_.name} ${named.name} = ${textOf(v)};",
+          named.st.consts
+        )
+      }
+    }
+
+let recursion = name => "recursion: '${name}' needs itself"
+
+let refValue = (name, cx: GlslCtx, sp, st) => switch Map.get(name, cx.env) {
+  | Some(v) => { v, st }
+  | None => Map.has(name, cx.mod.tops)
+      ? topValue(name, cx.mod, cx, sp, st)
+      : switch Map.get(name, cx.mod.named) {
+        | Some(path) => fromModule(name, path, cx, sp, st)
+        | None => { v: GlslBuiltin(name, false), st }
+      }
+}
+
+let fromModule = (name, path, cx: GlslCtx, sp, st) => switch Map.get(path, cx.mods) {
+  | Some(mod) => topValue(name, mod, cx, sp, st)
+  | None => bad("'${name}'", cx, sp, st)
+}
+
+let isLocal = (name, cx: GlslCtx) => Map.has(name, cx.env)
+
+// ---- Functions ----
+
+// The local names that `fn` reads. A lambda with such a name is not a function that GLSL
+// can write at the top level.
+let captures = (fn: Glsl.GlslClosure) =>
+  freeRefs(Ast.ELambda(fn.params, fn.body, fn.span), Set.fromArray([]))
+    |> map(((name, _)) => name)
+    |> Array.filter(name =>
+      Map.has(
+        name,
+        fn.env
+      ) || (name != fn.name && Array.some(g => g.name == name, fn.group)))
+
+// The first local name that a function in `v` reads.
+let capturedIn = v => switch v {
+  | GlslFn(fn) => Array.head(captures(fn))
+  | GlslRecord(fields) => Map.values(fields)
+      |> Array.flatMap(f => switch capturedIn(f) {
+        | Some(name) => [name]
+        | None => []
+      })
+      |> Array.head
+  | _ => None
+}
+
+// What an argument adds to the name of a copy. Text of the shader itself adds nothing: it
+// goes in as an argument.
+let staticKey = v => switch v {
+  | GlslFn(fn) => fnKey(fn)
+  | GlslBuiltin(name, _) => name
+  | GlslRecord(fields) => let parts = Map.keys(fields)
+      |> map(k => "${k}:${Map.getOr(GlslBad, k, fields) |> staticKey}") in
+      "{${Str.join(",", parts)}}"
+  | GlslArray(name, _) => name
+  | GlslCode(text, _, _) => text
+  | GlslBad => "?"
+}
+
+let fnKey = (fn: Glsl.GlslClosure) =>
+  let types = Map.values(fn.tv) |> map(showType) in
+  let rows = Map.values(fn.rv) |> map(row => showType(Types.TyRecord(row))) in
+    "${fn.path}:${spanKey(fn.span)}<${Str.join(",", types ++ rows)}>"
+
+// A function with its types and its function arguments. A second call with the same key
+// inside the first one is recursion.
+let callKey = (fn: Glsl.GlslClosure, args: [GlslArg], inner: GlslCtx) =>
+  let statics = args |> map(a => isStatic(a.v) ? staticKey(a.v) : "_") in
+    "${fnKey({ ...fn, tv: inner.tv, rv: inner.rv })}(${Str.join(",", statics)})"
+
+// A record argument goes into the copy, so each of its values must have a meaning there.
+let staticError = v => switch (capturedIn(v), v) {
+  | (Some(name), _) => Some(
+      "a function argument that uses the local name '${name}'"
+    )
+  | (None, GlslRecord(fields)) when Array.some(f => reachOf(f) == 2, Map.values(fields)) => Some(
+      "a record that has functions and also values of the function around it"
+    )
+  | _ => None
+}
+
+let isStatic = v => switch v {
+  | GlslCode(_, _, _) => false
+  | GlslBad => false
+  | _ => true
+}
+
+type GlslArg = { v: Glsl.GlslValue, sp: Ast.Span }
+
+let evalArgs = (args, cx, st) =>
+  args
+    |> Array.reduce(
+      (acc, a) =>
+        let r = evalExpr(a, cx, acc.st) in
+          {
+            args: Array.append({ v: r.v, sp: exprSpan(a) }, acc.args),
+            st: r.st
+          },
+      { args: [], st }
+    )
+
+// Each of `es` as text.
+let evalCodes = (es, cx, st) =>
+  es
+    |> Array.reduce(
+      (acc, e) =>
+        let r = evalCode(e, cx, acc.st) in
+          { vs: Array.append(r.v, acc.vs), st: r.st },
+      { vs: [], st }
+    )
+
+let evalCode = (e, cx, st) =>
+  let r = evalExpr(e, cx, st) in asCode(r.v, cx, exprSpan(e), r.st)
+
+/// A call of `fn`, which has the type `fnTy` at this place.
+export let callFn = (fn: Glsl.GlslClosure, args: [GlslArg], fnTy, cx: GlslCtx, sp, st: Glsl.GlslState) =>
+  let count = Array.length(fn.params) in
+    Array.length(args) < count
+      ? bad("a function that gets only a part of its arguments", cx, sp, st)
+      : Array.length(args) > count
+      ? bad("a function as the result of a function", cx, sp, st)
+      : let at = { ...ctxOf(fn, cx), hint: cx.hint } in
+      let own = typeAt(at, fn.span) in
+      let subst = matchTy(own, fnTy, substOf(at))
+        |> Option.unwrapOr(substOf(at)) in
+      let inner = { ...at, tv: subst.tv, rv: subst.rv } in
+      // `() => 1` has the type `() -> number`: one arrow and no parameter.
+      let (types, result) = takeArrows(typeAt(inner, fn.span), max(count, 1)) in
+        captures(fn) == []
+          ? callCopy(fn, args, types, result, inner, cx, sp, st)
+          : callInPlace(fn, args, types, inner, cx, sp, st)
+
+// The place of the body of `fn`.
+let ctxOf = (fn: Glsl.GlslClosure, cx: GlslCtx) =>
+  bindGroup(
+    fn.group,
+    {
+      ...cx,
+      mod: Map.getOr(cx.mod, fn.path, cx.mods),
+      env: fn.env,
+      tv: fn.tv,
+      rv: fn.rv,
+      loopVars: []
+    }
+  )
+
+// Adjacent local functions, which see each other.
+let bindGroup = (group: [Glsl.GlslMember], cx: GlslCtx) =>
+  group
+    |> Array.reduce(
+      (acc, g) => switch g.lambda {
+        | Ast.ELambda(params, body, span) => bind(
+            g.name,
+            closureOf(g.name, params, body, span, group, cx),
+            acc
+          )
+        | _ => acc
+      },
+      cx
+    )
+
+let callInPlace = (fn: Glsl.GlslClosure, args: [GlslArg], types, inner: GlslCtx, cx: GlslCtx, sp, st: Glsl.GlslState) =>
+  let key = callKey(fn, args, inner) in
+    Array.contains(key, st.inWork)
+      ? bad(recursion(fn.name), cx, sp, st)
+      : let bound = Array.range(0, Array.length(fn.params))
+        |> Array.reduce(
+          (acc, i) => switch (Array.get(i, fn.params), Array.get(i, args), Array.get(i, types)) {
+            | (Some(param), Some(arg), Some(t)) => let kept = keep(
+                arg.v,
+                paramHint(param),
+                t,
+                arg.sp,
+                cx,
+                acc.st
+              ) in
+                bindParam(param, kept.v, arg.sp, acc.cx, kept.st)
+            | _ => acc
+          },
+          { cx: inner, st: { ...st, inWork: Array.append(key, st.inWork) } }
+        ) in
+      let r = evalExpr(fn.body, bound.cx, bound.st) in
+        { v: r.v, st: { ...r.st, inWork: st.inWork } }
+
+// The copy of `fn` for these function arguments and types, and a call of it.
+let callCopy = (fn: Glsl.GlslClosure, args: [GlslArg], types, result, inner: GlslCtx, cx: GlslCtx, sp, st: Glsl.GlslState) =>
+  let key = callKey(fn, args, inner) in
+  let running = args |> Array.filter(a => !isStatic(a.v)) |> map(a => a.v) in
+    switch Array.find(a => Option.isSome(staticError(a.v)), args) {
+      | Some(arg) => bad(
+          staticError(arg.v) |> Option.unwrapOr(""),
+          cx,
+          arg.sp,
+          st
+        )
+      | None => Array.contains(key, st.inWork)
+          ? bad(recursion(fn.name), cx, sp, st)
+          : let made = switch Map.get(key, st.made) {
+            | Some(v) => { v, st }
+            | None => makeCopy(key, fn, args, types, result, inner, st)
+          } in
+            { v: callCode(textOf(made.v), running, 1), st: made.st }
+    }
+
+let makeCopy = (key, fn: Glsl.GlslClosure, args: [GlslArg], types, result, inner: GlslCtx, st: Glsl.GlslState) =>
+  let start = {
+    ...openBlock(st),
+    own: Set.fromArray([]),
+    inWork: Array.append(key, st.inWork)
+  } in
+  let bound = Array.range(0, Array.length(fn.params))
+    |> Array.reduce(
+      (acc, i) => switch (Array.get(i, fn.params), Array.get(i, args), Array.get(i, types)) {
+        | (Some(param), Some(arg), Some(t)) => isStatic(arg.v)
+            ? let bound = bindParam(param, arg.v, fn.span, acc.cx, acc.st) in
+              { cx: bound.cx, st: bound.st, params: acc.params }
+            : let type_ = glslType(
+              t,
+              fn.path,
+              paramSpan(param, fn.span),
+              acc.st
+            ) in
+            let local = newLocal(paramHint(param), type_.st) in
+            let bound = bindParam(
+              param,
+              pathCode(local.name, 2),
+              fn.span,
+              acc.cx,
+              local.st
+            ) in
+              {
+                cx: bound.cx,
+                st: bound.st,
+                params: Array.append("${type_.name} ${local.name}", acc.params)
+              }
+        | _ => acc
+      },
+      { cx: inner, st: start, params: [] }
+    ) in
+  let made = makeFunction(
+    fn.name,
+    bound.params,
+    fn.body,
+    result,
+    bound.cx,
+    bound.st
+  ) in
+  let name = pathCode(made.name, 1) in
+    {
+      v: name,
+      st: {
+        ...closeBlock(st, made.st),
+        own: st.own,
+        inWork: st.inWork,
+        made: Map.set(key, name, made.st.made)
+      }
+    }
+
+// A GLSL function with `body`.
+let makeFunction = (hint, params: [string], body, result, cx: GlslCtx, st: Glsl.GlslState) =>
+  let type_ = glslType(result, cx.mod.path, exprSpan(body), st) in
+  let named = newGlobal(hint, type_.st) in
+  let end_ = evalInto(
+    body,
+    { to: None, leave: false },
+    { ...cx, hint: "result" },
+    openBlock(named.st)
+  ) in
+    {
+      name: named.name,
+      st: {
+        ...end_,
+        functions: Array.append(
+          Str.join(
+            "\n",
+            [
+              "${type_.name} ${named.name}(${Str.join(", ", params)}) {",
+              ...indented(end_.lines),
+              "}"
+            ]
+          ),
+          end_.functions
+        )
+      }
+    }
+
+let paramHint = p => switch p {
+  | Ast.LPSpanned(inner, _) => paramHint(inner)
+  | Ast.LPName(name, _) => name
+  | _ => "v"
+}
+
+let paramSpan = (p, whole: Ast.Span) => switch p {
+  | Ast.LPSpanned(_, [sp, ..._]) => sp
+  | _ => whole
+}
+
+// `v` in the names of a parameter. A record pattern reads `v` once for each name.
+let bindParam = (p, v, sp, cx: GlslCtx, st) => switch p {
+  | Ast.LPSpanned(inner, spans) => bindParam(
+      inner,
+      v,
+      Array.head(spans) |> Option.unwrapOr(sp),
+      cx,
+      st
+    )
+  | Ast.LPName(name, _) => { cx: bind(name, v, cx), st }
+  | Ast.LPRecord(names) => names
+      |> Array.reduce(
+        (acc, name) =>
+          let field = readField(v, name, cx, sp, acc.st) in
+            { cx: bind(name, field.v, acc.cx), st: field.st },
+        { cx, st }
+      )
+  | Ast.LPTuple(names) => {
+      cx: bindBad(names, cx),
+      st: cannotUse("a tuple", cx.mod.path, sp, st)
+    }
+  | Ast.LPLabeled(_, _, _, _) => {
+      cx: bindBad(paramBinds(p), cx),
+      st: cannotUse("a labeled parameter", cx.mod.path, sp, st)
+    }
+}
+
+// ---- Locals ----
+
+// `v` as something that the output can read more than once.
+let keep = (v, hint, t, sp, cx: GlslCtx, st) => switch v {
+  | GlslCode(_, _, _) => isPath(v) ? { v, st } : declare(v, hint, t, sp, cx, st)
+  | _ => { v, st }
+}
+
+// A new variable with the value `v`.
+let declare = (v, hint, t, sp, cx: GlslCtx, st) =>
+  let type_ = glslType(t, cx.mod.path, sp, st) in
+  let local = newLocal(hint, type_.st) in
+    {
+      v: pathCode(local.name, 2),
+      st: addLine("${type_.name} ${local.name} = ${textOf(v)};", local.st)
+    }
+
+let evalKept = (e, hint, cx: GlslCtx, st) =>
+  let r = evalExpr(e, { ...cx, hint }, st) in
+    keep(r.v, hint, typeAt(cx, exprSpan(e)), exprSpan(e), cx, r.st)
+
+// The value of an expression that needs statements, in a new variable.
+let evalByLines = (e, cx: GlslCtx, st) =>
+  let sp = exprSpan(e) in
+  let type_ = glslType(typeAt(cx, sp), cx.mod.path, sp, st) in
+  let local = newLocal(cx.hint, type_.st) in
+    {
+      v: pathCode(local.name, 2),
+      st: evalInto(
+        e,
+        { to: Some(local.name), leave: false },
+        cx,
+        addLine("${type_.name} ${local.name};", local.st)
+      )
+    }
+
+// Can the output write `e` with no statement before it?
+let isPlain = (e, cx: GlslCtx) => switch e {
+  | Ast.ELambda(_, _, _) => true
+  | Ast.ELetIn(_, _, _, _, _, _) => false
+  | Ast.ELetBind(_, _, _, _, _, _) => false
+  | Ast.EMatch(_, _, _) => false
+  | Ast.ELoop(_, _, _) => false
+  | Ast.ERecur(_, _) => false
+  | Ast.ERecord(_, Some(_), _) => false
+  | Ast.ETernary(_, _, _, sp) when isStruct(typeAt(cx, sp)) =>
+    // WebGL has no `a ? b : c` on structs.
+    false
+  | Ast.EField(Ast.ERef("Array", _), _, _, _) => isLocal("Array", cx)
+  | Ast.EPipe(left, right, fast, sp) => isPlain(
+      pipeAsCall(left, right, fast, sp),
+      cx
+    )
+  | Ast.ECall(fn, args, _, _) => isPlainCallee(
+      fn,
+      cx
+    ) && Array.every(a => isPlain(a, cx), args)
+  | _ => children(e) |> Array.every(c => isPlain(c, cx))
+}
+
+// The body of a local function that reads local names goes to the place of the call.
+let isPlainCallee = (fn, cx: GlslCtx) => switch fn {
+  | Ast.ELambda(_, _, _) => false
+  | Ast.ERef(name, _) => isLocal(name, cx)
+      ? Option.isNone(capturedIn(Map.getOr(GlslBad, name, cx.env)))
+      : true
+  | Ast.EField(Ast.ERef(name, _), _, _, _) when isLocal(name, cx) => Option.isNone(
+      capturedIn(Map.getOr(GlslBad, name, cx.env))
+    )
+  | _ => isPlain(fn, cx)
+}
+
+// ---- Expressions ----
+
+/// The value of `e`. The statements that it needs go into the lines of the state.
+export let evalExpr = (e, cx: GlslCtx, st: Glsl.GlslState) => switch e {
+  | Ast.ENum(n, _, _) => { v: numberCode(n), st }
+  | Ast.EBool(b, _) => { v: termCode(b ? "true" : "false", 0), st }
+  | Ast.ERef("None", sp) when !isRedeclared("None", cx) => let type_ = glslType(
+      typeAt(cx, sp),
+      cx.mod.path,
+      sp,
+      st
+    ) in
+      { v: termCode(type_.zero, 0), st: type_.st }
+  | Ast.ERef(name, sp) => refValue(name, cx, sp, st)
+  | Ast.ELambda(params, body, sp) => {
+      v: closureOf("lambda", params, body, sp, [], cx),
+      st
+    }
+  | Ast.ECall(fn, args, origin, sp) => evalCall(fn, args, origin, cx, sp, st)
+  | Ast.EPipe(left, right, fast, sp) => evalExpr(
+      pipeAsCall(left, right, fast, sp),
+      cx,
+      st
+    )
+  | Ast.EField(target, name, optional, sp) => evalField(
+      target,
+      name,
+      optional,
+      cx,
+      sp,
+      st
+    )
+  | Ast.ERecord(fields, None, sp) => evalRecord(fields, cx, sp, st)
+  | Ast.ERecord(fields, Some(base), sp) => evalUpdate(fields, base, cx, sp, st)
+  | Ast.ELetIn(_, _, _, _, _, _) => let bound = bindLet(e, cx, st) in
+      evalExpr(bound.body, { ...bound.cx, hint: cx.hint }, bound.st)
+  | Ast.ETernary(cond, yes, no, _) => isPlain(e, cx)
+      ? let c = evalCode(cond, cx, st) in
+      let y = evalCode(yes, cx, c.st) in
+      let n = evalCode(no, cx, y.st) in
+        { v: choiceCode(c.v, y.v, n.v), st: n.st }
+      : evalByLines(e, cx, st)
+  | Ast.EMatch(_, _, _) => evalByLines(e, cx, st)
+  | Ast.ELoop(_, _, _) => evalByLines(e, cx, st)
+  | Ast.ELetBind(_, _, "Option", _, _, _) => evalByLines(e, cx, st)
+  | Ast.ELetBind(_, _, monad, _, _, sp) => bad(
+      "a 'let' on a ${monad}",
+      cx,
+      sp,
+      st
+    )
+  | Ast.EDo([only], _) => evalExpr(only, cx, st)
+  | Ast.EDo(_, sp) => bad("a block of more than one expression", cx, sp, st)
+  | Ast.ERecur(_, sp) => bad("this 'recur'", cx, sp, st)
+  | Ast.EUnit(sp) => bad("the value ()", cx, sp, st)
+  | Ast.EStr(_, sp) => bad("a string", cx, sp, st)
+  | Ast.EInterp(_, sp) => bad("a string", cx, sp, st)
+  | Ast.ETuple(_, sp) => bad("a tuple", cx, sp, st)
+  | Ast.EArr(_, sp) => bad("an array that is not a uniform", cx, sp, st)
+  | Ast.EList(_, sp) => bad("a List", cx, sp, st)
+  | Ast.ESet(_, sp) => bad("a Set", cx, sp, st)
+  | Ast.EMap(_, sp) => bad("a Map", cx, sp, st)
+}
+
+// Does the module or a local give `name` another meaning than the prelude's?
+let isRedeclared = (name, cx: GlslCtx) =>
+  isLocal(name, cx) || Map.has(name, cx.mod.tops) || Map.has(name, cx.mod.named)
+
+// A `let`, as the scope of its body.
+let bindLet = (e, cx: GlslCtx, st) => switch (localGroup(e), e) {
+  | (([_, ..._] as group, rest), _) => let members = group
+      |> map(g => { name: g.name, lambda: groupLambda(g) }) in
+      { body: rest, cx: bindGroup(members, cx), st }
+  | (_, Ast.ELetIn(name, _, _, value, body, _)) => let r = evalKept(
+      value,
+      name,
+      cx,
+      st
+    ) in
+      { body, cx: bind(name, r.v, cx), st: r.st }
+  | _ => { body: e, cx, st }
+}
+
+let evalField = (target, name, optional, cx: GlslCtx, sp, st) => switch target {
+  | Ast.ERef(alias, _) when !isLocal(alias, cx) && Map.has(alias, cx.mod.quals) => fromModule(
+      name,
+      Map.getOr("", alias, cx.mod.quals),
+      cx,
+      sp,
+      st
+    )
+  | Ast.ERef(ns, _) when isNamespace(ns, cx) => {
+      v: GlslBuiltin("${ns}.${name}", false),
+      st
+    }
+  | _ => let r = evalExpr(target, cx, st) in
+      optional
+        ? bad("an optional field", cx, sp, r.st)
+        : readField(r.v, name, cx, sp, r.st)
+}
+
+// `Array` in `Array.get`. A name with a capital letter and no meaning in the module.
+let isNamespace = (name, cx: GlslCtx) =>
+  !isRedeclared(
+    name,
+    cx
+  ) && Str.toUpper(
+    Str.slice(0, 1, name)
+  ) == Str.slice(0, 1, name) && name != "_"
+
+let readField = (target, name, cx, sp, st) => switch target {
+  | GlslCode(_, _, _) => { v: fieldCode(target, fieldName(name)), st }
+  | GlslRecord(fields) => switch Map.get(name, fields) {
+      | Some(v) => { v, st }
+      | None => bad("the field '${name}'", cx, sp, st)
+    }
+  | GlslBad => { v: GlslBad, st }
+  | _ => asCode(target, cx, sp, st)
+}
+
+let evalRecord = (fields: [Ast.Field], cx: GlslCtx, sp, st) =>
+  let r = evalArgs(fields |> map(f => f.value), cx, st) in
+  let named = fields
+    |> Array.mapIndexed((f, i) => (f.name, argAt(i, r.args))) in
+    Array.some(a => isStatic(a.v), r.args)
+      ? { v: GlslRecord(Map.fromEntries(named)), st: r.st }
+      : makeRecord(Map.fromEntries(named), cx, sp, r.st)
+
+// A vector or a struct with these fields.
+let makeRecord = (fields: Map<string, Glsl.GlslValue>, cx: GlslCtx, sp, st) =>
+  let t = typeAt(cx, sp) in
+  let type_ = glslType(t, cx.mod.path, sp, st) in
+  let labels = switch structLabels(t, type_.st) {
+    | [] => Str.split("", "xyzw")
+        |> Array.filter(label => Map.has(label, fields))
+    | known => known
+  } in
+    {
+      v: callCode(
+        type_.name,
+        labels |> map(label => Map.getOr(GlslBad, label, fields)),
+        0
+      ),
+      st: type_.st
+    }
+
+// `{ ...q, xz: v }`: a copy of `q`, and then a write of each field.
+let evalUpdate = (fields: [Ast.Field], base, cx: GlslCtx, sp, st) =>
+  let old = evalExpr(base, cx, st) in
+    switch old.v {
+      | GlslRecord(known) => let values = evalArgs(
+          fields |> map(f => f.value),
+          cx,
+          old.st
+        ) in
+          {
+            v: GlslRecord(
+              fields
+                |> Array.mapIndexed((f, i) => (f.name, argAt(i, values.args)))
+                |> Array.reduce(
+                  (acc, (name, v)) => Map.set(name, v, acc),
+                  known
+                )
+            ),
+            st: values.st
+          }
+      | GlslCode(_, _, _) => let values = evalCodes(
+          fields |> map(f => f.value),
+          cx,
+          old.st
+        ) in
+        let copy = declare(old.v, cx.hint, typeAt(cx, sp), sp, cx, values.st) in
+        let writes = fields
+          |> Array.mapIndexed((f, i) =>
+            let v = Array.get(i, values.vs) |> Option.unwrapOr(GlslBad) in
+              "${textOf(copy.v)}.${fieldName(f.name)} = ${textOf(v)};") in
+          { v: copy.v, st: addLines(writes, copy.st) }
+      | _ => asCode(old.v, cx, sp, old.st)
+    }
+
+let argAt = (i, args: [GlslArg]) =>
+  Array.get(i, args) |> Option.mapOr(GlslBad, a => a.v)
+
+// ---- Calls ----
+
+let evalCall = (fn, args, origin, cx: GlslCtx, sp, st) => switch (fn, origin |> Option.mapOr([], Str.split(" "))) {
+  | (Ast.ERef(name, _), ["swizzle"]) => let r = evalCodes(args, cx, st) in
+      {
+        v: fieldCode(Array.head(r.vs) |> Option.unwrapOr(GlslBad), name),
+        st: r.st
+      }
+  | (_, ["update"]) => switch args {
+      | [record, ..._] => evalExpr(record, cx, st)
+      | [] => { v: GlslBad, st }
+    }
+  | (Ast.ERef(op, _), ["op", ..._]) => evalOp(op, args, cx, sp, st)
+  | (Ast.ECall(inner, first, None, _), []) => evalCall(
+      inner,
+      first ++ args,
+      None,
+      cx,
+      sp,
+      st
+    )
+  | (_, mark) => let callee = evalExpr(fn, cx, st) in
+      switch callee.v {
+        | GlslFn(known) => let r = evalArgs(args, cx, callee.st) in
+            callFn(known, r.args, typeAt(cx, exprSpan(fn)), cx, sp, r.st)
+        | GlslBuiltin(name, gpu) => let (types, _) = takeArrows(
+            typeAt(cx, exprSpan(fn)),
+            9
+          ) in
+            Array.length(args) < Array.length(types)
+              ? bad(
+                "a function that gets only a part of its arguments",
+                cx,
+                sp,
+                callee.st
+              )
+              : gpu
+              ? callGpu(name, args, mark, cx, callee.st)
+              : callPrelude(name, args, cx, sp, callee.st)
+        | GlslBad => callee
+        | _ => bad(atRuntime, cx, exprSpan(fn), callee.st)
+      }
+}
+
+// A function of `mochi:gpu`. GLSL has each one under the same name.
+let callGpu = (name, args, mark: [string], cx, st) =>
+  let r = evalCodes(args, cx, st) in
+    {
+      v: switch (name, mark) {
+        | (_, ["fn", fields, operands]) => fieldsCall(
+            name,
+            fields,
+            operands,
+            r.vs
+          )
+        | ("v2", _) => callCode("vec2", r.vs, 0)
+        | ("v3", _) => callCode("vec3", r.vs, 0)
+        | ("v4", _) => callCode("vec4", r.vs, 0)
+        | _ => callCode(name, r.vs, 0)
+      },
+      st: r.st
+    }
+
+// The functions of the prelude that GLSL has with the same meaning.
+let sameInGlsl = Set.fromArray(
+  ["abs", "floor", "ceil", "sqrt", "pow", "min", "max", "sign", "mod"]
+)
+let operators = Set.fromArray(
+  [
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "negate",
+    "lt",
+    "lte",
+    "gt",
+    "gte",
+    "eq",
+    "and",
+    "or",
+    "not"
+  ]
+)
+
+let callPrelude = (name, args, cx: GlslCtx, sp, st) =>
+  name == "Some"
+    ? let r = evalCodes(args, cx, st) in
+    let type_ = glslType(typeAt(cx, sp), cx.mod.path, sp, r.st) in
+      {
+        v: callCode(type_.name, [termCode("true", 0), ...r.vs], 0),
+        st: type_.st
+      }
+    : name == "Array.get"
+    ? evalItem(args, cx, sp, st)
+    : Set.has(name, sameInGlsl)
+    ? let r = evalCodes(args, cx, st) in
+      { v: callCode(name, r.vs, 0), st: r.st }
+    : Set.has(name, operators)
+    ? evalOp(name, args, cx, sp, st)
+    : bad("'${name}'", cx, sp, st)
+
+let evalOp = (op, args, cx: GlslCtx, sp, st) => switch (op, args) {
+  | ("not", [Ast.ECall(Ast.ERef("eq", _), both, Some("op"), _)]) =>
+    // `a != b` is `not(eq(a, b))`.
+    let r = evalCodes(both, cx, st) in { v: opCode("neq", r.vs), st: r.st }
+  | ("and", [a, b]) when !isPlain(b, cx) => evalByLines(
+      Ast.ETernary(a, b, Ast.EBool(false, sp), sp),
+      cx,
+      st
+    )
+  | ("or", [a, b]) when !isPlain(b, cx) => evalByLines(
+      Ast.ETernary(a, Ast.EBool(true, sp), b, sp),
+      cx,
+      st
+    )
+  | ("mod", _) => let r = evalCodes(args, cx, st) in
+      { v: callCode("mod", r.vs, 0), st: r.st }
+  | ("concat", _) => bad("'++'", cx, sp, st)
+  | _ => let r = evalCodes(args, cx, st) in
+      isOrder(op) && !Array.some(a => isNumber(a, cx), args)
+        ? bad("an order of values that are not numbers", cx, sp, r.st)
+        : { v: opCode(op, r.vs), st: r.st }
+}
+
+let isOrder = op => Array.contains(op, ["lt", "lte", "gt", "gte"])
+
+let isNumber = (e, cx: GlslCtx) => switch typeAt(cx, exprSpan(e)) {
+  | TyCon("number", _) => true
+  | _ => false
+}
+
+// `Array.get(i, u.uRings)`: the item, or `None` outside the array.
+let evalItem = (args, cx: GlslCtx, sp, st) => switch args {
+  | [index, items] => let found = evalExpr(items, cx, st) in
+      switch found.v {
+        | GlslArray(name, size) => let i = evalKept(index, "i", cx, found.st) in
+          let at = textOf(i.v) in
+          let type_ = glslType(typeAt(cx, sp), cx.mod.path, sp, i.st) in
+          let item = declare(
+            termCode(type_.zero, 0),
+            cx.hint,
+            typeAt(cx, sp),
+            sp,
+            cx,
+            type_.st
+          ) in
+          let read = "${textOf(item.v)} = ${type_.name}(true, ${name}[int(${at})]);" in
+            {
+              v: item.v,
+              st: ifLines(
+                "${at} >= 0.0 && ${at} < ${numberText(size)} && ${at} == floor(${at})",
+                [read],
+                []
+              )
+                |> Array.reduce((acc, line) => addLine(line, acc), item.st)
+            }
+        | GlslBad => found
+        | _ => bad(
+            "an array that is not a uniform",
+            cx,
+            exprSpan(items),
+            found.st
+          )
+      }
+  | _ => bad("'Array.get'", cx, sp, st)
+}
+
+// ---- Statements ----
+
+let addLines = (lines: [string], st) =>
+  lines |> Array.reduce((acc, line) => addLine(line, acc), st)
+
+let finish = (v, sink: GlslSink, st) => switch sink.to {
+  | None => addLine("return ${textOf(v)};", st)
+  | Some(name) => let written = textOf(v) == name
+      ? st
+      : addLine("${name} = ${textOf(v)};", st) in
+      sink.leave ? addLine("break;", written) : written
+}
+
+// The statements that put the value of `e` into `sink`.
+let evalInto = (e, sink: GlslSink, cx: GlslCtx, st: Glsl.GlslState) => switch e {
+  | Ast.EDo([only], _) => evalInto(only, sink, cx, st)
+  | Ast.EPipe(left, right, fast, sp) => evalInto(
+      pipeAsCall(left, right, fast, sp),
+      sink,
+      cx,
+      st
+    )
+  | Ast.ELetIn(_, _, _, _, _, _) => let bound = bindLet(e, cx, st) in
+      evalInto(bound.body, sink, { ...bound.cx, hint: cx.hint }, bound.st)
+  | Ast.ECall(Ast.ELambda([param], body, sp), [value], None, _) =>
+    // `let { a, b } = v in body`.
+    let r = evalKept(value, paramHint(param), cx, st) in
+    let bound = bindParam(param, r.v, sp, cx, r.st) in
+      evalInto(body, sink, bound.cx, bound.st)
+  | Ast.ETernary(cond, yes, no, _) when !isPlain(e, cx) => let c = evalCode(
+      cond,
+      cx,
+      st
+    ) in
+    let y = evalInto(yes, sink, cx, openBlock(c.st)) in
+    let n = evalInto(no, sink, cx, openBlock(y)) in
+      addLines(ifLines(textOf(c.v), y.lines, n.lines), closeBlock(c.st, n))
+  | Ast.EMatch(scrutinee, arms, _) => let hint = arms
+      |> Array.flatMap(a => patBinds(a.pattern))
+      |> Array.head
+      |> Option.unwrapOr("subject") in
+    let subject = evalKept(scrutinee, hint, cx, st) in
+    let code = asCode(subject.v, cx, exprSpan(scrutinee), subject.st) in
+      evalArms(arms, code.v, sink, cx, code.st)
+  | Ast.ELetBind(param, _, "Option", value, body, sp) => let r = evalKept(
+      value,
+      paramHint(param),
+      cx,
+      st
+    ) in
+    let type_ = glslType(typeAt(cx, sp), cx.mod.path, sp, r.st) in
+    let none = finish(termCode(type_.zero, 0), sink, openBlock(type_.st)) in
+    let bound = bindParam(
+      param,
+      fieldCode(r.v, "value"),
+      exprSpan(value),
+      cx,
+      openBlock(none)
+    ) in
+    let some = evalInto(body, sink, bound.cx, bound.st) in
+      addLines(
+        ifLines("!${textOf(r.v)}.some", none.lines, some.lines),
+        closeBlock(type_.st, some)
+      )
+  | Ast.ELoop(params, body, sp) => evalLoop(params, body, sink, cx, sp, st)
+  | Ast.ERecur(args, _) => evalRecur(args, cx, st)
+  | _ => let r = evalCode(e, cx, st) in finish(r.v, sink, r.st)
+}
+
+let evalLoop = (params: [Ast.LoopParam], body, sink: GlslSink, cx: GlslCtx, sp, st) =>
+  let start = params
+    |> Array.reduce(
+      (acc, p) =>
+        let r = evalCode(p.init, { ...cx, hint: p.name }, acc.st) in
+        let local = declare(
+          r.v,
+          p.name,
+          typeAt(cx, p.nameSpan),
+          p.nameSpan,
+          cx,
+          r.st
+        ) in
+          {
+            cx: bind(p.name, local.v, acc.cx),
+            names: Array.append(textOf(local.v), acc.names),
+            st: local.st
+          },
+      { cx, names: [], st }
+    ) in
+  let result = switch sink.to {
+    | Some(name) => { name, st: start.st }
+    | None => let type_ = glslType(typeAt(cx, sp), cx.mod.path, sp, start.st) in
+      let local = newLocal("result", type_.st) in
+        {
+          name: local.name,
+          st: addLine("${type_.name} ${local.name};", local.st)
+        }
+  } in
+  let end_ = evalInto(
+    body,
+    { to: Some(result.name), leave: true },
+    { ...start.cx, loopVars: start.names },
+    openBlock(result.st)
+  ) in
+    finish(
+      pathCode(result.name, 2),
+      sink,
+      addLines(
+        ["while (true) {", ...indented(end_.lines), "}"],
+        closeBlock(result.st, end_)
+      )
+    )
+
+// `recur` writes the variables of the loop at the same time, so all but the last value
+// go into new variables first.
+let evalRecur = (args, cx: GlslCtx, st) =>
+  let r = evalCodes(args, cx, st) in
+  let writes = Array.range(0, Array.length(args))
+    |> Array.flatMap(i => switch (Array.get(i, cx.loopVars), Array.get(i, args), Array.get(i, r.vs)) {
+      | (Some(name), Some(arg), Some(v)) => textOf(v) == name
+          ? []
+          : [{ name, v, sp: exprSpan(arg) }]
+      | _ => []
+    }) in
+  let last = Array.length(writes) - 1 in
+  let first = writes
+    |> Array.take(last)
+    |> Array.reduce(
+      (acc, w) =>
+        let next = declare(
+          w.v,
+          "next_${w.name}",
+          typeAt(cx, w.sp),
+          w.sp,
+          cx,
+          acc.st
+        ) in
+          {
+            lines: Array.append("${w.name} = ${textOf(next.v)};", acc.lines),
+            st: next.st
+          },
+      { lines: [], st: r.st }
+    ) in
+  let own = writes
+    |> Array.drop(last)
+    |> map(w => "${w.name} = ${textOf(w.v)};") in
+    addLines(own ++ first.lines, first.st)
+
+// The arms of a `switch` as `if … else if … else`. The last one needs no test: inference
+// knows that the arms are complete.
+let evalArms = (arms: [Ast.MatchArm], subject, sink, cx: GlslCtx, st) => switch arms {
+  | [] => st
+  | [arm, ...rest] => let t = matchPattern(arm.pattern, subject, cx, st) in
+    let guard = evalGuard(arm.guard, t.conds, t.cx, t.st) in
+      switch allOf(guard.conds) {
+        | Some(cond) when rest != [] => let yes = evalInto(
+            arm.body,
+            sink,
+            t.cx,
+            openBlock(guard.st)
+          ) in
+          let no = evalArms(rest, subject, sink, cx, openBlock(yes)) in
+            addLines(
+              ifLines(textOf(cond), yes.lines, no.lines),
+              closeBlock(guard.st, no)
+            )
+        | _ => evalInto(arm.body, sink, t.cx, guard.st)
+      }
+}
+
+// The tests of an arm. A guard that needs statements runs only when the pattern fits.
+let evalGuard = (guard, conds, cx: GlslCtx, st) => switch (guard, allOf(conds)) {
+  | (None, _) => { conds, st }
+  | (Some(g), Some(fits)) when !isPlain(g, cx) => let sp = exprSpan(g) in
+    let ok = declare(
+      termCode("false", 0),
+      "guard",
+      typeAt(cx, sp),
+      sp,
+      cx,
+      st
+    ) in
+    let sink = { to: Some(textOf(ok.v)), leave: false } in
+    let test = evalInto(g, sink, cx, openBlock(ok.st)) in
+      {
+        conds: [ok.v],
+        st: addLines(
+          ifLines(textOf(fits), test.lines, []),
+          closeBlock(ok.st, test)
+        )
+      }
+  | (Some(g), _) => let r = evalCode(g, cx, st) in
+      { conds: Array.append(r.v, conds), st: r.st }
+}
+
+// The tests of a pattern on `v`, and the scope of its names.
+let matchPattern = (p, v, cx: GlslCtx, st) => switch p {
+  | Ast.PWild(_) => { conds: [], cx, st }
+  | Ast.PBind(name, _) => { conds: [], cx: bind(name, v, cx), st }
+  | Ast.PAs(inner, name, _, _) => matchPattern(inner, v, bind(name, v, cx), st)
+  | Ast.PLit(n, _, _) => { conds: [opCode("eq", [v, numberCode(n)])], cx, st }
+  | Ast.PBool(want, _) => { conds: [want ? v : opCode("not", [v])], cx, st }
+  | Ast.PCtor("None", [], None, _) when !isRedeclared("None", cx) => {
+      conds: [opCode("not", [fieldCode(v, "some")])],
+      cx,
+      st
+    }
+  | Ast.PCtor("Some", [inner], None, _) when !isRedeclared("Some", cx) => let r = matchPattern(
+      inner,
+      fieldCode(v, "value"),
+      cx,
+      st
+    ) in
+      { ...r, conds: [fieldCode(v, "some"), ...r.conds] }
+  | Ast.PRecord(fields, _) => fields
+      |> Array.reduce(
+        (acc, f) =>
+          let r = matchPattern(
+            f.pat,
+            fieldCode(v, fieldName(f.label)),
+            acc.cx,
+            acc.st
+          ) in
+            { ...r, conds: acc.conds ++ r.conds },
+        { conds: [], cx, st }
+      )
+  | Ast.POr(alts, sp) => matchAny(alts, v, cx, sp, st)
+  | Ast.PCtor(name, _, _, _) => noPattern("the variant '${name}'", p, cx, st)
+  | Ast.PStr(_, _) => noPattern("a string", p, cx, st)
+  | Ast.PUnit(_) => noPattern("the value ()", p, cx, st)
+  | Ast.PTuple(_, _) => noPattern("a tuple", p, cx, st)
+  | _ => noPattern("a pattern of an array or a List", p, cx, st)
+}
+
+let noPattern = (what, p, cx: GlslCtx, st) =>
+  {
+    conds: [],
+    cx: bindBad(patBinds(p), cx),
+    st: cannotUse(what, cx.mod.path, patSpan(p), st)
+  }
+
+// One of `alts`. A name must have the same place in each of them.
+let matchAny = (alts, v, cx: GlslCtx, sp, st) => switch alts {
+  | [] => { conds: [], cx, st }
+  | [only] => matchPattern(only, v, cx, st)
+  | [first, ...rest] => let a = matchPattern(first, v, cx, st) in
+    let b = matchAny(rest, v, cx, sp, a.st) in
+    let placeOf = (name, env) => Map.getOr(GlslBad, name, env) |> textOf in
+    let moved = patBinds(first)
+      |> Array.find(name =>
+        placeOf(name, a.cx.env) != placeOf(name, b.cx.env)) in
+      switch (allOf(a.conds), allOf(b.conds), moved) {
+        | (_, _, Some(name)) => noPattern(
+            "a pattern that takes '${name}' from two places",
+            Ast.POr(alts, sp),
+            cx,
+            b.st
+          )
+        | (Some(ca), Some(cb), _) => {
+            conds: [opCode("or", [ca, cb])],
+            cx: a.cx,
+            st: b.st
+          }
+        | _ => { conds: [], cx: a.cx, st: b.st }
+      }
+}

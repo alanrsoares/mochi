@@ -384,7 +384,11 @@ const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
         }
       }
     })(rowParts(c)))(rowParts(p));
-const canon: (t: Ty) => Ty = (t: Ty) => {
+/**
+ * `t` with every record's fields sorted by label, so the spellings of one
+ * record type name one instance (the wasm layout sorts labels too).
+ */
+export const canon: (t: Ty) => Ty = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
     case "TyCon": {
