@@ -117,8 +117,8 @@ let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
           opaque ? txt("") : ctx->typeBodyD(ctors, alias, aliasType)
         ]
       )
-  | Ast.SExtern(name, _, params, te, module, imported, curried, isExported, _, _) => txt(
-      "${exported(isExported)}${externText(name, params, te, module, imported, curried)}"
+  | Ast.SExtern(name, _, params, te, module, imported, words, isExported, _, _) => txt(
+      "${exported(isExported)}${externText(name, params, te, module, imported, words)}"
     )
   | Ast.SError(sp) =>
     // ADR 0045: the span covers every byte skipped during recovery, so

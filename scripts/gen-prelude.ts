@@ -144,6 +144,9 @@ const TY_FIELDS: Record<string, readonly string[]> = {
   TyVar: ["id"],
   TyCon: ["name", "args"],
   TyFn: ["from", "to"],
+  TyRecord: ["row"],
+  RowExtend: ["label", "fieldType", "optional", "rest"],
+  RowEmpty: [],
 };
 export const mochiStr = (s: string): string =>
   `"${s
@@ -160,7 +163,8 @@ const mochiValue = (v: unknown): string => {
   const o = v as Record<string, unknown>;
   const fields = TY_FIELDS[String(o._tag)];
   if (!fields) throw new Error(`gen-prelude: no Mochi form for ${JSON.stringify(v)}`);
-  return `Types.${String(o._tag)}(${fields.map((f) => mochiValue(o[f])).join(", ")})`;
+  const name = `Types.${String(o._tag)}`;
+  return fields.length === 0 ? name : `${name}(${fields.map((f) => mochiValue(o[f])).join(", ")})`;
 };
 const mochiMap = (o: Record<string, unknown>, value: (v: unknown) => string): string =>
   `#{${Object.entries(o)

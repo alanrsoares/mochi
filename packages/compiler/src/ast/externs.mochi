@@ -12,8 +12,19 @@ let words = [
   "new",
   "variadic",
   "get_index",
-  "set_index"
+  "set_index",
+  "meta",
+  "lazy"
 ]
+
+/// The words that can stand before a host, in the order that `fmt` prints them:
+/// `try` catches what the host throws, `nullable` reads `null` as `None`, and
+/// `curried` is a host written `a => b => c` (ADR 0064, 0278).
+export let hostWords = ["try", "nullable", "curried"]
+
+/// Whether the words change what the host returns.
+export let wrapsResult = words =>
+  Array.contains("try", words) || Array.contains("nullable", words)
 
 /// Whether a word after `=` in an `extern` names a JS convention.
 export let isConvention = word => Array.contains(word, words)
@@ -76,3 +87,60 @@ export let hostArity = (modName, te) => switch (conventionOf(modName), te) {
     1 + callArity(to)
   | _ => callArity(te)
 }
+
+/// What a signature gives after `n` parameters.
+let resultAfter = (n, te) => switch te {
+  | Ast.TyArrow(_, to, _) when n > 0 => resultAfter(n - 1, to)
+  | _ => te
+}
+
+/// The type in a written `Result<T, HostError>`.
+let okOf = te => switch te {
+  | Ast.TyApp("Result", [ok, Ast.TyName("HostError", _)], _) => Some(ok)
+  | _ => None
+}
+
+let isOption = te => switch te {
+  | Ast.TyApp("Option", [_], _) => true
+  | _ => false
+}
+
+/// The type `T` that a `lazy` extern of type `Task<T, HostError>` loads.
+export let lazyType = te => switch te {
+  | Ast.TyApp("Task", [loaded, Ast.TyName("HostError", _)], _) => Some(loaded)
+  | _ => None
+}
+
+/// Why an extern with these words and this host cannot have the signature `te`,
+/// if it cannot. The words promise a type, and only the signature can name it.
+export let wordsErr = (words, modName, te) =>
+  let kind = conventionOf(modName) |> Option.mapOr("", c => c.word) in
+  let result = resultAfter(hostArity(modName, te), te) in
+  let tried = Array.contains("try", words) in
+  let value = tried ? okOf(result) : Some(result) in
+    kind == "lazy" && words != []
+      ? Some(
+        "'lazy' takes no other word: its Task holds the error of the import"
+      )
+      : kind == "lazy" && lazyType(te) == None
+      ? Some(
+        "'lazy' needs the type Task<T, HostError>, where T is what it loads"
+      )
+      : kind == "meta" && arrowArity(te) > 0
+      ? Some("'meta' reads a value, so its type cannot be a function")
+      : Array.contains("curried", words) && kind != ""
+      ? Some(
+        "'curried' applies to a module extern, not a JS convention — give the host's module and export instead"
+      )
+      : switch value {
+        | None => Some(
+            "'try' needs a signature that returns Result<T, HostError>, where T is what the host returns"
+          )
+        | Some(te1) => Array.contains("nullable", words) && !isOption(te1)
+            ? Some(
+              tried
+                ? "'try nullable' needs a signature that returns Result<Option<T>, HostError>"
+                : "'nullable' needs a signature that returns Option<T>"
+            )
+            : None
+      }

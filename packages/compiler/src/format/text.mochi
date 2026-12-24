@@ -69,12 +69,12 @@ export let typeHeadText = (name, params) => "type ${name}${generics(params)}"
 
 /// `extern x : T = "mod" "name"`, or a JS convention, which prints without the
 /// module string.
-export let externText = (name, params, typeExpr, module, imported, curried) =>
-  let head = "extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = " in
+export let externText = (name, params, typeExpr, module, imported, words) =>
+  // The words describe the host, not the type (ADR 0064, 0278).
+  let before = words |> map(w => "${w} ") |> Str.join("") in
+  let head = "extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = ${before}" in
     switch conventionOf(module) {
-      | None =>
-        // `curried` describes the host's shape, not the type (ADR 0064).
-        "${head}${curried ? "curried " : ""}${strLit(module)} ${strLit(imported)}"
+      | None => "${head}${strLit(module)} ${strLit(imported)}"
       | Some({ word: "get_index" }) => "${head}get_index"
       | Some({ word: "set_index" }) => "${head}set_index"
       | Some({ word, target }) => let second = imported == ""

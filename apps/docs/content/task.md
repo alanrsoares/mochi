@@ -24,17 +24,21 @@ If you run the same task two times, the work happens two times.
 | `Task.of(value)` | a task that succeeds with the value |
 | `Task.fail(error)` | a task that fails |
 | `Task.fromResult(result)` | a task from a `Result` that you already have |
+| `Task.fromPromise(() => promise)` | a task from a JavaScript promise |
 | `Task.delay(ms, value)` | a task that waits, then succeeds |
 
-Work such as a network request comes from JavaScript. You state its type with an `extern`. The JavaScript function returns a function that gives a promise of `{ _tag: "Ok", value }` or `{ _tag: "Err", error }`.
+Work such as a network request comes from JavaScript. You state its type with an `extern`, and `Task.fromPromise` makes the promise a task:
 
 ```mochi
 type User = { id: number, name: string }
 
-extern fetchUser : number -> Task<User, string> = "./api.js" "fetchUser"
+extern fetchUser : number -> Promise<User> = "./api.js" "fetchUser"
 
-let userName = id => fetchUser(id) |> Task.map(user => user.name)
+let userName = id =>
+  Task.fromPromise(() => fetchUser(id)) |> Task.map(user => user.name)
 ```
+
+The request starts when the task runs. If the promise is rejected, the task fails with a `HostError`: a record with the `name` and the `message` of the JavaScript error.
 
 ## Handle an error
 

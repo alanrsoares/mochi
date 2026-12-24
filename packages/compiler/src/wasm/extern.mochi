@@ -196,6 +196,13 @@ export let mathOp = name => switch name {
   | _ => None
 }
 
+// `import.meta` and `import()` belong to the JS module that holds them.
+let isJsOnly = modName => switch conventionOf(modName) {
+  | Some({ word: "meta" }) => true
+  | Some({ word: "lazy" }) => true
+  | _ => false
+}
+
 /// The externs that the program calls: `ok` the resolved ones, `failed` the
 /// names of the others with their diagnostics in `errs`, and `tasks` whether a
 /// call awaits a JS promise (ADR 0215).
@@ -226,11 +233,13 @@ export let externsOf = (stmts, low, tys) =>
     |> Array.flatMap(se =>
       let (st, e) = se in
         switch st {
-          | Ast.SExtern(name, _, _, te, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+          | Ast.SExtern(name, _, _, te, modName, imported, words, _, _, sp) when modName != "wasm" || words != [] && Set.has(name, called) => [
               (
                 name,
-                curried
-                  ? unsupported("curried extern '${name}'", sp)
+                words != []
+                  ? unsupported("${Str.join(" ", words)} extern '${name}'", sp)
+                  : isJsOnly(modName)
+                  ? unsupported("meta or lazy extern '${name}'", sp)
                   :
                     // A JS function is not a wasm closure.
                     hostArity(modName, te) < arrowArity(te)

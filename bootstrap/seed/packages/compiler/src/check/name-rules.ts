@@ -88,36 +88,41 @@ const namespaceErrs: <C>(
     ? [checkErr(`'${name}' is a reserved collection namespace and cannot be ${verb}`, sp)]
     : ([] as PErr[]),
 );
-const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) => {
-  const $match = s;
-  switch ($match._tag) {
-    case "SType": {
-      const { name, span: sp } = $match;
-      return _Array_contains(name, redeclarableTypes)
-        ? ([] as PErr[])
-        : namespaceErrs(name, sp, "bound");
-    }
-    case "SLet": {
-      const { name, span: sp } = $match;
-      return namespaceErrs(name, sp, "bound");
-    }
-    case "SExtern": {
-      const { name, span: sp } = $match;
-      return namespaceErrs(name, sp, "bound");
-    }
-    case "SImport": {
-      const { names } = $match;
-      return _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names);
-    }
-    case "SImportNs": {
-      const { alias } = $match;
-      return namespaceErrs(alias.name, alias.span, "imported");
-    }
-    default: {
-      return [] as PErr[];
-    }
-  }
-};
+/**
+ * `HostError` is what `try` and `Task.fromPromise` give, so a module cannot give
+ * the name another meaning (ADR 0278).
+ */
+const hostErrorErr: <C>(sp: { end: number; start: number } & C) => PErr = <C>(
+  sp: { end: number; start: number } & C,
+) =>
+  checkErr(
+    "'HostError' is a type of the prelude, { name: string, message: string } — give this type another name",
+    sp,
+  );
+const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) =>
+  ((_v) =>
+    _v._tag === "SType" && _v.name === "HostError"
+      ? (({ nameSpan }) => [hostErrorErr(nameSpan)])(_v)
+      : _v._tag === "SExtern" &&
+          (({ params, span: sp }) => _Array_contains("HostError", params))(_v)
+        ? (({ params, span: sp }) => [hostErrorErr(sp)])(_v)
+        : _v._tag === "SType"
+          ? (({ name, span: sp }) =>
+              _Array_contains(name, redeclarableTypes)
+                ? ([] as PErr[])
+                : namespaceErrs(name, sp, "bound"))(_v)
+          : _v._tag === "SLet"
+            ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
+            : _v._tag === "SExtern"
+              ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
+              : _v._tag === "SImport"
+                ? (({ names }) =>
+                    _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names))(
+                    _v,
+                  )
+                : _v._tag === "SImportNs"
+                  ? (({ alias }) => namespaceErrs(alias.name, alias.span, "imported"))(_v)
+                  : ([] as PErr[]))(s);
 const jsReserved: string[] = [
   "break",
   "case",

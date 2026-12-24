@@ -274,12 +274,11 @@ export type Stmt =
       module: string;
       imported: string;
       /**
-       * `= curried "./m" "f"` — the HOST is written curried (`a => b => c`), not
-       * flat (`(a, b) => c`). A calling convention like `send`/`new` (ADR 0059,
-       * 0064), not a property of the type: the signature always describes
-       * mochi-side usage, and codegen adapts the host to it.
+       * The words before the host: `curried` for a host written `a => b => c`
+       * (ADR 0064), `nullable` and `try` for what it returns (ADR 0278). They
+       * describe the host, not the type, and codegen adapts the host to the type.
        */
-      curried?: boolean;
+      hostWords?: string[];
       exported?: boolean;
       /** Leading `///` — same attachment as `let` (tracer #52). */
       doc?: string;

@@ -249,7 +249,7 @@ let linkModule = (st: LinkState, m: LinkModule, tail: Option<string>) =>
               errs
             )
           ]
-      | Ast.SExtern(n, nsp, ps, te, md, imp, curried, exported, doc, sp) => [
+      | Ast.SExtern(n, nsp, ps, te, md, imp, words, exported, doc, sp) => [
           (
             Ast.SExtern(
               Map.get(n, own) |> Option.unwrapOr(n),
@@ -258,7 +258,7 @@ let linkModule = (st: LinkState, m: LinkModule, tail: Option<string>) =>
               te,
               md,
               imp,
-              curried,
+              words,
               exported && entry,
               doc,
               sp

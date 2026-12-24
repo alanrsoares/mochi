@@ -35,7 +35,7 @@ import {
   tailSwitch,
   twinName
 } from "./forms.mochi"
-import { declCurries } from "./decls.mochi"
+import { declHelpers } from "./decls.mochi"
 
 // A label without a default that the body reads as an `Option`.
 let isOptionLabel = lab => switch lab {
@@ -263,7 +263,7 @@ export let sourceRefs = (ctx: Gen.GCtx, stmts) =>
     stmts
   )
 
-/// Names the emitted module refers to: the source's, and the `_curry` that
+/// Names the emitted module refers to: the source's, and the ones that
 /// declarations add.
 export let moduleRefs = (ctx: Gen.GCtx, stmts) =>
   Array.reduce(
@@ -274,7 +274,7 @@ export let moduleRefs = (ctx: Gen.GCtx, stmts) =>
           ctx->tailRefs(cbody, acc)
       | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
       | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
-      | _ => ctx->declCurries(s) ? Set.add("_curry", acc) : acc
+      | _ => Set.union(ctx->declHelpers(s), acc)
     },
     Set.fromArray([]),
     stmts

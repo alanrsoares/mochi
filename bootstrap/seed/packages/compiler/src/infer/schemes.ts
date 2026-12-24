@@ -807,7 +807,17 @@ const typeExprListToType = (
 /**
  * `unit` is an ordinary primitive name (ADR 0054), so `()` in TypeExpr — which the
  * parser lowers to `TyName("unit")` — needs no special case here.
+ * What a host threw or rejected with (ADR 0278). An alias of the prelude, so it
+ * expands as one of the module's own.
  */
+const hostErrorTy: Ty = Types.TyRecord(
+  Types.RowExtend(
+    "name",
+    tPrim("string"),
+    false,
+    Types.RowExtend("message", tPrim("string"), false, Types.RowEmpty),
+  ),
+);
 const typeExprName = (
   name: string,
   vars: Map<string, Ty>,
@@ -829,9 +839,11 @@ const typeExprName = (
               );
             }
             case "None": {
-              return isUpperStart(name)
-                ? _tuple(tPrim(name), vars, st)
-                : (([v, st1]: [Ty, St]) => _tuple(v, _Map_set(name, v, vars), st1))(freshVar(st));
+              return name === "HostError"
+                ? _tuple(hostErrorTy, vars, st)
+                : isUpperStart(name)
+                  ? _tuple(tPrim(name), vars, st)
+                  : (([v, st1]: [Ty, St]) => _tuple(v, _Map_set(name, v, vars), st1))(freshVar(st));
             }
             default: {
               throw new Error("non-exhaustive match");

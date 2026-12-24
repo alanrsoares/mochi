@@ -34,7 +34,21 @@ let namespaceErrs = (name, sp, verb) =>
     ]
     : []
 
+/// `HostError` is what `try` and `Task.fromPromise` give, so a module cannot give
+/// the name another meaning (ADR 0278).
+let hostErrorErr = sp =>
+  checkErr(
+    "'HostError' is a type of the prelude, { name: string, message: string } — give this type another name",
+    sp
+  )
+
 let stmtNamespaceErrs = s => switch s {
+  | Ast.SType("HostError", nameSpan, _, _, _, _, _, _, _) => [
+      hostErrorErr(nameSpan)
+    ]
+  | Ast.SExtern(_, _, params, _, _, _, _, _, _, sp) when Array.contains("HostError", params) => [
+      hostErrorErr(sp)
+    ]
   | Ast.SType(name, _, _, _, _, _, _, _, sp) => Array.contains(
       name,
       redeclarableTypes

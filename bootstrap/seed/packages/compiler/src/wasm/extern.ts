@@ -29,6 +29,7 @@ import {
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
+  _Str_join,
   _curry,
   _keyOf,
   _list,
@@ -475,6 +476,13 @@ export const mathOp: (name: string) => Option<number> = (name: string) =>
         : _v === "abs"
           ? (Some(153) as Option<number>)
           : (None as Option<number>))(name);
+const isJsOnly: (modName: string) => boolean = (modName: string) =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value.word === "meta"
+      ? true
+      : _v._tag === "Some" && _v.value.word === "lazy"
+        ? true
+        : false)(conventionOf(modName));
 /**
  * The externs that the program calls: `ok` the resolved ones, `failed` the
  * names of the others with their diagnostics in `errs`, and `tasks` whether a
@@ -584,13 +592,20 @@ export const externsOf: <A, B, C, D>(
         (([st, e]: [Stmt, Map<string, Scheme>]) =>
           ((_v) =>
             _v._tag === "SExtern" &&
-            (({ name, typeExpr: te, module: modName, imported, curried, span: sp }) =>
-              modName !== "wasm" && _Set_has(name, called))(_v)
-              ? (({ name, typeExpr: te, module: modName, imported, curried, span: sp }) => [
+            (({ name, typeExpr: te, module: modName, imported, hostWords: words, span: sp }) =>
+              (modName !== "wasm" || !eq(words, [] as string[])) && _Set_has(name, called))(_v)
+              ? (({
+                  name,
+                  typeExpr: te,
+                  module: modName,
+                  imported,
+                  hostWords: words,
+                  span: sp,
+                }) => [
                   _tuple(
                     name,
-                    curried
-                      ? (unsupported(`curried extern '${name}'`, sp) as Result<
+                    !eq(words, [] as string[])
+                      ? (unsupported(`${_Str_join(" ", words)} extern '${name}'`, sp) as Result<
                           {
                             name: string;
                             params: WasmXPos[];
@@ -602,11 +617,8 @@ export const externsOf: <A, B, C, D>(
                           },
                           HookErr[]
                         >)
-                      : hostArity(modName, te) < arrowArity(te)
-                        ? (unsupported(
-                            `extern '${name}' whose host returns a function`,
-                            sp,
-                          ) as Result<
+                      : isJsOnly(modName)
+                        ? (unsupported(`meta or lazy extern '${name}'`, sp) as Result<
                             {
                               name: string;
                               params: WasmXPos[];
@@ -618,7 +630,23 @@ export const externsOf: <A, B, C, D>(
                             },
                             HookErr[]
                           >)
-                        : externOf(name, modName, imported, e, tys, sp),
+                        : hostArity(modName, te) < arrowArity(te)
+                          ? (unsupported(
+                              `extern '${name}' whose host returns a function`,
+                              sp,
+                            ) as Result<
+                              {
+                                name: string;
+                                params: WasmXPos[];
+                                result: WasmXPos;
+                                sig: WasmSig;
+                                imp: Option<WasmImport>;
+                                op: number[];
+                                val: Option<WasmImport>;
+                              },
+                              HookErr[]
+                            >)
+                          : externOf(name, modName, imported, e, tys, sp),
                   ),
                 ])(_v)
               : ([] as [

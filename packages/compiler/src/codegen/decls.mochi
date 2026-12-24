@@ -11,7 +11,9 @@ import {
   conventionOf,
   hostArity,
   isHostFile,
-  takesUnit
+  lazyType,
+  takesUnit,
+  wrapsResult
 } from "../ast/externs.mochi"
 import { hook2 } from "./gen-ctx.mochi"
 
@@ -97,10 +99,49 @@ let externApplied = n =>
 let curriedHost = (arity, total, fn) =>
   arity >= 2 || total > arity ? "_curry(${show(arity)}, ${fn})" : fn
 
+/// `call`, the text that reaches the host, with what the words say about its
+/// result (ADR 0278).
+let wrapped = (words, call) =>
+  let value = Array.contains("nullable", words) ? "_opt(${call})" : call in
+    Array.contains("try", words) ? "_try(() => ${value})" : value
+
+/// A host whose result the words change. `callOf` gives the call from the text
+/// of its arguments.
+let wrappedHost = (words, typeExpr, arity, callOf) =>
+  let args = externArgs(arity) in
+    takesUnit(typeExpr)
+      ? "() => ${wrapped(words, callOf(""))}"
+      : "_curry(${show(arity)}, (${args}) => ${wrapped(words, callOf(args))})"
+
+let identStart = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"
+
+/// Whether `s` is an ASCII identifier.
+let isIdent = s => switch Str.chars(s) {
+  | [] => false
+  | [first, ...rest] => Str.contains(
+      first,
+      identStart
+    ) && Array.every(c => Str.contains(c, "${identStart}0123456789"), rest)
+}
+
+/// A property of `import.meta`. Bundlers look for `import.meta.env.MODE` as text,
+/// so a name that can follow a dot does.
+let metaMember = name => isIdent(name) ? ".${name}" : "[${jsStringLit(name)}]"
+
+/// The import of a `lazy` extern, as a `Task` that starts it. A function of two
+/// parameters or more is curried when it arrives.
+let lazyHost = (key, imported, typeExpr) =>
+  let loaded = lazyType(typeExpr) |> Option.unwrapOr(typeExpr) in
+  let member = "$m[${jsStringLit(imported)}]" in
+  let picked = imported == ""
+    ? ""
+    : ".then(($m) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})" in
+    "_Task_fromPromise(() => import(${key})${picked})"
+
 /// An extern that names a JS convention: an inline function or value. A method
 /// of a global keeps that object as `this`, and its `?.` lets a module load on a
 /// host that lacks the method.
-let genConvention = (name, word, target, imported, arity, typeExpr) =>
+let genConvention = (name, words, word, target, imported, arity, typeExpr) =>
   let key = jsStringLit(target) in
   let base = "globalThis[${key}]" in
   let global = imported == "" ? base : "${base}[${jsStringLit(imported)}]" in
@@ -109,9 +150,11 @@ let genConvention = (name, word, target, imported, arity, typeExpr) =>
       | "global" => let fn = imported == ""
           ? global
           : "${global}?.bind(${base})" in
-          "const ${name} = ${arity == 0 ? global : curriedHost(arity, total, fn)};"
-      | "get" => "const ${name} = ${curriedHost(1, total, "($receiver) => $receiver[${key}]")};"
-      | "set" => "const ${name} = _curry(2, ($receiver, $value) => ($receiver[${key}] = $value));"
+          "const ${name} = ${arity == 0 ? wrapped(words, global) : wrapsResult(words) ? wrappedHost(words, typeExpr, arity, args => "${global}(${args})") : curriedHost(arity, total, fn)};"
+      | "meta" => "const ${name} = ${wrapped(words, "import.meta${metaMember(target)}${imported == "" ? "" : metaMember(imported)}")};"
+      | "lazy" => "const ${name} = ${lazyHost(key, imported, typeExpr)};"
+      | "get" => "const ${name} = ${curriedHost(1, total, "($receiver) => ${wrapped(words, "$receiver[${key}]")}")};"
+      | "set" => "const ${name} = _curry(2, ($receiver, $value) => ${wrapped(words, "($receiver[${key}] = $value)")});"
       | "new" => let args = externArgs(arity) in
         let raw = Str.concat("$", name) in
         let ctor = imported == "" ? "new ${base}" : "new ${raw}" in
@@ -119,17 +162,17 @@ let genConvention = (name, word, target, imported, arity, typeExpr) =>
           ? ""
           : "import { ${imported} as ${raw} } from ${key};\n" in
           arity == 0 || takesUnit(typeExpr)
-            ? "${importLine}const ${name} = () => ${ctor}();"
-            : "${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${ctor}(${args}));"
-      | "variadic" => "const ${name} = ($a0) => ${global}(...$a0);"
-      | "get_index" => "const ${name} = _curry(2, ($receiver, $key) => $receiver[$key]);"
-      | "set_index" => "const ${name} = _curry(3, ($receiver, $key, $value) => ($receiver[$key] = $value));"
+            ? "${importLine}const ${name} = () => ${wrapped(words, "${ctor}()")};"
+            : "${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${wrapped(words, "${ctor}(${args})")});"
+      | "variadic" => "const ${name} = ($a0) => ${wrapped(words, "${global}(...$a0)")};"
+      | "get_index" => "const ${name} = _curry(2, ($receiver, $key) => ${wrapped(words, "$receiver[$key]")});"
+      | "set_index" => "const ${name} = _curry(3, ($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = $value)")});"
       | "send" => let args = methodTakesUnit(typeExpr)
           ? ""
           : externArgs(arity - 1) in
         let fn = args == ""
-          ? "($receiver) => $receiver[${key}]()"
-          : "($receiver, ${args}) => $receiver[${key}](${args})" in
+          ? "($receiver) => ${wrapped(words, "$receiver[${key}]()")}"
+          : "($receiver, ${args}) => ${wrapped(words, "$receiver[${key}](${args})")}" in
           "const ${name} = ${curriedHost(arity, total, fn)};"
       | _ => ""
     }
@@ -144,19 +187,29 @@ let methodTakesUnit = te => switch te {
 /// a function, gets a `_curry` (ADR 0005, 0267).
 /// `imported == "default"` emits a default import (ADR 0009 / styled-cva).
 export let genExtern = s => switch s {
-  | Ast.SExtern(name, _, _, typeExpr, modName, imported, curried, _, _, _) => let arity = hostArity(
+  | Ast.SExtern(name, _, _, typeExpr, modName, imported, words, _, _, _) => let arity = hostArity(
       modName,
       typeExpr
     ) in
       switch conventionOf(modName) {
         | Some({ word, target }) => genConvention(
             name,
+            words,
             word,
             target,
             imported,
             arity,
             typeExpr
           )
+        | None when wrapsResult(words) => let raw = Str.concat("$", name) in
+          let callOf = args =>
+            Array.contains("curried", words) && !takesUnit(typeExpr)
+              ? "${raw}${externApplied(arity)}"
+              : "${raw}(${args})" in
+          let value = arity == 0
+            ? wrapped(words, raw)
+            : wrappedHost(words, typeExpr, arity, callOf) in
+            "import { ${imported} as ${raw} } from ${jsStringLit(modName)};\nconst ${name} = ${value};"
         | None => imported == "default"
             ? "import ${name} from ${jsStringLit(modName)};"
             : arrowArity(typeExpr) <= 1
@@ -165,7 +218,7 @@ export let genExtern = s => switch s {
             : let raw = Str.concat("$", name) in
             // A `curried` host is already `a => b => c` (ADR 0064), so the flat impl
             // mochi curries must apply it one argument at a time.
-            let flat = curried
+            let flat = Array.contains("curried", words)
               ? "(${externArgs(arity)}) => ${raw}${externApplied(arity)}"
               : raw in
               "import { ${imported} as ${raw} } from ${jsStringLit(modName)};\nconst ${name} = _curry(${show(arity)}, ${flat});"
@@ -206,10 +259,13 @@ export let genImport = (s, ext) => switch s {
   | _ => ""
 }
 
-/// Does the declaration print a `_curry`? A constructor with two fields or
-/// more does, if its factory is emitted. An extern says so in its own text, so
-/// the two cannot disagree.
-export let declCurries = (ctx: Gen.GCtx, s) => switch s {
+/// The helpers that the text of an extern can call.
+let externHelpers = ["_curry", "_opt", "_try", "_Task_fromPromise"]
+
+/// The helpers that a declaration calls. A constructor with two fields or more
+/// calls `_curry`, if its factory is emitted. An extern says so in its own text,
+/// so the two cannot disagree.
+export let declHelpers = (ctx: Gen.GCtx, s) => switch s {
   | Ast.SType(_, _, _, ctors, _, _, exported, _, _) => someOf(
       c =>
         Array.length(
@@ -217,11 +273,11 @@ export let declCurries = (ctx: Gen.GCtx, s) => switch s {
         ) >= 2 && (exported || Set.has(c.name, ctx.valueRefs)),
       ctors
     )
-  | Ast.SExtern(_, _, _, _, _, _, _, _, _, _) => Str.contains(
-      "_curry(",
-      genExtern(s)
-    )
-  | _ => false
+      ? Set.fromArray(["_curry"])
+      : Set.empty
+  | Ast.SExtern(_, _, _, _, _, _, _, _, _, _) => let text = genExtern(s) in
+      Set.fromArray(externHelpers |> filter(h => Str.contains("${h}(", text)))
+  | _ => Set.empty
 }
 
 let jsDocLine = l =>

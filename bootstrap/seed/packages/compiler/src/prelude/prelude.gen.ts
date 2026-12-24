@@ -936,6 +936,28 @@ export const namespaces = new Map([
         ),
       ],
       [
+        "fromPromise",
+        Types.TyFn(
+          Types.TyFn(Types.TyCon("unit", [] as Ty[]), Types.TyCon("Promise", [Types.TyVar(0)])),
+          Types.TyCon("Task", [
+            Types.TyVar(0),
+            Types.TyRecord(
+              Types.RowExtend(
+                "name",
+                Types.TyCon("string", [] as Ty[]),
+                false,
+                Types.RowExtend(
+                  "message",
+                  Types.TyCon("string", [] as Ty[]),
+                  false,
+                  Types.RowEmpty,
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ],
+      [
         "delay",
         Types.TyFn(
           Types.TyCon("number", [] as Ty[]),
@@ -1231,6 +1253,7 @@ export const namespaceRuntime = new Map([
       ["recover", "_Task_recover"],
       ["fromResult", "_Task_fromResult"],
       ["match", "_Task_match"],
+      ["fromPromise", "_Task_fromPromise"],
       ["delay", "_Task_delay"],
       ["run", "_Task_run"],
       ["runWith", "_Task_runWith"],
@@ -1285,6 +1308,14 @@ export const preludeJsDefs = new Map([
   ["Some", 'const Some = (value) => ({ _tag: "Some", value });'],
   ["None", 'const None = { _tag: "None" };'],
   ["_opt", 'const _opt = (v) => v != null ? { _tag: "Some", value: v } : { _tag: "None" };'],
+  [
+    "_hostError",
+    'const _hostError = (e) => {\n  try {\n    const message = e?.message;\n    return typeof message === "string" ? { name: String(e.name ?? "Error"), message } : { name: "Error", message: String(e) };\n  } catch {\n    return { name: "Error", message: "the host threw a value that has no text" };\n  }\n};',
+  ],
+  [
+    "_try",
+    "const _try = (f) => {\n  try {\n    return Ok(f());\n  } catch (e) {\n    return Err(_hostError(e));\n  }\n};",
+  ],
   ["Ok", 'const Ok = (value) => ({ _tag: "Ok", value });'],
   ["Err", 'const Err = (error) => ({ _tag: "Err", error });'],
   ["add$", "const add$ = (a, b) => a + b;"],
@@ -1779,6 +1810,10 @@ export const preludeJsDefs = new Map([
   ["_Task_recover", "const _Task_recover = _curry(2, _Task_recover$);"],
   ["_Task_fromResult", "const _Task_fromResult = (r) => () => Promise.resolve(r);"],
   [
+    "_Task_fromPromise",
+    "const _Task_fromPromise = (f) => () => new Promise((res) => res(f())).then(Ok, (e) => Err(_hostError(e)));",
+  ],
+  [
     "_Task_match$",
     'const _Task_match$ = (onOk, onErr, t) => (signal) => t(signal).then((r) => Ok(r._tag === "Ok" ? onOk(r.value) : onErr(r.error)));',
   ],
@@ -1936,6 +1971,8 @@ export const runtimeDeps = new Map([
   ["_Result_match", ["Error"]],
   ["_Option_match", ["Error"]],
   ["_list", ["Symbol"]],
+  ["_hostError", ["String"]],
+  ["_try", ["_hostError", "Ok", "Err"]],
   ["add", ["_curry", "add$"]],
   ["sub", ["_curry", "sub$"]],
   ["mul", ["_curry", "mul$"]],
@@ -2145,6 +2182,7 @@ export const runtimeDeps = new Map([
   ["_Task_andThen", ["_curry", "_Task_andThen$"]],
   ["_Task_recover", ["_curry", "_Task_recover$"]],
   ["_Task_fromResult", ["Promise"]],
+  ["_Task_fromPromise", ["_hostError", "Ok", "Err", "Promise"]],
   ["_Task_match$", ["Ok"]],
   ["_Task_match", ["_curry", "_Task_match$"]],
   ["_Task_delay$", ["Ok", "Promise"]],

@@ -309,6 +309,7 @@ What else was on the table and why not.
 | [0275](0275-a-record-type-without-a-name.md) | A record type without a name | Accepted |
 | [0276](0276-array-position-and-test-functions.md) | `Array` has the position and the tests of an array | Accepted |
 | [0277](0277-vite-imports-a-module-as-wasm.md) | Vite imports a Mochi module as WebAssembly | Accepted |
+| [0278](0278-an-extern-says-how-its-host-fails.md) | An extern says how its host fails | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

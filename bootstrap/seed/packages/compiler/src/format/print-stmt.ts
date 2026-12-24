@@ -251,11 +251,11 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc =>
                   typeExpr: te,
                   module,
                   imported,
-                  curried,
+                  hostWords: words,
                   exported: isExported,
                 }) =>
                   txt(
-                    `${exported(isExported)}${externText(name, params, te, module, imported, curried)}`,
+                    `${exported(isExported)}${externText(name, params, te, module, imported, words)}`,
                   ))(_v)
               : _v._tag === "SError"
                 ? (({ span: sp }) => verbatim(_Str_slice(sp.start, sp.end, ctx.src)))(_v)

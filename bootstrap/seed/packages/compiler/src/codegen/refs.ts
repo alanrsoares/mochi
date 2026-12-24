@@ -92,7 +92,7 @@ import {
   tailSwitch,
   twinName,
 } from "./forms";
-import { declCurries } from "./decls";
+import { declHelpers } from "./decls";
 const isOptionLabel: (lab: LamParam) => boolean = (lab: LamParam) =>
   ((_v) =>
     _v._tag === "LPSpanned"
@@ -550,15 +550,13 @@ const moduleRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
             ? (({ value }) => exprRefs$(ctx, value, acc))(_v)
             : _v._tag === "SExpr"
               ? (({ value }) => exprRefs$(ctx, value, acc))(_v)
-              : declCurries(ctx, s)
-                ? _Set_add("_curry", acc)
-                : acc)(s),
+              : _Set_union(declHelpers(ctx, s), acc))(s),
     ),
     _Set_fromArray([] as string[]),
     stmts,
   );
 /**
- * Names the emitted module refers to: the source's, and the `_curry` that
+ * Names the emitted module refers to: the source's, and the ones that
  * declarations add.
  */
 export const moduleRefs: _Curry<[ctx: GCtx, stmts: Stmt[]], Set<string>> = _curry(2, moduleRefs$);
