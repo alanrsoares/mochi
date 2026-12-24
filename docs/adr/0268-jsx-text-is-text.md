@@ -31,6 +31,12 @@ and keeps a stack of the elements and holes it is in. A `<` starts a tag when a 
 a `>` follows it and no expression ends before it. So `a <b` stays a comparison, and
 `(<b)` stays an operator section. The parser joins the lines and decodes the entities.
 
+**After a `(` the lexer reads one step more** (added 2026-12-24). `(<b>a</b>)` and the
+tuple `(<br />, <hr />)` start with a tag, and `(<b)` or `(<b.x / 2)` is a section. It is a
+tag when a `>`, a `/>`, a `{` or another name follows the name. In a section a `)` or an
+operator follows the operand. So `(<a > b)` is a tag; it had no use as a section, because
+it compares with a `bool`. The parser makes the same choice from the tokens.
+
 **An element that never closes does not hide the file.** Its text would run to the end,
 and an editor would lose each declaration below the line being typed. When the lexer
 reaches the end or an error inside an element, it reads the source again, and a declaration at the
