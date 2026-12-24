@@ -384,7 +384,37 @@ let resolveRow = (r, st: St) => switch r {
 }
 
 /// Fully apply the substitution ("zonk") — for display and assertions.
-export let zonk = (t, st: St) => switch resolve(t, st) {
+/// A type with no solved variable comes back as it is, not as a copy: most
+/// types are large solved records, and inference zonks the type of each node.
+export let zonk = (t, st: St) =>
+  let r = resolve(t, st) in hasBound(r, st) ? zonkHead(r, st) : r
+
+/// True when the substitution binds a variable of `t`. This walk makes no copy.
+/// `zonk` starts it again at each level above a solved variable, so its cost
+/// there grows with the depth of the type, not with the number of its fields.
+let hasBound = (t, st: St) => switch t {
+  | TyVar(id) => Option.isSome(idGet(id, st.tv))
+  | TyCon(_, args) => argsHaveBound(args, 0, st)
+  | TyFn(from, to) => hasBound(from, st) || hasBound(to, st)
+  | TyRecord(row) => rowHasBound(row, st)
+  | TySingleton(_, _) => false
+  | TyOneOf(members) => argsHaveBound(members, 0, st)
+}
+
+let argsHaveBound = (args, i, st: St) => switch Array.get(i, args) {
+  | None => false
+  | Some(a) => hasBound(a, st) ? true : argsHaveBound(args, i + 1, st)
+}
+
+let rowHasBound = (row, st: St) => switch row {
+  | RowEmpty => false
+  | RowVar(id) => Option.isSome(idGet(id, st.rv))
+  | RowExtend(_, fieldType, _, rest) => hasBound(fieldType, st)
+      ? true
+      : rowHasBound(rest, st)
+}
+
+let zonkHead = (t, st: St) => switch t {
   | TyVar(id) => tVar(id)
   | TyCon(name, args) => tCon(name, args |> map(a => zonk(a, st)))
   | TyFn(from, to) => tArrow(zonk(from, st), zonk(to, st))

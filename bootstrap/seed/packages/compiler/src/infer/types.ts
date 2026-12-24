@@ -106,6 +106,7 @@ import {
   _Map_keys,
   _Map_set,
   _Map_values,
+  _Option_isSome,
   _Option_match,
   _PMap,
   _PSet,
@@ -795,7 +796,105 @@ const resolveRow = (r: Row, st: St): Row => {
   }
 };
 const zonk$ = (t: Ty, st: St): Ty => {
-  const $match = resolve$(t, st);
+  const r: Ty = resolve$(t, st);
+  return hasBound(r, st) ? zonkHead(r, st) : r;
+};
+/**
+ * Fully apply the substitution ("zonk") — for display and assertions.
+ * A type with no solved variable comes back as it is, not as a copy: most
+ * types are large solved records, and inference zonks the type of each node.
+ */
+export const zonk: _Curry<[t: Ty, st: St], Ty> = _curry(2, zonk$);
+/**
+ * True when the substitution binds a variable of `t`. This walk makes no copy.
+ * `zonk` starts it again at each level above a solved variable, so its cost
+ * there grows with the depth of the type, not with the number of its fields.
+ */
+const hasBound = (t: Ty, st: St): boolean => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      const { id } = $match;
+      return _Option_isSome(idGet(id, st.tv));
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return argsHaveBound(args, 0, st);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return hasBound(from, st) || hasBound(to, st);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowHasBound(row, st);
+    }
+    case "TySingleton": {
+      return false;
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return argsHaveBound(members, 0, st);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const argsHaveBound = (args: Ty[], i: number, st: St): boolean => {
+  while (true) {
+    if (Number.isInteger(i) && i >= 0 && i < args.length) {
+      {
+        const $loopMatch = args[i];
+        {
+          const a = $loopMatch;
+          if (hasBound(a, st)) {
+            return true;
+          } else {
+            const $recur0 = args;
+            const $recur1 = i + 1;
+            const $recur2 = st;
+            args = $recur0;
+            i = $recur1;
+            st = $recur2;
+            continue;
+          }
+        }
+      }
+    } else {
+      return false;
+    }
+  }
+};
+const rowHasBound = (row: Row, st: St): boolean => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowEmpty") {
+        return false;
+      }
+      if ($loopMatch._tag === "RowVar") {
+        const { id } = $loopMatch;
+        return _Option_isSome(idGet(id, st.rv));
+      }
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        if (hasBound(fieldType, st)) {
+          return true;
+        } else {
+          const $recur0 = rest;
+          const $recur1 = st;
+          row = $recur0;
+          st = $recur1;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const zonkHead = (t: Ty, st: St): Ty => {
+  const $match = t;
   switch ($match._tag) {
     case "TyVar": {
       const { id } = $match;
@@ -829,10 +928,6 @@ const zonk$ = (t: Ty, st: St): Ty => {
     }
   }
 };
-/**
- * Fully apply the substitution ("zonk") — for display and assertions.
- */
-export const zonk: _Curry<[t: Ty, st: St], Ty> = _curry(2, zonk$);
 const zonkRow = (row: Row, st: St): Row => {
   const $match = resolveRow(row, st);
   switch ($match._tag) {

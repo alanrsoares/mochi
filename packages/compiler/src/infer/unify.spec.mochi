@@ -1,7 +1,9 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
 import {
   RowEmpty,
+  TyOneOf,
   fits,
+  idSet,
   mkSt,
   rExtend,
   rField,
@@ -212,3 +214,41 @@ testEach("directional record fits", [
       | Err(_) => false
     }
       |> assertEq(want))
+
+// `zonk` gives a type back as it is when no variable in it is solved, so each
+// case hides the one solved variable (0, or 1 for a row) in a different place.
+let solved = let st = mkSt(100) in
+  {
+    ...st,
+    tv: idSet(0, n, st.tv),
+    rv: idSet(1, rExtend("z", tVar(0), RowEmpty), st.rv)
+  }
+
+testEach("zonk finds a solved variable in each part of a type", [
+  ("second argument", tCon("Map", [s, tVar(0)]), "Map<string, number>"),
+  ("nested argument", vec(opt(tVar(0))), "Vec<Option<number>>"),
+  (
+    "function result",
+    tArrow(s, tArrow(b, tVar(0))),
+    "string -> bool -> number"
+  ),
+  (
+    "last field",
+    tRecord(rExtend("x", s, rExtend("y", tVar(0), RowEmpty))),
+    "{ x: string, y: number }"
+  ),
+  ("row tail", tRecord(rExtend("x", s, rVar(1))), "{ x: string, z: number }"),
+  ("union member", TyOneOf([s, tVar(0)]), "string | number"),
+  ("union that becomes one type", TyOneOf([n, tVar(0)]), "number"),
+  (
+    "free variable next to a solved one",
+    tArrow(tVar(9), tVar(0)),
+    "'t9 -> number"
+  ),
+  ("free variables only", tArrow(tVar(9), vec(tVar(8))), "'t9 -> Vec<'t8>"),
+  (
+    "optional field with no variable",
+    tRecord(rField("x", s, rVar(7), true)),
+    "{ x?: string | 'r7 }"
+  )
+], row => let (_, t, want) = row in showType(zonk(t, solved)) |> assertEq(want))
