@@ -5,31 +5,79 @@
 
 extern type CanvasElement
 extern type Context2D
-extern type Cleanup
+extern type Document
+extern type Frame
+extern type Window
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
 type Ref<A> = { current: A }
 
 /// Seed for `useRef` before Preact attaches the canvas element.
-export extern canvasRefSeed : CanvasElement = "@mochi/web/runtime" "canvasRefSeed"
-/// Runs a Canvas2D frame callback until the returned effect cleanup runs.
-export extern startCanvasLoop : Ref<CanvasElement> -> (Context2D -> number -> ()) -> Cleanup = "@mochi/web/runtime" "startCanvasLoop"
-export extern canvasById : string -> Option<CanvasElement> = "@mochi/web/runtime" "canvasById"
-export extern context2d : CanvasElement -> Option<Context2D> = "@mochi/web/runtime" "context2d"
-export extern clearRect : Context2D -> number -> number -> number -> number -> () = "@mochi/web/runtime" "clearRect"
-export extern fillRect : Context2D -> number -> number -> number -> number -> () = "@mochi/web/runtime" "fillRect"
-export extern beginPath : Context2D -> () = "@mochi/web/runtime" "beginPath"
-export extern moveTo : Context2D -> number -> number -> () = "@mochi/web/runtime" "moveTo"
-export extern lineTo : Context2D -> number -> number -> () = "@mochi/web/runtime" "lineTo"
-export extern arc : Context2D -> number -> number -> number -> number -> number -> () = "@mochi/web/runtime" "arc"
-export extern roundRect : Context2D -> number -> number -> number -> number -> number -> () = "@mochi/web/runtime" "roundRect"
-export extern fill : Context2D -> () = "@mochi/web/runtime" "fill"
-export extern stroke : Context2D -> () = "@mochi/web/runtime" "stroke"
-export extern save : Context2D -> () = "@mochi/web/runtime" "save"
-export extern restore : Context2D -> () = "@mochi/web/runtime" "restore"
-export extern clip : Context2D -> () = "@mochi/web/runtime" "clip"
-export extern translate : Context2D -> number -> number -> () = "@mochi/web/runtime" "translate"
-export extern setFillStyle : Context2D -> string -> () = "@mochi/web/runtime" "setFillStyle"
-export extern setStrokeStyle : Context2D -> string -> () = "@mochi/web/runtime" "setStrokeStyle"
-export extern setLineWidth : Context2D -> number -> () = "@mochi/web/runtime" "setLineWidth"
-export extern setLineCap : Context2D -> string -> () = "@mochi/web/runtime" "setLineCap"
-export extern setLineJoin : Context2D -> string -> () = "@mochi/web/runtime" "setLineJoin"
-export extern setGlobalAlpha : Context2D -> number -> () = "@mochi/web/runtime" "setGlobalAlpha"
+export extern canvasRefSeed : CanvasElement = global "undefined"
+
+extern documentOf : Window -> Document = get "document"
+extern elementOf : Document -> string -> Option<CanvasElement> = nullable send "getElementById"
+extern tagOf : CanvasElement -> string = get "tagName"
+extern contextOf : CanvasElement -> string -> Option<Context2D> = nullable send "getContext"
+extern attached : Ref<CanvasElement> -> Option<CanvasElement> = nullable get "current"
+
+/// The canvas with an id. It is `None` for another kind of element.
+export let canvasById = id => switch elementOf(documentOf(self), id) {
+  | Some(canvas) when tagOf(canvas) == "CANVAS" => Some(canvas)
+  | _ => None
+}
+
+export let context2d = canvas => contextOf(canvas, "2d")
+
+extern startFrame : Window -> (number -> ()) -> Frame = send "requestAnimationFrame"
+extern stopFrame : Window -> Frame -> () = send "cancelAnimationFrame"
+
+/// The frame that a loop waits for. It is `None` after the cleanup, also when the cleanup
+/// runs while a frame draws.
+type Slot = { frame: Option<Frame> }
+extern setFrame : Slot -> Option<Frame> -> () = set "frame"
+
+let schedule = (slot, draw) =>
+  setFrame(
+    slot,
+    Some(
+      startFrame(self, time => {
+        draw(time);
+        Option.isSome(slot.frame) ? schedule(slot, draw) : ()
+      })
+    )
+  )
+
+/// Draws each frame of a canvas until the cleanup runs.
+export let startCanvasLoop : Ref<CanvasElement> -> (Context2D -> number -> ()) -> () -> () = (canvasRef, draw) => switch attached(canvasRef) |> Option.flatMap(context2d) {
+  | None => () => ()
+  | Some(ctx) => let slot = { frame: None } in
+      do {
+        schedule(slot, time => draw(ctx, time));
+        () => {
+          Option.mapOr((), frame => stopFrame(self, frame), slot.frame);
+          setFrame(slot, None)
+        }
+      }
+}
+
+export extern clearRect : Context2D -> number -> number -> number -> number -> () = send "clearRect"
+export extern fillRect : Context2D -> number -> number -> number -> number -> () = send "fillRect"
+export extern beginPath : Context2D -> () = send "beginPath"
+export extern moveTo : Context2D -> number -> number -> () = send "moveTo"
+export extern lineTo : Context2D -> number -> number -> () = send "lineTo"
+export extern arc : Context2D -> number -> number -> number -> number -> number -> () = send "arc"
+export extern roundRect : Context2D -> number -> number -> number -> number -> number -> () = send "roundRect"
+export extern fill : Context2D -> () = send "fill"
+export extern stroke : Context2D -> () = send "stroke"
+export extern save : Context2D -> () = send "save"
+export extern restore : Context2D -> () = send "restore"
+export extern clip : Context2D -> () = send "clip"
+export extern translate : Context2D -> number -> number -> () = send "translate"
+export extern setFillStyle : Context2D -> string -> () = set "fillStyle"
+export extern setStrokeStyle : Context2D -> string -> () = set "strokeStyle"
+export extern setLineWidth : Context2D -> number -> () = set "lineWidth"
+export extern setLineCap : Context2D -> string -> () = set "lineCap"
+export extern setLineJoin : Context2D -> string -> () = set "lineJoin"
+export extern setGlobalAlpha : Context2D -> number -> () = set "globalAlpha"

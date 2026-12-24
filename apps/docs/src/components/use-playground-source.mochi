@@ -12,7 +12,8 @@ import {
   useRef,
   useState
 } from "@mochi/plugin-preact/hooks"
-import { after, setUrlParam, urlParam } from "@mochi/web/dom"
+import { setUrlParam, urlParam } from "@mochi/web/location"
+import { after } from "@mochi/web/time"
 import {
   keepDraft,
   persistSource,

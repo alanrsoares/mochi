@@ -1,7 +1,7 @@
 # 0061 — Web standard-library bindings
 
 - **Status:** Accepted
-- **Source:** `examples/snake/src/host/*.ts`, `packages/web/{dom,canvas}.mochi`
+- **Source:** `examples/snake/src/host/*.ts`, `packages/web/*.mochi`
 
 ## Context
 
@@ -34,3 +34,19 @@ ingest host `.d.ts` files or expose arbitrary property mutation.
 - Treating nullable APIs as non-null opaque values: unsound and the source of Snake's
   `nullEl` workaround.
 - A generic `any` DOM bridge: loses the typed FFI boundary.
+
+## Amended 2026-12-24: one module for each capability, and no TypeScript
+
+`@mochi/web/dom` had grown to hold storage, media queries, the address and timers. The
+package stays one, because all of it needs a browser. Its modules are now `dom`, `canvas`,
+`storage`, `media`, `location` and `time`.
+
+The runtime adapter is gone. The extern words of ADR 0278 say what it did: `nullable` makes an
+`Option`, and `try` makes a `Result`. The listeners, the timers and the frame loop are Mochi
+functions that return `() -> ()` as their cleanup.
+
+Each module reads the browser through `globalThis` at the call, not when it loads. A plain
+`global` extern reads its function at the load, so an import outside a browser could fail.
+
+A host gets a package of its own when a program needs it. `@mochi/node`, on the `node:`
+modules that Bun also has, waits for the first program that reads files or starts a process.

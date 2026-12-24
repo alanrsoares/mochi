@@ -1,0 +1,39 @@
+/// The address of the page.
+
+extern type Location
+extern type History
+extern type Query
+extern type Window
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
+
+extern locationOf : Window -> Location = get "location"
+extern searchOf : Location -> string = get "search"
+extern pathOf : Location -> string = get "pathname"
+extern hashOf : Location -> string = get "hash"
+extern historyOf : Window -> History = get "history"
+// The state is text, because a `()` parameter ends the call to the host (ADR 0267).
+extern replaceState : History -> string -> string -> string -> () = send "replaceState"
+extern queryOf : string -> Query = new "URLSearchParams"
+extern paramOf : Query -> string -> Option<string> = nullable send "get"
+extern setParam : Query -> string -> string -> () = send "set"
+extern queryText : Query -> string = send "toString"
+
+/// The value of a parameter in the address of the page.
+export let urlParam : string -> Option<string> = name =>
+  locationOf(self) |> searchOf |> queryOf |> paramOf(_, name)
+
+/// Sets a parameter in the address of the page, with no new step in the history.
+export let setUrlParam : string -> string -> () = (name, value) =>
+  let at = locationOf(self) in
+  let query = queryOf(searchOf(at)) in
+    do {
+      setParam(query, name, value);
+      replaceState(
+        historyOf(self),
+        "",
+        "",
+        pathOf(at) ++ "?" ++ queryText(query) ++ hashOf(at)
+      )
+    }

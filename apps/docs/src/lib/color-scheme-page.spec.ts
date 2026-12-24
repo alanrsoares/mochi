@@ -7,7 +7,13 @@ import {
   setPref,
 } from "./color-scheme.mochi";
 
-const names = ["document", "localStorage", "matchMedia"] as const;
+const names = [
+  "document",
+  "localStorage",
+  "matchMedia",
+  "addEventListener",
+  "removeEventListener",
+] as const;
 const saved = names.map(
   (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
 );
@@ -34,7 +40,6 @@ beforeEach(() => {
     shown[name] = value;
   };
   put("document", {
-    defaultView: page,
     documentElement: { setAttribute: show, style: { setProperty: show } },
   });
   put("localStorage", {
@@ -42,6 +47,8 @@ beforeEach(() => {
     setItem: (key: string, value: string) => store.set(key, value),
   });
   put("matchMedia", () => media);
+  put("addEventListener", page.addEventListener.bind(page));
+  put("removeEventListener", page.removeEventListener.bind(page));
 });
 
 afterEach(() => {

@@ -26,6 +26,6 @@ game server, and serves it at `http://localhost:3000`.
 | `snake.mochi` | Pure functional game logic: direction queue, step tick & collision checks |
 | `src/App.mochi` | Container + Preact UI (chrome, overlay, leaderboard) |
 | `src/components/CanvasBoard.mochi` | Board component; animation, particles, and Canvas2D drawing |
-| `@mochi/web/{dom,canvas}` | Typed browser capabilities: input, storage, timers, Canvas2D, rAF |
+| `@mochi/web/{dom,storage,time,canvas}` | Typed browser capabilities: input, storage, timers, Canvas2D, rAF |
 | `src/host/leaderboard.host.ts` | REST + WebSocket client |
 | `server.mts` | `Bun.serve` backend (build, static, WS, REST) |

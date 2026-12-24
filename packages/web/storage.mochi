@@ -1,0 +1,26 @@
+/// The text that the browser keeps between visits.
+
+extern type StorageEvent
+extern type Window
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
+
+/// The text that `localStorage` has for a key. A browser can refuse the storage, as in a
+/// private window, and that is the `Err`.
+export extern storedText : string -> Result<Option<string>, HostError> = try nullable global "localStorage" "getItem"
+export extern storeText : string -> string -> Result<(), HostError> = try global "localStorage" "setItem"
+export extern forgetText : string -> Result<(), HostError> = try global "localStorage" "removeItem"
+
+extern onWindow : Window -> string -> (StorageEvent -> ()) -> () = send "addEventListener"
+extern offWindow : Window -> string -> (StorageEvent -> ()) -> () = send "removeEventListener"
+extern keyOf : StorageEvent -> Option<string> = nullable get "key"
+
+/// Runs `run` with the key that another tab changed, until the cleanup runs. The key is
+/// `None` when the other tab removed all of them.
+export let onStorage : (Option<string> -> ()) -> () -> () = run =>
+  let listener = event => run(keyOf(event)) in
+    do {
+      onWindow(self, "storage", listener);
+      () => offWindow(self, "storage", listener)
+    }

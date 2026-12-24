@@ -1,0 +1,27 @@
+/// Media queries, such as the colour scheme of the system.
+
+extern type MediaQuery
+extern type Listener
+extern type Window
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
+
+extern queryOf : Window -> string -> Result<MediaQuery, HostError> = try send "matchMedia"
+extern matches : MediaQuery -> bool = get "matches"
+extern onQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "addEventListener"
+extern offQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "removeEventListener"
+
+/// Whether a media query matches now. It is `false` where there are no media queries.
+export let mediaMatches = query =>
+  queryOf(self, query) |> Result.map(matches) |> Result.unwrapOr(false)
+
+/// Runs `run` when the answer of a media query changes, until the cleanup runs.
+export let onMediaChange : string -> (() -> ()) -> () -> () = (query, run) => switch queryOf(self, query) {
+  | Err(_) => () => ()
+  | Ok(media) => let listener = _ => run() in
+      do {
+        onQuery(media, "change", listener);
+        () => offQuery(media, "change", listener)
+      }
+}
