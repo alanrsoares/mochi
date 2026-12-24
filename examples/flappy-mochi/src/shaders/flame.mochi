@@ -1,0 +1,54 @@
+/// The flame of the rocket: noise that runs out of the nozzle. It adds light.
+import {
+  abs,
+  dot,
+  exp,
+  mix,
+  shader,
+  smoothstep,
+  v2,
+  v4,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { Varyings } from "./solid.mochi"
+import { display, fbm, rgb, turn, World } from "./world.mochi"
+
+export type Uniforms = {
+  uWorld: World,
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uMirror: number,
+  uPitch: number,
+  uPower: number
+}
+
+/// How much of the flame is at `q`. `along` goes from 0 at the nozzle to 1 at the tip.
+let bodyAt = (u: Uniforms, q: Vec2, along: number) =>
+  along > 0 && along < 1.4
+    ? let lick = fbm(v2(along * 3 - u.uWorld.time * 7, q.y * 0.16)) - 0.47 in
+    let width = 10 * (1 - along) * (0.55 + along * 1.6) + lick * 13 * along in
+      smoothstep(
+        0,
+        3.5,
+        width - abs(q.y + lick * 9 * along)
+      ) * smoothstep(0, 0.06, along)
+    : 0
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let q = turn(u.uPitch, io.vPlane - u.uCenter.xy) in
+  let along = (-q.x + 4) / (16 + 34 * u.uPower) in
+  let glow = exp(-dot(q, q) / 520) * 0.30 * u.uPower in
+  let body = bodyAt(u, q, along) in
+  let heat = body * (1.1 - along) in
+  let red = mix(
+    rgb(0.96, 0.30, 0.22),
+    rgb(1, 0.66, 0.22),
+    smoothstep(0.1, 0.55, heat)
+  ) in
+  let hot = mix(red, rgb(1, 0.97, 0.80), smoothstep(0.55, 0.95, heat)) in
+  let c = display(hot * body + rgb(1, 0.55, 0.30) * glow) in
+    // Nearly opaque where it burns, only light round it.
+    Some(v4(c.x, c.y, c.z, body * 0.85))
+
+export let flame = shader(fragment)

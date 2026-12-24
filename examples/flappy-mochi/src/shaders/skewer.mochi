@@ -1,0 +1,149 @@
+/// Two sticks of dango with a gap between them. The dango beside the gap have faces, and turn
+/// to look at Mochi.
+import {
+  abs,
+  asin,
+  atan,
+  clamp,
+  exp,
+  floor,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  normalize,
+  shader,
+  sin,
+  smoothstep,
+  step,
+  v2,
+  v3,
+  v4,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { ellipsoid, join } from "./shapes.mochi"
+import { sculpt, Varyings } from "./solid.mochi"
+import { fbm, noise, rgb, shade, Spot, turn, World } from "./world.mochi"
+
+/// `uTop` and `uBottom` are the highest and lowest free point of the gap. `uFright` goes from
+/// 0, a smile, to 1, afraid. `uShake` is how much the stick shakes, and `uLook` is where Mochi
+/// is.
+export type Uniforms = {
+  uWorld: World,
+  uRings: [Vec3; 10],
+  uPosts: [number; 3],
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uDepth: number,
+  uMirror: number,
+  uTop: number,
+  uBottom: number,
+  uFright: number,
+  uShake: number,
+  uLook: Vec3
+}
+
+/// From one dango to the next.
+let pitch = 45
+
+let isUpper = (u: Uniforms, p: Vec3) => p.y > (u.uTop + u.uBottom) * 0.5
+
+/// The place in one ball: x, y, z from its middle, and its number from the gap.
+let ball = (u: Uniforms, p: Vec3) =>
+  let isAbove = isUpper(u, p) in
+  let along = isAbove ? p.y - u.uTop - 25 : u.uBottom - 25 - p.y in
+  let i = max(floor(along / pitch + 0.5), 0) in
+  let y = along - i * pitch in
+  let sway = u.uShake * sin(u.uWorld.time * 34 - i * 1.3) * 3 * exp(-i * 0.3) in
+    v4(p.x - u.uCenter.x - sway, isAbove ? y : -y, p.z, i)
+
+let stick = (u: Uniforms, p: Vec3) =>
+  let along = isUpper(u, p) ? p.y - u.uTop : u.uBottom - p.y in
+  let r = 3.4 * clamp((along + 13) / 9, 0.12, 1) in
+    max(length(v2(p.x - u.uCenter.x, p.z)) - r, -(along + 13)) * 0.9
+
+let distance = (u: Uniforms, p: Vec3) =>
+  let q = ball(u, p) in
+  let wobble = u.uShake * 0.05 * sin(u.uWorld.time * 41 + q.w * 2) in
+  let r = v3(25, 23.2, 25) * (1 + v3(1, -1.2, 1) * wobble) in
+  let near = ellipsoid(q.xyz, r) in
+  // There is no ball in the gap.
+  let isAtGap = q.w < 0.5 && (isUpper(u, p) ? q.y : -q.y) < 0 in
+  let next = v3(0, q.y > 0 ? pitch : -pitch, 0) in
+    min(isAtGap ? near : join(near, ellipsoid(q.xyz - next, r), 3), stick(u, p))
+
+/// What a face puts on a dango: the red of the cheeks, the ink, and the light in the eyes.
+type Face = { blush: number, ink: number, glint: number }
+
+let faceAt = (u: Uniforms, p: Vec3, q: Vec3) =>
+  let look = normalize(u.uLook - (p - q) + v3(0, 0, 150)) in
+  let f = normalize(q) in
+  let g = { ...f, xz: turn(-clamp(atan(look.x, look.z), -0.75, 0.75), f.xz) } in
+  let h = { ...g, yz: turn(-asin(clamp(look.y, -0.45, 0.45)), g.yz) } in
+    h.z > 0
+      ? let s = v2(abs(h.x), h.y) in
+      let blush = 1 - smoothstep(
+        0.05,
+        0.17,
+        length((s - v2(0.56, -0.13)) * v2(1, 1.4))
+      ) in
+      let isOpen = step(mod(u.uWorld.time + u.uCenter.x * 0.001, 3.4), 3.25) in
+      let tall = mix(0.014, mix(0.122, 0.145, u.uFright), isOpen) in
+      let eye = 1 - smoothstep(
+        0.9,
+        1.06,
+        length((s - v2(0.29, 0.07)) / v2(0.082, tall))
+      ) in
+      let light = h.xy - v2(h.x > 0 ? 0.265 : -0.315, 0.125) in
+      let smile = max(
+        abs(h.y + 0.15 - h.x * h.x * 4) - 0.018,
+        abs(h.x) - 0.12
+      ) in
+      let gasp = abs(
+        length((h.xy + v2(0, 0.16)) * v2(1.1, 0.85)) - 0.025
+      ) - 0.045 in
+      let mouth = 1 - smoothstep(0, 0.014, mix(smile, gasp, u.uFright)) in
+        {
+          blush,
+          ink: max(eye, mouth),
+          glint: 1 - smoothstep(0.030, 0.040, length(light))
+        }
+      : { blush: 0, ink: 0, glint: 0 }
+
+let dough = (q: Vec3, number: number, up: number) =>
+  let kind = mod(number, 3) in
+  // Leaf in the green, and a little flour on all of them.
+  let speck = noise(q.xy * 1.3 + number * 7) in
+  let c = kind < 0.5
+    ? rgb(0.98, 0.62, 0.70)
+    : kind < 1.5
+    ? rgb(0.93, 0.87, 0.82)
+    : rgb(0.62, 0.78, 0.46) * (1 - 0.28 * smoothstep(0.72, 0.82, speck)) in
+  let flour = smoothstep(
+    0.45,
+    0.8,
+    fbm(q.xy * 0.09 + number * 3)
+  ) * smoothstep(0, 0.8, up) in
+    mix(c, v3(0.94, 0.90, 0.88), flour * 0.45)
+
+let paint = (u: Uniforms, at: Spot) =>
+  let q = ball(u, at.p) in
+    stick(u, at.p) < 0.2 && length(q.xz) < 5
+      ? let grain = 0.9 + 0.2 * noise(v2(at.p.y * 0.4, q.x * 2)) in
+        shade(u, rgb(0.86, 0.66, 0.42) * grain, at, 0.15, 0.2)
+      : let face = q.w < 0.5
+        ? faceAt(u, at.p, q.xyz)
+        : { blush: 0, ink: 0, glint: 0 } in
+      let skin = mix(
+        dough(q.xyz, q.w, at.n.y),
+        rgb(0.97, 0.36, 0.46),
+        face.blush * 0.65
+      ) in
+      let c = mix(skin, rgb(0.20, 0.10, 0.17), face.ink) in
+        shade(u, c, at, mix(0.42, 0.8, face.ink), 0.6) + face.glint * face.ink
+
+let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
+
+export let skewer = shader(fragment)

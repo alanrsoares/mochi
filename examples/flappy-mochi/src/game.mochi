@@ -18,7 +18,7 @@ extern gate : number -> number -> () = "stage" "gate"
 extern lantern : number -> number -> number -> () = "stage" "lantern"
 /// Two sticks of dango: x, end of the upper one, end of the lower one, fright, shake, height to look at.
 extern skewer : number -> number -> number -> number -> number -> number -> () = "stage" "skewer"
-/// Moves one joint of Mochi: name, value. `mochi.glsl` lists the joints.
+/// Moves one joint of Mochi: name, value. `shaders/mochi.mochi` lists the joints.
 extern pose : string -> number -> () = "stage" "pose"
 /// Mochi in the last pose: x, y.
 extern mochi : number -> number -> () = "stage" "mochi"
