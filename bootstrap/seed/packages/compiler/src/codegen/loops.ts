@@ -107,6 +107,7 @@ import {
 import * as Ast from "../ast/ast";
 import { binders, paramBinds } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
+import { exprSpan } from "../ast/spans";
 import { children, labelOf, mapChildren, slotExpr } from "../ast/walk";
 import { distinctHoles } from "./lam-params";
 import { allOf, someOf } from "./pattern";
@@ -1218,10 +1219,12 @@ const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
     ),
   );
 };
-const markBuilt = (own: Own, held: Map<string, string[]>, e: Expr): Expr =>
-  mentions(held, e) && !someOf((n: string) => _Map_has(n, held), binders(e))
-    ? builtIn(own, held, e)
-    : e;
+const markBuilt = (own: Own, name: string, held: Map<string, string[]>, e: Expr): Expr =>
+  !mentions(held, e)
+    ? e
+    : !someOf((n: string) => _Map_has(n, held), binders(e))
+      ? builtIn(own, held, e)
+      : ((sp: SpanAt) => Ast.EDo([builtIn(own, held, Ast.ERef(name, sp)), e], sp))(exprSpan(e));
 const builtIn = (own: Own, held: Map<string, string[]>, e: Expr): Expr => {
   const $match = e;
   switch ($match._tag) {
@@ -1544,7 +1547,7 @@ const ownLoop: <A>(
                               k,
                               p.name,
                               _curry(2, (h: Map<string, string[]>, x: Expr) =>
-                                markBuilt(own, h, x),
+                                markBuilt(own, p.name, h, x),
                               ),
                               b,
                             )

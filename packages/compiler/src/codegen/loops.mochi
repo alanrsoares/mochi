@@ -6,6 +6,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { binders, paramBinds } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
+import { exprSpan } from "../ast/spans.mochi"
 import { children, labelOf, mapChildren, slotExpr } from "../ast/walk.mochi"
 import { distinctHoles } from "./lam-params.mochi"
 import { allOf, someOf } from "./pattern.mochi"
@@ -645,11 +646,15 @@ let ownedArg = (own, held, e) => switch appendOf(own, e) {
 
 // The value `e` that leaves the loop, with a mark at each place where other code
 // can get the `Map` or `Set`: a later write to a large one then keeps its trie
-// (ADR 0254). A name that `e` hides gets no mark, which only costs time.
-let markBuilt = (own, held, e) =>
-  mentions(held, e) && !someOf(n => Map.has(n, held), binders(e))
+// (ADR 0254). When `e` hides a name of it, one mark of `name` goes
+// before `e`.
+let markBuilt = (own, name, held, e) =>
+  !mentions(held, e)
+    ? e
+    : !someOf(n => Map.has(n, held), binders(e))
     ? builtIn(own, held, e)
-    : e
+    : let sp = exprSpan(e) in
+      Ast.EDo([builtIn(own, held, Ast.ERef(name, sp)), e], sp)
 
 let builtIn = (own, held, e) => switch e {
   | Ast.ERef(n, sp) => Map.has(n, held)
@@ -804,7 +809,13 @@ let ownLoop = (own, params, owns, body) =>
                 owns(isArrayLit, k, grown)
                   ? Some(grown)
                   : owns(x => isNewColl(own, x), k, grown)
-                  ? ownedTail(own, k, p.name, (h, x) => markBuilt(own, h, x), b)
+                  ? ownedTail(
+                    own,
+                    k,
+                    p.name,
+                    (h, x) => markBuilt(own, p.name, h, x),
+                    b
+                  )
                   : None)
               |> Option.unwrapOr(b)
           | None => b

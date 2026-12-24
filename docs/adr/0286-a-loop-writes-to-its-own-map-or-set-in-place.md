@@ -31,7 +31,9 @@ expression, `c ? seen : seen.add(x)`.
 A path that leaves the loop may use the collection in any way. In each place where other code
 can get it, the output is `_built(seen)`. ADR 0254 gives the reason: a program may extend a
 large result many times, and without the mark each write converts all of it to a trie. A read
-such as `Set.size(seen)` has no mark.
+such as `Set.size(seen)` has no mark. A closure can mark the same value many times, so a
+second mark keeps the trie. When the value hides the name of the collection, as in
+`reduce((seen, x) => …)`, one mark goes before it.
 
 ## Consequences
 

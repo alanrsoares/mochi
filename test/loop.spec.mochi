@@ -646,7 +646,14 @@ test("each place where a Map or Set leaves the loop has a mark", () => {
     "_built",
     js(collLoop("Set.add(i, seen)", "Set.size(seen)", "Set.empty"))
   );
-  lacks("_built", js(collLoop("seen ++ [i]", "seen", "[]")))
+  lacks("_built", js(collLoop("seen ++ [i]", "seen", "[]")));
+  // A name that hides the Set: one mark goes before the value.
+  has(
+    "_built(seen); return",
+    js(
+      "let go = (i: number, seen: Set<number>) => i > 3 ? (Set.add(9, seen), [1] |> map(seen => seen + 1)) : go(i + 1, Set.add(i, seen))\nlet out = go(0, Set.empty)"
+    )
+  )
 })
 
 testEach("a loop copies a Map or Set that other code may hold", [
