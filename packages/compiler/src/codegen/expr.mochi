@@ -356,6 +356,12 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
       name,
       isNullaryCtor(name, ctx.keys) ? hook1(ctx.annotateEmpty, e) : None
     )
+  | Ast.ECall(_, [text], Some("glsl"), _) =>
+    // The type of a shader is a brand, which no string has.
+    castOr(
+      ctx->genExpr(text),
+      hook1(ctx.annotateCall, e) |> Option.map(ts => "unknown as ${ts}")
+    )
   | Ast.ECall(fn, args, origin, _) => switch ctx->tsxCall(fn, args, origin) {
       | Some(jsx) => jsx
       | None => ctx->genCall(e, fn, args, origin)

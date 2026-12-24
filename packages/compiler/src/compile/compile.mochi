@@ -9,6 +9,9 @@ import { lex } from "../lexer/lexer.mochi"
 import { scanPrologue } from "../lexer/str-scan.mochi"
 import * as Ast from "../ast/ast.mochi"
 import { stmtSpan } from "../ast/ast.mochi"
+import { gpuModule } from "../ast/externs.mochi"
+import { freeRefs } from "../ast/names.mochi"
+import { stmtExprs } from "../ast/walk.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
 import { inferProgram } from "../infer/infer.mochi"
@@ -263,10 +266,48 @@ export let callerOpErrors = (stmts, types, opts: Opts) =>
     : callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs, types)
       |> map(e => stampStage("type", e))
 
+// The text of a shader needs the modules that the shader names, and one file on its own
+// has none of them (ADR 0284).
+let shaderErrors = (stmts: [Ast.Stmt]) =>
+  let aliases = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImportNs(alias, from, _) when from == gpuModule => [
+          "${alias.name}.shader"
+        ]
+      | _ => []
+    }) in
+  let imported = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(names, from, _) when from == gpuModule => names
+          |> filter(n => n.name == "shader")
+          |> map(n => n.span)
+      | _ => []
+    }) in
+  let named = aliases == []
+    ? []
+    : stmtExprs(stmts)
+      |> Array.flatMap(e => freeRefs(e, Set.fromArray([])))
+      |> filter(((name, _)) => Array.contains(name, aliases))
+      |> map(((_, sp)) => sp) in
+    imported ++ named
+      |> map((sp: Ast.Span) =>
+        stampStage(
+          "check",
+          {
+            message: "'shader' reads the code of other modules, and this command compiles one file: use 'mochi build'",
+            start: sp.start,
+            end: sp.end
+          }
+        ))
+
+/// The errors of a file that compiles without its graph.
+export let singleFileErrors = (stmts, types, opts: Opts) =>
+  shaderErrors(stmts) ++ callerOpErrors(stmts, types, opts)
+
 /// compileWith : string -> Opts -> Result string Err
 export let compileWith = (src, opts: Opts) =>
   let? (prog, r) = src->typedProgramWith(opts) in
-    switch callerOpErrors(prog, r.types, opts) {
+    switch singleFileErrors(prog, r.types, opts) {
       | [] => Ok(prog->emitJsWith(r.types, opts)->withDirectives(src, prog))
       | es => Err(es)
     }
@@ -296,11 +337,13 @@ export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
 /// `inferProgram` so the emitter gets the span -> type table its
 /// annotation hooks are driven from, not just the final env.
 export let compileTsWith = (src, runtimeImport, opts: Opts) =>
-  let? stmts = src->frontend(opts.plugins) in
-    inferSource(src, stmts, opts)
-      |> Result.map(r =>
-        r.stmts->emitTsWith(r, runtimeImport, opts)->withDirectives(src, stmts))
-      |> Result.mapErr(es => es |> map(stampType))
+  let? (stmts, r) = src->typedProgramWith(opts) in
+    switch shaderErrors(stmts) {
+      | [] => Ok(
+          stmts->emitTsWith(r, runtimeImport, opts)->withDirectives(src, stmts)
+        )
+      | es => Err(es)
+    }
 
 export let compileTs = (src, runtimeImport) =>
   src->compileTsWith(runtimeImport, defaultOpts)

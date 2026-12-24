@@ -367,10 +367,17 @@ export type Published = {
   variants: Map<string, VariantInfo>;
   keys: Map<string, string[]>;
   quals: { types: Set<string>; aliases: Map<string, AliasInfo> };
+  code: ShaderCode;
 };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
 export type CtorInfo = { owner: string; arity: number };
 export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
+export type ShaderCode = {
+  path: string;
+  stmts: Stmt[];
+  types: TypeAt[];
+  aliases: Map<string, AliasInfo>;
+};
 export type InferOutput = {
   path: string;
   types: TypedSpan[];

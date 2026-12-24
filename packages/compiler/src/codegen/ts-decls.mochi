@@ -139,6 +139,14 @@ let recordTs = (fields, scope: DeclScope) =>
       ? Str.join(" & ", parts.spreads)
       : "{}"
 
+/// The value of an opaque type's brand. It names each parameter on both sides of an
+/// arrow, so two types are the same only when their parameters are.
+let brandTs = params =>
+  let args = params
+    |> Array.mapIndexed((_p, i) => letterAt(i))
+    |> Str.join(", ") in
+    args == "" ? "never" : "(_: [${args}]) => [${args}]"
+
 /// One exported declaration for each `type` statement, in order. `rename` maps
 /// each written field type before it prints: a `.d.ts` qualifies imported names.
 export let typeDeclsTs = (stmts, rename, docs, aliases: Map<string, Schemes.AliasInfo>, recs) =>
@@ -164,7 +172,7 @@ export let typeDeclsTs = (stmts, rename, docs, aliases: Map<string, Schemes.Alia
             | (None, Some(te)) => ["${decl} ${fieldTs(rename(te), scope)};"]
             | (None, None) => Array.length(ctors) == 0
                 ? [
-                  "declare const ${name}: unique symbol;\n${decl} { readonly [${name}]: never };"
+                  "declare const ${name}: unique symbol;\n${decl} { readonly [${name}]: ${brandTs(params)} };"
                 ]
                 : let renamed = ctors
                   |> map(c =>

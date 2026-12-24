@@ -306,7 +306,6 @@ const lowerProgram$ = (
         (s: Stmt) =>
           ((_v) =>
             _v._tag === "SType" &&
-            _v.params.length === 0 &&
             _v.ctors.length === 0 &&
             _v.alias._tag === "None" &&
             _v.aliasType._tag === "None"

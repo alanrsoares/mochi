@@ -442,22 +442,26 @@ const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt,
       tokAt(toks, p).tok._tag === "TType"
         ? _Result_flatMap(
             ([nm, p1]) =>
-              Ok(
-                _tuple(
-                  Ast.SType(
-                    nm.name,
-                    nm.span,
-                    [] as string[],
-                    [] as Ctor[],
-                    None as Option<AliasField[]>,
-                    None as Option<TypeExpr>,
-                    head.exported,
-                    head.doc,
-                    toEnd(head.start, toks, p1),
-                  ),
-                  p1,
-                ),
-              ) as Result<[Stmt, number], PErr>,
+              _Result_flatMap(
+                ([params, p2]) =>
+                  Ok(
+                    _tuple(
+                      Ast.SType(
+                        nm.name,
+                        nm.span,
+                        params,
+                        [] as Ctor[],
+                        None as Option<AliasField[]>,
+                        None as Option<TypeExpr>,
+                        head.exported,
+                        head.doc,
+                        toEnd(head.start, toks, p2),
+                      ),
+                      p2,
+                    ),
+                  ) as Result<[Stmt, number], PErr>,
+                angleParams(toks, p1),
+              ),
             expectId(toks, p + 1),
           )
         : _Result_flatMap(

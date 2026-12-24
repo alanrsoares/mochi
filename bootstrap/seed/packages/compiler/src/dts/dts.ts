@@ -103,7 +103,7 @@ import * as Schemes from "../infer/schemes";
 import { importedTypes } from "../infer/type-scope";
 import * as TypeScope from "../infer/type-scope";
 import {
-  callerOpErrors,
+  singleFileErrors,
   defaultOpts,
   emitJsWith,
   emitTsWith,
@@ -1290,7 +1290,7 @@ const compileTargetsWith$ = (
                     },
                   ],
                   Stamped[]
-                >)(_v))(callerOpErrors(stmts, r.types, opts)),
+                >)(_v))(singleFileErrors(stmts, r.types, opts)),
       typedProgramWith(src, opts),
     ),
   );

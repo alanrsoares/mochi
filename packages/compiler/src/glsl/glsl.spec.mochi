@@ -657,6 +657,11 @@ testEach("the uniforms and the varyings must fit GLSL", [
     error: "cannot use the uniform 'xs': an array needs a size, such as '[number; 10]'"
   },
   {
+    label: "an Option as a uniform",
+    decls: "type W = { p: Option<number> }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the uniform 'p': a uniform is a number, a bool, a closed record of them, or an array of them with a size"
+  },
+  {
     label: "a name that GLSL keeps",
     decls: "type W = { sample: number }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
     error: "cannot use the name 'sample' for the uniforms: a shader cannot have it"

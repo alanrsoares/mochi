@@ -125,6 +125,7 @@ const MODULES = [
   "packages/compiler/src/query/completion",
   "packages/compiler/src/query/unused",
   "packages/compiler/src/module/load",
+  "packages/compiler/src/module/shaders",
   "packages/compiler/src/module/type-module",
   "packages/compiler/src/module/check-graph",
   "packages/compiler/src/module/infer-graph",

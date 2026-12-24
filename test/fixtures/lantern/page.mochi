@@ -1,0 +1,18 @@
+// The shader of the lantern as the page gets it (ADR 0284).
+import { shader, Shader } from "mochi:gpu"
+import * as Gpu from "mochi:gpu"
+import { fragment } from "./lantern.mochi"
+import * as Lantern from "./lantern.mochi"
+
+let own = Lantern.fragment
+
+let text = shader(Lantern.fragment)
+let all : [Shader<Lantern.Uniforms>] = [
+  text,
+  shader(fragment),
+  Lantern.fragment |> Gpu.shader
+]
+
+/// Text `n` of the shader. The body of a function can also have the call.
+export let textAt = (n: number) =>
+  Array.get(n, all) |> Option.unwrapOr(shader(own))

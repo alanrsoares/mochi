@@ -40,6 +40,13 @@ testEach("a type statement is one exported declaration", [
       "declare const Handle: unique symbol;\nexport type Handle = { readonly [Handle]: never };"
     ]
   ),
+  // A parameter is on both sides of the arrow, so TypeScript compares it.
+  (
+    "extern type Pair<a, b>",
+    [
+      "declare const Pair: unique symbol;\nexport type Pair<A, B> = { readonly [Pair]: (_: [A, B]) => [A, B] };"
+    ]
+  ),
   // Another alias prints by name inside a declaration.
   (
     "type P = { x: number }\ntype Q = { p: P }",

@@ -173,7 +173,7 @@ export let aliasTys = ty => switch ty {
 /// `hostTy`: a host value travels as an `externref`, as a string does, and
 /// its `==`, `compare` and `show` run the runtime's (ADR 0219).
 export let opaqueTys = (names: Set<string>, ty) => switch ty {
-  | Types.TyCon(n, []) when Set.has(n, names) => hostTy
+  | Types.TyCon(n, _) when Set.has(n, names) => hostTy
   | Types.TyCon(n, args) => Types.TyCon(
       n,
       args |> map(a => opaqueTys(names, a))

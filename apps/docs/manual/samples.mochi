@@ -47,7 +47,8 @@ extern programOf : string -> string -> Program = new "Function"
 extern run : Program -> string -> (() -> ()) -> Result<[bool], HostError> = try send "call"
 extern encodeUri : string -> string = global "encodeURIComponent"
 extern found : string -> Promise<string> = global "Promise" "resolve"
-extern missing : string -> Promise<string> = global "Promise" "reject"
+extern readFile : string -> string -> Promise<string> = "node:fs/promises" "readFile"
+extern manualDir : string = meta "dirname"
 
 let jsLanguage = Regex.make("^(js|ts|tsx|json)$", "")
 let claimLine = Regex.make("// => .+$", "gm")
@@ -241,20 +242,25 @@ export let sampleOf : string -> Fence -> Task<SampleOutcome, HostError> = (base,
       | _ => Task.of({ sample, problems: [] })
     }
 
-/// The errors of a page's `mochi:<file>` blocks, checked as one program.
+let samplePath = file => "${manualDir}/samples/${file}"
+
+/// The errors of a page's `mochi:<file>` blocks, checked as one program. Their folder does not
+/// exist, but it is in this package, so a sample can import what this package can.
 export let fileProblems : [Fence] -> Task<[string], HostError> = fences =>
   let files = fences
     |> Array.flatMap((f: Fence) => switch groupOf(fileLanguage, f.language) {
       | Some(file) => [(file, f.code)]
       | None => []
     }) in
-  let sources = Map.fromEntries(files) in
-  let read = path => switch Map.get(Str.slice(1, Str.length(path), path), sources) {
+  let sources = files
+    |> map(((file, code)) => (samplePath(file), code))
+    |> Map.fromEntries in
+  let read = path => switch Map.get(path, sources) {
     | Some(code) => found(code)
-    | None => missing("no such file " ++ path)
+    | None => readFile(path, "utf8")
   } in
   let problemsOf = ((file, code)) =>
-    Task.fromPromise(() => checkGraph("/" ++ file, code, read))
+    Task.fromPromise(() => checkGraph(samplePath(file), code, read))
       |> Task.map(result => switch result {
         | Ok(_) => []
         | Err(errors) => map(e => file ++ ": " ++ messageOf(e), errors)

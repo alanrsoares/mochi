@@ -30,6 +30,7 @@ import {
   _Array_contains,
   _Array_flatMap,
   _Array_get,
+  _Array_mapIndexed,
   _Array_prepend,
   _List_concat,
   _Map_set,
@@ -227,6 +228,20 @@ const recordTs = (fields: AliasField[], scope: DeclScope): string => {
       ? _Str_join(" & ", parts.spreads)
       : "{}";
 };
+/**
+ * The value of an opaque type's brand. It names each parameter on both sides of an
+ * arrow, so two types are the same only when their parameters are.
+ */
+const brandTs: <A>(params: A[]) => string = <A>(params: A[]) => {
+  const args: string = _Str_join(
+    ", ",
+    _Array_mapIndexed(
+      _curry(2, (_p: A, i: number) => letterAt(i)),
+      params,
+    ),
+  );
+  return args === "" ? "never" : `(_: [${args}]) => [${args}]`;
+};
 const typeDeclsTs$ = (
   stmts: Stmt[],
   rename: (a: TypeExpr) => TypeExpr,
@@ -268,7 +283,7 @@ const typeDeclsTs$ = (
                 ? length(ctors) === 0
                   ? [
                       `declare const ${name}: unique symbol;
-${decl} { readonly [${name}]: never };`,
+${decl} { readonly [${name}]: ${brandTs(params)} };`,
                     ]
                   : ((renamed: Ctor[]) => [`${decl}${unionTs(renamed, scope)};`])(
                       map(

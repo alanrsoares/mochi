@@ -16,8 +16,8 @@ let isSized = (f: Ast.AliasField) => switch f.fieldType {
   | _ => false
 }
 
-// A number, a `bool`, or a closed record of them.
-let isShaderValue = t => switch t {
+/// A number, a `bool`, or a closed record of them.
+export let isShaderValue = t => switch t {
   | TyCon(name, _) => name == "number" || name == "bool"
   | TyRecord(row) => isShaderRow(row)
   | _ => false

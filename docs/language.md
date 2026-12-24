@@ -34,6 +34,15 @@ argument of an unknown type is a number. But `length`, `dot`, `normalize` and `r
 vectors, so their argument must have a known type, as in `(v: Vec3) => length(v)`. With a vector, a
 call needs all its arguments. A name such as `let m = mix` is a function on numbers only.
 
+`shader(Lantern.fragment)` from `mochi:gpu` is a fragment shader as GLSL text
+([ADR 0284](adr/0284-the-compiler-puts-the-text-of-a-shader-in-place-of-the-call.md)). The function
+takes the uniforms and the varyings and gives an `Option<Vec4>`. The result has the type
+`Shader<Uniforms>`. The argument must be the name of a top-level function, from any module.
+`shader` alone is not a value. The commands `mochi <file>` and `mochi ts <file>` compile one file,
+so they give an error for `shader`. `shaderProgram(gl, vertex, text)` in `@mochi/web/webgl` makes a
+program with `setUniforms`. It takes only a record of the type `Uniforms`, and fills the missing
+items of an array with zeros.
+
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.
 This doc summarizes it.
@@ -575,6 +584,9 @@ extern setVector3 : Vector3 -> number -> number -> number -> Vector3 = send "set
 
 Opaque foreign types have no runtime output. They exist only to make incompatible
 host values a type error at `extern` boundaries.
+
+An opaque type can have type parameters, as in `extern type Shader<uniforms>`. Two such types
+are the same only when their arguments are, also in the `.d.ts` output.
 
 ## Other surface features
 

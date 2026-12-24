@@ -6,12 +6,14 @@ import type { IErr } from "../infer/infer-err";
 import type { ModuleImports } from "../infer/initial-env";
 import type { Opts, StageErr, Stamped } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
+import type { ShaderCode } from "./shaders";
 
 /**
  * What a module gives its importers. `reg` holds its variant types, for
  * exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
  * `variants` holds every payload it saw, also of a variant it imported, so `==`
- * finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name.
+ * finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name. `code` is what
+ * a shader of another module can use.
  */
 export type Published = {
   values: Map<string, Scheme>;
@@ -19,6 +21,7 @@ export type Published = {
   variants: Map<string, VariantInfo>;
   keys: Map<string, string[]>;
   quals: { types: Set<string>; aliases: Map<string, AliasInfo> };
+  code: ShaderCode;
 };
 export type ImportErr = { message: string; start: number; end: number };
 export type Resolved = {
@@ -42,6 +45,7 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_map,
   _Option_match,
   _PMap,
   _P_MIN,
@@ -94,6 +98,8 @@ import { tVar } from "../infer/types";
 import { builtins, namespaces } from "../prelude/prelude.gen";
 import * as Load from "./load";
 import { atPath, resolveImport, typeErrAt } from "./load";
+import * as Shaders from "./shaders";
+import { withShaders } from "./shaders";
 
 const nothing: Resolved = {
   mod: noImports,
@@ -545,19 +551,30 @@ const typeModule$ = (
             }
             case "Ok": {
               const { value: r } = $match;
+              const code: ShaderCode = {
+                path: loaded.path,
+                stmts: r.stmts,
+                types: r.types,
+                aliases: r.aliases,
+              };
+              const shaders: { stmts: Stmt[]; errors: Stamped[] } = withShaders(
+                code,
+                (path: string) => _Option_map((d: Published) => d.code, _Map_get(path, scope)),
+              );
               return {
-                errors: missing,
+                errors: concat(missing, shaders.errors),
                 typed: Some({
                   loaded: loaded,
                   imports: res.mod,
                   keys: res.keys,
-                  program: r,
+                  program: { ...r, stmts: shaders.stmts },
                   published: {
                     values: exportedSchemes(loaded.stmts, r.env),
                     reg: exportedRegistry(loaded.stmts),
                     variants: r.variants,
                     keys: exportedCtorKeys(loaded.stmts),
                     quals: typeScope(loaded.stmts, res.mod.quals, res.mod.named),
+                    code: code,
                   },
                 }) as Option<{
                   loaded: Loaded;

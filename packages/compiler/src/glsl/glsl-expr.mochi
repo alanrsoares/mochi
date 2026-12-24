@@ -850,6 +850,7 @@ let evalCall = (fn, args, origin, cx: GlslCtx, sp, st) => switch (fn, origin |> 
       | [] => { v: GlslBad, st }
     }
   | (Ast.ERef(op, _), ["op", ..._]) => evalOp(op, args, cx, sp, st)
+  | (_, ["shader"]) => bad("another shader", cx, sp, st)
   | (Ast.ECall(inner, first, None, _), []) => evalCall(
       inner,
       first ++ args,
