@@ -102,6 +102,7 @@ import {
   _Set_has,
   _Str_join,
   _Str_length,
+  _built,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -504,7 +505,7 @@ const scanAll$ = (
     (() => {
       let i: number = 0;
       let st: WasmIntern = st0;
-      let roots: Map<number, number> = _Map_fromEntries([] as [number, number][]);
+      const roots: Map<number, number> = _Map_fromEntries([] as [number, number][]);
       while (true) {
         if (Number.isInteger(i) && i >= 0 && i < types.length) {
           {
@@ -515,16 +516,15 @@ const scanAll$ = (
                 const r: WasmInterned = internTy(t, gens, bases, st);
                 const $recur0: number = i + 1;
                 const $recur1: WasmIntern = r.st;
-                const $recur2: Map<number, number> = _Map_set(i, r.id, roots);
+                roots.set(i, r.id);
                 i = $recur0;
                 st = $recur1;
-                roots = $recur2;
                 continue;
               }
             }
           }
         } else {
-          return _tuple(roots, st);
+          return _tuple(_built(roots), st);
         }
       }
     })(),

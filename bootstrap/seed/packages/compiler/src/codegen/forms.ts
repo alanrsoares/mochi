@@ -470,6 +470,9 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         helperUse(ctx, "_pushAll"),
       );
     }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@built") {
+      return (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, "_built"));
+    }
     if ($match[0]._tag === "ERef" && $match[0].name === "@codeAt" && $match[1].length === 2) {
       const [, [i, s]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,

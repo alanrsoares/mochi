@@ -27,6 +27,7 @@ import {
 import {
   GrowAll,
   GrowPush,
+  GrowWrite,
   growOf,
   hasRecur,
   isRawRead,
@@ -675,13 +676,14 @@ let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) =>
 
 let loopParamNames = params => Str.join(", ", params |> map(p => p.name))
 
-// An append to an array that the loop owns (ADR 0253).
+// An append or a write to a collection that the loop owns (ADR 0253, 0286).
 let genGrow = (ctx: Gen.GCtx, name, grow) => switch grow {
   | GrowPush(xs) => "${name}.push(${Str.join(", ", xs |> map(x => ctx->genExpr(x)))});"
   | GrowAll(xs) =>
     // `push(...xs)` overflows the stack on a long array.
     let item = ctx->tempName("$item") in
       "for (const ${item} of ${ctx->genExpr(xs)}) ${name}.push(${item});"
+  | GrowWrite(method, xs) => "${name}.${method}(${Str.join(", ", xs |> map(x => ctx->genExpr(x)))});"
 }
 
 let genRecurTemps = (ctx: Gen.GCtx, args, params, i) => switch (Array.get(i, args), Array.get(i, params)) {

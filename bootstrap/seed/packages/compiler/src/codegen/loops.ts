@@ -25,9 +25,12 @@ export type LoopStep = { body: Expr; always: boolean };
  */
 export type Own = { ns: Map<string, Map<string, string>>; prim: Option<(a: Expr) => boolean> };
 /**
- * How a `recur` argument grows its parameter's own array.
+ * How a `recur` argument grows its parameter's own collection.
  */
-export type Grow = { _tag: "GrowPush"; _0: Expr[] } | { _tag: "GrowAll"; _0: Expr };
+export type Grow =
+  | { _tag: "GrowPush"; _0: Expr[] }
+  | { _tag: "GrowAll"; _0: Expr }
+  | { _tag: "GrowWrite"; _0: string; _1: Expr[] };
 /**
  * How a loop holds its state.
  * - `identity`: the state is the enclosing arrow's own parameters.
@@ -102,7 +105,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { paramBinds } from "../ast/names";
+import { binders, paramBinds } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
 import { children, labelOf, mapChildren, slotExpr } from "../ast/walk";
 import { distinctHoles } from "./lam-params";
@@ -738,7 +741,13 @@ const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
-const givesArray = (f: string, n: number, k: number, e: Expr): boolean => {
+const givesNew = (
+  isNew: (a: Expr) => boolean,
+  f: string,
+  n: number,
+  k: number,
+  e: Expr,
+): boolean => {
   const $match = flatPipe(e);
   if ($match._tag === "ERef") {
     const { name: g } = $match;
@@ -753,20 +762,20 @@ const givesArray = (f: string, n: number, k: number, e: Expr): boolean => {
     };
     if (g === f && length(args) === n) {
       return (
-        _Option_exists(isArrayLit, _Array_get(k, args)) &&
-        allOf((x: Expr) => givesArray(f, n, k, x), args)
+        _Option_exists(isNew, _Array_get(k, args)) &&
+        allOf((x: Expr) => givesNew(isNew, f, n, k, x), args)
       );
     }
   }
   {
     const other = $match;
-    return allOf((x: Expr) => givesArray(f, n, k, x), children(other));
+    return allOf((x: Expr) => givesNew(isNew, f, n, k, x), children(other));
   }
 };
 const tailLoop = (
   own: Own,
   f: string,
-  given: (a: number, b: number) => boolean,
+  given: (a: (a: Expr) => boolean, b: number, c: number) => boolean,
   lam: Expr,
 ): Expr => {
   const $match = lam;
@@ -793,16 +802,16 @@ const tailLoop = (
             const scanned: Expr = scanTail(own, params, true, b2);
             return found && !loopNeedsStep(scanned, params)
               ? ((n: number) =>
-                  ((owns: (a: number, b: Expr) => boolean) =>
+                  ((owns: (a: (a: Expr) => boolean, b: number, c: Expr) => boolean) =>
                     Ast.ELambda(
                       ps,
                       Ast.ELoop(params, ownLoop(own, params, owns, scanned), sp),
                       sp,
                     ))(
                     _curry(
-                      2,
-                      (k: number, grown: Expr) =>
-                        growsAt(grown, k) && givesArray(f, n, k, grown) && given(n, k),
+                      3,
+                      (isNew: (a: Expr) => boolean, k: number, grown: Expr) =>
+                        growsAt(grown, k) && givesNew(isNew, f, n, k, grown) && given(isNew, n, k),
                     ),
                   ))(length(params))
               : lam;
@@ -825,8 +834,14 @@ const tailLoop = (
 
 export const GrowPush = (_0: Expr[]): Grow => ({ _tag: "GrowPush", _0 });
 export const GrowAll = (_0: Expr): Grow => ({ _tag: "GrowAll", _0 });
+export const GrowWrite = _curry(2, (_0, _1) => ({ _tag: "GrowWrite", _0, _1 })) as (
+  _0: string,
+  _1: Expr[],
+) => Grow;
 const pushMark: string = "@push";
 const pushAllMark: string = "@pushAll";
+const writeMark: string = "@write";
+const builtMark: string = "@built";
 /**
  * The `Grow` that `ownLoop` put at a `recur` argument.
  */
@@ -850,6 +865,24 @@ export const growOf: (arg: Expr) => Option<Grow> = (arg: Expr) => {
       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
     };
     return Some(GrowAll(xs)) as Option<Grow>;
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "@write" &&
+    $match.args.length >= 1 &&
+    $match.args[0]._tag === "EStr"
+  ) {
+    const {
+      args: [{ value: method }, ...xs],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      args: [
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "EStr" }>,
+        ...Extract<Expr, { _tag: "ECall" }>["args"],
+      ];
+    };
+    return Some(GrowWrite(method, xs)) as Option<Grow>;
   }
   return None as Option<Grow>;
 };
@@ -1057,7 +1090,25 @@ const isEmptyColl = (own: Own, e: Expr): boolean => {
   }
   return false;
 };
-const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
+const isNewColl = (own: Own, e: Expr): boolean => {
+  const $match = flatPipe(e);
+  if ($match._tag === "EMap") {
+    return true;
+  }
+  if ($match._tag === "ESet") {
+    return true;
+  }
+  if ($match._tag === "ECall" && $match.args.length === 1) {
+    const { fn } = $match as Extract<Expr, { _tag: "ECall" }>;
+    return _Array_contains(helperOf(own, fn), ["_Set_fromArray", "_Map_fromEntries"]);
+  }
+  return isEmptyColl(own, e);
+};
+const writeOf = (
+  own: Own,
+  held: Map<string, string[]>,
+  e: Expr,
+): Option<[Expr, string, Expr[], SpanAt]> => {
   const write: Option<[Expr, string, Expr, Expr[], SpanAt]> = ((_v) =>
     _v._tag === "ECall" &&
     _v.args.length === 3 &&
@@ -1083,13 +1134,18 @@ const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Exp
       (([coll, method, k, args, sp]: [Expr, string, Expr, Expr[], SpanAt]) =>
         _Option_exists((f: (a: Expr) => boolean) => f(k), own.prim) &&
         allOf((x: Expr) => onlyReads(own, held, x), args)
-          ? (Some(
-              Ast.ECall(Ast.EField(coll, method, false, sp), args, None as Option<string>, sp),
-            ) as Option<Expr>)
-          : (None as Option<Expr>))(w),
+          ? (Some(_tuple(coll, method, args, sp)) as Option<[Expr, string, Expr[], SpanAt]>)
+          : (None as Option<[Expr, string, Expr[], SpanAt]>))(w),
     write,
   );
 };
+const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
+  _Option_map(
+    (w: [Expr, string, Expr[], SpanAt]) =>
+      (([coll, method, args, sp]: [Expr, string, Expr[], SpanAt]) =>
+        Ast.ECall(Ast.EField(coll, method, false, sp), args, None as Option<string>, sp))(w),
+    writeOf(own, held, e),
+  );
 const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
   const $match = flatPipe(e);
   if ($match._tag === "ECall" && $match.args.length === 2) {
@@ -1147,7 +1203,57 @@ const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
       return Some(growBy(ys, sp)) as Option<Expr>;
     }
   }
-  return nextValue(own, [] as string[], held, e);
+  return _Option_orElse(
+    nextValue(own, [] as string[], held, e),
+    _Option_map(
+      (w: [Expr, string, Expr[], SpanAt]) =>
+        (([, method, args, sp]: [Expr, string, Expr[], SpanAt]) =>
+          Ast.ECall(
+            Ast.ERef(writeMark, sp),
+            [Ast.EStr(method, sp), ...args],
+            None as Option<string>,
+            sp,
+          ))(w),
+      writeOf(own, held, e),
+    ),
+  );
+};
+const markBuilt = (own: Own, held: Map<string, string[]>, e: Expr): Expr =>
+  mentions(held, e) && !someOf((n: string) => _Map_has(n, held), binders(e))
+    ? builtIn(own, held, e)
+    : e;
+const builtIn = (own: Own, held: Map<string, string[]>, e: Expr): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return _Map_has(n, held)
+        ? Ast.ECall(Ast.ERef(builtMark, sp), [e], None as Option<string>, sp)
+        : e;
+    }
+    default: {
+      const $match$ = flatPipe(e);
+      if ($match$._tag === "ECall") {
+        const { fn, args, origin, span: sp } = $match$;
+        if (eq(_Map_get(helperOf(own, fn), collReads), Some(length(args)) as Option<number>)) {
+          const last: number = length(args) - 1;
+          return Ast.ECall(
+            fn,
+            concat(
+              map((x: Expr) => builtIn(own, held, x), _Array_take(last, args)),
+              map(
+                (x: Expr) => (isHeld(held, x) ? x : builtIn(own, held, x)),
+                _Array_drop(last, args),
+              ),
+            ),
+            origin,
+            sp,
+          );
+        }
+      }
+      return mapChildren(e, (x: Expr) => builtIn(own, held, x));
+    }
+  }
 };
 const ownedAt = (
   own: Own,
@@ -1363,13 +1469,19 @@ const ownedTails = (
     }
   }
 };
-const ownedTail = (own: Own, k: number, n: string, e: Expr): Option<Expr> =>
+const ownedTail = (
+  own: Own,
+  k: number,
+  n: string,
+  leave: (a: Map<string, string[]>, b: Expr) => Expr,
+  e: Expr,
+): Option<Expr> =>
   ownedTails(
     own,
     _Map_set(n, [] as string[], new Map<string, string[]>()),
     _curry(2, (held: Map<string, string[]>, x: Expr) => {
       if (!hasRecur(x)) {
-        return Some(x) as Option<Expr>;
+        return Some(leave(held, x)) as Option<Expr>;
       } else {
         const $match = x;
         switch ($match._tag) {
@@ -1402,14 +1514,14 @@ const isArrayLit: (e: Expr) => boolean = (e: Expr) => {
 const ownLoop: <A>(
   own: Own,
   params: ({ name: string } & A)[],
-  owns: (a: number, b: Expr) => boolean,
+  owns: (a: (a: Expr) => boolean, b: number, c: Expr) => boolean,
   body: Expr,
 ) => Expr = _curry(
   4,
   <A>(
     own: Own,
     params: ({ name: string } & A)[],
-    owns: (a: number, b: Expr) => boolean,
+    owns: (a: (a: Expr) => boolean, b: number, c: Expr) => boolean,
     body: Expr,
   ) =>
     loopNeedsStep(body, params)
@@ -1424,8 +1536,26 @@ const ownLoop: <A>(
                   b,
                   _Option_flatMap(
                     (grown: Expr) =>
-                      owns(k, grown) ? (Some(grown) as Option<Expr>) : (None as Option<Expr>),
-                    ownedTail(own, k, p.name, b),
+                      owns(isArrayLit, k, grown)
+                        ? (Some(grown) as Option<Expr>)
+                        : owns((x: Expr) => isNewColl(own, x), k, grown)
+                          ? ownedTail(
+                              own,
+                              k,
+                              p.name,
+                              _curry(2, (h: Map<string, string[]>, x: Expr) =>
+                                markBuilt(own, h, x),
+                              ),
+                              b,
+                            )
+                          : (None as Option<Expr>),
+                    ownedTail(
+                      own,
+                      k,
+                      p.name,
+                      _curry(2, (_: Map<string, string[]>, x: Expr) => x),
+                      b,
+                    ),
                   ),
                 );
               }
@@ -1467,8 +1597,8 @@ const letLoops = (own: Own, before: Expr[], e: Expr): Expr => {
         tailLoop(
           own,
           name,
-          _curry(2, (n: number, k: number) =>
-            allOf((x: Expr) => givesArray(name, n, k, x), concat(before, [body])),
+          _curry(3, (isNew: (a: Expr) => boolean, n: number, k: number) =>
+            allOf((x: Expr) => givesNew(isNew, name, n, k, x), concat(before, [body])),
           ),
           loopsIn(own, value),
         ),
@@ -1495,8 +1625,8 @@ const ownedIn = (own: Own, e: Expr): Expr => {
         ownLoop(
           own,
           params,
-          _curry(2, (k: number, _: Expr) =>
-            _Option_exists((p: LoopParam) => isArrayLit(p.init), _Array_get(k, params)),
+          _curry(3, (isNew: (a: Expr) => boolean, k: number, _: Expr) =>
+            _Option_exists((p: LoopParam) => isNew(p.init), _Array_get(k, params)),
           ),
           scanTail(own, params, true, body),
         ),
@@ -2266,19 +2396,19 @@ const ownFold = (own: Own, e: Expr): Expr => {
   return e;
 };
 const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] => {
-  const given: (a: string, b: number, c: number) => boolean = _curry(
-    3,
-    (name: string, n: number, k: number) =>
+  const given: (a: string, b: (a: Expr) => boolean, c: number, d: number) => boolean = _curry(
+    4,
+    (name: string, isNew: (a: Expr) => boolean, n: number, k: number) =>
       allOf((s: Stmt) => {
         const $match = s;
         switch ($match._tag) {
           case "SLet": {
             const { name: other, value, exported } = $match;
-            return other === name ? !exported : givesArray(name, n, k, value);
+            return other === name ? !exported : givesNew(isNew, name, n, k, value);
           }
           case "SExpr": {
             const { value } = $match;
-            return givesArray(name, n, k, value);
+            return givesNew(isNew, name, n, k, value);
           }
           default: {
             return true;
@@ -2298,7 +2428,9 @@ const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] => {
           tailLoop(
             own,
             name,
-            _curry(2, (n: number, k: number) => given(name, n, k)),
+            _curry(3, (isNew: (a: Expr) => boolean, n: number, k: number) =>
+              given(name, isNew, n, k),
+            ),
             loopsIn(own, value),
           ),
           exported,
@@ -2366,7 +2498,7 @@ const onlyGrows$ = (body: Expr, k: number): boolean => {
   );
 };
 /**
- * Does each `recur` of the loop only push to parameter `k`? Its binding is then
+ * Does each `recur` of the loop only write to parameter `k`? Its binding is then
  * a `const`.
  */
 export const onlyGrows: _Curry<[body: Expr, k: number], boolean> = _curry(2, onlyGrows$);

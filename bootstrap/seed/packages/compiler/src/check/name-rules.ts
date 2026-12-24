@@ -26,11 +26,9 @@ import {
   _Array_get,
   _Array_range,
   _Map_get,
-  _Map_set,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
-  _PMap,
   _PSet,
   _P_MIN,
   _Set_add,
@@ -525,10 +523,9 @@ const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
             const $loopMatch = _Map_get(n.name, seen);
             if ($loopMatch._tag === "None") {
               const $recur0: number = i + 1;
-              const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
+              seen.set(n.name, n.ctor);
               const $recur2: PErr[] = errors;
               i = $recur0;
-              seen = $recur1;
               errors = $recur2;
               continue;
             }

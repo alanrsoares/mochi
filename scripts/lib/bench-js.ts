@@ -277,6 +277,43 @@ const read = n => {
     batch: 4,
   },
   {
+    name: "set-loop",
+    title: "Collect a Set in a loop",
+    size: "1,000 numbers, 300 values",
+    source: `let run = (xs: Array<number>) => loop (i = 0, seen = Set.empty) {
+  switch Array.get(i, xs) {
+    | None => Set.size(seen)
+    | Some(x) => recur(i + 1, Set.add(x, seen))
+  }
+}`,
+    javascript: `const run = xs => {
+  const seen = new Set();
+  for (let i = 0; i < xs.length; i++) seen.add(xs[i]);
+  return seen.size;
+};`,
+    input: "Array.from({ length: 1000 }, (_, i) => (i * 7) % 300)",
+    expected: "300",
+    batch: 8,
+  },
+  {
+    name: "map-tail-call",
+    title: "Count words in a self tail call",
+    size: "1,000 words, 300 keys",
+    source: `let count = (words: Array<string>, i: number, m: Map<string, number>) => switch Array.get(i, words) {
+  | None => m
+  | Some(w) => count(words, i + 1, Map.set(w, Map.getOr(0, w, m) + 1, m))
+}
+let run = (words: Array<string>) => count(words, 0, Map.empty)`,
+    javascript: `const run = words => {
+  const m = new Map();
+  for (const w of words) m.set(w, (m.get(w) ?? 0) + 1);
+  return m;
+};`,
+    input: "Array.from({ length: 1000 }, (_, i) => `w${(i * 7) % 300}`)",
+    expected: "new Map(input.slice(0, 300).map((w) => [w, input.filter((x) => x === w).length]))",
+    batch: 4,
+  },
+  {
     name: "record-equality",
     title: "Compare records with ==",
     size: "20,000 comparisons",

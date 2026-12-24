@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Extends:** [ADR 0253](0253-a-loop-grows-its-own-array-in-place.md), [ADR 0262](0262-a-tail-call-and-a-fold-append-in-place.md)
+- **Amended by:** [ADR 0286](0286-a-loop-writes-to-its-own-map-or-set-in-place.md) (a `Map` or `Set`)
 - **Refs:** [ADR 0264](0264-a-fold-owns-the-arrays-in-its-record.md)
 
 ## Context

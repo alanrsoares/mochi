@@ -51,6 +51,7 @@ import {
   _Str_chars,
   _Str_codeAt,
   _Str_join,
+  _built,
   _curry,
   _eqHash,
   _hashStr,
@@ -94,6 +95,7 @@ import { collapseLambda, fillNames, genParam, paramNameSet } from "./lam-params"
 import {
   GrowAll,
   GrowPush,
+  GrowWrite,
   growOf,
   hasRecur,
   isRawRead,
@@ -1299,6 +1301,13 @@ const genGrow = (ctx: GCtx, name: string, grow: Grow): string => {
       const item: string = tempName(ctx, "$item");
       return `for (const ${item} of ${genExpr$(ctx, xs)}) ${name}.push(${item});`;
     }
+    case "GrowWrite": {
+      const { _0: method, _1: xs } = $match;
+      return `${name}.${method}(${_Str_join(
+        ", ",
+        map((x: Expr) => genExpr$(ctx, x), xs),
+      )});`;
+    }
     default: {
       throw new Error("non-exhaustive match");
     }
@@ -1617,20 +1626,19 @@ const blockNames = (e: Expr, acc: Set<string>): Set<string> => {
       if ($loopMatch._tag === "ELetIn") {
         const { name, body } = $loopMatch;
         const $recur0 = body;
-        const $recur1 = _Set_add(name, acc);
+        acc.add(name);
         e = $recur0;
-        acc = $recur1;
         continue;
       }
       if ($loopMatch._tag === "ELoop") {
         const { params } = $loopMatch;
         return reduce(
           _curry(2, (s: Set<string>, p: LoopParam) => _Set_add(p.name, s)),
-          acc,
+          _built(acc),
           params,
         );
       }
-      return acc;
+      return _built(acc);
     }
   }
 };

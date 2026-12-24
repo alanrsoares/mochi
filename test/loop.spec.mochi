@@ -1,7 +1,7 @@
 // loop/recur (ADR 0056): diagnostics, values, and the `while` loop that a loop
 // becomes.
 import { assertEq, test, testEach } from "@mochi/test"
-import { errorOf, has, js, lacks, valueOf } from "./support.mochi"
+import { errorOf, has, js, lacks, ts, valueOf } from "./support.mochi"
 
 testEach("a loop is rejected", [
   { label: "no parameters", src: "let f = loop () { 1 }", want: "parse: " },
@@ -472,4 +472,229 @@ test("the items of two appends run in the order of the copy", () => {
     js(argOf("Array.append(i, Array.append(g(2), acc))"))
   );
   has("_push(_push(acc, g(1)), g(2))", js(argOf("acc ++ [g(1)] ++ [g(2)]")))
+})
+
+// ---- a Map or a Set that only the loop holds (ADR 0286) ----
+
+let seenIn = (xs: Array<number>) =>
+  loop (i = 0, seen = Set.empty) {
+    switch Array.get(i, xs) {
+      | None => seen
+      | Some(x) => recur(i + 1, Set.add(x, seen))
+    }
+  }
+
+let countFrom = (words: Array<string>, i: number, m: Map<string, number>) => switch Array.get(i, words) {
+  | None => m
+  | Some(w) => countFrom(words, i + 1, Map.set(w, Map.getOr(0, w, m) + 1, m))
+}
+
+let firstSize = (xs: Array<number>) =>
+  loop (i = 0, seen = Set.fromArray([1]), sizes = []) {
+    switch Array.get(i, xs) {
+      | None => (Set.toArray(seen), sizes)
+      | Some(0) => recur(i + 1, Set.empty, Array.append(Set.size(seen), sizes))
+      | Some(x) => recur(
+          i + 1,
+          Set.has(x, seen) ? seen : Set.add(Set.size(seen) * 10 + x, seen),
+          sizes
+        )
+    }
+  }
+
+let effects = (note: number -> number) =>
+  loop (a = note(0), seen = Set.empty, b = note(1)) {
+    a > 4 ? Set.toArray(seen) : recur(note(a + 2), Set.add(note(a), seen), b)
+  }
+
+test("a loop builds the Map or Set that copies give", () => {
+  assertEq([3, 1, 2], Set.toArray(seenIn([3, 1, 3, 2, 1])));
+  assertEq([], Set.toArray(seenIn([])));
+  assertEq((1, 2), (Set.size(seenIn([5, 5])), Set.size(seenIn([5, 6]))));
+  let m = countFrom(["b", "a", "b"], 0, Map.empty) in
+    assertEq((["b", "a"], [2, 1]), (Map.keys(m), Map.values(m)));
+  assertEq(([], [3]), firstSize([2, 1, 3, 0]));
+  assertEq(([5], [1, 0]), firstSize([0, 0, 5]));
+  assertEq([0, 2, 4], effects(x => x))
+})
+
+test("a loop has one NaN and one zero in its Set", () =>
+  let nan = 0 / 0 in
+  let seen = seenIn([nan, 0, nan, 0 * -1]) in
+    do {
+      assertEq((2, true), (Set.size(seen), Set.has(nan, seen)));
+      assertEq(true, Set.toArray(seen) |> Array.every(x => !(1 / x < 0)))
+    })
+
+let histories = (n: number) =>
+  loop (i = 0, seen = Set.empty, all = []) {
+    i >= n
+      ? all |> map(Set.toArray)
+      : recur(i + 1, Set.add(i, seen), Array.append(seen, all))
+  }
+
+let readers = (n: number) =>
+  loop (i = 0, seen = Set.empty, fs = []) {
+    i >= n
+      ? fs |> map(f => f())
+      : recur(i + 1, Set.add(i, seen), Array.append(() => Set.size(seen), fs))
+  }
+
+let twoStates = (n: number) =>
+  loop (i = 0, now = Set.empty, before = Set.empty) {
+    i >= n
+      ? (Set.toArray(now), Set.toArray(before))
+      : recur(i + 1, Set.add(i, now), now)
+  }
+
+let startSet = Set.fromArray([7])
+let extendSet = (i: number, seen: Set<number>) =>
+  i >= 2 ? seen : extendSet(i + 1, Set.add(i, seen))
+
+let branchSets = (i: number, seen: Set<number>) =>
+  i >= 2
+    ? [Set.toArray(seen)]
+    : i == 1
+    ? Array.append(Set.toArray(seen), branchSets(i + 1, Set.add(8, seen)))
+    : branchSets(i + 1, Set.add(i, seen))
+
+let points = (xs: Array<(number, number)>) =>
+  loop (i = 0, seen = Set.empty) {
+    switch Array.get(i, xs) {
+      | None => Set.size(seen)
+      | Some(p) => recur(i + 1, Set.add(p, seen))
+    }
+  }
+
+test("a Map or Set that other code holds keeps its value", () => {
+  assertEq([[], [0], [0, 1]], histories(3));
+  assertEq([0, 1, 2], readers(3));
+  assertEq(([0, 1, 2], [0, 1]), twoStates(3));
+  assertEq(
+    ([7, 0, 1], [7]),
+    (Set.toArray(extendSet(0, startSet)), Set.toArray(startSet))
+  );
+  assertEq([[0, 8], [0]], branchSets(0, Set.empty));
+  assertEq(2, points([(1, 2), (1, 2), (2, 1)]))
+})
+
+test("a write to a large result of a loop leaves the result as it was", () =>
+  let base = seenIn(Array.range(0, 600)) in
+  let more = Set.add(-1, base) in
+  let less = Set.delete(0, base) in
+    do {
+      assertEq(
+        (600, 601, 599),
+        (Set.size(base), Set.size(more), Set.size(less))
+      );
+      assertEq((false, true), (Set.has(-1, base), Set.has(0, base)));
+      assertEq(Array.range(0, 600), Set.toArray(base))
+    })
+
+let collLoop = (next, out, init) =>
+  "let f = (g, xs: Array<number>) => loop (i = 0, seen = ${init}) { i > 3 ? ${out} : recur(i + 1, ${next}) }"
+
+let setLoop = next => collLoop(next, "seen", "Set.empty")
+
+testEach("a loop writes to a Map or Set that it owns", [
+  { label: "Set.add", src: setLoop("Set.add(i, seen)"), want: "seen.add(i);" },
+  { label: "a pipe", src: setLoop("seen |> Set.add(i)"), want: "seen.add(i);" },
+  {
+    label: "Map.set",
+    src: collLoop("Map.set(i, Map.size(seen), seen)", "seen", "#{}"),
+    want: "seen.set(i, _Map_size(seen));"
+  },
+  {
+    label: "a branch",
+    src: setLoop("Set.has(i, seen) ? seen : Set.add(i, seen)"),
+    want: "? seen : seen.add(i)"
+  },
+  {
+    label: "a start value with members",
+    src: collLoop("Set.add(i, seen)", "seen", "Set.fromArray(xs)"),
+    want: "seen.add(i);"
+  },
+  {
+    label: "a self tail call",
+    src: "let go = (i: number, seen: Set<number>) => i > 3 ? seen : go(i + 1, Set.add(i, seen))\nlet out = go(0, Set.empty)",
+    want: "seen.add(i);"
+  }
+], c => {
+  has(c.want, js(c.src));
+  has("return _built(seen);", js(c.src));
+  has(c.want, ts(c.src))
+})
+
+test("each place where a Map or Set leaves the loop has a mark", () => {
+  has(
+    "return [_built(seen), _Set_size(seen), g(_built(seen))];",
+    js(
+      collLoop(
+        "Set.add(i, seen)",
+        "(seen, Set.size(seen), g(seen))",
+        "Set.empty"
+      )
+    )
+  );
+  has(
+    "return _built(t);",
+    js(
+      "let f = loop (i = 0, seen = Set.empty) { let t = seen in i > 3 ? t : recur(i + 1, Set.add(i, t)) }"
+    )
+  );
+  lacks(
+    "_built",
+    js(collLoop("Set.add(i, seen)", "Set.size(seen)", "Set.empty"))
+  );
+  lacks("_built", js(collLoop("seen ++ [i]", "seen", "[]")))
+})
+
+testEach("a loop copies a Map or Set that other code may hold", [
+  {
+    label: "the start value has a name",
+    src: collLoop("Set.add(i, seen)", "seen", "g")
+  },
+  {
+    label: "an unknown function gets it",
+    src: setLoop("Set.add(g(seen) ? 1 : 2, seen)")
+  },
+  {
+    label: "a closure reads it",
+    src: setLoop("Set.add(g(() => Set.size(seen)) ? 1 : 2, seen)")
+  },
+  {
+    label: "it is a default value",
+    src: collLoop("Map.set(i, 1, Map.getOr(seen, i, g))", "seen", "Map.empty")
+  },
+  {
+    label: "a branch gives a value from other code",
+    src: setLoop("i == 1 ? g : Set.add(i, seen)")
+  },
+  {
+    label: "a later argument reads it",
+    src: "let f = loop (seen = Set.empty, n = 0) { n > 3 ? seen : recur(Set.add(n, seen), Set.size(seen) + n) }"
+  },
+  {
+    label: "a key may be an object",
+    src: "let f = (xs: Array<(number, number)>) => loop (i = 0, seen = Set.empty) { switch Array.get(i, xs) { | None => seen | Some(x) => recur(i + 1, Set.add(x, seen)) } }"
+  },
+  {
+    label: "a key has any type",
+    src: "let f = xs => loop (i = 0, seen = Set.empty) { switch Array.get(i, xs) { | None => seen | Some(x) => recur(i + 1, Set.add(x, seen)) } }"
+  },
+  {
+    label: "one caller gives a name",
+    src: "let go = (i: number, seen: Set<number>) => i > 3 ? seen : go(i + 1, Set.add(i, seen))\nlet s = Set.fromArray([1])\nlet out = (go(0, Set.empty), go(0, s))"
+  },
+  {
+    label: "the function is exported",
+    src: "export let go = (i: number, seen: Set<number>) => i > 3 ? seen : go(i + 1, Set.add(i, seen))\nlet out = go(0, Set.empty)"
+  },
+  {
+    label: "the function gives it to another call of itself",
+    src: "let go = (i: number, seen: Set<number>) => i > 3 ? [seen] : i == 1 ? go(i + 1, seen) ++ [seen] : go(i + 1, Set.add(i, seen))\nlet out = go(0, Set.empty)"
+  }
+], c => {
+  lacks(".add(", js(c.src));
+  lacks(".set(", js(c.src))
 })
