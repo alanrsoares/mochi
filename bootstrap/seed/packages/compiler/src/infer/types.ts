@@ -98,6 +98,7 @@ import {
   _Array_concat,
   _Array_flatMap,
   _Array_get,
+  _Array_mapIndexed,
   _Array_prepend,
   _Array_tail,
   _Map_get,
@@ -795,34 +796,14 @@ const resolveRow = (r: Row, st: St): Row => {
   }
 };
 const zonk$ = (t: Ty, st: St): Ty => {
-  const $match = resolve$(t, st);
+  const $match = zonked(t, st);
   switch ($match._tag) {
-    case "TyVar": {
-      const { id } = $match;
-      return tVar(id);
+    case "Some": {
+      const { value: z } = $match;
+      return z;
     }
-    case "TyCon": {
-      const { name, args } = $match;
-      return tCon$(
-        name,
-        map((a: Ty) => zonk$(a, st), args),
-      );
-    }
-    case "TyFn": {
-      const { from, to } = $match;
-      return tArrow$(zonk$(from, st), zonk$(to, st));
-    }
-    case "TyRecord": {
-      const { row } = $match;
-      return tRecord(zonkRow(row, st));
-    }
-    case "TySingleton": {
-      const { base, value } = $match;
-      return TySingleton(base, value);
-    }
-    case "TyOneOf": {
-      const { members } = $match;
-      return tUnion(map((m: Ty) => zonk$(m, st), members));
+    case "None": {
+      return t;
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -831,18 +812,227 @@ const zonk$ = (t: Ty, st: St): Ty => {
 };
 /**
  * Fully apply the substitution ("zonk") — for display and assertions.
+ * A type with no solved variable comes back as it is, not as a copy: most
+ * types are large solved records, and inference zonks the type of each node.
  */
 export const zonk: _Curry<[t: Ty, st: St], Ty> = _curry(2, zonk$);
-const zonkRow = (row: Row, st: St): Row => {
-  const $match = resolveRow(row, st);
+/**
+ * The zonked form of `t`, or `None` when no variable in it is solved. One walk
+ * finds the solved variables and builds the new type, so the cost stays linear
+ * in the size of the type, also when the solved variable is deep inside.
+ */
+const zonked = (t: Ty, st: St): Option<Ty> => {
+  const $match = t;
   switch ($match._tag) {
-    case "RowExtend": {
-      const { label, fieldType, optional, rest } = $match;
-      return rField$(label, zonk$(fieldType, st), zonkRow(rest, st), optional);
+    case "TyVar": {
+      const { id } = $match;
+      const $match$ = idGet(id, st.tv);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: next } = $match$;
+          return Some(zonk$(resolve$(next, st), st)) as Option<Ty>;
+        }
+        case "None": {
+          return None as Option<Ty>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    case "TyCon": {
+      const { name, args } = $match;
+      const $match$ = zonkedArgs(args, 0, st);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: zs } = $match$;
+          return Some(tCon$(name, zs)) as Option<Ty>;
+        }
+        case "None": {
+          return None as Option<Ty>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      const $match$ = zonked(from, st);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: f } = $match$;
+          return Some(tArrow$(f, zonk$(to, st))) as Option<Ty>;
+        }
+        case "None": {
+          const $match$$ = zonked(to, st);
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: r } = $match$$;
+              return Some(tArrow$(from, r)) as Option<Ty>;
+            }
+            case "None": {
+              return None as Option<Ty>;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      const $match$ = zonkedRow(row, st);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: r } = $match$;
+          return Some(tRecord(r)) as Option<Ty>;
+        }
+        case "None": {
+          return None as Option<Ty>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    case "TySingleton": {
+      return None as Option<Ty>;
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      const $match$ = zonkedArgs(members, 0, st);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: ms } = $match$;
+          return Some(tUnion(ms)) as Option<Ty>;
+        }
+        case "None": {
+          return None as Option<Ty>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     default: {
-      const r = $match;
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const zonkedArgs = (args: Ty[], i: number, st: St): Option<Ty[]> => {
+  let $args = args;
+  let $i = i;
+  let $st = st;
+  while (true) {
+    const args = $args,
+      i = $i,
+      st = $st;
+    if (Number.isInteger(i) && i >= 0 && i < args.length) {
+      {
+        const $loopMatch = args[i];
+        {
+          const a = $loopMatch;
+          {
+            const $loopMatch = zonked(a, st);
+            if ($loopMatch._tag === "Some") {
+              const { value: z } = $loopMatch;
+              return Some(
+                _Array_mapIndexed(
+                  _curry(2, (b: Ty, j: number) => (j < i ? b : j === i ? z : zonk$(b, st))),
+                  args,
+                ),
+              ) as Option<Ty[]>;
+            }
+            if ($loopMatch._tag === "None") {
+              const $recur0 = args;
+              const $recur1 = i + 1;
+              const $recur2 = st;
+              $args = $recur0;
+              $i = $recur1;
+              $st = $recur2;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+    } else {
+      return None as Option<Ty[]>;
+    }
+  }
+};
+const zonkRow = (row: Row, st: St): Row => {
+  const $match = zonkedRow(row, st);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: r } = $match;
       return r;
+    }
+    case "None": {
+      return row;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const zonkedRow = (row: Row, st: St): Option<Row> => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowEmpty": {
+      return None as Option<Row>;
+    }
+    case "RowVar": {
+      const { id } = $match;
+      const $match$ = idGet(id, st.rv);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: next } = $match$;
+          return Some(zonkRow(resolveRow(next, st), st)) as Option<Row>;
+        }
+        case "None": {
+          return None as Option<Row>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    case "RowExtend": {
+      const { label, fieldType, optional, rest } = $match;
+      const $match$ = zonked(fieldType, st);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: f } = $match$;
+          return Some(rField$(label, f, zonkRow(rest, st), optional)) as Option<Row>;
+        }
+        case "None": {
+          const $match$$ = zonkedRow(rest, st);
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: r } = $match$$;
+              return Some(rField$(label, fieldType, r, optional)) as Option<Row>;
+            }
+            case "None": {
+              return None as Option<Row>;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
     }
   }
 };

@@ -64,7 +64,7 @@ Microseconds, median of 6 fresh processes, Bun 1.5.0 and Node 26.15.0, on an App
   not do that for the direct call. On Bun it went from 1.31 to 0.76.
 - An optional read from records with two fields is about 4% slower on Node, and is then equal
   to the handwritten JavaScript.
-- The emitted text is longer: the seed bundles grow by about 5%.
+- The emitted text is longer: the seed bundles grow by 5% to 8%.
 
 ## Rejected
 
