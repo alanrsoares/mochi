@@ -14,7 +14,7 @@ import {
 } from "@mochi/compiler/compile/sync";
 import { defaultOptions } from "@mochi/compiler/extensions";
 import { loadGraph } from "@mochi/compiler/graph";
-import { compileGraph } from "@mochi/compiler/module";
+import { buildModulesTsWith, compileGraph } from "@mochi/compiler/module";
 import { format } from "@mochi/dx/format";
 import { jsCases } from "./bench-js";
 import { wasmAstCases } from "./bench-wasm";
@@ -112,6 +112,8 @@ const singleCases = (root: string, rel: string): BenchCase[] => {
   }));
 };
 
+const DRIVER = "packages/cli/src/driver.mochi";
+
 /** Wall-time suites for `bun run bench`: real-sized inputs. */
 export const SUITES: Record<string, BenchSuite> = {
   js: {
@@ -145,8 +147,18 @@ export const SUITES: Record<string, BenchSuite> = {
     cases: async (root) => SINGLE_FILES.flatMap((rel) => singleCases(root, rel)),
   },
   compile: {
-    describe: "load and compile the packages/cli/src/driver.mochi module graph",
-    cases: (root) => compileCases(root, "packages/cli/src/driver.mochi", "compile"),
+    describe: "load, compile and build as TypeScript the packages/cli/src/driver.mochi graph",
+    cases: async (root) => [
+      ...(await compileCases(root, DRIVER, "compile")),
+      {
+        name: "compile: build ts",
+        run: () =>
+          expectOk(
+            buildModulesTsWith(join(root, DRIVER), "@mochi/compiler/runtime", defaultOptions),
+            "build ts",
+          ),
+      },
+    ],
   },
   wasm: {
     describe: "wasm vs the JS and TS backends on AST kernels: variants, then span records",

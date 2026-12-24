@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "ac2c7d193f619311985b1f7df9d3cf642927cd25",
+  "sourceRevision": "971a79096e4a1887f62e24a615bc78eb0d91c5fe",
   "emitted": {
     "compile-host-types.d.ts": "e8d40ebdf1da4f0484bced06bb07e57bf45d6710488ab0bf09b51da1e45b200f",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -45,7 +45,7 @@
     "packages/compiler/src/compile/compile.ts": "be9dc5d162fa7c57f3b3881ed44bffe4cfefb8233b1892b938848f98a35790e1",
     "packages/compiler/src/doc/doc.ts": "fa6f6feb23f320241545f90a8d90ee63ed8c86d7ae9e7cd3370dc60b49cb6ac2",
     "packages/compiler/src/dts/dts.ts": "0045132c5110f8ada0194d2af52f01977ea688a295c0736e0d26d480d1a69b58",
-    "packages/compiler/src/dts/ts-types.ts": "4120999562df1c28c58f624298e1b67c7c2c90ba569bc5f21a1dfb86063ce03b",
+    "packages/compiler/src/dts/ts-types.ts": "ced01c9ff2fb42b83bd9ae5987f3eb7a92249cc3493f6ef98e1b950d505dbf41",
     "packages/compiler/src/errors/suggest.ts": "ef6f272dbf99f3dbed7b3c0c0cb4a08741dbb0b5ec704b77e3fab991eba906ff",
     "packages/compiler/src/extensions/extensions.ts": "a6f74fbec5c6dcb2498b5040e6072ced74a98f6bcf35a5c3685698b8dbd5d6d1",
     "packages/compiler/src/extensions/plugin.ts": "e4f3ab1b396a74b49b660ff495c87904988db783ac74a1cce2482b674787c68e",
@@ -183,7 +183,7 @@
     "packages/compiler/src/compile/compile.ts": "6b7e538d0d89d477f8013d4f3d0d8d1bc3ca09c46fd782e62ec6aa87091f3deb",
     "packages/compiler/src/doc/doc.ts": "2e0d774fe9adc8c8aea19b9d0774b4a5acfaf42d0dce7b38663124b9fbed8f27",
     "packages/compiler/src/dts/dts.ts": "c77057da5f8daf47dd3055565b5264f25af3c70a3425d129f51a9daaf9fa36ab",
-    "packages/compiler/src/dts/ts-types.ts": "6e6be93d6213b7e9c80f0d3f260bcecff5b6e287ace77b4a57b24832ef63354c",
+    "packages/compiler/src/dts/ts-types.ts": "dfc26dd5246a3aea456440239d7654083b5d6b565a85c30c6f01ce64bd2c6fbb",
     "packages/compiler/src/errors/suggest.ts": "f7a1923b3db186e2d53e797b48c93d02834cadc7572cea7496a837c196cb6aa5",
     "packages/compiler/src/extensions/extensions.ts": "0ca6864d83531fc26dffa72a92a5b86b36862a7aaef1b09c24f7729e02c1ad07",
     "packages/compiler/src/extensions/plugin.ts": "eccedba2b14308d4429a17d5115b849ee2ed3280f34f6057d7dc79938dcba4c0",
