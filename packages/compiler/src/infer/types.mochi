@@ -386,51 +386,70 @@ let resolveRow = (r, st: St) => switch r {
 /// Fully apply the substitution ("zonk") — for display and assertions.
 /// A type with no solved variable comes back as it is, not as a copy: most
 /// types are large solved records, and inference zonks the type of each node.
-export let zonk = (t, st: St) =>
-  let r = resolve(t, st) in hasBound(r, st) ? zonkHead(r, st) : r
-
-/// True when the substitution binds a variable of `t`. This walk makes no copy.
-/// `zonk` starts it again at each level above a solved variable, so its cost
-/// there grows with the depth of the type, not with the number of its fields.
-let hasBound = (t, st: St) => switch t {
-  | TyVar(id) => Option.isSome(idGet(id, st.tv))
-  | TyCon(_, args) => argsHaveBound(args, 0, st)
-  | TyFn(from, to) => hasBound(from, st) || hasBound(to, st)
-  | TyRecord(row) => rowHasBound(row, st)
-  | TySingleton(_, _) => false
-  | TyOneOf(members) => argsHaveBound(members, 0, st)
+export let zonk = (t, st: St) => switch zonked(t, st) {
+  | Some(z) => z
+  | None => t
 }
 
-let argsHaveBound = (args, i, st: St) => switch Array.get(i, args) {
-  | None => false
-  | Some(a) => hasBound(a, st) ? true : argsHaveBound(args, i + 1, st)
+/// The zonked form of `t`, or `None` when no variable in it is solved. One walk
+/// finds the solved variables and builds the new type, so the cost stays linear
+/// in the size of the type, also when the solved variable is deep inside.
+let zonked = (t, st: St) => switch t {
+  | TyVar(id) => switch idGet(id, st.tv) {
+      | Some(next) => Some(zonk(resolve(next, st), st))
+      | None => None
+    }
+  | TyCon(name, args) => switch zonkedArgs(args, 0, st) {
+      | Some(zs) => Some(tCon(name, zs))
+      | None => None
+    }
+  | TyFn(from, to) => switch zonked(from, st) {
+      | Some(f) => Some(tArrow(f, zonk(to, st)))
+      | None => switch zonked(to, st) {
+          | Some(r) => Some(tArrow(from, r))
+          | None => None
+        }
+    }
+  | TyRecord(row) => switch zonkedRow(row, st) {
+      | Some(r) => Some(tRecord(r))
+      | None => None
+    }
+  | TySingleton(_, _) => None
+  | TyOneOf(members) => switch zonkedArgs(members, 0, st) {
+      | Some(ms) => Some(tUnion(ms))
+      | None => None
+    }
 }
 
-let rowHasBound = (row, st: St) => switch row {
-  | RowEmpty => false
-  | RowVar(id) => Option.isSome(idGet(id, st.rv))
-  | RowExtend(_, fieldType, _, rest) => hasBound(fieldType, st)
-      ? true
-      : rowHasBound(rest, st)
+let zonkedArgs = (args, i, st: St) => switch Array.get(i, args) {
+  | None => None
+  | Some(a) => switch zonked(a, st) {
+      | Some(z) => Some(
+          args
+            |> Array.mapIndexed((b, j) => j < i ? b : j == i ? z : zonk(b, st))
+        )
+      | None => zonkedArgs(args, i + 1, st)
+    }
 }
 
-let zonkHead = (t, st: St) => switch t {
-  | TyVar(id) => tVar(id)
-  | TyCon(name, args) => tCon(name, args |> map(a => zonk(a, st)))
-  | TyFn(from, to) => tArrow(zonk(from, st), zonk(to, st))
-  | TyRecord(row) => tRecord(zonkRow(row, st))
-  | TySingleton(base, value) => TySingleton(base, value)
-  | TyOneOf(members) => tUnion(members |> map(m => zonk(m, st)))
+let zonkRow = (row, st: St) => switch zonkedRow(row, st) {
+  | Some(r) => r
+  | None => row
 }
 
-let zonkRow = (row, st: St) => switch resolveRow(row, st) {
-  | RowExtend(label, fieldType, optional, rest) => rField(
-      label,
-      zonk(fieldType, st),
-      zonkRow(rest, st),
-      optional
-    )
-  | r => r
+let zonkedRow = (row, st: St) => switch row {
+  | RowEmpty => None
+  | RowVar(id) => switch idGet(id, st.rv) {
+      | Some(next) => Some(zonkRow(resolveRow(next, st), st))
+      | None => None
+    }
+  | RowExtend(label, fieldType, optional, rest) => switch zonked(fieldType, st) {
+      | Some(f) => Some(rField(label, f, zonkRow(rest, st), optional))
+      | None => switch zonkedRow(rest, st) {
+          | Some(r) => Some(rField(label, fieldType, r, optional))
+          | None => None
+        }
+    }
 }
 
 // ---- occurs checks ----
