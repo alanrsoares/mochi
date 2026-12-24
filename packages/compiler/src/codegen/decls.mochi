@@ -211,7 +211,10 @@ export let genExtern = s => switch s {
             ? wrapped(words, raw)
             : wrappedHost(words, typeExpr, arity, callOf) in
             "import { ${imported} as ${raw} } from ${jsStringLit(modName)};\nconst ${name} = ${value};"
-        | None => imported == "default" && !Array.contains("curried", words)
+        | None => imported == "default" && !(Array.contains(
+            "curried",
+            words
+          ) && arity > 1)
             ? "import ${name} from ${jsStringLit(modName)};"
             : arrowArity(typeExpr) <= 1
             ? let spec = imported == name ? name : "${imported} as ${name}" in
