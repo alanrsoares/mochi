@@ -144,8 +144,9 @@ only where each of its variables has a letter in scope
 ([ADR 0248](adr/0248-the-typescript-backend-has-one-rule-for-a-written-type.md)). Both outputs share expression and
 pattern lowering, and both use native operators on numbers
 ([ADR 0171](adr/0171-native-operators-in-both-backends.md)). Inference marks an operator on
-vectors, and `infer/vectors.mochi` writes it as a record of number operators before any backend
-reads it ([ADR 0281](adr/0281-operators-on-vectors.md)). `==` on two values of
+vectors and each swizzle, and `infer/vectors.mochi` writes them as records of numbers before any
+backend reads them ([ADR 0281](adr/0281-operators-on-vectors.md),
+[ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)). `==` on two values of
 one closed record type compares the fields
 ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)); `%` calls the prelude's
 `mod`, which is floored. The main difference is that some generic nested patterns need a

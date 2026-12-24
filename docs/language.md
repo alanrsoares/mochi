@@ -16,9 +16,14 @@ means the prelude function, so a binding named `add` or `eq` does not change wha
 Unlike in JavaScript, `&&` and `||` have the same precedence and group from the left:
 `a || b && c` means `(a || b) && c`. Use parentheses when you mix them.
 
-`+`, `-`, `*` and the prefix `-` also take vectors: records of numbers with the fields `x, y`,
+`+`, `-`, `*`, `/` and the prefix `-` also take vectors: records of numbers with the fields `x, y`,
 `x, y, z` or `x, y, z, w` ([ADR 0281](adr/0281-operators-on-vectors.md)). `(p - c) * 2` works on
 each field. An operand of an unknown type is a number, and next to a vector it must have a type.
+
+A swizzle reads or writes several fields of a vector
+([ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)). `q.xz` is `{ x: q.x, y: q.z }`, and a
+read can repeat a letter, as in `q.xyy`. `{ ...q, xz: v }` is `{ ...q, x: v.x, z: v.y }`. The type of
+`q` must be known to be a vector: `q => q.xz` reads a field with the name `xz`.
 
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.

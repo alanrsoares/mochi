@@ -10,6 +10,7 @@ import {
   _Map_has,
   _Map_set,
   _Map_size,
+  _Option_isSome,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -36,6 +37,7 @@ import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";
 import { mapChildren, mapStmtExprs } from "../ast/walk";
 import * as Types from "./types";
+import { swizzleCall, updateCall } from "./vectors";
 const mark$ = (e: Expr, value: string, st: St): St => ({
   ...st,
   marks: _Map_set(spanKey(exprSpan(e)), value, st.marks),
@@ -55,20 +57,34 @@ const withMarks = (marks: Map<string, string>, e: Expr): Expr =>
           ))(_v)
       : _v._tag === "EField"
         ? (({ target, name, optional, span: sp }) =>
-            Ast.EField(target, name, optional || _Map_has(spanKey(sp), marks), sp))(_v)
-        : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "op"
-          ? (({ fn, args, span: sp }) =>
-              Ast.ECall(
-                fn,
-                args,
-                Some(_Option_unwrapOr("op", _Map_get(spanKey(sp), marks))) as Option<string>,
-                sp,
+            ((_v) =>
+              _v._tag === "Some" && _v.value === "swizzle"
+                ? swizzleCall(target, name, sp)
+                : ((found) => Ast.EField(target, name, optional || _Option_isSome(found), sp))(_v))(
+              _Map_get(spanKey(sp), marks),
+            ))(_v)
+        : _v._tag === "ERecord" && _v.spread._tag === "Some"
+          ? ((record) =>
+              (({ span: sp }) => (_Map_has(spanKey(sp), marks) ? updateCall(record, sp) : record))(
+                record,
               ))(
-              _v as Extract<Expr, { _tag: "ECall" }> & {
-                origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+              _v as Extract<Expr, { _tag: "ERecord" }> & {
+                spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
               },
             )
-          : ((other) => other)(_v))(mapChildren(e, (x: Expr) => withMarks(marks, x)));
+          : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "op"
+            ? (({ fn, args, span: sp }) =>
+                Ast.ECall(
+                  fn,
+                  args,
+                  Some(_Option_unwrapOr("op", _Map_get(spanKey(sp), marks))) as Option<string>,
+                  sp,
+                ))(
+                _v as Extract<Expr, { _tag: "ECall" }> & {
+                  origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+                },
+              )
+            : ((other) => other)(_v))(mapChildren(e, (x: Expr) => withMarks(marks, x)));
 const applyMarks$ = (stmts: Stmt[], marks: Map<string, string>): Stmt[] =>
   _Map_size(marks) === 0 ? stmts : mapStmtExprs((e: Expr) => withMarks(marks, e), stmts);
 export const applyMarks: _Curry<[stmts: Stmt[], marks: Map<string, string>], Stmt[]> = _curry(

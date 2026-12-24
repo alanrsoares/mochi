@@ -1,9 +1,13 @@
-// Operators on vectors (ADR 0281). A vector is a closed record of numbers with
-// the fields `x, y`, `x, y, z` or `x, y, z, w`.
+// Operators on vectors (ADR 0281) and swizzles (ADR 0282). A vector is a closed
+// record of numbers with the fields `x, y`, `x, y, z` or `x, y, z, w`.
 //
-// Inference finds the operators and marks each call. `lowerVectors` then writes a
-// marked call as a record of number operators, so a backend needs to know nothing
-// about vectors. A backend with its own vectors can read the mark instead.
+// Inference finds the nodes and marks them. `lowerVectors` then writes a marked
+// node as a record of numbers, so a backend needs to know nothing about vectors.
+// A backend with its own vectors can read the mark instead:
+//
+// - an operator is a call with the origin `op xyz vn`;
+// - `q.xz` is the call `xz(q)` with the origin `swizzle`;
+// - `{ ...q, xz: v }` is a call with the origin `update` and the record as its argument.
 
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, synSpan } from "../ast/spans.mochi"
@@ -20,7 +24,7 @@ import {
 } from "./types.mochi"
 
 /// The prelude functions whose operators take vectors.
-export let vectorOps = Set.fromArray(["add", "sub", "mul", "negate"])
+export let vectorOps = Set.fromArray(["add", "sub", "mul", "div", "negate"])
 
 let isNumber = t => switch t {
   | Types.TyCon("number", _) => true
@@ -58,6 +62,27 @@ export let vectorTy = fields =>
       |> Array.reduce((row, label) => rExtend(label, tNumber, row), RowEmpty)
   )
 
+let allIn = (letters, name) =>
+  Str.split("", name) |> Array.every(letter => Str.contains(letter, letters))
+
+/// Can `name` be a swizzle: two to four of the letters `xyzw`?
+export let isSwizzle = name =>
+  let count = Str.length(name) in count > 1 && count < 5 && allIn("xyzw", name)
+
+/// The type of the swizzle `name` on a vector with these fields.
+export let swizzleTy = (fields, name) =>
+  isSwizzle(name) && allIn(fields, name)
+    ? Some(vectorTy(Str.slice(0, Str.length(name), "xyzw")))
+    : None
+
+/// `q.xz` as a marked call.
+export let swizzleCall = (target, name, sp) =>
+  Ast.ECall(Ast.ERef(name, sp), [target], Some("swizzle"), sp)
+
+/// `{ ...q, xz: v }` as a marked call.
+export let updateCall = (record, sp) =>
+  Ast.ECall(Ast.ERef("update", sp), [record], Some("update"), sp)
+
 // The mark is the `origin` of the call: `op`, the fields, and for each operand `v`
 // (a vector) or `n` (a number), as in `op xyz vn`.
 export let vectorMark = (fields, operands: [bool]) =>
@@ -81,13 +106,16 @@ let isAtom = e => switch e {
   | _ => false
 }
 
+// An operator or a swizzle: field `i` of it needs no record.
 let isMarked = e => switch e {
+  | Ast.ECall(_, _, Some("swizzle"), _) => true
   | Ast.ECall(_, _, origin, _) => Option.isSome(readMark(origin))
   | _ => false
 }
 
 // The operands of a tree of marked calls that are not atoms, from left to right.
 let boundOperands = e => switch e {
+  | Ast.ECall(_, [target], Some("swizzle"), _) => isAtom(target) ? [] : [target]
   | Ast.ECall(_, args, _, _) when isMarked(e) => args
       |> Array.flatMap(boundOperands)
   | _ => isAtom(e) ? [] : [e]
@@ -101,8 +129,22 @@ let callSpan = (at, i) => synSpan(at, 4 * i)
 let calleeSpan = (at, i) => synSpan(at, 4 * i + 1)
 let operandSpan = (at, i, k) => synSpan(at, 4 * i + 2 + k)
 
-// Field `i` of a marked call, as an operator on numbers.
+// Field `i` of a swizzle is numbered at the token of its name, and of a value in an
+// update at the token of the field.
+let letterSpan = (name, sp: Ast.Span, i) =>
+  synSpan({ start: sp.end - Str.length(name), end: sp.end }, i)
+
+// `e`, or the name that `bound` gives it.
+let atomOf = e => isAtom(e) ? e : Ast.ERef(tempOf(e), exprSpan(e))
+
+// Field `i` of a marked call, as a number.
 let component = (e, i, field) => switch e {
+  | Ast.ECall(Ast.ERef(name, _), [target], Some("swizzle"), sp) => Ast.EField(
+      atomOf(target),
+      Str.slice(i, i + 1, name),
+      false,
+      letterSpan(name, sp, i)
+    )
   | Ast.ECall(Ast.ERef(name, at), args, origin, _) => switch readMark(origin) {
       | Some(mark) => Ast.ECall(
           Ast.ERef(name, calleeSpan(at, i)),
@@ -126,37 +168,96 @@ let componentArgs = (operands, args, i, field, at, k) => switch (operands, args)
 let componentArg = (kind, arg, i, field, sp) =>
   isMarked(arg)
     ? component(arg, i, field)
-    : let value = isAtom(arg) ? arg : Ast.ERef(tempOf(arg), exprSpan(arg)) in
+    : let value = atomOf(arg) in
       kind == "v" ? Ast.EField(value, field, false, sp) : value
 
-/// `e` with each marked call as a record of number operators. A tree of marked
+// `body` in a scope that has a name for each of `operands`, in order.
+let bound = (operands, body, sp) =>
+  operands
+    |> Array.reverse
+    |> Array.reduce(
+      (inner, operand) =>
+        Ast.ELetIn(
+          tempOf(operand),
+          exprSpan(operand),
+          None,
+          lowerVectors(operand),
+          inner,
+          sp
+        ),
+      body
+    )
+
+// A tree of marked calls as one record with these fields.
+let lowerTree = (e, fields, sp) =>
+  bound(
+    boundOperands(e),
+    Ast.ERecord(
+      fields
+        |> Array.mapIndexed((name, i) =>
+          { name, nameSpan: sp, value: component(e, i, name) }),
+      None,
+      sp
+    ),
+    sp
+  )
+
+// The fields that `f` of an update writes, with `value` for its value.
+let writes = (f: Ast.Field, value) =>
+  isSwizzle(f.name)
+    ? Str.split("", f.name)
+      |> Array.mapIndexed((name, i) =>
+        {
+          name,
+          nameSpan: f.nameSpan,
+          value: Ast.EField(
+            value,
+            Str.slice(i, i + 1, "xyzw"),
+            false,
+            synSpan(f.nameSpan, i)
+          )
+        })
+    : [{ ...f, value }]
+
+// `{ ...q, xz: v }` as `{ ...q, x: v.x, z: v.y }`. When a swizzle needs a name for its
+// value, all the parts get one, so they run in the order of the source.
+let lowerUpdate = (fields: [Ast.Field], base, sp) =>
+  fields |> Array.every(f => !isSwizzle(f.name) || isAtom(f.value))
+    ? Ast.ERecord(
+      fields |> Array.flatMap(f => writes(f, lowerVectors(f.value))),
+      Some(lowerVectors(base)),
+      sp
+    )
+    : bound(
+      [base, ...fields |> map((f: Ast.Field) => f.value)]
+        |> Array.filter(e => !isAtom(e)),
+      Ast.ERecord(
+        fields |> Array.flatMap(f => writes(f, atomOf(f.value))),
+        Some(atomOf(base)),
+        sp
+      ),
+      sp
+    )
+
+/// `e` with each marked call as a record of numbers. A tree of marked
 /// calls makes one record. An operand that is not a name, a field path or a number
 /// gets a name first, from left to right, so it runs once:
 ///
 /// `f(p) * 2 + q` is `let $v0 = f(p) in { x: $v0.x * 2 + q.x, … }`.
 export let lowerVectors = e => switch e {
+  | Ast.ECall(_, [Ast.ERecord(fields, Some(base), _)], Some("update"), sp) => lowerUpdate(
+      fields,
+      base,
+      sp
+    )
+  | Ast.ECall(Ast.ERef(name, _), _, Some("swizzle"), sp) => lowerTree(
+      e,
+      Str.split("", Str.slice(0, Str.length(name), "xyzw")),
+      sp
+    )
   | Ast.ECall(_, _, origin, sp) => switch readMark(origin) {
       | None => mapChildren(e, lowerVectors)
-      | Some(mark) => boundOperands(e)
-          |> Array.reverse
-          |> Array.reduce(
-            (body, operand) =>
-              Ast.ELetIn(
-                tempOf(operand),
-                exprSpan(operand),
-                None,
-                lowerVectors(operand),
-                body,
-                sp
-              ),
-            Ast.ERecord(
-              mark.fields
-                |> Array.mapIndexed((name, i) =>
-                  { name, nameSpan: sp, value: component(e, i, name) }),
-              None,
-              sp
-            )
-          )
+      | Some(mark) => lowerTree(e, mark.fields, sp)
     }
   | _ => mapChildren(e, lowerVectors)
 }
@@ -168,6 +269,14 @@ export let lowerStmtVectors = stmts => stmts |> mapStmtExprs(lowerVectors)
 export let vectorTys = e =>
   let inner = children(e) |> Array.flatMap(vectorTys) in
     switch e {
+      | Ast.ECall(Ast.ERef(name, _), _, Some("swizzle"), sp) => letterTys(name, i =>
+          letterSpan(name, sp, i))
+          ++ inner
+      | Ast.ECall(_, [Ast.ERecord(fields, _, _)], Some("update"), _) => (fields
+          |> Array.filter(f => isSwizzle(f.name))
+          |> Array.flatMap((f: Ast.Field) =>
+            letterTys(f.name, i => synSpan(f.nameSpan, i))))
+          ++ inner
       | Ast.ECall(Ast.ERef(_, at), args, origin, _) => switch readMark(origin) {
           | Some(mark) => mark.fields
               |> Array.mapIndexed((_, i) => nodeTys(at, i, args))
@@ -179,6 +288,9 @@ export let vectorTys = e =>
     }
 
 let typeAt = (span, ty) => { span, ty, sym: None }
+
+let letterTys = (name, spanAt) =>
+  Str.split("", name) |> Array.mapIndexed((_, i) => typeAt(spanAt(i), tNumber))
 
 let nodeTys = (at, i, args) =>
   [

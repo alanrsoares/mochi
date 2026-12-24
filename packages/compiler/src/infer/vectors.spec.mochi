@@ -6,6 +6,7 @@ import { typedProgram } from "../compile/compile.mochi"
 import { showType, TyRecord } from "./types.mochi"
 import {
   lowerStmtVectors,
+  swizzleTy,
   vectorFields,
   vectorMark,
   vectorTy,
@@ -31,6 +32,15 @@ test("other fields are no vector", () =>
 test("a mark tells the fields and the kind of each operand", () =>
   assertEq("op xyz vn", vectorMark("xyz", [true, false])))
 
+testEach("the type of a swizzle", [
+  { name: "xz", want: Some("{ x: number, y: number }") },
+  { name: "zzzz", want: Some(showType(vectorTy("xyzw"))) },
+  { name: "x", want: None },
+  { name: "xw", want: None },
+  { name: "rg", want: None },
+  { name: "xyzxy", want: None }
+], c => assertEq(c.want, swizzleTy("xyz", c.name) |> Option.map(showType)))
+
 let nodes = e => [e, ...children(e) |> Array.flatMap(nodes)]
 
 let V = "type V = { x: number, y: number }\n"
@@ -44,6 +54,14 @@ testEach("each node that the lowering makes has one type", [
   {
     label: "calls",
     src: "let f = (a: V, g: V -> V) => g(a + g(a)) * a.x - g(a)"
+  },
+  {
+    label: "swizzles",
+    src: "let f = (a: V, g: V -> V) => (a.yx - g(a).xxyy.xw) / a.xx.yx"
+  },
+  {
+    label: "updates",
+    src: "let f = (a: V, g: V -> V) => { ...g(a), yx: { ...a, xy: g(a) } * 2 }"
   }
 ], c => switch typedProgram(V ++ c.src) {
   | Err(_) => assertEq("a typed program", c.src)

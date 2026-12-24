@@ -1,4 +1,4 @@
-// `+`, `-` and `*` on vectors (ADR 0281). The conformance case `runtime-vectors`
+// `+`, `-`, `*` and `/` on vectors (ADR 0281), and swizzles (ADR 0282). The conformance case `runtime-vectors`
 // has the values on each backend.
 import { assertEq, check, float, pair, test, testEach } from "@mochi/test"
 import { errorOf, js, typeOf } from "./support.mochi"
@@ -62,10 +62,56 @@ testEach("what is not a vector", [
     label: "a field that is not a number",
     src: "let f = (c: { x: number, y: string }) => c + c",
     want: "type: cannot unify number with { x: number, y: string }"
-  },
-  {
-    label: "a division",
-    src: "${vecs}) => v / 2",
-    want: "type: cannot unify number with { x: number, y: number }"
   }
 ], c => assertEq(c.want, errorOf(c.src)))
+
+let V3 = "type V = { x: number, y: number, z: number }\n"
+
+let xyz = "{ x: number, y: number, z: number }"
+
+testEach("a swizzle has the type of a vector of its length", [
+  { src: "let f = (q: V) => q.xz", want: "${xyz} -> { x: number, y: number }" },
+  { src: "let f = (q: V) => q.xyy", want: "${xyz} -> ${xyz}" },
+  { src: "let f = (q: V) => { ...q, zy: q.xy }", want: "${xyz} -> ${xyz}" }
+], c => assertEq(c.want, typeOf("f", V3 ++ c.src)))
+
+testEach("the emit of a swizzle", [
+  // Without a type, it is a field of that name.
+  { src: "let f = q => q.xz + 1", want: "const f = (q) => (q.xz + 1);" },
+  {
+    src: "let f = (q: V) => q.xz * 2",
+    want: "const f = (q) => ({ x: (q.x * 2), y: (q.z * 2) });"
+  },
+  {
+    src: "let f = (q: V, v: { x: number, y: number }) => { ...q, zy: v }",
+    want: "const f = (q, v) => ({ ...q, z: v.x, y: v.y });"
+  }
+], c => assertEq(c.want, Str.trim(js(V3 ++ c.src))))
+
+test("the parts of an update run in order, and each one once", () =>
+  assertEq(
+    "const f = (q, g) => { const $v79 = g(q); return (($v89) => (($v101) => ({ ...$v79, z: $v89.x, x: $v89.y, y: $v101 }))(g(q).z))((($v89) => ({ x: $v89.x, y: $v89.y }))(g(q))); };",
+    Str.trim(
+      js(
+        "${V3}let f = (q: V, g: V -> V) => { ...g(q), zx: g(q).xy, y: g(q).z }"
+      )
+    )
+  ))
+
+testEach("what is no swizzle", [
+  { src: "q.xw", want: "type: record missing field 'xw'" },
+  { src: "q.xyzxy", want: "type: record missing field 'xyzxy'" },
+  { src: "{ ...q, xw: q.xy }", want: "type: record missing field 'xw'" },
+  {
+    src: "{ ...q, xx: q.xy }",
+    want: "type: 'xx' writes a field a second time"
+  },
+  {
+    src: "{ ...q, xy: q.xy, y: 1 }",
+    want: "type: 'y' writes a field a second time"
+  },
+  {
+    src: "{ ...q, xy: 1 }",
+    want: "type: cannot unify { x: number, y: number } with number"
+  }
+], c => assertEq(c.want, errorOf("${V3}let f = (q: V) => ${c.src}")))

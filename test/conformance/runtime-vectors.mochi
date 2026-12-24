@@ -1,4 +1,4 @@
-// `+`, `-` and `*` on vectors (ADR 0281).
+// `+`, `-`, `*` and `/` on vectors (ADR 0281), and swizzles (ADR 0282).
 type Vec2 = { x: number, y: number }
 type Vec3 = { x: number, y: number, z: number }
 type Vec4 = { x: number, y: number, z: number, w: number }
@@ -32,3 +32,24 @@ let total = [p, c, p * c]
 
 let premultiplied = (color: Vec4, cover: number) => color * cover
 let four = premultiplied({ x: 1, y: 0.5, z: 0.25, w: 1 }, 0.5)
+
+let divided = [p / 2, 60 / c, c / p]
+
+let four2 : Vec4 = { x: 1, y: 2, z: 3, w: 4 }
+let read = { two: four2.wy, three: four2.zzx, all: four2.wzyx, again: c.zyx.xz }
+let inOperators = (c.xz - p.zy) * 2 + (p + c).yx / 4
+
+let turn = (v: Vec2) => { x: v.y, y: -v.x }
+let written = [
+  { ...p, xz: c.xy },
+  { ...p, zy: turn(p.xz), x: p.x + 9 },
+  { ...place(p, c, k), xy: p.yz * 2 },
+  { ...p, yzx: c },
+  { ...p, xy: turn({ ...p.xy, yx: turn(p.yz) }) }
+]
+
+/// A field with the name of a swizzle, on a record that is no vector.
+let named = { xy: 7, k: 1 }
+let own = { ...named, xy: named.xy + 1 }
+let xyOf = q => q.xy
+let ownRead = xyOf(own)
