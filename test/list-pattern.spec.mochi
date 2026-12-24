@@ -29,22 +29,22 @@ testEach("an array arm lowers to a length test", [
   {
     label: "literal element",
     src: "let f = xs => switch xs { | [0] => 1 | _ => 2 }",
-    want: "_v[0] === 0"
+    want: "$match[0] === 0"
   },
   {
     label: "empty",
     src: "let f = xs => switch xs { | [] => 0 | _ => 1 }",
-    want: "((_v) => _v.length === 0"
+    want: "if ($match.length === 0)"
   },
   {
     label: "cons length",
     src: "let f = xs => switch xs { | [] => 0 | [h, ...t] => h }",
-    want: "_v.length >= 1"
+    want: "$match.length >= 1"
   },
   {
     label: "cons binding",
     src: "let f = xs => switch xs { | [] => 0 | [h, ...t] => h }",
-    want: "([h, ...t]) =>"
+    want: "const [h, ...t] = $match;"
   }
 ], c => has(c.want, js(c.src)))
 

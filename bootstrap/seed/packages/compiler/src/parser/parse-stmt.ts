@@ -73,13 +73,16 @@ import {
 /**
  * `[a] -> r`: the one list parameter a `variadic` extern spreads (#166).
  */
-const isSpreadSig: (te: TypeExpr) => boolean = (te: TypeExpr) =>
-  ((_v) =>
-    _v._tag === "TyArrow" && _v.from._tag === "TyList" && _v.to._tag === "TyArrow"
-      ? false
-      : _v._tag === "TyArrow" && _v.from._tag === "TyList"
-        ? true
-        : false)(te);
+const isSpreadSig: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  if ($match._tag === "TyArrow" && $match.from._tag === "TyList" && $match.to._tag === "TyArrow") {
+    return false;
+  }
+  if ($match._tag === "TyArrow" && $match.from._tag === "TyList") {
+    return true;
+  }
+  return false;
+};
 const parseCtorField$ = (toks: LocTok[], pos: number): Result<[CtorField, number], PErr> => {
   const isLabel: boolean = ((_v) =>
     _v._tag === "TId" ? tokAt(toks, pos + 1).tok._tag === "TColon" : false)(tokAt(toks, pos).tok);
@@ -324,21 +327,31 @@ const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, n
 /**
  * Why a convention cannot have the signature `te`, if it cannot.
  */
-const conventionErr = (word: string, te: TypeExpr): Option<string> =>
-  ((_v) =>
-    _v === "get_index" && arrowArity(te) !== 2
-      ? (Some(
-          "'get_index' needs a signature of two parameters, like Obj -> string -> number",
-        ) as Option<string>)
-      : _v === "set_index" && arrowArity(te) !== 3
-        ? (Some(
-            "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
-          ) as Option<string>)
-        : _v === "variadic" && !isSpreadSig(te)
-          ? (Some(
-              "'variadic' needs a signature of one list parameter, like [number] -> number",
-            ) as Option<string>)
-          : (None as Option<string>))(word);
+const conventionErr = (word: string, te: TypeExpr): Option<string> => {
+  const $match = word;
+  if ($match === "get_index") {
+    if (arrowArity(te) !== 2) {
+      return Some(
+        "'get_index' needs a signature of two parameters, like Obj -> string -> number",
+      ) as Option<string>;
+    }
+  }
+  if ($match === "set_index") {
+    if (arrowArity(te) !== 3) {
+      return Some(
+        "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
+      ) as Option<string>;
+    }
+  }
+  if ($match === "variadic") {
+    if (!isSpreadSig(te)) {
+      return Some(
+        "'variadic' needs a signature of one list parameter, like [number] -> number",
+      ) as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
 /**
  * What follows `=` in an `extern`: the host module and the name in it.
  * A JS convention names a property, a global or a module. The ones in
@@ -374,24 +387,36 @@ const parseHost = (
   toks: LocTok[],
   pos: number,
   te: TypeExpr,
-): Result<[string, string, number], PErr> =>
-  ((_v) =>
-    _v._tag === "TId" && (({ value: word }) => isConvention(word))(_v)
-      ? (({ value: word }) =>
-          _Option_match(
-            conventionErr(word, te),
-            () => parseConvention(toks, pos),
-            (message) => errAt(message, tokAt(toks, pos)) as Result<[string, string, number], PErr>,
-          ))(_v)
-      : _Result_flatMap(
-          ([moduleName, p]) =>
-            _Result_flatMap(
-              ([importedName, p1]) =>
-                Ok(_tuple(moduleName, importedName, p1)) as Result<[string, string, number], PErr>,
-              expectStr(toks, p),
-            ),
-          expectStr(toks, pos),
-        ))(tokAt(toks, pos).tok);
+): Result<[string, string, number], PErr> => {
+  const $match = tokAt(toks, pos).tok;
+  if ($match._tag === "TId") {
+    const { value: word } = $match;
+    if (isConvention(word)) {
+      const $match$ = conventionErr(word, te);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: message } = $match$;
+          return errAt(message, tokAt(toks, pos)) as Result<[string, string, number], PErr>;
+        }
+        case "None": {
+          return parseConvention(toks, pos);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  }
+  return _Result_flatMap(
+    ([moduleName, p]) =>
+      _Result_flatMap(
+        ([importedName, p1]) =>
+          Ok(_tuple(moduleName, importedName, p1)) as Result<[string, string, number], PErr>,
+        expectStr(toks, p),
+      ),
+    expectStr(toks, pos),
+  );
+};
 /**
  * The words before the host, in any order, each one once.
  */
@@ -526,44 +551,53 @@ const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt,
 const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
-      ((_v) =>
-        _v._tag === "TStr"
-          ? (({ value: from }) =>
-              Ok(
-                _tuple(Ast.SImport([] as Name[], from, toEnd(start, toks, p + 1)), p + 1),
-              ) as Result<[Stmt, number], PErr>)(_v)
-          : _v._tag === "TStar"
-            ? _Result_flatMap(
-                (p1) =>
+    (p) => {
+      const $match = tokAt(toks, p).tok;
+      switch ($match._tag) {
+        case "TStr": {
+          const { value: from } = $match;
+          return Ok(
+            _tuple(Ast.SImport([] as Name[], from, toEnd(start, toks, p + 1)), p + 1),
+          ) as Result<[Stmt, number], PErr>;
+        }
+        case "TStar": {
+          return _Result_flatMap(
+            (p1) =>
+              _Result_flatMap(
+                ([alias, p2]) =>
                   _Result_flatMap(
-                    ([alias, p2]) =>
-                      _Result_flatMap(
-                        ([path, p3]) =>
-                          Ok(
-                            _tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3),
-                          ) as Result<[Stmt, number], PErr>,
-                        parseFrom(toks, p2),
-                      ),
-                    expectId(toks, p1),
+                    ([path, p3]) =>
+                      Ok(_tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3)) as Result<
+                        [Stmt, number],
+                        PErr
+                      >,
+                    parseFrom(toks, p2),
                   ),
-                expectWord("as", "in namespace import", toks, p + 1),
-              )
-            : _Result_flatMap(
-                (p1) =>
+                expectId(toks, p1),
+              ),
+            expectWord("as", "in namespace import", toks, p + 1),
+          );
+        }
+        default: {
+          return _Result_flatMap(
+            (p1) =>
+              _Result_flatMap(
+                ([names, p2]) =>
                   _Result_flatMap(
-                    ([names, p2]) =>
-                      _Result_flatMap(
-                        ([path, p3]) =>
-                          Ok(
-                            _tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3),
-                          ) as Result<[Stmt, number], PErr>,
-                        parseFrom(toks, p2),
-                      ),
-                    listTo(TRbrace as Tok, expectId, toks, p1),
+                    ([path, p3]) =>
+                      Ok(_tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3)) as Result<
+                        [Stmt, number],
+                        PErr
+                      >,
+                    parseFrom(toks, p2),
                   ),
-                expectTok(TLbrace as Tok, toks, p),
-              ))(tokAt(toks, p).tok),
+                listTo(TRbrace as Tok, expectId, toks, p1),
+              ),
+            expectTok(TLbrace as Tok, toks, p),
+          );
+        }
+      }
+    },
     expectTok(TImport as Tok, toks, pos),
   );
 };
@@ -724,43 +758,41 @@ const applyTag: <B>(
   stmts: Stmt[],
 ) => Result<Stmt[], PErr> = _curry(
   4,
-  <B>(key: string, doc: Option<string>, lt: { end: number; start: number } & B, stmts: Stmt[]) =>
-    ((_v) =>
-      _v.length >= 1 && _v[0]._tag === "SType"
-        ? (([
-            { name, nameSpan, params, ctors, alias, aliasType, exported, doc: d, span },
-            ...rest
-          ]) =>
-            length(ctors) === 0
-              ? (errAt("`@tag` applies to a variant type", lt) as Result<Stmt[], PErr>)
-              : (Ok(
-                  _Array_prepend(
-                    Ast.SType(
-                      name,
-                      nameSpan,
-                      params,
-                      map(
-                        (c: Ctor) => ({
-                          name: c.name,
-                          fields: c.fields,
-                          tagKey: key,
-                          tagLit: c.tagLit,
-                          span: c.span,
-                        }),
-                        ctors,
-                      ),
-                      alias,
-                      aliasType,
-                      exported,
-                      _Option_isSome(doc) ? doc : d,
-                      spanning(spanOf(lt), span),
-                    ),
-                    rest,
-                  ),
-                ) as Result<Stmt[], PErr>))(
-            _v as [Extract<Stmt[][number], { _tag: "SType" }>, ...Stmt[]],
-          )
-        : (errAt("`@tag` must precede a variant type", lt) as Result<Stmt[], PErr>))(stmts),
+  <B>(key: string, doc: Option<string>, lt: { end: number; start: number } & B, stmts: Stmt[]) => {
+    const $match = stmts;
+    if ($match.length >= 1 && $match[0]._tag === "SType") {
+      const [{ name, nameSpan, params, ctors, alias, aliasType, exported, doc: d, span }, ...rest] =
+        $match as [Extract<Stmt[][number], { _tag: "SType" }>, ...Stmt[]];
+      return length(ctors) === 0
+        ? (errAt("`@tag` applies to a variant type", lt) as Result<Stmt[], PErr>)
+        : (Ok(
+            _Array_prepend(
+              Ast.SType(
+                name,
+                nameSpan,
+                params,
+                map(
+                  (c: Ctor) => ({
+                    name: c.name,
+                    fields: c.fields,
+                    tagKey: key,
+                    tagLit: c.tagLit,
+                    span: c.span,
+                  }),
+                  ctors,
+                ),
+                alias,
+                aliasType,
+                exported,
+                _Option_isSome(doc) ? doc : d,
+                spanning(spanOf(lt), span),
+              ),
+              rest,
+            ),
+          ) as Result<Stmt[], PErr>);
+    }
+    return errAt("`@tag` must precede a variant type", lt) as Result<Stmt[], PErr>;
+  },
 );
 /**
  * The declaration at `pos`. The keywords before it are in `head`.
@@ -817,30 +849,32 @@ const parseStmt$ = (
     exported: exported,
     doc: lt.doc,
   });
-  return ((_v) =>
-    _v._tag === "TImport"
-      ? _Result_map(([s, p]: [Stmt, number]) => _tuple([s], p, tmp), parseImport(toks, pos))
-      : _v._tag === "TAt"
-        ? ((_v) =>
-            _v._tag === "TId" && _v.value === "tag"
-              ? _Result_flatMap(
-                  ([key, p]) =>
-                    _Result_flatMap(
-                      ([stmts, p2, tmp2]) =>
-                        _Result_map(
-                          (out: Stmt[]) => _tuple(out, p2, tmp2),
-                          applyTag(key, lt.doc, lt, stmts),
-                        ),
-                      parseStmt$(toks, p, tmp, hooks),
-                    ),
-                  parseAttr("tag", toks, pos),
-                )
-              : parseExprStmt(toks, pos, tmp, hooks))(tokAt(toks, pos + 1).tok)
-        : _v._tag === "TExport"
-          ? parseDecl(toks, pos + 1, headOf(true), tmp, hooks)
-          : _v._tag === "TType" || _v._tag === "TExtern" || _v._tag === "TLet"
-            ? parseDecl(toks, pos, headOf(false), tmp, hooks)
-            : parseExprStmt(toks, pos, tmp, hooks))(lt.tok);
+  const $match = lt.tok;
+  if ($match._tag === "TImport") {
+    return _Result_map(([s, p]: [Stmt, number]) => _tuple([s], p, tmp), parseImport(toks, pos));
+  }
+  if ($match._tag === "TAt") {
+    const $match$ = tokAt(toks, pos + 1).tok;
+    if ($match$._tag === "TId" && $match$.value === "tag") {
+      return _Result_flatMap(
+        ([key, p]) =>
+          _Result_flatMap(
+            ([stmts, p2, tmp2]) =>
+              _Result_map((out: Stmt[]) => _tuple(out, p2, tmp2), applyTag(key, lt.doc, lt, stmts)),
+            parseStmt$(toks, p, tmp, hooks),
+          ),
+        parseAttr("tag", toks, pos),
+      );
+    }
+    return parseExprStmt(toks, pos, tmp, hooks);
+  }
+  if ($match._tag === "TExport") {
+    return parseDecl(toks, pos + 1, headOf(true), tmp, hooks);
+  }
+  if ($match._tag === "TType" || $match._tag === "TExtern" || $match._tag === "TLet") {
+    return parseDecl(toks, pos, headOf(false), tmp, hooks);
+  }
+  return parseExprStmt(toks, pos, tmp, hooks);
 };
 export const parseStmt: _Curry<
   [

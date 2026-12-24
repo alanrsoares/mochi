@@ -40,17 +40,21 @@ const appliedDoc = (name: string, args: Doc[]): Doc =>
 const arrowDoc = (from: Doc, parenFrom: boolean, to: Doc): Doc =>
   group(cat([parenFrom ? delimited("(", ")", [from]) : from, txt(" ->"), indent(cat([line, to]))]));
 const orBar: Doc = cat([line, txt("| ")]);
-const unionDoc: (members: Doc[]) => Doc = (members: Doc[]) =>
-  ((_v) =>
-    _v.length === 0
-      ? txt("never")
-      : _v.length === 1
-        ? (([only]) => only)(_v)
-        : _v.length >= 1
-          ? (([first, ...rest]) => group(cat([first, indent(cat([orBar, join(orBar, rest)]))])))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(members);
+const unionDoc: (members: Doc[]) => Doc = (members: Doc[]) => {
+  const $match = members;
+  if ($match.length === 0) {
+    return txt("never");
+  }
+  if ($match.length === 1) {
+    const [only] = $match;
+    return only;
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return group(cat([first, indent(cat([orBar, join(orBar, rest)]))]));
+  }
+  throw new Error("non-exhaustive match");
+};
 const fieldHead = (name: string, optional: boolean): string => `${name}${optional ? "?" : ""}: `;
 const rowFields: (row: Row) => Doc[] = (row: Row) => {
   const $match = row;
@@ -87,14 +91,21 @@ const typeDoc: (t: Ty) => Doc = (t: Ty) => {
     }
     case "TyCon": {
       const { name, args } = $match;
-      return ((_v) =>
-        _v.length === 1 && (([elem]) => name === "Array")(_v)
-          ? (([elem]) => cat([txt("["), typeDoc(elem), txt("]")]))(_v)
-          : _v.length === 0 && name === UNIT
-            ? txt("()")
-            : name === TUPLE
-              ? delimited("(", ")", map(typeDoc, args))
-              : appliedDoc(name, map(typeDoc, args)))(args);
+      const $match$ = args;
+      if ($match$.length === 1) {
+        const [elem] = $match$;
+        if (name === "Array") {
+          return cat([txt("["), typeDoc(elem), txt("]")]);
+        }
+      }
+      if ($match$.length === 0) {
+        if (name === UNIT) {
+          return txt("()");
+        }
+      }
+      return name === TUPLE
+        ? delimited("(", ")", map(typeDoc, args))
+        : appliedDoc(name, map(typeDoc, args));
     }
     case "TyFn": {
       const { from, to } = $match;

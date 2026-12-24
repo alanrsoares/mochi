@@ -173,123 +173,122 @@ const typeBodyD = (
   ctors: Ctor[],
   alias: Option<AliasField[]>,
   aliasType: Option<TypeExpr>,
-): Doc =>
-  ((_v) =>
-    _v[0]._tag === "Some"
-      ? (([{ value: fields }]) =>
-          cat([
-            txt(" = "),
-            braced(
-              "{",
-              "}",
-              map((f: AliasField) => txt(showAliasField(f)), fields),
-            ),
-          ]))(
-          _v as [
-            Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "Some" }>,
-            [Option<AliasField[]>, Option<TypeExpr>][1],
-          ],
-        )
-      : _v[0]._tag === "None" && _v[1]._tag === "Some"
-        ? (([, { value: te }]) => txt(` = ${showTypeExpr(te)}`))(
-            _v as [
-              Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
-              Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
-            ],
-          )
-        : _v[0]._tag === "None" && _v[1]._tag === "None"
-          ? ((arms: Doc[]) => cat([txt(" ="), indent(cat(arms))]))(
-              map(
-                (c: Ctor) =>
-                  cat([hardline, withComments(ctx.notes, CTOR, c.span, txt(`| ${ctorText(c)}`))]),
-                ctors,
-              ),
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_tuple(alias, aliasType));
+): Doc => {
+  const $match = _tuple(alias, aliasType);
+  if ($match[0]._tag === "Some") {
+    const [{ value: fields }] = $match as [
+      Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "Some" }>,
+      [Option<AliasField[]>, Option<TypeExpr>][1],
+    ];
+    return cat([
+      txt(" = "),
+      braced(
+        "{",
+        "}",
+        map((f: AliasField) => txt(showAliasField(f)), fields),
+      ),
+    ]);
+  }
+  if ($match[0]._tag === "None" && $match[1]._tag === "Some") {
+    const [, { value: te }] = $match as [
+      Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
+      Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
+    ];
+    return txt(` = ${showTypeExpr(te)}`);
+  }
+  if ($match[0]._tag === "None" && $match[1]._tag === "None") {
+    const arms: Doc[] = map(
+      (c: Ctor) => cat([hardline, withComments(ctx.notes, CTOR, c.span, txt(`| ${ctorText(c)}`))]),
+      ctors,
+    );
+    return cat([txt(" ="), indent(cat(arms))]);
+  }
+  throw new Error("non-exhaustive match");
+};
 const exported: (isExported: boolean) => string = (isExported: boolean) =>
   isExported ? "export " : "";
-const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc =>
-  ((_v) =>
-    _v._tag === "SImport" && _v.names.length === 0
-      ? (({ from }) => txt(`import ${strLit(from)}`))(_v as Extract<Stmt, { _tag: "SImport" }>)
-      : _v._tag === "SImport"
-        ? (({ names, from }) =>
-            group(
-              cat([
-                txt("import "),
-                braced(
-                  "{",
-                  "}",
-                  map((n: Name) => txt(n.name), names),
-                ),
-                txt(` from ${strLit(from)}`),
-              ]),
-            ))(_v)
-        : _v._tag === "SImportNs"
-          ? (({ alias, from }) => txt(`import * as ${alias.name} from ${strLit(from)}`))(_v)
-          : _v._tag === "SType"
-            ? (({ name, params, ctors, alias, aliasType, exported: isExported }) =>
-                ((opaque: boolean) =>
-                  ((head: string) =>
-                    cat([
-                      ..._Option_mapOr(
-                        [] as Doc[],
-                        (tag: string) => [txt(tag), hardline],
-                        tagText(ctors),
-                      ),
-                      txt(head),
-                      opaque ? txt("") : typeBodyD(ctx, ctors, alias, aliasType),
-                    ]))(
-                    `${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}`,
-                  ))(length(ctors) === 0 && _Option_isNone(alias) && _Option_isNone(aliasType)))(_v)
-            : _v._tag === "SExtern"
-              ? (({
-                  name,
-                  params,
-                  typeExpr: te,
-                  module,
-                  imported,
-                  hostWords: words,
-                  exported: isExported,
-                }) =>
-                  txt(
-                    `${exported(isExported)}${externText(name, params, te, module, imported, words)}`,
-                  ))(_v)
-              : _v._tag === "SError"
-                ? (({ span: sp }) => verbatim(_Str_slice(sp.start, sp.end, ctx.src)))(_v)
-                : _v._tag === "SExpr"
-                  ? (({ value }) => exprD(ctx, value))(_v)
-                  : _v._tag === "SLet"
-                    ? (({ name, annot, value, exported: isExported }) =>
-                        ((ann: string) =>
-                          ((binder: string) =>
-                            assignD(ctx, `${exported(isExported)}let ${binder} =`, value))(
-                            _Str_startsWith("$", name)
-                              ? `{ ${_Str_join(", ", unit.fields)} }`
-                              : `${name}${ann}`,
-                          ))(
-                          _Option_match(
-                            annot,
-                            () => "",
-                            (te) => ` : ${showTypeExpr(te)}`,
-                          ),
-                        ))(_v)
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(unit.stmt);
+const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
+  const $match = unit.stmt;
+  if ($match._tag === "SImport" && $match.names.length === 0) {
+    const { from } = $match as Extract<Stmt, { _tag: "SImport" }>;
+    return txt(`import ${strLit(from)}`);
+  }
+  if ($match._tag === "SImport") {
+    const { names, from } = $match;
+    return group(
+      cat([
+        txt("import "),
+        braced(
+          "{",
+          "}",
+          map((n: Name) => txt(n.name), names),
+        ),
+        txt(` from ${strLit(from)}`),
+      ]),
+    );
+  }
+  if ($match._tag === "SImportNs") {
+    const { alias, from } = $match;
+    return txt(`import * as ${alias.name} from ${strLit(from)}`);
+  }
+  if ($match._tag === "SType") {
+    const { name, params, ctors, alias, aliasType, exported: isExported } = $match;
+    const opaque: boolean =
+      length(ctors) === 0 && _Option_isNone(alias) && _Option_isNone(aliasType);
+    const head: string = `${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}`;
+    return cat([
+      ..._Option_mapOr([] as Doc[], (tag: string) => [txt(tag), hardline], tagText(ctors)),
+      txt(head),
+      opaque ? txt("") : typeBodyD(ctx, ctors, alias, aliasType),
+    ]);
+  }
+  if ($match._tag === "SExtern") {
+    const {
+      name,
+      params,
+      typeExpr: te,
+      module,
+      imported,
+      hostWords: words,
+      exported: isExported,
+    } = $match;
+    return txt(`${exported(isExported)}${externText(name, params, te, module, imported, words)}`);
+  }
+  if ($match._tag === "SError") {
+    const { span: sp } = $match;
+    return verbatim(_Str_slice(sp.start, sp.end, ctx.src));
+  }
+  if ($match._tag === "SExpr") {
+    const { value } = $match;
+    return exprD(ctx, value);
+  }
+  if ($match._tag === "SLet") {
+    const { name, annot, value, exported: isExported } = $match;
+    const ann: string = _Option_match(
+      annot,
+      () => "",
+      (te) => ` : ${showTypeExpr(te)}`,
+    );
+    const binder: string = _Str_startsWith("$", name)
+      ? `{ ${_Str_join(", ", unit.fields)} }`
+      : `${name}${ann}`;
+    return assignD(ctx, `${exported(isExported)}let ${binder} =`, value);
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * Whether two newlines in `gap` have only blanks between them. Any run of blank
  * lines collapses to one; a doc comment is not blank, so `let a\n/// d\nlet b`
  * reads as adjacent.
  */
-const hasBlankLine: (gap: string) => boolean = (gap: string) =>
-  ((_v) =>
-    _v.length >= 1
-      ? (([, ...rest]) =>
-          _Array_some((l: string) => _Str_trim(l) === "", _Array_take(length(rest) - 1, rest)))(_v)
-      : false)(_Str_split("\n", gap));
+const hasBlankLine: (gap: string) => boolean = (gap: string) => {
+  const $match = _Str_split("\n", gap);
+  if ($match.length >= 1) {
+    const [, ...rest] = $match;
+    return _Array_some((l: string) => _Str_trim(l) === "", _Array_take(length(rest) - 1, rest));
+  }
+  return false;
+};
 /**
  * The break before what starts at `start`, after what ended at `prevEnd`.
  */

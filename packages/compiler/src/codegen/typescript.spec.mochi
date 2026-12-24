@@ -94,9 +94,22 @@ test("a tuple match in a generic binding names its guard base (ADR 0164)", () =>
       "let both = (ra, rb) => switch (ra, rb) { | (Ok(a), Ok(b)) => Ok((a, b)) | _ => Err(\"no\") }"
     )
       |> Str.contains(
-        "(_v as [Extract<([Result<A, B>, Result<C, D>])[0], { _tag: \"Ok\" }>"
+        "($match as [Extract<([Result<A, B>, Result<C, D>])[0], { _tag: \"Ok\" }>"
       )
   ))
+
+// The type of `parse` has a free variable, so the outer match is a `match()` chain,
+// and the match in its arm is a call of the helper.
+test("a helper in an arm of a match() chain is imported (ADR 0285)", () => {
+  let out = tsOf(
+    "let parse = (s: string) => s == \"\" ? Err(\"empty\") : Ok((s, None))\nlet read = (s: string, o: Option<number>) => switch parse(s) { | Ok((k, Some(_))) => 1 | Ok((_, None)) => switch o { | Some(n) => n | None => 0 } | Err(_) => 2 }"
+  );
+  assertEq(
+    [true, true],
+    ["_Option_match(o, ", ", _Option_match, "]
+      |> map(part => Str.contains(part, out))
+  )
+})
 
 test("a tuple emits through the _tuple helper (ADR 0036)", () =>
   assertEq(true, tsOf("let pt = (1, 2)") |> Str.contains("_tuple(1, 2)")))

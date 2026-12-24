@@ -268,11 +268,16 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
     concat(
       _Array_flatMap(
         (r: [string, SpanAt]) =>
-          (([g, sp]: [string, SpanAt]) =>
-            ((_v) =>
-              _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
-                ? (({ value: x }) => [_tuple(refKey(g, sp), x)])(_v)
-                : ([] as [string, string][]))(_Map_get(g, scope)))(r),
+          (([g, sp]: [string, SpanAt]) => {
+            const $match = _Map_get(g, scope);
+            if ($match._tag === "Some") {
+              const { value: x } = $match;
+              if (x !== g) {
+                return [_tuple(refKey(g, sp), x)];
+              }
+            }
+            return [] as [string, string][];
+          })(r),
         freeRefs(value, new Set<string>()),
       ),
       entry ? ([] as [string, string][]) : preludeRenames(value, (n: string) => _Map_has(n, scope)),
@@ -281,11 +286,16 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
   const linked: Expr = _Map_size(renames) === 0 ? value : rename(value, renames);
   const left: HookErr[] = _Array_flatMap(
     (r: [string, SpanAt]) =>
-      (([g, sp]: [string, SpanAt]) =>
-        ((_v) =>
-          _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
-            ? (({ value: x }) => [errAt(`wasm: cannot link the reference to '${g}' here`, sp)])(_v)
-            : ([] as HookErr[]))(_Map_get(g, scope)))(r),
+      (([g, sp]: [string, SpanAt]) => {
+        const $match = _Map_get(g, scope);
+        if ($match._tag === "Some") {
+          const { value: x } = $match;
+          if (x !== g) {
+            return [errAt(`wasm: cannot link the reference to '${g}' here`, sp)];
+          }
+        }
+        return [] as HookErr[];
+      })(r),
     freeRefs(linked, new Set<string>()),
   );
   return _tuple(unqual(linked, scope), left);
@@ -293,40 +303,45 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
 const declare = (m: LinkModule, st: LinkState): LinkState =>
   reduce(
     _curry(2, (acc: LinkState, d: [string, SpanAt, boolean]) =>
-      (([n, sp, host]: [string, SpanAt, boolean]) =>
-        ((_v) =>
-          _v._tag === "Some" &&
-          (({ value: prior }) => prior.path !== m.path && !(prior.host && host))(_v)
-            ? (({ value: prior }) => ({
-                ...acc,
-                errs: concat(acc.errs, [
-                  errAt(
-                    `wasm: '${n}' is declared in both '${prior.path}' and '${m.path}' (variant types have one name across a program)`,
-                    sp,
-                  ),
-                ]),
-              }))(_v)
-            : { ...acc, decls: _Map_set(n, { path: m.path, host: host }, acc.decls) })(
-          _Map_get(n, acc.decls),
-        ))(d),
+      (([n, sp, host]: [string, SpanAt, boolean]) => {
+        const $match = _Map_get(n, acc.decls);
+        if ($match._tag === "Some") {
+          const { value: prior } = $match;
+          if (prior.path !== m.path && !(prior.host && host)) {
+            return {
+              ...acc,
+              errs: concat(acc.errs, [
+                errAt(
+                  `wasm: '${n}' is declared in both '${prior.path}' and '${m.path}' (variant types have one name across a program)`,
+                  sp,
+                ),
+              ]),
+            };
+          }
+        }
+        return { ...acc, decls: _Map_set(n, { path: m.path, host: host }, acc.decls) };
+      })(d),
     ),
     st,
-    _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SType" && _v.alias._tag === "None" && _v.aliasType._tag === "None"
-            ? (({ name, nameSpan: nsp, ctors }) => [_tuple(name, nsp, eq(ctors, [] as Ctor[]))])(
-                _v as Extract<Stmt, { _tag: "SType" }> & {
-                  alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-                  aliasType: Extract<
-                    Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                    { _tag: "None" }
-                  >;
-                },
-              )
-            : ([] as [string, SpanAt, boolean][]))(s),
-      m.stmts,
-    ),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if (
+        $match._tag === "SType" &&
+        $match.alias._tag === "None" &&
+        $match.aliasType._tag === "None"
+      ) {
+        const {
+          name,
+          nameSpan: nsp,
+          ctors,
+        } = $match as Extract<Stmt, { _tag: "SType" }> & {
+          alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+          aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
+        };
+        return [_tuple(name, nsp, eq(ctors, [] as Ctor[]))];
+      }
+      return [] as [string, SpanAt, boolean][];
+    }, m.stmts),
   );
 const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkState => {
   const entry: boolean = _Option_isNone(tail);
@@ -355,104 +370,104 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
   );
   const declared: LinkState = declare(m, st);
   const scope: Map<string, string> = scopeOf(m, own, declared);
-  const linked: [Stmt, HookErr[]][] = _Array_flatMap(
-    (s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SLet"
-          ? (({ name: n, nameSpan: nsp, annot, value, exported, doc, span: sp }) =>
-              (([v, errs]: [Expr, HookErr[]]) => [
-                _tuple(
-                  Ast.SLet(
-                    _Option_unwrapOr(n, _Map_get(n, own)),
-                    nsp,
-                    annot,
-                    v,
-                    exported && entry,
-                    doc,
-                    sp,
-                  ),
-                  errs,
-                ),
-              ])(linkValue(value, scope, entry)))(_v)
-          : _v._tag === "SExtern"
-            ? (({
-                name: n,
-                nameSpan: nsp,
-                params: ps,
-                typeExpr: te,
-                module: md,
-                imported: imp,
-                hostWords: words,
-                exported,
-                doc,
-                span: sp,
-              }) => [
-                _tuple(
-                  Ast.SExtern(
-                    _Option_unwrapOr(n, _Map_get(n, own)),
-                    nsp,
-                    ps,
-                    te,
-                    md,
-                    imp,
-                    words,
-                    exported && entry,
-                    doc,
-                    sp,
-                  ),
-                  [] as HookErr[],
-                ),
-              ])(_v)
-            : _v._tag === "SType"
-              ? (({
-                  name: n,
-                  nameSpan: nsp,
-                  params: ps,
-                  ctors: cs,
-                  alias: al,
-                  aliasType: at,
-                  exported,
-                  doc,
-                  span: sp,
-                }) => [
-                  _tuple(
-                    Ast.SType(
-                      n,
-                      nsp,
-                      ps,
-                      map(
-                        (c: Ctor) => ({
-                          ...c,
-                          name: _Option_unwrapOr(c.name, _Map_get(c.name, own)),
-                        }),
-                        cs,
-                      ),
-                      al,
-                      at,
-                      exported,
-                      doc,
-                      sp,
-                    ),
-                    [] as HookErr[],
-                  ),
-                ])(_v)
-              : _v._tag === "SImport" &&
-                  _v.names.length === 0 &&
-                  (({ from, span: sp }) => !_Map_has(from, m.deps))(
-                    _v as Extract<Stmt, { _tag: "SImport" }>,
-                  )
-                ? (({ from, span: sp }) => [
-                    _tuple(s, [
-                      errAt(`wasm: cannot import '${from}', which is not a Mochi module`, sp),
-                    ]),
-                  ])(_v as Extract<Stmt, { _tag: "SImport" }>)
-                : _v._tag === "SImport"
-                  ? ([] as [Stmt, HookErr[]][])
-                  : _v._tag === "SImportNs"
-                    ? ([] as [Stmt, HookErr[]][])
-                    : ((other) => [_tuple(other, [] as HookErr[])])(_v))(s),
-    m.stmts,
-  );
+  const linked: [Stmt, HookErr[]][] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    if ($match._tag === "SLet") {
+      const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+      return (([v, errs]: [Expr, HookErr[]]) => [
+        _tuple(
+          Ast.SLet(
+            _Option_unwrapOr(n, _Map_get(n, own)),
+            nsp,
+            annot,
+            v,
+            exported && entry,
+            doc,
+            sp,
+          ),
+          errs,
+        ),
+      ])(linkValue(value, scope, entry));
+    }
+    if ($match._tag === "SExtern") {
+      const {
+        name: n,
+        nameSpan: nsp,
+        params: ps,
+        typeExpr: te,
+        module: md,
+        imported: imp,
+        hostWords: words,
+        exported,
+        doc,
+        span: sp,
+      } = $match;
+      return [
+        _tuple(
+          Ast.SExtern(
+            _Option_unwrapOr(n, _Map_get(n, own)),
+            nsp,
+            ps,
+            te,
+            md,
+            imp,
+            words,
+            exported && entry,
+            doc,
+            sp,
+          ),
+          [] as HookErr[],
+        ),
+      ];
+    }
+    if ($match._tag === "SType") {
+      const {
+        name: n,
+        nameSpan: nsp,
+        params: ps,
+        ctors: cs,
+        alias: al,
+        aliasType: at,
+        exported,
+        doc,
+        span: sp,
+      } = $match;
+      return [
+        _tuple(
+          Ast.SType(
+            n,
+            nsp,
+            ps,
+            map((c: Ctor) => ({ ...c, name: _Option_unwrapOr(c.name, _Map_get(c.name, own)) }), cs),
+            al,
+            at,
+            exported,
+            doc,
+            sp,
+          ),
+          [] as HookErr[],
+        ),
+      ];
+    }
+    if ($match._tag === "SImport" && $match.names.length === 0) {
+      const { from, span: sp } = $match as Extract<Stmt, { _tag: "SImport" }>;
+      if (!_Map_has(from, m.deps)) {
+        return [
+          _tuple(s, [errAt(`wasm: cannot import '${from}', which is not a Mochi module`, sp)]),
+        ];
+      }
+    }
+    if ($match._tag === "SImport") {
+      return [] as [Stmt, HookErr[]][];
+    }
+    if ($match._tag === "SImportNs") {
+      return [] as [Stmt, HookErr[]][];
+    }
+    {
+      const other = $match;
+      return [_tuple(other, [] as HookErr[])];
+    }
+  }, m.stmts);
   return {
     ...declared,
     names: _Map_set(m.path, own, declared.names),
@@ -462,16 +477,17 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
     ),
     env: reduce(
       _curry(2, (env: Map<string, Scheme>, nx: [string, Option<string>]) =>
-        (([n, x]: [string, Option<string>]) =>
-          ((_v) =>
-            _v[0]._tag === "Some" && _v[1]._tag === "Some"
-              ? (([{ value: name }, { value: sc }]) => _Map_set(name, sc, env))(
-                  _v as [
-                    Extract<[Option<string>, Option<Scheme>][0], { _tag: "Some" }>,
-                    Extract<[Option<string>, Option<Scheme>][1], { _tag: "Some" }>,
-                  ],
-                )
-              : env)(_tuple(x, _Map_get(n, m.env))))(nx),
+        (([n, x]: [string, Option<string>]) => {
+          const $match = _tuple(x, _Map_get(n, m.env));
+          if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+            const [{ value: name }, { value: sc }] = $match as [
+              Extract<[Option<string>, Option<Scheme>][0], { _tag: "Some" }>,
+              Extract<[Option<string>, Option<Scheme>][1], { _tag: "Some" }>,
+            ];
+            return _Map_set(name, sc, env);
+          }
+          return env;
+        })(nx),
       ),
       declared.env,
       map((n: string) => _tuple(n, _Map_get(n, own)), _Map_keys(own)),
@@ -514,8 +530,15 @@ export const linkModules: (mods: LinkModule[]) => Result<MonoLib, HookErr[]> = (
     },
     mods,
   );
-  return ((_v) =>
-    _v.length === 0
-      ? (Ok({ stmts: done.stmts, env: done.env, typed: done.typed }) as Result<MonoLib, HookErr[]>)
-      : ((errs) => Err(errs) as Result<MonoLib, HookErr[]>)(_v))(done.errs);
+  const $match = done.errs;
+  if ($match.length === 0) {
+    return Ok({ stmts: done.stmts, env: done.env, typed: done.typed }) as Result<
+      MonoLib,
+      HookErr[]
+    >;
+  }
+  {
+    const errs = $match;
+    return Err(errs) as Result<MonoLib, HookErr[]>;
+  }
 };

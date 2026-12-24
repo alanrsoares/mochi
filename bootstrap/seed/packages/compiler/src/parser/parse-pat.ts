@@ -76,128 +76,129 @@ const parseCtorArgs = (
 const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number], PErr> => {
   const lt = tokAt(toks, pos);
   const sp: SpanAt = spanOf(lt);
-  return ((_v) =>
-    _v._tag === "TNum"
-      ? (({ value, raw }) =>
-          Ok(_tuple(Ast.PLit(value, raw, sp), pos + 1)) as Result<[Pattern, number], PErr>)(_v)
-      : _v._tag === "TBool"
-        ? (({ value }) =>
-            Ok(_tuple(Ast.PBool(value, sp), pos + 1)) as Result<[Pattern, number], PErr>)(_v)
-        : _v._tag === "TStr"
-          ? (({ value }) =>
-              Ok(_tuple(Ast.PStr(value, sp), pos + 1)) as Result<[Pattern, number], PErr>)(_v)
-          : _v._tag === "TLparen"
-            ? tokAt(toks, pos + 1).tok._tag === "TRparen"
-              ? (Ok(_tuple(Ast.PUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<
-                  [Pattern, number],
-                  PErr
-                >)
-              : _Result_flatMap(
-                  ([elems, p]) =>
-                    Ok(
-                      ((_v) =>
-                        _v.length === 1
-                          ? (([single]) => _tuple(single, p))(_v)
-                          : ((many) => _tuple(Ast.PTuple(many, toEnd(sp, toks, p)), p))(_v))(elems),
-                    ) as Result<[Pattern, number], PErr>,
-                  sepTo(TRparen as Tok, parsePattern, toks, pos + 1, [] as Pattern[]),
-                )
-            : _v._tag === "TLbrace"
-              ? _Result_flatMap(
-                  ([fields, p]) =>
-                    Ok(_tuple(Ast.PRecord(fields, toEnd(sp, toks, p)), p)) as Result<
-                      [Pattern, number],
-                      PErr
-                    >,
-                  listTo(TRbrace as Tok, parsePatField, toks, pos + 1),
-                )
-              : _v._tag === "TLbracket"
-                ? _Result_flatMap(
-                    ([elems, rest, p]) =>
-                      Ok(_tuple(Ast.PArr(elems, rest, toEnd(sp, toks, p)), p)) as Result<
-                        [Pattern, number],
-                        PErr
-                      >,
-                    parseSeqPattern(toks, pos + 1, TRbracket as Tok),
-                  )
-                : _v._tag === "TAt"
-                  ? _Result_flatMap(
-                      (open) =>
-                        _Result_flatMap(
-                          ([elems, rest, p]) =>
-                            Ok(_tuple(Ast.PList(elems, rest, toEnd(sp, toks, p)), p)) as Result<
-                              [Pattern, number],
-                              PErr
-                            >,
-                          parseSeqPattern(toks, open, TRbrace as Tok),
-                        ),
-                      expectTok(TLbrace as Tok, toks, pos + 1),
-                    )
-                  : _v._tag === "TId" && _v.value === "_"
-                    ? (Ok(_tuple(Ast.PWild(sp), pos + 1)) as Result<[Pattern, number], PErr>)
-                    : _v._tag === "TId"
-                      ? (({ value: name }) =>
-                          tokAt(toks, pos + 1).tok._tag === "TDot"
-                            ? _Result_flatMap(
-                                ([c, p1]) =>
-                                  isUpper(c.name)
-                                    ? parseCtorArgs(
-                                        toks,
-                                        c.name,
-                                        Some(name) as Option<string>,
-                                        sp,
-                                        p1,
-                                      )
-                                    : (errAt(
-                                        `expected constructor after '${name}.', got '${c.name}'`,
-                                        tokAt(toks, p1),
-                                      ) as Result<[Pattern, number], PErr>),
-                                expectId(toks, pos + 2),
-                              )
-                            : isUpper(name)
-                              ? parseCtorArgs(toks, name, None as Option<string>, sp, pos + 1)
-                              : (Ok(_tuple(Ast.PBind(name, sp), pos + 1)) as Result<
-                                  [Pattern, number],
-                                  PErr
-                                >))(_v)
-                      : ((t) =>
-                          errAt(`unexpected token in pattern: ${tokName(t)}`, lt) as Result<
-                            [Pattern, number],
-                            PErr
-                          >)(_v))(lt.tok);
+  const $match = lt.tok;
+  if ($match._tag === "TNum") {
+    const { value, raw } = $match;
+    return Ok(_tuple(Ast.PLit(value, raw, sp), pos + 1)) as Result<[Pattern, number], PErr>;
+  }
+  if ($match._tag === "TBool") {
+    const { value } = $match;
+    return Ok(_tuple(Ast.PBool(value, sp), pos + 1)) as Result<[Pattern, number], PErr>;
+  }
+  if ($match._tag === "TStr") {
+    const { value } = $match;
+    return Ok(_tuple(Ast.PStr(value, sp), pos + 1)) as Result<[Pattern, number], PErr>;
+  }
+  if ($match._tag === "TLparen") {
+    return tokAt(toks, pos + 1).tok._tag === "TRparen"
+      ? (Ok(_tuple(Ast.PUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<
+          [Pattern, number],
+          PErr
+        >)
+      : _Result_flatMap(
+          ([elems, p]) =>
+            Ok(
+              ((_v) =>
+                _v.length === 1
+                  ? (([single]) => _tuple(single, p))(_v)
+                  : ((many) => _tuple(Ast.PTuple(many, toEnd(sp, toks, p)), p))(_v))(elems),
+            ) as Result<[Pattern, number], PErr>,
+          sepTo(TRparen as Tok, parsePattern, toks, pos + 1, [] as Pattern[]),
+        );
+  }
+  if ($match._tag === "TLbrace") {
+    return _Result_flatMap(
+      ([fields, p]) =>
+        Ok(_tuple(Ast.PRecord(fields, toEnd(sp, toks, p)), p)) as Result<[Pattern, number], PErr>,
+      listTo(TRbrace as Tok, parsePatField, toks, pos + 1),
+    );
+  }
+  if ($match._tag === "TLbracket") {
+    return _Result_flatMap(
+      ([elems, rest, p]) =>
+        Ok(_tuple(Ast.PArr(elems, rest, toEnd(sp, toks, p)), p)) as Result<[Pattern, number], PErr>,
+      parseSeqPattern(toks, pos + 1, TRbracket as Tok),
+    );
+  }
+  if ($match._tag === "TAt") {
+    return _Result_flatMap(
+      (open) =>
+        _Result_flatMap(
+          ([elems, rest, p]) =>
+            Ok(_tuple(Ast.PList(elems, rest, toEnd(sp, toks, p)), p)) as Result<
+              [Pattern, number],
+              PErr
+            >,
+          parseSeqPattern(toks, open, TRbrace as Tok),
+        ),
+      expectTok(TLbrace as Tok, toks, pos + 1),
+    );
+  }
+  if ($match._tag === "TId" && $match.value === "_") {
+    return Ok(_tuple(Ast.PWild(sp), pos + 1)) as Result<[Pattern, number], PErr>;
+  }
+  if ($match._tag === "TId") {
+    const { value: name } = $match;
+    return tokAt(toks, pos + 1).tok._tag === "TDot"
+      ? _Result_flatMap(
+          ([c, p1]) =>
+            isUpper(c.name)
+              ? parseCtorArgs(toks, c.name, Some(name) as Option<string>, sp, p1)
+              : (errAt(
+                  `expected constructor after '${name}.', got '${c.name}'`,
+                  tokAt(toks, p1),
+                ) as Result<[Pattern, number], PErr>),
+          expectId(toks, pos + 2),
+        )
+      : isUpper(name)
+        ? parseCtorArgs(toks, name, None as Option<string>, sp, pos + 1)
+        : (Ok(_tuple(Ast.PBind(name, sp), pos + 1)) as Result<[Pattern, number], PErr>);
+  }
+  {
+    const t = $match;
+    return errAt(`unexpected token in pattern: ${tokName(t)}`, lt) as Result<
+      [Pattern, number],
+      PErr
+    >;
+  }
 };
 const parsePattern$ = (toks: LocTok[], pos: number): Result<[Pattern, number], PErr> =>
   _Result_flatMap(
-    ([pat, p]) =>
-      ((_v) =>
-        _v._tag === "TId" && _v.value === "as"
-          ? _Result_flatMap(
-              ([nm, p2]) =>
-                Ok(
-                  _tuple(Ast.PAs(pat, nm.name, nm.span, spanning(patSpan(pat), nm.span)), p2),
-                ) as Result<[Pattern, number], PErr>,
-              expectId(toks, p + 1),
-            )
-          : (Ok(_tuple(pat, p)) as Result<[Pattern, number], PErr>))(tokAt(toks, p).tok),
+    ([pat, p]) => {
+      const $match = tokAt(toks, p).tok;
+      if ($match._tag === "TId" && $match.value === "as") {
+        return _Result_flatMap(
+          ([nm, p2]) =>
+            Ok(
+              _tuple(Ast.PAs(pat, nm.name, nm.span, spanning(patSpan(pat), nm.span)), p2),
+            ) as Result<[Pattern, number], PErr>,
+          expectId(toks, p + 1),
+        );
+      }
+      return Ok(_tuple(pat, p)) as Result<[Pattern, number], PErr>;
+    },
     parsePatternAtom(toks, pos),
   );
 export const parsePattern: _Curry<
   [toks: LocTok[], pos: number],
   Result<[Pattern, number], PErr>
 > = _curry(2, parsePattern$);
-const restOk: (rest: Option<Pattern>) => boolean = (rest: Option<Pattern>) =>
-  ((_v) =>
-    _v._tag === "None"
-      ? true
-      : _v._tag === "Some" && _v.value._tag === "PBind"
-        ? true
-        : _v._tag === "Some" && _v.value._tag === "PWild"
-          ? true
-          : _v._tag === "Some"
-            ? false
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(rest);
+const restOk: (rest: Option<Pattern>) => boolean = (rest: Option<Pattern>) => {
+  const $match = rest;
+  if ($match._tag === "None") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value._tag === "PBind") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value._tag === "PWild") {
+    return true;
+  }
+  if ($match._tag === "Some") {
+    return false;
+  }
+  throw new Error("non-exhaustive match");
+};
 const patElemsLoop = (
   toks: LocTok[],
   pos: number,

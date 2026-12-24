@@ -102,29 +102,33 @@ const checkModule = (
     }
     case "Some": {
       const { value: m } = $match;
-      return ((_v) =>
-        _v.length === 0
-          ? r
-          : ((es) => ({
-              errors: concat(
-                r.errors,
-                map((e: MErr) => atPath("type", loaded.path, e), es),
-              ),
-              typed: None as Option<{
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              }>,
-            }))(_v))(Compile.callerOpErrors(loaded.stmts, m.program.types, opts));
+      const $match$ = Compile.callerOpErrors(loaded.stmts, m.program.types, opts);
+      if ($match$.length === 0) {
+        return r;
+      }
+      {
+        const es = $match$;
+        return {
+          errors: concat(
+            r.errors,
+            map((e: MErr) => atPath("type", loaded.path, e), es),
+          ),
+          typed: None as Option<{
+            loaded: Loaded;
+            imports: ModuleImports;
+            keys: Map<string, string[]>;
+            program: {
+              env: Map<string, Scheme>;
+              types: TypeAt[];
+              stmts: Stmt[];
+              aliases: Map<string, AliasInfo>;
+              letParams: TypeAt[];
+              variants: Map<string, VariantInfo>;
+            };
+            published: Published;
+          }>,
+        };
+      }
     }
     default: {
       throw new Error("non-exhaustive match");

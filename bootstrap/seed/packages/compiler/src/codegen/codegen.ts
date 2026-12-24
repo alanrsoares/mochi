@@ -76,71 +76,70 @@ const exportLine: (l: string) => string = (l: string) => `export ${l}`;
  * collapsed spine has >= 2 plain params, bound under a name no local binder
  * reuses anywhere in the module (so a call by that name is always this one).
  */
-const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> =>
-  ((_v) =>
-    _v._tag === "SLet" &&
-    _v.value._tag === "ELambda" &&
-    (({ name, value: { params, body } }) => !_Str_startsWith("$", name) && !_Set_has(name, locals))(
-      _v as Extract<Stmt, { _tag: "SLet" }> & {
-        value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-      },
-    )
-      ? (({ name, value: { params, body } }) =>
-          (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-            length(cparams) >= 2 && length(fills) === 0
-              ? (Some(length(cparams)) as Option<number>)
-              : (None as Option<number>))(collapseLambda(params, body)))(
-          _v as Extract<Stmt, { _tag: "SLet" }> & {
-            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-          },
-        )
-      : (None as Option<number>))(s);
+const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> => {
+  const $match = s;
+  if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+    const {
+      name,
+      value: { params, body },
+    } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+      value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+    };
+    if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
+      return (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+        length(cparams) >= 2 && length(fills) === 0
+          ? (Some(length(cparams)) as Option<number>)
+          : (None as Option<number>))(collapseLambda(params, body));
+    }
+  }
+  return None as Option<number>;
+};
 const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
   _built(
-    stmts.reduce(
-      (acc: Map<string, number>, s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SLet" &&
-          _v.value._tag === "ELambda" &&
-          (({ name, value: { params, body } }) =>
-            !_Str_startsWith("$", name) && !_Set_has(name, locals))(
-            _v as Extract<Stmt, { _tag: "SLet" }> & {
-              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-            },
-          )
-            ? (({ name, value: { params, body } }) =>
-                (([cparams, , fills]: [
-                  LamParam[],
-                  Expr,
-                  { labVar: string; labs: LamParam[] }[],
-                ]) => (length(fills) === 0 ? acc.set(name, length(cparams)) : acc))(
-                  collapseLambda(params, body),
-                ))(
-                _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                },
-              )
-            : _v._tag === "SLet" &&
-                _v.value._tag === "ERef" &&
-                (({ name, value: { name: target } }) =>
-                  !_Str_startsWith("$", name) && !_Set_has(name, locals))(
-                  _v as Extract<Stmt, { _tag: "SLet" }> & {
-                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
-                  },
-                )
-              ? (({ name, value: { name: target } }) =>
-                  _Option_match(
-                    _Map_get(target, acc),
-                    () => acc,
-                    (n) => acc.set(name, n),
-                  ))(
-                  _v as Extract<Stmt, { _tag: "SLet" }> & {
-                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
-                  },
-                )
-              : acc)(s),
-      new Map<string, number>(),
-    ),
+    stmts.reduce((acc: Map<string, number>, s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+        const {
+          name,
+          value: { params, body },
+        } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+          value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+        };
+        if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
+          return (([cparams, , fills]: [
+            LamParam[],
+            Expr,
+            { labVar: string; labs: LamParam[] }[],
+          ]) => (length(fills) === 0 ? acc.set(name, length(cparams)) : acc))(
+            collapseLambda(params, body),
+          );
+        }
+      }
+      if ($match._tag === "SLet" && $match.value._tag === "ERef") {
+        const {
+          name,
+          value: { name: target },
+        } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+          value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+        };
+        if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
+          const $match$ = _Map_get(target, acc);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: n } = $match$;
+              return acc.set(name, n);
+            }
+            case "None": {
+              return acc;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+      }
+      return acc;
+    }, new Map<string, number>()),
   );
 /**
  * The backend may decline a twin: the JS backend has no `annotateRaw` hook
@@ -174,27 +173,22 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
     }
     case "Some": {
       const { value: s } = $match;
-      return ((_v) =>
-        _v[0]._tag === "SLet" &&
-        _v[1]._tag === "Some" &&
-        (([{ name, value }, { value: n }]) => rawTwinAllowed(ctx, name, value))(
-          _v as [
-            Extract<[Stmt, Option<number>][0], { _tag: "SLet" }>,
-            Extract<[Stmt, Option<number>][1], { _tag: "Some" }>,
-          ],
-        )
-          ? (([{ name, value }, { value: n }]) =>
-              ((next: GCtx) => withRawTwins(next, locals, stmts, i + 1))({
-                ...ctx,
-                rawNames: _Map_set(name, tempName(ctx, `${name}$`), ctx.rawNames),
-                rawArity: _Map_set(name, n, ctx.rawArity),
-              }))(
-              _v as [
-                Extract<[Stmt, Option<number>][0], { _tag: "SLet" }>,
-                Extract<[Stmt, Option<number>][1], { _tag: "Some" }>,
-              ],
-            )
-          : withRawTwins(ctx, locals, stmts, i + 1))(_tuple(s, rawArityOf(locals, s)));
+      const $match$ = _tuple(s, rawArityOf(locals, s));
+      if ($match$[0]._tag === "SLet" && $match$[1]._tag === "Some") {
+        const [{ name, value }, { value: n }] = $match$ as [
+          Extract<[Stmt, Option<number>][0], { _tag: "SLet" }>,
+          Extract<[Stmt, Option<number>][1], { _tag: "Some" }>,
+        ];
+        if (rawTwinAllowed(ctx, name, value)) {
+          const next: GCtx = {
+            ...ctx,
+            rawNames: _Map_set(name, tempName(ctx, `${name}$`), ctx.rawNames),
+            rawArity: _Map_set(name, n, ctx.rawArity),
+          };
+          return withRawTwins(next, locals, stmts, i + 1);
+        }
+      }
+      return withRawTwins(ctx, locals, stmts, i + 1);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -237,28 +231,27 @@ export { ${name} };`
       const docComment: string = ctx.docs && !_Str_startsWith("$", name) ? jsDoc(doc) : "";
       const annot: string = _Option_unwrapOr("", hook2(ctx.annotateLet, name, value));
       const head: string = `${docComment}${doExport ? "export " : ""}const ${name}${annot} = `;
-      return ((_v) =>
-        _v[0]._tag === "Some" && _v[1]._tag === "ELambda"
-          ? (([{ value: raw }, { params, body, span: sp }]) =>
-              (([arrow, arity]: [string, number]) =>
-                !exported && !_Set_has(name, ctx.publicRefs)
-                  ? `${docComment}const ${raw} = ${arrow};`
-                  : `const ${raw} = ${arrow};
+      const $match$ = _tuple(_Map_get(name, ctx.rawNames), value);
+      if ($match$[0]._tag === "Some" && $match$[1]._tag === "ELambda") {
+        const [{ value: raw }, { params, body, span: sp }] = $match$ as [
+          Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
+          Extract<[Option<string>, Expr][1], { _tag: "ELambda" }>,
+        ];
+        return (([arrow, arity]: [string, number]) =>
+          !exported && !_Set_has(name, ctx.publicRefs)
+            ? `${docComment}const ${raw} = ${arrow};`
+            : `const ${raw} = ${arrow};
 ${head}_curry(${show(arity)}, ${raw});`)(
-                genArrow(
-                  ctx,
-                  params,
-                  body,
-                  sp,
-                  _Option_unwrapOr("", hook2(ctx.annotateRaw, name, value)),
-                ),
-              ))(
-              _v as [
-                Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
-                Extract<[Option<string>, Expr][1], { _tag: "ELambda" }>,
-              ],
-            )
-          : `${head}${genExpr(ctx, value)};`)(_tuple(_Map_get(name, ctx.rawNames), value));
+          genArrow(
+            ctx,
+            params,
+            body,
+            sp,
+            _Option_unwrapOr("", hook2(ctx.annotateRaw, name, value)),
+          ),
+        );
+      }
+      return `${head}${genExpr(ctx, value)};`;
     }
     case "SExpr": {
       const { value } = $match;
@@ -382,9 +375,14 @@ const codegenWith$ = (
   const publicRefs: Set<string> = sourceRefs(ctx1, stmts);
   const exportedNames: Set<string> = _built(
     stmts.reduce(
-      (acc: Set<string>, s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SLet" && _v.exported === true ? (({ name }) => acc.add(name))(_v) : acc)(s),
+      (acc: Set<string>, s: Stmt) => {
+        const $match = s;
+        if ($match._tag === "SLet" && $match.exported === true) {
+          const { name } = $match;
+          return acc.add(name);
+        }
+        return acc;
+      },
       _Set_fromArray([] as string[]),
     ),
   );
@@ -432,8 +430,9 @@ export const codegenWith: _Curry<
 > = _curry(7, codegenWith$);
 /**
  * The runtime helpers a program references, for the TS backend's
- * `import { … } from "@mochi/runtime"` line. `prim` is the `primOperand` that the
- * module is emitted with: the two must rewrite the same folds.
+ * `import { … } from "@mochi/runtime"` line. `opts` are the options that the module
+ * is emitted with: the two must rewrite the same folds, and give each match the
+ * same form.
  */
 export const runtimeDepNames: <A>(
   stmts0: Stmt[],
@@ -441,7 +440,7 @@ export const runtimeDepNames: <A>(
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
   runtimeDeps: Map<string, string[]>,
-  prim: Option<(a: Expr) => boolean>,
+  opts: GenOpts,
 ) => string[] = _curry(
   6,
   <A>(
@@ -450,11 +449,22 @@ export const runtimeDepNames: <A>(
     ns: Map<string, Map<string, string>>,
     jsDefs: Map<string, A>,
     runtimeDeps: Map<string, string[]>,
-    prim: Option<(a: Expr) => boolean>,
+    opts: GenOpts,
   ) => {
-    const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: prim }, lowerStmtVectors(stmts0));
+    const stmts: Stmt[] = rewriteLoops(
+      { ns: ns, prim: opts.primOperand },
+      lowerStmtVectors(stmts0),
+    );
     return runtimeImports(
-      moduleCtx(stmts, imported, ns, jsDefs, runtimeDeps, jsGenOpts, false),
+      moduleCtx(
+        stmts,
+        imported,
+        ns,
+        jsDefs,
+        runtimeDeps,
+        { ...jsGenOpts, guardBaseType: opts.guardBaseType },
+        false,
+      ),
       stmts,
       jsDefs,
       runtimeDeps,

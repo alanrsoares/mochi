@@ -61,36 +61,38 @@ const formatErrors: <A>(
       ),
     ),
 );
-const formatModuleError: (e: HookErr) => string = (e: HookErr) =>
-  _Str_startsWith("module '", e.message)
-    ? ((_v) =>
-        _v.length === 0
-          ? e.message
-          : _v.length >= 1
-            ? (([head, ...rest]) =>
-                ((path: string) => {
-                  const $match = readFile(path);
-                  switch ($match._tag) {
-                    case "Err": {
-                      return e.message;
-                    }
-                    case "Ok": {
-                      const { value: src } = $match;
-                      return formatError(path, src, {
-                        message: _Str_join("': ", rest),
-                        start: e.start,
-                        end: e.end,
-                      });
-                    }
-                    default: {
-                      throw new Error("non-exhaustive match");
-                    }
-                  }
-                })(_Str_slice(8, _Str_length(head), head)))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(_Str_split("': ", e.message))
-    : e.message;
+const formatModuleError: (e: HookErr) => string = (e: HookErr) => {
+  if (_Str_startsWith("module '", e.message)) {
+    const $match = _Str_split("': ", e.message);
+    if ($match.length === 0) {
+      return e.message;
+    }
+    if ($match.length >= 1) {
+      const [head, ...rest] = $match;
+      const path: string = _Str_slice(8, _Str_length(head), head);
+      const $match$ = readFile(path);
+      switch ($match$._tag) {
+        case "Err": {
+          return e.message;
+        }
+        case "Ok": {
+          const { value: src } = $match$;
+          return formatError(path, src, {
+            message: _Str_join("': ", rest),
+            start: e.start,
+            end: e.end,
+          });
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  } else {
+    return e.message;
+  }
+};
 const formatModuleErrors: <A>(
   errors: ({ end: number; start: number; message: string } & A)[],
 ) => string = <A>(errors: ({ end: number; start: number; message: string } & A)[]) =>

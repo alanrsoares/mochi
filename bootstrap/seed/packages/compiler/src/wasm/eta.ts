@@ -13,7 +13,6 @@ import {
   _Option_exists,
   _Option_flatMap,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
@@ -66,51 +65,67 @@ const ctorArity = (
     : (None as Option<number>);
 };
 const ctorCallSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.end, end: sp.end });
-const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.fn._tag === "ERef"
-      ? (({ fn: { name: c, span: csp }, args, origin, span: sp }) =>
+const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name: c, span: csp },
+      args,
+      origin,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return Ast.ECall(
+      Ast.ERef(c, csp),
+      map((a: Expr) => etaIn(a, arity), args),
+      origin,
+      sp,
+    );
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+    const {
+      left,
+      right: { name: c, span: csp },
+      fast,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+    };
+    return Ast.EPipe(etaIn(left, arity), Ast.ERef(c, csp), fast, sp);
+  }
+  if ($match._tag === "ERef") {
+    const { name: c, span: sp } = $match;
+    const $match$ = arity(c, sp);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: n } = $match$;
+        const at: SpanAt = ctorCallSpan(sp);
+        const names: string[] = map(
+          (i: number) => `$c${show(sp.start)}_${show(i)}`,
+          _Array_range(0, n),
+        );
+        return Ast.ELambda(
+          map((x: string) => Ast.LPName(x, None as Option<TypeExpr>), names),
           Ast.ECall(
-            Ast.ERef(c, csp),
-            map((a: Expr) => etaIn(a, arity), args),
-            origin,
-            sp,
-          ))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          },
-        )
-      : _v._tag === "EPipe" && _v.right._tag === "ERef"
-        ? (({ left, right: { name: c, span: csp }, fast, span: sp }) =>
-            Ast.EPipe(etaIn(left, arity), Ast.ERef(c, csp), fast, sp))(
-            _v as Extract<Expr, { _tag: "EPipe" }> & {
-              right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
-            },
-          )
-        : _v._tag === "ERef"
-          ? (({ name: c, span: sp }) =>
-              _Option_match(
-                arity(c, sp),
-                () => e,
-                (n) => {
-                  const at: SpanAt = ctorCallSpan(sp);
-                  const names: string[] = map(
-                    (i: number) => `$c${show(sp.start)}_${show(i)}`,
-                    _Array_range(0, n),
-                  );
-                  return Ast.ELambda(
-                    map((x: string) => Ast.LPName(x, None as Option<TypeExpr>), names),
-                    Ast.ECall(
-                      Ast.ERef(c, sp),
-                      map((x: string) => Ast.ERef(x, at), names),
-                      None as Option<string>,
-                      at,
-                    ),
-                    sp,
-                  );
-                },
-              ))(_v)
-          : mapChildren(e, (x: Expr) => etaIn(x, arity)))(e);
+            Ast.ERef(c, sp),
+            map((x: string) => Ast.ERef(x, at), names),
+            None as Option<string>,
+            at,
+          ),
+          sp,
+        );
+      }
+      case "None": {
+        return e;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  return mapChildren(e, (x: Expr) => etaIn(x, arity));
+};
 const etaCtors$ = (e: Expr, tyAt: Map<string, Ty>, lets: Set<string>): Expr => {
   const free: Set<string> = _Set_fromArray(
     map(
@@ -132,53 +147,38 @@ export const etaCtors: _Curry<[e: Expr, tyAt: Map<string, Ty>, lets: Set<string>
   3,
   etaCtors$,
 );
-const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ELambda" &&
-    _v.body._tag === "ECall" &&
-    _v.body.fn._tag === "ERef" &&
-    _v.body.origin._tag === "None" &&
-    (({
+const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
+  const $match = e;
+  if (
+    $match._tag === "ELambda" &&
+    $match.body._tag === "ECall" &&
+    $match.body.fn._tag === "ERef" &&
+    $match.body.origin._tag === "None"
+  ) {
+    const {
       body: {
         fn: { span: rsp },
         span: csp,
       },
       span: sp,
-    }) => spanKey(rsp) === spanKey(sp) && spanKey(csp) === spanKey(ctorCallSpan(sp)))(
-      _v as Extract<Expr, { _tag: "ELambda" }> & {
-        body: Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }> & {
-          fn: Extract<
-            Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["fn"],
-            { _tag: "ERef" }
-          >;
-          origin: Extract<
-            Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["origin"],
-            { _tag: "None" }
-          >;
-        };
-      },
-    )
-      ? (({
-          body: {
-            fn: { span: rsp },
-            span: csp,
-          },
-          span: sp,
-        }) => [sp])(
-          _v as Extract<Expr, { _tag: "ELambda" }> & {
-            body: Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }> & {
-              fn: Extract<
-                Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["fn"],
-                { _tag: "ERef" }
-              >;
-              origin: Extract<
-                Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["origin"],
-                { _tag: "None" }
-              >;
-            };
-          },
-        )
-      : _Array_flatMap(etaSpans, children(e)))(e);
+    } = $match as Extract<Expr, { _tag: "ELambda" }> & {
+      body: Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+        origin: Extract<
+          Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["origin"],
+          { _tag: "None" }
+        >;
+      };
+    };
+    if (spanKey(rsp) === spanKey(sp) && spanKey(csp) === spanKey(ctorCallSpan(sp))) {
+      return [sp];
+    }
+  }
+  return _Array_flatMap(etaSpans, children(e));
+};
 const etaTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] =>
   _Array_flatMap(
     (sp: SpanAt) =>

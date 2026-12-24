@@ -17,7 +17,6 @@ import {
   _Map_getOr,
   _Map_keys,
   _Map_set,
-  _Option_match,
   _PMap,
   _P_MIN,
   _Result_flatMap,
@@ -64,21 +63,29 @@ import {
 } from "./types";
 import * as Types from "./types";
 const mergeBindingMapsFrom: <A, B>(keys: A[], src: Map<A, B>, dest: Map<A, B>) => Map<A, B> =
-  _curry(3, <A, B>(keys: A[], src: Map<A, B>, dest: Map<A, B>) =>
-    ((_v) =>
-      _v.length === 0
-        ? dest
-        : _v.length >= 1
-          ? (([k, ...rest]) =>
-              _Option_match(
-                _Map_get(k, src),
-                () => mergeBindingMapsFrom(rest, src, dest),
-                (v) => mergeBindingMapsFrom(rest, src, _Map_set(k, v, dest)),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(keys),
-  );
+  _curry(3, <A, B>(keys: A[], src: Map<A, B>, dest: Map<A, B>) => {
+    const $match = keys;
+    if ($match.length === 0) {
+      return dest;
+    }
+    if ($match.length >= 1) {
+      const [k, ...rest] = $match;
+      const $match$ = _Map_get(k, src);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: v } = $match$;
+          return mergeBindingMapsFrom(rest, src, _Map_set(k, v, dest));
+        }
+        case "None": {
+          return mergeBindingMapsFrom(rest, src, dest);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  });
 const mergeBindingMaps: <A, B>(dest: Map<A, B>, src: Map<A, B>) => Map<A, B> = _curry(
   2,
   <A, B>(dest: Map<A, B>, src: Map<A, B>) => mergeBindingMapsFrom(_Map_keys(src), src, dest),
@@ -89,26 +96,27 @@ const inferPatRecordFrom = (
   row: Row,
   bindings: Map<string, Ty>,
   st: St,
-): Result<[Row, Map<string, Ty>, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(row, bindings, st)) as Result<[Row, Map<string, Ty>, St], IErr>)
-      : _v.length >= 1
-        ? (([f, ...rest]) =>
-            _Result_flatMap(
-              ([subT, subBindings, st1]) =>
-                inferPatRecordFrom(
-                  ctx,
-                  rest,
-                  rExtend(f.label, subT, row),
-                  mergeBindingMaps(bindings, subBindings),
-                  recordBinder(f.labelSpan, subT, "property", f.label, None as Option<string>, st1),
-                ),
-              inferPat$(ctx, f.pat, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+): Result<[Row, Map<string, Ty>, St], IErr> => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return Ok(_tuple(row, bindings, st)) as Result<[Row, Map<string, Ty>, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [f, ...rest] = $match;
+    return _Result_flatMap(
+      ([subT, subBindings, st1]) =>
+        inferPatRecordFrom(
+          ctx,
+          rest,
+          rExtend(f.label, subT, row),
+          mergeBindingMaps(bindings, subBindings),
+          recordBinder(f.labelSpan, subT, "property", f.label, None as Option<string>, st1),
+        ),
+      inferPat$(ctx, f.pat, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferPatRecord = (
   ctx: Ctx,
   fields: PatField[],
@@ -128,69 +136,73 @@ const inferPatCtorArgs = (
   st: St,
   bindings: Map<string, Ty>,
   sp: SpanAt,
-): Result<[Ty, Map<string, Ty>, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(curT, bindings, st)) as Result<[Ty, Map<string, Ty>, St], IErr>)
-      : _v.length >= 1
-        ? (([argPat, ...rest]) =>
-            ((_v) =>
-              _v._tag === "TyFn"
-                ? (({ from: fromT, to: toT }) =>
-                    _Result_flatMap(
-                      ([subT, subBindings, st1]) =>
-                        _Result_flatMap(
-                          (st2) =>
-                            inferPatCtorArgs(
-                              ctx,
-                              ctor,
-                              toT,
-                              rest,
-                              st2,
-                              mergeBindingMaps(bindings, subBindings),
-                              sp,
-                            ),
-                          unifyAt(ctx, fromT, subT, st1, patSpan(argPat)),
-                        ),
-                      inferPat$(ctx, argPat, st),
-                    ))(_v)
-                : (Err(
-                    typeErr(`constructor '${ctor}' applied to too many arguments`, sp),
-                  ) as Result<[Ty, Map<string, Ty>, St], IErr>))(resolve(curT, st)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(args);
+): Result<[Ty, Map<string, Ty>, St], IErr> => {
+  const $match = args;
+  if ($match.length === 0) {
+    return Ok(_tuple(curT, bindings, st)) as Result<[Ty, Map<string, Ty>, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [argPat, ...rest] = $match;
+    const $match$ = resolve(curT, st);
+    switch ($match$._tag) {
+      case "TyFn": {
+        const { from: fromT, to: toT } = $match$;
+        return _Result_flatMap(
+          ([subT, subBindings, st1]) =>
+            _Result_flatMap(
+              (st2) =>
+                inferPatCtorArgs(
+                  ctx,
+                  ctor,
+                  toT,
+                  rest,
+                  st2,
+                  mergeBindingMaps(bindings, subBindings),
+                  sp,
+                ),
+              unifyAt(ctx, fromT, subT, st1, patSpan(argPat)),
+            ),
+          inferPat$(ctx, argPat, st),
+        );
+      }
+      default: {
+        return Err(typeErr(`constructor '${ctor}' applied to too many arguments`, sp)) as Result<
+          [Ty, Map<string, Ty>, St],
+          IErr
+        >;
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferPatTupleFrom = (
   ctx: Ctx,
   elems: Pattern[],
   st: St,
-): Result<[Ty[], Map<string, Ty>, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple([] as Ty[], new Map<string, Ty>(), st)) as Result<
-          [Ty[], Map<string, Ty>, St],
-          IErr
-        >)
-      : _v.length >= 1
-        ? (([ep, ...rest]) =>
-            _Result_flatMap(
-              ([t, bindings, st1]) =>
-                _Result_flatMap(
-                  ([restTs, restBindings, st2]) =>
-                    Ok(
-                      _tuple(
-                        _Array_prepend(t, restTs),
-                        mergeBindingMaps(restBindings, bindings),
-                        st2,
-                      ),
-                    ) as Result<[Ty[], Map<string, Ty>, St], IErr>,
-                  inferPatTupleFrom(ctx, rest, st1),
-                ),
-              inferPat$(ctx, ep, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(elems);
+): Result<[Ty[], Map<string, Ty>, St], IErr> => {
+  const $match = elems;
+  if ($match.length === 0) {
+    return Ok(_tuple([] as Ty[], new Map<string, Ty>(), st)) as Result<
+      [Ty[], Map<string, Ty>, St],
+      IErr
+    >;
+  }
+  if ($match.length >= 1) {
+    const [ep, ...rest] = $match;
+    return _Result_flatMap(
+      ([t, bindings, st1]) =>
+        _Result_flatMap(
+          ([restTs, restBindings, st2]) =>
+            Ok(
+              _tuple(_Array_prepend(t, restTs), mergeBindingMaps(restBindings, bindings), st2),
+            ) as Result<[Ty[], Map<string, Ty>, St], IErr>,
+          inferPatTupleFrom(ctx, rest, st1),
+        ),
+      inferPat$(ctx, ep, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferPatTuple = (
   ctx: Ctx,
   elems: Pattern[],
@@ -206,31 +218,32 @@ const inferSeqPatElems = (
   elem: Ty,
   elems: Pattern[],
   st: St,
-): Result<[Map<string, Ty>, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(new Map<string, Ty>(), st)) as Result<[Map<string, Ty>, St], IErr>)
-      : _v.length >= 1
-        ? (([ep, ...rest]) =>
+): Result<[Map<string, Ty>, St], IErr> => {
+  const $match = elems;
+  if ($match.length === 0) {
+    return Ok(_tuple(new Map<string, Ty>(), st)) as Result<[Map<string, Ty>, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [ep, ...rest] = $match;
+    return _Result_flatMap(
+      ([subT, subBindings, st1]) =>
+        _Result_flatMap(
+          (st2) =>
             _Result_flatMap(
-              ([subT, subBindings, st1]) =>
-                _Result_flatMap(
-                  (st2) =>
-                    _Result_flatMap(
-                      ([restBindings, st3]) =>
-                        Ok(_tuple(mergeBindingMaps(restBindings, subBindings), st3)) as Result<
-                          [Map<string, Ty>, St],
-                          IErr
-                        >,
-                      inferSeqPatElems(ctx, elem, rest, st2),
-                    ),
-                  unifyAt(ctx, elem, subT, st1, patSpan(ep)),
-                ),
-              inferPat$(ctx, ep, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(elems);
+              ([restBindings, st3]) =>
+                Ok(_tuple(mergeBindingMaps(restBindings, subBindings), st3)) as Result<
+                  [Map<string, Ty>, St],
+                  IErr
+                >,
+              inferSeqPatElems(ctx, elem, rest, st2),
+            ),
+          unifyAt(ctx, elem, subT, st1, patSpan(ep)),
+        ),
+      inferPat$(ctx, ep, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferSeqPat = (
   ctx: Ctx,
   con: string,
@@ -241,12 +254,15 @@ const inferSeqPat = (
   (([elem, st1]: [Ty, St]) => {
     const seqT: Ty = tCon(con, [elem]);
     return _Result_flatMap(
-      ([bindings, st2]) =>
-        _Option_match(
-          restPat,
-          () => Ok(_tuple(seqT, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
-          (r) =>
-            _Result_flatMap(
+      ([bindings, st2]) => {
+        const $match = restPat;
+        switch ($match._tag) {
+          case "None": {
+            return Ok(_tuple(seqT, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>;
+          }
+          case "Some": {
+            const { value: r } = $match;
+            return _Result_flatMap(
               ([subT, subBindings, st3]) =>
                 _Result_flatMap(
                   (st4) =>
@@ -257,8 +273,13 @@ const inferSeqPat = (
                   unifyAt(ctx, subT, seqT, st3, patSpan(r)),
                 ),
               inferPat$(ctx, r, st2),
-            ),
-        ),
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      },
       inferSeqPatElems(ctx, elem, elems, st1),
     );
   })(freshVar(st));
@@ -465,19 +486,20 @@ const unifyOrPatBindings: <A>(
   sp: SpanAt,
 ) => Result<St, IErr> = _curry(
   6,
-  <A>(ctx: Ctx, names: A[], altBindings: Map<A, Ty>, bindings: Map<A, Ty>, st: St, sp: SpanAt) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<St, IErr>)
-        : _v.length >= 1
-          ? (([name, ...rest]) =>
-              _Result_flatMap(
-                (st1) => unifyOrPatBindings(ctx, rest, altBindings, bindings, st1, sp),
-                unifyOrPatBinding(ctx, name, altBindings, bindings, st, sp),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(names),
+  <A>(ctx: Ctx, names: A[], altBindings: Map<A, Ty>, bindings: Map<A, Ty>, st: St, sp: SpanAt) => {
+    const $match = names;
+    if ($match.length === 0) {
+      return Ok(st) as Result<St, IErr>;
+    }
+    if ($match.length >= 1) {
+      const [name, ...rest] = $match;
+      return _Result_flatMap(
+        (st1) => unifyOrPatBindings(ctx, rest, altBindings, bindings, st1, sp),
+        unifyOrPatBinding(ctx, name, altBindings, bindings, st, sp),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const inferOrPatAlts = (
   ctx: Ctx,
@@ -524,23 +546,24 @@ const inferOrPat = (
   alts: Pattern[],
   sp: SpanAt,
   st: St,
-): Result<[Ty, Map<string, Ty>, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Err(typeErr("or-pattern needs at least one alternative", sp)) as Result<
-          [Ty, Map<string, Ty>, St],
-          IErr
-        >)
-      : _v.length >= 1
-        ? (([first, ...rest]) =>
-            _Result_flatMap(
-              ([t, bindings, st1]) =>
-                _Result_flatMap(
-                  (st2) => Ok(_tuple(t, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
-                  inferOrPatAlts(ctx, rest, 0, t, bindings, st1),
-                ),
-              inferPat$(ctx, first, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(alts);
+): Result<[Ty, Map<string, Ty>, St], IErr> => {
+  const $match = alts;
+  if ($match.length === 0) {
+    return Err(typeErr("or-pattern needs at least one alternative", sp)) as Result<
+      [Ty, Map<string, Ty>, St],
+      IErr
+    >;
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return _Result_flatMap(
+      ([t, bindings, st1]) =>
+        _Result_flatMap(
+          (st2) => Ok(_tuple(t, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
+          inferOrPatAlts(ctx, rest, 0, t, bindings, st1),
+        ),
+      inferPat$(ctx, first, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};

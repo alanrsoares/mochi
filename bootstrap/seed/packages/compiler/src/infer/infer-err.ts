@@ -20,7 +20,6 @@ import {
   _Array_prepend,
   _Map_get,
   _Map_keys,
-  _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
   _Str_length,
@@ -124,17 +123,26 @@ const shownOfAlias: <A, B, C, D>(
       fields: ({ fieldType: TypeExpr; name: string; optional: boolean } & C)[];
     } & D,
     aliases: Map<string, AliasInfo>,
-  ) =>
-    length(info.params) !== 0
-      ? (None as Option<string>)
-      : _Option_match(
-          info.expr,
-          () =>
-            length(info.fields) === 0
-              ? (None as Option<string>)
-              : (Some(showType(tRecord(aliasRowFrom(info.fields, aliases, 0)))) as Option<string>),
-          () => None as Option<string>,
-        ),
+  ) => {
+    if (length(info.params) !== 0) {
+      return None as Option<string>;
+    } else {
+      const $match = info.expr;
+      switch ($match._tag) {
+        case "Some": {
+          return None as Option<string>;
+        }
+        case "None": {
+          return length(info.fields) === 0
+            ? (None as Option<string>)
+            : (Some(showType(tRecord(aliasRowFrom(info.fields, aliases, 0)))) as Option<string>);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  },
 );
 const longerPrint: <A, B>(p: { shown: string } & A, q: { shown: string } & B) => boolean = _curry(
   2,
@@ -146,18 +154,17 @@ const insertPrint: <A>(
   xs: ({ shown: string } & A)[],
 ) => ({ shown: string } & A)[] = _curry(
   2,
-  <A>(p: { shown: string } & A, xs: ({ shown: string } & A)[]) =>
-    ((_v) =>
-      _v.length === 0
-        ? [p]
-        : _v.length >= 1
-          ? (([q, ...rest]) =>
-              longerPrint(p, q) ? _Array_prepend(p, xs) : _Array_prepend(q, insertPrint(p, rest)))(
-              _v,
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(xs),
+  <A>(p: { shown: string } & A, xs: ({ shown: string } & A)[]) => {
+    const $match = xs;
+    if ($match.length === 0) {
+      return [p];
+    }
+    if ($match.length >= 1) {
+      const [q, ...rest] = $match;
+      return longerPrint(p, q) ? _Array_prepend(p, xs) : _Array_prepend(q, insertPrint(p, rest));
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const printsFrom = (
   keys: string[],

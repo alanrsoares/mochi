@@ -1,14 +1,13 @@
 import type { Ctor, Stmt } from "../ast/ast";
 import type { Row, Ty } from "../infer/types";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Result } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_flatMap,
   _Map_get,
-  _Option_match,
   _PSet,
   _P_MIN,
   _Set_add,
@@ -119,19 +118,28 @@ export const builtinTypesUsed: <A>(
   <A>(stmts: Stmt[], env: Map<string, { ty: Ty } & A>, header: string, body: string) => {
     const declared: Set<string> = declaredTypeNames(stmts);
     const inTypes: Set<string> = typeNamesIn(
-      _Array_flatMap(
-        (s: Stmt) =>
-          ((_v) =>
-            _v._tag === "SLet" && (({ name }) => !_Str_startsWith("$", name))(_v)
-              ? (({ name }) =>
-                  _Option_match(
-                    _Map_get(name, env),
-                    () => [] as Ty[],
-                    (sc) => [sc.ty],
-                  ))(_v)
-              : ([] as Ty[]))(s),
-        stmts,
-      ),
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        if ($match._tag === "SLet") {
+          const { name } = $match;
+          if (!_Str_startsWith("$", name)) {
+            const $match$ = _Map_get(name, env);
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: sc } = $match$;
+                return [sc.ty];
+              }
+              case "None": {
+                return [] as Ty[];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+        }
+        return [] as Ty[];
+      }, stmts),
     );
     return filter(
       (name: string) =>

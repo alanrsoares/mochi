@@ -137,55 +137,69 @@ export const fieldCode: _Curry<[target: GlslValue, name: string], GlslValue> = _
   fieldCode$,
 );
 
-const infixOf: (op: string) => Option<GlslInfix> = (op: string) =>
-  ((_v) =>
-    _v === "mul"
-      ? (Some({ symbol: "*", prec: 15 }) as Option<GlslInfix>)
-      : _v === "div"
-        ? (Some({ symbol: "/", prec: 15 }) as Option<GlslInfix>)
-        : _v === "add"
-          ? (Some({ symbol: "+", prec: 14 }) as Option<GlslInfix>)
-          : _v === "sub"
-            ? (Some({ symbol: "-", prec: 14 }) as Option<GlslInfix>)
-            : _v === "lt"
-              ? (Some({ symbol: "<", prec: 12 }) as Option<GlslInfix>)
-              : _v === "lte"
-                ? (Some({ symbol: "<=", prec: 12 }) as Option<GlslInfix>)
-                : _v === "gt"
-                  ? (Some({ symbol: ">", prec: 12 }) as Option<GlslInfix>)
-                  : _v === "gte"
-                    ? (Some({ symbol: ">=", prec: 12 }) as Option<GlslInfix>)
-                    : _v === "eq"
-                      ? (Some({ symbol: "==", prec: 11 }) as Option<GlslInfix>)
-                      : _v === "neq"
-                        ? (Some({ symbol: "!=", prec: 11 }) as Option<GlslInfix>)
-                        : _v === "and"
-                          ? (Some({ symbol: "&&", prec: 6 }) as Option<GlslInfix>)
-                          : _v === "or"
-                            ? (Some({ symbol: "||", prec: 4 }) as Option<GlslInfix>)
-                            : (None as Option<GlslInfix>))(op);
-const opCode$ = (op: string, args: GlslValue[]): GlslValue =>
-  ((_v) =>
-    _v[0]._tag === "Some" && _v[1].length === 2
-      ? (([{ value: infix }, [a, b]]) =>
-          GlslCode(
-            `${inside(a, infix.prec)} ${infix.symbol} ${inside(b, infix.prec + 1)}`,
-            infix.prec,
-            widest(args, 0),
-          ))(
-          _v as [
-            Extract<[Option<GlslInfix>, GlslValue[]][0], { _tag: "Some" }>,
-            [Option<GlslInfix>, GlslValue[]][1],
-          ],
-        )
-      : _v[1].length === 1
-        ? (([, [a]]) =>
-            GlslCode(
-              `${op === "not" ? "!" : "-"}${inside(a, unaryPrec + 1)}`,
-              unaryPrec,
-              reachOf(a),
-            ))(_v)
-        : (GlslBad as GlslValue))(_tuple(infixOf(op), args));
+const infixOf: (op: string) => Option<GlslInfix> = (op: string) => {
+  const $match = op;
+  if ($match === "mul") {
+    return Some({ symbol: "*", prec: 15 }) as Option<GlslInfix>;
+  }
+  if ($match === "div") {
+    return Some({ symbol: "/", prec: 15 }) as Option<GlslInfix>;
+  }
+  if ($match === "add") {
+    return Some({ symbol: "+", prec: 14 }) as Option<GlslInfix>;
+  }
+  if ($match === "sub") {
+    return Some({ symbol: "-", prec: 14 }) as Option<GlslInfix>;
+  }
+  if ($match === "lt") {
+    return Some({ symbol: "<", prec: 12 }) as Option<GlslInfix>;
+  }
+  if ($match === "lte") {
+    return Some({ symbol: "<=", prec: 12 }) as Option<GlslInfix>;
+  }
+  if ($match === "gt") {
+    return Some({ symbol: ">", prec: 12 }) as Option<GlslInfix>;
+  }
+  if ($match === "gte") {
+    return Some({ symbol: ">=", prec: 12 }) as Option<GlslInfix>;
+  }
+  if ($match === "eq") {
+    return Some({ symbol: "==", prec: 11 }) as Option<GlslInfix>;
+  }
+  if ($match === "neq") {
+    return Some({ symbol: "!=", prec: 11 }) as Option<GlslInfix>;
+  }
+  if ($match === "and") {
+    return Some({ symbol: "&&", prec: 6 }) as Option<GlslInfix>;
+  }
+  if ($match === "or") {
+    return Some({ symbol: "||", prec: 4 }) as Option<GlslInfix>;
+  }
+  return None as Option<GlslInfix>;
+};
+const opCode$ = (op: string, args: GlslValue[]): GlslValue => {
+  const $match = _tuple(infixOf(op), args);
+  if ($match[0]._tag === "Some" && $match[1].length === 2) {
+    const [{ value: infix }, [a, b]] = $match as [
+      Extract<[Option<GlslInfix>, GlslValue[]][0], { _tag: "Some" }>,
+      [Option<GlslInfix>, GlslValue[]][1],
+    ];
+    return GlslCode(
+      `${inside(a, infix.prec)} ${infix.symbol} ${inside(b, infix.prec + 1)}`,
+      infix.prec,
+      widest(args, 0),
+    );
+  }
+  if ($match[1].length === 1) {
+    const [, [a]] = $match;
+    return GlslCode(
+      `${op === "not" ? "!" : "-"}${inside(a, unaryPrec + 1)}`,
+      unaryPrec,
+      reachOf(a),
+    );
+  }
+  return GlslBad as GlslValue;
+};
 /**
  * An operator of the prelude, by the name of its function. The right side gets
  * parentheses at the same level: `a - (b - c)`.
@@ -202,43 +216,52 @@ export const choiceCode: _Curry<[cond: GlslValue, yes: GlslValue, no: GlslValue]
 /**
  * All of `conds`, or `None` when there are none.
  */
-export const allOf: (conds: GlslValue[]) => Option<GlslValue> = (conds: GlslValue[]) =>
-  ((_v) =>
-    _v.length === 0
-      ? (None as Option<GlslValue>)
-      : _v.length >= 1
-        ? (([first, ...rest]) =>
-            Some(
-              reduce(
-                _curry(2, (acc: GlslValue, c: GlslValue) => opCode$("and", [acc, c])),
-                first,
-                rest,
-              ),
-            ) as Option<GlslValue>)(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(conds);
+export const allOf: (conds: GlslValue[]) => Option<GlslValue> = (conds: GlslValue[]) => {
+  const $match = conds;
+  if ($match.length === 0) {
+    return None as Option<GlslValue>;
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return Some(
+      reduce(
+        _curry(2, (acc: GlslValue, c: GlslValue) => opCode$("and", [acc, c])),
+        first,
+        rest,
+      ),
+    ) as Option<GlslValue>;
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * How a builtin function gets a number where its other arguments are vectors.
  * GLSL has some of these forms: `min(v, 0.0)`, `mix(a, b, 0.5)`.
  */
-const takesNumbers = (name: string, operands: string): boolean =>
-  ((_v) =>
-    _v === "min"
-      ? operands === "vn"
-      : _v === "max"
-        ? operands === "vn"
-        : _v === "mod"
-          ? operands === "vn"
-          : _v === "clamp"
-            ? operands === "vnn"
-            : _v === "mix"
-              ? operands === "vvn"
-              : _v === "step"
-                ? operands === "nv"
-                : _v === "smoothstep"
-                  ? operands === "nnv"
-                  : false)(name);
+const takesNumbers = (name: string, operands: string): boolean => {
+  const $match = name;
+  if ($match === "min") {
+    return operands === "vn";
+  }
+  if ($match === "max") {
+    return operands === "vn";
+  }
+  if ($match === "mod") {
+    return operands === "vn";
+  }
+  if ($match === "clamp") {
+    return operands === "vnn";
+  }
+  if ($match === "mix") {
+    return operands === "vvn";
+  }
+  if ($match === "step") {
+    return operands === "nv";
+  }
+  if ($match === "smoothstep") {
+    return operands === "nnv";
+  }
+  return false;
+};
 const fieldsCall$ = (
   name: string,
   fields: string,
@@ -297,17 +320,20 @@ const leaves: (lines: string[]) => boolean = (lines: string[]) => {
     }
   }
 };
-const isOneIf: (lines: string[]) => boolean = (lines: string[]) =>
-  ((_v) =>
-    _v.length >= 1
-      ? (([first, ...rest]) =>
-          _Str_startsWith("if (", first) &&
-          eq(
-            _Array_findIndex((line: string) => line === "}", rest),
-            Some(length(rest) - 1) as Option<number>,
-          ))(_v)
-      : _v.length === 0
-        ? false
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(lines);
+const isOneIf: (lines: string[]) => boolean = (lines: string[]) => {
+  const $match = lines;
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return (
+      _Str_startsWith("if (", first) &&
+      eq(
+        _Array_findIndex((line: string) => line === "}", rest),
+        Some(length(rest) - 1) as Option<number>,
+      )
+    );
+  }
+  if ($match.length === 0) {
+    return false;
+  }
+  throw new Error("non-exhaustive match");
+};

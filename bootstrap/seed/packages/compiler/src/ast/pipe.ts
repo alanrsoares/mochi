@@ -9,8 +9,13 @@ import * as Ast from "./ast";
 /**
  * A pipe placeholder `_`.
  */
-export const isPipeHole: (a: Expr) => boolean = (a: Expr) =>
-  ((_v) => (_v._tag === "ERef" && _v.name === "_" ? true : false))(a);
+export const isPipeHole: (a: Expr) => boolean = (a: Expr) => {
+  const $match = a;
+  if ($match._tag === "ERef" && $match.name === "_") {
+    return true;
+  }
+  return false;
+};
 /**
  * Whether a piped value may be copied into each placeholder. Any other value
  * is bound once, before the call's arguments.

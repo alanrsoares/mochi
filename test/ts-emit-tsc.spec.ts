@@ -284,6 +284,30 @@ let payload = (row: Row<(number, string)>) => switch row.value { | Some((n, _)) 
 let loopMatch = (row: Row<number>) => loop (i = 0) { switch row.value { | Some(n) => i >= n ? i : recur(i + 1) | None => i } }
 let inner : Row<number> = { value: 2 }
 let values = (getOr({}, 3), reversed({ value: 7 }), ignore({}), nested({ value: inner }), get(() => inner, 4), guarded({}), exposed({}), payload({ value: (2, "x") }))`,
+  // ADR 0285: each arm is an `if`, and a name may hide the matched value.
+  tailMatch: `
+type E = Num(number) | Neg(E) | Add(E, E)
+type Row = { value?: number }
+let simp = (e: E) => switch e { | Add(Num(0), x) => simp(x) | Neg(Neg(x)) as all => (e == all ? simp(x) : 0) | Add(a, b) => simp(a) + simp(b) | Neg(a) => 0 - simp(a) | Num(n) => n }
+let reuse = (x: Option<number>) => switch x { | Some(x) when x > 3 => x | Some(x) => let x = x + 1 in x | _ => let x = 7 in x }
+let parts = (xs: [Option<number>]) => switch xs { | [Some(n) as first, ...rest] as all => (n, first, rest, all) | [...all] => (0, None, [], all) }
+let either = (n: number, row: Row) => n > 0 ? switch row.value { | Some(v) => [v] | None => [] } : switch n { | 0 => [0] | m => [m, m] }
+let bound = (o: Option<Option<number>>) => let? x = o in switch x { | Some(3) => Some(1) | y => y }
+let leaves = (n: number, r: Result<number, string>) => loop (i = n) { i > 3 ? switch r { | Ok(x) when x > i => Ok(x) | Ok(_) => Err("low") | other => other } : recur(i + 1) }
+let generic = (a, b) => switch (a, b) { | (Some(x), Some(y)) => Ok((x, y)) | (None, _) => Err("a") | _ => Err("b") }
+let values = (simp(Add(Num(0), Num(2))), reuse(None), parts([Some(1)]), either(1, {}), bound(None), leaves(0, Ok(1)), generic(Some(1), Some("x")))`,
+  // A test for a literal that TypeScript knows the value does not have.
+  knownValue: `
+type Mode = "dark" | "light"
+let debug = false
+let mode : Mode = "dark"
+let level = (n: number) => switch debug { | true => n | _ => 0 }
+let color = (n: number) => switch mode { | "dark" => n | "light" => 1 }
+let after = (m: Mode) => m == "dark" ? 0 : switch m { | "dark" => 1 | "light" => 2 }
+let fixed = (n: number) => switch 3 { | 1 => n | _ => 0 }
+let picked = (n: number) => switch (n > 1 ? "a" : "b") { | "c" => n | _ => 0 }
+let looped = (n: number) => loop (i = 0) { switch debug { | true => i | false => i > n ? i : recur(i + 1) } }
+let values = (level(1), color(1), after("light"), fixed(1), picked(1), looped(1))`,
   tupleWildcards: `
 let first = ((a, _, _)) => a
 let middle = ((_, a, _)) => a

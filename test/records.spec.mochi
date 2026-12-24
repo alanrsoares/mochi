@@ -80,22 +80,22 @@ testEach("a record arm lowers to field tests and a destructure", [
   {
     label: "pun",
     src: "let f = p => switch p { | { x, y } => add(x, y) }",
-    want: "(({ x, y }) => ((x + y)))(_v)"
+    want: "{ const { x, y } = $match;  return (x + y); }"
   },
   {
     label: "rename",
     src: "let f = p => switch p { | { x: n } => n }",
-    want: "(({ x: n }) => (n))(_v)"
+    want: "{ const { x: n } = $match;  return n; }"
   },
   {
     label: "literal",
     src: "let f = p => switch p { | { status: \"ok\" } => 1 | _ => 0 }",
-    want: "_v.status === \"ok\"\n    ? (1)"
+    want: "if ($match.status === \"ok\") {  return 1; }"
   },
   {
     label: "literal and pun",
     src: "let f = p => switch p { | { status: \"err\", code } => code | _ => 0 }",
-    want: "_v.status === \"err\"\n    ? (({ code }) => (code))(_v)"
+    want: "if ($match.status === \"err\") { const { code } = $match;  return code; }"
   }
 ], c => has(c.want, js(c.src)))
 

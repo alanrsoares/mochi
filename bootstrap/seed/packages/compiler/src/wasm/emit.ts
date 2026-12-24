@@ -44,7 +44,6 @@ import {
   _Option_flatMap,
   _Option_isSome,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _PSet,
@@ -214,8 +213,22 @@ const fnOf: <A, B, C>(
       (p: LamParam) => _Option_mapOr([] as string[], (n: string) => [n], paramName(p)),
       params,
     );
-    return length(params) === 0
-      ? (unsupported(`nullary function '${name}'`, sp) as Result<
+    if (length(params) === 0) {
+      return unsupported(`nullary function '${name}'`, sp) as Result<
+        {
+          name: string;
+          index: B;
+          sig: { result: WasmRep; params: WasmRep[] } & C;
+          params: string[];
+          body: A;
+          exported: boolean;
+          tys: Map<string, Ty>;
+        },
+        HookErr[]
+      >;
+    } else {
+      if (length(names) !== length(params)) {
+        return unsupported(`parameter pattern in '${name}'`, sp) as Result<
           {
             name: string;
             index: B;
@@ -226,9 +239,47 @@ const fnOf: <A, B, C>(
             tys: Map<string, Ty>;
           },
           HookErr[]
-        >)
-      : length(names) !== length(params)
-        ? (unsupported(`parameter pattern in '${name}'`, sp) as Result<
+        >;
+      } else {
+        const $match = _Option_flatMap(
+          (s: Scheme) => sigFor(s.ty, length(names)),
+          _Map_get(name, env),
+        );
+        if ($match._tag === "Some") {
+          const { value: sig } = $match;
+          if (
+            exported &&
+            !_Set_has(name, convertible) &&
+            _Array_some(isRef, concat([sig.result], sig.params))
+          ) {
+            return unsupported(
+              `function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
+              sp,
+            ) as Result<
+              {
+                name: string;
+                index: B;
+                sig: { result: WasmRep; params: WasmRep[] } & C;
+                params: string[];
+                body: A;
+                exported: boolean;
+                tys: Map<string, Ty>;
+              },
+              HookErr[]
+            >;
+          }
+        }
+        if ($match._tag === "Some") {
+          const { value: sig } = $match;
+          return Ok({
+            name: name,
+            index: index,
+            sig: sig,
+            params: names,
+            body: body,
+            exported: exported,
+            tys: tys,
+          }) as Result<
             {
               name: string;
               index: B;
@@ -239,72 +290,28 @@ const fnOf: <A, B, C>(
               tys: Map<string, Ty>;
             },
             HookErr[]
-          >)
-        : ((_v) =>
-            _v._tag === "Some" &&
-            (({ value: sig }) =>
-              exported &&
-              !_Set_has(name, convertible) &&
-              _Array_some(isRef, concat([sig.result], sig.params)))(_v)
-              ? (({ value: sig }) =>
-                  unsupported(
-                    `function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
-                    sp,
-                  ) as Result<
-                    {
-                      name: string;
-                      index: B;
-                      sig: { result: WasmRep; params: WasmRep[] } & C;
-                      params: string[];
-                      body: A;
-                      exported: boolean;
-                      tys: Map<string, Ty>;
-                    },
-                    HookErr[]
-                  >)(_v)
-              : _v._tag === "Some"
-                ? (({ value: sig }) =>
-                    Ok({
-                      name: name,
-                      index: index,
-                      sig: sig,
-                      params: names,
-                      body: body,
-                      exported: exported,
-                      tys: tys,
-                    }) as Result<
-                      {
-                        name: string;
-                        index: B;
-                        sig: { result: WasmRep; params: WasmRep[] } & C;
-                        params: string[];
-                        body: A;
-                        exported: boolean;
-                        tys: Map<string, Ty>;
-                      },
-                      HookErr[]
-                    >)(_v)
-                : _v._tag === "None"
-                  ? (unsupported(
-                      `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
-                      sp,
-                    ) as Result<
-                      {
-                        name: string;
-                        index: B;
-                        sig: { result: WasmRep; params: WasmRep[] } & C;
-                        params: string[];
-                        body: A;
-                        exported: boolean;
-                        tys: Map<string, Ty>;
-                      },
-                      HookErr[]
-                    >)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(
-            _Option_flatMap((s: Scheme) => sigFor(s.ty, length(names)), _Map_get(name, env)),
-          );
+          >;
+        }
+        if ($match._tag === "None") {
+          return unsupported(
+            `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
+            sp,
+          ) as Result<
+            {
+              name: string;
+              index: B;
+              sig: { result: WasmRep; params: WasmRep[] } & C;
+              params: string[];
+              body: A;
+              exported: boolean;
+              tys: Map<string, Ty>;
+            },
+            HookErr[]
+          >;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
   },
 );
 const globalOf = (
@@ -315,25 +322,34 @@ const globalOf = (
   bases: Map<string, number>,
   tys: Map<string, Ty>,
   sp: SpanAt,
-): Result<WasmGlobal, HookErr[]> =>
-  exported
-    ? (unsupported(`exported top-level value '${name}' (exports are functions)`, sp) as Result<
-        WasmGlobal,
-        HookErr[]
-      >)
-    : _Option_match(
-        _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env)),
-        () =>
-          unsupported(
-            `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
-            sp,
-          ) as Result<WasmGlobal, HookErr[]>,
-        (rep) =>
-          Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
-            WasmGlobal,
-            HookErr[]
-          >,
-      );
+): Result<WasmGlobal, HookErr[]> => {
+  if (exported) {
+    return unsupported(`exported top-level value '${name}' (exports are functions)`, sp) as Result<
+      WasmGlobal,
+      HookErr[]
+    >;
+  } else {
+    const $match = _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env));
+    switch ($match._tag) {
+      case "Some": {
+        const { value: rep } = $match;
+        return Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
+          WasmGlobal,
+          HookErr[]
+        >;
+      }
+      case "None": {
+        return unsupported(
+          `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
+          sp,
+        ) as Result<WasmGlobal, HookErr[]>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const collectFns: <A, B>(
   items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
   env: Map<string, Scheme>,
@@ -383,53 +399,74 @@ const collectFns: <A, B>(
           globals: WasmGlobal[];
         },
         item: { stmt: Stmt; tys: Map<string, Ty> } & A,
-      ) =>
-        ((_v) =>
-          _v._tag === "SLet" && _v.value._tag === "ELambda"
-            ? (({ name, value: { params, body }, exported, span: sp }) =>
-                _Result_match(
-                  fnOf(
-                    name,
-                    params,
-                    body,
-                    exported && exportable,
-                    first + length(acc.fns),
-                    env,
-                    sigFor,
-                    item.tys,
-                    convertible,
-                    sp,
-                  ),
-                  (es) => ({
-                    ...acc,
-                    errs: _pushAll(acc.errs, es),
-                    failed: _push(acc.failed, name),
-                  }),
-                  (f) => ({ ...acc, fns: _push(acc.fns, f) }),
-                ))(
-                _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                },
-              )
-            : _v._tag === "SLet"
-              ? (({ name, value, exported, span: sp }) =>
-                  _Result_match(
-                    globalOf(name, value, exported && exportable, env, bases, item.tys, sp),
-                    (es) => ({
-                      ...acc,
-                      errs: _pushAll(acc.errs, es),
-                      failed: _push(acc.failed, name),
-                    }),
-                    (g) => ({ ...acc, globals: _push(acc.globals, g) }),
-                  ))(_v)
-              : _v._tag === "SType"
-                ? acc
-                : _v._tag === "SExtern"
-                  ? acc
-                  : ((other) => ({
-                      ...acc,
-                      errs: _pushAll(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
-                    }))(_v))(item.stmt),
+      ) => {
+        const $match = item.stmt;
+        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+          const {
+            name,
+            value: { params, body },
+            exported,
+            span: sp,
+          } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+          };
+          const $match$ = fnOf(
+            name,
+            params,
+            body,
+            exported && exportable,
+            first + length(acc.fns),
+            env,
+            sigFor,
+            item.tys,
+            convertible,
+            sp,
+          );
+          switch ($match$._tag) {
+            case "Ok": {
+              const { value: f } = $match$;
+              return { ...acc, fns: _push(acc.fns, f) };
+            }
+            case "Err": {
+              const { error: es } = $match$;
+              return { ...acc, errs: _pushAll(acc.errs, es), failed: _push(acc.failed, name) };
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        if ($match._tag === "SLet") {
+          const { name, value, exported, span: sp } = $match;
+          const $match$ = globalOf(name, value, exported && exportable, env, bases, item.tys, sp);
+          switch ($match$._tag) {
+            case "Ok": {
+              const { value: g } = $match$;
+              return { ...acc, globals: _push(acc.globals, g) };
+            }
+            case "Err": {
+              const { error: es } = $match$;
+              return { ...acc, errs: _pushAll(acc.errs, es), failed: _push(acc.failed, name) };
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        if ($match._tag === "SType") {
+          return acc;
+        }
+        if ($match._tag === "SExtern") {
+          return acc;
+        }
+        {
+          const other = $match;
+          return {
+            ...acc,
+            errs: _pushAll(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
+          };
+        }
+      },
       {
         fns: [] as {
           name: string;
@@ -733,16 +770,17 @@ const tableOf: <A, B>(fns: ({ name: A } & B)[]) => Map<A, { name: A } & B> = <A,
 ) => _Map_fromEntries(map((f: { name: A } & B) => _tuple(f.name, f), fns));
 const topOrder: (stmts: Stmt[]) => Map<string, number> = (stmts: Stmt[]) =>
   _Map_fromEntries(
-    _Array_flatMap(
-      (is: [number, Stmt]) =>
-        ((_v) =>
-          _v[1]._tag === "SLet"
-            ? (([i, { name }]) => [_tuple(name, i)])(
-                _v as [[number, Stmt][0], Extract<[number, Stmt][1], { _tag: "SLet" }>],
-              )
-            : ([] as [string, number][]))(is),
-      indexed(stmts),
-    ),
+    _Array_flatMap((is: [number, Stmt]) => {
+      const $match = is;
+      if ($match[1]._tag === "SLet") {
+        const [i, { name }] = $match as [
+          [number, Stmt][0],
+          Extract<[number, Stmt][1], { _tag: "SLet" }>,
+        ];
+        return [_tuple(name, i)];
+      }
+      return [] as [string, number][];
+    }, indexed(stmts)),
   );
 const patStrs: (p: Pattern) => [string, SpanAt][] = (p: Pattern) => {
   while (true) {
@@ -834,17 +872,25 @@ const strLits: (e: Expr) => [string, SpanAt][] = (e: Expr) => {
     }
   }
 };
-const hasStr: (ty: Ty) => boolean = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-      ? true
-      : _v._tag === "TyCon"
-        ? (({ args: xs }) => _Array_some(hasStr, xs))(_v)
-        : _v._tag === "TyFn"
-          ? (({ from: a, to: b }) => hasStr(a) || hasStr(b))(_v)
-          : _v._tag === "TyRecord"
-            ? (({ row }) => rowHasStr(row))(_v)
-            : false)(widenLits(ty));
+const hasStr: (ty: Ty) => boolean = (ty: Ty) => {
+  const $match = widenLits(ty);
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TyCon") {
+    const { args: xs } = $match;
+    return _Array_some(hasStr, xs);
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    return hasStr(a) || hasStr(b);
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return rowHasStr(row);
+  }
+  return false;
+};
 const rowHasStr: (row: Row) => boolean = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
@@ -882,20 +928,22 @@ const stringsOf: <A, B, C>(
     text: string[],
   ) => {
     const lits: [string, SpanAt][] = concat(
-      _Array_flatMap(
-        (it: { stmt: Stmt } & A) =>
-          ((_v) =>
-            _v._tag === "SLet" && _v.value._tag === "ELambda"
-              ? (({ value: { body } }) => strLits(body))(
-                  _v as Extract<Stmt, { _tag: "SLet" }> & {
-                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                  },
-                )
-              : _v._tag === "SLet"
-                ? (({ value }) => strLits(value))(_v)
-                : ([] as [string, SpanAt][]))(it.stmt),
-        low.items,
-      ),
+      _Array_flatMap((it: { stmt: Stmt } & A) => {
+        const $match = it.stmt;
+        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+          const {
+            value: { body },
+          } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+          };
+          return strLits(body);
+        }
+        if ($match._tag === "SLet") {
+          const { value } = $match;
+          return strLits(value);
+        }
+        return [] as [string, SpanAt][];
+      }, low.items),
       map((k: string) => _tuple(k, { start: 0, end: 0 }), text),
     );
     const inStruct: boolean = _Array_some(
@@ -1075,29 +1123,32 @@ const fnDefs: <A, B>(
   <A, B>(fns: WasmFn[], bodies: Result<A, B>[]) =>
     _Array_flatMap(
       (jf: [number, WasmFn]) =>
-        (([j, f]: [number, WasmFn]) =>
-          ((_v) =>
-            _v._tag === "Some" && _v.value._tag === "Ok"
-              ? (({ value: { value: body } }) => [
-                  {
-                    name: f.name,
-                    sig: OwnTy(
-                      concat(
-                        concat(concat([96], vec(map(valType, f.sig.params))), [1]),
-                        valType(f.sig.result),
-                      ),
-                    ),
-                    body: body,
-                  },
-                ])(
-                  _v as Extract<Option<Result<A, B>>, { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<Option<Result<A, B>>, { _tag: "Some" }>["value"],
-                      { _tag: "Ok" }
-                    >;
-                  },
-                )
-              : ([] as { name: string; sig: WasmFnTy; body: A }[]))(_Array_get(j, bodies)))(jf),
+        (([j, f]: [number, WasmFn]) => {
+          const $match = _Array_get(j, bodies);
+          if ($match._tag === "Some" && $match.value._tag === "Ok") {
+            const {
+              value: { value: body },
+            } = $match as Extract<Option<Result<A, B>>, { _tag: "Some" }> & {
+              value: Extract<
+                Extract<Option<Result<A, B>>, { _tag: "Some" }>["value"],
+                { _tag: "Ok" }
+              >;
+            };
+            return [
+              {
+                name: f.name,
+                sig: OwnTy(
+                  concat(
+                    concat(concat([96], vec(map(valType, f.sig.params))), [1]),
+                    valType(f.sig.result),
+                  ),
+                ),
+                body: body,
+              },
+            ];
+          }
+          return [] as { name: string; sig: WasmFnTy; body: A }[];
+        })(jf),
       indexed(fns),
     ),
 );
@@ -1377,87 +1428,86 @@ const emitWasm$ = (
     }
   });
   const roots: Map<number, number> = collRoots(user.fns);
-  return ((_v) =>
-    _v.length === 0
-      ? (Ok(
-          encodeModule({
-            types: concat(tys.types, map(envType, made.stubs)),
-            imports: imports,
-            strs: strs.names,
-            vals: vals,
-            fns: concat(
-              concat(
-                concat(
-                  concat(
-                    concat(
-                      concat(
-                        concat(
-                          concat(fnDefs(user.fns, userBodies), fnDefs(helpers.fns, helperBodies)),
-                          stubFns(made.stubs),
-                        ),
-                        startFns,
-                      ),
-                      eqFns(eqIds, tys, eqs, anyImport("eqAny", "equals"), roots),
-                    ),
-                    cmpFns(cmpIds, tys, cmps, anyImport("compareAny", "compare"), roots),
-                  ),
-                  showFns(showIds, tys, bnd, shows, roots),
-                ),
-                crossFns(cross, user.fns, tys, bnd),
-              ),
-              map(
-                (jp: [number, WasmGen]) =>
-                  (([j, p]: [number, WasmGen]) => ({
-                    name: `__wasm_init${show(j + 1)}`,
-                    sig: OwnTy([96, 0, 0]),
-                    body: entry(p.extra, p.code),
-                  }))(jp),
-                indexed(laterParts),
-              ),
-            ),
-            globals: map((g: WasmGlobal) => g.rep, globals),
-            exports: concat(
-              map(
-                (f: WasmFn) => _tuple(f.name, f.index),
-                filter((f: WasmFn) => f.exported && !_Set_has(f.name, cross.wrapped), user.fns),
-              ),
-              slots.wraps,
-            ),
-            start: hasInit ? (Some(startAt) as Option<number>) : (None as Option<number>),
-            refs: concat(
-              map((st: WasmStub) => st.index, made.stubs),
-              _Array_flatMap(
-                (i: number) =>
-                  _Option_mapOr([] as number[], (n: number) => [n], _Map_get(i, slots.callbacks)),
-                cross.callbacks,
-              ),
-            ),
-          }),
-        ) as Result<number[], HookErr[]>)
-      : ((errs) => Err(errs) as Result<number[], HookErr[]>)(_v))(
+  const $match = concat(
     concat(
       concat(
         concat(
           concat(
             concat(
+              concat(concat(concat(concat(low.errs, tys.errs), strs.errs), low.taskErrs), ext.errs),
+              user.errs,
+            ),
+            helpers.errs,
+          ),
+          made.errs,
+        ),
+        _Array_flatMap(errsOf, concat(userBodies, helperBodies)),
+      ),
+      earlyReads(user.fns, globals, topOrder(stmts)),
+    ),
+    errsOf(inits),
+  );
+  if ($match.length === 0) {
+    return Ok(
+      encodeModule({
+        types: concat(tys.types, map(envType, made.stubs)),
+        imports: imports,
+        strs: strs.names,
+        vals: vals,
+        fns: concat(
+          concat(
+            concat(
               concat(
                 concat(
-                  concat(concat(concat(low.errs, tys.errs), strs.errs), low.taskErrs),
-                  ext.errs,
+                  concat(
+                    concat(
+                      concat(fnDefs(user.fns, userBodies), fnDefs(helpers.fns, helperBodies)),
+                      stubFns(made.stubs),
+                    ),
+                    startFns,
+                  ),
+                  eqFns(eqIds, tys, eqs, anyImport("eqAny", "equals"), roots),
                 ),
-                user.errs,
+                cmpFns(cmpIds, tys, cmps, anyImport("compareAny", "compare"), roots),
               ),
-              helpers.errs,
+              showFns(showIds, tys, bnd, shows, roots),
             ),
-            made.errs,
+            crossFns(cross, user.fns, tys, bnd),
           ),
-          _Array_flatMap(errsOf, concat(userBodies, helperBodies)),
+          map(
+            (jp: [number, WasmGen]) =>
+              (([j, p]: [number, WasmGen]) => ({
+                name: `__wasm_init${show(j + 1)}`,
+                sig: OwnTy([96, 0, 0]),
+                body: entry(p.extra, p.code),
+              }))(jp),
+            indexed(laterParts),
+          ),
         ),
-        earlyReads(user.fns, globals, topOrder(stmts)),
-      ),
-      errsOf(inits),
-    ),
-  );
+        globals: map((g: WasmGlobal) => g.rep, globals),
+        exports: concat(
+          map(
+            (f: WasmFn) => _tuple(f.name, f.index),
+            filter((f: WasmFn) => f.exported && !_Set_has(f.name, cross.wrapped), user.fns),
+          ),
+          slots.wraps,
+        ),
+        start: hasInit ? (Some(startAt) as Option<number>) : (None as Option<number>),
+        refs: concat(
+          map((st: WasmStub) => st.index, made.stubs),
+          _Array_flatMap(
+            (i: number) =>
+              _Option_mapOr([] as number[], (n: number) => [n], _Map_get(i, slots.callbacks)),
+            cross.callbacks,
+          ),
+        ),
+      }),
+    ) as Result<number[], HookErr[]>;
+  }
+  {
+    const errs = $match;
+    return Err(errs) as Result<number[], HookErr[]>;
+  }
 };
 /**
  * A program's module, or a diagnostic for each construct outside the

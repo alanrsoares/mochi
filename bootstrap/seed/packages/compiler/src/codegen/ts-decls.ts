@@ -175,51 +175,52 @@ const spreadLabels = (te: TypeExpr, scope: DeclScope): string[] => {
  * so a spread omits the labels written after it, and an own field that a later
  * spread overrides is left out.
  */
-const aliasParts = (fields: AliasField[], scope: DeclScope): AliasParts =>
-  ((_v) =>
-    _v.length === 0
-      ? {
-          spreads: [] as string[],
-          own: [] as string[],
-          labels: [] as string[],
-          spreadIn: [] as string[],
-        }
-      : _v.length >= 1
-        ? (([f, ...rest]) =>
-            ((later: AliasParts) =>
-              f.spread
-                ? ((labels: string[]) =>
-                    ((hidden: string[]) =>
-                      ((ts: string) => ({
-                        spreads: _Array_prepend(
-                          length(hidden) === 0
-                            ? ts
-                            : `Omit<${ts}, ${_Str_join(
-                                " | ",
-                                map((l: string) => `"${l}"`, hidden),
-                              )}>`,
-                          later.spreads,
-                        ),
-                        own: later.own,
-                        labels: concat(labels, later.labels),
-                        spreadIn: concat(labels, later.spreadIn),
-                      }))(fieldTs(f.fieldType, scope)))(
-                      filter((l: string) => _Array_contains(l, later.labels), labels),
-                    ))(spreadLabels(f.fieldType, scope))
-                : {
-                    spreads: later.spreads,
-                    own: _Array_contains(f.name, later.spreadIn)
-                      ? later.own
-                      : _Array_prepend(
-                          `${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, scope)}`,
-                          later.own,
-                        ),
-                    labels: _Array_prepend(f.name, later.labels),
-                    spreadIn: later.spreadIn,
-                  })(aliasParts(rest, scope)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+const aliasParts = (fields: AliasField[], scope: DeclScope): AliasParts => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return {
+      spreads: [] as string[],
+      own: [] as string[],
+      labels: [] as string[],
+      spreadIn: [] as string[],
+    };
+  }
+  if ($match.length >= 1) {
+    const [f, ...rest] = $match;
+    const later: AliasParts = aliasParts(rest, scope);
+    return f.spread
+      ? ((labels: string[]) =>
+          ((hidden: string[]) =>
+            ((ts: string) => ({
+              spreads: _Array_prepend(
+                length(hidden) === 0
+                  ? ts
+                  : `Omit<${ts}, ${_Str_join(
+                      " | ",
+                      map((l: string) => `"${l}"`, hidden),
+                    )}>`,
+                later.spreads,
+              ),
+              own: later.own,
+              labels: concat(labels, later.labels),
+              spreadIn: concat(labels, later.spreadIn),
+            }))(fieldTs(f.fieldType, scope)))(
+            filter((l: string) => _Array_contains(l, later.labels), labels),
+          ))(spreadLabels(f.fieldType, scope))
+      : {
+          spreads: later.spreads,
+          own: _Array_contains(f.name, later.spreadIn)
+            ? later.own
+            : _Array_prepend(
+                `${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, scope)}`,
+                later.own,
+              ),
+          labels: _Array_prepend(f.name, later.labels),
+          spreadIn: later.spreadIn,
+        };
+  }
+  throw new Error("non-exhaustive match");
+};
 const recordTs = (fields: AliasField[], scope: DeclScope): string => {
   const parts: AliasParts = aliasParts(fields, scope);
   return length(parts.own) > 0
@@ -256,50 +257,49 @@ const typeDeclsTs$ = (
         const { name, params, ctors, alias, aliasType, doc } = $match;
         const scope: DeclScope = declScope(params, aliases, recs);
         const decl: string = `${docs ? jsDoc(doc) : ""}export type ${name}${scope.head} =`;
-        return ((_v) =>
-          _v[0]._tag === "Some"
-            ? (([{ value: fields }]) =>
-                ((own: DeclScope) =>
-                  ((renamed: AliasField[]) => [`${decl} ${recordTs(renamed, own)};`])(
-                    map((f: AliasField) => ({ ...f, fieldType: rename(f.fieldType) }), fields),
-                  ))(
-                  length(params) === 0
-                    ? declScope(params, aliases, withoutOwnShape(fields, aliases, recs))
-                    : scope,
-                ))(
-                _v as [
-                  Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "Some" }>,
-                  [Option<AliasField[]>, Option<TypeExpr>][1],
-                ],
-              )
-            : _v[0]._tag === "None" && _v[1]._tag === "Some"
-              ? (([, { value: te }]) => [`${decl} ${fieldTs(rename(te), scope)};`])(
-                  _v as [
-                    Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
-                    Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
-                  ],
-                )
-              : _v[0]._tag === "None" && _v[1]._tag === "None"
-                ? length(ctors) === 0
-                  ? [
-                      `declare const ${name}: unique symbol;
+        const $match$ = _tuple(alias, aliasType);
+        if ($match$[0]._tag === "Some") {
+          const [{ value: fields }] = $match$ as [
+            Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "Some" }>,
+            [Option<AliasField[]>, Option<TypeExpr>][1],
+          ];
+          const own: DeclScope =
+            length(params) === 0
+              ? declScope(params, aliases, withoutOwnShape(fields, aliases, recs))
+              : scope;
+          const renamed: AliasField[] = map(
+            (f: AliasField) => ({ ...f, fieldType: rename(f.fieldType) }),
+            fields,
+          );
+          return [`${decl} ${recordTs(renamed, own)};`];
+        }
+        if ($match$[0]._tag === "None" && $match$[1]._tag === "Some") {
+          const [, { value: te }] = $match$ as [
+            Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
+            Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
+          ];
+          return [`${decl} ${fieldTs(rename(te), scope)};`];
+        }
+        if ($match$[0]._tag === "None" && $match$[1]._tag === "None") {
+          return length(ctors) === 0
+            ? [
+                `declare const ${name}: unique symbol;
 ${decl} { readonly [${name}]: ${brandTs(params)} };`,
-                    ]
-                  : ((renamed: Ctor[]) => [`${decl}${unionTs(renamed, scope)};`])(
-                      map(
-                        (c: Ctor) => ({
-                          ...c,
-                          fields: map(
-                            (f: CtorField) => ({ ...f, fieldType: rename(f.fieldType) }),
-                            c.fields,
-                          ),
-                        }),
-                        ctors,
-                      ),
-                    )
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(_tuple(alias, aliasType));
+              ]
+            : ((renamed: Ctor[]) => [`${decl}${unionTs(renamed, scope)};`])(
+                map(
+                  (c: Ctor) => ({
+                    ...c,
+                    fields: map(
+                      (f: CtorField) => ({ ...f, fieldType: rename(f.fieldType) }),
+                      c.fields,
+                    ),
+                  }),
+                  ctors,
+                ),
+              );
+        }
+        throw new Error("non-exhaustive match");
       }
       default: {
         return [] as string[];

@@ -12,7 +12,7 @@ import type {
 } from "../ast/ast";
 import type { EqField } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
-import type { CallForm, MatchForm } from "./forms";
+import type { CallForm, FusedMatch, MatchForm } from "./forms";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -77,6 +77,7 @@ import {
   FfMember,
   FfRuntime,
   fieldForm,
+  fusedMatch,
   mapHelper,
   matchForm,
   matchLib,
@@ -89,24 +90,27 @@ import {
   PfFlat,
   pipeForm,
   setHelper,
-  tailSwitch,
+  tailForm,
   twinName,
 } from "./forms";
 import { declHelpers } from "./decls";
-const isOptionLabel: (lab: LamParam) => boolean = (lab: LamParam) =>
-  ((_v) =>
-    _v._tag === "LPSpanned"
-      ? (({ param: inner }) => isOptionLabel(inner))(_v)
-      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "None"
-        ? (({ optional }) => optional)(
-            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-              defaultValue: Extract<
-                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-                { _tag: "None" }
-              >;
-            },
-          )
-        : false)(lab);
+const isOptionLabel: (lab: LamParam) => boolean = (lab: LamParam) => {
+  const $match = lab;
+  if ($match._tag === "LPSpanned") {
+    const { param: inner } = $match;
+    return isOptionLabel(inner);
+  }
+  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "None") {
+    const { optional } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
+      defaultValue: Extract<
+        Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+        { _tag: "None" }
+      >;
+    };
+    return optional;
+  }
+  return false;
+};
 const refsOf = (ctx: GCtx, xs: Expr[], acc: Set<string>): Set<string> =>
   reduce(
     _curry(2, (a: Set<string>, x: Expr) => exprRefs$(ctx, x, a)),
@@ -115,17 +119,19 @@ const refsOf = (ctx: GCtx, xs: Expr[], acc: Set<string>): Set<string> =>
   );
 const withHelper: <A, B>(helper: Option<[A, B]>, acc: Set<B>) => Set<B> = _curry(
   2,
-  <A, B>(helper: Option<[A, B]>, acc: Set<B>) =>
-    ((_v) =>
-      _v._tag === "Some"
-        ? (({ value: [, ref] }) => _Set_add(ref, acc))(
-            _v as Extract<Option<[A, B]>, { _tag: "Some" }>,
-          )
-        : _v._tag === "None"
-          ? acc
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(helper),
+  <A, B>(helper: Option<[A, B]>, acc: Set<B>) => {
+    const $match = helper;
+    if ($match._tag === "Some") {
+      const {
+        value: [, ref],
+      } = $match as Extract<Option<[A, B]>, { _tag: "Some" }>;
+      return _Set_add(ref, acc);
+    }
+    if ($match._tag === "None") {
+      return acc;
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 /**
  * The names that a call to `fn` with `argc` arguments refers to besides its
@@ -147,22 +153,89 @@ const calleeRefs = (ctx: GCtx, fn: Expr, argc: number, acc: Set<string>): Set<st
   }
 };
 /**
- * `exprRefs` for the body of a function or a `let`. A match there is a `switch`
- * (`tailSwitch`), so it calls no dispatch helper, and its arms end the same way.
- * A match that goes on with a loop is the loop's.
+ * `exprRefs` for the body of a function or a `let`. A match that goes on with a
+ * loop is the loop's.
  */
 const tailRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
-  ((_v) =>
-    _v._tag === "EMatch" &&
-    (({ scrutinee, arms }) =>
-      tailSwitch(scrutinee, arms) && !someOf((a: MatchArm) => hasRecur(a.body), arms))(_v)
-      ? (({ scrutinee, arms }) =>
-          reduce(
-            _curry(2, (r: Set<string>, a: MatchArm) => tailRefs(ctx, a.body, r)),
-            exprRefs$(ctx, scrutinee, acc),
-            arms,
-          ))(_v)
-      : ((body) => exprRefs$(ctx, body, acc))(_v))(unblocked(e));
+  hasRecur(e) ? exprRefs$(ctx, e, acc) : stmtRefs(ctx, e, acc);
+/**
+ * `exprRefs` for a tail that prints as statements. A match there (`tailForm`)
+ * calls no dispatch helper, and its arms end the same way.
+ */
+const stmtRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
+  const $match = unblocked(e);
+  if ($match._tag === "EMatch") {
+    const { scrutinee, arms } = $match;
+    if (_Option_isSome(tailForm(ctx, scrutinee, arms))) {
+      return reduce(
+        _curry(2, (r: Set<string>, a: MatchArm) => stmtRefs(ctx, a.body, guardRefs(ctx, a, r))),
+        scrutineeRefs(ctx, scrutinee, arms, acc),
+        arms,
+      );
+    }
+  }
+  if ($match._tag === "ETernary") {
+    const { cond, thenE, elseE } = $match;
+    return stmtRefs(ctx, elseE, stmtRefs(ctx, thenE, exprRefs$(ctx, cond, acc)));
+  }
+  if ($match._tag === "ELetIn") {
+    const { value, body } = $match;
+    return stmtRefs(ctx, body, exprRefs$(ctx, value, acc));
+  }
+  {
+    const body = $match;
+    return exprRefs$(ctx, body, acc);
+  }
+};
+/**
+ * The last expression of a block is a tail.
+ */
+const doRefs = (ctx: GCtx, exprs: Expr[], acc: Set<string>): Set<string> => {
+  const $match = exprs;
+  if ($match.length === 1) {
+    const [last] = $match;
+    return tailRefs(ctx, last, acc);
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return doRefs(ctx, rest, exprRefs$(ctx, first, acc));
+  }
+  if ($match.length === 0) {
+    return acc;
+  }
+  throw new Error("non-exhaustive match");
+};
+const guardRefs = (ctx: GCtx, a: MatchArm, acc: Set<string>): Set<string> => {
+  const $match = a.guard;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: g } = $match;
+      return exprRefs$(ctx, g, acc);
+    }
+    case "None": {
+      return acc;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * The value that a match reads. An optional field is read without its `Option`.
+ */
+const scrutineeRefs = (
+  ctx: GCtx,
+  scrutinee: Expr,
+  arms: MatchArm[],
+  acc: Set<string>,
+): Set<string> => {
+  const read: Expr = _Option_mapOr(
+    scrutinee,
+    (f: FusedMatch) => f.target,
+    fusedMatch(ctx, scrutinee, arms),
+  );
+  return exprRefs$(ctx, read, acc);
+};
 const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = e;
   switch ($match._tag) {
@@ -248,10 +321,14 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ELetBind": {
       const { monad, value, body } = $match;
-      return refsOf(
+      return tailRefs(
         ctx,
-        [value, body],
-        _Set_add(_Option_unwrapOr(bindRuntime(monad), bindTwin(ctx, monad)), acc),
+        body,
+        exprRefs$(
+          ctx,
+          value,
+          _Set_add(_Option_unwrapOr(bindRuntime(monad), bindTwin(ctx, monad)), acc),
+        ),
       );
     }
     case "EPipe": {
@@ -276,7 +353,7 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "EDo": {
       const { exprs } = $match;
-      return refsOf(ctx, exprs, acc);
+      return doRefs(ctx, exprs, acc);
     }
     case "ETernary": {
       const { cond, thenE, elseE } = $match;
@@ -294,28 +371,22 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
               ? exprRefs$(ctx, scrutinee, _Set_add(matchLib, acc))
               : exprRefs$(ctx, scrutinee, acc))(form);
       const isList: boolean = ((_v) => (_v._tag === "MfList" ? true : false))(form);
-      const bindsList: boolean = someOf(
-        (a: MatchArm) =>
-          ((_v) =>
-            _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-              ? true
-              : _v._tag === "PBind"
-                ? isList
-                : false)(a.pattern),
-        arms,
-      );
+      const bindsList: boolean = someOf((a: MatchArm) => {
+        const $match$ = a.pattern;
+        if (
+          $match$._tag === "PList" &&
+          $match$.rest._tag === "Some" &&
+          $match$.rest.value._tag === "PBind"
+        ) {
+          return true;
+        }
+        if ($match$._tag === "PBind") {
+          return isList;
+        }
+        return false;
+      }, arms);
       return reduce(
-        _curry(2, (r: Set<string>, a: MatchArm) =>
-          exprRefs$(
-            ctx,
-            a.body,
-            _Option_match(
-              a.guard,
-              () => r,
-              (g) => exprRefs$(ctx, g, r),
-            ),
-          ),
-        ),
+        _curry(2, (r: Set<string>, a: MatchArm) => exprRefs$(ctx, a.body, guardRefs(ctx, a, r))),
         bindsList ? _Set_add("_list", acc1) : acc1,
         arms,
       );
@@ -354,18 +425,10 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ELoop": {
       const { params, body } = $match;
-      const steps: Set<string> = loopNeedsStep(body, params)
-        ? _Set_add("_recur", _Set_add("_done", acc))
-        : acc;
-      return exprRefs$(
-        ctx,
-        body,
-        refsOf(
-          ctx,
-          map((p: LoopParam) => p.init, params),
-          steps,
-        ),
-      );
+      const inits: Expr[] = map((p: LoopParam) => p.init, params);
+      return loopNeedsStep(body, params)
+        ? exprRefs$(ctx, body, refsOf(ctx, inits, _Set_add("_recur", _Set_add("_done", acc))))
+        : stmtRefs(ctx, body, refsOf(ctx, inits, acc));
     }
     case "ERecur": {
       const { args } = $match;
@@ -529,29 +592,30 @@ const sourceRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
 export const sourceRefs: _Curry<[ctx: GCtx, stmts: Stmt[]], Set<string>> = _curry(2, sourceRefs$);
 const moduleRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
   reduce(
-    _curry(2, (acc: Set<string>, s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SLet" &&
-        _v.value._tag === "ELambda" &&
-        (({ name, value: { params, body } }) =>
-          eq(_Map_get(name, ctx.rawNames), Some(name) as Option<string>))(
-          _v as Extract<Stmt, { _tag: "SLet" }> & {
-            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-          },
-        )
-          ? (({ name, value: { params, body } }) =>
-              (([, cbody, ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-                tailRefs(ctx, cbody, acc))(collapseLambda(params, body)))(
-              _v as Extract<Stmt, { _tag: "SLet" }> & {
-                value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-              },
-            )
-          : _v._tag === "SLet"
-            ? (({ value }) => exprRefs$(ctx, value, acc))(_v)
-            : _v._tag === "SExpr"
-              ? (({ value }) => exprRefs$(ctx, value, acc))(_v)
-              : _Set_union(declHelpers(ctx, s), acc))(s),
-    ),
+    _curry(2, (acc: Set<string>, s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+        const {
+          name,
+          value: { params, body },
+        } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+          value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+        };
+        if (eq(_Map_get(name, ctx.rawNames), Some(name) as Option<string>)) {
+          return (([, cbody, ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+            tailRefs(ctx, cbody, acc))(collapseLambda(params, body));
+        }
+      }
+      if ($match._tag === "SLet") {
+        const { value } = $match;
+        return exprRefs$(ctx, value, acc);
+      }
+      if ($match._tag === "SExpr") {
+        const { value } = $match;
+        return exprRefs$(ctx, value, acc);
+      }
+      return _Set_union(declHelpers(ctx, s), acc);
+    }),
     _Set_fromArray([] as string[]),
     stmts,
   );

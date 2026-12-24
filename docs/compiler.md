@@ -182,7 +182,9 @@ Core Mochi uses exhaustive `switch`; TypeScript host tooling uses
 in expression position normally lowers to a ternary chain over its scrutinee.
 Flat, unguarded constructor matches at function tails emit native switch cases
 with direct returns ([ADR 0147](adr/0147-function-tail-match-statements.md)), also on `Result` and `Option`
-([ADR 0259](adr/0259-a-tail-match-on-result-or-option-is-a-switch.md)). In expression
+([ADR 0259](adr/0259-a-tail-match-on-result-or-option-is-a-switch.md)). Any other match at a
+tail is one `if` for each arm, or one test of an optional field
+([ADR 0285](adr/0285-a-tail-match-prints-as-statements.md)). In expression
 position, simple exhaustive `Result` and `Option` matches use flat `_Result_match` /
 `_Option_match` runtime dispatch ([ADR 0146](adr/0146-builtin-match-dispatch.md)). Only the TS backend falls back to a
 `match()` chain for a nested arm on a scrutinee type it cannot name

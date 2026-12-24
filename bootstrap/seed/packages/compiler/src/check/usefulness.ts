@@ -572,13 +572,23 @@ const specializeOne = (h: MHead, arity: number, labels: string[], row: MP[]): MP
     case "Some": {
       const { value: hd } = $match;
       const rest: MP[] = _Array_tail(row);
-      return isWildMP(hd)
-        ? [_Array_concat(mWilds(arity), rest)]
-        : _Option_match(
-            specializeRow(h, hd, labels),
-            () => [] as MP[][],
-            (sub) => [_Array_concat(sub, rest)],
-          );
+      if (isWildMP(hd)) {
+        return [_Array_concat(mWilds(arity), rest)];
+      } else {
+        const $match$ = specializeRow(h, hd, labels);
+        switch ($match$._tag) {
+          case "None": {
+            return [] as MP[][];
+          }
+          case "Some": {
+            const { value: sub } = $match$;
+            return [_Array_concat(sub, rest)];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -719,18 +729,25 @@ const boolVals: (heads: MHead[]) => boolean[] = (heads: MHead[]) =>
       }
     }
   }, heads);
-const ctorInfoSuffixed = (keys: string[], reg: Registry, n: string): Option<CtorInfo> =>
-  ((_v) =>
-    _v.length === 0
-      ? (None as Option<CtorInfo>)
-      : _v.length >= 1
-        ? (([k, ...rest]) =>
-            _Str_endsWith(`.${n}`, k) ? _Map_get(k, reg.ctors) : ctorInfoSuffixed(rest, reg, n))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(keys);
-const qualifierOf: (n: string) => string = (n: string) =>
-  ((_v) => (_v.length === 2 ? (([alias]) => `${alias}.`)(_v) : ""))(_Str_split(".", n));
+const ctorInfoSuffixed = (keys: string[], reg: Registry, n: string): Option<CtorInfo> => {
+  const $match = keys;
+  if ($match.length === 0) {
+    return None as Option<CtorInfo>;
+  }
+  if ($match.length >= 1) {
+    const [k, ...rest] = $match;
+    return _Str_endsWith(`.${n}`, k) ? _Map_get(k, reg.ctors) : ctorInfoSuffixed(rest, reg, n);
+  }
+  throw new Error("non-exhaustive match");
+};
+const qualifierOf: (n: string) => string = (n: string) => {
+  const $match = _Str_split(".", n);
+  if ($match.length === 2) {
+    const [alias] = $match;
+    return `${alias}.`;
+  }
+  return "";
+};
 const ctorInfoOf = (reg: Registry, n: string): Option<CtorInfo> => {
   const $match = _Map_get(n, reg.ctors);
   switch ($match._tag) {

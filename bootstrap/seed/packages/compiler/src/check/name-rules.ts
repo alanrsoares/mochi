@@ -100,30 +100,42 @@ const hostErrorErr: <C>(sp: { end: number; start: number } & C) => PErr = <C>(
     "'HostError' is a type of the prelude, { name: string, message: string } — give this type another name",
     sp,
   );
-const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) =>
-  ((_v) =>
-    _v._tag === "SType" && _v.name === "HostError"
-      ? (({ nameSpan }) => [hostErrorErr(nameSpan)])(_v)
-      : _v._tag === "SExtern" &&
-          (({ params, span: sp }) => _Array_contains("HostError", params))(_v)
-        ? (({ params, span: sp }) => [hostErrorErr(sp)])(_v)
-        : _v._tag === "SType"
-          ? (({ name, span: sp }) =>
-              _Array_contains(name, redeclarableTypes)
-                ? ([] as PErr[])
-                : namespaceErrs(name, sp, "bound"))(_v)
-          : _v._tag === "SLet"
-            ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
-            : _v._tag === "SExtern"
-              ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
-              : _v._tag === "SImport"
-                ? (({ names }) =>
-                    _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names))(
-                    _v,
-                  )
-                : _v._tag === "SImportNs"
-                  ? (({ alias }) => namespaceErrs(alias.name, alias.span, "imported"))(_v)
-                  : ([] as PErr[]))(s);
+const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) => {
+  const $match = s;
+  if ($match._tag === "SType" && $match.name === "HostError") {
+    const { nameSpan } = $match;
+    return [hostErrorErr(nameSpan)];
+  }
+  if ($match._tag === "SExtern") {
+    const { params, span: sp } = $match;
+    if (_Array_contains("HostError", params)) {
+      return [hostErrorErr(sp)];
+    }
+  }
+  if ($match._tag === "SType") {
+    const { name, span: sp } = $match;
+    return _Array_contains(name, redeclarableTypes)
+      ? ([] as PErr[])
+      : namespaceErrs(name, sp, "bound");
+  }
+  if ($match._tag === "SLet") {
+    const { name, span: sp } = $match;
+    return namespaceErrs(name, sp, "bound");
+  }
+  if ($match._tag === "SExtern") {
+    const { name, span: sp } = $match;
+    return namespaceErrs(name, sp, "bound");
+  }
+  if ($match._tag === "SImport") {
+    const { names } = $match;
+    return _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names);
+  }
+  if ($match._tag === "SImportNs") {
+    const { alias } = $match;
+    return namespaceErrs(alias.name, alias.span, "imported");
+  }
+  return [] as PErr[];
+};
 const jsReserved: string[] = [
   "break",
   "case",
@@ -335,23 +347,30 @@ const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] => [
   ),
   ..._Array_flatMap(writtenErrs, _Array_flatMap(paramAnnots, params)),
 ];
-const paramAnnots: (p: LamParam) => TypeExpr[] = (p: LamParam) =>
-  ((_v) =>
-    _v._tag === "LPSpanned"
-      ? (({ param: inner }) => paramAnnots(inner))(_v)
-      : _v._tag === "LPName" && _v.annot._tag === "Some"
-        ? (({ annot: { value: te } }) => [te])(
-            _v as Extract<LamParam, { _tag: "LPName" }> & {
-              annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "Some" }>;
-            },
-          )
-        : _v._tag === "LPLabeled" && _v.annot._tag === "Some"
-          ? (({ annot: { value: te } }) => [te])(
-              _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-                annot: Extract<Extract<LamParam, { _tag: "LPLabeled" }>["annot"], { _tag: "Some" }>;
-              },
-            )
-          : ([] as TypeExpr[]))(p);
+const paramAnnots: (p: LamParam) => TypeExpr[] = (p: LamParam) => {
+  const $match = p;
+  if ($match._tag === "LPSpanned") {
+    const { param: inner } = $match;
+    return paramAnnots(inner);
+  }
+  if ($match._tag === "LPName" && $match.annot._tag === "Some") {
+    const {
+      annot: { value: te },
+    } = $match as Extract<LamParam, { _tag: "LPName" }> & {
+      annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "Some" }>;
+    };
+    return [te];
+  }
+  if ($match._tag === "LPLabeled" && $match.annot._tag === "Some") {
+    const {
+      annot: { value: te },
+    } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
+      annot: Extract<Extract<LamParam, { _tag: "LPLabeled" }>["annot"], { _tag: "Some" }>;
+    };
+    return [te];
+  }
+  return [] as TypeExpr[];
+};
 const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
     _v._tag === "ELambda"

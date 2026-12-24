@@ -112,7 +112,6 @@ import {
   _P_MIN,
   _Result_flatMap,
   _Result_map,
-  _Result_match,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -414,14 +413,18 @@ const flattenUnionFrom = (members: Ty[], acc: Ty[], i: number): Ty[] => {
  */
 export const tUnion: (members: Ty[]) => Ty = (members: Ty[]) => {
   const flat: Ty[] = flattenUnionFrom(members, [] as Ty[], 0);
-  return ((_v) =>
-    _v.length === 0
-      ? tPrim("string")
-      : _v.length === 1 && _v[0]._tag === "TySingleton"
-        ? TyOneOf(flat)
-        : _v.length === 1
-          ? (([only]) => only)(_v)
-          : TyOneOf(flat))(flat);
+  const $match = flat;
+  if ($match.length === 0) {
+    return tPrim("string");
+  }
+  if ($match.length === 1 && $match[0]._tag === "TySingleton") {
+    return TyOneOf(flat);
+  }
+  if ($match.length === 1) {
+    const [only] = $match;
+    return only;
+  }
+  return TyOneOf(flat);
 };
 export const TUPLE: string = "tuple";
 export const tTuple: (elems: Ty[]) => Ty = (elems: Ty[]) => TyCon(TUPLE, elems);
@@ -444,14 +447,18 @@ export const isUnit: (t: Ty) => boolean = (t: Ty) => {
     }
   }
 };
-const takeArrows$ = (t: Ty, n: number): [Ty[], Ty] =>
-  ((_v) =>
-    _v._tag === "TyFn" && (({ from: fromT, to: toT }) => n > 0)(_v)
-      ? (({ from: fromT, to: toT }) =>
-          (([args, ret]: [Ty[], Ty]) => _tuple(_Array_prepend(fromT, args), ret))(
-            takeArrows$(toT, n - 1),
-          ))(_v)
-      : _tuple([] as Ty[], t))(t);
+const takeArrows$ = (t: Ty, n: number): [Ty[], Ty] => {
+  const $match = t;
+  if ($match._tag === "TyFn") {
+    const { from: fromT, to: toT } = $match;
+    if (n > 0) {
+      return (([args, ret]: [Ty[], Ty]) => _tuple(_Array_prepend(fromT, args), ret))(
+        takeArrows$(toT, n - 1),
+      );
+    }
+  }
+  return _tuple([] as Ty[], t);
+};
 /**
  * The first `n` parameter types of a function type and the type after them. A
  * type with fewer arrows gives all of them.
@@ -479,16 +486,23 @@ export const showType: (t: Ty) => string = (t: Ty) => {
     }
     case "TyCon": {
       const { name, args } = $match;
-      return ((_v) =>
-        _v.length === 1 && (([elem]) => name === "Array")(_v)
-          ? (([elem]) => `[${showType(elem)}]`)(_v)
-          : _v.length === 0 && name === UNIT
-            ? "()"
-            : name === TUPLE
-              ? `(${showTypeArgs(args)})`
-              : length(args) === 0
-                ? name
-                : `${name}<${showTypeArgs(args)}>`)(args);
+      const $match$ = args;
+      if ($match$.length === 1) {
+        const [elem] = $match$;
+        if (name === "Array") {
+          return `[${showType(elem)}]`;
+        }
+      }
+      if ($match$.length === 0) {
+        if (name === UNIT) {
+          return "()";
+        }
+      }
+      return name === TUPLE
+        ? `(${showTypeArgs(args)})`
+        : length(args) === 0
+          ? name
+          : `${name}<${showTypeArgs(args)}>`;
     }
     case "TyFn": {
       const { from, to } = $match;
@@ -1020,15 +1034,17 @@ const isPrimT = (t: Ty, name: string): boolean => {
     }
   }
 };
-const isLitOnlyUnion: (members: Ty[]) => boolean = (members: Ty[]) =>
-  ((_v) =>
-    _v.length === 0
-      ? true
-      : _v.length >= 1 && _v[0]._tag === "TySingleton"
-        ? (([, ...rest]) => isLitOnlyUnion(rest))(
-            _v as [Extract<Ty[][number], { _tag: "TySingleton" }>, ...Ty[]],
-          )
-        : false)(members);
+const isLitOnlyUnion: (members: Ty[]) => boolean = (members: Ty[]) => {
+  const $match = members;
+  if ($match.length === 0) {
+    return true;
+  }
+  if ($match.length >= 1 && $match[0]._tag === "TySingleton") {
+    const [, ...rest] = $match as [Extract<Ty[][number], { _tag: "TySingleton" }>, ...Ty[]];
+    return isLitOnlyUnion(rest);
+  }
+  return false;
+};
 /**
  * Walks `ids` by index: a `[id, ...rest]` walk copies the rest of the array at
  * every step, and `ids` is every bound variable.
@@ -1639,23 +1655,34 @@ const substRow = (row: Row, tmap: Map<number, Ty>): Row => {
 };
 const bindArmParams: <A>(params: Ty[], args: A[], acc: Map<number, A>) => Map<number, A> = _curry(
   3,
-  <A>(params: Ty[], args: A[], acc: Map<number, A>) =>
-    length(params) === 0 || length(args) === 0
-      ? acc
-      : ((_v) =>
-          _v._tag === "Some" && _v.value._tag === "TyVar"
-            ? (({ value: { id } }) =>
-                _Option_match(
-                  _Array_get(0, args),
-                  () => acc,
-                  (a) =>
-                    bindArmParams(_Array_tail(params), _Array_tail(args), _Map_set(id, a, acc)),
-                ))(
-                _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                  value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyVar" }>;
-                },
-              )
-            : bindArmParams(_Array_tail(params), _Array_tail(args), acc))(_Array_get(0, params)),
+  <A>(params: Ty[], args: A[], acc: Map<number, A>) => {
+    if (length(params) === 0 || length(args) === 0) {
+      return acc;
+    } else {
+      const $match = _Array_get(0, params);
+      if ($match._tag === "Some" && $match.value._tag === "TyVar") {
+        const {
+          value: { id },
+        } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyVar" }>;
+        };
+        const $match$ = _Array_get(0, args);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: a } = $match$;
+            return bindArmParams(_Array_tail(params), _Array_tail(args), _Map_set(id, a, acc));
+          }
+          case "None": {
+            return acc;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      return bindArmParams(_Array_tail(params), _Array_tail(args), acc);
+    }
+  },
 );
 const imposeArmFields = (
   wantEq: boolean,
@@ -1799,14 +1826,25 @@ const imposeVariant = (
   args: Ty[],
   seen: Set<string>,
   st: St,
-): Result<St, TypeErr> =>
-  _Set_has(name, seen)
-    ? (Ok(st) as Result<St, TypeErr>)
-    : _Option_match(
-        _Map_get(name, st.variants),
-        () => Ok(st) as Result<St, TypeErr>,
-        (info) => imposeArmsFrom(wantEq, wantOrd, info.arms, args, 0, _Set_add(name, seen), st),
-      );
+): Result<St, TypeErr> => {
+  if (_Set_has(name, seen)) {
+    return Ok(st) as Result<St, TypeErr>;
+  } else {
+    const $match = _Map_get(name, st.variants);
+    switch ($match._tag) {
+      case "None": {
+        return Ok(st) as Result<St, TypeErr>;
+      }
+      case "Some": {
+        const { value: info } = $match;
+        return imposeArmsFrom(wantEq, wantOrd, info.arms, args, 0, _Set_add(name, seen), st);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const isHostOpaque = (name: string, st: St): boolean =>
   (name === "Task" || name === "Promise") && _Map_has(name, st.variants) === false;
 const imposeTy = (
@@ -1815,32 +1853,52 @@ const imposeTy = (
   t: Ty,
   seen: Set<string>,
   st: St,
-): Result<St, TypeErr> =>
-  ((_v) =>
-    _v._tag === "TyVar"
-      ? (({ id }) => Ok(obligateVar$(id, wantEq, wantOrd, st)) as Result<St, TypeErr>)(_v)
-      : _v._tag === "TyCon" && _v.name === "List"
-        ? (fail(lazyListMsg) as Result<St, TypeErr>)
-        : _v._tag === "TyCon"
-          ? (({ name, args }) =>
-              isHostOpaque(name, st)
-                ? (Ok(st) as Result<St, TypeErr>)
-                : _Result_match(
-                    imposeArgsFrom(wantEq, wantOrd, args, 0, seen, st),
-                    (e) => Err(e) as Result<St, TypeErr>,
-                    (st1) => imposeVariant(wantEq, wantOrd, name, args, seen, st1),
-                  ))(_v)
-          : _v._tag === "TyFn"
-            ? (Ok(st) as Result<St, TypeErr>)
-            : _v._tag === "TyRecord"
-              ? (({ row }) => imposeRow(wantEq, wantOrd, row, seen, st))(_v)
-              : _v._tag === "TySingleton"
-                ? (Ok(st) as Result<St, TypeErr>)
-                : _v._tag === "TyOneOf"
-                  ? (({ members }) => imposeArgsFrom(wantEq, wantOrd, members, 0, seen, st))(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(t);
+): Result<St, TypeErr> => {
+  const $match = t;
+  if ($match._tag === "TyVar") {
+    const { id } = $match;
+    return Ok(obligateVar$(id, wantEq, wantOrd, st)) as Result<St, TypeErr>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "List") {
+    return fail(lazyListMsg) as Result<St, TypeErr>;
+  }
+  if ($match._tag === "TyCon") {
+    const { name, args } = $match;
+    if (isHostOpaque(name, st)) {
+      return Ok(st) as Result<St, TypeErr>;
+    } else {
+      const $match$ = imposeArgsFrom(wantEq, wantOrd, args, 0, seen, st);
+      switch ($match$._tag) {
+        case "Ok": {
+          const { value: st1 } = $match$;
+          return imposeVariant(wantEq, wantOrd, name, args, seen, st1);
+        }
+        case "Err": {
+          const { error: e } = $match$;
+          return Err(e) as Result<St, TypeErr>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  }
+  if ($match._tag === "TyFn") {
+    return Ok(st) as Result<St, TypeErr>;
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return imposeRow(wantEq, wantOrd, row, seen, st);
+  }
+  if ($match._tag === "TySingleton") {
+    return Ok(st) as Result<St, TypeErr>;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return imposeArgsFrom(wantEq, wantOrd, members, 0, seen, st);
+  }
+  throw new Error("non-exhaustive match");
+};
 const imposeRow = (
   wantEq: boolean,
   wantOrd: boolean,
@@ -1887,27 +1945,33 @@ const imposeRow = (
     }
   }
 };
-const bindVar = (id: number, t: Ty, st: St): Result<St, TypeErr> =>
-  occurs(id, t, st)
-    ? (fail(`infinite type: 't${show(id)} occurs in ${showType(zonk$(t, st))}`) as Result<
-        St,
-        TypeErr
-      >)
-    : ((wantEq: boolean) =>
-        ((wantOrd: boolean) =>
-          ((st1: St) =>
-            wantEq || wantOrd
-              ? ((_v) =>
-                  _v._tag === "TyVar"
-                    ? (({ id: bid }) =>
-                        Ok(obligateVar$(bid, wantEq, wantOrd, st1)) as Result<St, TypeErr>)(_v)
-                    : ((bound) =>
-                        impose(wantEq, wantOrd, bound, _Set_fromArray([] as string[]), st1))(_v))(
-                  resolve$(t, st),
-                )
-              : (Ok(st1) as Result<St, TypeErr>))({ ...st, tv: idSet(id, t, st.tv) }))(
-          _Set_has(id, st.ordVars),
-        ))(_Set_has(id, st.eqVars));
+const bindVar = (id: number, t: Ty, st: St): Result<St, TypeErr> => {
+  if (occurs(id, t, st)) {
+    return fail(`infinite type: 't${show(id)} occurs in ${showType(zonk$(t, st))}`) as Result<
+      St,
+      TypeErr
+    >;
+  } else {
+    const wantEq: boolean = _Set_has(id, st.eqVars);
+    const wantOrd: boolean = _Set_has(id, st.ordVars);
+    const st1: St = { ...st, tv: idSet(id, t, st.tv) };
+    if (wantEq || wantOrd) {
+      const $match = resolve$(t, st);
+      switch ($match._tag) {
+        case "TyVar": {
+          const { id: bid } = $match;
+          return Ok(obligateVar$(bid, wantEq, wantOrd, st1)) as Result<St, TypeErr>;
+        }
+        default: {
+          const bound = $match;
+          return impose(wantEq, wantOrd, bound, _Set_fromArray([] as string[]), st1);
+        }
+      }
+    } else {
+      return Ok(st1) as Result<St, TypeErr>;
+    }
+  }
+};
 /**
  * Bring `label` to the head of a row, extending an open tail if needed.
  * Returns the field's type, optionality, the remaining row, and state.
@@ -2011,27 +2075,39 @@ const unifyRows = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
     }
   }
 };
-const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> =>
-  ((_v) =>
-    _v._tag === "RowVar" && (({ id: rid }) => rid === id)(_v)
-      ? (({ id: rid }) => Ok(st) as Result<St, TypeErr>)(_v)
-      : ((r) =>
-          rowVarOccurs(id, r, st)
-            ? (fail("infinite record type") as Result<St, TypeErr>)
-            : ((wantEq: boolean) =>
-                ((wantOrd: boolean) =>
-                  ((st1: St) =>
-                    wantEq || wantOrd
-                      ? ((_v) =>
-                          _v._tag === "RowVar"
-                            ? (({ id: rid }) =>
-                                Ok(obligateRow$(rid, wantEq, wantOrd, st1)) as Result<St, TypeErr>)(
-                                _v,
-                              )
-                            : imposeRow(wantEq, wantOrd, r, _Set_fromArray([] as string[]), st1))(r)
-                      : (Ok(st1) as Result<St, TypeErr>))({ ...st, rv: idSet(id, r, st.rv) }))(
-                  _Set_has(id, st.ordRows),
-                ))(_Set_has(id, st.eqRows)))(_v))(resolveRow(row, st));
+const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> => {
+  const $match = resolveRow(row, st);
+  if ($match._tag === "RowVar") {
+    const { id: rid } = $match;
+    if (rid === id) {
+      return Ok(st) as Result<St, TypeErr>;
+    }
+  }
+  {
+    const r = $match;
+    if (rowVarOccurs(id, r, st)) {
+      return fail("infinite record type") as Result<St, TypeErr>;
+    } else {
+      const wantEq: boolean = _Set_has(id, st.eqRows);
+      const wantOrd: boolean = _Set_has(id, st.ordRows);
+      const st1: St = { ...st, rv: idSet(id, r, st.rv) };
+      if (wantEq || wantOrd) {
+        const $match$ = r;
+        switch ($match$._tag) {
+          case "RowVar": {
+            const { id: rid } = $match$;
+            return Ok(obligateRow$(rid, wantEq, wantOrd, st1)) as Result<St, TypeErr>;
+          }
+          default: {
+            return imposeRow(wantEq, wantOrd, r, _Set_fromArray([] as string[]), st1);
+          }
+        }
+      } else {
+        return Ok(st1) as Result<St, TypeErr>;
+      }
+    }
+  }
+};
 const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
   const ra: Ty = resolve$(actual, st);
   const rb: Ty = resolve$(expected, st);
@@ -2090,17 +2166,25 @@ const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
             return bindRowVar(eid, act, st);
           }
           if ($loopMatch._tag === "RowEmpty") {
-            return ((_v) =>
-              _v._tag === "RowEmpty"
-                ? (Ok(st) as Result<St, TypeErr>)
-                : _v._tag === "RowVar"
-                  ? (({ id: aid }) => bindRowVar(aid, exp, st))(_v)
-                  : _v._tag === "RowExtend"
-                    ? (({ label }) =>
-                        fail(`record has extra field '${label}'`) as Result<St, TypeErr>)(_v)
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(act);
+            {
+              const $match = act;
+              switch ($match._tag) {
+                case "RowEmpty": {
+                  return Ok(st) as Result<St, TypeErr>;
+                }
+                case "RowVar": {
+                  const { id: aid } = $match;
+                  return bindRowVar(aid, exp, st);
+                }
+                case "RowExtend": {
+                  const { label } = $match;
+                  return fail(`record has extra field '${label}'`) as Result<St, TypeErr>;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }
           }
           if ($loopMatch._tag === "RowExtend") {
             const { label: elabel, fieldType: etype, optional: eopt, rest: erest } = $loopMatch;

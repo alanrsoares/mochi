@@ -25,7 +25,6 @@ import {
   _Array_flatMap,
   _Option_flatMap,
   _Option_map,
-  _Option_match,
   _Str_startsWith,
   _curry,
   _keyOf,
@@ -58,13 +57,18 @@ const specifierOf = (
   imported: Option<string>,
   host: boolean,
   within: SpanAt,
-): ModuleSpecifier[] =>
-  !_Str_startsWith(".", text)
-    ? ([] as ModuleSpecifier[])
-    : _Option_match(
-        stringIn(toks, text, within),
-        () => [] as ModuleSpecifier[],
-        (span) => [
+): ModuleSpecifier[] => {
+  if (!_Str_startsWith(".", text)) {
+    return [] as ModuleSpecifier[];
+  } else {
+    const $match = stringIn(toks, text, within);
+    switch ($match._tag) {
+      case "None": {
+        return [] as ModuleSpecifier[];
+      }
+      case "Some": {
+        const { value: span } = $match;
+        return [
           {
             text: text,
             span: span,
@@ -72,8 +76,14 @@ const specifierOf = (
             importedSpan: _Option_flatMap((name: string) => stringIn(toks, name, within), imported),
             host: host,
           },
-        ],
-      );
+        ];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const moduleSpecifiers$ = (toks: LocTok[], stmts: Stmt[]): ModuleSpecifier[] =>
   _Array_flatMap((stmt: Stmt) => {
     const $match = stmt;

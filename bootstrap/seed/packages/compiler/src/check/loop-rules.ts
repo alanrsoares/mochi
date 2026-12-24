@@ -123,27 +123,34 @@ const shadowErrs: <C>(
   frame: Option<LoopFrame>,
 ) => PErr[] = _curry(
   3,
-  <C>(name: string, sp: { end: number; start: number } & C, frame: Option<LoopFrame>) =>
-    ((_v) =>
-      _v._tag === "Some" && (({ value: current }) => _Set_has(name, current.names))(_v)
-        ? (({ value: current }) => [
-            checkErr(`'${name}' shadows a loop param inside the loop body; rename it`, sp),
-          ])(_v)
-        : ([] as PErr[]))(frame),
+  <C>(name: string, sp: { end: number; start: number } & C, frame: Option<LoopFrame>) => {
+    const $match = frame;
+    if ($match._tag === "Some") {
+      const { value: current } = $match;
+      if (_Set_has(name, current.names)) {
+        return [checkErr(`'${name}' shadows a loop param inside the loop body; rename it`, sp)];
+      }
+    }
+    return [] as PErr[];
+  },
 );
 const allErrs = (es: Expr[], frame: Option<LoopFrame>): PErr[] =>
   _Array_flatMap((x: Expr) => exprLoopErrs(x, frame, false), es);
-const doErrs = (exprs: Expr[], frame: Option<LoopFrame>, tail: boolean): PErr[] =>
-  ((_v) =>
-    _v.length === 0
-      ? ([] as PErr[])
-      : _v.length === 1
-        ? (([last]) => exprLoopErrs(last, frame, tail))(_v)
-        : _v.length >= 1
-          ? (([e, ...rest]) => concat(exprLoopErrs(e, frame, false), doErrs(rest, frame, tail)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(exprs);
+const doErrs = (exprs: Expr[], frame: Option<LoopFrame>, tail: boolean): PErr[] => {
+  const $match = exprs;
+  if ($match.length === 0) {
+    return [] as PErr[];
+  }
+  if ($match.length === 1) {
+    const [last] = $match;
+    return exprLoopErrs(last, frame, tail);
+  }
+  if ($match.length >= 1) {
+    const [e, ...rest] = $match;
+    return concat(exprLoopErrs(e, frame, false), doErrs(rest, frame, tail));
+  }
+  throw new Error("non-exhaustive match");
+};
 const exprLoopErrs = (e: Expr, frame: Option<LoopFrame>, tail: boolean): PErr[] => {
   const $match = e;
   switch ($match._tag) {

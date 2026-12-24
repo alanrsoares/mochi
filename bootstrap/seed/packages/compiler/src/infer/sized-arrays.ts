@@ -80,18 +80,27 @@ export const isShaderValue: (t: Ty) => boolean = (t: Ty) => {
     }
   }
 };
-const isShaderRow: (row: Row) => boolean = (row: Row) =>
-  ((_v) =>
-    _v._tag === "RowEmpty"
-      ? true
-      : _v._tag === "RowExtend" && _v.optional === false
-        ? (({ fieldType: t, rest }) => isShaderValue(t) && isShaderRow(rest))(_v)
-        : false)(row);
-const isUniform: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "[;]" && _v.args.length === 1
-      ? (({ args: [item] }) => isShaderValue(item))(_v as Extract<Ty, { _tag: "TyCon" }>)
-      : isShaderValue(t))(t);
+const isShaderRow: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  if ($match._tag === "RowEmpty") {
+    return true;
+  }
+  if ($match._tag === "RowExtend" && $match.optional === false) {
+    const { fieldType: t, rest } = $match;
+    return isShaderValue(t) && isShaderRow(rest);
+  }
+  return false;
+};
+const isUniform: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "[;]" && $match.args.length === 1) {
+    const {
+      args: [item],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return isShaderValue(item);
+  }
+  return isShaderValue(t);
+};
 const badField: (row: Row) => Option<string> = (row: Row) => {
   while (true) {
     {
@@ -215,18 +224,18 @@ const sizedArrayErrs$ = (
   aliases: Map<string, AliasInfo>,
 ): IErr[] =>
   importsKnown(stmts, imports)
-    ? _Array_flatMap(
-        (s: Stmt) =>
-          ((_v) =>
-            _v._tag === "SType" && _v.alias._tag === "Some"
-              ? (({ alias: { value: fields } }) => recordErrs(fields, aliases))(
-                  _v as Extract<Stmt, { _tag: "SType" }> & {
-                    alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
-                  },
-                )
-              : ([] as IErr[]))(s),
-        stmts,
-      )
+    ? _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        if ($match._tag === "SType" && $match.alias._tag === "Some") {
+          const {
+            alias: { value: fields },
+          } = $match as Extract<Stmt, { _tag: "SType" }> & {
+            alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
+          };
+          return recordErrs(fields, aliases);
+        }
+        return [] as IErr[];
+      }, stmts)
     : ([] as IErr[]);
 /**
  * An error for each record type that has an array with a size and a field that

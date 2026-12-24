@@ -40,76 +40,86 @@ import { exprSpan } from "../../ast/spans";
 import { jsStringLit } from "../../codegen/literals";
 import { tArrow, tCon, tLit, tRecord, tUnion, rExtend, freshRowVar } from "../../infer/types";
 import { intrinsicElements } from "./jsx-schema.gen";
-const twTag: (fn: Expr) => Option<[string, SpanAt]> = (fn: Expr) =>
-  ((_v) =>
-    _v._tag === "EField" && _v.target._tag === "ERef" && _v.target.name === "tw"
-      ? (({ name, span }) => Some(_tuple(name, span)) as Option<[string, SpanAt]>)(
-          _v as Extract<Expr, { _tag: "EField" }> & {
-            target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-          },
-        )
-      : (None as Option<[string, SpanAt]>))(fn);
+const twTag: (fn: Expr) => Option<[string, SpanAt]> = (fn: Expr) => {
+  const $match = fn;
+  if ($match._tag === "EField" && $match.target._tag === "ERef" && $match.target.name === "tw") {
+    const { name, span } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    return Some(_tuple(name, span)) as Option<[string, SpanAt]>;
+  }
+  return None as Option<[string, SpanAt]>;
+};
 const isTwFactory: (fn: Expr) => boolean = (fn: Expr) => _Option_isSome(twTag(fn));
-const variantsOf: (args: Expr[]) => Field[] = (args: Expr[]) =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value._tag === "ERecord"
-      ? (({ value: { fields: config } }) =>
-          ((_v) =>
-            _v._tag === "Some" && _v.value.value._tag === "ERecord"
-              ? (({
-                  value: {
-                    value: { fields: variants },
-                  },
-                }) => variants)(
-                  _v as Extract<Option<Field>, { _tag: "Some" }> & {
-                    value: Extract<Option<Field>, { _tag: "Some" }>["value"] & {
-                      value: Extract<
-                        Extract<Option<Field>, { _tag: "Some" }>["value"]["value"],
-                        { _tag: "ERecord" }
-                      >;
-                    };
-                  },
-                )
-              : ([] as Field[]))(_Array_find((f: Field) => f.name === "variants", config)))(
-          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ERecord" }>;
-          },
-        )
-      : ([] as Field[]))(_Array_get(1, args));
-const keysOf: <A>(variant: { value: Expr } & A) => string[] = <A>(variant: { value: Expr } & A) =>
-  ((_v) =>
-    _v._tag === "ERecord" && _v.spread._tag === "None"
-      ? (({ fields: keys }) => map((k: Field) => k.name, keys))(
-          _v as Extract<Expr, { _tag: "ERecord" }> & {
-            spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
-          },
-        )
-      : ([] as string[]))(variant.value);
+const variantsOf: (args: Expr[]) => Field[] = (args: Expr[]) => {
+  const $match = _Array_get(1, args);
+  if ($match._tag === "Some" && $match.value._tag === "ERecord") {
+    const {
+      value: { fields: config },
+    } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ERecord" }>;
+    };
+    const $match$ = _Array_find((f: Field) => f.name === "variants", config);
+    if ($match$._tag === "Some" && $match$.value.value._tag === "ERecord") {
+      const {
+        value: {
+          value: { fields: variants },
+        },
+      } = $match$ as Extract<Option<Field>, { _tag: "Some" }> & {
+        value: Extract<Option<Field>, { _tag: "Some" }>["value"] & {
+          value: Extract<
+            Extract<Option<Field>, { _tag: "Some" }>["value"]["value"],
+            { _tag: "ERecord" }
+          >;
+        };
+      };
+      return variants;
+    }
+    return [] as Field[];
+  }
+  return [] as Field[];
+};
+const keysOf: <A>(variant: { value: Expr } & A) => string[] = <A>(variant: { value: Expr } & A) => {
+  const $match = variant.value;
+  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
+    const { fields: keys } = $match as Extract<Expr, { _tag: "ERecord" }> & {
+      spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
+    };
+    return map((k: Field) => k.name, keys);
+  }
+  return [] as string[];
+};
 const inferArgs: <A, B, C, D>(
   args: A[],
   st: B,
   inferExpr: (a: A, b: B) => Result<[C, B], D>,
 ) => Result<B, D> = _curry(
   3,
-  <A, B, C, D>(args: A[], st: B, inferExpr: (a: A, b: B) => Result<[C, B], D>) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<B, D>)
-        : _v.length >= 1
-          ? (([arg, ...rest]) =>
-              _Result_flatMap(
-                ([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr),
-                inferExpr(arg, st),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(args),
+  <A, B, C, D>(args: A[], st: B, inferExpr: (a: A, b: B) => Result<[C, B], D>) => {
+    const $match = args;
+    if ($match.length === 0) {
+      return Ok(st) as Result<B, D>;
+    }
+    if ($match.length >= 1) {
+      const [arg, ...rest] = $match;
+      return _Result_flatMap(
+        ([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr),
+        inferExpr(arg, st),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
-const variantType: <A>(variant: { value: Expr } & A) => Ty = <A>(variant: { value: Expr } & A) =>
-  ((_v) =>
-    _v.length === 0
-      ? tCon("string", [] as Ty[])
-      : ((keys) => tUnion(map((k: string) => tLit(k), keys)))(_v))(keysOf(variant));
+const variantType: <A>(variant: { value: Expr } & A) => Ty = <A>(variant: { value: Expr } & A) => {
+  const $match = keysOf(variant);
+  if ($match.length === 0) {
+    return tCon("string", [] as Ty[]);
+  }
+  {
+    const keys = $match;
+    return tUnion(map((k: string) => tLit(k), keys));
+  }
+};
 /**
  * The `inferCall` hook: a `tw.tag` call is a component of its variants.
  */
@@ -131,52 +141,53 @@ export const inferStyledCvaCall: <A, B, E, F>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], IErr>;
     } & F,
-  ) =>
-    ((_v) =>
-      _v._tag === "None"
-        ? (Ok(None) as Result<Option<[Ty, { next: number } & E]>, IErr>)
-        : _v._tag === "Some"
-          ? (({ value: [tag, span] }) =>
-              !_Map_has(tag, intrinsicElements)
-                ? (Err({
-                    message: `tw.${tag}: unknown HTML element '${tag}'`,
-                    start: span.start,
-                    end: span.end,
-                    help: None,
-                    suggestions: [] as {
-                      end: number;
-                      replaceWith: string;
-                      start: number;
-                      title: string;
-                    }[],
-                  }) as Result<Option<[Ty, { next: number } & E]>, IErr>)
-                : _Result_map(
-                    (st1: { next: number } & E) =>
-                      (([open, st2]: [Row, { next: number } & E]) => {
-                        const row: Row = reduce(
-                          _curry(2, (rest: Row, v: Field) => rExtend(v.name, variantType(v), rest)),
-                          open,
-                          variantsOf(args),
-                        );
-                        return Some(
-                          _tuple(tArrow(tRecord(row), tCon("VNode", [] as Ty[])), st2),
-                        ) as Option<[Ty, { next: number } & E]>;
-                      })(freshRowVar(st1)),
-                    inferArgs(args, st, api.inferExpr),
-                  ))(_v as Extract<Option<[string, SpanAt]>, { _tag: "Some" }>)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(twTag(fn)),
+  ) => {
+    const $match = twTag(fn);
+    if ($match._tag === "None") {
+      return Ok(None) as Result<Option<[Ty, { next: number } & E]>, IErr>;
+    }
+    if ($match._tag === "Some") {
+      const {
+        value: [tag, span],
+      } = $match as Extract<Option<[string, SpanAt]>, { _tag: "Some" }>;
+      return !_Map_has(tag, intrinsicElements)
+        ? (Err({
+            message: `tw.${tag}: unknown HTML element '${tag}'`,
+            start: span.start,
+            end: span.end,
+            help: None,
+            suggestions: [] as { end: number; replaceWith: string; start: number; title: string }[],
+          }) as Result<Option<[Ty, { next: number } & E]>, IErr>)
+        : _Result_map(
+            (st1: { next: number } & E) =>
+              (([open, st2]: [Row, { next: number } & E]) => {
+                const row: Row = reduce(
+                  _curry(2, (rest: Row, v: Field) => rExtend(v.name, variantType(v), rest)),
+                  open,
+                  variantsOf(args),
+                );
+                return Some(_tuple(tArrow(tRecord(row), tCon("VNode", [] as Ty[])), st2)) as Option<
+                  [Ty, { next: number } & E]
+                >;
+              })(freshRowVar(st1)),
+            inferArgs(args, st, api.inferExpr),
+          );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const variantProp: <A>(variant: { value: Expr; name: string } & A) => string[] = <A>(
   variant: { value: Expr; name: string } & A,
-) =>
-  ((_v) =>
-    _v.length === 0
-      ? ([] as string[])
-      : ((keys) => [`${variant.name}?: ${_Str_join(" | ", map(jsStringLit, keys))}`])(_v))(
-    keysOf(variant),
-  );
+) => {
+  const $match = keysOf(variant);
+  if ($match.length === 0) {
+    return [] as string[];
+  }
+  {
+    const keys = $match;
+    return [`${variant.name}?: ${_Str_join(" | ", map(jsStringLit, keys))}`];
+  }
+};
 /**
  * The `.d.ts` type of a binding whose value is a `tw.tag` call. The rest stays
  * open: Mochi does not model the DOM attributes of the host.
@@ -246,29 +257,35 @@ const fillSegments = (s: string, head: number, rest: number): string[] => {
     ? [s]
     : [_Str_slice(0, cut, s), ...fillSegments(_Str_slice(cut, _Str_length(s), s), rest, rest)];
 };
-const strLeaves: (e: Expr) => Option<string[]> = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "EStr"
-      ? (({ value: s }) => Some([s]) as Option<string[]>)(_v)
-      : _v._tag === "ECall" &&
-          _v.fn._tag === "ERef" &&
-          _v.fn.name === "concat" &&
-          _v.args.length === 2
-        ? (({ args: [l, r] }) =>
-            ((_v) =>
-              _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                ? (([{ value: ls }, { value: rs }]) => Some(concat(ls, rs)) as Option<string[]>)(
-                    _v as [
-                      Extract<[Option<string[]>, Option<string[]>][0], { _tag: "Some" }>,
-                      Extract<[Option<string[]>, Option<string[]>][1], { _tag: "Some" }>,
-                    ],
-                  )
-                : (None as Option<string[]>))(_tuple(strLeaves(l), strLeaves(r))))(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            },
-          )
-        : (None as Option<string[]>))(e);
+const strLeaves: (e: Expr) => Option<string[]> = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "EStr") {
+    const { value: s } = $match;
+    return Some([s]) as Option<string[]>;
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "concat" &&
+    $match.args.length === 2
+  ) {
+    const {
+      args: [l, r],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    const $match$ = _tuple(strLeaves(l), strLeaves(r));
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+      const [{ value: ls }, { value: rs }] = $match$ as [
+        Extract<[Option<string[]>, Option<string[]>][0], { _tag: "Some" }>,
+        Extract<[Option<string[]>, Option<string[]>][1], { _tag: "Some" }>,
+      ];
+      return Some(concat(ls, rs)) as Option<string[]>;
+    }
+    return None as Option<string[]>;
+  }
+  return None as Option<string[]>;
+};
 const chainOf = (segs: string[], span: SpanAt): Expr =>
   reduce(
     _curry(2, (l: Expr, s: string) =>
@@ -326,18 +343,17 @@ const reflowConfig = (e: Expr, col: number): Expr => {
     }
   }
 };
-const reflowArgs: (args: Expr[]) => Expr[] = (args: Expr[]) =>
-  ((_v) =>
-    _v.length === 0
-      ? ([] as Expr[])
-      : _v.length >= 1
-        ? (([base, ...rest]) => [
-            reflowValue(base, argCol, 0),
-            ...map((a: Expr) => reflowConfig(a, argCol), rest),
-          ])(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(args);
+const reflowArgs: (args: Expr[]) => Expr[] = (args: Expr[]) => {
+  const $match = args;
+  if ($match.length === 0) {
+    return [] as Expr[];
+  }
+  if ($match.length >= 1) {
+    const [base, ...rest] = $match;
+    return [reflowValue(base, argCol, 0), ...map((a: Expr) => reflowConfig(a, argCol), rest)];
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * The `format` hook: a `tw.tag` call with its class strings filled, or None
  * when they already are, so the formatter reaches a fixed point.

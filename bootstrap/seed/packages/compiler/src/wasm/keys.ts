@@ -159,59 +159,96 @@ const rowRepr: (row: Row) => string = (row: Row) => {
 };
 export const distinctTys: (ts: Ty[]) => Ty[] = (ts: Ty[]) => _Array_dedupeBy(tyRepr, ts);
 const hostTy: Ty = Types.TyCon("$host", [] as Ty[]);
-export const jsUnion: (ms: Ty[]) => boolean = (ms: Ty[]) =>
-  ((_v) =>
-    _v.length === 1 && _v[0]._tag === "TyCon" && _v[0].name === "$host" && _v[0].args.length === 0
-      ? true
-      : ((bs) => length(bs) > 1)(_v))(unionBases(ms));
-export const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TyOneOf"
-      ? (({ members: ms }) =>
-          jsUnion(ms) ? concat(ms, _Array_flatMap(mixedMembers, ms)) : ([] as Ty[]))(_v)
-      : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
-        ? [hostTy]
-        : _v._tag === "TyCon"
-          ? (({ args: ts }) => _Array_flatMap(mixedMembers, ts))(_v)
-          : _v._tag === "TyFn"
-            ? (({ from: a, to: b }) => concat(mixedMembers(a), mixedMembers(b)))(_v)
-            : _v._tag === "TyRecord"
-              ? (({ row }) =>
-                  _Array_flatMap(
-                    (f: [string, Ty, boolean]) =>
-                      (([, t, ,]: [string, Ty, boolean]) => mixedMembers(t))(f),
-                    rowAll(row),
-                  ))(_v)
-              : ([] as Ty[]))(ty);
-export const widenLits: (ty: Ty) => Ty = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TySingleton"
-      ? Schemes.widenLits(ty)
-      : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
-        ? Types.TyCon("string", [] as Ty[])
-        : _v._tag === "TyOneOf"
-          ? (({ members: ms }) =>
-              ((_v) =>
-                _v.length === 1 ? (([w]) => widenLits(w))(_v) : Types.TyCon("string", [] as Ty[]))(
-                unionBases(ms),
-              ))(_v)
-          : _v._tag === "TyCon" && _v.name === "Set" && _v.args.length === 1
-            ? (({ args: [t] }) => collRec(setLabel, t, t))(_v as Extract<Ty, { _tag: "TyCon" }>)
-            : _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2
-              ? (({ args: [k, v] }) => collRec(mapLabel, Types.TyCon("tuple", [k, v]), k))(
-                  _v as Extract<Ty, { _tag: "TyCon" }>,
-                )
-              : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-                ? widenLits(aliasTys(ty))
-                : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
-                  ? aliasTys(ty)
-                  : _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
-                    ? aliasTys(ty)
-                    : _v._tag === "TyCon" && _v.name === "Promise" && _v.args.length === 1
-                      ? aliasTys(ty)
-                      : _v._tag === "TyCon" && _v.name === "AbortSignal" && _v.args.length === 0
-                        ? aliasTys(ty)
-                        : ((t) => t)(_v))(ty);
+export const jsUnion: (ms: Ty[]) => boolean = (ms: Ty[]) => {
+  const $match = unionBases(ms);
+  if (
+    $match.length === 1 &&
+    $match[0]._tag === "TyCon" &&
+    $match[0].name === "$host" &&
+    $match[0].args.length === 0
+  ) {
+    return true;
+  }
+  {
+    const bs = $match;
+    return length(bs) > 1;
+  }
+};
+export const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) => {
+  const $match = ty;
+  if ($match._tag === "TyOneOf") {
+    const { members: ms } = $match;
+    return jsUnion(ms) ? concat(ms, _Array_flatMap(mixedMembers, ms)) : ([] as Ty[]);
+  }
+  if ($match._tag === "TyCon" && $match.name === "$host" && $match.args.length === 0) {
+    return [hostTy];
+  }
+  if ($match._tag === "TyCon") {
+    const { args: ts } = $match;
+    return _Array_flatMap(mixedMembers, ts);
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    return concat(mixedMembers(a), mixedMembers(b));
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return _Array_flatMap(
+      (f: [string, Ty, boolean]) => (([, t, ,]: [string, Ty, boolean]) => mixedMembers(t))(f),
+      rowAll(row),
+    );
+  }
+  return [] as Ty[];
+};
+export const widenLits: (ty: Ty) => Ty = (ty: Ty) => {
+  const $match = ty;
+  if ($match._tag === "TySingleton") {
+    return Schemes.widenLits(ty);
+  }
+  if ($match._tag === "TyCon" && $match.name === "$host" && $match.args.length === 0) {
+    return Types.TyCon("string", [] as Ty[]);
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members: ms } = $match;
+    const $match$ = unionBases(ms);
+    if ($match$.length === 1) {
+      const [w] = $match$;
+      return widenLits(w);
+    }
+    return Types.TyCon("string", [] as Ty[]);
+  }
+  if ($match._tag === "TyCon" && $match.name === "Set" && $match.args.length === 1) {
+    const {
+      args: [t],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return collRec(setLabel, t, t);
+  }
+  if ($match._tag === "TyCon" && $match.name === "Map" && $match.args.length === 2) {
+    const {
+      args: [k, v],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return collRec(mapLabel, Types.TyCon("tuple", [k, v]), k);
+  }
+  if ($match._tag === "TyCon" && $match.name === "Dict" && $match.args.length === 1) {
+    return widenLits(aliasTys(ty));
+  }
+  if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
+    return aliasTys(ty);
+  }
+  if ($match._tag === "TyCon" && $match.name === "Task" && $match.args.length === 2) {
+    return aliasTys(ty);
+  }
+  if ($match._tag === "TyCon" && $match.name === "Promise" && $match.args.length === 1) {
+    return aliasTys(ty);
+  }
+  if ($match._tag === "TyCon" && $match.name === "AbortSignal" && $match.args.length === 0) {
+    return aliasTys(ty);
+  }
+  {
+    const t = $match;
+    return t;
+  }
+};
 /**
  * A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
  * `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
@@ -221,51 +258,85 @@ export const widenLits: (ty: Ty) => Ty = (ty: Ty) =>
  * a string travels as an `externref` typed `string`; a program cannot reach
  * a string operation on it, since its own type stays opaque.
  */
-export const aliasTys: (ty: Ty) => Ty = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
-      ? (({ args: [a, e] }) =>
-          Types.TyFn(Types.tPrim("string"), Types.TyCon("Result", [aliasTys(a), aliasTys(e)])))(
-          _v as Extract<Ty, { _tag: "TyCon" }>,
-        )
-      : _v._tag === "TyCon" && _v.name === "Promise" && _v.args.length === 1
-        ? Types.tPrim("string")
-        : _v._tag === "TyCon" && _v.name === "AbortSignal" && _v.args.length === 0
-          ? Types.tPrim("string")
-          : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-            ? (({ args: [v] }) => Types.TyCon("Map", [Types.tPrim("string"), aliasTys(v)]))(
-                _v as Extract<Ty, { _tag: "TyCon" }>,
-              )
-            : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
-              ? (({ args: [a] }) => Types.TyCon(listTy, [aliasTys(a)]))(
-                  _v as Extract<Ty, { _tag: "TyCon" }>,
-                )
-              : _v._tag === "TyCon"
-                ? (({ name: n, args }) => Types.TyCon(n, map(aliasTys, args)))(_v)
-                : _v._tag === "TyFn"
-                  ? (({ from: a, to: b }) => Types.TyFn(aliasTys(a), aliasTys(b)))(_v)
-                  : _v._tag === "TyRecord"
-                    ? (({ row }) => Types.TyRecord(aliasRow(row)))(_v)
-                    : _v._tag === "TyOneOf"
-                      ? (({ members: ms }) => Types.TyOneOf(map(aliasTys, ms)))(_v)
-                      : ((t) => t)(_v))(ty);
-const opaqueTys$ = (names: Set<string>, ty: Ty): Ty =>
-  ((_v) =>
-    _v._tag === "TyCon" && (({ name: n }) => _Set_has(n, names))(_v)
-      ? (({ name: n }) => hostTy)(_v)
-      : _v._tag === "TyCon"
-        ? (({ name: n, args }) =>
-            Types.TyCon(
-              n,
-              map((a: Ty) => opaqueTys$(names, a), args),
-            ))(_v)
-        : _v._tag === "TyFn"
-          ? (({ from: a, to: b }) => Types.TyFn(opaqueTys$(names, a), opaqueTys$(names, b)))(_v)
-          : _v._tag === "TyRecord"
-            ? (({ row }) => Types.TyRecord(opaqueRow(names, row)))(_v)
-            : _v._tag === "TyOneOf"
-              ? (({ members: ms }) => Types.TyOneOf(map((m: Ty) => opaqueTys$(names, m), ms)))(_v)
-              : ((t) => t)(_v))(ty);
+export const aliasTys: (ty: Ty) => Ty = (ty: Ty) => {
+  const $match = ty;
+  if ($match._tag === "TyCon" && $match.name === "Task" && $match.args.length === 2) {
+    const {
+      args: [a, e],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return Types.TyFn(Types.tPrim("string"), Types.TyCon("Result", [aliasTys(a), aliasTys(e)]));
+  }
+  if ($match._tag === "TyCon" && $match.name === "Promise" && $match.args.length === 1) {
+    return Types.tPrim("string");
+  }
+  if ($match._tag === "TyCon" && $match.name === "AbortSignal" && $match.args.length === 0) {
+    return Types.tPrim("string");
+  }
+  if ($match._tag === "TyCon" && $match.name === "Dict" && $match.args.length === 1) {
+    const {
+      args: [v],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return Types.TyCon("Map", [Types.tPrim("string"), aliasTys(v)]);
+  }
+  if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
+    const {
+      args: [a],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return Types.TyCon(listTy, [aliasTys(a)]);
+  }
+  if ($match._tag === "TyCon") {
+    const { name: n, args } = $match;
+    return Types.TyCon(n, map(aliasTys, args));
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    return Types.TyFn(aliasTys(a), aliasTys(b));
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return Types.TyRecord(aliasRow(row));
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members: ms } = $match;
+    return Types.TyOneOf(map(aliasTys, ms));
+  }
+  {
+    const t = $match;
+    return t;
+  }
+};
+const opaqueTys$ = (names: Set<string>, ty: Ty): Ty => {
+  const $match = ty;
+  if ($match._tag === "TyCon") {
+    const { name: n } = $match;
+    if (_Set_has(n, names)) {
+      return hostTy;
+    }
+  }
+  if ($match._tag === "TyCon") {
+    const { name: n, args } = $match;
+    return Types.TyCon(
+      n,
+      map((a: Ty) => opaqueTys$(names, a), args),
+    );
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    return Types.TyFn(opaqueTys$(names, a), opaqueTys$(names, b));
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return Types.TyRecord(opaqueRow(names, row));
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members: ms } = $match;
+    return Types.TyOneOf(map((m: Ty) => opaqueTys$(names, m), ms));
+  }
+  {
+    const t = $match;
+    return t;
+  }
+};
 /**
  * A type with each name in `names`, an `extern type` (ADR 0216), as
  * `hostTy`: a host value travels as an `externref`, as a string does, and
@@ -310,8 +381,13 @@ const mentions$ = (names: Set<string>, ty: Ty): boolean => {
   }
 };
 export const mentions: _Curry<[names: Set<string>, ty: Ty], boolean> = _curry(2, mentions$);
-const mentionsAny = (names: Set<string>, ts: Ty[]): boolean =>
-  ((_v) => (_v.length === 0 ? false : _Array_some((t: Ty) => mentions$(names, t), ts)))(ts);
+const mentionsAny = (names: Set<string>, ts: Ty[]): boolean => {
+  const $match = ts;
+  if ($match.length === 0) {
+    return false;
+  }
+  return _Array_some((t: Ty) => mentions$(names, t), ts);
+};
 const rowMentions = (names: Set<string>, row: Row): boolean => {
   const $match = row;
   switch ($match._tag) {
@@ -364,80 +440,84 @@ export const isTupleRec: (r: WasmRec) => boolean = (r: WasmRec) =>
       map((il: [number, string]) => (([i, ,]: [number, string]) => show(i))(il), indexed(r.labels)),
     ),
   );
-const tyKey$ = (ty: Ty, bases: Map<string, number>): Option<string> =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
-      ? (Some("number") as Option<string>)
-      : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
-        ? (Some("bool") as Option<string>)
-        : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-          ? (Some("string") as Option<string>)
-          : _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
-            ? (Some("unit") as Option<string>)
-            : _v._tag === "TyCon" &&
-                _v.args.length === 0 &&
-                (({ name }) => _Map_has(name, bases))(_v as Extract<Ty, { _tag: "TyCon" }>)
-              ? (({ name }) => Some(name) as Option<string>)(_v as Extract<Ty, { _tag: "TyCon" }>)
-              : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-                ? (({ args: [t] }) => _Option_map((k: string) => `[${k}]`, tyKey$(t, bases)))(
-                    _v as Extract<Ty, { _tag: "TyCon" }>,
-                  )
-                : _v._tag === "TyCon" && _v.name === "tuple"
-                  ? (({ args: ts }) =>
-                      recKey(
-                        map(
-                          (lt: [string, Ty]) =>
-                            (([l, t]: [string, Ty]) => _tuple(l, tyKey$(t, bases)))(lt),
-                          tupleFields(ts),
-                        ),
-                      ))(_v)
-                  : _v._tag === "TyCon" && _v.args.length >= 1
-                    ? (({ name }) =>
-                        _Option_flatMap(
-                          (k: string) =>
-                            _Map_has(k, bases) || _Map_has(name, bases)
-                              ? (Some(k) as Option<string>)
-                              : (None as Option<string>),
-                          _Option_map(
-                            (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
-                            allSome(map((a: Ty) => tyKey$(a, bases), tyArgs(ty))),
-                          ),
-                        ))(_v as Extract<Ty, { _tag: "TyCon" }>)
-                    : _v._tag === "TyRecord"
-                      ? (({ row }) =>
-                          _Option_flatMap(
-                            (fs: [string, Ty, boolean][]) =>
-                              recKey(
-                                map(
-                                  (lto: [string, Ty, boolean]) =>
-                                    (([l, t, o]: [string, Ty, boolean]) =>
-                                      _tuple(o ? `${l}?` : l, tyKey$(t, bases)))(lto),
-                                  fs,
-                                ),
-                              ),
-                            optFields(row),
-                          ))(_v)
-                      : _v._tag === "TyFn"
-                        ? (({ from: a, to: b }) =>
-                            ((_v) =>
-                              _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                                ? (([{ value: ka }, { value: kb }]) =>
-                                    Some(`(${ka}->${kb})`) as Option<string>)(
-                                    _v as [
-                                      Extract<
-                                        [Option<string>, Option<string>][0],
-                                        { _tag: "Some" }
-                                      >,
-                                      Extract<
-                                        [Option<string>, Option<string>][1],
-                                        { _tag: "Some" }
-                                      >,
-                                    ],
-                                  )
-                                : (None as Option<string>))(
-                              _tuple(tyKey$(a, bases), tyKey$(b, bases)),
-                            ))(_v)
-                        : (None as Option<string>))(widenLits(ty));
+const tyKey$ = (ty: Ty, bases: Map<string, number>): Option<string> => {
+  const $match = widenLits(ty);
+  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+    return Some("number") as Option<string>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+    return Some("bool") as Option<string>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+    return Some("string") as Option<string>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "unit" && $match.args.length === 0) {
+    return Some("unit") as Option<string>;
+  }
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
+    const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    if (_Map_has(name, bases)) {
+      return Some(name) as Option<string>;
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+    const {
+      args: [t],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return _Option_map((k: string) => `[${k}]`, tyKey$(t, bases));
+  }
+  if ($match._tag === "TyCon" && $match.name === "tuple") {
+    const { args: ts } = $match;
+    return recKey(
+      map(
+        (lt: [string, Ty]) => (([l, t]: [string, Ty]) => _tuple(l, tyKey$(t, bases)))(lt),
+        tupleFields(ts),
+      ),
+    );
+  }
+  if ($match._tag === "TyCon" && $match.args.length >= 1) {
+    const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return _Option_flatMap(
+      (k: string) =>
+        _Map_has(k, bases) || _Map_has(name, bases)
+          ? (Some(k) as Option<string>)
+          : (None as Option<string>),
+      _Option_map(
+        (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
+        allSome(map((a: Ty) => tyKey$(a, bases), tyArgs(ty))),
+      ),
+    );
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return _Option_flatMap(
+      (fs: [string, Ty, boolean][]) =>
+        recKey(
+          map(
+            (lto: [string, Ty, boolean]) =>
+              (([l, t, o]: [string, Ty, boolean]) => _tuple(o ? `${l}?` : l, tyKey$(t, bases)))(
+                lto,
+              ),
+            fs,
+          ),
+        ),
+      optFields(row),
+    );
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    const $match$ = _tuple(tyKey$(a, bases), tyKey$(b, bases));
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+      const [{ value: ka }, { value: kb }] = $match$ as [
+        Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
+        Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
+      ];
+      return Some(`(${ka}->${kb})`) as Option<string>;
+    }
+    return None as Option<string>;
+  }
+  return None as Option<string>;
+};
 export const tyKey: _Curry<[ty: Ty, bases: Map<string, number>], Option<string>> = _curry(
   2,
   tyKey$,
@@ -485,51 +565,67 @@ const tyArgs: (ty: Ty) => Ty[] = (ty: Ty) => {
     }
   }
 };
-const repOf$ = (ty: Ty, bases: Map<string, number>): Option<WasmRep> =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
-      ? (Some(RF64 as WasmRep) as Option<WasmRep>)
-      : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
-        ? (Some(RI32 as WasmRep) as Option<WasmRep>)
-        : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-          ? (Some(RStr as WasmRep) as Option<WasmRep>)
-          : _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
-            ? (Some(RUnit as WasmRep) as Option<WasmRep>)
-            : _v._tag === "TyCon" && _v.args.length === 0
-              ? (({ name }) => _Option_map((b: number) => RRef(b), _Map_get(name, bases)))(
-                  _v as Extract<Ty, { _tag: "TyCon" }>,
-                )
-              : _v._tag === "TyCon" && _v.args.length >= 1
-                ? _Option_map(
-                    (b: number) => RRef(b),
-                    _Option_flatMap((k: string) => _Map_get(k, bases), tyKey$(ty, bases)),
-                  )
-                : _v._tag === "TyRecord"
-                  ? _Option_map(
-                      (b: number) => RRef(b),
-                      _Option_flatMap((k: string) => _Map_get(k, bases), tyKey$(ty, bases)),
-                    )
-                  : _v._tag === "TyFn"
-                    ? _Option_map(
-                        (b: number) => RRef(b),
-                        _Option_flatMap((k: string) => _Map_get(k, bases), tyKey$(ty, bases)),
-                      )
-                    : (None as Option<WasmRep>))(widenLits(ty));
+const repOf$ = (ty: Ty, bases: Map<string, number>): Option<WasmRep> => {
+  const $match = widenLits(ty);
+  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+    return Some(RF64 as WasmRep) as Option<WasmRep>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+    return Some(RI32 as WasmRep) as Option<WasmRep>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+    return Some(RStr as WasmRep) as Option<WasmRep>;
+  }
+  if ($match._tag === "TyCon" && $match.name === "unit" && $match.args.length === 0) {
+    return Some(RUnit as WasmRep) as Option<WasmRep>;
+  }
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
+    const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return _Option_map((b: number) => RRef(b), _Map_get(name, bases));
+  }
+  if ($match._tag === "TyCon" && $match.args.length >= 1) {
+    return _Option_map(
+      (b: number) => RRef(b),
+      _Option_flatMap((k: string) => _Map_get(k, bases), tyKey$(ty, bases)),
+    );
+  }
+  if ($match._tag === "TyRecord") {
+    return _Option_map(
+      (b: number) => RRef(b),
+      _Option_flatMap((k: string) => _Map_get(k, bases), tyKey$(ty, bases)),
+    );
+  }
+  if ($match._tag === "TyFn") {
+    return _Option_map(
+      (b: number) => RRef(b),
+      _Option_flatMap((k: string) => _Map_get(k, bases), tyKey$(ty, bases)),
+    );
+  }
+  return None as Option<WasmRep>;
+};
 export const repOf: _Curry<[ty: Ty, bases: Map<string, number>], Option<WasmRep>> = _curry(
   2,
   repOf$,
 );
-const repOfKey$ = (key: string, bases: Map<string, number>): Option<WasmRep> =>
-  ((_v) =>
-    _v === "number"
-      ? (Some(RF64 as WasmRep) as Option<WasmRep>)
-      : _v === "bool"
-        ? (Some(RI32 as WasmRep) as Option<WasmRep>)
-        : _v === "string"
-          ? (Some(RStr as WasmRep) as Option<WasmRep>)
-          : _v === "unit"
-            ? (Some(RUnit as WasmRep) as Option<WasmRep>)
-            : ((k) => _Option_map((b: number) => RRef(b), _Map_get(k, bases)))(_v))(key);
+const repOfKey$ = (key: string, bases: Map<string, number>): Option<WasmRep> => {
+  const $match = key;
+  if ($match === "number") {
+    return Some(RF64 as WasmRep) as Option<WasmRep>;
+  }
+  if ($match === "bool") {
+    return Some(RI32 as WasmRep) as Option<WasmRep>;
+  }
+  if ($match === "string") {
+    return Some(RStr as WasmRep) as Option<WasmRep>;
+  }
+  if ($match === "unit") {
+    return Some(RUnit as WasmRep) as Option<WasmRep>;
+  }
+  {
+    const k = $match;
+    return _Option_map((b: number) => RRef(b), _Map_get(k, bases));
+  }
+};
 export const repOfKey: _Curry<[key: string, bases: Map<string, number>], Option<WasmRep>> = _curry(
   2,
   repOfKey$,

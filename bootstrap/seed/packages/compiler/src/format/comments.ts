@@ -40,7 +40,6 @@ import {
   _Option_contains,
   _Option_exists,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -392,14 +391,14 @@ const trailedBy = (
 ): Option<{ kind: string; start: number; end: number }> => {
   const n: number = length(idx.byEnd);
   const past: number = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n);
-  return ((_v) =>
-    _v._tag === "Some" && (({ value: last }) => last.end >= lineStartOf(src, c.start))(_v)
-      ? (({ value: last }) => _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd))(
-          _v,
-        )
-      : (None as Option<{ kind: string; start: number; end: number }>))(
-    _Array_get(past - 1, idx.byEnd),
-  );
+  const $match = _Array_get(past - 1, idx.byEnd);
+  if ($match._tag === "Some") {
+    const { value: last } = $match;
+    if (last.end >= lineStartOf(src, c.start)) {
+      return _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd);
+    }
+  }
+  return None as Option<{ kind: string; start: number; end: number }>;
 };
 /**
  * The node an own-line comment most tightly precedes: the first mark that
@@ -524,15 +523,17 @@ export const hasNotes: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boole
   3,
   hasNotes$,
 );
-const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number =>
-  ((_v) =>
-    _v.length >= 1
-      ? (([first]) => first.start)(_v)
-      : _v.length === 0
-        ? sp.start
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(notesAt(notes.leading, kind, sp));
+const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number => {
+  const $match = notesAt(notes.leading, kind, sp);
+  if ($match.length >= 1) {
+    const [first] = $match;
+    return first.start;
+  }
+  if ($match.length === 0) {
+    return sp.start;
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * Where a node's text begins in the source, its leading comments included.
  */
@@ -540,13 +541,16 @@ export const startWithLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], 
   3,
   startWithLead$,
 );
-const withComments$ = (notes: FmtNotes, kind: string, sp: SpanAt, doc: Doc): Doc =>
-  ((_v) =>
-    _v[0].length === 0 && _v[1].length === 0
-      ? doc
-      : (([lead, trail]) => cat([...lead, doc, ...trail]))(_v))(
-    _tuple(leadingDocs(notes, kind, sp), trailingDocs(notes, kind, sp)),
-  );
+const withComments$ = (notes: FmtNotes, kind: string, sp: SpanAt, doc: Doc): Doc => {
+  const $match = _tuple(leadingDocs(notes, kind, sp), trailingDocs(notes, kind, sp));
+  if ($match[0].length === 0 && $match[1].length === 0) {
+    return doc;
+  }
+  {
+    const [lead, trail] = $match;
+    return cat([...lead, doc, ...trail]);
+  }
+};
 /**
  * Leading comments print above the node, trailing ones inline after it.
  */

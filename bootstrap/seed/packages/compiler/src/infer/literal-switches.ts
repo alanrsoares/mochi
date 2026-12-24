@@ -22,7 +22,6 @@ import {
   _Option_match,
   _PMap,
   _P_MIN,
-  _Result_match,
   _curry,
   _eqHash,
   _hashStr,
@@ -113,13 +112,24 @@ const hasString: (p: Pattern) => boolean = (p: Pattern) => {
   }
 };
 const anyString: (pats: Pattern[]) => boolean = (pats: Pattern[]) => _Array_some(hasString, pats);
-const hasCatchAllArm: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value.pattern._tag === "PWild" && _v.value.guard._tag === "None"
-      ? true
-      : _v._tag === "Some" && _v.value.pattern._tag === "PBind" && _v.value.guard._tag === "None"
-        ? true
-        : false)(lastItem(arms));
+const hasCatchAllArm: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) => {
+  const $match = lastItem(arms);
+  if (
+    $match._tag === "Some" &&
+    $match.value.pattern._tag === "PWild" &&
+    $match.value.guard._tag === "None"
+  ) {
+    return true;
+  }
+  if (
+    $match._tag === "Some" &&
+    $match.value.pattern._tag === "PBind" &&
+    $match.value.guard._tag === "None"
+  ) {
+    return true;
+  }
+  return false;
+};
 const literalSwitches: (e: Expr) => { scrutinee: Expr; arms: MatchArm[]; span: SpanAt }[] = (
   e: Expr,
 ) => {
@@ -127,13 +137,14 @@ const literalSwitches: (e: Expr) => { scrutinee: Expr; arms: MatchArm[]; span: S
     literalSwitches,
     children(e),
   );
-  return ((_v) =>
-    _v._tag === "EMatch" &&
-    (({ scrutinee, arms, span }) =>
-      !hasCatchAllArm(arms) && anyString(map((a: MatchArm) => a.pattern, arms)))(_v)
-      ? (({ scrutinee, arms, span }) =>
-          _Array_append({ scrutinee: scrutinee, arms: arms, span: span }, inner))(_v)
-      : inner)(e);
+  const $match = e;
+  if ($match._tag === "EMatch") {
+    const { scrutinee, arms, span } = $match;
+    if (!hasCatchAllArm(arms) && anyString(map((a: MatchArm) => a.pattern, arms))) {
+      return _Array_append({ scrutinee: scrutinee, arms: arms, span: span }, inner);
+    }
+  }
+  return inner;
 };
 const stringsOf: (members: Ty[]) => string[] = (members: Ty[]) => {
   const strs: string[] = _Array_flatMap((m: Ty) => {
@@ -198,100 +209,96 @@ const unionsIn = (
   t: Ty,
   st: St,
   acc: Map<string, string[]>,
-): Map<string, string[]> =>
-  ((_v) =>
-    _v[0]._tag === "PStr" && _v[1]._tag === "TyOneOf"
-      ? (([{ span: sp }, { members }]) => _Map_set(spanKey(sp), stringsOf(members), acc))(
-          _v as [
-            Extract<[Pattern, Ty][0], { _tag: "PStr" }>,
-            Extract<[Pattern, Ty][1], { _tag: "TyOneOf" }>,
-          ],
-        )
-      : _v[0]._tag === "PAs"
-        ? (([{ pat }]) => unionsIn(ctx, pat, t, st, acc))(
-            _v as [Extract<[Pattern, Ty][0], { _tag: "PAs" }>, [Pattern, Ty][1]],
-          )
-        : _v[0]._tag === "POr"
-          ? (([{ alts }]) =>
-              reduce(
-                _curry(2, (found: Map<string, string[]>, alt: Pattern) =>
-                  unionsIn(ctx, alt, t, st, found),
-                ),
-                acc,
-                alts,
-              ))(_v as [Extract<[Pattern, Ty][0], { _tag: "POr" }>, [Pattern, Ty][1]])
-          : _v[0]._tag === "PTuple" && _v[1]._tag === "TyCon"
-            ? (([{ elems }, { args }]) => unionsInAll(ctx, elems, args, st, acc))(
-                _v as [
-                  Extract<[Pattern, Ty][0], { _tag: "PTuple" }>,
-                  Extract<[Pattern, Ty][1], { _tag: "TyCon" }>,
-                ],
-              )
-            : _v[0]._tag === "PArr" && _v[1]._tag === "TyCon" && _v[1].args.length === 1
-              ? (([
-                  { elems },
-                  {
-                    args: [elem],
-                  },
-                ]) =>
-                  reduce(
-                    _curry(2, (found: Map<string, string[]>, el: Pattern) =>
-                      unionsIn(ctx, el, elem, st, found),
-                    ),
-                    acc,
-                    elems,
-                  ))(
-                  _v as [
-                    Extract<[Pattern, Ty][0], { _tag: "PArr" }>,
-                    Extract<[Pattern, Ty][1], { _tag: "TyCon" }>,
-                  ],
-                )
-              : _v[0]._tag === "PRecord" && _v[1]._tag === "TyRecord"
-                ? (([{ fields }, { row }]) =>
-                    reduce(
-                      _curry(2, (found: Map<string, string[]>, f: PatField) =>
-                        ((_v) =>
-                          _v._tag === "Some"
-                            ? (({ value: [fieldT] }) => unionsIn(ctx, f.pat, fieldT, st, found))(
-                                _v as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>,
-                              )
-                            : _v._tag === "None"
-                              ? found
-                              : (() => {
-                                  throw new Error("non-exhaustive match");
-                                })())(lookupField(row, f.label)),
-                      ),
-                      acc,
-                      fields,
-                    ))(
-                    _v as [
-                      Extract<[Pattern, Ty][0], { _tag: "PRecord" }>,
-                      Extract<[Pattern, Ty][1], { _tag: "TyRecord" }>,
-                    ],
-                  )
-                : _v[0]._tag === "PCtor"
-                  ? (([{ ctor: name, args, ns }]) =>
-                      unionsInAll(
-                        ctx,
-                        args,
-                        payloadTypes(ctx, name, ns, length(args), t, st),
-                        st,
-                        acc,
-                      ))(_v as [Extract<[Pattern, Ty][0], { _tag: "PCtor" }>, [Pattern, Ty][1]])
-                  : acc)(_tuple(p, t));
+): Map<string, string[]> => {
+  const $match = _tuple(p, t);
+  if ($match[0]._tag === "PStr" && $match[1]._tag === "TyOneOf") {
+    const [{ span: sp }, { members }] = $match as [
+      Extract<[Pattern, Ty][0], { _tag: "PStr" }>,
+      Extract<[Pattern, Ty][1], { _tag: "TyOneOf" }>,
+    ];
+    return _Map_set(spanKey(sp), stringsOf(members), acc);
+  }
+  if ($match[0]._tag === "PAs") {
+    const [{ pat }] = $match as [Extract<[Pattern, Ty][0], { _tag: "PAs" }>, [Pattern, Ty][1]];
+    return unionsIn(ctx, pat, t, st, acc);
+  }
+  if ($match[0]._tag === "POr") {
+    const [{ alts }] = $match as [Extract<[Pattern, Ty][0], { _tag: "POr" }>, [Pattern, Ty][1]];
+    return reduce(
+      _curry(2, (found: Map<string, string[]>, alt: Pattern) => unionsIn(ctx, alt, t, st, found)),
+      acc,
+      alts,
+    );
+  }
+  if ($match[0]._tag === "PTuple" && $match[1]._tag === "TyCon") {
+    const [{ elems }, { args }] = $match as [
+      Extract<[Pattern, Ty][0], { _tag: "PTuple" }>,
+      Extract<[Pattern, Ty][1], { _tag: "TyCon" }>,
+    ];
+    return unionsInAll(ctx, elems, args, st, acc);
+  }
+  if ($match[0]._tag === "PArr" && $match[1]._tag === "TyCon" && $match[1].args.length === 1) {
+    const [
+      { elems },
+      {
+        args: [elem],
+      },
+    ] = $match as [
+      Extract<[Pattern, Ty][0], { _tag: "PArr" }>,
+      Extract<[Pattern, Ty][1], { _tag: "TyCon" }>,
+    ];
+    return reduce(
+      _curry(2, (found: Map<string, string[]>, el: Pattern) => unionsIn(ctx, el, elem, st, found)),
+      acc,
+      elems,
+    );
+  }
+  if ($match[0]._tag === "PRecord" && $match[1]._tag === "TyRecord") {
+    const [{ fields }, { row }] = $match as [
+      Extract<[Pattern, Ty][0], { _tag: "PRecord" }>,
+      Extract<[Pattern, Ty][1], { _tag: "TyRecord" }>,
+    ];
+    return reduce(
+      _curry(2, (found: Map<string, string[]>, f: PatField) => {
+        const $match$ = lookupField(row, f.label);
+        if ($match$._tag === "Some") {
+          const {
+            value: [fieldT],
+          } = $match$ as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>;
+          return unionsIn(ctx, f.pat, fieldT, st, found);
+        }
+        if ($match$._tag === "None") {
+          return found;
+        }
+        throw new Error("non-exhaustive match");
+      }),
+      acc,
+      fields,
+    );
+  }
+  if ($match[0]._tag === "PCtor") {
+    const [{ ctor: name, args, ns }] = $match as [
+      Extract<[Pattern, Ty][0], { _tag: "PCtor" }>,
+      [Pattern, Ty][1],
+    ];
+    return unionsInAll(ctx, args, payloadTypes(ctx, name, ns, length(args), t, st), st, acc);
+  }
+  return acc;
+};
 const unionsInAll = (
   ctx: Ctx,
   pats: Pattern[],
   types: Ty[],
   st: St,
   acc: Map<string, string[]>,
-): Map<string, string[]> =>
-  ((_v) =>
-    _v[0].length >= 1 && _v[1].length >= 1
-      ? (([[p, ...ps], [t, ...ts]]) => unionsInAll(ctx, ps, ts, st, unionsIn(ctx, p, t, st, acc)))(
-          _v,
-        )
-      : acc)(_tuple(pats, types));
+): Map<string, string[]> => {
+  const $match = _tuple(pats, types);
+  if ($match[0].length >= 1 && $match[1].length >= 1) {
+    const [[p, ...ps], [t, ...ts]] = $match;
+    return unionsInAll(ctx, ps, ts, st, unionsIn(ctx, p, t, st, acc));
+  }
+  return acc;
+};
 const typeAt = (span: SpanAt, st: St): Option<Ty> =>
   _Option_map(
     (r: TypeAt) => zonk(r.ty, st),
@@ -343,31 +350,42 @@ const gapOf = (
     }
   }
 };
-const literalErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[] =>
-  ((_v) =>
-    _v.length === 0
-      ? noErrs
-      : ((found) =>
-          _Result_match(
-            moduleRegistry(stmts, imported),
-            () => noErrs,
-            (reg) =>
-              _Array_flatMap((s: { scrutinee: Expr; arms: MatchArm[]; span: SpanAt }) => {
-                const $match = gapOf(ctx, s.scrutinee, s.arms, reg, st);
-                switch ($match._tag) {
-                  case "Some": {
-                    const { value: message } = $match;
-                    return [typeErr(message, s.span)];
-                  }
-                  case "None": {
-                    return [] as IErr[];
-                  }
-                  default: {
-                    throw new Error("non-exhaustive match");
-                  }
-                }
-              }, found),
-          ))(_v))(_Array_flatMap(literalSwitches, stmtExprs(stmts)));
+const literalErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[] => {
+  const $match = _Array_flatMap(literalSwitches, stmtExprs(stmts));
+  if ($match.length === 0) {
+    return noErrs;
+  }
+  {
+    const found = $match;
+    const $match$ = moduleRegistry(stmts, imported);
+    switch ($match$._tag) {
+      case "Err": {
+        return noErrs;
+      }
+      case "Ok": {
+        const { value: reg } = $match$;
+        return _Array_flatMap((s: { scrutinee: Expr; arms: MatchArm[]; span: SpanAt }) => {
+          const $match$$ = gapOf(ctx, s.scrutinee, s.arms, reg, st);
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: message } = $match$$;
+              return [typeErr(message, s.span)];
+            }
+            case "None": {
+              return [] as IErr[];
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, found);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 /**
  * An error for each `switch` whose string patterns leave a string out. `st` is
  * the state after the whole module typed.

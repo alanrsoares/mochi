@@ -189,15 +189,20 @@ export const openMode: _Curry<[src: string, stmts: Stmt[], requested: boolean], 
   3,
   openMode$,
 );
-const withDirectives$ = (out: string, src: string, stmts: Stmt[]): string =>
-  ((_v) =>
-    _v.length === 0
-      ? out
-      : ((ds) => `${_Str_join(
-          "\n",
-          map((d: string) => `${d};`, ds),
-        )}
-${out}`)(_v))(filter((d: string) => d !== '"use open"', directivesOf(src, stmts)));
+const withDirectives$ = (out: string, src: string, stmts: Stmt[]): string => {
+  const $match = filter((d: string) => d !== '"use open"', directivesOf(src, stmts));
+  if ($match.length === 0) {
+    return out;
+  }
+  {
+    const ds = $match;
+    return `${_Str_join(
+      "\n",
+      map((d: string) => `${d};`, ds),
+    )}
+${out}`;
+  }
+};
 /**
  * Emitted JS/TS with the host directives (`"use client"`, …) put first, where
  * a bundler looks for them. `"use open"` is Mochi-only, so it never emits.
@@ -251,16 +256,17 @@ const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], St
     case "Ok": {
       const { value: tokens } = $match;
       const parsed: { stmts: Stmt[]; diagnostics: StageErr[] } = parseRecovering(tokens, plugins);
-      return ((_v) =>
-        _v.length === 0
-          ? _Result_mapErr(
-              (es: StageErr[]) => map((e: StageErr) => stampStage$("check", e), es),
-              checkAll(parsed.stmts),
-            )
-          : ((ds) =>
-              Err(map((e: StageErr) => stampStage$("parse", e), ds)) as Result<Stmt[], Stamped[]>)(
-              _v,
-            ))(parsed.diagnostics);
+      const $match$ = parsed.diagnostics;
+      if ($match$.length === 0) {
+        return _Result_mapErr(
+          (es: StageErr[]) => map((e: StageErr) => stampStage$("check", e), es),
+          checkAll(parsed.stmts),
+        );
+      }
+      {
+        const ds = $match$;
+        return Err(map((e: StageErr) => stampStage$("parse", e), ds)) as Result<Stmt[], Stamped[]>;
+      }
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -567,26 +573,29 @@ export const callerOpErrors: <A>(
         ),
 );
 const shaderErrors: (stmts: Stmt[]) => Stamped[] = (stmts: Stmt[]) => {
-  const aliases: string[] = _Array_flatMap(
-    (s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SImportNs" && (({ alias, from }) => from === gpuModule)(_v)
-          ? (({ alias, from }) => [`${alias.name}.shader`])(_v)
-          : ([] as string[]))(s),
-    stmts,
-  );
-  const imported: SpanAt[] = _Array_flatMap(
-    (s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SImport" && (({ names, from }) => from === gpuModule)(_v)
-          ? (({ names, from }) =>
-              map(
-                (n: Name) => n.span,
-                filter((n: Name) => n.name === "shader", names),
-              ))(_v)
-          : ([] as SpanAt[]))(s),
-    stmts,
-  );
+  const aliases: string[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    if ($match._tag === "SImportNs") {
+      const { alias, from } = $match;
+      if (from === gpuModule) {
+        return [`${alias.name}.shader`];
+      }
+    }
+    return [] as string[];
+  }, stmts);
+  const imported: SpanAt[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    if ($match._tag === "SImport") {
+      const { names, from } = $match;
+      if (from === gpuModule) {
+        return map(
+          (n: Name) => n.span,
+          filter((n: Name) => n.name === "shader", names),
+        );
+      }
+    }
+    return [] as SpanAt[];
+  }, stmts);
   const named: SpanAt[] = eq(aliases, [] as string[])
     ? ([] as SpanAt[])
     : map(
@@ -624,16 +633,19 @@ export const singleFileErrors: <A>(
 );
 const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
   _Result_flatMap(
-    ([prog, r]) =>
-      ((_v) =>
-        _v.length === 0
-          ? (Ok(withDirectives$(emitJsWith(prog, r.types, opts), src, prog)) as Result<
-              string,
-              Stamped[]
-            >)
-          : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(
-        singleFileErrors(prog, r.types, opts),
-      ),
+    ([prog, r]) => {
+      const $match = singleFileErrors(prog, r.types, opts);
+      if ($match.length === 0) {
+        return Ok(withDirectives$(emitJsWith(prog, r.types, opts), src, prog)) as Result<
+          string,
+          Stamped[]
+        >;
+      }
+      {
+        const es = $match;
+        return Err(es) as Result<string, Stamped[]>;
+      }
+    },
     typedProgramWith$(src, opts),
   );
 /**
@@ -684,14 +696,19 @@ const compileTsWith$ = (
   opts: Opts,
 ): Result<string, Stamped[]> =>
   _Result_flatMap(
-    ([stmts, r]) =>
-      ((_v) =>
-        _v.length === 0
-          ? (Ok(withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts)) as Result<
-              string,
-              Stamped[]
-            >)
-          : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(shaderErrors(stmts)),
+    ([stmts, r]) => {
+      const $match = shaderErrors(stmts);
+      if ($match.length === 0) {
+        return Ok(withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts)) as Result<
+          string,
+          Stamped[]
+        >;
+      }
+      {
+        const es = $match;
+        return Err(es) as Result<string, Stamped[]>;
+      }
+    },
     typedProgramWith$(src, opts),
   );
 /**

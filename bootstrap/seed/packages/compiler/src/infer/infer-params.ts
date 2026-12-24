@@ -64,63 +64,64 @@ const bindParamNamesFrom: <A>(
   names: A[],
   env: Map<A, Scheme>,
   st: St,
-) => [Ty[], Map<A, Scheme>, St] = _curry(3, <A>(names: A[], env: Map<A, Scheme>, st: St) =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple([] as Ty[], env, st)
-      : _v.length >= 1
-        ? (([n, ...rest]) =>
-            (([t, st1]: [Ty, St]) =>
-              (([restTs, env2, st2]: [Ty[], Map<A, Scheme>, St]) =>
-                _tuple(_Array_prepend(t, restTs), env2, st2))(
-                bindParamNamesFrom(rest, _Map_set(n, mono(t), env), st1),
-              ))(freshVar(st)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(names),
-);
+) => [Ty[], Map<A, Scheme>, St] = _curry(3, <A>(names: A[], env: Map<A, Scheme>, st: St) => {
+  const $match = names;
+  if ($match.length === 0) {
+    return _tuple([] as Ty[], env, st);
+  }
+  if ($match.length >= 1) {
+    const [n, ...rest] = $match;
+    return (([t, st1]: [Ty, St]) =>
+      (([restTs, env2, st2]: [Ty[], Map<A, Scheme>, St]) =>
+        _tuple(_Array_prepend(t, restTs), env2, st2))(
+        bindParamNamesFrom(rest, _Map_set(n, mono(t), env), st1),
+      ))(freshVar(st));
+  }
+  throw new Error("non-exhaustive match");
+});
 const bindParamFieldsFrom = (
   fields: string[],
   env: Map<string, Scheme>,
   row: Row,
   st: St,
-): [Row, Map<string, Scheme>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(row, env, st)
-      : _v.length >= 1
-        ? (([f, ...rest]) =>
-            (([ft, st1]: [Ty, St]) =>
-              bindParamFieldsFrom(rest, _Map_set(f, mono(ft), env), rExtend(f, ft, row), st1))(
-              freshVar(st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+): [Row, Map<string, Scheme>, St] => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return _tuple(row, env, st);
+  }
+  if ($match.length >= 1) {
+    const [f, ...rest] = $match;
+    return (([ft, st1]: [Ty, St]) =>
+      bindParamFieldsFrom(rest, _Map_set(f, mono(ft), env), rExtend(f, ft, row), st1))(
+      freshVar(st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const recordParamNamesFrom = (
   names: string[],
   spans: SpanAt[],
   types: Ty[],
   i: number,
   st: St,
-): St =>
-  ((_v) =>
-    _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[2]._tag === "Some"
-      ? (([{ value: n }, { value: sp }, { value: t }]) =>
-          recordParamNamesFrom(
-            names,
-            spans,
-            types,
-            i + 1,
-            recordBinder(sp, t, "parameter", n, None as Option<string>, st),
-          ))(
-          _v as [
-            Extract<[Option<string>, Option<SpanAt>, Option<Ty>][0], { _tag: "Some" }>,
-            Extract<[Option<string>, Option<SpanAt>, Option<Ty>][1], { _tag: "Some" }>,
-            Extract<[Option<string>, Option<SpanAt>, Option<Ty>][2], { _tag: "Some" }>,
-          ],
-        )
-      : st)(_tuple(_Array_get(i, names), _Array_get(i, spans), _Array_get(i, types)));
+): St => {
+  const $match = _tuple(_Array_get(i, names), _Array_get(i, spans), _Array_get(i, types));
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
+    const [{ value: n }, { value: sp }, { value: t }] = $match as [
+      Extract<[Option<string>, Option<SpanAt>, Option<Ty>][0], { _tag: "Some" }>,
+      Extract<[Option<string>, Option<SpanAt>, Option<Ty>][1], { _tag: "Some" }>,
+      Extract<[Option<string>, Option<SpanAt>, Option<Ty>][2], { _tag: "Some" }>,
+    ];
+    return recordParamNamesFrom(
+      names,
+      spans,
+      types,
+      i + 1,
+      recordBinder(sp, t, "parameter", n, None as Option<string>, st),
+    );
+  }
+  return st;
+};
 const envTypesOf: <A, B, C>(names: A[], env: Map<A, { ty: B } & C>) => B[] = _curry(
   2,
   <A, B, C>(names: A[], env: Map<A, { ty: B } & C>) =>
@@ -205,74 +206,73 @@ const bindParamsFrom = (
   params: LamParam[],
   env: Map<string, Scheme>,
   st: St,
-): [Ty[], Map<string, Scheme>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple([] as Ty[], env, st)
-      : _v.length >= 1
-        ? (([p, ...rest]) =>
-            (([t, env1, st1]: [Ty, Map<string, Scheme>, St]) =>
-              (([restTs, env2, st2]: [Ty[], Map<string, Scheme>, St]) =>
-                _tuple(_Array_prepend(t, restTs), env2, st2))(bindParamsFrom(rest, env1, st1)))(
-              bindParam$(p, env, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(params);
+): [Ty[], Map<string, Scheme>, St] => {
+  const $match = params;
+  if ($match.length === 0) {
+    return _tuple([] as Ty[], env, st);
+  }
+  if ($match.length >= 1) {
+    const [p, ...rest] = $match;
+    return (([t, env1, st1]: [Ty, Map<string, Scheme>, St]) =>
+      (([restTs, env2, st2]: [Ty[], Map<string, Scheme>, St]) =>
+        _tuple(_Array_prepend(t, restTs), env2, st2))(bindParamsFrom(rest, env1, st1)))(
+      bindParam$(p, env, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const constrainParamAnnotsFrom = (
   ctx: Ctx,
   params: LamParam[],
   paramTypes: Ty[],
   vars: Map<string, Ty>,
   st: St,
-): Result<[Map<string, Ty>, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(vars, st)) as Result<[Map<string, Ty>, St], IErr>)
-      : _v.length >= 1
-        ? (([param, ...rest]) =>
-            ((_v) =>
-              _v.length === 0
-                ? (Ok(_tuple(vars, st)) as Result<[Map<string, Ty>, St], IErr>)
-                : _v.length >= 1
-                  ? (([paramT, ...restTypes]) =>
-                      ((_v) =>
-                        _v._tag === "LPSpanned" &&
-                        _v.param._tag === "LPName" &&
-                        _v.param.annot._tag === "Some"
-                          ? (({
-                              param: {
-                                annot: { value: te },
-                              },
-                            }) =>
-                              (([annotT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-                                _Result_flatMap(
-                                  (st2) =>
-                                    constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
-                                  fitsAt(ctx, paramT, annotT, st1, typeSpan(te)),
-                                ))(lowerAnnot(ctx, te, vars, st)))(
-                              _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
-                                param: Extract<
-                                  Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                                  { _tag: "LPName" }
-                                > & {
-                                  annot: Extract<
-                                    Extract<
-                                      Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                                      { _tag: "LPName" }
-                                    >["annot"],
-                                    { _tag: "Some" }
-                                  >;
-                                };
-                              },
-                            )
-                          : constrainParamAnnotsFrom(ctx, rest, restTypes, vars, st))(param))(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(paramTypes))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(params);
+): Result<[Map<string, Ty>, St], IErr> => {
+  const $match = params;
+  if ($match.length === 0) {
+    return Ok(_tuple(vars, st)) as Result<[Map<string, Ty>, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [param, ...rest] = $match;
+    const $match$ = paramTypes;
+    if ($match$.length === 0) {
+      return Ok(_tuple(vars, st)) as Result<[Map<string, Ty>, St], IErr>;
+    }
+    if ($match$.length >= 1) {
+      const [paramT, ...restTypes] = $match$;
+      const $match$$ = param;
+      if (
+        $match$$._tag === "LPSpanned" &&
+        $match$$.param._tag === "LPName" &&
+        $match$$.param.annot._tag === "Some"
+      ) {
+        const {
+          param: {
+            annot: { value: te },
+          },
+        } = $match$$ as Extract<LamParam, { _tag: "LPSpanned" }> & {
+          param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }> & {
+            annot: Extract<
+              Extract<
+                Extract<LamParam, { _tag: "LPSpanned" }>["param"],
+                { _tag: "LPName" }
+              >["annot"],
+              { _tag: "Some" }
+            >;
+          };
+        };
+        return (([annotT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
+          _Result_flatMap(
+            (st2) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
+            fitsAt(ctx, paramT, annotT, st1, typeSpan(te)),
+          ))(lowerAnnot(ctx, te, vars, st));
+      }
+      return constrainParamAnnotsFrom(ctx, rest, restTypes, vars, st);
+    }
+    throw new Error("non-exhaustive match");
+  }
+  throw new Error("non-exhaustive match");
+};
 const bindParams$ = (
   ctx: Ctx,
   params: LamParam[],
@@ -297,29 +297,33 @@ export const bindParams: _Curry<
 > = _curry(3, bindParams$);
 const rowOfLabFields: <A>(
   fields: ({ name: string; fieldType: Ty; omittable: boolean } & A)[],
-) => Row = <A>(fields: ({ name: string; fieldType: Ty; omittable: boolean } & A)[]) =>
-  ((_v) =>
-    _v.length === 0
-      ? (RowEmpty as Row)
-      : _v.length >= 1
-        ? (([f, ...rest]) => rField(f.name, f.fieldType, rowOfLabFields(rest), f.omittable))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+) => Row = <A>(fields: ({ name: string; fieldType: Ty; omittable: boolean } & A)[]) => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return RowEmpty as Row;
+  }
+  if ($match.length >= 1) {
+    const [f, ...rest] = $match;
+    return rField(f.name, f.fieldType, rowOfLabFields(rest), f.omittable);
+  }
+  throw new Error("non-exhaustive match");
+};
 const envWithLabFields: <A, I>(
   fields: ({ name: A; bodyType: Ty } & I)[],
   env: Map<A, Scheme>,
 ) => Map<A, Scheme> = _curry(
   2,
-  <A, I>(fields: ({ name: A; bodyType: Ty } & I)[], env: Map<A, Scheme>) =>
-    ((_v) =>
-      _v.length === 0
-        ? env
-        : _v.length >= 1
-          ? (([f, ...rest]) => envWithLabFields(rest, _Map_set(f.name, mono(f.bodyType), env)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(fields),
+  <A, I>(fields: ({ name: A; bodyType: Ty } & I)[], env: Map<A, Scheme>) => {
+    const $match = fields;
+    if ($match.length === 0) {
+      return env;
+    }
+    if ($match.length >= 1) {
+      const [f, ...rest] = $match;
+      return envWithLabFields(rest, _Map_set(f.name, mono(f.bodyType), env));
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 /**
  * Each labeled param at its name span, typed as the body sees it.
@@ -328,45 +332,50 @@ const recordLabParamsFrom: <A>(
   labs: LamParam[],
   fields: ({ name: string; bodyType: Ty } & A)[],
   st: St,
-) => St = _curry(3, <A>(labs: LamParam[], fields: ({ name: string; bodyType: Ty } & A)[], st: St) =>
-  ((_v) =>
-    _v.length === 0
-      ? st
-      : _v.length >= 1 &&
-          _v[0]._tag === "LPSpanned" &&
-          _v[0].param._tag === "LPLabeled" &&
-          _v[0].nameSpans.length >= 1
-        ? (([
-            {
-              param: { name },
-              nameSpans: [sp],
-            },
-            ...rest
-          ]) =>
-            recordLabParamsFrom(
-              rest,
-              fields,
-              _Option_match(
-                _Array_find((f: { name: string; bodyType: Ty } & A) => f.name === name, fields),
-                () => st,
-                (f) => recordBinder(sp, f.bodyType, "parameter", name, None as Option<string>, st),
-              ),
-            ))(
-            _v as [
-              Extract<LamParam[][number], { _tag: "LPSpanned" }> & {
-                param: Extract<
-                  Extract<LamParam[][number], { _tag: "LPSpanned" }>["param"],
-                  { _tag: "LPLabeled" }
-                >;
-              },
-              ...LamParam[],
-            ],
-          )
-        : _v.length >= 1
-          ? (([, ...rest]) => recordLabParamsFrom(rest, fields, st))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(labs),
+) => St = _curry(
+  3,
+  <A>(labs: LamParam[], fields: ({ name: string; bodyType: Ty } & A)[], st: St) => {
+    const $match = labs;
+    if ($match.length === 0) {
+      return st;
+    }
+    if (
+      $match.length >= 1 &&
+      $match[0]._tag === "LPSpanned" &&
+      $match[0].param._tag === "LPLabeled" &&
+      $match[0].nameSpans.length >= 1
+    ) {
+      const [
+        {
+          param: { name },
+          nameSpans: [sp],
+        },
+        ...rest
+      ] = $match as [
+        Extract<LamParam[][number], { _tag: "LPSpanned" }> & {
+          param: Extract<
+            Extract<LamParam[][number], { _tag: "LPSpanned" }>["param"],
+            { _tag: "LPLabeled" }
+          >;
+        },
+        ...LamParam[],
+      ];
+      return recordLabParamsFrom(
+        rest,
+        fields,
+        _Option_match(
+          _Array_find((f: { name: string; bodyType: Ty } & A) => f.name === name, fields),
+          () => st,
+          (f) => recordBinder(sp, f.bodyType, "parameter", name, None as Option<string>, st),
+        ),
+      );
+    }
+    if ($match.length >= 1) {
+      const [, ...rest] = $match;
+      return recordLabParamsFrom(rest, fields, st);
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 /**
  * `types` and `env` with a lambda's labeled group (ADR 0098 §2): one record
@@ -386,54 +395,60 @@ export const bindLabels: <G>(
     types: Ty[],
     env: Map<string, Scheme>,
     st: St,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(types, env, st)
-        : _tuple(
-            _Array_append(tRecord(rowOfLabFields(fields)), types),
-            envWithLabFields(fields, env),
-            recordLabParamsFrom(labs, fields, st),
-          ))(labs),
+  ) => {
+    const $match = labs;
+    if ($match.length === 0) {
+      return _tuple(types, env, st);
+    }
+    return _tuple(
+      _Array_append(tRecord(rowOfLabFields(fields)), types),
+      envWithLabFields(fields, env),
+      recordLabParamsFrom(labs, fields, st),
+    );
+  },
 );
-const recordNameParamsFrom$ = (params: LamParam[], types: Ty[], st: St): St =>
-  ((_v) =>
-    _v[0].length >= 1 &&
-    _v[0][0]._tag === "LPSpanned" &&
-    _v[0][0].param._tag === "LPName" &&
-    _v[0][0].nameSpans.length >= 1 &&
-    _v[1].length >= 1
-      ? (([
-          [
-            {
-              param: { name },
-              nameSpans: [sp],
-            },
-            ...rest
-          ],
-          [t, ...ts],
-        ]) =>
-          recordNameParamsFrom$(
-            rest,
-            ts,
-            recordBinder(sp, t, "parameter", name, None as Option<string>, st),
-          ))(
-          _v as [
-            [
-              Extract<[LamParam[], Ty[]][0][number], { _tag: "LPSpanned" }> & {
-                param: Extract<
-                  Extract<[LamParam[], Ty[]][0][number], { _tag: "LPSpanned" }>["param"],
-                  { _tag: "LPName" }
-                >;
-              },
-              ...[LamParam[], Ty[]][0],
-            ],
-            [LamParam[], Ty[]][1],
-          ],
-        )
-      : _v[0].length >= 1 && _v[1].length >= 1
-        ? (([[, ...rest], [, ...ts]]) => recordNameParamsFrom$(rest, ts, st))(_v)
-        : st)(_tuple(params, types));
+const recordNameParamsFrom$ = (params: LamParam[], types: Ty[], st: St): St => {
+  const $match = _tuple(params, types);
+  if (
+    $match[0].length >= 1 &&
+    $match[0][0]._tag === "LPSpanned" &&
+    $match[0][0].param._tag === "LPName" &&
+    $match[0][0].nameSpans.length >= 1 &&
+    $match[1].length >= 1
+  ) {
+    const [
+      [
+        {
+          param: { name },
+          nameSpans: [sp],
+        },
+        ...rest
+      ],
+      [t, ...ts],
+    ] = $match as [
+      [
+        Extract<[LamParam[], Ty[]][0][number], { _tag: "LPSpanned" }> & {
+          param: Extract<
+            Extract<[LamParam[], Ty[]][0][number], { _tag: "LPSpanned" }>["param"],
+            { _tag: "LPName" }
+          >;
+        },
+        ...[LamParam[], Ty[]][0],
+      ],
+      [LamParam[], Ty[]][1],
+    ];
+    return recordNameParamsFrom$(
+      rest,
+      ts,
+      recordBinder(sp, t, "parameter", name, None as Option<string>, st),
+    );
+  }
+  if ($match[0].length >= 1 && $match[1].length >= 1) {
+    const [[, ...rest], [, ...ts]] = $match;
+    return recordNameParamsFrom$(rest, ts, st);
+  }
+  return st;
+};
 /**
  * Each plain positional name at its span, after the body has constrained it.
  */
@@ -441,17 +456,21 @@ export const recordNameParamsFrom: _Curry<[params: LamParam[], types: Ty[], st: 
   3,
   recordNameParamsFrom$,
 );
-const arrowChain$ = (paramTypes: Ty[], resultT: Ty): Ty =>
-  ((_v) =>
-    _v.length === 0
-      ? tArrow(tUnit, resultT)
-      : _v.length === 1
-        ? (([p]) => tArrow(p, resultT))(_v)
-        : _v.length >= 1
-          ? (([p, ...rest]) => tArrow(p, arrowChain$(rest, resultT)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(paramTypes);
+const arrowChain$ = (paramTypes: Ty[], resultT: Ty): Ty => {
+  const $match = paramTypes;
+  if ($match.length === 0) {
+    return tArrow(tUnit, resultT);
+  }
+  if ($match.length === 1) {
+    const [p] = $match;
+    return tArrow(p, resultT);
+  }
+  if ($match.length >= 1) {
+    const [p, ...rest] = $match;
+    return tArrow(p, arrowChain$(rest, resultT));
+  }
+  throw new Error("non-exhaustive match");
+};
 export const arrowChain: _Curry<[paramTypes: Ty[], resultT: Ty], Ty> = _curry(2, arrowChain$);
 export const isTupleParam: (p: LamParam) => boolean = (p: LamParam) => {
   while (true) {

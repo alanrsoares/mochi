@@ -127,33 +127,45 @@ export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<
 /**
  * A string, number or bool type, or a union of their literals.
  */
-export const isPrimTy: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
-      ? true
-      : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-        ? true
-        : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
-          ? true
-          : _v._tag === "TySingleton"
-            ? true
-            : _v._tag === "TyOneOf"
-              ? (({ members }) => _Array_every((m: Ty) => isPrimTy(m), members))(_v)
-              : false)(t);
+export const isPrimTy: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TySingleton") {
+    return true;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Array_every((m: Ty) => isPrimTy(m), members);
+  }
+  return false;
+};
 /**
  * `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
  * or `false` inside a branch, and `===` on two disjoint literal types fails
  * strict `tsc` (TS2367), so the TS backend keeps `eq` for bools.
  */
-export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
-      ? false
-      : _v._tag === "TySingleton" && _v.base === "bool"
-        ? false
-        : _v._tag === "TyOneOf"
-          ? (({ members }) => _Array_every((m: Ty) => isTsPrimTy(m), members))(_v)
-          : isPrimTy(t))(t);
+export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+    return false;
+  }
+  if ($match._tag === "TySingleton" && $match.base === "bool") {
+    return false;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Array_every((m: Ty) => isTsPrimTy(m), members);
+  }
+  return isPrimTy(t);
+};
 /**
  * The `primOperand` hook (ADR 0171): does inference type the node at this
  * expression's span as `prim`? Every record at the span must agree, so two
@@ -214,10 +226,14 @@ const eqFields$ = (prim: (a: Ty) => boolean, t: Ty): Option<EqField[]> => {
   switch ($match._tag) {
     case "TyRecord": {
       const { row } = $match;
-      return ((_v) =>
-        _v._tag === "Some" && (({ value: fs }) => length(fs) > 0 && length(fs) <= 8)(_v)
-          ? (({ value: fs }) => Some(fs) as Option<EqField[]>)(_v)
-          : None)(closedFields(prim, row));
+      const $match$ = closedFields(prim, row);
+      if ($match$._tag === "Some") {
+        const { value: fs } = $match$;
+        if (length(fs) > 0 && length(fs) <= 8) {
+          return Some(fs) as Option<EqField[]>;
+        }
+      }
+      return None;
     }
     default: {
       return None;
@@ -279,11 +295,13 @@ const fnResultAt: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Option<(a: Spa
   const keys: Set<string> = _Set_fromArray(
     map(
       (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
-      filter(
-        (r: { ty: Ty; span: SpanAt } & A) =>
-          ((_v) => (_v._tag === "TyFn" && _v.to._tag === "TyFn" ? true : false))(r.ty),
-        types,
-      ),
+      filter((r: { ty: Ty; span: SpanAt } & A) => {
+        const $match = r.ty;
+        if ($match._tag === "TyFn" && $match.to._tag === "TyFn") {
+          return true;
+        }
+        return false;
+      }, types),
     ),
   );
   return Some((sp: SpanAt) => _Set_has(spanKey(sp), keys)) as Option<(a: SpanAt) => boolean>;

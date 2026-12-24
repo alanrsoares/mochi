@@ -207,17 +207,20 @@ export const newLocal: _Curry<[hint: string, st: GlslState], { name: string; st:
  * The fields of a closed row, in its order, or `None` when it is open or has an
  * optional field.
  */
-export const closedFields: (row: Row) => Option<{ label: string; ty: Ty }[]> = (row: Row) =>
-  ((_v) =>
-    _v._tag === "RowEmpty"
-      ? (Some([] as { label: string; ty: Ty }[]) as Option<{ label: string; ty: Ty }[]>)
-      : _v._tag === "RowExtend" && _v.optional === false
-        ? (({ label, fieldType: ty, rest }) =>
-            _Option_map(
-              (fields: { label: string; ty: Ty }[]) => [{ label: label, ty: ty }, ...fields],
-              closedFields(rest),
-            ))(_v)
-        : (None as Option<{ label: string; ty: Ty }[]>))(row);
+export const closedFields: (row: Row) => Option<{ label: string; ty: Ty }[]> = (row: Row) => {
+  const $match = row;
+  if ($match._tag === "RowEmpty") {
+    return Some([] as { label: string; ty: Ty }[]) as Option<{ label: string; ty: Ty }[]>;
+  }
+  if ($match._tag === "RowExtend" && $match.optional === false) {
+    const { label, fieldType: ty, rest } = $match;
+    return _Option_map(
+      (fields: { label: string; ty: Ty }[]) => [{ label: label, ty: ty }, ...fields],
+      closedFields(rest),
+    );
+  }
+  return None as Option<{ label: string; ty: Ty }[]>;
+};
 const addStruct: <A>(
   key: string,
   name: string,
@@ -323,38 +326,45 @@ const glslType$ = (
       return { name: name, zero: `${name}(0.0)`, st: st };
     }
     case "None": {
-      return ((_v) =>
-        _v._tag === "TyCon" && _v.name === "number"
-          ? { name: "float", zero: "0.0", st: st }
-          : _v._tag === "TyCon" && _v.name === "bool"
-            ? { name: "bool", zero: "false", st: st }
-            : _v._tag === "TyCon" && _v.name === "Option" && _v.args.length === 1
-              ? (({ args: [item] }) =>
-                  ((value: { name: string; zero: string; st: GlslState }) =>
-                    structType(
-                      `Option ${value.name}`,
-                      `Option_${value.name}`,
-                      [
-                        { label: "some", name: "some", type_: "bool", zero: "false" },
-                        { label: "value", name: "value", type_: value.name, zero: value.zero },
-                      ],
-                      value.st,
-                    ))(glslType$(item, path, sp, st)))(_v as Extract<Ty, { _tag: "TyCon" }>)
-              : _v._tag === "TyRecord"
-                ? (({ row }) => recordType(wide, row, path, sp, st))(_v)
-                : _v._tag === "TyCon" && (({ name }) => _Str_startsWith("[;", name))(_v)
-                  ? (({ name }) =>
-                      badType(
-                        "an array in a record of the uniforms: make it a uniform",
-                        path,
-                        sp,
-                        st,
-                      ))(_v)
-                  : _v._tag === "TyVar"
-                    ? badType("a value of an unknown type: write its type", path, sp, st)
-                    : _v._tag === "TyFn"
-                      ? badType("a function that is known only when the program runs", path, sp, st)
-                      : badType(`a value of the type ${showType(wide)}`, path, sp, st))(wide);
+      const $match$ = wide;
+      if ($match$._tag === "TyCon" && $match$.name === "number") {
+        return { name: "float", zero: "0.0", st: st };
+      }
+      if ($match$._tag === "TyCon" && $match$.name === "bool") {
+        return { name: "bool", zero: "false", st: st };
+      }
+      if ($match$._tag === "TyCon" && $match$.name === "Option" && $match$.args.length === 1) {
+        const {
+          args: [item],
+        } = $match$ as Extract<Ty, { _tag: "TyCon" }>;
+        const value: { name: string; zero: string; st: GlslState } = glslType$(item, path, sp, st);
+        return structType(
+          `Option ${value.name}`,
+          `Option_${value.name}`,
+          [
+            { label: "some", name: "some", type_: "bool", zero: "false" },
+            { label: "value", name: "value", type_: value.name, zero: value.zero },
+          ],
+          value.st,
+        );
+      }
+      if ($match$._tag === "TyRecord") {
+        const { row } = $match$;
+        return recordType(wide, row, path, sp, st);
+      }
+      if ($match$._tag === "TyCon") {
+        const { name } = $match$;
+        if (_Str_startsWith("[;", name)) {
+          return badType("an array in a record of the uniforms: make it a uniform", path, sp, st);
+        }
+      }
+      if ($match$._tag === "TyVar") {
+        return badType("a value of an unknown type: write its type", path, sp, st);
+      }
+      if ($match$._tag === "TyFn") {
+        return badType("a function that is known only when the program runs", path, sp, st);
+      }
+      return badType(`a value of the type ${showType(wide)}`, path, sp, st);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -374,79 +384,67 @@ const recordType = (
   path: string,
   sp: SpanAt,
   st: GlslState,
-): { name: string; zero: string; st: GlslState } =>
-  ((_v) =>
-    _v._tag === "None"
-      ? badType(
-          "an open record or an optional field: write a record type with all its fields",
-          path,
-          sp,
-          st,
-        )
-      : _v._tag === "Some" && _v.value.length === 0
-        ? badType("a record with no fields", path, sp, st)
-        : _v._tag === "Some"
-          ? (({ value: fields }) =>
-              ((key: string) => {
-                const $match = _Map_get(key, st.structs);
-                switch ($match._tag) {
-                  case "Some": {
-                    const { value: found } = $match;
-                    return { name: found.name, zero: found.zero, st: st };
-                  }
-                  case "None": {
-                    const all: {
-                      st: GlslState;
-                      fields: { label: string; name: string; type_: string; zero: string }[];
-                    } = fields.reduce(
-                      (
-                        acc: {
-                          st: GlslState;
-                          fields: { label: string; name: string; type_: string; zero: string }[];
-                        },
-                        f: { ty: Ty; label: string },
-                      ) => {
-                        const type_: { name: string; zero: string; st: GlslState } = glslType$(
-                          f.ty,
-                          path,
-                          sp,
-                          acc.st,
-                        );
-                        return {
-                          fields: _push(acc.fields, {
-                            label: f.label,
-                            name: fieldName(f.label),
-                            type_: type_.name,
-                            zero: type_.zero,
-                          }),
-                          st: type_.st,
-                        };
-                      },
-                      {
-                        fields: [] as {
-                          label: string;
-                          name: string;
-                          type_: string;
-                          zero: string;
-                        }[],
-                        st: st,
-                      },
-                    );
-                    return structType(
-                      key,
-                      _Map_getOr("Record", key, st.typeNames),
-                      all.fields,
-                      all.st,
-                    );
-                  }
-                  default: {
-                    throw new Error("non-exhaustive match");
-                  }
-                }
-              })(showType(canon(t))))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(closedFields(row));
+): { name: string; zero: string; st: GlslState } => {
+  const $match = closedFields(row);
+  if ($match._tag === "None") {
+    return badType(
+      "an open record or an optional field: write a record type with all its fields",
+      path,
+      sp,
+      st,
+    );
+  }
+  if ($match._tag === "Some" && $match.value.length === 0) {
+    return badType("a record with no fields", path, sp, st);
+  }
+  if ($match._tag === "Some") {
+    const { value: fields } = $match;
+    const key: string = showType(canon(t));
+    const $match$ = _Map_get(key, st.structs);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: found } = $match$;
+        return { name: found.name, zero: found.zero, st: st };
+      }
+      case "None": {
+        const all: {
+          st: GlslState;
+          fields: { label: string; name: string; type_: string; zero: string }[];
+        } = fields.reduce(
+          (
+            acc: {
+              st: GlslState;
+              fields: { label: string; name: string; type_: string; zero: string }[];
+            },
+            f: { ty: Ty; label: string },
+          ) => {
+            const type_: { name: string; zero: string; st: GlslState } = glslType$(
+              f.ty,
+              path,
+              sp,
+              acc.st,
+            );
+            return {
+              fields: _push(acc.fields, {
+                label: f.label,
+                name: fieldName(f.label),
+                type_: type_.name,
+                zero: type_.zero,
+              }),
+              st: type_.st,
+            };
+          },
+          { fields: [] as { label: string; name: string; type_: string; zero: string }[], st: st },
+        );
+        return structType(key, _Map_getOr("Record", key, st.typeNames), all.fields, all.st);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const structLabels$ = (t: Ty, st: GlslState): string[] => {
   const $match = _Map_get(showType(canon(widenLits(t))), st.structs);
   switch ($match._tag) {

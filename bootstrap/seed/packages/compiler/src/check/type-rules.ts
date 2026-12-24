@@ -126,24 +126,25 @@ const dupTags: <C, D>(
   <C, D>(
     ctors: ({ tagLit: string; name: string; span: { end: number; start: number } & C } & D)[],
     seen: Set<string>,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? ([] as PErr[])
-        : _v.length >= 1
-          ? (([c, ...rest]) =>
-              _Set_has(c.tagLit, seen)
-                ? [
-                    checkErr(
-                      `duplicate discriminant "${c.tagLit}" — constructor '${c.name}' reuses it`,
-                      c.span,
-                    ),
-                    ...dupTags(rest, seen),
-                  ]
-                : dupTags(rest, _Set_add(c.tagLit, seen)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(ctors),
+  ) => {
+    const $match = ctors;
+    if ($match.length === 0) {
+      return [] as PErr[];
+    }
+    if ($match.length >= 1) {
+      const [c, ...rest] = $match;
+      return _Set_has(c.tagLit, seen)
+        ? [
+            checkErr(
+              `duplicate discriminant "${c.tagLit}" — constructor '${c.name}' reuses it`,
+              c.span,
+            ),
+            ...dupTags(rest, seen),
+          ]
+        : dupTags(rest, _Set_add(c.tagLit, seen));
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const ctorTagErrs: <C, D, E, F>(
   name: string,
@@ -213,20 +214,24 @@ const ctorTagErrs: <C, D, E, F>(
     }
   },
 );
-const paramAt = (params: string[], f: CtorField, i: number): number =>
-  ((_v) =>
-    _v.length === 0
-      ? -1
-      : _v.length >= 1
-        ? (([p, ...rest]) =>
-            ((_v) =>
-              _v._tag === "TyName" &&
-              (({ name: n }) => n === p && !_Array_contains(n, primTypeNames))(_v)
-                ? (({ name: n }) => i)(_v)
-                : paramAt(rest, f, i + 1))(f.fieldType))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(params);
+const paramAt = (params: string[], f: CtorField, i: number): number => {
+  const $match = params;
+  if ($match.length === 0) {
+    return -1;
+  }
+  if ($match.length >= 1) {
+    const [p, ...rest] = $match;
+    const $match$ = f.fieldType;
+    if ($match$._tag === "TyName") {
+      const { name: n } = $match$;
+      if (n === p && !_Array_contains(n, primTypeNames)) {
+        return i;
+      }
+    }
+    return paramAt(rest, f, i + 1);
+  }
+  throw new Error("non-exhaustive match");
+};
 const sameCtor = (params: string[], builtinParams: string[], b: Ctor, c: Ctor): boolean =>
   c.name === b.name &&
   c.tagKey === b.tagKey &&
@@ -306,11 +311,19 @@ const letAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
       : ([] as TypeExpr[]))(e),
   ..._Array_flatMap(letAnnots, children(e)),
 ];
-const sizeAllowed: (f: AliasField) => TypeExpr = (f: AliasField) =>
-  ((_v) =>
-    _v._tag === "TySized" && (({ elem }) => !f.spread)(_v)
-      ? (({ elem }) => elem)(_v)
-      : ((te) => te)(_v))(f.fieldType);
+const sizeAllowed: (f: AliasField) => TypeExpr = (f: AliasField) => {
+  const $match = f.fieldType;
+  if ($match._tag === "TySized") {
+    const { elem } = $match;
+    if (!f.spread) {
+      return elem;
+    }
+  }
+  {
+    const te = $match;
+    return te;
+  }
+};
 export const writtenTypeExprs: (stmts: Stmt[]) => TypeExpr[] = (stmts: Stmt[]) =>
   _Array_flatMap((s: Stmt) => {
     const $match = s;
@@ -374,27 +387,37 @@ const qualifiedNameErrs: <A>(
     }, stmts),
   );
   return _Array_flatMap(
-    (q: { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }) =>
-      _Set_has(q.alias, nsAliases)
-        ? _Option_match(
-            _Map_get(q.alias, quals),
-            () => [] as PErr[],
-            (dep) =>
-              _Set_has(q.name, dep.types)
-                ? ([] as PErr[])
-                : [
-                    checkErr(
-                      `module alias '${q.alias}' has no exported type '${q.name}' — export it from the imported module ('export type ${q.name} = …')`,
-                      q.nameSpan,
-                    ),
-                  ],
-          )
-        : [
-            checkErr(
-              `unknown module alias '${q.alias}' in type '${q.alias}.${q.name}' — a qualified type name needs a matching 'import * as ${q.alias} from "…"'`,
-              q.qualSpan,
-            ),
-          ],
+    (q: { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }) => {
+      if (_Set_has(q.alias, nsAliases)) {
+        const $match = _Map_get(q.alias, quals);
+        switch ($match._tag) {
+          case "None": {
+            return [] as PErr[];
+          }
+          case "Some": {
+            const { value: dep } = $match;
+            return _Set_has(q.name, dep.types)
+              ? ([] as PErr[])
+              : [
+                  checkErr(
+                    `module alias '${q.alias}' has no exported type '${q.name}' — export it from the imported module ('export type ${q.name} = …')`,
+                    q.nameSpan,
+                  ),
+                ];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      } else {
+        return [
+          checkErr(
+            `unknown module alias '${q.alias}' in type '${q.alias}.${q.name}' — a qualified type name needs a matching 'import * as ${q.alias} from "…"'`,
+            q.qualSpan,
+          ),
+        ];
+      }
+    },
     _Array_flatMap(qualRefs, writtenTypeExprs(stmts)),
   );
 });

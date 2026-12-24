@@ -58,52 +58,48 @@ import * as Schemes from "./schemes";
  * TypeScript is not a `Map<string, unknown>` (ADR 0044).
  */
 export const noQuals = new Map<string, QualScope>();
-const aliasMapFrom = (stmts: Stmt[], acc: Map<string, AliasInfo>): Map<string, AliasInfo> =>
-  ((_v) =>
-    _v.length === 0
-      ? acc
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SType" && _v.alias._tag === "Some"
-                ? (({ name, params, alias: { value: fields } }) =>
-                    aliasMapFrom(
-                      rest,
-                      _Map_set(
-                        name,
-                        { params: params, fields: fields, expr: None as Option<TypeExpr> },
-                        acc,
-                      ),
-                    ))(
-                    _v as Extract<Stmt, { _tag: "SType" }> & {
-                      alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
-                    },
-                  )
-                : _v._tag === "SType" && _v.aliasType._tag === "Some"
-                  ? (({ name, params, aliasType: { value: te } }) =>
-                      aliasMapFrom(
-                        rest,
-                        _Map_set(
-                          name,
-                          {
-                            params: params,
-                            fields: [] as AliasField[],
-                            expr: Some(te) as Option<TypeExpr>,
-                          },
-                          acc,
-                        ),
-                      ))(
-                      _v as Extract<Stmt, { _tag: "SType" }> & {
-                        aliasType: Extract<
-                          Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                          { _tag: "Some" }
-                        >;
-                      },
-                    )
-                  : aliasMapFrom(rest, acc))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(stmts);
+const aliasMapFrom = (stmts: Stmt[], acc: Map<string, AliasInfo>): Map<string, AliasInfo> => {
+  const $match = stmts;
+  if ($match.length === 0) {
+    return acc;
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    if ($match$._tag === "SType" && $match$.alias._tag === "Some") {
+      const {
+        name,
+        params,
+        alias: { value: fields },
+      } = $match$ as Extract<Stmt, { _tag: "SType" }> & {
+        alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
+      };
+      return aliasMapFrom(
+        rest,
+        _Map_set(name, { params: params, fields: fields, expr: None as Option<TypeExpr> }, acc),
+      );
+    }
+    if ($match$._tag === "SType" && $match$.aliasType._tag === "Some") {
+      const {
+        name,
+        params,
+        aliasType: { value: te },
+      } = $match$ as Extract<Stmt, { _tag: "SType" }> & {
+        aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "Some" }>;
+      };
+      return aliasMapFrom(
+        rest,
+        _Map_set(
+          name,
+          { params: params, fields: [] as AliasField[], expr: Some(te) as Option<TypeExpr> },
+          acc,
+        ),
+      );
+    }
+    return aliasMapFrom(rest, acc);
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * A dep's type expression as its importer reads it. A field in the dep names a
  * sibling alias bare (`letSpans: Map<string, SpanAt>`), and that name means
@@ -209,53 +205,54 @@ const qualAliasSeedFrom: <B>(
     alias: string,
     from: Map<string, { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & B>,
     acc: Map<string, AliasInfo>,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? acc
-        : _v.length >= 1
-          ? (([n, ...rest]) =>
-              qualAliasSeedFrom(
-                rest,
-                alias,
-                from,
-                _Option_match(
-                  _Map_get(n, from),
-                  () => acc,
-                  (info) => _Map_set(`${alias}.${n}`, qualifyInfo(info, alias, from), acc),
-                ),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(names),
+  ) => {
+    const $match = names;
+    if ($match.length === 0) {
+      return acc;
+    }
+    if ($match.length >= 1) {
+      const [n, ...rest] = $match;
+      return qualAliasSeedFrom(
+        rest,
+        alias,
+        from,
+        _Option_match(
+          _Map_get(n, from),
+          () => acc,
+          (info) => _Map_set(`${alias}.${n}`, qualifyInfo(info, alias, from), acc),
+        ),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const qualAliasSeed = (
   stmts: Stmt[],
   quals: Map<string, QualScope>,
   acc: Map<string, AliasInfo>,
-): Map<string, AliasInfo> =>
-  ((_v) =>
-    _v.length === 0
-      ? acc
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            qualAliasSeed(
-              rest,
-              quals,
-              ((_v) =>
-                _v._tag === "SImportNs"
-                  ? (({ alias }) =>
-                      _Option_match(
-                        _Map_get(alias.name, quals),
-                        () => acc,
-                        (dep) =>
-                          qualAliasSeedFrom(_Map_keys(dep.aliases), alias.name, dep.aliases, acc),
-                      ))(_v)
-                  : acc)(s),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(stmts);
+): Map<string, AliasInfo> => {
+  const $match = stmts;
+  if ($match.length === 0) {
+    return acc;
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    return qualAliasSeed(
+      rest,
+      quals,
+      ((_v) =>
+        _v._tag === "SImportNs"
+          ? (({ alias }) =>
+              _Option_match(
+                _Map_get(alias.name, quals),
+                () => acc,
+                (dep) => qualAliasSeedFrom(_Map_keys(dep.aliases), alias.name, dep.aliases, acc),
+              ))(_v)
+          : acc)(s),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const scopeAliases$ = (
   stmts: Stmt[],
   quals: Map<string, QualScope>,
@@ -327,17 +324,20 @@ const namedAliasSeed = (
         named,
       );
       const key: string = namedKey(from);
-      return ((_v) =>
-        _v._tag === "Some" && (({ value: info }) => !_Set_has(name, local))(_v)
-          ? (({ value: info }) =>
-              _Map_set(
-                name,
-                qualifyInfo(info, key, dep.aliases),
-                _Map_has(`${key}.${name}`, out)
-                  ? out
-                  : qualAliasSeedFrom(_Map_keys(dep.aliases), key, dep.aliases, out),
-              ))(_v)
-          : out)(_Map_get(name, dep.aliases));
+      const $match = _Map_get(name, dep.aliases);
+      if ($match._tag === "Some") {
+        const { value: info } = $match;
+        if (!_Set_has(name, local)) {
+          return _Map_set(
+            name,
+            qualifyInfo(info, key, dep.aliases),
+            _Map_has(`${key}.${name}`, out)
+              ? out
+              : qualAliasSeedFrom(_Map_keys(dep.aliases), key, dep.aliases, out),
+          );
+        }
+      }
+      return out;
     }),
     acc,
     importedTypes$(stmts, named),
@@ -345,14 +345,14 @@ const namedAliasSeed = (
 };
 const exportedTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
   _Set_fromArray(
-    _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SType" && _v.exported === true
-            ? (({ name }) => [name])(_v)
-            : ([] as string[]))(s),
-      stmts,
-    ),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SType" && $match.exported === true) {
+        const { name } = $match;
+        return [name];
+      }
+      return [] as string[];
+    }, stmts),
   );
 const typeScope$ = (
   stmts: Stmt[],

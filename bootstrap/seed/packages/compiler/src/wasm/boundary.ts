@@ -119,28 +119,38 @@ const callbackBody = (a: WasmArrow, b: WasmBnd): number[] =>
       ),
     ),
   );
-const taskResults: (ty: Ty) => Ty[] = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TyFn" &&
-    _v.from._tag === "TyCon" &&
-    _v.from.name === "string" &&
-    _v.from.args.length === 0 &&
-    _v.to._tag === "TyCon" &&
-    _v.to.name === "Result"
-      ? (({ to: { args: rs } }) =>
-          concat([Types.TyCon("Result", rs)], _Array_flatMap(taskResults, rs)))(
-          _v as Extract<Ty, { _tag: "TyFn" }> & {
-            from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyCon" }>;
-            to: Extract<Extract<Ty, { _tag: "TyFn" }>["to"], { _tag: "TyCon" }>;
-          },
-        )
-      : _v._tag === "TyFn"
-        ? (({ from: a, to: b }) => concat(taskResults(a), taskResults(b)))(_v)
-        : _v._tag === "TyCon"
-          ? (({ args }) => _Array_flatMap(taskResults, args))(_v)
-          : _v._tag === "TyRecord"
-            ? (({ row }) => taskRowResults(row))(_v)
-            : ([] as Ty[]))(ty);
+const taskResults: (ty: Ty) => Ty[] = (ty: Ty) => {
+  const $match = ty;
+  if (
+    $match._tag === "TyFn" &&
+    $match.from._tag === "TyCon" &&
+    $match.from.name === "string" &&
+    $match.from.args.length === 0 &&
+    $match.to._tag === "TyCon" &&
+    $match.to.name === "Result"
+  ) {
+    const {
+      to: { args: rs },
+    } = $match as Extract<Ty, { _tag: "TyFn" }> & {
+      from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyCon" }>;
+      to: Extract<Extract<Ty, { _tag: "TyFn" }>["to"], { _tag: "TyCon" }>;
+    };
+    return concat([Types.TyCon("Result", rs)], _Array_flatMap(taskResults, rs));
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    return concat(taskResults(a), taskResults(b));
+  }
+  if ($match._tag === "TyCon") {
+    const { args } = $match;
+    return _Array_flatMap(taskResults, args);
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return taskRowResults(row);
+  }
+  return [] as Ty[];
+};
 const taskRowResults: (row: Row) => Ty[] = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
@@ -154,44 +164,51 @@ const taskRowResults: (row: Row) => Ty[] = (row: Row) => {
   }
 };
 const ordKey: (r: WasmRec) => string = (r: WasmRec) => _Str_join("\n", r.labels);
-const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[] =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.fn._tag === "ERef" &&
-    (({ fn: { name: f }, args }) => _Map_has(f, xs) || f === jsArrName)(
-      _v as Extract<Expr, { _tag: "ECall" }> & {
-        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-      },
-    )
-      ? (({ fn: { name: f }, args }) =>
-          ((flags: boolean[]) =>
-            concat(
-              _Array_flatMap(
-                (ja: [number, Expr]) =>
-                  (([j, a]: [number, Expr]) =>
-                    f === jsArrName || eq(_Array_get(j, flags), Some(true) as Option<boolean>)
-                      ? ((_v) =>
-                          _v._tag === "EUnit"
-                            ? [Types.tPrim("unit")]
-                            : _Option_mapOr(
-                                [] as Ty[],
-                                (t: Ty) => [t],
-                                _Map_get(spanKey(exprSpan(a)), tys),
-                              ))(a)
-                      : ([] as Ty[]))(ja),
-                indexed(args),
-              ),
-              _Array_flatMap((a: Expr) => anyTys(a, tys, xs), args),
-            ))(_Option_unwrapOr([] as boolean[], _Map_get(f, xs))))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          },
-        )
-      : _v._tag === "EPipe"
-        ? (({ left, right, fast, span: sp }) => anyTys(pipeCall(left, right, fast, sp), tys, xs))(
-            _v,
-          )
-        : _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e)))(e);
+const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[] => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name: f },
+      args,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    if (_Map_has(f, xs) || f === jsArrName) {
+      const flags: boolean[] = _Option_unwrapOr([] as boolean[], _Map_get(f, xs));
+      return concat(
+        _Array_flatMap(
+          (ja: [number, Expr]) =>
+            (([j, a]: [number, Expr]) => {
+              if (f === jsArrName || eq(_Array_get(j, flags), Some(true) as Option<boolean>)) {
+                const $match$ = a;
+                switch ($match$._tag) {
+                  case "EUnit": {
+                    return [Types.tPrim("unit")];
+                  }
+                  default: {
+                    return _Option_mapOr(
+                      [] as Ty[],
+                      (t: Ty) => [t],
+                      _Map_get(spanKey(exprSpan(a)), tys),
+                    );
+                  }
+                }
+              } else {
+                return [] as Ty[];
+              }
+            })(ja),
+          indexed(args),
+        ),
+        _Array_flatMap((a: Expr) => anyTys(a, tys, xs), args),
+      );
+    }
+  }
+  if ($match._tag === "EPipe") {
+    const { left, right, fast, span: sp } = $match;
+    return anyTys(pipeCall(left, right, fast, sp), tys, xs);
+  }
+  return _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e));
+};
 const anyReachOf: <A>(
   all: {
     bases: Map<string, number>;
@@ -597,19 +614,21 @@ const valueReach: <A>(
       byBase: Map<number, WasmCtor[]>;
     } & A,
     t: Ty,
-  ) =>
-    ((_v) =>
-      _v._tag === "Some" && _v.value._tag === "RRef"
-        ? (({ value: { base: i } }) =>
-            _Option_unwrapOr(
-              [] as number[],
-              bndReach(tys, { params: [] as WasmRep[], result: RRef(i) }),
-            ))(
-            _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
-            },
-          )
-        : ([] as number[]))(repOf(t, tys.bases)),
+  ) => {
+    const $match = repOf(t, tys.bases);
+    if ($match._tag === "Some" && $match.value._tag === "RRef") {
+      const {
+        value: { base: i },
+      } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+        value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
+      };
+      return _Option_unwrapOr(
+        [] as number[],
+        bndReach(tys, { params: [] as WasmRep[], result: RRef(i) }),
+      );
+    }
+    return [] as number[];
+  },
 );
 export const bndReach: <A>(
   tys: {
@@ -785,31 +804,35 @@ export const crossings: <A, B, C, D, E, F>(
     } & F,
   ) => {
     const exportReach: [string, number[]][] = _Array_flatMap(
-      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) =>
-        ((_v) =>
-          _v._tag === "SLet" && _v.value._tag === "ELambda"
-            ? (({ name, value: { params }, exported }) =>
-                _Option_mapOr(
-                  [] as [string, number[]][],
-                  (reach: number[]) => [_tuple(name, reach)],
-                  _Option_flatMap(
-                    (sig: WasmSig) =>
-                      !_Array_some(isRef, concat([sig.result], sig.params))
-                        ? sig.result._tag === "RUnit"
-                          ? (Some([] as number[]) as Option<number[]>)
-                          : (None as Option<number[]>)
-                        : bndReach(tys, sig),
-                    _Option_flatMap(
-                      (s: { ty: Ty } & B) => sigIn(s.ty, length(params), tys),
-                      exported ? _Map_get(name, low.env) : None,
-                    ),
-                  ),
-                ))(
-                _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                },
-              )
-            : ([] as [string, number[]][]))(it.stmt),
+      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+        const $match = it.stmt;
+        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+          const {
+            name,
+            value: { params },
+            exported,
+          } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+          };
+          return _Option_mapOr(
+            [] as [string, number[]][],
+            (reach: number[]) => [_tuple(name, reach)],
+            _Option_flatMap(
+              (sig: WasmSig) =>
+                !_Array_some(isRef, concat([sig.result], sig.params))
+                  ? sig.result._tag === "RUnit"
+                    ? (Some([] as number[]) as Option<number[]>)
+                    : (None as Option<number[]>)
+                  : bndReach(tys, sig),
+              _Option_flatMap(
+                (s: { ty: Ty } & B) => sigIn(s.ty, length(params), tys),
+                exported ? _Map_get(name, low.env) : None,
+              ),
+            ),
+          );
+        }
+        return [] as [string, number[]][];
+      },
       low.items,
     );
     const externReach: number[] = _Array_flatMap(
@@ -872,59 +895,46 @@ export const crossings: <A, B, C, D, E, F>(
     }, low.items);
     const anyIds: number[] = _Array_dedupe(_Array_flatMap((t: Ty) => anyReachOf(tys, t), anyAt));
     const callbacks: number[] = _Array_dedupe(
-      _Array_flatMap(
-        (t: Ty) =>
-          ((_v) =>
-            _v[0]._tag === "TyFn" &&
-            _v[1]._tag === "Some" &&
-            _v[1].value._tag === "RRef" &&
-            (([
-              { from: a, to: b },
-              {
-                value: { base: i },
-              },
-            ]) => _Map_has(i, tys.arrows))(
-              _v as [
-                Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
-                Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
-                    { _tag: "RRef" }
-                  >;
-                },
-              ],
-            )
-              ? (([
-                  { from: a, to: b },
-                  {
-                    value: { base: i },
-                  },
-                ]) =>
-                  ((ok: (a: Ty) => boolean) => (ok(a) && ok(b) ? [i] : ([] as number[])))((u: Ty) =>
-                    ((_v) =>
-                      _v._tag === "Some" && _v.value._tag === "RRef"
-                        ? length(valueReach(tys, u)) > 0
-                        : _v._tag === "Some"
-                          ? true
-                          : _v._tag === "None"
-                            ? false
-                            : (() => {
-                                throw new Error("non-exhaustive match");
-                              })())(repOf(u, tys.bases)),
-                  ))(
-                  _v as [
-                    Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
-                    Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
-                        { _tag: "RRef" }
-                      >;
-                    },
-                  ],
-                )
-              : ([] as number[]))(_tuple(t, repOf(t, tys.bases))),
-        anyAt,
-      ),
+      _Array_flatMap((t: Ty) => {
+        const $match = _tuple(t, repOf(t, tys.bases));
+        if (
+          $match[0]._tag === "TyFn" &&
+          $match[1]._tag === "Some" &&
+          $match[1].value._tag === "RRef"
+        ) {
+          const [
+            { from: a, to: b },
+            {
+              value: { base: i },
+            },
+          ] = $match as [
+            Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
+            Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
+              value: Extract<
+                Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
+                { _tag: "RRef" }
+              >;
+            },
+          ];
+          if (_Map_has(i, tys.arrows)) {
+            const ok: (a: Ty) => boolean = (u: Ty) => {
+              const $match$ = repOf(u, tys.bases);
+              if ($match$._tag === "Some" && $match$.value._tag === "RRef") {
+                return length(valueReach(tys, u)) > 0;
+              }
+              if ($match$._tag === "Some") {
+                return true;
+              }
+              if ($match$._tag === "None") {
+                return false;
+              }
+              throw new Error("non-exhaustive match");
+            };
+            return ok(a) && ok(b) ? [i] : ([] as number[]);
+          }
+        }
+        return [] as number[];
+      }, anyAt),
     );
     const ids: number[] = _Array_dedupe(
       concat(

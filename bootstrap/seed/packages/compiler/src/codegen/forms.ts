@@ -73,6 +73,14 @@ export type MatchForm =
   | { _tag: "MfList"; _0: MatchArm[] }
   | { _tag: "MfTernary"; _0: MatchArm[] }
   | { _tag: "MfChain"; _0: MatchArm[] };
+/**
+ * How a match at the end of a function or a `let` prints: statements with
+ * direct returns, and no closure for an arm (ADR 0285).
+ */
+export type TailForm =
+  | { _tag: "TfSwitch"; _0: MatchArm[] }
+  | { _tag: "TfOptional"; _0: FusedMatch }
+  | { _tag: "TfIf"; _0: MatchArm[] };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -89,7 +97,6 @@ import {
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _PSet,
   _P_MIN,
@@ -130,6 +137,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
+import { unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern";
@@ -262,41 +270,46 @@ const isFreeNullaryCtor = (ctx: GCtx, c: string): boolean =>
 /**
  * A name or a field path: the output may read it once per field.
  */
-const isPath = (ctx: GCtx, e: Expr): boolean =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? true
-      : _v._tag === "EField" && _v.optional === false
-        ? (({ target, name }) =>
-            ((_v) => (_v._tag === "FfMember" ? isPath(ctx, target) : false))(
-              fieldForm$(ctx, target, name),
-            ))(_v)
-        : false)(e);
+const isPath = (ctx: GCtx, e: Expr): boolean => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    return true;
+  }
+  if ($match._tag === "EField" && $match.optional === false) {
+    const { target, name } = $match;
+    const $match$ = fieldForm$(ctx, target, name);
+    switch ($match$._tag) {
+      case "FfMember": {
+        return isPath(ctx, target);
+      }
+      default: {
+        return false;
+      }
+    }
+  }
+  return false;
+};
 /**
  * The fields to compare for `==` on two paths that inference types as the
  * same closed record (ADR 0252).
  */
-const recordFields = (ctx: GCtx, left: Expr, right: Expr): Option<EqField[]> =>
-  !(isPath(ctx, left) && isPath(ctx, right))
-    ? (None as Option<EqField[]>)
-    : ((_v) =>
-        _v[0]._tag === "Some" &&
-        _v[1]._tag === "Some" &&
-        (([{ value: fs }, { value: gs }]) => eq(fs, gs))(
-          _v as [
-            Extract<[Option<EqField[]>, Option<EqField[]>][0], { _tag: "Some" }>,
-            Extract<[Option<EqField[]>, Option<EqField[]>][1], { _tag: "Some" }>,
-          ],
-        )
-          ? (([{ value: fs }, { value: gs }]) => Some(fs) as Option<EqField[]>)(
-              _v as [
-                Extract<[Option<EqField[]>, Option<EqField[]>][0], { _tag: "Some" }>,
-                Extract<[Option<EqField[]>, Option<EqField[]>][1], { _tag: "Some" }>,
-              ],
-            )
-          : (None as Option<EqField[]>))(
-        _tuple(hook1(ctx.recordOperand, left), hook1(ctx.recordOperand, right)),
-      );
+const recordFields = (ctx: GCtx, left: Expr, right: Expr): Option<EqField[]> => {
+  if (!(isPath(ctx, left) && isPath(ctx, right))) {
+    return None as Option<EqField[]>;
+  } else {
+    const $match = _tuple(hook1(ctx.recordOperand, left), hook1(ctx.recordOperand, right));
+    if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+      const [{ value: fs }, { value: gs }] = $match as [
+        Extract<[Option<EqField[]>, Option<EqField[]>][0], { _tag: "Some" }>,
+        Extract<[Option<EqField[]>, Option<EqField[]>][1], { _tag: "Some" }>,
+      ];
+      if (eq(fs, gs)) {
+        return Some(fs) as Option<EqField[]>;
+      }
+    }
+    return None as Option<EqField[]>;
+  }
+};
 export const CfInfix = _curry(3, (_0, _1, _2) => ({ _tag: "CfInfix", _0, _1, _2 })) as (
   _0: string,
   _1: Expr,
@@ -365,28 +378,27 @@ const infixOps: Map<string, string> = new Map([
  * Structural `eq` as a JavaScript comparison, where the two agree exactly
  * (ADR 0115). `op` is `===` or `!==`.
  */
-const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm> =>
-  ((_v) =>
-    _v[1]._tag === "ERef" &&
-    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
-      _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
-    )
-      ? (([, { name: c }]) => Some(CfTagTest(op, left, c)) as Option<CallForm>)(
-          _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
-        )
-      : _v[0]._tag === "ERef" &&
-          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
-            _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
-          )
-        ? (([{ name: c }]) => Some(CfTagTest(op, right, c)) as Option<CallForm>)(
-            _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
-          )
-        : primOperands(ctx, left, right)
-          ? (Some(CfInfix(op, left, right)) as Option<CallForm>)
-          : _Option_map(
-              (fs: EqField[]) => CfRecord(op, left, right, fs, helperCall(ctx, "eq", 2)),
-              recordFields(ctx, left, right),
-            ))(_tuple(left, right));
+const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm> => {
+  const $match = _tuple(left, right);
+  if ($match[1]._tag === "ERef") {
+    const [, { name: c }] = $match as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>];
+    if (isFreeNullaryCtor(ctx, c)) {
+      return Some(CfTagTest(op, left, c)) as Option<CallForm>;
+    }
+  }
+  if ($match[0]._tag === "ERef") {
+    const [{ name: c }] = $match as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]];
+    if (isFreeNullaryCtor(ctx, c)) {
+      return Some(CfTagTest(op, right, c)) as Option<CallForm>;
+    }
+  }
+  return primOperands(ctx, left, right)
+    ? (Some(CfInfix(op, left, right)) as Option<CallForm>)
+    : _Option_map(
+        (fs: EqField[]) => CfRecord(op, left, right, fs, helperCall(ctx, "eq", 2)),
+        recordFields(ctx, left, right),
+      );
+};
 /**
  * Does a call to `fn` reach the prelude function? Not when the module binds
  * the name, except for an operator (`origin` is `Some("op")`, ADR 0161).
@@ -416,156 +428,154 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
           ],
         )
       : (CfPlain as CallForm))(_tuple(origin, fn));
-  return !isPreludeCall(ctx, fn, origin)
-    ? (CfPlain as CallForm)
-    : ((_v) =>
-        _v[0]._tag === "ERef" &&
-        _v[0].name === "@fold" &&
-        _v[1].length === 3 &&
-        _v[1][0]._tag === "ELambda"
-          ? (([, [{ params: ps, body, span: sp }, init, xs]]) =>
-              CfFold(
-                ps,
-                body,
-                sp,
-                init,
-                xs,
-                ((_v) =>
-                  _v._tag === "EArr"
-                    ? (None as Option<[string, string]>)
-                    : _v._tag === "ERecord"
-                      ? (None as Option<[string, string]>)
-                      : _v._tag === "ETuple"
-                        ? (None as Option<[string, string]>)
-                        : (Some(helperUse(ctx, "_built")) as Option<[string, string]>))(init),
-              ))(
-              _v as [
-                Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                [
-                  Extract<[Expr, Expr[]][1][number], { _tag: "ELambda" }>,
-                  [Expr, Expr[]][1][number],
-                  [Expr, Expr[]][1][number],
-                ],
-              ],
-            )
-          : _v[0]._tag === "ERef" && _v[0].name === "@append"
-            ? (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, "_push"))
-            : _v[0]._tag === "ERef" && _v[0].name === "@extend"
-              ? (([callee, ref]: [string, string]) => CfHelper(callee, ref))(
-                  helperUse(ctx, "_pushAll"),
-                )
-              : _v[0]._tag === "ERef" && _v[0].name === "@codeAt" && _v[1].length === 2
-                ? (([, [i, s]]) => CfChar("charCodeAt", "-1", i, s))(
-                    _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                  )
-                : _v[0]._tag === "ERef" && _v[0].name === "@charAt" && _v[1].length === 2
-                  ? (([, [i, s]]) => CfChar("charAt", '""', i, s))(
-                      _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                    )
-                  : _v[0]._tag === "ERef" && _v[0].name === "@has" && _v[1].length === 2
-                    ? (([, [i, xs]]) => CfHas(i, xs))(
-                        _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                      )
-                    : _v[0]._tag === "ERef" && _v[0].name === "@at" && _v[1].length === 2
-                      ? (([, [i, xs]]) => CfAt(i, xs))(
-                          _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                        )
-                      : _v[0]._tag === "ERef" && _v[0].name === "@scan" && _v[1].length === 2
-                        ? (([, [i, xs]]) => CfAt(i, xs))(
-                            _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                          )
-                        : _v[0]._tag === "ERef" &&
-                            _v[0].name === "and" &&
-                            _v[1].length === 2 &&
-                            (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
-                              _v as [
-                                Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                [Expr, Expr[]][1],
-                              ],
-                            )
-                          ? (([, [left, right]]) => CfInfix("&&", left, right))(
-                              _v as [
-                                Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                [Expr, Expr[]][1],
-                              ],
-                            )
-                          : _v[0]._tag === "ERef" &&
-                              _v[0].name === "or" &&
-                              _v[1].length === 2 &&
-                              (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
-                                _v as [
-                                  Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                  [Expr, Expr[]][1],
-                                ],
-                              )
-                            ? (([, [left, right]]) => CfInfix("||", left, right))(
-                                _v as [
-                                  Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                  [Expr, Expr[]][1],
-                                ],
-                              )
-                            : _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
-                              ? (([, [left, right]]) =>
-                                  _Option_unwrapOr(helper, eqForm(ctx, left, right, "===")))(
-                                  _v as [
-                                    Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                    [Expr, Expr[]][1],
-                                  ],
-                                )
-                              : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
-                                ? (([, [operand]]) =>
-                                    ((_v) =>
-                                      _v._tag === "ECall" &&
-                                      _v.fn._tag === "ERef" &&
-                                      _v.fn.name === "eq" &&
-                                      _v.args.length === 2 &&
-                                      (({
-                                        fn: { span: esp },
-                                        args: [left, right],
-                                        origin: eqOrigin,
-                                      }) => isPreludeCall(ctx, Ast.ERef("eq", esp), eqOrigin))(
-                                        _v as Extract<Expr, { _tag: "ECall" }> & {
-                                          fn: Extract<
-                                            Extract<Expr, { _tag: "ECall" }>["fn"],
-                                            { _tag: "ERef" }
-                                          >;
-                                        },
-                                      )
-                                        ? (({
-                                            fn: { span: esp },
-                                            args: [left, right],
-                                            origin: eqOrigin,
-                                          }) =>
-                                            _Option_unwrapOr(
-                                              CfNot(operand),
-                                              eqForm(ctx, left, right, "!=="),
-                                            ))(
-                                            _v as Extract<Expr, { _tag: "ECall" }> & {
-                                              fn: Extract<
-                                                Extract<Expr, { _tag: "ECall" }>["fn"],
-                                                { _tag: "ERef" }
-                                              >;
-                                            },
-                                          )
-                                        : CfNot(operand))(operand))(
-                                    _v as [
-                                      Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                      [Expr, Expr[]][1],
-                                    ],
-                                  )
-                                : _v[0]._tag === "ERef" && _v[1].length === 2
-                                  ? (([{ name }, [left, right]]) =>
-                                      _Option_match(
-                                        _Map_get(name, infixOps),
-                                        () => helper,
-                                        (op) => CfInfix(op, left, right),
-                                      ))(
-                                      _v as [
-                                        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                        [Expr, Expr[]][1],
-                                      ],
-                                    )
-                                  : helper)(_tuple(fn, args));
+  if (!isPreludeCall(ctx, fn, origin)) {
+    return CfPlain as CallForm;
+  } else {
+    const $match = _tuple(fn, args);
+    if (
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@fold" &&
+      $match[1].length === 3 &&
+      $match[1][0]._tag === "ELambda"
+    ) {
+      const [, [{ params: ps, body, span: sp }, init, xs]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [
+          Extract<[Expr, Expr[]][1][number], { _tag: "ELambda" }>,
+          [Expr, Expr[]][1][number],
+          [Expr, Expr[]][1][number],
+        ],
+      ];
+      return CfFold(
+        ps,
+        body,
+        sp,
+        init,
+        xs,
+        ((_v) =>
+          _v._tag === "EArr"
+            ? (None as Option<[string, string]>)
+            : _v._tag === "ERecord"
+              ? (None as Option<[string, string]>)
+              : _v._tag === "ETuple"
+                ? (None as Option<[string, string]>)
+                : (Some(helperUse(ctx, "_built")) as Option<[string, string]>))(init),
+      );
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@append") {
+      return (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, "_push"));
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@extend") {
+      return (([callee, ref]: [string, string]) => CfHelper(callee, ref))(
+        helperUse(ctx, "_pushAll"),
+      );
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@codeAt" && $match[1].length === 2) {
+      const [, [i, s]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return CfChar("charCodeAt", "-1", i, s);
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@charAt" && $match[1].length === 2) {
+      const [, [i, s]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return CfChar("charAt", '""', i, s);
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@has" && $match[1].length === 2) {
+      const [, [i, xs]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return CfHas(i, xs);
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@at" && $match[1].length === 2) {
+      const [, [i, xs]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return CfAt(i, xs);
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@scan" && $match[1].length === 2) {
+      const [, [i, xs]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return CfAt(i, xs);
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "and" && $match[1].length === 2) {
+      const [, [left, right]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      if (eq(origin, Some("op") as Option<string>)) {
+        return CfInfix("&&", left, right);
+      }
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "or" && $match[1].length === 2) {
+      const [, [left, right]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      if (eq(origin, Some("op") as Option<string>)) {
+        return CfInfix("||", left, right);
+      }
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "eq" && $match[1].length === 2) {
+      const [, [left, right]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return _Option_unwrapOr(helper, eqForm(ctx, left, right, "==="));
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "not" && $match[1].length === 1) {
+      const [, [operand]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      const $match$ = operand;
+      if (
+        $match$._tag === "ECall" &&
+        $match$.fn._tag === "ERef" &&
+        $match$.fn.name === "eq" &&
+        $match$.args.length === 2
+      ) {
+        const {
+          fn: { span: esp },
+          args: [left, right],
+          origin: eqOrigin,
+        } = $match$ as Extract<Expr, { _tag: "ECall" }> & {
+          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+        };
+        if (isPreludeCall(ctx, Ast.ERef("eq", esp), eqOrigin)) {
+          return _Option_unwrapOr(CfNot(operand), eqForm(ctx, left, right, "!=="));
+        }
+      }
+      return CfNot(operand);
+    }
+    if ($match[0]._tag === "ERef" && $match[1].length === 2) {
+      const [{ name }, [left, right]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      const $match$ = _Map_get(name, infixOps);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: op } = $match$;
+          return CfInfix(op, left, right);
+        }
+        case "None": {
+          return helper;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    return helper;
+  }
 };
 export const callForm: _Curry<
   [ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>],
@@ -604,14 +614,18 @@ export const calleeTwin: <A>(ctx: GCtx, fn: Expr, argc: A) => Option<string> = _
     }
   },
 );
-const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> =>
-  ((_v) =>
-    _v._tag === "ERef" && (({ name }) => _Map_has(name, ctx.rawArity))(_v)
-      ? (({ name }) =>
-          eq(_Map_get(name, ctx.rawArity), Some(argc) as Option<number>)
-            ? _Map_get(name, ctx.rawNames)
-            : (None as Option<string>))(_v)
-      : calleeTwin(ctx, fn, argc))(fn);
+const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> => {
+  const $match = fn;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    if (_Map_has(name, ctx.rawArity)) {
+      return eq(_Map_get(name, ctx.rawArity), Some(argc) as Option<number>)
+        ? _Map_get(name, ctx.rawNames)
+        : (None as Option<string>);
+    }
+  }
+  return calleeTwin(ctx, fn, argc);
+};
 /**
  * The raw twin that a call with `argc` arguments names: the callee is a
  * top-level function (ADR 0149) or a prelude helper of exactly that arity.
@@ -634,17 +648,25 @@ export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
   _1: Expr[],
 ) => PipeForm;
 export const PfApply: PipeForm = { _tag: "PfApply" };
-const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt): PipeForm =>
-  fast || hasPipeHole(right)
-    ? PfCall(pipeAsCall(left, right, fast, sp))
-    : ((_v) =>
-        _v._tag === "ECall"
-          ? (({ fn, args, origin }) =>
-              ctx.flattenPipe ||
-              (origin._tag === "None" && _Option_isSome(twinName$(ctx, fn, length(args) + 1)))
-                ? PfFlat(fn, _Array_append(left, args))
-                : (PfApply as PipeForm))(_v)
-          : (PfApply as PipeForm))(right);
+const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt): PipeForm => {
+  if (fast || hasPipeHole(right)) {
+    return PfCall(pipeAsCall(left, right, fast, sp));
+  } else {
+    const $match = right;
+    switch ($match._tag) {
+      case "ECall": {
+        const { fn, args, origin } = $match;
+        return ctx.flattenPipe ||
+          (origin._tag === "None" && _Option_isSome(twinName$(ctx, fn, length(args) + 1)))
+          ? PfFlat(fn, _Array_append(left, args))
+          : (PfApply as PipeForm);
+      }
+      default: {
+        return PfApply as PipeForm;
+      }
+    }
+  }
+};
 export const pipeForm: _Curry<
   [ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt],
   PipeForm
@@ -657,27 +679,35 @@ const fieldForm$ = (ctx: GCtx, target: Expr, name: string): FieldForm => {
   switch ($match._tag) {
     case "ERef": {
       const { name: ns } = $match;
-      return name === "empty" && _Array_contains(ns, ["Set", "Map", "List"])
-        ? FfEmpty(ns)
-        : _Option_match(
-            _Map_get(ns, ctx.ns),
-            () => FfMember as FieldForm,
-            (members) => {
-              const $match$ = _Map_get(name, members);
-              switch ($match$._tag) {
-                case "Some": {
-                  const { value: rt } = $match$;
-                  return FfRuntime(rt);
-                }
-                case "None": {
-                  return FfMember as FieldForm;
-                }
-                default: {
-                  throw new Error("non-exhaustive match");
-                }
+      if (name === "empty" && _Array_contains(ns, ["Set", "Map", "List"])) {
+        return FfEmpty(ns);
+      } else {
+        const $match$ = _Map_get(ns, ctx.ns);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: members } = $match$;
+            const $match$$ = _Map_get(name, members);
+            switch ($match$$._tag) {
+              case "Some": {
+                const { value: rt } = $match$$;
+                return FfRuntime(rt);
               }
-            },
-          );
+              case "None": {
+                return FfMember as FieldForm;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+          case "None": {
+            return FfMember as FieldForm;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
     }
     default: {
       return FfMember as FieldForm;
@@ -836,11 +866,14 @@ const ternaryTypes: <A>(ctx: GCtx, scrutinee: Expr, arms: ({ pattern: Pattern } 
       _Option_isSome(hook1(ctx.guardBaseType, scrutinee)),
   );
 
-const isOptionalNone: (pattern: Pattern) => boolean = (pattern: Pattern) =>
-  ((_v) =>
-    _v._tag === "PCtor" && _v.ctor === "None"
-      ? (({ args, ns }) => length(args) === 0 && _Option_isNone(ns))(_v)
-      : false)(pattern);
+const isOptionalNone: (pattern: Pattern) => boolean = (pattern: Pattern) => {
+  const $match = pattern;
+  if ($match._tag === "PCtor" && $match.ctor === "None") {
+    const { args, ns } = $match;
+    return length(args) === 0 && _Option_isNone(ns);
+  }
+  return false;
+};
 const fusedPair: <C, E, G, H>(
   target: Expr,
   field: string,
@@ -853,41 +886,53 @@ const fusedPair: <C, E, G, H>(
     field: string,
     present: { guard: Option<C>; pattern: Pattern; body: Expr } & G,
     absent: { guard: Option<E>; pattern: Pattern; body: Expr } & H,
-  ) =>
-    _Option_isSome(present.guard) || _Option_isSome(absent.guard) || !isOptionalNone(absent.pattern)
-      ? None
-      : ((_v) =>
-          _v._tag === "PCtor" && _v.ctor === "Some"
-            ? (({ args, ns }) =>
-                length(args) === 1 && _Option_isNone(ns)
-                  ? ((_v) =>
-                      _v._tag === "Some" && _v.value._tag === "PBind"
-                        ? (({ value: { name } }) =>
-                            Some({
-                              target: target,
-                              field: field,
-                              binding: name,
-                              present: present.body,
-                              absent: absent.body,
-                            }) as Option<FusedMatch>)(
-                            _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
-                              value: Extract<
-                                Extract<Option<Pattern>, { _tag: "Some" }>["value"],
-                                { _tag: "PBind" }
-                              >;
-                            },
-                          )
-                        : _v._tag === "Some" && _v.value._tag === "PWild"
-                          ? (Some({
-                              target: target,
-                              field: field,
-                              binding: "",
-                              present: present.body,
-                              absent: absent.body,
-                            }) as Option<FusedMatch>)
-                          : None)(_Array_get(0, args))
-                  : None)(_v)
-            : None)(present.pattern),
+  ) => {
+    if (
+      _Option_isSome(present.guard) ||
+      _Option_isSome(absent.guard) ||
+      !isOptionalNone(absent.pattern)
+    ) {
+      return None;
+    } else {
+      const $match = present.pattern;
+      if ($match._tag === "PCtor" && $match.ctor === "Some") {
+        const { args, ns } = $match;
+        if (length(args) === 1 && _Option_isNone(ns)) {
+          const $match$ = _Array_get(0, args);
+          if ($match$._tag === "Some" && $match$.value._tag === "PBind") {
+            const {
+              value: { name },
+            } = $match$ as Extract<Option<Pattern>, { _tag: "Some" }> & {
+              value: Extract<
+                Extract<Option<Pattern>, { _tag: "Some" }>["value"],
+                { _tag: "PBind" }
+              >;
+            };
+            return Some({
+              target: target,
+              field: field,
+              binding: name,
+              present: present.body,
+              absent: absent.body,
+            }) as Option<FusedMatch>;
+          }
+          if ($match$._tag === "Some" && $match$.value._tag === "PWild") {
+            return Some({
+              target: target,
+              field: field,
+              binding: "",
+              present: present.body,
+              absent: absent.body,
+            }) as Option<FusedMatch>;
+          }
+          return None;
+        } else {
+          return None;
+        }
+      }
+      return None;
+    }
+  },
 );
 export const fusedMatch: <A, C>(
   ctx: GCtx,
@@ -899,89 +944,97 @@ export const fusedMatch: <A, C>(
     ctx: GCtx,
     scrutinee: Expr,
     arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-  ) =>
-    ((_v) =>
-      _v[0]._tag === "EField" &&
-      _v[0].optional === true &&
-      _v[1].length === 2 &&
-      _v[2]._tag === "Some" &&
-      _v[2].value.length === 1 &&
-      _v[2].value[0] === "value" &&
-      _v[3]._tag === "Some" &&
-      _v[3].value.length === 0
-        ? (([{ target, name: field }, [a, b], ,]) =>
-            _Option_match(
-              fusedPair(target, field, a, b),
-              () => fusedPair(target, field, b, a),
-              (fused) => Some(fused) as Option<FusedMatch>,
-            ))(
-            _v as [
-              Extract<
-                [
-                  Expr,
-                  ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-                  Option<string[]>,
-                  Option<string[]>,
-                ][0],
-                { _tag: "EField" }
-              >,
-              [
-                Expr,
-                ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-                Option<string[]>,
-                Option<string[]>,
-              ][1],
-              Extract<
-                [
-                  Expr,
-                  ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-                  Option<string[]>,
-                  Option<string[]>,
-                ][2],
-                { _tag: "Some" }
-              >,
-              Extract<
-                [
-                  Expr,
-                  ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-                  Option<string[]>,
-                  Option<string[]>,
-                ][3],
-                { _tag: "Some" }
-              >,
-            ],
-          )
-        : None)(_tuple(scrutinee, arms, _Map_get("Some", ctx.keys), _Map_get("None", ctx.keys))),
+  ) => {
+    const $match = _tuple(scrutinee, arms, _Map_get("Some", ctx.keys), _Map_get("None", ctx.keys));
+    if (
+      $match[0]._tag === "EField" &&
+      $match[0].optional === true &&
+      $match[1].length === 2 &&
+      $match[2]._tag === "Some" &&
+      $match[2].value.length === 1 &&
+      $match[2].value[0] === "value" &&
+      $match[3]._tag === "Some" &&
+      $match[3].value.length === 0
+    ) {
+      const [{ target, name: field }, [a, b], ,] = $match as [
+        Extract<
+          [
+            Expr,
+            ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+            Option<string[]>,
+            Option<string[]>,
+          ][0],
+          { _tag: "EField" }
+        >,
+        [
+          Expr,
+          ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+          Option<string[]>,
+          Option<string[]>,
+        ][1],
+        Extract<
+          [
+            Expr,
+            ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+            Option<string[]>,
+            Option<string[]>,
+          ][2],
+          { _tag: "Some" }
+        >,
+        Extract<
+          [
+            Expr,
+            ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+            Option<string[]>,
+            Option<string[]>,
+          ][3],
+          { _tag: "Some" }
+        >,
+      ];
+      const $match$ = fusedPair(target, field, a, b);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: fused } = $match$;
+          return Some(fused) as Option<FusedMatch>;
+        }
+        case "None": {
+          return fusedPair(target, field, b, a);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    return None;
+  },
 );
 
-const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<string> =>
-  ((_v) =>
-    _v._tag === "PCtor" &&
-    _v.ns._tag === "None" &&
-    (({ ctor: name, args }) => name === ctor)(
-      _v as Extract<Pattern, { _tag: "PCtor" }> & {
-        ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-      },
-    )
-      ? (({ ctor: name, args }) =>
-          ((_v) =>
-            _v[0] === 0 && _v[1].length === 0
-              ? (Some("") as Option<string>)
-              : _v[0] === 1 && _v[1].length === 1 && _v[1][0]._tag === "PBind"
-                ? (([, [{ name }]]) => Some(name) as Option<string>)(
-                    _v as [
-                      [number, Pattern[]][0],
-                      [Extract<[number, Pattern[]][1][number], { _tag: "PBind" }>],
-                    ],
-                  )
-                : _v[0] === 1 && _v[1].length === 1 && _v[1][0]._tag === "PWild"
-                  ? (Some("") as Option<string>)
-                  : (None as Option<string>))(_tuple(arity, args)))(
-          _v as Extract<Pattern, { _tag: "PCtor" }> & {
-            ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-          },
-        )
-      : (None as Option<string>))(pattern);
+const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<string> => {
+  const $match = pattern;
+  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+    const { ctor: name, args } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
+      ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+    };
+    if (name === ctor) {
+      const $match$ = _tuple(arity, args);
+      if ($match$[0] === 0 && $match$[1].length === 0) {
+        return Some("") as Option<string>;
+      }
+      if ($match$[0] === 1 && $match$[1].length === 1 && $match$[1][0]._tag === "PBind") {
+        const [, [{ name }]] = $match$ as [
+          [number, Pattern[]][0],
+          [Extract<[number, Pattern[]][1][number], { _tag: "PBind" }>],
+        ];
+        return Some(name) as Option<string>;
+      }
+      if ($match$[0] === 1 && $match$[1].length === 1 && $match$[1][0]._tag === "PWild") {
+        return Some("") as Option<string>;
+      }
+      return None as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
 const builtinPair: <A, C, E, F>(
   ctx: GCtx,
   left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
@@ -1000,34 +1053,36 @@ const builtinPair: <A, C, E, F>(
     leftCtor: string,
     rightCtor: string,
     leftArity: number,
-  ) =>
-    _Option_isSome(left.guard) ||
-    _Option_isSome(right.guard) ||
-    _Map_has(leftCtor, ctx.customCtorKeys) ||
-    _Map_has(rightCtor, ctx.customCtorKeys) ||
-    _Set_has(helper, ctx.userNames)
-      ? None
-      : ((_v) =>
-          _v[0]._tag === "Some" && _v[1]._tag === "Some"
-            ? (([{ value: leftBinding }, { value: rightBinding }]) =>
-                Some({
-                  helper: helper,
-                  leftBinding: leftBinding,
-                  left: left.body,
-                  rightBinding: rightBinding,
-                  right: right.body,
-                }) as Option<BuiltinMatchPlan>)(
-                _v as [
-                  Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
-                  Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
-                ],
-              )
-            : None)(
-          _tuple(
-            builtinPayload(left.pattern, leftCtor, leftArity),
-            builtinPayload(right.pattern, rightCtor, 1),
-          ),
-        ),
+  ) => {
+    if (
+      _Option_isSome(left.guard) ||
+      _Option_isSome(right.guard) ||
+      _Map_has(leftCtor, ctx.customCtorKeys) ||
+      _Map_has(rightCtor, ctx.customCtorKeys) ||
+      _Set_has(helper, ctx.userNames)
+    ) {
+      return None;
+    } else {
+      const $match = _tuple(
+        builtinPayload(left.pattern, leftCtor, leftArity),
+        builtinPayload(right.pattern, rightCtor, 1),
+      );
+      if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+        const [{ value: leftBinding }, { value: rightBinding }] = $match as [
+          Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
+          Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
+        ];
+        return Some({
+          helper: helper,
+          leftBinding: leftBinding,
+          left: left.body,
+          rightBinding: rightBinding,
+          right: right.body,
+        }) as Option<BuiltinMatchPlan>;
+      }
+      return None;
+    }
+  },
 );
 const builtinMatchPair: <A, C, E, F>(
   ctx: GCtx,
@@ -1039,22 +1094,32 @@ const builtinMatchPair: <A, C, E, F>(
     ctx: GCtx,
     left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
     right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
-  ) =>
-    ((_v) =>
-      _v[0]._tag === "Some" &&
-      _v[0].value.length === 1 &&
-      _v[0].value[0] === "error" &&
-      _v[1]._tag === "Some" &&
-      _v[1].value.length === 1 &&
-      _v[1].value[0] === "value"
-        ? _Option_match(
-            builtinPair(ctx, left, right, "_Result_match", "Err", "Ok", 1),
-            () => builtinOptionPair(ctx, left, right),
-            (plan) => Some(plan) as Option<BuiltinMatchPlan>,
-          )
-        : builtinOptionPair(ctx, left, right))(
-      _tuple(_Map_get("Err", ctx.keys), _Map_get("Ok", ctx.keys)),
-    ),
+  ) => {
+    const $match = _tuple(_Map_get("Err", ctx.keys), _Map_get("Ok", ctx.keys));
+    if (
+      $match[0]._tag === "Some" &&
+      $match[0].value.length === 1 &&
+      $match[0].value[0] === "error" &&
+      $match[1]._tag === "Some" &&
+      $match[1].value.length === 1 &&
+      $match[1].value[0] === "value"
+    ) {
+      const $match$ = builtinPair(ctx, left, right, "_Result_match", "Err", "Ok", 1);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: plan } = $match$;
+          return Some(plan) as Option<BuiltinMatchPlan>;
+        }
+        case "None": {
+          return builtinOptionPair(ctx, left, right);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    return builtinOptionPair(ctx, left, right);
+  },
 );
 const builtinOptionPair: <A, C, E, F>(
   ctx: GCtx,
@@ -1066,31 +1131,45 @@ const builtinOptionPair: <A, C, E, F>(
     ctx: GCtx,
     left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
     right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
-  ) =>
-    ((_v) =>
-      _v[0]._tag === "Some" &&
-      _v[0].value.length === 0 &&
-      _v[1]._tag === "Some" &&
-      _v[1].value.length === 1 &&
-      _v[1].value[0] === "value"
-        ? builtinPair(ctx, left, right, "_Option_match", "None", "Some", 0)
-        : None)(_tuple(_Map_get("None", ctx.keys), _Map_get("Some", ctx.keys))),
+  ) => {
+    const $match = _tuple(_Map_get("None", ctx.keys), _Map_get("Some", ctx.keys));
+    if (
+      $match[0]._tag === "Some" &&
+      $match[0].value.length === 0 &&
+      $match[1]._tag === "Some" &&
+      $match[1].value.length === 1 &&
+      $match[1].value[0] === "value"
+    ) {
+      return builtinPair(ctx, left, right, "_Option_match", "None", "Some", 0);
+    }
+    return None;
+  },
 );
 const builtinMatchPlan: <A, C>(
   ctx: GCtx,
   arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
 ) => Option<BuiltinMatchPlan> = _curry(
   2,
-  <A, C>(ctx: GCtx, arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[]) =>
-    ((_v) =>
-      _v.length === 2
-        ? (([left, right]) =>
-            _Option_match(
-              builtinMatchPair(ctx, left, right),
-              () => builtinMatchPair(ctx, right, left),
-              (plan) => Some(plan) as Option<BuiltinMatchPlan>,
-            ))(_v)
-        : None)(arms),
+  <A, C>(ctx: GCtx, arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[]) => {
+    const $match = arms;
+    if ($match.length === 2) {
+      const [left, right] = $match;
+      const $match$ = builtinMatchPair(ctx, left, right);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: plan } = $match$;
+          return Some(plan) as Option<BuiltinMatchPlan>;
+        }
+        case "None": {
+          return builtinMatchPair(ctx, right, left);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    return None;
+  },
 );
 /**
  * The reference that a `match()` chain adds: the library it imports. Not an
@@ -1147,57 +1226,101 @@ const functionMatchArms: <A, B>(
   tags: Set<string>,
 ) => boolean = _curry(
   2,
-  <A, B>(arms: ({ guard: Option<A>; pattern: Pattern } & B)[], tags: Set<string>) =>
-    ((_v) =>
-      _v.length === 0
-        ? _Set_size(tags) > 0
-        : _v.length >= 1
-          ? (([a, ...rest]) =>
-              _Option_isNone(a.guard) &&
-              ((_v) =>
-                _v._tag === "PCtor"
-                  ? (({ ctor: name, args }) =>
-                      !_Set_has(name, tags) &&
-                      allOf((p: Pattern) => {
-                        const $match = p;
-                        switch ($match._tag) {
-                          case "PBind": {
-                            return true;
-                          }
-                          case "PWild": {
-                            return true;
-                          }
-                          default: {
-                            return false;
-                          }
-                        }
-                      }, args) &&
-                      functionMatchArms(rest, _Set_add(name, tags)))(_v)
-                  : _v._tag === "PBind"
-                    ? length(rest) === 0 && _Set_size(tags) > 0
-                    : _v._tag === "PWild"
-                      ? length(rest) === 0 && _Set_size(tags) > 0
-                      : false)(a.pattern))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(arms),
-);
-/**
- * Does a match at the end of a function or a `let` print as a constructor
- * `switch` with direct returns (ADR 0147, 0259)? An optional field has a test
- * of its own.
- */
-export const tailSwitch: <A, B>(
-  scrutinee: Expr,
-  arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
-) => boolean = _curry(
-  2,
-  <A, B>(scrutinee: Expr, arms: ({ guard: Option<A>; pattern: Pattern } & B)[]) => {
-    const optional: boolean = ((_v) =>
-      _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(scrutinee);
-    return !optional && functionMatchArms(arms, _Set_fromArray([] as string[]));
+  <A, B>(arms: ({ guard: Option<A>; pattern: Pattern } & B)[], tags: Set<string>) => {
+    const $match = arms;
+    if ($match.length === 0) {
+      return _Set_size(tags) > 0;
+    }
+    if ($match.length >= 1) {
+      const [a, ...rest] = $match;
+      return (
+        _Option_isNone(a.guard) &&
+        ((_v) =>
+          _v._tag === "PCtor"
+            ? (({ ctor: name, args }) =>
+                !_Set_has(name, tags) &&
+                allOf((p: Pattern) => {
+                  const $match$ = p;
+                  switch ($match$._tag) {
+                    case "PBind": {
+                      return true;
+                    }
+                    case "PWild": {
+                      return true;
+                    }
+                    default: {
+                      return false;
+                    }
+                  }
+                }, args) &&
+                functionMatchArms(rest, _Set_add(name, tags)))(_v)
+            : _v._tag === "PBind"
+              ? length(rest) === 0 && _Set_size(tags) > 0
+              : _v._tag === "PWild"
+                ? length(rest) === 0 && _Set_size(tags) > 0
+                : false)(a.pattern)
+      );
+    }
+    throw new Error("non-exhaustive match");
   },
 );
+export const TfSwitch = (_0: MatchArm[]): TailForm => ({ _tag: "TfSwitch", _0 });
+export const TfOptional = (_0: FusedMatch): TailForm => ({ _tag: "TfOptional", _0 });
+export const TfIf = (_0: MatchArm[]): TailForm => ({ _tag: "TfIf", _0 });
+const tailForm$ = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): Option<TailForm> => {
+  const optional: boolean = ((_v) =>
+    _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(scrutinee);
+  if (!optional && functionMatchArms(arms, _Set_fromArray([] as string[]))) {
+    return Some(TfSwitch(arms)) as Option<TailForm>;
+  } else {
+    const $match = matchForm$(ctx, scrutinee, arms);
+    switch ($match._tag) {
+      case "MfFused": {
+        const { _0: fused } = $match;
+        return Some(TfOptional(fused)) as Option<TailForm>;
+      }
+      case "MfTernary": {
+        const { _0: split } = $match;
+        return Some(TfIf(split)) as Option<TailForm>;
+      }
+      default: {
+        return None as Option<TailForm>;
+      }
+    }
+  }
+};
+/**
+ * `None`: the match stays an expression.
+ */
+export const tailForm: _Curry<
+  [ctx: GCtx, scrutinee: Expr, arms: MatchArm[]],
+  Option<TailForm>
+> = _curry(3, tailForm$);
+const endsInMatch$ = (ctx: GCtx, e: Expr): boolean => {
+  const $match = unblocked(e);
+  switch ($match._tag) {
+    case "EMatch": {
+      const { scrutinee, arms } = $match;
+      return _Option_isSome(tailForm$(ctx, scrutinee, arms));
+    }
+    case "ETernary": {
+      const { thenE, elseE } = $match;
+      return endsInMatch$(ctx, thenE) || endsInMatch$(ctx, elseE);
+    }
+    case "ELetIn": {
+      const { body } = $match;
+      return endsInMatch$(ctx, body);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * Does `e` end in a match that prints as statements? Then a ternary around it
+ * is an `if`.
+ */
+export const endsInMatch: _Curry<[ctx: GCtx, e: Expr], boolean> = _curry(2, endsInMatch$);
 export const isFlatSub: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {

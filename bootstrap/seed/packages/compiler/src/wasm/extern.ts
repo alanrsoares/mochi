@@ -72,13 +72,16 @@ const jsParam: (r: WasmRep) => WasmRep = (r: WasmRep) =>
   r._tag === "RI32" || isRef(r) ? (RStr as WasmRep) : r;
 const xPos: <A>(t: Ty, tys: { bases: Map<string, number> } & A) => Option<WasmXPos> = _curry(
   2,
-  <A>(t: Ty, tys: { bases: Map<string, number> } & A) =>
-    ((_v) =>
-      _v._tag === "TyVar"
-        ? (Some(XAny as WasmXPos) as Option<WasmXPos>)
-        : _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
-          ? (Some(XUnit as WasmXPos) as Option<WasmXPos>)
-          : _Option_map((r: WasmRep) => XRep(r), repOf(t, tys.bases)))(t),
+  <A>(t: Ty, tys: { bases: Map<string, number> } & A) => {
+    const $match = t;
+    if ($match._tag === "TyVar") {
+      return Some(XAny as WasmXPos) as Option<WasmXPos>;
+    }
+    if ($match._tag === "TyCon" && $match.name === "unit" && $match.args.length === 0) {
+      return Some(XUnit as WasmXPos) as Option<WasmXPos>;
+    }
+    return _Option_map((r: WasmRep) => XRep(r), repOf(t, tys.bases));
+  },
 );
 const xSig = (ps: WasmXPos[], r: WasmXPos): WasmSig => {
   const repOfX: (a: WasmXPos) => WasmRep[] = (p: WasmXPos) => {
@@ -147,80 +150,83 @@ const inlineOp: <A, B, C>(
     ps: WasmXPos[],
     r: WasmXPos,
     tys: { recs: Map<A, { fields: WasmRep[]; labels: string[] } & B>; names: Map<number, A> } & C,
-  ) =>
-    ((_v) =>
-      _v[0]._tag === "Some" &&
-      _v[0].value.word === "get" &&
-      _v[1].length === 1 &&
-      _v[1][0]._tag === "XRep" &&
-      _v[2]._tag === "XRep"
-        ? (([
-            {
-              value: { target },
-            },
-            [{ rep: rcv }],
-            { rep: f },
-          ]) =>
-            _Option_map(
-              (ij: [number, number]) => (([i, j]: [number, number]) => structGet(i, j))(ij),
-              recField(tys, rcv, target, f),
-            ))(
-            _v as [
-              Extract<
-                [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][0],
-                { _tag: "Some" }
-              >,
-              [
-                Extract<
-                  [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
-                  { _tag: "XRep" }
-                >,
-              ],
-              Extract<
-                [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][2],
-                { _tag: "XRep" }
-              >,
-            ],
-          )
-        : _v[0]._tag === "Some" &&
-            _v[0].value.word === "set" &&
-            _v[1].length === 2 &&
-            _v[1][0]._tag === "XRep" &&
-            _v[1][1]._tag === "XRep" &&
-            _v[2]._tag === "XUnit"
-          ? (([
-              {
-                value: { target },
-              },
-              [{ rep: rcv }, { rep: f }],
-            ]) =>
-              _Option_map(
-                (ij: [number, number]) =>
-                  (([i, j]: [number, number]) => concat(concat([251, 5], uleb(i)), uleb(j)))(ij),
-                recField(tys, rcv, target, f),
-              ))(
-              _v as [
-                Extract<
-                  [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][0],
-                  { _tag: "Some" }
-                >,
-                [
-                  Extract<
-                    [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
-                    { _tag: "XRep" }
-                  >,
-                  Extract<
-                    [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
-                    { _tag: "XRep" }
-                  >,
-                ],
-                Extract<
-                  [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][2],
-                  { _tag: "XUnit" }
-                >,
-              ],
-            )
-          : (None as Option<number[]>))(_tuple(conventionOf(modName), ps, r)),
+  ) => {
+    const $match = _tuple(conventionOf(modName), ps, r);
+    if (
+      $match[0]._tag === "Some" &&
+      $match[0].value.word === "get" &&
+      $match[1].length === 1 &&
+      $match[1][0]._tag === "XRep" &&
+      $match[2]._tag === "XRep"
+    ) {
+      const [
+        {
+          value: { target },
+        },
+        [{ rep: rcv }],
+        { rep: f },
+      ] = $match as [
+        Extract<
+          [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][0],
+          { _tag: "Some" }
+        >,
+        [
+          Extract<
+            [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
+            { _tag: "XRep" }
+          >,
+        ],
+        Extract<
+          [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][2],
+          { _tag: "XRep" }
+        >,
+      ];
+      return _Option_map(
+        (ij: [number, number]) => (([i, j]: [number, number]) => structGet(i, j))(ij),
+        recField(tys, rcv, target, f),
+      );
+    }
+    if (
+      $match[0]._tag === "Some" &&
+      $match[0].value.word === "set" &&
+      $match[1].length === 2 &&
+      $match[1][0]._tag === "XRep" &&
+      $match[1][1]._tag === "XRep" &&
+      $match[2]._tag === "XUnit"
+    ) {
+      const [
+        {
+          value: { target },
+        },
+        [{ rep: rcv }, { rep: f }],
+      ] = $match as [
+        Extract<
+          [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][0],
+          { _tag: "Some" }
+        >,
+        [
+          Extract<
+            [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
+            { _tag: "XRep" }
+          >,
+          Extract<
+            [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
+            { _tag: "XRep" }
+          >,
+        ],
+        Extract<
+          [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][2],
+          { _tag: "XUnit" }
+        >,
+      ];
+      return _Option_map(
+        (ij: [number, number]) =>
+          (([i, j]: [number, number]) => concat(concat([251, 5], uleb(i)), uleb(j)))(ij),
+        recField(tys, rcv, target, f),
+      );
+    }
+    return None as Option<number[]>;
+  },
 );
 const externOf: <A>(
   name: string,
@@ -278,211 +284,219 @@ const externOf: <A>(
     const converts: (a: WasmSig) => boolean = (x: WasmSig) =>
       (!isRef(x.result) && _Option_isNone(_Array_find(isRef, x.params))) ||
       _Option_isSome(bndReach(tys, x));
-    return _Option_isNone(utf8(modName)) || _Option_isNone(utf8(imported))
-      ? (unsupported(`extern '${name}' with a lone surrogate in its module or name`, sp) as Result<
-          {
-            name: string;
-            params: WasmXPos[];
-            result: WasmXPos;
-            sig: WasmSig;
-            imp: Option<WasmImport>;
-            op: number[];
-            val: Option<WasmImport>;
-          },
-          HookErr[]
-        >)
-      : ((_v) =>
-          _v._tag === "Some" &&
-          _v.value[0].length === 0 &&
-          _v.value[1]._tag === "XRep" &&
-          (({ value: [, { rep: r }] }) =>
-            r._tag !== "RNever" && converts(xSig([] as WasmXPos[], XRep(r))))(
-            _v as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }> & {
-              value: [
-                Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>["value"][0],
-                Extract<
-                  Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>["value"][1],
-                  { _tag: "XRep" }
-                >,
-              ];
+    if (_Option_isNone(utf8(modName)) || _Option_isNone(utf8(imported))) {
+      return unsupported(
+        `extern '${name}' with a lone surrogate in its module or name`,
+        sp,
+      ) as Result<
+        {
+          name: string;
+          params: WasmXPos[];
+          result: WasmXPos;
+          sig: WasmSig;
+          imp: Option<WasmImport>;
+          op: number[];
+          val: Option<WasmImport>;
+        },
+        HookErr[]
+      >;
+    } else {
+      const $match = pos;
+      if (
+        $match._tag === "Some" &&
+        $match.value[0].length === 0 &&
+        $match.value[1]._tag === "XRep"
+      ) {
+        const {
+          value: [, { rep: r }],
+        } = $match as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }> & {
+          value: [
+            Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>["value"][0],
+            Extract<
+              Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>["value"][1],
+              { _tag: "XRep" }
+            >,
+          ];
+        };
+        if (r._tag !== "RNever" && converts(xSig([] as WasmXPos[], XRep(r)))) {
+          return Ok({
+            name: name,
+            params: [] as WasmXPos[],
+            result: XRep(r),
+            sig: xSig([] as WasmXPos[], XRep(r)),
+            imp: None as Option<WasmImport>,
+            op: [] as number[],
+            val: Some({
+              name: imported,
+              module: modName,
+              ty: valType(jsParam(r)),
+            }) as Option<WasmImport>,
+          }) as Result<
+            {
+              name: string;
+              params: WasmXPos[];
+              result: WasmXPos;
+              sig: WasmSig;
+              imp: Option<WasmImport>;
+              op: number[];
+              val: Option<WasmImport>;
             },
-          )
-            ? (({ value: [, { rep: r }] }) =>
-                Ok({
-                  name: name,
-                  params: [] as WasmXPos[],
-                  result: XRep(r),
-                  sig: xSig([] as WasmXPos[], XRep(r)),
-                  imp: None as Option<WasmImport>,
-                  op: [] as number[],
-                  val: Some({
-                    name: imported,
-                    module: modName,
-                    ty: valType(jsParam(r)),
-                  }) as Option<WasmImport>,
-                }) as Result<
-                  {
-                    name: string;
-                    params: WasmXPos[];
-                    result: WasmXPos;
-                    sig: WasmSig;
-                    imp: Option<WasmImport>;
-                    op: number[];
-                    val: Option<WasmImport>;
-                  },
-                  HookErr[]
-                >)(
-                _v as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }> & {
-                  value: [
-                    Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>["value"][0],
-                    Extract<
-                      Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>["value"][1],
-                      { _tag: "XRep" }
-                    >,
-                  ];
-                },
-              )
-            : _v._tag === "Some" &&
-                (({ value: [ps, r] }) => n > 0 && !eq(r, XRep(RNever as WasmRep)))(
-                  _v as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>,
-                )
-              ? (({ value: [ps, r] }) =>
-                  ((_v) =>
-                    _v._tag === "Some"
-                      ? (({ value: op }) =>
-                          Ok({
-                            name: name,
-                            params: ps,
-                            result: r,
-                            sig: xSig(ps, r),
-                            imp: None as Option<WasmImport>,
-                            op: op,
-                            val: None as Option<WasmImport>,
-                          }) as Result<
-                            {
-                              name: string;
-                              params: WasmXPos[];
-                              result: WasmXPos;
-                              sig: WasmSig;
-                              imp: Option<WasmImport>;
-                              op: number[];
-                              val: Option<WasmImport>;
-                            },
-                            HookErr[]
-                          >)(_v)
-                      : _v._tag === "None" && converts(xSig(ps, r))
-                        ? (Ok({
-                            name: name,
-                            params: ps,
-                            result: r,
-                            sig: xSig(ps, r),
-                            imp: Some({
-                              name: imported,
-                              module: modName,
-                              ty: concat(
-                                concat(
-                                  [96],
-                                  vec(
-                                    _Array_flatMap((p: WasmXPos) => {
-                                      const $match = p;
-                                      switch ($match._tag) {
-                                        case "XRep": {
-                                          const { rep: x } = $match;
-                                          return [valType(jsParam(x))];
-                                        }
-                                        case "XUnit": {
-                                          return [] as number[][];
-                                        }
-                                        case "XAny": {
-                                          return [[111]];
-                                        }
-                                        default: {
-                                          throw new Error("non-exhaustive match");
-                                        }
-                                      }
-                                    }, ps),
-                                  ),
-                                ),
-                                ((_v) =>
-                                  _v._tag === "XRep"
-                                    ? (({ rep: x }) => concat([1], valType(outerRep(x))))(_v)
-                                    : _v._tag === "XUnit"
-                                      ? [0]
-                                      : _v._tag === "XAny"
-                                        ? [1, 111]
-                                        : (() => {
-                                            throw new Error("non-exhaustive match");
-                                          })())(r),
-                              ),
-                            }) as Option<WasmImport>,
-                            op: [] as number[],
-                            val: None as Option<WasmImport>,
-                          }) as Result<
-                            {
-                              name: string;
-                              params: WasmXPos[];
-                              result: WasmXPos;
-                              sig: WasmSig;
-                              imp: Option<WasmImport>;
-                              op: number[];
-                              val: Option<WasmImport>;
-                            },
-                            HookErr[]
-                          >)
-                        : _v._tag === "None"
-                          ? (unsupported(
-                              `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
-                              sp,
-                            ) as Result<
-                              {
-                                name: string;
-                                params: WasmXPos[];
-                                result: WasmXPos;
-                                sig: WasmSig;
-                                imp: Option<WasmImport>;
-                                op: number[];
-                                val: Option<WasmImport>;
-                              },
-                              HookErr[]
-                            >)
-                          : (() => {
+            HookErr[]
+          >;
+        }
+      }
+      if ($match._tag === "Some") {
+        const {
+          value: [ps, r],
+        } = $match as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>;
+        if (n > 0 && !eq(r, XRep(RNever as WasmRep))) {
+          const $match$ = inlineOp(modName, ps, r, tys);
+          if ($match$._tag === "Some") {
+            const { value: op } = $match$;
+            return Ok({
+              name: name,
+              params: ps,
+              result: r,
+              sig: xSig(ps, r),
+              imp: None as Option<WasmImport>,
+              op: op,
+              val: None as Option<WasmImport>,
+            }) as Result<
+              {
+                name: string;
+                params: WasmXPos[];
+                result: WasmXPos;
+                sig: WasmSig;
+                imp: Option<WasmImport>;
+                op: number[];
+                val: Option<WasmImport>;
+              },
+              HookErr[]
+            >;
+          }
+          if ($match$._tag === "None") {
+            if (converts(xSig(ps, r))) {
+              return Ok({
+                name: name,
+                params: ps,
+                result: r,
+                sig: xSig(ps, r),
+                imp: Some({
+                  name: imported,
+                  module: modName,
+                  ty: concat(
+                    concat(
+                      [96],
+                      vec(
+                        _Array_flatMap((p: WasmXPos) => {
+                          const $match$$ = p;
+                          switch ($match$$._tag) {
+                            case "XRep": {
+                              const { rep: x } = $match$$;
+                              return [valType(jsParam(x))];
+                            }
+                            case "XUnit": {
+                              return [] as number[][];
+                            }
+                            case "XAny": {
+                              return [[111]];
+                            }
+                            default: {
                               throw new Error("non-exhaustive match");
-                            })())(inlineOp(modName, ps, r, tys)))(
-                  _v as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>,
-                )
-              : (unsupported(
-                  `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
-                  sp,
-                ) as Result<
-                  {
-                    name: string;
-                    params: WasmXPos[];
-                    result: WasmXPos;
-                    sig: WasmSig;
-                    imp: Option<WasmImport>;
-                    op: number[];
-                    val: Option<WasmImport>;
-                  },
-                  HookErr[]
-                >))(pos);
+                            }
+                          }
+                        }, ps),
+                      ),
+                    ),
+                    ((_v) =>
+                      _v._tag === "XRep"
+                        ? (({ rep: x }) => concat([1], valType(outerRep(x))))(_v)
+                        : _v._tag === "XUnit"
+                          ? [0]
+                          : _v._tag === "XAny"
+                            ? [1, 111]
+                            : (() => {
+                                throw new Error("non-exhaustive match");
+                              })())(r),
+                  ),
+                }) as Option<WasmImport>,
+                op: [] as number[],
+                val: None as Option<WasmImport>,
+              }) as Result<
+                {
+                  name: string;
+                  params: WasmXPos[];
+                  result: WasmXPos;
+                  sig: WasmSig;
+                  imp: Option<WasmImport>;
+                  op: number[];
+                  val: Option<WasmImport>;
+                },
+                HookErr[]
+              >;
+            }
+          }
+          if ($match$._tag === "None") {
+            return unsupported(
+              `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
+              sp,
+            ) as Result<
+              {
+                name: string;
+                params: WasmXPos[];
+                result: WasmXPos;
+                sig: WasmSig;
+                imp: Option<WasmImport>;
+                op: number[];
+                val: Option<WasmImport>;
+              },
+              HookErr[]
+            >;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      return unsupported(
+        `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
+        sp,
+      ) as Result<
+        {
+          name: string;
+          params: WasmXPos[];
+          result: WasmXPos;
+          sig: WasmSig;
+          imp: Option<WasmImport>;
+          op: number[];
+          val: Option<WasmImport>;
+        },
+        HookErr[]
+      >;
+    }
   },
 );
-export const mathOp: (name: string) => Option<number> = (name: string) =>
-  ((_v) =>
-    _v === "floor"
-      ? (Some(156) as Option<number>)
-      : _v === "ceil"
-        ? (Some(155) as Option<number>)
-        : _v === "abs"
-          ? (Some(153) as Option<number>)
-          : (None as Option<number>))(name);
-const isJsOnly: (modName: string) => boolean = (modName: string) =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value.word === "meta"
-      ? true
-      : _v._tag === "Some" && _v.value.word === "lazy"
-        ? true
-        : false)(conventionOf(modName));
+export const mathOp: (name: string) => Option<number> = (name: string) => {
+  const $match = name;
+  if ($match === "floor") {
+    return Some(156) as Option<number>;
+  }
+  if ($match === "ceil") {
+    return Some(155) as Option<number>;
+  }
+  if ($match === "abs") {
+    return Some(153) as Option<number>;
+  }
+  return None as Option<number>;
+};
+const isJsOnly: (modName: string) => boolean = (modName: string) => {
+  const $match = conventionOf(modName);
+  if ($match._tag === "Some" && $match.value.word === "meta") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value.word === "lazy") {
+    return true;
+  }
+  return false;
+};
 /**
  * The externs that the program calls: `ok` the resolved ones, `failed` the
  * names of the others with their diagnostics in `errs`, and `tasks` whether a
@@ -534,43 +548,46 @@ export const externsOf: <A, B, C, D>(
   ) => {
     const called: Set<string> = _Set_fromArray(
       _Array_flatMap(
-        (n: string) =>
-          ((_v) =>
-            _v._tag === "Some" && _v.value[1]._tag === "InlineCall"
-              ? (({ value: [, { to }] }) => [n, to])(
-                  _v as Extract<Option<[number, WasmInline]>, { _tag: "Some" }> & {
-                    value: [
-                      Extract<Option<[number, WasmInline]>, { _tag: "Some" }>["value"][0],
-                      Extract<
-                        Extract<Option<[number, WasmInline]>, { _tag: "Some" }>["value"][1],
-                        { _tag: "InlineCall" }
-                      >,
-                    ];
-                  },
-                )
-              : [n])(_Map_get(helperStem(n), inlineCalls)),
-        _Array_flatMap(
-          (it: { stmt: Stmt } & A) =>
-            ((_v) =>
-              _v._tag === "SLet" && _v.value._tag === "ELambda"
-                ? (({ value: { params, body } }) =>
-                    map(
-                      (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                      freeRefs(body, _Set_fromArray(_Array_flatMap(paramBinds, params))),
-                    ))(
-                    _v as Extract<Stmt, { _tag: "SLet" }> & {
-                      value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                    },
-                  )
-                : _v._tag === "SLet"
-                  ? (({ value }) =>
-                      map(
-                        (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                        freeRefs(value, new Set<string>()),
-                      ))(_v)
-                  : ([] as string[]))(it.stmt),
-          low.items,
-        ),
+        (n: string) => {
+          const $match = _Map_get(helperStem(n), inlineCalls);
+          if ($match._tag === "Some" && $match.value[1]._tag === "InlineCall") {
+            const {
+              value: [, { to }],
+            } = $match as Extract<Option<[number, WasmInline]>, { _tag: "Some" }> & {
+              value: [
+                Extract<Option<[number, WasmInline]>, { _tag: "Some" }>["value"][0],
+                Extract<
+                  Extract<Option<[number, WasmInline]>, { _tag: "Some" }>["value"][1],
+                  { _tag: "InlineCall" }
+                >,
+              ];
+            };
+            return [n, to];
+          }
+          return [n];
+        },
+        _Array_flatMap((it: { stmt: Stmt } & A) => {
+          const $match = it.stmt;
+          if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+            const {
+              value: { params, body },
+            } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+            };
+            return map(
+              (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+              freeRefs(body, _Set_fromArray(_Array_flatMap(paramBinds, params))),
+            );
+          }
+          if ($match._tag === "SLet") {
+            const { value } = $match;
+            return map(
+              (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+              freeRefs(value, new Set<string>()),
+            );
+          }
+          return [] as string[];
+        }, low.items),
       ),
     );
     const found: [
@@ -589,23 +606,36 @@ export const externsOf: <A, B, C, D>(
       >,
     ][] = _Array_flatMap(
       (se: [Stmt, Map<string, Scheme>]) =>
-        (([st, e]: [Stmt, Map<string, Scheme>]) =>
-          ((_v) =>
-            _v._tag === "SExtern" &&
-            (({ name, typeExpr: te, module: modName, imported, hostWords: words, span: sp }) =>
-              (modName !== "wasm" || !eq(words, [] as string[])) && _Set_has(name, called))(_v)
-              ? (({
+        (([st, e]: [Stmt, Map<string, Scheme>]) => {
+          const $match = st;
+          if ($match._tag === "SExtern") {
+            const {
+              name,
+              typeExpr: te,
+              module: modName,
+              imported,
+              hostWords: words,
+              span: sp,
+            } = $match;
+            if ((modName !== "wasm" || !eq(words, [] as string[])) && _Set_has(name, called)) {
+              return [
+                _tuple(
                   name,
-                  typeExpr: te,
-                  module: modName,
-                  imported,
-                  hostWords: words,
-                  span: sp,
-                }) => [
-                  _tuple(
-                    name,
-                    !eq(words, [] as string[])
-                      ? (unsupported(`${_Str_join(" ", words)} extern '${name}'`, sp) as Result<
+                  !eq(words, [] as string[])
+                    ? (unsupported(`${_Str_join(" ", words)} extern '${name}'`, sp) as Result<
+                        {
+                          name: string;
+                          params: WasmXPos[];
+                          result: WasmXPos;
+                          sig: WasmSig;
+                          imp: Option<WasmImport>;
+                          op: number[];
+                          val: Option<WasmImport>;
+                        },
+                        HookErr[]
+                      >)
+                    : isJsOnly(modName)
+                      ? (unsupported(`meta or lazy extern '${name}'`, sp) as Result<
                           {
                             name: string;
                             params: WasmXPos[];
@@ -617,8 +647,11 @@ export const externsOf: <A, B, C, D>(
                           },
                           HookErr[]
                         >)
-                      : isJsOnly(modName)
-                        ? (unsupported(`meta or lazy extern '${name}'`, sp) as Result<
+                      : hostArity(modName, te) < arrowArity(te)
+                        ? (unsupported(
+                            `extern '${name}' whose host returns a function`,
+                            sp,
+                          ) as Result<
                             {
                               name: string;
                               params: WasmXPos[];
@@ -630,40 +663,27 @@ export const externsOf: <A, B, C, D>(
                             },
                             HookErr[]
                           >)
-                        : hostArity(modName, te) < arrowArity(te)
-                          ? (unsupported(
-                              `extern '${name}' whose host returns a function`,
-                              sp,
-                            ) as Result<
-                              {
-                                name: string;
-                                params: WasmXPos[];
-                                result: WasmXPos;
-                                sig: WasmSig;
-                                imp: Option<WasmImport>;
-                                op: number[];
-                                val: Option<WasmImport>;
-                              },
-                              HookErr[]
-                            >)
-                          : externOf(name, modName, imported, e, tys, sp),
-                  ),
-                ])(_v)
-              : ([] as [
-                  string,
-                  Result<
-                    {
-                      name: string;
-                      params: WasmXPos[];
-                      result: WasmXPos;
-                      sig: WasmSig;
-                      imp: Option<WasmImport>;
-                      op: number[];
-                      val: Option<WasmImport>;
-                    },
-                    HookErr[]
-                  >,
-                ][]))(st))(se),
+                        : externOf(name, modName, imported, e, tys, sp),
+                ),
+              ];
+            }
+          }
+          return [] as [
+            string,
+            Result<
+              {
+                name: string;
+                params: WasmXPos[];
+                result: WasmXPos;
+                sig: WasmSig;
+                imp: Option<WasmImport>;
+                op: number[];
+                val: Option<WasmImport>;
+              },
+              HookErr[]
+            >,
+          ][];
+        })(se),
       concat(
         map((st: Stmt) => _tuple(st, low.declEnv), stmts),
         map((st: Stmt) => _tuple(st, low.lib.env), low.lib.stmts),
@@ -916,15 +936,16 @@ export const externCalls: <A, B, C, D>(
                   : x.op)(_tuple(at, glob)),
             params: x.params,
             result: x.result,
-            args: map(
-              (p: WasmXPos) =>
-                ((_v) =>
-                  _v._tag === "XRep" &&
-                  (({ rep: r }) => _Option_isSome(at) && !eq(jsParam(r), r))(_v)
-                    ? (({ rep: r }) => toJsVal(bnd, r, [] as number[]))(_v)
-                    : ([] as number[]))(p),
-              x.params,
-            ),
+            args: map((p: WasmXPos) => {
+              const $match = p;
+              if ($match._tag === "XRep") {
+                const { rep: r } = $match;
+                if (_Option_isSome(at) && !eq(jsParam(r), r)) {
+                  return toJsVal(bnd, r, [] as number[]);
+                }
+              }
+              return [] as number[];
+            }, x.params),
             back: ((_v) =>
               _v._tag === "XRep" && _v.rep._tag === "RI32" && _Option_isSome(glob)
                 ? hostCall(bnd, "unboxBool")

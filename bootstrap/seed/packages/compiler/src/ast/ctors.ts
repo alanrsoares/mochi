@@ -20,7 +20,6 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -109,21 +108,24 @@ export const builtinTypeDecls: { name: string; params: string[]; ctors: Ctor[] }
     ],
   },
 ];
-const declaresType = (stmts: Stmt[], i: number, name: string): boolean =>
-  ((_v) =>
-    _v._tag === "None"
-      ? false
-      : _v._tag === "Some" && _v.value._tag === "SType"
-        ? (({ value: { name: n } }) => (n === name ? true : declaresType(stmts, i + 1, name)))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-            },
-          )
-        : _v._tag === "Some"
-          ? declaresType(stmts, i + 1, name)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
+const declaresType = (stmts: Stmt[], i: number, name: string): boolean => {
+  const $match = _Array_get(i, stmts);
+  if ($match._tag === "None") {
+    return false;
+  }
+  if ($match._tag === "Some" && $match.value._tag === "SType") {
+    const {
+      value: { name: n },
+    } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
+    };
+    return n === name ? true : declaresType(stmts, i + 1, name);
+  }
+  if ($match._tag === "Some") {
+    return declaresType(stmts, i + 1, name);
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * The builtin decls a program does NOT declare again: a user `type` of the same
  * name replaces the builtin one, whose shape it must have (ADR 0257). Consumers seed from this list so all three
@@ -146,11 +148,14 @@ export const redeclaredBuiltins: (
     (bt: { name: string; params: string[]; ctors: Ctor[] }) => declaresType(stmts, 0, bt.name),
     builtinTypeDecls,
   );
-const withLabelOf = (builtin: CtorField[], fields: CtorField[]): CtorField[] =>
-  ((_v) =>
-    _v[0].length === 1 && _v[1].length === 1
-      ? (([[b], [f]]) => [{ ...f, name: b.name }])(_v)
-      : fields)(_tuple(builtin, fields));
+const withLabelOf = (builtin: CtorField[], fields: CtorField[]): CtorField[] => {
+  const $match = _tuple(builtin, fields);
+  if ($match[0].length === 1 && $match[1].length === 1) {
+    const [[b], [f]] = $match;
+    return [{ ...f, name: b.name }];
+  }
+  return fields;
+};
 const withLabelsOf: <A>(
   builtin: ({ name: string; fields: CtorField[] } & A)[],
   ctors: Ctor[],
@@ -181,58 +186,62 @@ const withLabelsOf: <A>(
  * so its values are the prelude's (ADR 0257). The checker has verified that
  * the shapes agree.
  */
-export const labelBuiltins: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
-  ((_v) =>
-    _v.length === 0
-      ? stmts
-      : ((decls) =>
-          map((s: Stmt) => {
-            const $match = s;
-            switch ($match._tag) {
-              case "SType": {
-                const {
-                  name,
-                  nameSpan,
-                  params,
-                  ctors,
-                  alias,
-                  aliasType,
-                  exported,
-                  doc,
-                  span: sp,
-                } = $match;
-                const $match$ = _Array_find(
-                  (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
-                  decls,
-                );
-                switch ($match$._tag) {
-                  case "Some": {
-                    const { value: bt } = $match$;
-                    return Ast.SType(
-                      name,
-                      nameSpan,
-                      params,
-                      withLabelsOf(bt.ctors, ctors),
-                      alias,
-                      aliasType,
-                      exported,
-                      doc,
-                      sp,
-                    );
-                  }
-                  case "None": {
-                    return s;
-                  }
-                  default: {
-                    throw new Error("non-exhaustive match");
-                  }
-                }
-              }
-              default: {
-                return s;
-              }
+export const labelBuiltins: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) => {
+  const $match = redeclaredBuiltins(stmts);
+  if ($match.length === 0) {
+    return stmts;
+  }
+  {
+    const decls = $match;
+    return map((s: Stmt) => {
+      const $match$ = s;
+      switch ($match$._tag) {
+        case "SType": {
+          const {
+            name,
+            nameSpan,
+            params,
+            ctors,
+            alias,
+            aliasType,
+            exported,
+            doc,
+            span: sp,
+          } = $match$;
+          const $match$$ = _Array_find(
+            (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
+            decls,
+          );
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: bt } = $match$$;
+              return Ast.SType(
+                name,
+                nameSpan,
+                params,
+                withLabelsOf(bt.ctors, ctors),
+                alias,
+                aliasType,
+                exported,
+                doc,
+                sp,
+              );
             }
-          }, stmts))(_v))(redeclaredBuiltins(stmts));
+            case "None": {
+              return s;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          return s;
+        }
+      }
+    }, stmts);
+  }
+};
 const seedRegCtorsFrom: <A, B, D>(
   ctors: ({ name: A; fields: B[] } & D)[],
   i: number,
@@ -357,35 +366,37 @@ const ctorsInto: <A, E, F>(
     }
   },
 );
-const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PErr> =>
-  ((_v) =>
-    _v._tag === "None"
-      ? (Ok(reg) as Result<Registry, PErr>)
-      : _v._tag === "Some" && _v.value._tag === "SType"
-        ? (({ value: { name, ctors, span: sp } }) =>
-            _Map_has(name, reg.types)
-              ? (Err(checkErr(`duplicate type '${name}'`, sp)) as Result<Registry, PErr>)
-              : _Result_flatMap(
-                  (cs: Map<string, CtorInfo>) =>
-                    buildLoop(stmts, i + 1, {
-                      ctors: cs,
-                      types: _Map_set(
-                        name,
-                        map((c: Ctor) => c.name, ctors),
-                        reg.types,
-                      ),
-                    }),
-                  ctorsInto(ctors, 0, name, sp, reg.ctors),
-                ))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-            },
-          )
-        : _v._tag === "Some"
-          ? buildLoop(stmts, i + 1, reg)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
+const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PErr> => {
+  const $match = _Array_get(i, stmts);
+  if ($match._tag === "None") {
+    return Ok(reg) as Result<Registry, PErr>;
+  }
+  if ($match._tag === "Some" && $match.value._tag === "SType") {
+    const {
+      value: { name, ctors, span: sp },
+    } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
+    };
+    return _Map_has(name, reg.types)
+      ? (Err(checkErr(`duplicate type '${name}'`, sp)) as Result<Registry, PErr>)
+      : _Result_flatMap(
+          (cs: Map<string, CtorInfo>) =>
+            buildLoop(stmts, i + 1, {
+              ctors: cs,
+              types: _Map_set(
+                name,
+                map((c: Ctor) => c.name, ctors),
+                reg.types,
+              ),
+            }),
+          ctorsInto(ctors, 0, name, sp, reg.ctors),
+        );
+  }
+  if ($match._tag === "Some") {
+    return buildLoop(stmts, i + 1, reg);
+  }
+  throw new Error("non-exhaustive match");
+};
 const buildRegistry: (stmts: Stmt[]) => Result<Registry, PErr> = (stmts: Stmt[]) =>
   _Result_map(
     (reg: Registry) => seedRegDeclsFrom(builtinDeclsFor(stmts), 0, reg),
@@ -393,20 +404,29 @@ const buildRegistry: (stmts: Stmt[]) => Result<Registry, PErr> = (stmts: Stmt[])
   );
 const mergeMissing: <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _curry(
   3,
-  <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) =>
-    ((_v) =>
-      _v.length === 0
-        ? into
-        : _v.length >= 1
-          ? (([k, ...rest]) =>
-              _Option_match(
-                _Map_get(k, from),
-                () => mergeMissing(rest, from, into),
-                (v) => mergeMissing(rest, from, _Map_has(k, into) ? into : _Map_set(k, v, into)),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(keys),
+  <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) => {
+    const $match = keys;
+    if ($match.length === 0) {
+      return into;
+    }
+    if ($match.length >= 1) {
+      const [k, ...rest] = $match;
+      const $match$ = _Map_get(k, from);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: v } = $match$;
+          return mergeMissing(rest, from, _Map_has(k, into) ? into : _Map_set(k, v, into));
+        }
+        case "None": {
+          return mergeMissing(rest, from, into);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const mergeRegistry = (own: Registry, imported: Registry): Registry => ({
   ctors: mergeMissing(_Map_keys(imported.ctors), imported.ctors, own.ctors),
@@ -487,32 +507,33 @@ const ctorKeysInto: <A, B>(
     } & B)[],
     i: number,
     m: Map<string, string[]>,
-  ) =>
-    ((_v) =>
-      _v._tag === "None"
-        ? m
-        : _v._tag === "Some"
-          ? (({ value: { name, fields, tagKey, tagLit } }) =>
-              ctorKeysInto(
-                ctors,
-                i + 1,
-                withTag(_Map_set(name, keysOf(fields), m), name, tagKey, tagLit),
-              ))(
-              _v as Extract<
-                Option<
-                  {
-                    tagLit: string;
-                    tagKey: string;
-                    fields: ({ name: Option<string> } & A)[];
-                    name: string;
-                  } & B
-                >,
-                { _tag: "Some" }
-              >,
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, ctors)),
+  ) => {
+    const $match = _Array_get(i, ctors);
+    if ($match._tag === "None") {
+      return m;
+    }
+    if ($match._tag === "Some") {
+      const {
+        value: { name, fields, tagKey, tagLit },
+      } = $match as Extract<
+        Option<
+          {
+            tagLit: string;
+            tagKey: string;
+            fields: ({ name: Option<string> } & A)[];
+            name: string;
+          } & B
+        >,
+        { _tag: "Some" }
+      >;
+      return ctorKeysInto(
+        ctors,
+        i + 1,
+        withTag(_Map_set(name, keysOf(fields), m), name, tagKey, tagLit),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const ctorKeyOf$ = (ctor: string, ns: Option<string>): string => {
   const $match = ns;
@@ -534,15 +555,24 @@ const ctorKeyOf$ = (ctor: string, ns: Option<string>): string => {
  * (ADR 0082) — the qualified form keeps it distinct from a local `Click`.
  */
 export const ctorKeyOf: _Curry<[ctor: string, ns: Option<string>], string> = _curry(2, ctorKeyOf$);
-const bareCtor: (ctor: string) => string = (ctor: string) =>
-  ((_v) => (_v.length === 2 ? (([, name]) => name)(_v) : ctor))(_Str_split(".", ctor));
-const tagOf$ = (keys: Map<string, string[]>, ctor: string): [string, string] =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value.length === 2
-      ? (({ value: [key, lit] }) => _tuple(key, lit))(
-          _v as Extract<Option<string[]>, { _tag: "Some" }>,
-        )
-      : _tuple("_tag", bareCtor(ctor)))(_Map_get(tagEntryOf(ctor), keys));
+const bareCtor: (ctor: string) => string = (ctor: string) => {
+  const $match = _Str_split(".", ctor);
+  if ($match.length === 2) {
+    const [, name] = $match;
+    return name;
+  }
+  return ctor;
+};
+const tagOf$ = (keys: Map<string, string[]>, ctor: string): [string, string] => {
+  const $match = _Map_get(tagEntryOf(ctor), keys);
+  if ($match._tag === "Some" && $match.value.length === 2) {
+    const {
+      value: [key, lit],
+    } = $match as Extract<Option<string[]>, { _tag: "Some" }>;
+    return _tuple(key, lit);
+  }
+  return _tuple("_tag", bareCtor(ctor));
+};
 /**
  * A ctor's runtime discriminant `(key, literal)` — `("_tag", name)` unless
  * `@tag`/`@as` overrode it. The one lookup codegen and the TS backend share.
@@ -551,21 +581,28 @@ export const tagOf: _Curry<[keys: Map<string, string[]>, ctor: string], [string,
   2,
   tagOf$,
 );
-const ctorKeysFrom = (stmts: Stmt[], i: number, m: Map<string, string[]>): Map<string, string[]> =>
-  ((_v) =>
-    _v._tag === "None"
-      ? m
-      : _v._tag === "Some" && _v.value._tag === "SType"
-        ? (({ value: { ctors } }) => ctorKeysFrom(stmts, i + 1, ctorKeysInto(ctors, 0, m)))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-            },
-          )
-        : _v._tag === "Some"
-          ? ctorKeysFrom(stmts, i + 1, m)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
+const ctorKeysFrom = (
+  stmts: Stmt[],
+  i: number,
+  m: Map<string, string[]>,
+): Map<string, string[]> => {
+  const $match = _Array_get(i, stmts);
+  if ($match._tag === "None") {
+    return m;
+  }
+  if ($match._tag === "Some" && $match.value._tag === "SType") {
+    const {
+      value: { ctors },
+    } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
+    };
+    return ctorKeysFrom(stmts, i + 1, ctorKeysInto(ctors, 0, m));
+  }
+  if ($match._tag === "Some") {
+    return ctorKeysFrom(stmts, i + 1, m);
+  }
+  throw new Error("non-exhaustive match");
+};
 const ctorKeysFromStmts$ = (stmts: Stmt[], m: Map<string, string[]>): Map<string, string[]> =>
   ctorKeysFrom(stmts, 0, m);
 export const ctorKeysFromStmts: _Curry<
@@ -582,25 +619,26 @@ const seedKeyCtorsFrom: <A, B, C>(
     ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[],
     i: number,
     m: Map<A, string[]>,
-  ) =>
-    ((_v) =>
-      _v._tag === "None"
-        ? m
-        : _v._tag === "Some"
-          ? (({ value: { name, fields } }) =>
-              seedKeyCtorsFrom(
-                ctors,
-                i + 1,
-                _Map_has(name, m) ? m : _Map_set(name, keysOf(fields), m),
-              ))(
-              _v as Extract<
-                Option<{ fields: ({ name: Option<string> } & B)[]; name: A } & C>,
-                { _tag: "Some" }
-              >,
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, ctors)),
+  ) => {
+    const $match = _Array_get(i, ctors);
+    if ($match._tag === "None") {
+      return m;
+    }
+    if ($match._tag === "Some") {
+      const {
+        value: { name, fields },
+      } = $match as Extract<
+        Option<{ fields: ({ name: Option<string> } & B)[]; name: A } & C>,
+        { _tag: "Some" }
+      >;
+      return seedKeyCtorsFrom(
+        ctors,
+        i + 1,
+        _Map_has(name, m) ? m : _Map_set(name, keysOf(fields), m),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const seedKeyDeclsFrom: <A, B, C, D>(
   decls: ({ ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[] } & D)[],
@@ -612,23 +650,22 @@ const seedKeyDeclsFrom: <A, B, C, D>(
     decls: ({ ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[] } & D)[],
     i: number,
     m: Map<A, string[]>,
-  ) =>
-    ((_v) =>
-      _v._tag === "None"
-        ? m
-        : _v._tag === "Some"
-          ? (({ value: { ctors } }) =>
-              seedKeyDeclsFrom(decls, i + 1, seedKeyCtorsFrom(ctors, 0, m)))(
-              _v as Extract<
-                Option<
-                  { ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[] } & D
-                >,
-                { _tag: "Some" }
-              >,
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, decls)),
+  ) => {
+    const $match = _Array_get(i, decls);
+    if ($match._tag === "None") {
+      return m;
+    }
+    if ($match._tag === "Some") {
+      const {
+        value: { ctors },
+      } = $match as Extract<
+        Option<{ ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[] } & D>,
+        { _tag: "Some" }
+      >;
+      return seedKeyDeclsFrom(decls, i + 1, seedKeyCtorsFrom(ctors, 0, m));
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const seedBuiltinCtorKeys$ = (stmts: Stmt[], m: Map<string, string[]>): Map<string, string[]> =>
   seedKeyDeclsFrom(builtinDeclsFor(stmts), 0, m);
@@ -645,20 +682,23 @@ const exportedCtorKeysFrom = (
   stmts: Stmt[],
   i: number,
   m: Map<string, string[]>,
-): Map<string, string[]> =>
-  ((_v) =>
-    _v._tag === "None"
-      ? m
-      : _v._tag === "Some" && _v.value._tag === "SType" && _v.value.exported === true
-        ? (({ value: { ctors } }) => exportedCtorKeysFrom(stmts, i + 1, ctorKeysInto(ctors, 0, m)))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-            },
-          )
-        : _v._tag === "Some"
-          ? exportedCtorKeysFrom(stmts, i + 1, m)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
+): Map<string, string[]> => {
+  const $match = _Array_get(i, stmts);
+  if ($match._tag === "None") {
+    return m;
+  }
+  if ($match._tag === "Some" && $match.value._tag === "SType" && $match.value.exported === true) {
+    const {
+      value: { ctors },
+    } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
+    };
+    return exportedCtorKeysFrom(stmts, i + 1, ctorKeysInto(ctors, 0, m));
+  }
+  if ($match._tag === "Some") {
+    return exportedCtorKeysFrom(stmts, i + 1, m);
+  }
+  throw new Error("non-exhaustive match");
+};
 export const exportedCtorKeys: (stmts: Stmt[]) => Map<string, string[]> = (stmts: Stmt[]) =>
   exportedCtorKeysFrom(stmts, 0, new Map<string, string[]>());

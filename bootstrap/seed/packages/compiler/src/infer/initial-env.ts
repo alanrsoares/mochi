@@ -27,7 +27,6 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
-  _Option_match,
   _PMap,
   _P_MIN,
   _Set_fromArray,
@@ -106,26 +105,34 @@ const seedBuiltinsFrom = (
   builtins: Map<string, Ty>,
   env: Map<string, Scheme>,
   st: St,
-): Map<string, Scheme> =>
-  ((_v) =>
-    _v.length === 0
-      ? env
-      : _v.length >= 1
-        ? (([n, ...rest]) =>
-            _Option_match(
-              _Map_get(n, builtins),
-              () => seedBuiltinsFrom(rest, builtins, env, st),
-              (t) =>
-                seedBuiltinsFrom(
-                  rest,
-                  builtins,
-                  _Map_set(n, obligateBuiltin(n, generalize(env, t, st, true)), env),
-                  st,
-                ),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(keys);
+): Map<string, Scheme> => {
+  const $match = keys;
+  if ($match.length === 0) {
+    return env;
+  }
+  if ($match.length >= 1) {
+    const [n, ...rest] = $match;
+    const $match$ = _Map_get(n, builtins);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: t } = $match$;
+        return seedBuiltinsFrom(
+          rest,
+          builtins,
+          _Map_set(n, obligateBuiltin(n, generalize(env, t, st, true)), env),
+          st,
+        );
+      }
+      case "None": {
+        return seedBuiltinsFrom(rest, builtins, env, st);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const seedBuiltins = (
   builtins: Map<string, Ty>,
   env: Map<string, Scheme>,
@@ -145,27 +152,35 @@ const seedNsMembersFrom: <A, B, C>(
     env: Map<B, { ty: Ty; rvars: number[]; vars: number[] } & C>,
     st: St,
     acc: Map<A, Scheme>,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? acc
-        : _v.length >= 1
-          ? (([m, ...rest]) =>
-              _Option_match(
-                _Map_get(m, members),
-                () => seedNsMembersFrom(rest, members, env, st, acc),
-                (t) =>
-                  seedNsMembersFrom(
-                    rest,
-                    members,
-                    env,
-                    st,
-                    _Map_set(m, generalize(env, t, st, true), acc),
-                  ),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(keys),
+  ) => {
+    const $match = keys;
+    if ($match.length === 0) {
+      return acc;
+    }
+    if ($match.length >= 1) {
+      const [m, ...rest] = $match;
+      const $match$ = _Map_get(m, members);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: t } = $match$;
+          return seedNsMembersFrom(
+            rest,
+            members,
+            env,
+            st,
+            _Map_set(m, generalize(env, t, st, true), acc),
+          );
+        }
+        case "None": {
+          return seedNsMembersFrom(rest, members, env, st, acc);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const seedNsFrom: <A, B, C, D>(
   nsNames: A[],
@@ -181,31 +196,39 @@ const seedNsFrom: <A, B, C, D>(
     env: Map<C, { ty: Ty; rvars: number[]; vars: number[] } & D>,
     st: St,
     acc: Map<A, Map<B, Scheme>>,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? acc
-        : _v.length >= 1
-          ? (([nsName, ...rest]) =>
-              _Option_match(
-                _Map_get(nsName, namespaces),
-                () => seedNsFrom(rest, namespaces, env, st, acc),
-                (members) =>
-                  seedNsFrom(
-                    rest,
-                    namespaces,
-                    env,
-                    st,
-                    _Map_set(
-                      nsName,
-                      seedNsMembersFrom(_Map_keys(members), members, env, st, new Map<B, Scheme>()),
-                      acc,
-                    ),
-                  ),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(nsNames),
+  ) => {
+    const $match = nsNames;
+    if ($match.length === 0) {
+      return acc;
+    }
+    if ($match.length >= 1) {
+      const [nsName, ...rest] = $match;
+      const $match$ = _Map_get(nsName, namespaces);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: members } = $match$;
+          return seedNsFrom(
+            rest,
+            namespaces,
+            env,
+            st,
+            _Map_set(
+              nsName,
+              seedNsMembersFrom(_Map_keys(members), members, env, st, new Map<B, Scheme>()),
+              acc,
+            ),
+          );
+        }
+        case "None": {
+          return seedNsFrom(rest, namespaces, env, st, acc);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const seedNs: <A, B, C, D>(
   namespaces: Map<A, Map<B, Ty>>,
@@ -220,21 +243,29 @@ const seedNs: <A, B, C, D>(
   ) => seedNsFrom(_Map_keys(namespaces), namespaces, env, st, new Map<A, Map<B, Scheme>>()),
 );
 const seedNsImportsFrom: <A, B>(aliases: A[], nsImports: Map<A, B>, ns: Map<A, B>) => Map<A, B> =
-  _curry(3, <A, B>(aliases: A[], nsImports: Map<A, B>, ns: Map<A, B>) =>
-    ((_v) =>
-      _v.length === 0
-        ? ns
-        : _v.length >= 1
-          ? (([alias, ...rest]) =>
-              _Option_match(
-                _Map_get(alias, nsImports),
-                () => seedNsImportsFrom(rest, nsImports, ns),
-                (members) => seedNsImportsFrom(rest, nsImports, _Map_set(alias, members, ns)),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(aliases),
-  );
+  _curry(3, <A, B>(aliases: A[], nsImports: Map<A, B>, ns: Map<A, B>) => {
+    const $match = aliases;
+    if ($match.length === 0) {
+      return ns;
+    }
+    if ($match.length >= 1) {
+      const [alias, ...rest] = $match;
+      const $match$ = _Map_get(alias, nsImports);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: members } = $match$;
+          return seedNsImportsFrom(rest, nsImports, _Map_set(alias, members, ns));
+        }
+        case "None": {
+          return seedNsImportsFrom(rest, nsImports, ns);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  });
 const seedNsImports: <A, B>(nsImports: Map<A, B>, ns: Map<A, B>) => Map<A, B> = _curry(
   2,
   <A, B>(nsImports: Map<A, B>, ns: Map<A, B>) =>
@@ -258,14 +289,16 @@ const noteVariant: <A, B>(
     ctors: ({ fields: ({ fieldType: TypeExpr } & A)[] } & B)[],
     aliasMap: Map<string, AliasInfo>,
     st: St,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? st
-        : (([arm, st1]: [VariantArm, St]) => ({
-            ...st1,
-            variants: _Map_set(name, { arms: [arm] }, st1.variants),
-          }))(variantArm(params, ctors, st, aliasMap)))(ctors),
+  ) => {
+    const $match = ctors;
+    if ($match.length === 0) {
+      return st;
+    }
+    return (([arm, st1]: [VariantArm, St]) => ({
+      ...st1,
+      variants: _Map_set(name, { arms: [arm] }, st1.variants),
+    }))(variantArm(params, ctors, st, aliasMap));
+  },
 );
 /**
  * Local arms win: a type this module declares keeps the payloads it built,
@@ -273,22 +306,33 @@ const noteVariant: <A, B>(
  */
 const mergeVariantFrom: <A, B>(keys: A[], extra: Map<A, B>, acc: Map<A, B>) => Map<A, B> = _curry(
   3,
-  <A, B>(keys: A[], extra: Map<A, B>, acc: Map<A, B>) =>
-    ((_v) =>
-      _v.length === 0
-        ? acc
-        : _v.length >= 1
-          ? (([k, ...rest]) =>
-              _Map_has(k, acc)
-                ? mergeVariantFrom(rest, extra, acc)
-                : _Option_match(
-                    _Map_get(k, extra),
-                    () => mergeVariantFrom(rest, extra, acc),
-                    (info) => mergeVariantFrom(rest, extra, _Map_set(k, info, acc)),
-                  ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(keys),
+  <A, B>(keys: A[], extra: Map<A, B>, acc: Map<A, B>) => {
+    const $match = keys;
+    if ($match.length === 0) {
+      return acc;
+    }
+    if ($match.length >= 1) {
+      const [k, ...rest] = $match;
+      if (_Map_has(k, acc)) {
+        return mergeVariantFrom(rest, extra, acc);
+      } else {
+        const $match$ = _Map_get(k, extra);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: info } = $match$;
+            return mergeVariantFrom(rest, extra, _Map_set(k, info, acc));
+          }
+          case "None": {
+            return mergeVariantFrom(rest, extra, acc);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const registerCtorsFrom: <A, F>(
   ctors: ({ fields: CtorField[]; name: A } & F)[],
@@ -306,47 +350,49 @@ const registerCtorsFrom: <A, F>(
     aliasMap: Map<string, AliasInfo>,
     env: Map<A, Scheme>,
     st: St,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(env, st)
-        : _v.length >= 1
-          ? (([c, ...rest]) =>
-              (([sc, st1]: [Scheme, St]) =>
-                registerCtorsFrom(
-                  rest,
-                  typeName,
-                  params,
-                  aliasMap,
-                  _Map_set(c.name, sc, env),
-                  st1,
-                ))(ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St]))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(ctors),
+  ) => {
+    const $match = ctors;
+    if ($match.length === 0) {
+      return _tuple(env, st);
+    }
+    if ($match.length >= 1) {
+      const [c, ...rest] = $match;
+      return (([sc, st1]: [Scheme, St]) =>
+        registerCtorsFrom(rest, typeName, params, aliasMap, _Map_set(c.name, sc, env), st1))(
+        ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St],
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const registerUserCtorsFrom = (
   stmts: Stmt[],
   aliasMap: Map<string, AliasInfo>,
   env: Map<string, Scheme>,
   st: St,
-): [Map<string, Scheme>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(env, st)
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SType"
-                ? (({ name, params, ctors }) =>
-                    (([env1, st1]: [Map<string, Scheme>, St]) => {
-                      const st2: St = noteVariant(name, params, ctors, aliasMap, st1);
-                      return registerUserCtorsFrom(rest, aliasMap, env1, st2);
-                    })(registerCtorsFrom(ctors, name, params, aliasMap, env, st)))(_v)
-                : registerUserCtorsFrom(rest, aliasMap, env, st))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(stmts);
+): [Map<string, Scheme>, St] => {
+  const $match = stmts;
+  if ($match.length === 0) {
+    return _tuple(env, st);
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    switch ($match$._tag) {
+      case "SType": {
+        const { name, params, ctors } = $match$;
+        return (([env1, st1]: [Map<string, Scheme>, St]) => {
+          const st2: St = noteVariant(name, params, ctors, aliasMap, st1);
+          return registerUserCtorsFrom(rest, aliasMap, env1, st2);
+        })(registerCtorsFrom(ctors, name, params, aliasMap, env, st));
+      }
+      default: {
+        return registerUserCtorsFrom(rest, aliasMap, env, st);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const registerBuiltinCtorGroup: <A, F>(
   ctors: ({ name: A; fields: CtorField[] } & F)[],
   typeName: string,
@@ -363,26 +409,27 @@ const registerBuiltinCtorGroup: <A, F>(
     aliasMap: Map<string, AliasInfo>,
     env: Map<A, Scheme>,
     st: St,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(env, st)
-        : _v.length >= 1
-          ? (([c, ...rest]) =>
-              _Map_has(c.name, env)
-                ? registerBuiltinCtorGroup(rest, typeName, params, aliasMap, env, st)
-                : (([sc, st1]: [Scheme, St]) =>
-                    registerBuiltinCtorGroup(
-                      rest,
-                      typeName,
-                      params,
-                      aliasMap,
-                      _Map_set(c.name, sc, env),
-                      st1,
-                    ))(ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St]))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(ctors),
+  ) => {
+    const $match = ctors;
+    if ($match.length === 0) {
+      return _tuple(env, st);
+    }
+    if ($match.length >= 1) {
+      const [c, ...rest] = $match;
+      return _Map_has(c.name, env)
+        ? registerBuiltinCtorGroup(rest, typeName, params, aliasMap, env, st)
+        : (([sc, st1]: [Scheme, St]) =>
+            registerBuiltinCtorGroup(
+              rest,
+              typeName,
+              params,
+              aliasMap,
+              _Map_set(c.name, sc, env),
+              st1,
+            ))(ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St]);
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const registerBuiltinCtorsFrom: <A, F, G>(
   decls: ({
@@ -404,80 +451,88 @@ const registerBuiltinCtorsFrom: <A, F, G>(
     aliasMap: Map<string, AliasInfo>,
     env: Map<A, Scheme>,
     st: St,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(env, st)
-        : _v.length >= 1
-          ? (([d, ...rest]) =>
-              (([env1, st1]: [Map<A, Scheme>, St]) =>
-                registerBuiltinCtorsFrom(rest, aliasMap, env1, st1))(
-                registerBuiltinCtorGroup(d.ctors, d.name, d.params, aliasMap, env, st),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(decls),
+  ) => {
+    const $match = decls;
+    if ($match.length === 0) {
+      return _tuple(env, st);
+    }
+    if ($match.length >= 1) {
+      const [d, ...rest] = $match;
+      return (([env1, st1]: [Map<A, Scheme>, St]) =>
+        registerBuiltinCtorsFrom(rest, aliasMap, env1, st1))(
+        registerBuiltinCtorGroup(d.ctors, d.name, d.params, aliasMap, env, st),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const registerExternsFrom = (
   stmts: Stmt[],
   aliasMap: Map<string, AliasInfo>,
   env: Map<string, Scheme>,
   st: St,
-): [Map<string, Scheme>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(env, st)
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SExtern"
-                ? (({ name, nameSpan, params, typeExpr, doc }) =>
-                    (([vars, st0]: [Map<string, Ty>, St]) =>
-                      (([t, , st1]: [Ty, Map<string, Ty>, St]) => {
-                        const sc: Scheme = generalize(env, t, st1, false);
-                        return registerExternsFrom(
-                          rest,
-                          aliasMap,
-                          _Map_set(name, sc, env),
-                          recordBinder(nameSpan, sc.ty, "extern", name, doc, st1),
-                        );
-                      })(
-                        typeExprToType(
-                          typeExpr,
-                          vars,
-                          st0,
-                          aliasMap,
-                          _Set_fromArray([] as string[]),
-                        ),
-                      ))(
-                      reduce(
-                        _curry(2, ([vs, s]: [Map<string, Ty>, St], param: string) =>
-                          (([v, s1]: [Ty, St]) => _tuple(_Map_set(param, v, vs), s1))(freshVar(s)),
-                        ),
-                        _tuple(new Map<string, Ty>(), st),
-                        params,
-                      ),
-                    ))(_v)
-                : registerExternsFrom(rest, aliasMap, env, st))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(stmts);
+): [Map<string, Scheme>, St] => {
+  const $match = stmts;
+  if ($match.length === 0) {
+    return _tuple(env, st);
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    switch ($match$._tag) {
+      case "SExtern": {
+        const { name, nameSpan, params, typeExpr, doc } = $match$;
+        return (([vars, st0]: [Map<string, Ty>, St]) =>
+          (([t, , st1]: [Ty, Map<string, Ty>, St]) => {
+            const sc: Scheme = generalize(env, t, st1, false);
+            return registerExternsFrom(
+              rest,
+              aliasMap,
+              _Map_set(name, sc, env),
+              recordBinder(nameSpan, sc.ty, "extern", name, doc, st1),
+            );
+          })(typeExprToType(typeExpr, vars, st0, aliasMap, _Set_fromArray([] as string[]))))(
+          reduce(
+            _curry(2, ([vs, s]: [Map<string, Ty>, St], param: string) =>
+              (([v, s1]: [Ty, St]) => _tuple(_Map_set(param, v, vs), s1))(freshVar(s)),
+            ),
+            _tuple(new Map<string, Ty>(), st),
+            params,
+          ),
+        );
+      }
+      default: {
+        return registerExternsFrom(rest, aliasMap, env, st);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const seedImportsFrom: <A, B>(keys: A[], imports: Map<A, B>, env: Map<A, B>) => Map<A, B> = _curry(
   3,
-  <A, B>(keys: A[], imports: Map<A, B>, env: Map<A, B>) =>
-    ((_v) =>
-      _v.length === 0
-        ? env
-        : _v.length >= 1
-          ? (([k, ...rest]) =>
-              _Option_match(
-                _Map_get(k, imports),
-                () => seedImportsFrom(rest, imports, env),
-                (sc) => seedImportsFrom(rest, imports, _Map_set(k, sc, env)),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(keys),
+  <A, B>(keys: A[], imports: Map<A, B>, env: Map<A, B>) => {
+    const $match = keys;
+    if ($match.length === 0) {
+      return env;
+    }
+    if ($match.length >= 1) {
+      const [k, ...rest] = $match;
+      const $match$ = _Map_get(k, imports);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: sc } = $match$;
+          return seedImportsFrom(rest, imports, _Map_set(k, sc, env));
+        }
+        case "None": {
+          return seedImportsFrom(rest, imports, env);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const initialCtx$ = (
   stmts: Stmt[],

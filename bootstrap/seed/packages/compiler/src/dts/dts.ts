@@ -446,22 +446,29 @@ const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] => {
   }
 };
 const obligParts: <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) => string[] =
-  _curry(4, <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) =>
-    ((_v) =>
-      _v.length === 0
-        ? acc
-        : _v.length >= 1
-          ? (([id, ...rest]) =>
-              _Option_match(
-                _Map_get(id, names),
-                () => obligParts(rest, word, names, acc),
-                (letter) =>
-                  obligParts(rest, word, names, _Array_append(`${word} <${letter}>`, acc)),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(ids),
-  );
+  _curry(4, <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) => {
+    const $match = ids;
+    if ($match.length === 0) {
+      return acc;
+    }
+    if ($match.length >= 1) {
+      const [id, ...rest] = $match;
+      const $match$ = _Map_get(id, names);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: letter } = $match$;
+          return obligParts(rest, word, names, _Array_append(`${word} <${letter}>`, acc));
+        }
+        case "None": {
+          return obligParts(rest, word, names, acc);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  });
 /**
  * `@requires Eq <A>` on an export whose scheme carries an eligibility
  * obligation (ADR 0138). TypeScript generics cannot express it, so the
@@ -504,37 +511,37 @@ const isRawDefault: <A>(modName: string, imported: string, words: A[]) => boolea
  * gives a name. A name also prints without `_Curry`, which a raw default import
  * needs. A generic one has no `_Curry`, so it keeps the lambda that binds its types.
  */
-const externAsLet = (s: Stmt, env: Map<string, Scheme>): Stmt =>
-  ((_v) =>
-    _v._tag === "SExtern" && _v.exported === true
-      ? (({
-          name,
-          nameSpan,
-          typeExpr: te,
-          module: modName,
-          imported,
-          hostWords: words,
-          doc,
-          span: sp,
-        }) =>
-          ((host: Expr) =>
-            ((params: LamParam[]) =>
-              ((concrete: boolean) =>
-                ((flat: boolean) =>
-                  ((value: Expr) =>
-                    Ast.SLet(name, nameSpan, None as Option<TypeExpr>, value, true, doc, sp))(
-                    eq(params, [] as LamParam[]) || flat
-                      ? host
-                      : Ast.ELambda(takesUnit(te) ? ([] as LamParam[]) : params, host, sp),
-                  ))(length(params) > 1 && concrete && isRawDefault(modName, imported, words)))(
-                _Option_exists((sc: Scheme) => eq(sc.vars, [] as number[]), _Map_get(name, env)),
-              ))(
-              map(
-                (i: number) => Ast.LPName(paramLetter(i), None as Option<TypeExpr>),
-                _Array_range(0, firstCallArity(modName, te)),
-              ),
-            ))(Ast.ERef(name, sp)))(_v)
-      : s)(s);
+const externAsLet = (s: Stmt, env: Map<string, Scheme>): Stmt => {
+  const $match = s;
+  if ($match._tag === "SExtern" && $match.exported === true) {
+    const {
+      name,
+      nameSpan,
+      typeExpr: te,
+      module: modName,
+      imported,
+      hostWords: words,
+      doc,
+      span: sp,
+    } = $match;
+    const host: Expr = Ast.ERef(name, sp);
+    const params: LamParam[] = map(
+      (i: number) => Ast.LPName(paramLetter(i), None as Option<TypeExpr>),
+      _Array_range(0, firstCallArity(modName, te)),
+    );
+    const concrete: boolean = _Option_exists(
+      (sc: Scheme) => eq(sc.vars, [] as number[]),
+      _Map_get(name, env),
+    );
+    const flat: boolean = length(params) > 1 && concrete && isRawDefault(modName, imported, words);
+    const value: Expr =
+      eq(params, [] as LamParam[]) || flat
+        ? host
+        : Ast.ELambda(takesUnit(te) ? ([] as LamParam[]) : params, host, sp);
+    return Ast.SLet(name, nameSpan, None as Option<TypeExpr>, value, true, doc, sp);
+  }
+  return s;
+};
 /**
  * `ty` with `fold` on each parameter and on the result. The arrows of the written
  * lambdas stay, because an alias of a function type would hide a call.
@@ -551,11 +558,16 @@ const foldCalls = (ty: Ty, value: Expr, fold: (a: Ty) => Ty): Ty => {
     }
   }
 };
-const foldParams = (ty: Ty, n: number, body: Expr, fold: (a: Ty) => Ty): Ty =>
-  ((_v) =>
-    _v._tag === "TyFn" && (({ from, to }) => n > 0)(_v)
-      ? (({ from, to }) => TyFn(fold(from), foldParams(to, n - 1, body, fold)))(_v)
-      : foldCalls(ty, body, fold))(ty);
+const foldParams = (ty: Ty, n: number, body: Expr, fold: (a: Ty) => Ty): Ty => {
+  const $match = ty;
+  if ($match._tag === "TyFn") {
+    const { from, to } = $match;
+    if (n > 0) {
+      return TyFn(fold(from), foldParams(to, n - 1, body, fold));
+    }
+  }
+  return foldCalls(ty, body, fold);
+};
 /**
  * `export declare const` per top-level binding that has an inferred scheme.
  * `$`-prefixed synthetic binders declare nothing.
@@ -637,37 +649,46 @@ const bindingDeclsFrom: <A>(
           if ($loopMatch._tag === "SLet") {
             const { name, value, doc } = $loopMatch;
             return ((rest: string[]) =>
-              ((decl) =>
-                _Str_startsWith("$", name)
-                  ? rest
-                  : _Option_match(
-                      _Map_get(name, env),
-                      () => rest,
-                      (sc) => {
-                        const ty: Ty = qualifyTy(sc.ty, qualify);
-                        return _Array_prepend(
-                          decl(
-                            _Option_unwrapOr(
-                              bindingTsType(
-                                {
-                                  vars: sc.vars,
-                                  rvars: sc.rvars,
-                                  ty: foldCalls(ty, value, (t: Ty) =>
-                                    foldAliasesAt(t, keys, aliases),
-                                  ),
-                                },
-                                value,
-                                recs,
-                                bindingHooks,
-                              ),
-                              runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs)),
+              ((decl) => {
+                if (_Str_startsWith("$", name)) {
+                  return rest;
+                } else {
+                  const $match = _Map_get(name, env);
+                  switch ($match._tag) {
+                    case "None": {
+                      return rest;
+                    }
+                    case "Some": {
+                      const { value: sc } = $match;
+                      const ty: Ty = qualifyTy(sc.ty, qualify);
+                      return _Array_prepend(
+                        decl(
+                          _Option_unwrapOr(
+                            bindingTsType(
+                              {
+                                vars: sc.vars,
+                                rvars: sc.rvars,
+                                ty: foldCalls(ty, value, (t: Ty) =>
+                                  foldAliasesAt(t, keys, aliases),
+                                ),
+                              },
+                              value,
+                              recs,
+                              bindingHooks,
                             ),
-                            sc,
+                            runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs)),
                           ),
-                          rest,
-                        );
-                      },
-                    ))(
+                          sc,
+                        ),
+                        rest,
+                      );
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                }
+              })(
                 _curry(
                   2,
                   (ts: string, sc) =>
@@ -780,22 +801,24 @@ const namedTypeImports = (stmts: Stmt[], body: string, quals: Map<string, string
     switch ($match._tag) {
       case "SImport": {
         const { names, from } = $match;
-        return ((_v) =>
-          _v.length === 0
-            ? ([] as string[])
-            : ((used) => [
-                `import type { ${_Str_join(
-                  ", ",
-                  map((n: Name) => n.name, used),
-                )} } from "${mochiDtsSpec(from)}";`,
-              ])(_v))(
-          filter(
-            (n: Name) =>
-              eq(_Map_get(n.name, quals), Some(n.name) as Option<string>) &&
-              _Str_contains(n.name, body),
-            names,
-          ),
+        const $match$ = filter(
+          (n: Name) =>
+            eq(_Map_get(n.name, quals), Some(n.name) as Option<string>) &&
+            _Str_contains(n.name, body),
+          names,
         );
+        if ($match$.length === 0) {
+          return [] as string[];
+        }
+        {
+          const used = $match$;
+          return [
+            `import type { ${_Str_join(
+              ", ",
+              map((n: Name) => n.name, used),
+            )} } from "${mochiDtsSpec(from)}";`,
+          ];
+        }
       }
       default: {
         return [] as string[];
@@ -1345,38 +1368,42 @@ const compileTargetsWith$ = (
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
         },
-      ]) =>
-        ((_v) =>
-          _v.length === 0
-            ? (Ok(_tuple(stmts, r)) as Result<
-                [
-                  Stmt[],
-                  {
-                    types: TypeAt[];
-                    stmts: Stmt[];
-                    env: Map<string, Scheme>;
-                    aliases: Map<string, AliasInfo>;
-                    letParams: TypeAt[];
-                    variants: Map<string, VariantInfo>;
-                  },
-                ],
-                Stamped[]
-              >)
-            : ((es) =>
-                Err(es) as Result<
-                  [
-                    Stmt[],
-                    {
-                      types: TypeAt[];
-                      stmts: Stmt[];
-                      env: Map<string, Scheme>;
-                      aliases: Map<string, AliasInfo>;
-                      letParams: TypeAt[];
-                      variants: Map<string, VariantInfo>;
-                    },
-                  ],
-                  Stamped[]
-                >)(_v))(singleFileErrors(stmts, r.types, opts)),
+      ]) => {
+        const $match = singleFileErrors(stmts, r.types, opts);
+        if ($match.length === 0) {
+          return Ok(_tuple(stmts, r)) as Result<
+            [
+              Stmt[],
+              {
+                types: TypeAt[];
+                stmts: Stmt[];
+                env: Map<string, Scheme>;
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              },
+            ],
+            Stamped[]
+          >;
+        }
+        {
+          const es = $match;
+          return Err(es) as Result<
+            [
+              Stmt[],
+              {
+                types: TypeAt[];
+                stmts: Stmt[];
+                env: Map<string, Scheme>;
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              },
+            ],
+            Stamped[]
+          >;
+        }
+      },
       typedProgramWith(src, opts),
     ),
   );

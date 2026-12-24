@@ -21,7 +21,6 @@ import {
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
@@ -65,62 +64,73 @@ import {
 } from "./code";
 import { tupleFields } from "./keys";
 import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll } from "./context";
-const patKind: (p: Pattern) => string = (p: Pattern) =>
-  ((_v) =>
-    _v._tag === "PUnit"
-      ? "unit pattern"
-      : _v._tag === "PStr"
-        ? "string pattern"
-        : _v._tag === "PTuple"
-          ? "tuple pattern"
-          : _v._tag === "PRecord"
-            ? "record pattern"
-            : _v._tag === "PArr"
-              ? "array pattern"
-              : _v._tag === "PList"
-                ? "list pattern"
-                : _v._tag === "PCtor" && _v.ns._tag === "Some"
-                  ? "qualified constructor pattern"
-                  : _v._tag === "PCtor" && _v.ns._tag === "None"
-                    ? (({ ctor: name }) =>
-                        `constructor pattern '${name}' (only on a variant of a known type)`)(
-                        _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                          ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                        },
-                      )
-                    : "pattern")(p);
-const orAll: (cs: number[][]) => number[] = (cs: number[][]) =>
-  ((_v) =>
-    _v.length === 0
-      ? [65, 0]
-      : _v.length === 1
-        ? (([c]) => c)(_v)
-        : _v.length >= 1
-          ? (([c, ...rest]) => concat(concat(concat(c, [4, 127, 65, 1, 5]), orAll(rest)), [11]))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(cs);
-const orPick = (plans: WasmPlan[], rep: WasmRep, code: (a: WasmPlan) => number[]): number[] =>
-  ((_v) =>
-    _v.length === 0
-      ? [0]
-      : _v.length === 1
-        ? (([pl]) => code(pl))(_v)
-        : _v.length >= 1
-          ? (([pl, ...rest]) =>
-              concat(
-                concat(
-                  concat(
-                    concat(concat(concat(andAll(pl.checks), [4]), valType(rep)), code(pl)),
-                    [5],
-                  ),
-                  orPick(rest, rep, code),
-                ),
-                [11],
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(plans);
+const patKind: (p: Pattern) => string = (p: Pattern) => {
+  const $match = p;
+  if ($match._tag === "PUnit") {
+    return "unit pattern";
+  }
+  if ($match._tag === "PStr") {
+    return "string pattern";
+  }
+  if ($match._tag === "PTuple") {
+    return "tuple pattern";
+  }
+  if ($match._tag === "PRecord") {
+    return "record pattern";
+  }
+  if ($match._tag === "PArr") {
+    return "array pattern";
+  }
+  if ($match._tag === "PList") {
+    return "list pattern";
+  }
+  if ($match._tag === "PCtor" && $match.ns._tag === "Some") {
+    return "qualified constructor pattern";
+  }
+  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+    const { ctor: name } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
+      ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+    };
+    return `constructor pattern '${name}' (only on a variant of a known type)`;
+  }
+  return "pattern";
+};
+const orAll: (cs: number[][]) => number[] = (cs: number[][]) => {
+  const $match = cs;
+  if ($match.length === 0) {
+    return [65, 0];
+  }
+  if ($match.length === 1) {
+    const [c] = $match;
+    return c;
+  }
+  if ($match.length >= 1) {
+    const [c, ...rest] = $match;
+    return concat(concat(concat(c, [4, 127, 65, 1, 5]), orAll(rest)), [11]);
+  }
+  throw new Error("non-exhaustive match");
+};
+const orPick = (plans: WasmPlan[], rep: WasmRep, code: (a: WasmPlan) => number[]): number[] => {
+  const $match = plans;
+  if ($match.length === 0) {
+    return [0];
+  }
+  if ($match.length === 1) {
+    const [pl] = $match;
+    return code(pl);
+  }
+  if ($match.length >= 1) {
+    const [pl, ...rest] = $match;
+    return concat(
+      concat(
+        concat(concat(concat(concat(andAll(pl.checks), [4]), valType(rep)), code(pl)), [5]),
+        orPick(rest, rep, code),
+      ),
+      [11],
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const orBinds: (plans: WasmPlan[]) => WasmBind[] = (plans: WasmPlan[]) => {
   const first: WasmBind[] = _Option_mapOr(
     [] as WasmBind[],
@@ -162,394 +172,326 @@ const patPlan$ = (
   p: Pattern,
   path: number[],
   rep: WasmRep,
-): Result<WasmPlan, HookErr[]> =>
-  ((_v) =>
-    _v._tag === "PTuple"
-      ? (({ elems: ps, span: sp }) =>
-          patPlan$(
-            ctx,
-            Ast.PRecord(
-              map(
-                (lq: [string, Pattern]) =>
-                  (([l, q]: [string, Pattern]) => ({ label: l, labelSpan: sp, pat: q }))(lq),
-                tupleFields(ps),
+): Result<WasmPlan, HookErr[]> => {
+  const $match = p;
+  if ($match._tag === "PTuple") {
+    const { elems: ps, span: sp } = $match;
+    return patPlan$(
+      ctx,
+      Ast.PRecord(
+        map(
+          (lq: [string, Pattern]) =>
+            (([l, q]: [string, Pattern]) => ({ label: l, labelSpan: sp, pat: q }))(lq),
+          tupleFields(ps),
+        ),
+        sp,
+      ),
+      path,
+      rep,
+    );
+  }
+  if ($match._tag === "PWild") {
+    return Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, HookErr[]>;
+  }
+  if ($match._tag === "PBind") {
+    const { name } = $match;
+    return Ok({
+      checks: [] as number[][],
+      binds: [{ name: name, path: path, rep: rep, slice: None as Option<WasmSlice> }],
+    }) as Result<WasmPlan, HookErr[]>;
+  }
+  if ($match._tag === "PAs") {
+    const { pat: inner, name } = $match;
+    return _Result_map(
+      (pl: WasmPlan) => ({
+        ...pl,
+        binds: concat(pl.binds, [
+          { name: name, path: path, rep: rep, slice: None as Option<WasmSlice> },
+        ]),
+      }),
+      patPlan$(ctx, inner, path, rep),
+    );
+  }
+  if ($match._tag === "PLit") {
+    const { value: v } = $match;
+    if (rep._tag === "RF64" || rep._tag === "RNever") {
+      return Ok({
+        checks: [concat(concat(concat(path, [68]), f64Bytes(v)), [97])],
+        binds: [] as WasmBind[],
+      }) as Result<WasmPlan, HookErr[]>;
+    }
+  }
+  if ($match._tag === "PBool") {
+    const { value: v } = $match;
+    if (rep._tag === "RI32" || rep._tag === "RNever") {
+      return Ok({ checks: [v ? path : concat(path, [69])], binds: [] as WasmBind[] }) as Result<
+        WasmPlan,
+        HookErr[]
+      >;
+    }
+  }
+  if ($match._tag === "PStr") {
+    const { value: v, span: sp } = $match;
+    if (rep._tag === "RStr" || rep._tag === "RNever") {
+      const $match$ = _tuple(strConst(ctx, v), _Map_get("equals", ctx.imports));
+      if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+        const [{ value: c }, { value: i }] = $match$ as [
+          Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,
+          Extract<[Option<number[]>, Option<number>][1], { _tag: "Some" }>,
+        ];
+        return Ok({
+          checks: [concat(concat(concat(path, c), [16]), uleb(i))],
+          binds: [] as WasmBind[],
+        }) as Result<WasmPlan, HookErr[]>;
+      }
+      return unsupported("string pattern (import missing)", sp) as Result<WasmPlan, HookErr[]>;
+    }
+  }
+  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+    const { args } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
+      ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+    };
+    if (rep._tag === "RNever") {
+      return _Result_flatMap(
+        (subs) =>
+          Ok({
+            checks: [] as number[][],
+            binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+          }) as Result<WasmPlan, HookErr[]>,
+        allOk(map((a: Pattern) => patPlan$(ctx, a, path, RNever as WasmRep), args)),
+      );
+    }
+  }
+  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+    const {
+      ctor: name,
+      args,
+      span: sp,
+    } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
+      ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+    };
+    const $match$ = ctorAt(ctx, name, rep);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: c } = $match$;
+        const field: number[] = concat(path, refCast(c.idx));
+        return _Result_flatMap(
+          (subs) =>
+            Ok({
+              checks: concat(
+                [
+                  concat(
+                    concat(concat(concat(path, structGet(c.base, 0)), [65]), sleb(c.tag)),
+                    [70],
+                  ),
+                ],
+                _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
               ),
-              sp,
+              binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+            }) as Result<WasmPlan, HookErr[]>,
+          allOk(
+            map(
+              (ja: [number, Pattern]) =>
+                (([j, a]: [number, Pattern]) =>
+                  patPlan$(
+                    ctx,
+                    a,
+                    concat(field, structGet(c.idx, j + 1)),
+                    _Option_unwrapOr(RF64 as WasmRep, _Array_get(j, c.fields)),
+                  ))(ja),
+              indexed(args),
             ),
-            path,
-            rep,
-          ))(_v)
-      : _v._tag === "PWild"
-        ? (Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, HookErr[]>)
-        : _v._tag === "PBind"
-          ? (({ name }) =>
+          ),
+        );
+      }
+      case "None": {
+        return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if ($match._tag === "PRecord") {
+    const { fields: pfs, span: sp } = $match;
+    const sub: (a: PatField) => Result<WasmPlan, HookErr[]> = (pf) => {
+      const $match$ = _tuple(rep, recOf(ctx, rep));
+      if ($match$[0]._tag === "RNever") {
+        return patPlan$(ctx, pf.pat, path, RNever as WasmRep);
+      }
+      if ($match$[1]._tag === "Some") {
+        const [, { value: r }] = $match$ as [
+          [WasmRep, Option<WasmRec>][0],
+          Extract<[WasmRep, Option<WasmRec>][1], { _tag: "Some" }>,
+        ];
+        const $match$$ = fieldOf(r, pf.label);
+        if ($match$$._tag === "Some") {
+          const {
+            value: [j, frep],
+          } = $match$$ as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
+          return patPlan$(ctx, pf.pat, concat(path, structGet(r.idx, j)), frep);
+        }
+        if ($match$$._tag === "None") {
+          return unsupported(`record pattern field '${pf.label}'`, pf.labelSpan) as Result<
+            WasmPlan,
+            HookErr[]
+          >;
+        }
+        throw new Error("non-exhaustive match");
+      }
+      return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
+    };
+    return _Result_flatMap(
+      (subs) =>
+        Ok({
+          checks: _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
+          binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+        }) as Result<WasmPlan, HookErr[]>,
+      allOk(map(sub, pfs)),
+    );
+  }
+  if ($match._tag === "PArr") {
+    const { elems, rest, span: sp } = $match;
+    const $match$ = _tuple(rep, arrOf(ctx, rep));
+    if ($match$[0]._tag === "RNever") {
+      return _Result_flatMap(
+        (subs) =>
+          _Result_flatMap(
+            (restBinds) =>
               Ok({
                 checks: [] as number[][],
-                binds: [{ name: name, path: path, rep: rep, slice: None as Option<WasmSlice> }],
-              }) as Result<WasmPlan, HookErr[]>)(_v)
-          : _v._tag === "PAs"
-            ? (({ pat: inner, name }) =>
-                _Result_map(
-                  (pl: WasmPlan) => ({
-                    ...pl,
-                    binds: concat(pl.binds, [
-                      { name: name, path: path, rep: rep, slice: None as Option<WasmSlice> },
+                binds: concat(
+                  _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+                  restBinds,
+                ),
+              }) as Result<WasmPlan, HookErr[]>,
+            ((_v) =>
+              _v._tag === "Some" && _v.value._tag === "PBind"
+                ? (({ value: { name } }) =>
+                    Ok([
+                      {
+                        name: name,
+                        path: path,
+                        rep: RNever as WasmRep,
+                        slice: None as Option<WasmSlice>,
+                      },
+                    ]) as Result<WasmBind[], HookErr[]>)(
+                    _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<Option<Pattern>, { _tag: "Some" }>["value"],
+                        { _tag: "PBind" }
+                      >;
+                    },
+                  )
+                : _v._tag === "Some" && _v.value._tag === "PWild"
+                  ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
+                  : _v._tag === "None"
+                    ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
+                    : _v._tag === "Some"
+                      ? (({ value: other }) =>
+                          unsupported("array rest pattern", patSpan(other)) as Result<
+                            WasmBind[],
+                            HookErr[]
+                          >)(_v)
+                      : (() => {
+                          throw new Error("non-exhaustive match");
+                        })())(rest),
+          ),
+        allOk(map((e: Pattern) => patPlan$(ctx, e, path, RNever as WasmRep), elems)),
+      );
+    }
+    if ($match$[1]._tag === "Some") {
+      const [, { value: a }] = $match$ as [
+        [WasmRep, Option<WasmArr>][0],
+        Extract<[WasmRep, Option<WasmArr>][1], { _tag: "Some" }>,
+      ];
+      const n: number = length(elems);
+      return _Result_flatMap(
+        (subs) =>
+          _Result_flatMap(
+            (restBinds) =>
+              Ok({
+                checks: concat(
+                  [
+                    concat(concat(concat(concat(path, arrLen), [65]), sleb(n)), [
+                      _Option_isSome(rest) ? 79 : 70,
                     ]),
-                  }),
-                  patPlan$(ctx, inner, path, rep),
-                ))(_v)
-            : _v._tag === "PLit" &&
-                (({ value: v }) => rep._tag === "RF64" || rep._tag === "RNever")(_v)
-              ? (({ value: v }) =>
-                  Ok({
-                    checks: [concat(concat(concat(path, [68]), f64Bytes(v)), [97])],
-                    binds: [] as WasmBind[],
-                  }) as Result<WasmPlan, HookErr[]>)(_v)
-              : _v._tag === "PBool" &&
-                  (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v)
-                ? (({ value: v }) =>
-                    Ok({
-                      checks: [v ? path : concat(path, [69])],
-                      binds: [] as WasmBind[],
-                    }) as Result<WasmPlan, HookErr[]>)(_v)
-                : _v._tag === "PStr" &&
-                    (({ value: v, span: sp }) => rep._tag === "RStr" || rep._tag === "RNever")(_v)
-                  ? (({ value: v, span: sp }) =>
-                      ((_v) =>
-                        _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                          ? (([{ value: c }, { value: i }]) =>
-                              Ok({
-                                checks: [concat(concat(concat(path, c), [16]), uleb(i))],
-                                binds: [] as WasmBind[],
-                              }) as Result<WasmPlan, HookErr[]>)(
-                              _v as [
-                                Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,
-                                Extract<[Option<number[]>, Option<number>][1], { _tag: "Some" }>,
-                              ],
-                            )
-                          : (unsupported("string pattern (import missing)", sp) as Result<
-                              WasmPlan,
-                              HookErr[]
-                            >))(_tuple(strConst(ctx, v), _Map_get("equals", ctx.imports))))(_v)
-                  : _v._tag === "PCtor" &&
-                      _v.ns._tag === "None" &&
-                      (({ args }) => rep._tag === "RNever")(
-                        _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                          ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                        },
-                      )
-                    ? (({ args }) =>
-                        _Result_flatMap(
-                          (subs) =>
-                            Ok({
-                              checks: [] as number[][],
-                              binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                            }) as Result<WasmPlan, HookErr[]>,
-                          allOk(
-                            map((a: Pattern) => patPlan$(ctx, a, path, RNever as WasmRep), args),
-                          ),
-                        ))(
-                        _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                          ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                        },
-                      )
-                    : _v._tag === "PCtor" && _v.ns._tag === "None"
-                      ? (({ ctor: name, args, span: sp }) =>
-                          _Option_match(
-                            ctorAt(ctx, name, rep),
-                            () => unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>,
-                            (c) => {
-                              const field: number[] = concat(path, refCast(c.idx));
-                              return _Result_flatMap(
-                                (subs) =>
-                                  Ok({
-                                    checks: concat(
-                                      [
-                                        concat(
-                                          concat(
-                                            concat(concat(path, structGet(c.base, 0)), [65]),
-                                            sleb(c.tag),
-                                          ),
-                                          [70],
-                                        ),
-                                      ],
-                                      _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
-                                    ),
-                                    binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                  }) as Result<WasmPlan, HookErr[]>,
-                                allOk(
-                                  map(
-                                    (ja: [number, Pattern]) =>
-                                      (([j, a]: [number, Pattern]) =>
-                                        patPlan$(
-                                          ctx,
-                                          a,
-                                          concat(field, structGet(c.idx, j + 1)),
-                                          _Option_unwrapOr(
-                                            RF64 as WasmRep,
-                                            _Array_get(j, c.fields),
-                                          ),
-                                        ))(ja),
-                                    indexed(args),
-                                  ),
-                                ),
-                              );
-                            },
-                          ))(
-                          _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                            ns: Extract<
-                              Extract<Pattern, { _tag: "PCtor" }>["ns"],
-                              { _tag: "None" }
-                            >;
+                  ],
+                  _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
+                ),
+                binds: concat(
+                  _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+                  restBinds,
+                ),
+              }) as Result<WasmPlan, HookErr[]>,
+            ((_v) =>
+              _v._tag === "None"
+                ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
+                : _v._tag === "Some" && _v.value._tag === "PWild"
+                  ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
+                  : _v._tag === "Some" && _v.value._tag === "PBind"
+                    ? (({ value: { name } }) =>
+                        Ok([
+                          {
+                            name: name,
+                            path: path,
+                            rep: RRef(a.idx),
+                            slice: Some({
+                              from: concat([65], sleb(n)),
+                              arr: a.idx,
+                            }) as Option<WasmSlice>,
                           },
-                        )
-                      : _v._tag === "PRecord"
-                        ? (({ fields: pfs, span: sp }) =>
-                            ((sub: (a: PatField) => Result<WasmPlan, HookErr[]>) =>
-                              _Result_flatMap(
-                                (subs) =>
-                                  Ok({
-                                    checks: _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
-                                    binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                  }) as Result<WasmPlan, HookErr[]>,
-                                allOk(map(sub, pfs)),
-                              ))((pf) =>
-                              ((_v) =>
-                                _v[0]._tag === "RNever"
-                                  ? patPlan$(ctx, pf.pat, path, RNever as WasmRep)
-                                  : _v[1]._tag === "Some"
-                                    ? (([, { value: r }]) =>
-                                        ((_v) =>
-                                          _v._tag === "Some"
-                                            ? (({ value: [j, frep] }) =>
-                                                patPlan$(
-                                                  ctx,
-                                                  pf.pat,
-                                                  concat(path, structGet(r.idx, j)),
-                                                  frep,
-                                                ))(
-                                                _v as Extract<
-                                                  Option<[number, WasmRep]>,
-                                                  { _tag: "Some" }
-                                                >,
-                                              )
-                                            : _v._tag === "None"
-                                              ? (unsupported(
-                                                  `record pattern field '${pf.label}'`,
-                                                  pf.labelSpan,
-                                                ) as Result<WasmPlan, HookErr[]>)
-                                              : (() => {
-                                                  throw new Error("non-exhaustive match");
-                                                })())(fieldOf(r, pf.label)))(
-                                        _v as [
-                                          [WasmRep, Option<WasmRec>][0],
-                                          Extract<[WasmRep, Option<WasmRec>][1], { _tag: "Some" }>,
-                                        ],
-                                      )
-                                    : (unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>))(
-                                _tuple(rep, recOf(ctx, rep)),
-                              ),
-                            ))(_v)
-                        : _v._tag === "PArr"
-                          ? (({ elems, rest, span: sp }) =>
-                              ((_v) =>
-                                _v[0]._tag === "RNever"
-                                  ? _Result_flatMap(
-                                      (subs) =>
-                                        _Result_flatMap(
-                                          (restBinds) =>
-                                            Ok({
-                                              checks: [] as number[][],
-                                              binds: concat(
-                                                _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                                restBinds,
-                                              ),
-                                            }) as Result<WasmPlan, HookErr[]>,
-                                          ((_v) =>
-                                            _v._tag === "Some" && _v.value._tag === "PBind"
-                                              ? (({ value: { name } }) =>
-                                                  Ok([
-                                                    {
-                                                      name: name,
-                                                      path: path,
-                                                      rep: RNever as WasmRep,
-                                                      slice: None as Option<WasmSlice>,
-                                                    },
-                                                  ]) as Result<WasmBind[], HookErr[]>)(
-                                                  _v as Extract<
-                                                    Option<Pattern>,
-                                                    { _tag: "Some" }
-                                                  > & {
-                                                    value: Extract<
-                                                      Extract<
-                                                        Option<Pattern>,
-                                                        { _tag: "Some" }
-                                                      >["value"],
-                                                      { _tag: "PBind" }
-                                                    >;
-                                                  },
-                                                )
-                                              : _v._tag === "Some" && _v.value._tag === "PWild"
-                                                ? (Ok([] as WasmBind[]) as Result<
-                                                    WasmBind[],
-                                                    HookErr[]
-                                                  >)
-                                                : _v._tag === "None"
-                                                  ? (Ok([] as WasmBind[]) as Result<
-                                                      WasmBind[],
-                                                      HookErr[]
-                                                    >)
-                                                  : _v._tag === "Some"
-                                                    ? (({ value: other }) =>
-                                                        unsupported(
-                                                          "array rest pattern",
-                                                          patSpan(other),
-                                                        ) as Result<WasmBind[], HookErr[]>)(_v)
-                                                    : (() => {
-                                                        throw new Error("non-exhaustive match");
-                                                      })())(rest),
-                                        ),
-                                      allOk(
-                                        map(
-                                          (e: Pattern) => patPlan$(ctx, e, path, RNever as WasmRep),
-                                          elems,
-                                        ),
-                                      ),
-                                    )
-                                  : _v[1]._tag === "Some"
-                                    ? (([, { value: a }]) =>
-                                        ((n: number) =>
-                                          _Result_flatMap(
-                                            (subs) =>
-                                              _Result_flatMap(
-                                                (restBinds) =>
-                                                  Ok({
-                                                    checks: concat(
-                                                      [
-                                                        concat(
-                                                          concat(
-                                                            concat(concat(path, arrLen), [65]),
-                                                            sleb(n),
-                                                          ),
-                                                          [_Option_isSome(rest) ? 79 : 70],
-                                                        ),
-                                                      ],
-                                                      _Array_flatMap(
-                                                        (pl: WasmPlan) => pl.checks,
-                                                        subs,
-                                                      ),
-                                                    ),
-                                                    binds: concat(
-                                                      _Array_flatMap(
-                                                        (pl: WasmPlan) => pl.binds,
-                                                        subs,
-                                                      ),
-                                                      restBinds,
-                                                    ),
-                                                  }) as Result<WasmPlan, HookErr[]>,
-                                                ((_v) =>
-                                                  _v._tag === "None"
-                                                    ? (Ok([] as WasmBind[]) as Result<
-                                                        WasmBind[],
-                                                        HookErr[]
-                                                      >)
-                                                    : _v._tag === "Some" &&
-                                                        _v.value._tag === "PWild"
-                                                      ? (Ok([] as WasmBind[]) as Result<
-                                                          WasmBind[],
-                                                          HookErr[]
-                                                        >)
-                                                      : _v._tag === "Some" &&
-                                                          _v.value._tag === "PBind"
-                                                        ? (({ value: { name } }) =>
-                                                            Ok([
-                                                              {
-                                                                name: name,
-                                                                path: path,
-                                                                rep: RRef(a.idx),
-                                                                slice: Some({
-                                                                  from: concat([65], sleb(n)),
-                                                                  arr: a.idx,
-                                                                }) as Option<WasmSlice>,
-                                                              },
-                                                            ]) as Result<WasmBind[], HookErr[]>)(
-                                                            _v as Extract<
-                                                              Option<Pattern>,
-                                                              { _tag: "Some" }
-                                                            > & {
-                                                              value: Extract<
-                                                                Extract<
-                                                                  Option<Pattern>,
-                                                                  { _tag: "Some" }
-                                                                >["value"],
-                                                                { _tag: "PBind" }
-                                                              >;
-                                                            },
-                                                          )
-                                                        : _v._tag === "Some"
-                                                          ? (({ value: other }) =>
-                                                              unsupported(
-                                                                "array rest pattern",
-                                                                patSpan(other),
-                                                              ) as Result<WasmBind[], HookErr[]>)(
-                                                              _v,
-                                                            )
-                                                          : (() => {
-                                                              throw new Error(
-                                                                "non-exhaustive match",
-                                                              );
-                                                            })())(rest),
-                                              ),
-                                            allOk(
-                                              map(
-                                                (je: [number, Pattern]) =>
-                                                  (([j, e]: [number, Pattern]) =>
-                                                    patPlan$(
-                                                      ctx,
-                                                      e,
-                                                      concat(
-                                                        concat(concat(path, [65]), sleb(j)),
-                                                        arrGet(a),
-                                                      ),
-                                                      a.elem,
-                                                    ))(je),
-                                                indexed(elems),
-                                              ),
-                                            ),
-                                          ))(length(elems)))(
-                                        _v as [
-                                          [WasmRep, Option<WasmArr>][0],
-                                          Extract<[WasmRep, Option<WasmArr>][1], { _tag: "Some" }>,
-                                        ],
-                                      )
-                                    : (unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>))(
-                                _tuple(rep, arrOf(ctx, rep)),
-                              ))(_v)
-                          : _v._tag === "POr"
-                            ? (({ alts }) =>
-                                _Result_flatMap(
-                                  (plans) =>
-                                    ((binds: WasmBind[]) =>
-                                      _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
-                                        ? (Ok({ checks: [] as number[][], binds: binds }) as Result<
-                                            WasmPlan,
-                                            HookErr[]
-                                          >)
-                                        : (Ok({
-                                            checks: [
-                                              orAll(
-                                                map((pl: WasmPlan) => andAll(pl.checks), plans),
-                                              ),
-                                            ],
-                                            binds: binds,
-                                          }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
-                                  allOk(map((a: Pattern) => patPlan$(ctx, a, path, rep), alts)),
-                                ))(_v)
-                            : ((other) =>
-                                unsupported(patKind(other), patSpan(other)) as Result<
-                                  WasmPlan,
-                                  HookErr[]
-                                >)(_v))(p);
+                        ]) as Result<WasmBind[], HookErr[]>)(
+                        _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
+                          value: Extract<
+                            Extract<Option<Pattern>, { _tag: "Some" }>["value"],
+                            { _tag: "PBind" }
+                          >;
+                        },
+                      )
+                    : _v._tag === "Some"
+                      ? (({ value: other }) =>
+                          unsupported("array rest pattern", patSpan(other)) as Result<
+                            WasmBind[],
+                            HookErr[]
+                          >)(_v)
+                      : (() => {
+                          throw new Error("non-exhaustive match");
+                        })())(rest),
+          ),
+        allOk(
+          map(
+            (je: [number, Pattern]) =>
+              (([j, e]: [number, Pattern]) =>
+                patPlan$(ctx, e, concat(concat(concat(path, [65]), sleb(j)), arrGet(a)), a.elem))(
+                je,
+              ),
+            indexed(elems),
+          ),
+        ),
+      );
+    }
+    return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
+  }
+  if ($match._tag === "POr") {
+    const { alts } = $match;
+    return _Result_flatMap(
+      (plans) =>
+        ((binds: WasmBind[]) =>
+          _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
+            ? (Ok({ checks: [] as number[][], binds: binds }) as Result<WasmPlan, HookErr[]>)
+            : (Ok({
+                checks: [orAll(map((pl: WasmPlan) => andAll(pl.checks), plans))],
+                binds: binds,
+              }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
+      allOk(map((a: Pattern) => patPlan$(ctx, a, path, rep), alts)),
+    );
+  }
+  {
+    const other = $match;
+    return unsupported(patKind(other), patSpan(other)) as Result<WasmPlan, HookErr[]>;
+  }
+};
 export const patPlan: _Curry<
   [ctx: WasmCtx, p: Pattern, path: number[], rep: WasmRep],
   Result<WasmPlan, HookErr[]>
@@ -636,67 +578,60 @@ export const dispatch: <A>(
   n: number,
 ) => number[] = _curry(
   5,
-  <A>(ctx: WasmCtx, arms: ({ pattern: Pattern } & A)[], slot: number, srep: WasmRep, n: number) =>
-    ((_v) =>
-      _v[0]._tag === "RRef" && _v[1]._tag === "Some"
-        ? (([{ base }, { value: count }]) =>
-            ((firstArm: (a: number) => number) =>
-              ((targets: number[][]) =>
-                concat(
-                  concat(
-                    concat(concat(concat([32], uleb(slot)), structGet(base, 0)), [14]),
-                    vec(targets),
-                  ),
-                  uleb(n),
-                ))(
-                (() => {
-                  let t: number = 0;
-                  const acc: number[][] = [] as number[][];
-                  while (true) {
-                    if (t === count) {
-                      return acc;
-                    } else {
-                      const $recur0: number = t + 1;
-                      acc.push(uleb(firstArm(t)));
-                      t = $recur0;
-                      continue;
-                    }
-                  }
-                })(),
-              ))((t: number) => {
-              let k: number = 0;
-              while (true) {
-                if (Number.isInteger(k) && k >= 0 && k < arms.length) {
-                  {
-                    const $loopMatch = arms[k];
-                    {
-                      const a = $loopMatch;
-                      if (canMatch(ctx, a.pattern, srep, t)) {
-                        return k;
-                      } else {
-                        k = k + 1;
-                        continue;
-                      }
-                    }
-                  }
+  <A>(ctx: WasmCtx, arms: ({ pattern: Pattern } & A)[], slot: number, srep: WasmRep, n: number) => {
+    const $match = _tuple(
+      srep,
+      _Array_head(
+        _Array_flatMap((a: { pattern: Pattern } & A) => headCount(ctx, a.pattern, srep), arms),
+      ),
+    );
+    if ($match[0]._tag === "RRef" && $match[1]._tag === "Some") {
+      const [{ base }, { value: count }] = $match as [
+        Extract<[WasmRep, Option<number>][0], { _tag: "RRef" }>,
+        Extract<[WasmRep, Option<number>][1], { _tag: "Some" }>,
+      ];
+      const firstArm: (a: number) => number = (t: number) => {
+        let k: number = 0;
+        while (true) {
+          if (Number.isInteger(k) && k >= 0 && k < arms.length) {
+            {
+              const $loopMatch = arms[k];
+              {
+                const a = $loopMatch;
+                if (canMatch(ctx, a.pattern, srep, t)) {
+                  return k;
                 } else {
-                  return n;
+                  k = k + 1;
+                  continue;
                 }
               }
-            }))(
-            _v as [
-              Extract<[WasmRep, Option<number>][0], { _tag: "RRef" }>,
-              Extract<[WasmRep, Option<number>][1], { _tag: "Some" }>,
-            ],
-          )
-        : ([] as number[]))(
-      _tuple(
-        srep,
-        _Array_head(
-          _Array_flatMap((a: { pattern: Pattern } & A) => headCount(ctx, a.pattern, srep), arms),
-        ),
-      ),
-    ),
+            }
+          } else {
+            return n;
+          }
+        }
+      };
+      const targets: number[][] = (() => {
+        let t: number = 0;
+        const acc: number[][] = [] as number[][];
+        while (true) {
+          if (t === count) {
+            return acc;
+          } else {
+            const $recur0: number = t + 1;
+            acc.push(uleb(firstArm(t)));
+            t = $recur0;
+            continue;
+          }
+        }
+      })();
+      return concat(
+        concat(concat(concat(concat([32], uleb(slot)), structGet(base, 0)), [14]), vec(targets)),
+        uleb(n),
+      );
+    }
+    return [] as number[];
+  },
 );
 const bindCode$ = (b: WasmBind, slot: number): number[] => {
   const $match = b.slice;

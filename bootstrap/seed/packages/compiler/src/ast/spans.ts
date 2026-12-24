@@ -121,24 +121,33 @@ const endsAt = (es: Expr[], sp: Span): boolean =>
 /**
  * What a `let` binds a name in: its body, for each form of `let`.
  */
-const letBody: (e: Expr) => Option<Expr> = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ELetIn"
-      ? (({ body }) => Some(body) as Option<Expr>)(_v)
-      : _v._tag === "ELetBind"
-        ? (({ body }) => Some(body) as Option<Expr>)(_v)
-        : _v._tag === "ECall" &&
-            _v.fn._tag === "ELambda" &&
-            _v.fn.params.length === 1 &&
-            _v.args.length === 1 &&
-            _v.origin._tag === "None"
-          ? (({ fn: { body } }) => Some(body) as Option<Expr>)(
-              _v as Extract<Expr, { _tag: "ECall" }> & {
-                fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
-                origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-              },
-            )
-          : (None as Option<Expr>))(e);
+const letBody: (e: Expr) => Option<Expr> = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ELetIn") {
+    const { body } = $match;
+    return Some(body) as Option<Expr>;
+  }
+  if ($match._tag === "ELetBind") {
+    const { body } = $match;
+    return Some(body) as Option<Expr>;
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ELambda" &&
+    $match.fn.params.length === 1 &&
+    $match.args.length === 1 &&
+    $match.origin._tag === "None"
+  ) {
+    const {
+      fn: { body },
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    return Some(body) as Option<Expr>;
+  }
+  return None as Option<Expr>;
+};
 /**
  * The statements after `let x = v;`, where `e` is the body of that `let`
  * (ADR 0272); `None` when the source has `in`. The parser keeps them in a

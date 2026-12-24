@@ -316,6 +316,7 @@ What else was on the table and why not.
 | [0282](0282-a-subset-of-mochi-gives-a-shader.md) | A subset of Mochi gives a shader | Accepted |
 | [0283](0283-the-compiler-supplies-mochi-gpu.md) | The compiler supplies the module `mochi:gpu` | Accepted |
 | [0284](0284-the-compiler-puts-the-text-of-a-shader-in-place-of-the-call.md) | The compiler puts the text of a shader in the place of the call | Accepted |
+| [0285](0285-a-tail-match-prints-as-statements.md) | A tail match prints as statements | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

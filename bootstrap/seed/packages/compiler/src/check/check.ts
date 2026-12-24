@@ -55,19 +55,23 @@ export const checkWith: <A>(
   quals: Map<string, { types: Set<string> } & A>,
 ) => Result<Stmt[], PErr> = _curry(
   3,
-  <A>(stmts: Stmt[], imported: Registry, quals: Map<string, { types: Set<string> } & A>) =>
-    ((_v) =>
-      _v._tag === "Err" && _v.error.length >= 1
-        ? (({ error: [e] }) => Err(e) as Result<Stmt[], PErr>)(
-            _v as Extract<Result<Stmt[], PErr[]>, { _tag: "Err" }>,
-          )
-        : _v._tag === "Err"
-          ? (Ok(stmts) as Result<Stmt[], PErr>)
-          : _v._tag === "Ok"
-            ? (({ value: checked }) => Ok(checked) as Result<Stmt[], PErr>)(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(checkAllWith(stmts, imported, quals)),
+  <A>(stmts: Stmt[], imported: Registry, quals: Map<string, { types: Set<string> } & A>) => {
+    const $match = checkAllWith(stmts, imported, quals);
+    if ($match._tag === "Err" && $match.error.length >= 1) {
+      const {
+        error: [e],
+      } = $match as Extract<Result<Stmt[], PErr[]>, { _tag: "Err" }>;
+      return Err(e) as Result<Stmt[], PErr>;
+    }
+    if ($match._tag === "Err") {
+      return Ok(stmts) as Result<Stmt[], PErr>;
+    }
+    if ($match._tag === "Ok") {
+      const { value: checked } = $match;
+      return Ok(checked) as Result<Stmt[], PErr>;
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 export const checkAll: (stmts: Stmt[]) => Result<Stmt[], PErr[]> = (stmts: Stmt[]) =>
   checkAllWith(

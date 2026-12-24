@@ -4,19 +4,27 @@ import { _Str_chars, _Str_fromCode, _Str_join, _curry, _keyOf, map } from "@moch
 
 import * as Ast from "../ast/ast";
 const cr: string = _Str_fromCode(13);
-const escChar: (c: string) => string = (c: string) =>
-  ((_v) =>
-    _v === "\\"
-      ? "\\\\"
-      : _v === '"'
-        ? '\\"'
-        : _v === "\n"
-          ? "\\n"
-          : _v === "\t"
-            ? "\\t"
-            : c === cr
-              ? "\\r"
-              : c)(c);
+const escChar: (c: string) => string = (c: string) => {
+  const $match = c;
+  if ($match === "\\") {
+    return "\\\\";
+  }
+  if ($match === '"') {
+    return '\\"';
+  }
+  if ($match === "\n") {
+    return "\\n";
+  }
+  if ($match === "\t") {
+    return "\\t";
+  }
+  {
+    if (c === cr) {
+      return "\\r";
+    }
+  }
+  return c;
+};
 export const jsStringLit: (s: string) => string = (s: string) =>
   `"${_Str_join("", map(escChar, _Str_chars(s)))}"`;
 export const litValue: (p: Pattern) => string = (p: Pattern) => {

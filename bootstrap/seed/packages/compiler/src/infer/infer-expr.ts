@@ -55,7 +55,6 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
-  _Result_match,
   _Set_has,
   _Str_contains,
   _Str_length,
@@ -210,16 +209,24 @@ const unifyRecurArgsFrom = (
     case "Some": {
       const { value: a } = $match;
       return _Result_flatMap(
-        ([at, st1]) =>
-          _Option_match(
-            _Array_get(i, frame),
-            () => unifyRecurArgsFrom(ctx, args, frame, i + 1, st1),
-            (pt) =>
-              _Result_flatMap(
+        ([at, st1]) => {
+          const $match$ = _Array_get(i, frame);
+          switch ($match$._tag) {
+            case "None": {
+              return unifyRecurArgsFrom(ctx, args, frame, i + 1, st1);
+            }
+            case "Some": {
+              const { value: pt } = $match$;
+              return _Result_flatMap(
                 (st2) => unifyRecurArgsFrom(ctx, args, frame, i + 1, st2),
                 unifyAt(ctx, at, pt, st1, exprSpan(a)),
-              ),
-          ),
+              );
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
         inferExpr$(ctx, a, st),
       );
     }
@@ -228,22 +235,21 @@ const unifyRecurArgsFrom = (
     }
   }
 };
-const inferRecur = (ctx: Ctx, args: Expr[], sp: SpanAt, st: St): Result<[Ty, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Err(typeErr("'recur' is only legal inside a loop body", sp)) as Result<[Ty, St], IErr>)
-      : _v.length >= 1
-        ? (([frame]) =>
-            _Result_flatMap(
-              (st1) =>
-                (([t, st2]: [Ty, St]) => Ok(_tuple(t, st2)) as Result<[Ty, St], IErr>)(
-                  freshVar(st1),
-                ),
-              unifyRecurArgsFrom(ctx, args, frame, 0, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(ctx.loopStack);
+const inferRecur = (ctx: Ctx, args: Expr[], sp: SpanAt, st: St): Result<[Ty, St], IErr> => {
+  const $match = ctx.loopStack;
+  if ($match.length === 0) {
+    return Err(typeErr("'recur' is only legal inside a loop body", sp)) as Result<[Ty, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [frame] = $match;
+    return _Result_flatMap(
+      (st1) =>
+        (([t, st2]: [Ty, St]) => Ok(_tuple(t, st2)) as Result<[Ty, St], IErr>)(freshVar(st1)),
+      unifyRecurArgsFrom(ctx, args, frame, 0, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const rowHasOptional: (row: Row) => boolean = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
@@ -306,156 +312,173 @@ const labFieldsFrom = (
   env: Map<string, Scheme>,
   vars: Map<string, Ty>,
   st: St,
-): Result<[{ name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(
-          _tuple([] as { name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], st),
-        ) as Result<
-          [{ name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], St],
-          IErr
-        >)
-      : _v.length >= 1
-        ? (([lab, ...rest]) =>
-            ((_v) =>
-              _v._tag === "LPSpanned"
-                ? (({ param: inner }) => labFieldsFrom(ctx, [inner, ...rest], env, vars, st))(_v)
-                : _v._tag === "LPLabeled"
-                  ? (({ name, annot, optional, defaultValue }) =>
-                      (([fieldT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-                        _Result_flatMap(
-                          ([fieldT1, st2]) =>
-                            ((bodyT: Ty) =>
-                              ((omittable: boolean) =>
-                                _Result_flatMap(
-                                  ([fields, stN]) =>
-                                    Ok(
-                                      _tuple(
-                                        _Array_prepend(
-                                          {
-                                            name: name,
-                                            fieldType: fieldT1,
-                                            omittable: omittable,
-                                            bodyType: bodyT,
-                                          },
-                                          fields,
-                                        ),
-                                        stN,
-                                      ),
-                                    ) as Result<
-                                      [
-                                        {
-                                          name: string;
-                                          fieldType: Ty;
-                                          omittable: boolean;
-                                          bodyType: Ty;
-                                        }[],
-                                        St,
-                                      ],
-                                      IErr
-                                    >,
-                                  labFieldsFrom(ctx, rest, env, vars1, st2),
-                                ))(
-                                optional ||
-                                  _Option_match(
-                                    defaultValue,
-                                    () => false,
-                                    () => true,
-                                  ),
-                              ))(
-                              _Option_match(
-                                defaultValue,
-                                () => (optional ? tCon("Option", [fieldT1]) : fieldT1),
-                                () => fieldT1,
-                              ),
-                            ),
-                          _Option_match(
-                            defaultValue,
-                            () => Ok(_tuple(fieldT, st1)) as Result<[Ty, St], IErr>,
-                            (d) =>
-                              _Result_flatMap(
-                                ([dt, s2]) =>
-                                  _Option_match(
-                                    annot,
-                                    () => {
-                                      const widened: Ty = widenLits(zonk(dt, s2));
-                                      return _Result_flatMap(
-                                        (s3) => Ok(_tuple(widened, s3)) as Result<[Ty, St], IErr>,
-                                        unifyAt(ctx, fieldT, widened, s2, exprSpan(d)),
-                                      );
-                                    },
-                                    () =>
-                                      _Result_flatMap(
-                                        (s3) => Ok(_tuple(fieldT, s3)) as Result<[Ty, St], IErr>,
-                                        fitsAt(ctx, dt, fieldT, s2, exprSpan(d)),
-                                      ),
-                                  ),
-                                inferExpr$(withEnv(ctx, env), d, st1),
-                              ),
+): Result<[{ name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], St], IErr> => {
+  const $match = labs;
+  if ($match.length === 0) {
+    return Ok(
+      _tuple([] as { name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], st),
+    ) as Result<[{ name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [lab, ...rest] = $match;
+    const $match$ = lab;
+    switch ($match$._tag) {
+      case "LPSpanned": {
+        const { param: inner } = $match$;
+        return labFieldsFrom(ctx, [inner, ...rest], env, vars, st);
+      }
+      case "LPLabeled": {
+        const { name, annot, optional, defaultValue } = $match$;
+        return (([fieldT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
+          _Result_flatMap(
+            ([fieldT1, st2]) =>
+              ((bodyT: Ty) =>
+                ((omittable: boolean) =>
+                  _Result_flatMap(
+                    ([fields, stN]) =>
+                      Ok(
+                        _tuple(
+                          _Array_prepend(
+                            {
+                              name: name,
+                              fieldType: fieldT1,
+                              omittable: omittable,
+                              bodyType: bodyT,
+                            },
+                            fields,
                           ),
-                        ))(
-                        _Option_match(
-                          annot,
-                          () => (([t, s1]: [Ty, St]) => _tuple(t, vars, s1))(freshVar(st)),
-                          (te) => lowerAnnot(ctx, te, vars, st),
+                          stN,
                         ),
-                      ))(_v)
-                  : labFieldsFrom(ctx, rest, env, vars, st))(lab))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(labs);
+                      ) as Result<
+                        [{ name: string; fieldType: Ty; omittable: boolean; bodyType: Ty }[], St],
+                        IErr
+                      >,
+                    labFieldsFrom(ctx, rest, env, vars1, st2),
+                  ))(
+                  optional ||
+                    _Option_match(
+                      defaultValue,
+                      () => false,
+                      () => true,
+                    ),
+                ))(
+                _Option_match(
+                  defaultValue,
+                  () => (optional ? tCon("Option", [fieldT1]) : fieldT1),
+                  () => fieldT1,
+                ),
+              ),
+            _Option_match(
+              defaultValue,
+              () => Ok(_tuple(fieldT, st1)) as Result<[Ty, St], IErr>,
+              (d) =>
+                _Result_flatMap(
+                  ([dt, s2]) => {
+                    const $match$$ = annot;
+                    switch ($match$$._tag) {
+                      case "Some": {
+                        return _Result_flatMap(
+                          (s3) => Ok(_tuple(fieldT, s3)) as Result<[Ty, St], IErr>,
+                          fitsAt(ctx, dt, fieldT, s2, exprSpan(d)),
+                        );
+                      }
+                      case "None": {
+                        const widened: Ty = widenLits(zonk(dt, s2));
+                        return _Result_flatMap(
+                          (s3) => Ok(_tuple(widened, s3)) as Result<[Ty, St], IErr>,
+                          unifyAt(ctx, fieldT, widened, s2, exprSpan(d)),
+                        );
+                      }
+                      default: {
+                        throw new Error("non-exhaustive match");
+                      }
+                    }
+                  },
+                  inferExpr$(withEnv(ctx, env), d, st1),
+                ),
+            ),
+          ))(
+          _Option_match(
+            annot,
+            () => (([t, s1]: [Ty, St]) => _tuple(t, vars, s1))(freshVar(st)),
+            (te) => lowerAnnot(ctx, te, vars, st),
+          ),
+        );
+      }
+      default: {
+        return labFieldsFrom(ctx, rest, env, vars, st);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferCallArgs = (
   ctx: Ctx,
   fnT: Ty,
   args: Expr[],
   st: St,
   callSpan: SpanAt,
-): Result<[Ty, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(fnT, st)) as Result<[Ty, St], IErr>)
-      : _v.length >= 1
-        ? (([arg, ...rest]) =>
-            _Result_flatMap(
-              ([argT, st1]) =>
-                ((_v) =>
-                  _v._tag === "TyFn"
-                    ? (({ from: fromT, to: toT }) =>
-                        hasOptionalField(fromT, st1)
-                          ? _Result_flatMap(
-                              (st2) => inferCallArgs(ctx, toT, rest, st2, callSpan),
-                              fitsAt(ctx, argT, fromT, st1, exprSpan(arg)),
-                            )
-                          : (([resultT, st2]: [Ty, St]) =>
-                              _Result_flatMap(
-                                (st3) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
-                                unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
-                              ))(freshVar(st1)))(_v)
-                    : (([resultT, st2]: [Ty, St]) =>
-                        _Result_flatMap(
-                          (st3) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
-                          unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
-                        ))(freshVar(st1)))(resolve(fnT, st1)),
-              inferExpr$(ctx, arg, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(args);
+): Result<[Ty, St], IErr> => {
+  const $match = args;
+  if ($match.length === 0) {
+    return Ok(_tuple(fnT, st)) as Result<[Ty, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [arg, ...rest] = $match;
+    return _Result_flatMap(
+      ([argT, st1]) => {
+        const $match$ = resolve(fnT, st1);
+        switch ($match$._tag) {
+          case "TyFn": {
+            const { from: fromT, to: toT } = $match$;
+            return hasOptionalField(fromT, st1)
+              ? _Result_flatMap(
+                  (st2) => inferCallArgs(ctx, toT, rest, st2, callSpan),
+                  fitsAt(ctx, argT, fromT, st1, exprSpan(arg)),
+                )
+              : (([resultT, st2]: [Ty, St]) =>
+                  _Result_flatMap(
+                    (st3) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
+                    unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
+                  ))(freshVar(st1));
+          }
+          default: {
+            return (([resultT, st2]: [Ty, St]) =>
+              _Result_flatMap(
+                (st3) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
+                unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
+              ))(freshVar(st1));
+          }
+        }
+      },
+      inferExpr$(ctx, arg, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
   _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
-const reachesList: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "List"
-      ? true
-      : _v._tag === "TyCon" && _v.name === "Task"
-        ? false
-        : _v._tag === "TyCon" && _v.name === "Promise"
-          ? false
-          : _v._tag === "TyCon"
-            ? (({ args: targs }) => _Array_some(reachesList, targs))(_v)
-            : _v._tag === "TyRecord"
-              ? (({ row }) => rowReachesList(row))(_v)
-              : false)(t);
+const reachesList: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "List") {
+    return true;
+  }
+  if ($match._tag === "TyCon" && $match.name === "Task") {
+    return false;
+  }
+  if ($match._tag === "TyCon" && $match.name === "Promise") {
+    return false;
+  }
+  if ($match._tag === "TyCon") {
+    const { args: targs } = $match;
+    return _Array_some(reachesList, targs);
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return rowReachesList(row);
+  }
+  return false;
+};
 const rowReachesList: (row: Row) => boolean = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
@@ -479,21 +502,24 @@ const checkEqEligible = (
   switch ($match._tag) {
     case "ERef": {
       const { name } = $match;
-      return (name === "eq" || name === "compare") && (builtin || isBuiltinCall(ctx, name))
-        ? ((_v) =>
-            _v._tag === "TyFn"
-              ? (({ from: operandT }) =>
-                  reachesList(zonk(operandT, st))
-                    ? (Err(
-                        typeErrHelp(
-                          lazyListMsg,
-                          exprSpan(fn),
-                          "force it first with `List.toArray`",
-                        ),
-                      ) as Result<undefined, IErr>)
-                    : (Ok(undefined) as Result<undefined, IErr>))(_v)
-              : (Ok(undefined) as Result<undefined, IErr>))(resolve(fnT, st))
-        : (Ok(undefined) as Result<undefined, IErr>);
+      if ((name === "eq" || name === "compare") && (builtin || isBuiltinCall(ctx, name))) {
+        const $match$ = resolve(fnT, st);
+        switch ($match$._tag) {
+          case "TyFn": {
+            const { from: operandT } = $match$;
+            return reachesList(zonk(operandT, st))
+              ? (Err(
+                  typeErrHelp(lazyListMsg, exprSpan(fn), "force it first with `List.toArray`"),
+                ) as Result<undefined, IErr>)
+              : (Ok(undefined) as Result<undefined, IErr>);
+          }
+          default: {
+            return Ok(undefined) as Result<undefined, IErr>;
+          }
+        }
+      } else {
+        return Ok(undefined) as Result<undefined, IErr>;
+      }
     }
     default: {
       return Ok(undefined) as Result<undefined, IErr>;
@@ -532,35 +558,42 @@ const inferAppliedAt = (
   args: Expr[],
   builtin: boolean,
   st1: St,
-): Result<[Ty, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? ((_v) =>
-          _v._tag === "TyFn"
-            ? (({ from: fromT, to: toT }) =>
-                domainIsOmittableRecord(fromT, st1)
-                  ? _Result_flatMap(
-                      (st2) => Ok(_tuple(toT, st2)) as Result<[Ty, St], IErr>,
-                      fitsAt(ctx, tRecord(RowEmpty as Row), fromT, st1, exprSpan(fn)),
-                    )
-                  : (([resultT, st2]: [Ty, St]) =>
-                      _Result_flatMap(
-                        (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
-                        unifyAt(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
-                      ))(freshVar(st1)))(_v)
-            : (([resultT, st2]: [Ty, St]) =>
-                _Result_flatMap(
-                  (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
-                  unifyAt(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
-                ))(freshVar(st1)))(resolve(fnT, st1))
-      : _Result_flatMap(
-          ([resultT, st2]) =>
-            _Result_map(
-              (_: undefined) => _tuple(resultT, st2),
-              checkEqEligible(ctx, fn, fnT, st2, builtin),
-            ),
-          inferCallArgs(ctx, fnT, args, st1, exprSpan(fn)),
-        ))(args);
+): Result<[Ty, St], IErr> => {
+  const $match = args;
+  if ($match.length === 0) {
+    const $match$ = resolve(fnT, st1);
+    switch ($match$._tag) {
+      case "TyFn": {
+        const { from: fromT, to: toT } = $match$;
+        return domainIsOmittableRecord(fromT, st1)
+          ? _Result_flatMap(
+              (st2) => Ok(_tuple(toT, st2)) as Result<[Ty, St], IErr>,
+              fitsAt(ctx, tRecord(RowEmpty as Row), fromT, st1, exprSpan(fn)),
+            )
+          : (([resultT, st2]: [Ty, St]) =>
+              _Result_flatMap(
+                (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+                unifyAt(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
+              ))(freshVar(st1));
+      }
+      default: {
+        return (([resultT, st2]: [Ty, St]) =>
+          _Result_flatMap(
+            (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+            unifyAt(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
+          ))(freshVar(st1));
+      }
+    }
+  }
+  return _Result_flatMap(
+    ([resultT, st2]) =>
+      _Result_map(
+        (_: undefined) => _tuple(resultT, st2),
+        checkEqEligible(ctx, fn, fnT, st2, builtin),
+      ),
+    inferCallArgs(ctx, fnT, args, st1, exprSpan(fn)),
+  );
+};
 const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
@@ -585,48 +618,42 @@ const inferOperands = (
   fnT: Ty,
   args: Expr[],
   st: St,
-): Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], Ty, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(
-          _tuple([] as { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], fnT, st),
-        ) as Result<
-          [{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], Ty, St],
-          IErr
-        >)
-      : _v.length >= 1
-        ? (([arg, ...rest]) =>
+): Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], Ty, St], IErr> => {
+  const $match = args;
+  if ($match.length === 0) {
+    return Ok(
+      _tuple([] as { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], fnT, st),
+    ) as Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], Ty, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [arg, ...rest] = $match;
+    return _Result_flatMap(
+      ([argT, st1]) =>
+        ((operand: { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }) =>
+          (([resultT, st2]: [Ty, St]) =>
             _Result_flatMap(
-              ([argT, st1]) =>
-                ((operand: { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }) =>
-                  (([resultT, st2]: [Ty, St]) =>
-                    _Result_flatMap(
-                      (st3) =>
-                        _Result_flatMap(
-                          ([operands, leftT, st4]) =>
-                            Ok(_tuple([operand, ...operands], leftT, st4)) as Result<
-                              [
-                                { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[],
-                                Ty,
-                                St,
-                              ],
-                              IErr
-                            >,
-                          inferOperands(ctx, resultT, rest, st3),
-                        ),
-                      unifyAt(
-                        ctx,
-                        fnT,
-                        tArrow(_Option_isSome(operand.fields) ? tNumber : argT, resultT),
-                        st2,
-                        operand.sp,
-                      ),
-                    ))(freshVar(st1)))(operandOf(arg, argT, st1)),
-              inferExpr$(ctx, arg, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(args);
+              (st3) =>
+                _Result_flatMap(
+                  ([operands, leftT, st4]) =>
+                    Ok(_tuple([operand, ...operands], leftT, st4)) as Result<
+                      [{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], Ty, St],
+                      IErr
+                    >,
+                  inferOperands(ctx, resultT, rest, st3),
+                ),
+              unifyAt(
+                ctx,
+                fnT,
+                tArrow(_Option_isSome(operand.fields) ? tNumber : argT, resultT),
+                st2,
+                operand.sp,
+              ),
+            ))(freshVar(st1)))(operandOf(arg, argT, st1)),
+      inferExpr$(ctx, arg, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const sizesErr: <A, B>(first: { ty: Ty } & A, other: { ty: Ty; sp: SpanAt } & B, st: St) => IErr =
   _curry(3, <A, B>(first: { ty: Ty } & A, other: { ty: Ty; sp: SpanAt } & B, st: St) =>
     typeErr(
@@ -646,155 +673,98 @@ const inferArith = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([operands, leftT, st1]) =>
-      ((_v) =>
-        _v.length === 0
-          ? (Ok(_tuple(leftT, st1)) as Result<[Ty, St], IErr>)
-          : isArrow(resolve(leftT, st1))
-            ? (Err(missingArgErr(fn)) as Result<[Ty, St], IErr>)
-            : _v.length >= 1
-              ? (([first, ...others]) =>
-                  ((_v) =>
-                    _v[0]._tag === "Some"
-                      ? (([{ value: o }]) =>
-                          Err(
-                            typeErrHelp(
-                              "this operand can be a number or a vector",
-                              o.sp,
-                              "write its type, for example `(k: number) => v * k`",
-                            ),
-                          ) as Result<[Ty, St], IErr>)(
-                          _v as [
-                            Extract<
-                              [
-                                Option<{
-                                  known: boolean;
-                                  fields: Option<string>;
-                                  sp: SpanAt;
-                                  ty: Ty;
-                                }>,
-                                Option<{
-                                  fields: Option<string>;
-                                  known: boolean;
-                                  sp: SpanAt;
-                                  ty: Ty;
-                                }>,
-                              ][0],
-                              { _tag: "Some" }
-                            >,
-                            [
-                              Option<{
-                                known: boolean;
-                                fields: Option<string>;
-                                sp: SpanAt;
-                                ty: Ty;
-                              }>,
-                              Option<{
-                                fields: Option<string>;
-                                known: boolean;
-                                sp: SpanAt;
-                                ty: Ty;
-                              }>,
-                            ][1],
-                          ],
-                        )
-                      : _v[1]._tag === "Some"
-                        ? (([, { value: o }]) =>
-                            Err(sizesErr(first, o, st1)) as Result<[Ty, St], IErr>)(
-                            _v as [
-                              [
-                                Option<{
-                                  known: boolean;
-                                  fields: Option<string>;
-                                  sp: SpanAt;
-                                  ty: Ty;
-                                }>,
-                                Option<{
-                                  fields: Option<string>;
-                                  known: boolean;
-                                  sp: SpanAt;
-                                  ty: Ty;
-                                }>,
-                              ][0],
-                              Extract<
-                                [
-                                  Option<{
-                                    known: boolean;
-                                    fields: Option<string>;
-                                    sp: SpanAt;
-                                    ty: Ty;
-                                  }>,
-                                  Option<{
-                                    fields: Option<string>;
-                                    known: boolean;
-                                    sp: SpanAt;
-                                    ty: Ty;
-                                  }>,
-                                ][1],
-                                { _tag: "Some" }
-                              >,
-                            ],
-                          )
-                        : ((fields: string) =>
-                            ((vecT: Ty) =>
-                              ((opT: Ty) =>
-                                ((origin: string) =>
-                                  Ok(
-                                    _tuple(vecT, mark(e, origin, recordNode(fn, opT, st1))),
-                                  ) as Result<[Ty, St], IErr>)(
-                                  vectorMark(
-                                    word,
-                                    fields,
-                                    map(
-                                      (o: {
-                                        fields: Option<string>;
-                                        known: boolean;
-                                        sp: SpanAt;
-                                        ty: Ty;
-                                      }) => _Option_isSome(o.fields),
-                                      operands,
-                                    ),
-                                  ),
-                                ))(
-                                reduce(
-                                  _curry(
-                                    2,
-                                    (
-                                      t: Ty,
-                                      o: {
-                                        fields: Option<string>;
-                                        known: boolean;
-                                        sp: SpanAt;
-                                        ty: Ty;
-                                      },
-                                    ) => tArrow(_Option_isSome(o.fields) ? vecT : tNumber, t),
-                                  ),
-                                  vecT,
-                                  _Array_reverse(operands),
-                                ),
-                              ))(vectorTy(fields)))(_Option_unwrapOr("", first.fields)))(
-                    _tuple(
-                      _Array_find(
-                        (o: { known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }) =>
-                          !o.known,
-                        operands,
-                      ),
-                      _Array_find(
-                        (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
-                          !eq(o.fields, first.fields),
-                        others,
-                      ),
-                    ),
-                  ))(_v)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(
-        filter(
-          (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
-            _Option_isSome(o.fields),
-          operands,
-        ),
-      ),
+    ([operands, leftT, st1]) => {
+      const $match = filter(
+        (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
+          _Option_isSome(o.fields),
+        operands,
+      );
+      if ($match.length === 0) {
+        return Ok(_tuple(leftT, st1)) as Result<[Ty, St], IErr>;
+      }
+      {
+        if (isArrow(resolve(leftT, st1))) {
+          return Err(missingArgErr(fn)) as Result<[Ty, St], IErr>;
+        }
+      }
+      if ($match.length >= 1) {
+        const [first, ...others] = $match;
+        const $match$ = _tuple(
+          _Array_find(
+            (o: { known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }) => !o.known,
+            operands,
+          ),
+          _Array_find(
+            (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
+              !eq(o.fields, first.fields),
+            others,
+          ),
+        );
+        if ($match$[0]._tag === "Some") {
+          const [{ value: o }] = $match$ as [
+            Extract<
+              [
+                Option<{ known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }>,
+                Option<{ fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }>,
+              ][0],
+              { _tag: "Some" }
+            >,
+            [
+              Option<{ known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }>,
+              Option<{ fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }>,
+            ][1],
+          ];
+          return Err(
+            typeErrHelp(
+              "this operand can be a number or a vector",
+              o.sp,
+              "write its type, for example `(k: number) => v * k`",
+            ),
+          ) as Result<[Ty, St], IErr>;
+        }
+        if ($match$[1]._tag === "Some") {
+          const [, { value: o }] = $match$ as [
+            [
+              Option<{ known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }>,
+              Option<{ fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }>,
+            ][0],
+            Extract<
+              [
+                Option<{ known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }>,
+                Option<{ fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }>,
+              ][1],
+              { _tag: "Some" }
+            >,
+          ];
+          return Err(sizesErr(first, o, st1)) as Result<[Ty, St], IErr>;
+        }
+        {
+          const fields: string = _Option_unwrapOr("", first.fields);
+          const vecT: Ty = vectorTy(fields);
+          const opT: Ty = reduce(
+            _curry(2, (t: Ty, o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
+              tArrow(_Option_isSome(o.fields) ? vecT : tNumber, t),
+            ),
+            vecT,
+            _Array_reverse(operands),
+          );
+          const origin: string = vectorMark(
+            word,
+            fields,
+            map(
+              (o: { fields: Option<string>; known: boolean; sp: SpanAt; ty: Ty }) =>
+                _Option_isSome(o.fields),
+              operands,
+            ),
+          );
+          return Ok(_tuple(vecT, mark(e, origin, recordNode(fn, opT, st1)))) as Result<
+            [Ty, St],
+            IErr
+          >;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    },
     inferOperands(ctx, fnT, args, recordNode(fn, fnT, st)),
   );
 const isArrow: (t: Ty) => boolean = (t: Ty) => {
@@ -808,35 +778,41 @@ const isArrow: (t: Ty) => boolean = (t: Ty) => {
     }
   }
 };
-const isNumberTy: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) => (_v._tag === "TyCon" && _v.name === "number" ? true : false))(t);
+const isNumberTy: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "number") {
+    return true;
+  }
+  return false;
+};
 const inferEach = (
   ctx: Ctx,
   args: Expr[],
   st: St,
-): Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(
-          _tuple([] as { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], st),
-        ) as Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St], IErr>)
-      : _v.length >= 1
-        ? (([arg, ...rest]) =>
-            _Result_flatMap(
-              ([t, st1]) =>
-                _Result_flatMap(
-                  ([operands, st2]) =>
-                    Ok(_tuple([operandOf(arg, t, st2), ...operands], st2)) as Result<
-                      [{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St],
-                      IErr
-                    >,
-                  inferEach(ctx, rest, st1),
-                ),
-              inferExpr$(ctx, arg, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(args);
+): Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St], IErr> => {
+  const $match = args;
+  if ($match.length === 0) {
+    return Ok(
+      _tuple([] as { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], st),
+    ) as Result<[{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [arg, ...rest] = $match;
+    return _Result_flatMap(
+      ([t, st1]) =>
+        _Result_flatMap(
+          ([operands, st2]) =>
+            Ok(_tuple([operandOf(arg, t, st2), ...operands], st2)) as Result<
+              [{ ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }[], St],
+              IErr
+            >,
+          inferEach(ctx, rest, st1),
+        ),
+      inferExpr$(ctx, arg, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferWhole = (
   ctx: Ctx,
   e: Expr,
@@ -847,105 +823,113 @@ const inferWhole = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([operands, st1]) =>
-      ((_v) =>
-        _v[1]._tag === "Some"
-          ? (([, { value: o }]) =>
-              Err(
-                o.known
-                  ? typeErr(`this function takes a vector, got ${showType(zonk(o.ty, st1))}`, o.sp)
-                  : typeErrHelp(
-                      "this function takes a vector, and the type here is not known",
-                      o.sp,
-                      "write its type, for example `(v: Vec3) => length(v)`",
-                    ),
-              ) as Result<[Ty, St], IErr>)(
-              _v as [
-                [
-                  { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }[],
-                  Option<{ fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }>,
-                ][0],
-                Extract<
-                  [
-                    { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }[],
-                    Option<{ fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }>,
-                  ][1],
-                  { _tag: "Some" }
-                >,
-              ],
-            )
-          : _v[0].length >= 1 && (([[first, ...others]]) => length(args) === arity)(_v)
-            ? (([[first, ...others]]) =>
-                _Option_match(
-                  _Array_find(
-                    (o: { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }) =>
-                      !eq(o.fields, first.fields),
-                    others,
-                  ),
-                  () => {
-                    const fields: string = _Option_unwrapOr("", first.fields);
-                    const vecT: Ty = vectorTy(fields);
-                    const toVector: boolean = !isNumberTy(outT);
-                    const resultT: Ty = toVector ? vecT : tNumber;
-                    const fnT: Ty = reduce(
-                      _curry(
-                        2,
-                        (
-                          t: Ty,
-                          _: { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt },
-                        ) => tArrow(vecT, t),
-                      ),
-                      resultT,
-                      operands,
-                    );
-                    const st2: St = recordNode(fn, fnT, st1);
-                    return Ok(
-                      _tuple(
-                        resultT,
-                        fields === "xyzw" ? st2 : mark(e, padMark(fields, toVector), st2),
-                      ),
-                    ) as Result<[Ty, St], IErr>;
-                  },
-                  (o) => Err(sizesErr(first, o, st1)) as Result<[Ty, St], IErr>,
-                ))(_v)
-            : (Err(typeErr(`this function takes ${show(arity)} vectors`, exprSpan(fn))) as Result<
-                [Ty, St],
-                IErr
-              >))(
-        _tuple(
+    ([operands, st1]) => {
+      const $match = _tuple(
+        operands,
+        _Array_find(
+          (o: { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }) =>
+            _Option_isNone(o.fields),
           operands,
-          _Array_find(
-            (o: { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }) =>
-              _Option_isNone(o.fields),
-            operands,
-          ),
         ),
-      ),
+      );
+      if ($match[1]._tag === "Some") {
+        const [, { value: o }] = $match as [
+          [
+            { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }[],
+            Option<{ fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }>,
+          ][0],
+          Extract<
+            [
+              { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }[],
+              Option<{ fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }>,
+            ][1],
+            { _tag: "Some" }
+          >,
+        ];
+        return Err(
+          o.known
+            ? typeErr(`this function takes a vector, got ${showType(zonk(o.ty, st1))}`, o.sp)
+            : typeErrHelp(
+                "this function takes a vector, and the type here is not known",
+                o.sp,
+                "write its type, for example `(v: Vec3) => length(v)`",
+              ),
+        ) as Result<[Ty, St], IErr>;
+      }
+      if ($match[0].length >= 1) {
+        const [[first, ...others]] = $match;
+        if (length(args) === arity) {
+          const $match$ = _Array_find(
+            (o: { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }) =>
+              !eq(o.fields, first.fields),
+            others,
+          );
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: o } = $match$;
+              return Err(sizesErr(first, o, st1)) as Result<[Ty, St], IErr>;
+            }
+            case "None": {
+              const fields: string = _Option_unwrapOr("", first.fields);
+              const vecT: Ty = vectorTy(fields);
+              const toVector: boolean = !isNumberTy(outT);
+              const resultT: Ty = toVector ? vecT : tNumber;
+              const fnT: Ty = reduce(
+                _curry(
+                  2,
+                  (t: Ty, _: { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }) =>
+                    tArrow(vecT, t),
+                ),
+                resultT,
+                operands,
+              );
+              const st2: St = recordNode(fn, fnT, st1);
+              return Ok(
+                _tuple(resultT, fields === "xyzw" ? st2 : mark(e, padMark(fields, toVector), st2)),
+              ) as Result<[Ty, St], IErr>;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+      }
+      return Err(typeErr(`this function takes ${show(arity)} vectors`, exprSpan(fn))) as Result<
+        [Ty, St],
+        IErr
+      >;
+    },
     inferEach(ctx, args, st),
   );
-const asGpu: (found: Option<Scheme>) => Option<Scheme> = (found: Option<Scheme>) =>
-  ((_v) =>
-    _v._tag === "Some" && (({ value: sc }) => sc.gpu)(_v)
-      ? (({ value: sc }) => Some(sc) as Option<Scheme>)(_v)
-      : (None as Option<Scheme>))(found);
-const gpuScheme = (ctx: Ctx, fn: Expr): Option<Scheme> =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name }) => asGpu(_Map_get(name, ctx.env)))(_v)
-      : _v._tag === "EField" &&
-          _v.target._tag === "ERef" &&
-          (({ target: { name: alias }, name }) => !_Map_has(alias, ctx.env))(
-            _v as Extract<Expr, { _tag: "EField" }> & {
-              target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-            },
-          )
-        ? (({ target: { name: alias }, name }) =>
-            asGpu(_Map_get(name, _Map_getOr(new Map<string, Scheme>(), alias, ctx.ns))))(
-            _v as Extract<Expr, { _tag: "EField" }> & {
-              target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-            },
-          )
-        : (None as Option<Scheme>))(fn);
+const asGpu: (found: Option<Scheme>) => Option<Scheme> = (found: Option<Scheme>) => {
+  const $match = found;
+  if ($match._tag === "Some") {
+    const { value: sc } = $match;
+    if (sc.gpu) {
+      return Some(sc) as Option<Scheme>;
+    }
+  }
+  return None as Option<Scheme>;
+};
+const gpuScheme = (ctx: Ctx, fn: Expr): Option<Scheme> => {
+  const $match = fn;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    return asGpu(_Map_get(name, ctx.env));
+  }
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+    const {
+      target: { name: alias },
+      name,
+    } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    if (!_Map_has(alias, ctx.env)) {
+      return asGpu(_Map_get(name, _Map_getOr(new Map<string, Scheme>(), alias, ctx.ns)));
+    }
+  }
+  return None as Option<Scheme>;
+};
 const isShader = (name: string, sc: Scheme): boolean => sc.gpu && name === "shader";
 const shaderNameErr: (sp: SpanAt) => IErr = (sp: SpanAt) =>
   typeErr(
@@ -1031,32 +1015,37 @@ const inferNormalCall = (
   fn: Expr,
   args: Expr[],
   st: St,
-): Result<[Ty, St], IErr> =>
-  ((_v) =>
-    _v[0]._tag === "ELambda" && _v[0].params.length === 1 && _v[1].length === 1
-      ? (([
-          {
-            params: [param],
-            body,
-            span: lamSpan,
-          },
-          [value],
-        ]) =>
-          isTupleParam(param)
-            ? inferTupleLet(ctx, param, body, lamSpan, value, st)
-            : inferApplied(ctx, fn, args, st))(
-          _v as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]],
-        )
-      : ((_v) =>
-          _v._tag === "Some" && (({ value: sc }) => isShader(calledName(fn), sc))(_v)
-            ? (({ value: sc }) => inferShaderCall(ctx, e, fn, sc, args, st))(_v)
-            : _v._tag === "Some"
-              ? (({ value: sc }) => inferGpuCall(ctx, e, fn, sc.ty, args, st))(_v)
-              : _v._tag === "None"
-                ? inferApplied(ctx, fn, args, st)
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(gpuScheme(ctx, fn)))(_tuple(fn, args));
+): Result<[Ty, St], IErr> => {
+  const $match = _tuple(fn, args);
+  if ($match[0]._tag === "ELambda" && $match[0].params.length === 1 && $match[1].length === 1) {
+    const [
+      {
+        params: [param],
+        body,
+        span: lamSpan,
+      },
+      [value],
+    ] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]];
+    return isTupleParam(param)
+      ? inferTupleLet(ctx, param, body, lamSpan, value, st)
+      : inferApplied(ctx, fn, args, st);
+  }
+  const $match$ = gpuScheme(ctx, fn);
+  if ($match$._tag === "Some") {
+    const { value: sc } = $match$;
+    if (isShader(calledName(fn), sc)) {
+      return inferShaderCall(ctx, e, fn, sc, args, st);
+    }
+  }
+  if ($match$._tag === "Some") {
+    const { value: sc } = $match$;
+    return inferGpuCall(ctx, e, fn, sc.ty, args, st);
+  }
+  if ($match$._tag === "None") {
+    return inferApplied(ctx, fn, args, st);
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferCond = (ctx: Ctx, cond: Expr, st: St): Result<St, IErr> =>
   _Result_flatMap(
     ([condT, st1]) => unifyAt(ctx, condT, tBool, st1, exprSpan(cond)),
@@ -1087,23 +1076,32 @@ const inferTernary = (
   );
 const typeOfMix = (types: Ty[], st: St): Ty =>
   tUnion(map((t: Ty) => widenLits(zonk(t, st)), types));
-const unifyAny = (ctx: Ctx, types: Ty[], t: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(st) as Result<St, IErr>)
-      : _v.length >= 1
-        ? (([first, ...rest]) =>
-            _Result_match(
-              unifyAt(ctx, first, t, st, sp),
-              (e) =>
-                length(rest) === 0
-                  ? (Err(e) as Result<St, IErr>)
-                  : _Result_mapErr((_: IErr) => e, unifyAny(ctx, rest, t, st, sp)),
-              (st1) => Ok(st1) as Result<St, IErr>,
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(types);
+const unifyAny = (ctx: Ctx, types: Ty[], t: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
+  const $match = types;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    const $match$ = unifyAt(ctx, first, t, st, sp);
+    switch ($match$._tag) {
+      case "Ok": {
+        const { value: st1 } = $match$;
+        return Ok(st1) as Result<St, IErr>;
+      }
+      case "Err": {
+        const { error: e } = $match$;
+        return length(rest) === 0
+          ? (Err(e) as Result<St, IErr>)
+          : _Result_mapErr((_: IErr) => e, unifyAny(ctx, rest, t, st, sp));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const addBranch = (
   ctx: Ctx,
   mayMix: (a: Ty) => boolean,
@@ -1140,19 +1138,20 @@ const addBranches = (
   more: Ty[],
   st: St,
   sp: SpanAt,
-): Result<[Ty[], St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(types, st)) as Result<[Ty[], St], IErr>)
-      : _v.length >= 1
-        ? (([t, ...rest]) =>
-            _Result_flatMap(
-              ([types1, st1]) => addBranches(ctx, mayMix, types1, rest, st1, sp),
-              addBranch(ctx, mayMix, types, t, st, sp),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(more);
+): Result<[Ty[], St], IErr> => {
+  const $match = more;
+  if ($match.length === 0) {
+    return Ok(_tuple(types, st)) as Result<[Ty[], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [t, ...rest] = $match;
+    return _Result_flatMap(
+      ([types1, st1]) => addBranches(ctx, mayMix, types1, rest, st1, sp),
+      addBranch(ctx, mayMix, types, t, st, sp),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const branchTypes = (
   ctx: Ctx,
   e: Expr,
@@ -1214,27 +1213,28 @@ const armTypes = (
   arms: MatchArm[],
   mayMix: (a: Ty) => boolean,
   st: St,
-): Result<[Ty[], St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(types, st)) as Result<[Ty[], St], IErr>)
-      : _v.length >= 1
-        ? (([arm, ...rest]) =>
+): Result<[Ty[], St], IErr> => {
+  const $match = arms;
+  if ($match.length === 0) {
+    return Ok(_tuple(types, st)) as Result<[Ty[], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [arm, ...rest] = $match;
+    return _Result_flatMap(
+      ([armCtx, st1]) =>
+        _Result_flatMap(
+          ([bodyTs, st2]) =>
             _Result_flatMap(
-              ([armCtx, st1]) =>
-                _Result_flatMap(
-                  ([bodyTs, st2]) =>
-                    _Result_flatMap(
-                      ([types1, st3]) => armTypes(ctx, scrutT, types1, rest, mayMix, st3),
-                      addBranches(ctx, mayMix, types, bodyTs, st2, exprSpan(arm.body)),
-                    ),
-                  branchTypes(armCtx, arm.body, mayMix, st1),
-                ),
-              inferArmHead(ctx, scrutT, arm, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(arms);
+              ([types1, st3]) => armTypes(ctx, scrutT, types1, rest, mayMix, st3),
+              addBranches(ctx, mayMix, types, bodyTs, st2, exprSpan(arm.body)),
+            ),
+          branchTypes(armCtx, arm.body, mayMix, st1),
+        ),
+      inferArmHead(ctx, scrutT, arm, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferMixed = (
   ctx: Ctx,
   e: Expr,
@@ -1385,77 +1385,69 @@ const inferLetBind = (
         : inferQuestionBind(ctx, bind, param, paramSpan, value, body, valT, st1),
     inferExpr$(ctx, value, st),
   );
-const inferRecordRow = (ctx: Ctx, fields: Field[], st: St): Result<[Row, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(RowEmpty as Row, st)) as Result<[Row, St], IErr>)
-      : _v.length >= 1
-        ? (([f, ...rest]) =>
-            _Result_flatMap(
-              ([restRow, st1]) =>
-                _Result_flatMap(
-                  ([ft, st2]) =>
-                    Ok(_tuple(rExtend(f.name, ft, restRow), st2)) as Result<[Row, St], IErr>,
-                  inferExpr$(ctx, f.value, st1),
-                ),
-              inferRecordRow(ctx, rest, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+const inferRecordRow = (ctx: Ctx, fields: Field[], st: St): Result<[Row, St], IErr> => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return Ok(_tuple(RowEmpty as Row, st)) as Result<[Row, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [f, ...rest] = $match;
+    return _Result_flatMap(
+      ([restRow, st1]) =>
+        _Result_flatMap(
+          ([ft, st2]) => Ok(_tuple(rExtend(f.name, ft, restRow), st2)) as Result<[Row, St], IErr>,
+          inferExpr$(ctx, f.value, st1),
+        ),
+      inferRecordRow(ctx, rest, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferVectorWrites = (
   ctx: Ctx,
   known: string,
   written: string,
   fields: Field[],
   st: St,
-): Result<St, IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(st) as Result<St, IErr>)
-      : _v.length >= 1
-        ? (([f, ...rest]) =>
-            ((letters: string[]) =>
-              ((want: Option<Ty>) =>
-                ((_v) =>
-                  _v[0]._tag === "None"
-                    ? (Err(typeErr(`record missing field '${f.name}'`, f.nameSpan)) as Result<
-                        St,
-                        IErr
-                      >)
-                    : _v[0]._tag === "Some" && _v[1]._tag === "None" && _v[2] === true
-                      ? (([{ value: t }, ,]) =>
-                          _Result_flatMap(
-                            ([got, st1]) =>
-                              _Result_flatMap(
-                                (st2) =>
-                                  inferVectorWrites(ctx, known, concat(written, f.name), rest, st2),
-                                unifyAt(ctx, t, got, st1, exprSpan(f.value)),
-                              ),
-                            inferExpr$(ctx, f.value, st),
-                          ))(
-                          _v as [
-                            Extract<[Option<Ty>, Option<string>, boolean][0], { _tag: "Some" }>,
-                            Extract<[Option<Ty>, Option<string>, boolean][1], { _tag: "None" }>,
-                            [Option<Ty>, Option<string>, boolean][2],
-                          ],
-                        )
-                      : (Err(
-                          typeErr(`'${f.name}' writes a field a second time`, f.nameSpan),
-                        ) as Result<St, IErr>))(
-                  _tuple(
-                    want,
-                    _Array_find((l: string) => _Str_contains(l, written), letters),
-                    length(_Array_dedupe(letters)) === length(letters),
-                  ),
-                ))(
-                _Str_length(f.name) === 1 && _Str_contains(f.name, known)
-                  ? (Some(tNumber) as Option<Ty>)
-                  : swizzleTy(known, f.name),
-              ))(_Str_split("", f.name)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+): Result<St, IErr> => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [f, ...rest] = $match;
+    const letters: string[] = _Str_split("", f.name);
+    const want: Option<Ty> =
+      _Str_length(f.name) === 1 && _Str_contains(f.name, known)
+        ? (Some(tNumber) as Option<Ty>)
+        : swizzleTy(known, f.name);
+    const $match$ = _tuple(
+      want,
+      _Array_find((l: string) => _Str_contains(l, written), letters),
+      length(_Array_dedupe(letters)) === length(letters),
+    );
+    if ($match$[0]._tag === "None") {
+      return Err(typeErr(`record missing field '${f.name}'`, f.nameSpan)) as Result<St, IErr>;
+    }
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "None" && $match$[2] === true) {
+      const [{ value: t }, ,] = $match$ as [
+        Extract<[Option<Ty>, Option<string>, boolean][0], { _tag: "Some" }>,
+        Extract<[Option<Ty>, Option<string>, boolean][1], { _tag: "None" }>,
+        [Option<Ty>, Option<string>, boolean][2],
+      ];
+      return _Result_flatMap(
+        ([got, st1]) =>
+          _Result_flatMap(
+            (st2) => inferVectorWrites(ctx, known, concat(written, f.name), rest, st2),
+            unifyAt(ctx, t, got, st1, exprSpan(f.value)),
+          ),
+        inferExpr$(ctx, f.value, st),
+      );
+    }
+    return Err(typeErr(`'${f.name}' writes a field a second time`, f.nameSpan)) as Result<St, IErr>;
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferUpdate = (
   ctx: Ctx,
   base: Expr,
@@ -1485,16 +1477,24 @@ const inferSwizzleUpdate = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([baseT, st1]) =>
-      _Option_match(
-        vectorFields(zonk(baseT, st1)),
-        () => inferUpdate(ctx, base, fields, sp, st),
-        (known) =>
-          _Result_flatMap(
+    ([baseT, st1]) => {
+      const $match = vectorFields(zonk(baseT, st1));
+      switch ($match._tag) {
+        case "None": {
+          return inferUpdate(ctx, base, fields, sp, st);
+        }
+        case "Some": {
+          const { value: known } = $match;
+          return _Result_flatMap(
             (st2) => Ok(_tuple(baseT, mark(e, "update", st2))) as Result<[Ty, St], IErr>,
             inferVectorWrites(ctx, known, "", fields, st1),
-          ),
-      ),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    },
     inferExpr$(ctx, base, st),
   );
 const rWithTail = (row: Row, tail: Row): Row => {
@@ -1574,35 +1574,39 @@ const inferFieldAccess = (
         switch ($match._tag) {
           case "TyRecord": {
             const { row } = $match;
-            return ((_v) =>
-              _v._tag === "Some"
-                ? (({ value: [ft, optional] }) =>
-                    optional
-                      ? (Ok(_tuple(tCon("Option", [ft]), mark(field, "optional", st1))) as Result<
-                          [Ty, St],
-                          IErr
-                        >)
-                      : (Ok(_tuple(ft, st1)) as Result<[Ty, St], IErr>))(
-                    _v as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>,
-                  )
-                : _v._tag === "None"
-                  ? _Option_match(
-                      _Option_flatMap(
-                        (fields: string) => swizzleTy(fields, name),
-                        vectorFields(zonked),
-                      ),
-                      () =>
-                        rowEndsEmpty(row)
-                          ? (Err(typeErr(`record missing field '${name}'`, sp)) as Result<
-                              [Ty, St],
-                              IErr
-                            >)
-                          : inferDuckField(ctx, targetT, name, sp, st1),
-                      (t) => Ok(_tuple(t, mark(field, "swizzle", st1))) as Result<[Ty, St], IErr>,
-                    )
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(lookupField$(row, name));
+            const $match$ = lookupField$(row, name);
+            if ($match$._tag === "Some") {
+              const {
+                value: [ft, optional],
+              } = $match$ as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>;
+              return optional
+                ? (Ok(_tuple(tCon("Option", [ft]), mark(field, "optional", st1))) as Result<
+                    [Ty, St],
+                    IErr
+                  >)
+                : (Ok(_tuple(ft, st1)) as Result<[Ty, St], IErr>);
+            }
+            if ($match$._tag === "None") {
+              const $match$$ = _Option_flatMap(
+                (fields: string) => swizzleTy(fields, name),
+                vectorFields(zonked),
+              );
+              switch ($match$$._tag) {
+                case "Some": {
+                  const { value: t } = $match$$;
+                  return Ok(_tuple(t, mark(field, "swizzle", st1))) as Result<[Ty, St], IErr>;
+                }
+                case "None": {
+                  return rowEndsEmpty(row)
+                    ? (Err(typeErr(`record missing field '${name}'`, sp)) as Result<[Ty, St], IErr>)
+                    : inferDuckField(ctx, targetT, name, sp, st1);
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }
+            throw new Error("non-exhaustive match");
           }
           default: {
             return inferDuckField(ctx, targetT, name, sp, st1);
@@ -1630,93 +1634,106 @@ const inferNsField = (
   name: string,
   sp: SpanAt,
   st: St,
-): Result<[Ty, St], IErr> =>
-  ((_v) =>
-    _v._tag === "Some" && (({ value: sc }) => isShader(name, sc))(_v)
-      ? (({ value: sc }) => Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>)(_v)
-      : _v._tag === "Some"
-        ? (({ value: sc }) =>
-            (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(
-              instantiate(sc, st),
-            ))(_v)
-        : _v._tag === "None"
-          ? (Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Map_get(name, _Map_getOr(new Map<string, Scheme>(), tname, ctx.ns)));
-const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(st) as Result<St, IErr>)
-      : _v.length >= 1 && _v[0]._tag === "IPLit"
-        ? (([, ...rest]) => inferInterpParts(ctx, rest, st))(
-            _v as [Extract<InterpPart[][number], { _tag: "IPLit" }>, ...InterpPart[]],
-          )
-        : _v.length >= 1 && _v[0]._tag === "IPExpr"
-          ? (([{ expr: ex }, ...rest]) =>
-              _Result_flatMap(
-                ([t, st1]) =>
-                  _Result_flatMap(
-                    (st2) => inferInterpParts(ctx, rest, st2),
-                    unifyAt(ctx, t, tString, st1, exprSpan(ex)),
-                  ),
-                inferExpr$(ctx, ex, st),
-              ))(_v as [Extract<InterpPart[][number], { _tag: "IPExpr" }>, ...InterpPart[]])
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(parts);
-const inferTupleElems = (ctx: Ctx, elements: Expr[], st: St): Result<[Ty[], St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple([] as Ty[], st)) as Result<[Ty[], St], IErr>)
-      : _v.length >= 1
-        ? (([el, ...rest]) =>
-            _Result_flatMap(
-              ([t, st1]) =>
-                _Result_flatMap(
-                  ([restTs, st2]) =>
-                    Ok(_tuple(_Array_prepend(t, restTs), st2)) as Result<[Ty[], St], IErr>,
-                  inferTupleElems(ctx, rest, st1),
-                ),
-              inferExpr$(ctx, el, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(elements);
+): Result<[Ty, St], IErr> => {
+  const $match = _Map_get(name, _Map_getOr(new Map<string, Scheme>(), tname, ctx.ns));
+  if ($match._tag === "Some") {
+    const { value: sc } = $match;
+    if (isShader(name, sc)) {
+      return Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>;
+    }
+  }
+  if ($match._tag === "Some") {
+    const { value: sc } = $match;
+    return (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(
+      instantiate(sc, st),
+    );
+  }
+  if ($match._tag === "None") {
+    return Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>;
+  }
+  throw new Error("non-exhaustive match");
+};
+const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IErr> => {
+  const $match = parts;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1 && $match[0]._tag === "IPLit") {
+    const [, ...rest] = $match as [
+      Extract<InterpPart[][number], { _tag: "IPLit" }>,
+      ...InterpPart[],
+    ];
+    return inferInterpParts(ctx, rest, st);
+  }
+  if ($match.length >= 1 && $match[0]._tag === "IPExpr") {
+    const [{ expr: ex }, ...rest] = $match as [
+      Extract<InterpPart[][number], { _tag: "IPExpr" }>,
+      ...InterpPart[],
+    ];
+    return _Result_flatMap(
+      ([t, st1]) =>
+        _Result_flatMap(
+          (st2) => inferInterpParts(ctx, rest, st2),
+          unifyAt(ctx, t, tString, st1, exprSpan(ex)),
+        ),
+      inferExpr$(ctx, ex, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
+const inferTupleElems = (ctx: Ctx, elements: Expr[], st: St): Result<[Ty[], St], IErr> => {
+  const $match = elements;
+  if ($match.length === 0) {
+    return Ok(_tuple([] as Ty[], st)) as Result<[Ty[], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [el, ...rest] = $match;
+    return _Result_flatMap(
+      ([t, st1]) =>
+        _Result_flatMap(
+          ([restTs, st2]) => Ok(_tuple(_Array_prepend(t, restTs), st2)) as Result<[Ty[], St], IErr>,
+          inferTupleElems(ctx, rest, st1),
+        ),
+      inferExpr$(ctx, el, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferSeqSlotsElems = (
   ctx: Ctx,
   con: string,
   elem: Ty,
   elements: SeqElem[],
   st: St,
-): Result<St, IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(st) as Result<St, IErr>)
-      : _v.length >= 1
-        ? (([slot, ...rest]) =>
-            ((ex: Expr) =>
-              _Result_flatMap(
-                ([et, st1]) =>
-                  ((want: Ty) =>
-                    _Result_flatMap(
-                      (st2) => inferSeqSlotsElems(ctx, con, elem, rest, st2),
-                      unifyAt(ctx, want, et, st1, exprSpan(ex)),
-                    ))(
-                    ((_v) =>
-                      _v._tag === "SEExpr"
-                        ? elem
-                        : _v._tag === "SESpread"
-                          ? tCon(con, [elem])
-                          : (() => {
-                              throw new Error("non-exhaustive match");
-                            })())(slot),
-                  ),
-                inferExpr$(ctx, ex, st),
-              ))(slotExpr(slot)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(elements);
+): Result<St, IErr> => {
+  const $match = elements;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [slot, ...rest] = $match;
+    const ex: Expr = slotExpr(slot);
+    return _Result_flatMap(
+      ([et, st1]) =>
+        ((want: Ty) =>
+          _Result_flatMap(
+            (st2) => inferSeqSlotsElems(ctx, con, elem, rest, st2),
+            unifyAt(ctx, want, et, st1, exprSpan(ex)),
+          ))(
+          ((_v) =>
+            _v._tag === "SEExpr"
+              ? elem
+              : _v._tag === "SESpread"
+                ? tCon(con, [elem])
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(slot),
+        ),
+      inferExpr$(ctx, ex, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferSeqSlots = (
   ctx: Ctx,
   con: string,
@@ -1728,31 +1745,32 @@ const inferSeqSlots = (
       (st2) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
       inferSeqSlotsElems(ctx, con, elem, elements, st1),
     ))(freshVar(st));
-const inferMapEntries = (ctx: Ctx, k: Ty, v: Ty, entries: MapEntry[], st: St): Result<St, IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(st) as Result<St, IErr>)
-      : _v.length >= 1
-        ? (([ent, ...rest]) =>
+const inferMapEntries = (ctx: Ctx, k: Ty, v: Ty, entries: MapEntry[], st: St): Result<St, IErr> => {
+  const $match = entries;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [ent, ...rest] = $match;
+    return _Result_flatMap(
+      ([kt, st1]) =>
+        _Result_flatMap(
+          (st2) =>
             _Result_flatMap(
-              ([kt, st1]) =>
+              ([vt, st3]) =>
                 _Result_flatMap(
-                  (st2) =>
-                    _Result_flatMap(
-                      ([vt, st3]) =>
-                        _Result_flatMap(
-                          (st4) => inferMapEntries(ctx, k, v, rest, st4),
-                          unifyAt(ctx, v, vt, st3, exprSpan(ent.value)),
-                        ),
-                      inferExpr$(ctx, ent.value, st2),
-                    ),
-                  unifyAt(ctx, k, kt, st1, exprSpan(ent.key)),
+                  (st4) => inferMapEntries(ctx, k, v, rest, st4),
+                  unifyAt(ctx, v, vt, st3, exprSpan(ent.value)),
                 ),
-              inferExpr$(ctx, ent.key, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(entries);
+              inferExpr$(ctx, ent.value, st2),
+            ),
+          unifyAt(ctx, k, kt, st1, exprSpan(ent.key)),
+        ),
+      inferExpr$(ctx, ent.key, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferMapExpr = (ctx: Ctx, entries: MapEntry[], st: St): Result<[Ty, St], IErr> =>
   (([k, st1]: [Ty, St]) =>
     (([v, st2]: [Ty, St]) =>
@@ -1764,21 +1782,29 @@ const mergeEnvBindingsFrom: <A>(
   keys: A[],
   bindings: Map<A, Ty>,
   env: Map<A, Scheme>,
-) => Map<A, Scheme> = _curry(3, <A>(keys: A[], bindings: Map<A, Ty>, env: Map<A, Scheme>) =>
-  ((_v) =>
-    _v.length === 0
-      ? env
-      : _v.length >= 1
-        ? (([k, ...rest]) =>
-            _Option_match(
-              _Map_get(k, bindings),
-              () => mergeEnvBindingsFrom(rest, bindings, env),
-              (t) => mergeEnvBindingsFrom(rest, bindings, _Map_set(k, mono(t), env)),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(keys),
-);
+) => Map<A, Scheme> = _curry(3, <A>(keys: A[], bindings: Map<A, Ty>, env: Map<A, Scheme>) => {
+  const $match = keys;
+  if ($match.length === 0) {
+    return env;
+  }
+  if ($match.length >= 1) {
+    const [k, ...rest] = $match;
+    const $match$ = _Map_get(k, bindings);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: t } = $match$;
+        return mergeEnvBindingsFrom(rest, bindings, _Map_set(k, mono(t), env));
+      }
+      case "None": {
+        return mergeEnvBindingsFrom(rest, bindings, env);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+});
 const mergeEnvBindings: <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) => Map<A, Scheme> = _curry(
   2,
   <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) =>
@@ -1806,27 +1832,34 @@ const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx,
       ),
     inferPat(ctx, arm.pattern, st),
   );
-const inferArms = (ctx: Ctx, scrutT: Ty, resultT: Ty, arms: MatchArm[], st: St): Result<St, IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(st) as Result<St, IErr>)
-      : _v.length >= 1
-        ? (([arm, ...rest]) =>
+const inferArms = (
+  ctx: Ctx,
+  scrutT: Ty,
+  resultT: Ty,
+  arms: MatchArm[],
+  st: St,
+): Result<St, IErr> => {
+  const $match = arms;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [arm, ...rest] = $match;
+    return _Result_flatMap(
+      ([armCtx, st1]) =>
+        _Result_flatMap(
+          ([bodyT, st2]) =>
             _Result_flatMap(
-              ([armCtx, st1]) =>
-                _Result_flatMap(
-                  ([bodyT, st2]) =>
-                    _Result_flatMap(
-                      (st3) => inferArms(ctx, scrutT, resultT, rest, st3),
-                      unifyAt(ctx, resultT, bodyT, st2, exprSpan(arm.body)),
-                    ),
-                  inferExpr$(armCtx, arm.body, st1),
-                ),
-              inferArmHead(ctx, scrutT, arm, st),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(arms);
+              (st3) => inferArms(ctx, scrutT, resultT, rest, st3),
+              unifyAt(ctx, resultT, bodyT, st2, exprSpan(arm.body)),
+            ),
+          inferExpr$(armCtx, arm.body, st1),
+        ),
+      inferArmHead(ctx, scrutT, arm, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferMatch = (ctx: Ctx, scrutinee: Expr, arms: MatchArm[], st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([scrutT, st1]) =>
@@ -1881,58 +1914,63 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
     case "ERef": {
       const { name, span: sp } = $match;
-      return ((_v) =>
-        _v._tag === "Some" && (({ value: sc }) => isShader(name, sc))(_v)
-          ? (({ value: sc }) => Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>)(_v)
-          : _v._tag === "Some"
-            ? (({ value: sc }) =>
-                (([t, st1]: [Ty, St]) =>
-                  Ok(
-                    _tuple(
-                      t,
-                      _Option_match(
-                        _Map_get(name, ctx.letOwner),
-                        () => st1,
-                        (vsp) => noteUse(vsp, t, st1),
-                      ),
-                    ),
-                  ) as Result<[Ty, St], IErr>)(instantiate(sc, st)))(_v)
-            : _v._tag === "None"
-              ? ctx.open
-                ? _Set_has(name, ctx.localNames)
-                  ? (Err(
-                      typeErrHelp(
-                        `'${name}' is not in scope here`,
-                        sp,
-                        "it is bound elsewhere in this file, but not around this use — check the binder's extent",
-                      ),
-                    ) as Result<[Ty, St], IErr>)
-                  : (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(
-                      freshVar(st),
-                    )
-                : _Option_match(
-                    closestName(name, _Map_keys(ctx.env)),
-                    () =>
-                      Err(
-                        typeErrHelp(
-                          `unbound variable '${name}'`,
-                          sp,
-                          "bind the name before using it, or check the spelling",
-                        ),
-                      ) as Result<[Ty, St], IErr>,
-                    (hint) =>
-                      Err(
-                        typeErrSuggest(
-                          `unbound variable '${name}'`,
-                          sp,
-                          `did you mean '${hint}'?`,
-                          hint,
-                        ),
-                      ) as Result<[Ty, St], IErr>,
-                  )
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_Map_get(name, ctx.env));
+      const $match$ = _Map_get(name, ctx.env);
+      if ($match$._tag === "Some") {
+        const { value: sc } = $match$;
+        if (isShader(name, sc)) {
+          return Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>;
+        }
+      }
+      if ($match$._tag === "Some") {
+        const { value: sc } = $match$;
+        return (([t, st1]: [Ty, St]) =>
+          Ok(
+            _tuple(
+              t,
+              _Option_match(
+                _Map_get(name, ctx.letOwner),
+                () => st1,
+                (vsp) => noteUse(vsp, t, st1),
+              ),
+            ),
+          ) as Result<[Ty, St], IErr>)(instantiate(sc, st));
+      }
+      if ($match$._tag === "None") {
+        if (ctx.open) {
+          return _Set_has(name, ctx.localNames)
+            ? (Err(
+                typeErrHelp(
+                  `'${name}' is not in scope here`,
+                  sp,
+                  "it is bound elsewhere in this file, but not around this use — check the binder's extent",
+                ),
+              ) as Result<[Ty, St], IErr>)
+            : (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(freshVar(st));
+        } else {
+          const $match$$ = closestName(name, _Map_keys(ctx.env));
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: hint } = $match$$;
+              return Err(
+                typeErrSuggest(`unbound variable '${name}'`, sp, `did you mean '${hint}'?`, hint),
+              ) as Result<[Ty, St], IErr>;
+            }
+            case "None": {
+              return Err(
+                typeErrHelp(
+                  `unbound variable '${name}'`,
+                  sp,
+                  "bind the name before using it, or check the spelling",
+                ),
+              ) as Result<[Ty, St], IErr>;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+      }
+      throw new Error("non-exhaustive match");
     }
     case "ELambda": {
       const { params, body } = $match;
@@ -2078,15 +2116,23 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
         ),
       };
       return _Result_flatMap(
-        (claimed) =>
-          _Option_match(
-            claimed,
-            () =>
-              eq(origin, Some("op") as Option<string>)
+        (claimed) => {
+          const $match$ = claimed;
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: r } = $match$;
+              return Ok(r) as Result<[Ty, St], IErr>;
+            }
+            case "None": {
+              return eq(origin, Some("op") as Option<string>)
                 ? inferOpCall(ctx, e, fn, args, st)
-                : inferNormalCall(ctx, e, fn, args, st),
-            (r) => Ok(r) as Result<[Ty, St], IErr>,
-          ),
+                : inferNormalCall(ctx, e, fn, args, st);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
         runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api),
       );
     }
@@ -2198,18 +2244,21 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
   }
 };
-const inferDo = (ctx: Ctx, exprs: Expr[], st: St): Result<[Ty, St], IErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Err(typeErr("internal: empty do block", { start: 0, end: 0 })) as Result<[Ty, St], IErr>)
-      : _v.length === 1
-        ? (([last]) => inferExpr$(ctx, last, st))(_v)
-        : _v.length >= 1
-          ? (([first, ...rest]) =>
-              _Result_flatMap(([, st1]) => inferDo(ctx, rest, st1), inferExpr$(ctx, first, st)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(exprs);
+const inferDo = (ctx: Ctx, exprs: Expr[], st: St): Result<[Ty, St], IErr> => {
+  const $match = exprs;
+  if ($match.length === 0) {
+    return Err(typeErr("internal: empty do block", { start: 0, end: 0 })) as Result<[Ty, St], IErr>;
+  }
+  if ($match.length === 1) {
+    const [last] = $match;
+    return inferExpr$(ctx, last, st);
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return _Result_flatMap(([, st1]) => inferDo(ctx, rest, st1), inferExpr$(ctx, first, st));
+  }
+  throw new Error("non-exhaustive match");
+};
 
 /**
  * `t`, the type of `value`, pinned to a binding's annotation (ADR 0044, 0081).
@@ -2246,16 +2295,19 @@ const fitsValue = (
   expected: Ty,
   st: St,
   sp: SpanAt,
-): Result<St, IErr> =>
-  ((_v) =>
-    _v._tag === "ELambda" &&
-    (({ params, body, span: lamSpan }) => returnsOptional(value, expected, st))(_v)
-      ? (({ params, body, span: lamSpan }) =>
-          _Result_map(
-            (st1: St) => recordAt(lamSpan, expected, st1),
-            fitsReturn(ctx, lambdaArity(params), body, actual, expected, st, sp),
-          ))(_v)
-      : fitsAt(ctx, actual, expected, st, sp))(value);
+): Result<St, IErr> => {
+  const $match = value;
+  if ($match._tag === "ELambda") {
+    const { params, body, span: lamSpan } = $match;
+    if (returnsOptional(value, expected, st)) {
+      return _Result_map(
+        (st1: St) => recordAt(lamSpan, expected, st1),
+        fitsReturn(ctx, lambdaArity(params), body, actual, expected, st, sp),
+      );
+    }
+  }
+  return fitsAt(ctx, actual, expected, st, sp);
+};
 const fitsReturn = (
   ctx: Ctx,
   arity: number,
@@ -2264,24 +2316,24 @@ const fitsReturn = (
   expected: Ty,
   st: St,
   sp: SpanAt,
-): Result<St, IErr> =>
-  arity === 0
-    ? fitsValue(ctx, body, actual, expected, st, sp)
-    : ((_v) =>
-        _v[0]._tag === "TyFn" && _v[1]._tag === "TyFn"
-          ? (([{ from: af, to: at }, { from: ef, to: et }]) =>
-              _Result_flatMap(
-                (st1) => fitsReturn(ctx, arity - 1, body, at, et, st1, sp),
-                unifyAt(ctx, af, ef, st, sp),
-              ))(
-              _v as [
-                Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
-                Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
-              ],
-            )
-          : fitsAt(ctx, actual, expected, st, sp))(
-        _tuple(resolve(actual, st), resolve(expected, st)),
+): Result<St, IErr> => {
+  if (arity === 0) {
+    return fitsValue(ctx, body, actual, expected, st, sp);
+  } else {
+    const $match = _tuple(resolve(actual, st), resolve(expected, st));
+    if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyFn") {
+      const [{ from: af, to: at }, { from: ef, to: et }] = $match as [
+        Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
+        Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
+      ];
+      return _Result_flatMap(
+        (st1) => fitsReturn(ctx, arity - 1, body, at, et, st1, sp),
+        unifyAt(ctx, af, ef, st, sp),
       );
+    }
+    return fitsAt(ctx, actual, expected, st, sp);
+  }
+};
 const tieMember = (
   ctx: Ctx,
   selfT: Ty,
@@ -2337,74 +2389,92 @@ const inferMember = (
   value: Expr,
   span: SpanAt,
   st: St,
-): Result<[Ty, St], MemberErr> =>
-  ((_v) =>
-    _v._tag === "Err"
-      ? (({ error: e }) => Err({ err: e, st: st }) as Result<[Ty, St], MemberErr>)(_v)
-      : _v._tag === "Ok"
-        ? (({ value: [t, st1] }) =>
-            _Option_match(
-              _Map_get(name, ctx.env),
-              () =>
-                Err({
-                  err: typeErr(`internal: missing self-binding for '${name}'`, span),
-                  st: st1,
-                }) as Result<[Ty, St], MemberErr>,
-              (selfSc) => tieMember(ctx, selfSc.ty, annot, value, t, span, st1),
-            ))(_v as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(inferExpr$(ctx, value, st));
+): Result<[Ty, St], MemberErr> => {
+  const $match = inferExpr$(ctx, value, st);
+  if ($match._tag === "Err") {
+    const { error: e } = $match;
+    return Err({ err: e, st: st }) as Result<[Ty, St], MemberErr>;
+  }
+  if ($match._tag === "Ok") {
+    const {
+      value: [t, st1],
+    } = $match as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>;
+    const $match$ = _Map_get(name, ctx.env);
+    switch ($match$._tag) {
+      case "None": {
+        return Err({
+          err: typeErr(`internal: missing self-binding for '${name}'`, span),
+          st: st1,
+        }) as Result<[Ty, St], MemberErr>;
+      }
+      case "Some": {
+        const { value: selfSc } = $match$;
+        return tieMember(ctx, selfSc.ty, annot, value, t, span, st1);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const inferGroupFrom = (
   ctx: Ctx,
   group: Stmt[],
   st: St,
   errs: IErr[],
-): [Map<string, Ty>, St, IErr[]] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(new Map<string, Ty>(), st, errs)
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SLet"
-                ? (({ name, nameSpan, annot, value, doc, span }) =>
-                    ((_v) =>
-                      _v._tag === "Err"
-                        ? (({ error: me }) =>
-                            inferGroupFrom(ctx, rest, me.st, _Array_append(me.err, errs)))(_v)
-                        : _v._tag === "Ok"
-                          ? (({ value: [pinned, st3] }) =>
-                              ((stNamed: St) =>
-                                (([restTypes, st4, errs1]: [Map<string, Ty>, St, IErr[]]) =>
-                                  _tuple(_Map_set(name, pinned, restTypes), st4, errs1))(
-                                  inferGroupFrom(ctx, rest, stNamed, errs),
-                                ))(
-                                _Str_startsWith("$", name)
-                                  ? st3
-                                  : recordBinder(nameSpan, pinned, "let", name, doc, st3),
-                              ))(_v as Extract<Result<[Ty, St], MemberErr>, { _tag: "Ok" }>)
-                          : (() => {
-                              throw new Error("non-exhaustive match");
-                            })())(inferMember(ctx, name, annot, value, span, st)))(_v)
-                : inferGroupFrom(ctx, rest, st, errs))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(group);
-const inferGroups$ = (ctx: Ctx, groups: Stmt[][], st: St, errs: IErr[]): [Ctx, St, IErr[]] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(ctx, st, errs)
-      : _v.length >= 1
-        ? (([group, ...rest]) =>
-            (([inner, st1]: [Ctx, St]) =>
-              (([bodyTypes, st2, errs1]: [Map<string, Ty>, St, IErr[]]) =>
-                (([after, st3]: [Ctx, St]) => inferGroups$(after, rest, st3, errs1))(
-                  closeGroup(ctx, inner, group, bodyTypes, st2),
-                ))(inferGroupFrom(inner, group, st1, errs)))(openGroup(ctx, group, st)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(groups);
+): [Map<string, Ty>, St, IErr[]] => {
+  const $match = group;
+  if ($match.length === 0) {
+    return _tuple(new Map<string, Ty>(), st, errs);
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    switch ($match$._tag) {
+      case "SLet": {
+        const { name, nameSpan, annot, value, doc, span } = $match$;
+        const $match$$ = inferMember(ctx, name, annot, value, span, st);
+        if ($match$$._tag === "Err") {
+          const { error: me } = $match$$;
+          return inferGroupFrom(ctx, rest, me.st, _Array_append(me.err, errs));
+        }
+        if ($match$$._tag === "Ok") {
+          const {
+            value: [pinned, st3],
+          } = $match$$ as Extract<Result<[Ty, St], MemberErr>, { _tag: "Ok" }>;
+          const stNamed: St = _Str_startsWith("$", name)
+            ? st3
+            : recordBinder(nameSpan, pinned, "let", name, doc, st3);
+          return (([restTypes, st4, errs1]: [Map<string, Ty>, St, IErr[]]) =>
+            _tuple(_Map_set(name, pinned, restTypes), st4, errs1))(
+            inferGroupFrom(ctx, rest, stNamed, errs),
+          );
+        }
+        throw new Error("non-exhaustive match");
+      }
+      default: {
+        return inferGroupFrom(ctx, rest, st, errs);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
+const inferGroups$ = (ctx: Ctx, groups: Stmt[][], st: St, errs: IErr[]): [Ctx, St, IErr[]] => {
+  const $match = groups;
+  if ($match.length === 0) {
+    return _tuple(ctx, st, errs);
+  }
+  if ($match.length >= 1) {
+    const [group, ...rest] = $match;
+    return (([inner, st1]: [Ctx, St]) =>
+      (([bodyTypes, st2, errs1]: [Map<string, Ty>, St, IErr[]]) =>
+        (([after, st3]: [Ctx, St]) => inferGroups$(after, rest, st3, errs1))(
+          closeGroup(ctx, inner, group, bodyTypes, st2),
+        ))(inferGroupFrom(inner, group, st1, errs)))(openGroup(ctx, group, st));
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * Infer `groups` in order. Returns the scope after them, the state and `errs`
  * with one diagnostic for each member that failed: a failure does not stop the

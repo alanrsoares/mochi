@@ -107,13 +107,18 @@ export const fieldItems: (ty: Ty) => CompletionItem[] = (ty: Ty) => {
     }
   }
 };
-const stringLits: (ty: Ty) => string[] = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TySingleton" && _v.base === "string"
-      ? (({ value }) => [value])(_v)
-      : _v._tag === "TyOneOf"
-        ? (({ members }) => _Array_flatMap(stringLits, members))(_v)
-        : ([] as string[]))(ty);
+const stringLits: (ty: Ty) => string[] = (ty: Ty) => {
+  const $match = ty;
+  if ($match._tag === "TySingleton" && $match.base === "string") {
+    const { value } = $match;
+    return [value];
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Array_flatMap(stringLits, members);
+  }
+  return [] as string[];
+};
 /**
  * The attributes of an intrinsic tag, or the values that one accepts
  * (ADR 0097); `None` when the tag is not in the HTML schema.
@@ -151,46 +156,47 @@ export const intrinsicItems: (trigger: AttrTrigger) => Option<CompletionItem[]> 
     }
   }
 };
-const componentItems$ = (trigger: AttrTrigger, ty: Ty): Option<CompletionItem[]> =>
-  ((_v) =>
-    _v._tag === "TyFn" && _v.from._tag === "TyRecord"
-      ? (({ from: { row } }) =>
-          ((fields: [string, Ty][]) => {
-            const $match = trigger;
-            switch ($match._tag) {
-              case "AttrName": {
-                return Some(
-                  itemsOf(
-                    "field",
-                    "prop",
-                    map(([label, ,]: [string, Ty]) => label, fields),
-                  ),
-                ) as Option<CompletionItem[]>;
-              }
-              case "AttrValue": {
-                const { attr } = $match;
-                return Some(
-                  itemsOf(
-                    "literal",
-                    attr,
-                    _Option_mapOr(
-                      [] as string[],
-                      ([, propType]: [string, Ty]) => stringLits(propType),
-                      _Array_find(([label, ,]: [string, Ty]) => label === attr, fields),
-                    ),
-                  ),
-                ) as Option<CompletionItem[]>;
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          })(rowFields(row)))(
-          _v as Extract<Ty, { _tag: "TyFn" }> & {
-            from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyRecord" }>;
-          },
-        )
-      : (None as Option<CompletionItem[]>))(ty);
+const componentItems$ = (trigger: AttrTrigger, ty: Ty): Option<CompletionItem[]> => {
+  const $match = ty;
+  if ($match._tag === "TyFn" && $match.from._tag === "TyRecord") {
+    const {
+      from: { row },
+    } = $match as Extract<Ty, { _tag: "TyFn" }> & {
+      from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyRecord" }>;
+    };
+    const fields: [string, Ty][] = rowFields(row);
+    const $match$ = trigger;
+    switch ($match$._tag) {
+      case "AttrName": {
+        return Some(
+          itemsOf(
+            "field",
+            "prop",
+            map(([label, ,]: [string, Ty]) => label, fields),
+          ),
+        ) as Option<CompletionItem[]>;
+      }
+      case "AttrValue": {
+        const { attr } = $match$;
+        return Some(
+          itemsOf(
+            "literal",
+            attr,
+            _Option_mapOr(
+              [] as string[],
+              ([, propType]: [string, Ty]) => stringLits(propType),
+              _Array_find(([label, ,]: [string, Ty]) => label === attr, fields),
+            ),
+          ),
+        ) as Option<CompletionItem[]>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  return None as Option<CompletionItem[]>;
+};
 /**
  * The props of a component of type `ty`, or the string literals that one
  * accepts; `None` when `ty` is not a function of a record.

@@ -33,14 +33,14 @@ let infixHelpers = Set.fromArray(
 /// The runtime helpers to import. The scan reads the AST, and the text corrects
 /// it: `_tuple` is only in the text (ADR 0036), and an operator's helper only in
 /// the AST. An aliased operator is `helper as alias` (ADR 0161).
-let helpersUsed = (stmts, ctorKeys, prim, body) =>
+let helpersUsed = (stmts, ctorKeys, opts, body) =>
   let found = runtimeDepNames(
     stmts,
     ctorKeys,
     namespaceRuntime,
     preludeJsDefs,
     runtimeDeps,
-    prim
+    opts
   ) in
     (Str.contains("_tuple(", body) ? Array.append("_tuple", found) : found)
       |> filter(name => switch Str.split(" as ", name) {
@@ -85,7 +85,7 @@ export let emitTsModule = (stmts, typed, ctorKeys, runtimeImport, docs, bindingH
     importLine("import type", types, runtimeImport),
     importLine(
       "import",
-      helpersUsed(stmts, ctorKeys, opts.primOperand, body),
+      helpersUsed(stmts, ctorKeys, opts, body),
       runtimeImport
     ),
     body

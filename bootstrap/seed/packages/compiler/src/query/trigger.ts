@@ -225,36 +225,33 @@ const attrTriggerAt$ = (src: string, offset: number): Option<AttrTrigger> => {
   const text: string = _Str_slice(0, offset, src);
   const tagStart: number = openTagStart(text);
   const tagEnd: number = tagNameEnd(text, tagStart + 1);
-  return tagStart < 0 || !codeIs(isLetter, tagStart + 1, text)
-    ? (None as Option<AttrTrigger>)
-    : ((tag: string) =>
-        ((rest: string) =>
-          ((attrs: string) =>
-            ((value: Option<[string, string]>) =>
-              ((_v) =>
-                _v._tag === "Some"
-                  ? (({ value: [attr, prefix] }) =>
-                      Some(AttrValue(tag, attr, prefix, tagStart)) as Option<AttrTrigger>)(
-                      _v as Extract<Option<[string, string]>, { _tag: "Some" }>,
-                    )
-                  : _v._tag === "None"
-                    ? afterEquals(attrs)
-                      ? (None as Option<AttrTrigger>)
-                      : _Option_map(
-                          (prefix: string) => AttrName(tag, prefix, tagStart),
-                          nameAtEnd(attrs),
-                        )
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(value))(
-              _Option_match(
-                valueAfter('"', attrs),
-                () => valueAfter("'", attrs),
-                (v) => Some(v) as Option<[string, string]>,
-              ),
-            ))(_Str_endsWith("\n", rest) ? _Str_slice(0, _Str_length(rest) - 1, rest) : rest))(
-          trimBlanks(_Str_slice(tagEnd, _Str_length(text), text)),
-        ))(_Str_slice(tagStart + 1, tagEnd, text));
+  if (tagStart < 0 || !codeIs(isLetter, tagStart + 1, text)) {
+    return None as Option<AttrTrigger>;
+  } else {
+    const tag: string = _Str_slice(tagStart + 1, tagEnd, text);
+    const rest: string = trimBlanks(_Str_slice(tagEnd, _Str_length(text), text));
+    const attrs: string = _Str_endsWith("\n", rest)
+      ? _Str_slice(0, _Str_length(rest) - 1, rest)
+      : rest;
+    const value: Option<[string, string]> = _Option_match(
+      valueAfter('"', attrs),
+      () => valueAfter("'", attrs),
+      (v) => Some(v) as Option<[string, string]>,
+    );
+    const $match = value;
+    if ($match._tag === "Some") {
+      const {
+        value: [attr, prefix],
+      } = $match as Extract<Option<[string, string]>, { _tag: "Some" }>;
+      return Some(AttrValue(tag, attr, prefix, tagStart)) as Option<AttrTrigger>;
+    }
+    if ($match._tag === "None") {
+      return afterEquals(attrs)
+        ? (None as Option<AttrTrigger>)
+        : _Option_map((prefix: string) => AttrName(tag, prefix, tagStart), nameAtEnd(attrs));
+    }
+    throw new Error("non-exhaustive match");
+  }
 };
 /**
  * The attribute under a cursor inside an unclosed JSX open tag: its name

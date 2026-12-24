@@ -65,15 +65,19 @@ const arraySize: <C>(lt: { tok: Tok; end: number; start: number } & C) => Result
   C,
 >(
   lt: { tok: Tok; end: number; start: number } & C,
-) =>
-  ((_v) =>
-    _v._tag === "TNum" &&
-    (({ value: n, raw }) => n >= 1 && show(n) === raw && !_Str_contains(".", raw))(_v)
-      ? (({ value: n, raw }) => Ok(n) as Result<number, PErr>)(_v)
-      : (errAt(
-          "the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
-          lt,
-        ) as Result<number, PErr>))(lt.tok);
+) => {
+  const $match = lt.tok;
+  if ($match._tag === "TNum") {
+    const { value: n, raw } = $match;
+    if (n >= 1 && show(n) === raw && !_Str_contains(".", raw)) {
+      return Ok(n) as Result<number, PErr>;
+    }
+  }
+  return errAt(
+    "the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
+    lt,
+  ) as Result<number, PErr>;
+};
 const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> => {
   const lt = tokAt(toks, pos);
   const sp: SpanAt = spanOf(lt);
@@ -238,29 +242,34 @@ const applied = (
       );
 const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
   _Result_flatMap(
-    ([head, p]) =>
-      ((_v) =>
-        _v._tag === "TyName" && (({ name, span: sp }) => isUpper(name))(_v)
-          ? (({ name, span: sp }) =>
-              applied(
-                toks,
-                p,
-                head,
-                sp,
-                _curry(2, (args: TypeExpr[], whole: SpanAt) => Ast.TyApp(name, args, whole)),
-              ))(_v)
-          : _v._tag === "TyQual"
-            ? (({ alias, name: nm, nameSpan, span: sp }) =>
-                applied(
-                  toks,
-                  p,
-                  head,
-                  sp,
-                  _curry(2, (args: TypeExpr[], whole: SpanAt) =>
-                    Ast.TyQual(alias, nm, nameSpan, args, whole),
-                  ),
-                ))(_v)
-            : (Ok(_tuple(head, p)) as Result<[TypeExpr, number], PErr>))(head),
+    ([head, p]) => {
+      const $match = head;
+      if ($match._tag === "TyName") {
+        const { name, span: sp } = $match;
+        if (isUpper(name)) {
+          return applied(
+            toks,
+            p,
+            head,
+            sp,
+            _curry(2, (args: TypeExpr[], whole: SpanAt) => Ast.TyApp(name, args, whole)),
+          );
+        }
+      }
+      if ($match._tag === "TyQual") {
+        const { alias, name: nm, nameSpan, span: sp } = $match;
+        return applied(
+          toks,
+          p,
+          head,
+          sp,
+          _curry(2, (args: TypeExpr[], whole: SpanAt) =>
+            Ast.TyQual(alias, nm, nameSpan, args, whole),
+          ),
+        );
+      }
+      return Ok(_tuple(head, p)) as Result<[TypeExpr, number], PErr>;
+    },
     parseTypeAtom(toks, pos),
   );
 export const parseTypeApp: _Curry<

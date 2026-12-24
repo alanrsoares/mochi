@@ -10,7 +10,6 @@ import {
   _Array_every,
   _Array_get,
   _Array_prepend,
-  _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
@@ -85,39 +84,55 @@ const genCtor: <A, B, C>(
     ts: Option<{ retMono: string; generics: string; paramTypes: string[]; ret: string } & C>,
   ) => {
     const tag: string = jsStringLit(c.tagLit);
-    return length(c.fields) === 0
-      ? _Option_match(
-          ts,
-          () => `const ${c.name} = { ${c.tagKey}: ${tag} };`,
-          (t) => `const ${c.name}: ${t.retMono} = { ${c.tagKey}: ${tag} };`,
-        )
-      : ((keys: string[]) =>
-          ((params: string) =>
-            ((impl: string) =>
-              length(c.fields) >= 2
-                ? ((curried: string) => {
-                    const $match = ts;
-                    switch ($match._tag) {
-                      case "Some": {
-                        const { value: t } = $match;
-                        return `const ${c.name} = ${curried} as ${t.generics}(${_Str_join(", ", typedCtorParams(keys, t.paramTypes, 0))}) => ${t.ret};`;
-                      }
-                      case "None": {
-                        return `const ${c.name} = ${curried};`;
-                      }
-                      default: {
-                        throw new Error("non-exhaustive match");
-                      }
-                    }
-                  })(`_curry(${show(length(c.fields))}, ${impl})`)
-                : _Option_match(
-                    ts,
-                    () => `const ${c.name} = ${impl};`,
-                    (t) =>
-                      `const ${c.name} = ${t.generics}(${_Str_join(", ", typedCtorParams(keys, t.paramTypes, 0))}): ${t.ret} => ({ ${c.tagKey}: ${tag}, ${params} });`,
-                  ))(`(${params}) => ({ ${c.tagKey}: ${tag}, ${params} })`))(
-            _Str_join(", ", keys),
-          ))(keysOf(c.fields));
+    if (length(c.fields) === 0) {
+      const $match = ts;
+      switch ($match._tag) {
+        case "Some": {
+          const { value: t } = $match;
+          return `const ${c.name}: ${t.retMono} = { ${c.tagKey}: ${tag} };`;
+        }
+        case "None": {
+          return `const ${c.name} = { ${c.tagKey}: ${tag} };`;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      const keys: string[] = keysOf(c.fields);
+      const params: string = _Str_join(", ", keys);
+      const impl: string = `(${params}) => ({ ${c.tagKey}: ${tag}, ${params} })`;
+      if (length(c.fields) >= 2) {
+        const curried: string = `_curry(${show(length(c.fields))}, ${impl})`;
+        const $match = ts;
+        switch ($match._tag) {
+          case "Some": {
+            const { value: t } = $match;
+            return `const ${c.name} = ${curried} as ${t.generics}(${_Str_join(", ", typedCtorParams(keys, t.paramTypes, 0))}) => ${t.ret};`;
+          }
+          case "None": {
+            return `const ${c.name} = ${curried};`;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      } else {
+        const $match = ts;
+        switch ($match._tag) {
+          case "Some": {
+            const { value: t } = $match;
+            return `const ${c.name} = ${t.generics}(${_Str_join(", ", typedCtorParams(keys, t.paramTypes, 0))}): ${t.ret} => ({ ${c.tagKey}: ${tag}, ${params} });`;
+          }
+          case "None": {
+            return `const ${c.name} = ${impl};`;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+    }
   },
 );
 const genCtorsFrom: <A, B, C, D>(
@@ -268,17 +283,20 @@ const identStart: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ
 /**
  * Whether `s` is an ASCII identifier.
  */
-const isIdent: (s: string) => boolean = (s: string) =>
-  ((_v) =>
-    _v.length === 0
-      ? false
-      : _v.length >= 1
-        ? (([first, ...rest]) =>
-            _Str_contains(first, identStart) &&
-            _Array_every((c: string) => _Str_contains(c, `${identStart}0123456789`), rest))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(_Str_chars(s));
+const isIdent: (s: string) => boolean = (s: string) => {
+  const $match = _Str_chars(s);
+  if ($match.length === 0) {
+    return false;
+  }
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    return (
+      _Str_contains(first, identStart) &&
+      _Array_every((c: string) => _Str_contains(c, `${identStart}0123456789`), rest)
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * A property of `import.meta`. Bundlers look for `import.meta.env.MODE` as text,
  * so a name that can follow a dot does.
@@ -316,49 +334,54 @@ const genConvention = (
   const base: string = `globalThis[${key}]`;
   const global: string = imported === "" ? base : `${base}[${jsStringLit(imported)}]`;
   const total: number = arrowArity(typeExpr);
-  return ((_v) =>
-    _v === "global"
-      ? ((fn: string) =>
-          `const ${name} = ${arity === 0 ? wrapped(words, global) : wrapsResult(words) ? wrappedHost(words, typeExpr, arity, (args: string) => `${global}(${args})`) : curriedHost(arity, total, fn)};`)(
-          imported === "" ? global : `${global}?.bind(${base})`,
-        )
-      : _v === "meta"
-        ? `const ${name} = ${wrapped(words, `import.meta${metaMember(target)}${imported === "" ? "" : metaMember(imported)}`)};`
-        : _v === "lazy"
-          ? `const ${name} = ${lazyHost(key, imported, typeExpr)};`
-          : _v === "get"
-            ? `const ${name} = ${curriedHost(1, total, `($receiver) => ${wrapped(words, `$receiver[${key}]`)}`)};`
-            : _v === "set"
-              ? `const ${name} = _curry(2, ($receiver, $value) => ${wrapped(words, `($receiver[${key}] = $value)`)});`
-              : _v === "new"
-                ? ((args: string) =>
-                    ((raw: string) =>
-                      ((ctor: string) =>
-                        ((importLine: string) =>
-                          arity === 0 || takesUnit(typeExpr)
-                            ? `${importLine}const ${name} = () => ${wrapped(words, `${ctor}()`)};`
-                            : `${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${wrapped(words, `${ctor}(${args})`)});`)(
-                          imported === ""
-                            ? ""
-                            : `import { ${imported} as ${raw} } from ${key};
-`,
-                        ))(imported === "" ? `new ${base}` : `new ${raw}`))(
-                      _Str_concat("$", name),
-                    ))(externArgs(arity))
-                : _v === "variadic"
-                  ? `const ${name} = ($a0) => ${wrapped(words, `${global}(...$a0)`)};`
-                  : _v === "get_index"
-                    ? `const ${name} = _curry(2, ($receiver, $key) => ${wrapped(words, "$receiver[$key]")});`
-                    : _v === "set_index"
-                      ? `const ${name} = _curry(3, ($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = $value)")});`
-                      : _v === "send"
-                        ? ((args: string) =>
-                            ((fn: string) => `const ${name} = ${curriedHost(arity, total, fn)};`)(
-                              args === ""
-                                ? `($receiver) => ${wrapped(words, `$receiver[${key}]()`)}`
-                                : `($receiver, ${args}) => ${wrapped(words, `$receiver[${key}](${args})`)}`,
-                            ))(methodTakesUnit(typeExpr) ? "" : externArgs(arity - 1))
-                        : "")(word);
+  const $match = word;
+  if ($match === "global") {
+    const fn: string = imported === "" ? global : `${global}?.bind(${base})`;
+    return `const ${name} = ${arity === 0 ? wrapped(words, global) : wrapsResult(words) ? wrappedHost(words, typeExpr, arity, (args: string) => `${global}(${args})`) : curriedHost(arity, total, fn)};`;
+  }
+  if ($match === "meta") {
+    return `const ${name} = ${wrapped(words, `import.meta${metaMember(target)}${imported === "" ? "" : metaMember(imported)}`)};`;
+  }
+  if ($match === "lazy") {
+    return `const ${name} = ${lazyHost(key, imported, typeExpr)};`;
+  }
+  if ($match === "get") {
+    return `const ${name} = ${curriedHost(1, total, `($receiver) => ${wrapped(words, `$receiver[${key}]`)}`)};`;
+  }
+  if ($match === "set") {
+    return `const ${name} = _curry(2, ($receiver, $value) => ${wrapped(words, `($receiver[${key}] = $value)`)});`;
+  }
+  if ($match === "new") {
+    const args: string = externArgs(arity);
+    const raw: string = _Str_concat("$", name);
+    const ctor: string = imported === "" ? `new ${base}` : `new ${raw}`;
+    const importLine: string =
+      imported === ""
+        ? ""
+        : `import { ${imported} as ${raw} } from ${key};
+`;
+    return arity === 0 || takesUnit(typeExpr)
+      ? `${importLine}const ${name} = () => ${wrapped(words, `${ctor}()`)};`
+      : `${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${wrapped(words, `${ctor}(${args})`)});`;
+  }
+  if ($match === "variadic") {
+    return `const ${name} = ($a0) => ${wrapped(words, `${global}(...$a0)`)};`;
+  }
+  if ($match === "get_index") {
+    return `const ${name} = _curry(2, ($receiver, $key) => ${wrapped(words, "$receiver[$key]")});`;
+  }
+  if ($match === "set_index") {
+    return `const ${name} = _curry(3, ($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = $value)")});`;
+  }
+  if ($match === "send") {
+    const args: string = methodTakesUnit(typeExpr) ? "" : externArgs(arity - 1);
+    const fn: string =
+      args === ""
+        ? `($receiver) => ${wrapped(words, `$receiver[${key}]()`)}`
+        : `($receiver, ${args}) => ${wrapped(words, `$receiver[${key}](${args})`)}`;
+    return `const ${name} = ${curriedHost(arity, total, fn)};`;
+  }
+  return "";
 };
 /**
  * Whether the method of a `send` signature takes `()`, after the receiver.
@@ -386,44 +409,42 @@ export const genExtern: (s: Stmt) => string = (s: Stmt) => {
     case "SExtern": {
       const { name, typeExpr, module: modName, imported, hostWords: words } = $match;
       const arity: number = hostArity(modName, typeExpr);
-      return ((_v) =>
-        _v._tag === "Some"
-          ? (({ value: { word, target } }) =>
-              genConvention(name, words, word, target, imported, arity, typeExpr))(
-              _v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>,
-            )
-          : _v._tag === "None" && wrapsResult(words)
-            ? ((raw: string) =>
-                ((callOf: (a: string) => string) =>
-                  ((
-                    value: string,
-                  ) => `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
-const ${name} = ${value};`)(
-                    arity === 0 ? wrapped(words, raw) : wrappedHost(words, typeExpr, arity, callOf),
-                  ))((args: string) =>
-                  _Array_contains("curried", words) && !takesUnit(typeExpr)
-                    ? `${raw}${externApplied(arity)}`
-                    : `${raw}(${args})`,
-                ))(_Str_concat("$", name))
-            : _v._tag === "None"
-              ? imported === "default" && !(_Array_contains("curried", words) && arity > 1)
-                ? `import ${name} from ${jsStringLit(modName)};`
-                : arrowArity(typeExpr) <= 1
-                  ? ((spec: string) => `import { ${spec} } from ${jsStringLit(modName)};`)(
-                      imported === name ? name : `${imported} as ${name}`,
-                    )
-                  : ((raw: string) =>
-                      ((
-                        flat: string,
-                      ) => `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
+      const $match$ = conventionOf(modName);
+      if ($match$._tag === "Some") {
+        const {
+          value: { word, target },
+        } = $match$ as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
+        return genConvention(name, words, word, target, imported, arity, typeExpr);
+      }
+      if ($match$._tag === "None") {
+        if (wrapsResult(words)) {
+          const raw: string = _Str_concat("$", name);
+          const callOf: (a: string) => string = (args: string) =>
+            _Array_contains("curried", words) && !takesUnit(typeExpr)
+              ? `${raw}${externApplied(arity)}`
+              : `${raw}(${args})`;
+          const value: string =
+            arity === 0 ? wrapped(words, raw) : wrappedHost(words, typeExpr, arity, callOf);
+          return `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
+const ${name} = ${value};`;
+        }
+      }
+      if ($match$._tag === "None") {
+        return imported === "default" && !(_Array_contains("curried", words) && arity > 1)
+          ? `import ${name} from ${jsStringLit(modName)};`
+          : arrowArity(typeExpr) <= 1
+            ? ((spec: string) => `import { ${spec} } from ${jsStringLit(modName)};`)(
+                imported === name ? name : `${imported} as ${name}`,
+              )
+            : ((raw: string) =>
+                ((flat: string) => `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
 const ${name} = _curry(${show(arity)}, ${flat});`)(
-                        _Array_contains("curried", words)
-                          ? `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`
-                          : raw,
-                      ))(_Str_concat("$", name))
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(conventionOf(modName));
+                  _Array_contains("curried", words)
+                    ? `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`
+                    : raw,
+                ))(_Str_concat("$", name));
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       return "";
@@ -443,30 +464,29 @@ const rewriteImportPath = (from: string, ext: string): string => {
     ? `${bare}${ext}`
     : packageSpec(bare);
 };
-const genImport$ = (s: Stmt, ext: string): string =>
-  ((_v) =>
-    _v._tag === "SImport" && _v.names.length === 0
-      ? (({ from }) =>
-          ((path: string) => `import ${jsStringLit(path)};`)(
-            isHostFile(from) ? from : rewriteImportPath(from, ext),
-          ))(_v as Extract<Stmt, { _tag: "SImport" }>)
-      : _v._tag === "SImport"
-        ? (({ names, from }) =>
-            ((nameList: string) =>
-              ((path: string) => `import { ${nameList} } from ${jsStringLit(path)};`)(
-                rewriteImportPath(from, ext),
-              ))(
-              _Str_join(
-                ", ",
-                map((n: Name) => n.name, names),
-              ),
-            ))(_v)
-        : _v._tag === "SImportNs"
-          ? (({ alias, from }) =>
-              ((path: string) => `import * as ${alias.name} from ${jsStringLit(path)};`)(
-                rewriteImportPath(from, ext),
-              ))(_v)
-          : "")(s);
+const genImport$ = (s: Stmt, ext: string): string => {
+  const $match = s;
+  if ($match._tag === "SImport" && $match.names.length === 0) {
+    const { from } = $match as Extract<Stmt, { _tag: "SImport" }>;
+    const path: string = isHostFile(from) ? from : rewriteImportPath(from, ext);
+    return `import ${jsStringLit(path)};`;
+  }
+  if ($match._tag === "SImport") {
+    const { names, from } = $match;
+    const nameList: string = _Str_join(
+      ", ",
+      map((n: Name) => n.name, names),
+    );
+    const path: string = rewriteImportPath(from, ext);
+    return `import { ${nameList} } from ${jsStringLit(path)};`;
+  }
+  if ($match._tag === "SImportNs") {
+    const { alias, from } = $match;
+    const path: string = rewriteImportPath(from, ext);
+    return `import * as ${alias.name} from ${jsStringLit(path)};`;
+  }
+  return "";
+};
 export const genImport: _Curry<[s: Stmt, ext: string], string> = _curry(2, genImport$);
 /**
  * The helpers that the text of an extern can call.

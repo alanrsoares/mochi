@@ -218,10 +218,14 @@ const ctorAt$ = (ctx: WasmCtx, name: string, rep: WasmRep): Option<WasmCtor> => 
           return Some(c) as Option<WasmCtor>;
         }
         case "None": {
-          return ((_v) =>
-            _v._tag === "Some" && (({ value: c }) => c.base === b)(_v)
-              ? (({ value: c }) => Some(c) as Option<WasmCtor>)(_v)
-              : (None as Option<WasmCtor>))(_Map_get(name, ctx.ctors));
+          const $match$$ = _Map_get(name, ctx.ctors);
+          if ($match$$._tag === "Some") {
+            const { value: c } = $match$$;
+            if (c.base === b) {
+              return Some(c) as Option<WasmCtor>;
+            }
+          }
+          return None as Option<WasmCtor>;
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -257,20 +261,16 @@ export const helperStem: (name: string) => string = (name: string) =>
     : name;
 export const collRoots: (fns: WasmFn[]) => Map<number, number> = (fns: WasmFn[]) => {
   const pick: (a: string[]) => [number, number][] = (stems: string[]) =>
-    _Array_flatMap(
-      (f: WasmFn) =>
-        ((_v) =>
-          _v.length === 1 &&
-          _v[0]._tag === "RRef" &&
-          (([{ base: i }]) => _Array_contains(helperStem(f.name), stems))(
-            _v as [Extract<WasmRep[][number], { _tag: "RRef" }>],
-          )
-            ? (([{ base: i }]) => [_tuple(i, f.index)])(
-                _v as [Extract<WasmRep[][number], { _tag: "RRef" }>],
-              )
-            : ([] as [number, number][]))(f.sig.params),
-      fns,
-    );
+    _Array_flatMap((f: WasmFn) => {
+      const $match = f.sig.params;
+      if ($match.length === 1 && $match[0]._tag === "RRef") {
+        const [{ base: i }] = $match as [Extract<WasmRep[][number], { _tag: "RRef" }>];
+        if (_Array_contains(helperStem(f.name), stems)) {
+          return [_tuple(i, f.index)];
+        }
+      }
+      return [] as [number, number][];
+    }, fns);
   return _Map_fromEntries(
     concat(
       pick(["__wasm_setRoot", "__wasm_mapRoot"]),
@@ -354,40 +354,47 @@ const ordGet$ = (r: WasmRec, code: number[]): number[] =>
 export const ordGet: _Curry<[r: WasmRec, code: number[]], number[]> = _curry(2, ordGet$);
 export const allOk: <A, B>(rs: Result<A, B[]>[]) => Result<A[], B[]> = <A, B>(
   rs: Result<A, B[]>[],
-) =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(
-          _Array_flatMap((r: Result<A, B[]>) => {
-            const $match = r;
-            switch ($match._tag) {
-              case "Ok": {
-                const { value: x } = $match;
-                return [x];
-              }
-              case "Err": {
-                return [] as A[];
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          }, rs),
-        ) as Result<A[], B[]>)
-      : ((errs) => Err(errs) as Result<A[], B[]>)(_v))(_Array_flatMap(errsOf, rs));
-export const andAll: (cs: number[][]) => number[] = (cs: number[][]) =>
-  ((_v) =>
-    _v.length === 0
-      ? [65, 1]
-      : _v.length === 1
-        ? (([c]) => c)(_v)
-        : _v.length >= 1
-          ? (([c, ...rest]) => concat(concat(concat(c, [4, 127]), andAll(rest)), [5, 65, 0, 11]))(
-              _v,
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(cs);
+) => {
+  const $match = _Array_flatMap(errsOf, rs);
+  if ($match.length === 0) {
+    return Ok(
+      _Array_flatMap((r: Result<A, B[]>) => {
+        const $match$ = r;
+        switch ($match$._tag) {
+          case "Ok": {
+            const { value: x } = $match$;
+            return [x];
+          }
+          case "Err": {
+            return [] as A[];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }, rs),
+    ) as Result<A[], B[]>;
+  }
+  {
+    const errs = $match;
+    return Err(errs) as Result<A[], B[]>;
+  }
+};
+export const andAll: (cs: number[][]) => number[] = (cs: number[][]) => {
+  const $match = cs;
+  if ($match.length === 0) {
+    return [65, 1];
+  }
+  if ($match.length === 1) {
+    const [c] = $match;
+    return c;
+  }
+  if ($match.length >= 1) {
+    const [c, ...rest] = $match;
+    return concat(concat(concat(c, [4, 127]), andAll(rest)), [5, 65, 0, 11]);
+  }
+  throw new Error("non-exhaustive match");
+};
 const calls$ = (name: string, e: Expr): boolean =>
   _Array_some(
     (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n === name)(r),
