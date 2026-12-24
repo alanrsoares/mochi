@@ -1,0 +1,118 @@
+/// Starts the game: loads it as WebAssembly, sends it taps, and asks it for frames.
+import { canvasById } from "@mochi/web/canvas"
+import { cell, change } from "@mochi/web/cell"
+import {
+  document,
+  focusPage,
+  getElementById,
+  isRepeat,
+  keyOf,
+  onEvent,
+  onKeyEvent,
+  preventDefault,
+  setTextContent
+} from "@mochi/web/dom"
+import { storedText, storeText } from "@mochi/web/storage"
+import { everyFrame, performanceNow } from "@mochi/web/time"
+import { createStage } from "./stage.mochi"
+
+/// A state of the game lives in WebAssembly; the page only passes it back.
+extern type State
+extern type Instance
+/// The exports of `game.mochi`. `draw` gives the score.
+type Game = {
+  start: number -> State,
+  flap: State -> State,
+  tick: State -> State,
+  draw: State -> number
+}
+extern load<S> : { stage: S } -> Promise<Instance> = "./game.mochi?wasm" "default"
+extern gameOf : Instance -> Game = get "exports"
+extern clock : () -> number = global "Date" "now"
+extern logError : string -> () = global "console" "error"
+
+/// `due` is the time that passed and that the rules did not see yet, in milliseconds.
+type Page = { state: State, best: number, last: number, due: number }
+
+let tickTime = 1000 / 60
+let bestKey = "flappy-mochi-best"
+
+// The browser can refuse the storage, and the game must work without it.
+let readBest = () =>
+  storedText(bestKey)
+    |> Result.unwrapOr(None)
+    |> Option.flatMap(Str.toNumber)
+    |> Option.unwrapOr(0)
+
+/// Runs the rules for each tick that is due, then draws.
+let nextPage : Game -> number -> Page -> Page = (game, time, page) =>
+  loop (state = page.state, due = min(page.due + time - page.last, 100)) {
+    due >= tickTime
+      ? recur(game.tick(state), due - tickTime)
+      : { state, due, last: time, best: max(page.best, game.draw(state)) }
+  }
+
+let run = (canvas, note, game: Game) => {
+  let at = cell(
+    {
+      state: game.start(clock() % 65536),
+      best: readBest(),
+      last: performanceNow(),
+      due: 0
+    }
+  );
+  let flap = event => {
+    preventDefault(event);
+    change(at, page => { ...page, state: game.flap(page.state) })
+  };
+  let showBest = best =>
+    setTextContent(
+      note,
+      best > 0 ? "Best: ${show(best)}" : "Fly between the dango."
+    );
+  showBest(at.value.best);
+  ignore(
+    onEvent(canvas, "pointerdown", event => {
+      flap(event);
+      focusPage()
+    })
+  );
+  ignore(
+    onKeyEvent(document(), event =>
+      !isRepeat(event) && (keyOf(event) == " " || keyOf(event) == "ArrowUp")
+        ? flap(event)
+        : ())
+  );
+  ignore(
+    everyFrame(time => {
+      let best = at.value.best;
+      change(at, page => nextPage(game, time, page));
+      at.value.best > best
+        ? do {
+          ignore(storeText(bestKey, show(at.value.best)));
+          showBest(at.value.best)
+        }
+        : ()
+    })
+  )
+}
+
+let startOn = (canvas, note) =>
+  Task.fromResult(createStage(canvas))
+    |> Task.andThen(stage =>
+      Task.fromPromise(() => load({ stage })) |> Task.mapErr(e => e.message))
+    |> Task.map(instance => run(canvas, note, gameOf(instance)))
+    |> Task.mapErr(message => {
+      logError(message);
+      setTextContent(
+        note,
+        "The game did not start. It needs a browser that has WebGL 2 and WebAssembly with garbage collection."
+      )
+    })
+    |> Task.run
+    |> ignore
+
+switch (canvasById("stage"), getElementById(document(), "note")) {
+  | (Some(canvas), Some(note)) => startOn(canvas, note)
+  | _ => ()
+}

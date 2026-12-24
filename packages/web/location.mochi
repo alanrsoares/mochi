@@ -41,3 +41,7 @@ export let setUrlParam : string -> string -> () = (name, value) =>
         pathOf(at) ++ "?" ++ queryText(query) ++ hashOf(at)
       )
     }
+
+extern reload : Location -> () = send "reload"
+/// Loads the page again.
+export let reloadPage = () => reload(locationOf(self))

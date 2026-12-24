@@ -33,6 +33,9 @@ export extern attribute : Element -> string -> Option<string> = nullable send "g
 /// The element in a hook ref. It is `None` while the element is not on the page.
 export extern refElement<R> : R -> Option<Element> = nullable get "current"
 export extern focus : Element -> () = send "focus"
+extern focusOn : Window -> () = send "focus"
+/// Gives the keys to this page, when it is in a frame of another page.
+export let focusPage = () => focusOn(self)
 export extern scrollTop : Element -> number = get "scrollTop"
 export extern setScrollTop : Element -> number -> () = set "scrollTop"
 export extern scrollLeft : Element -> number = get "scrollLeft"
@@ -61,8 +64,17 @@ extern hasMeta : Event -> bool = get "metaKey"
 /// Control, or Command on a Mac.
 export let hasCommand = event => hasControl(event) || hasMeta(event)
 
-extern listen : Document -> string -> (Event -> ()) -> () = send "addEventListener"
-extern unlisten : Document -> string -> (Event -> ()) -> () = send "removeEventListener"
+/// Whether the event comes from a key that stays down.
+export extern isRepeat : Event -> bool = get "repeat"
+
+extern listen<T> : T -> string -> (Event -> ()) -> () = send "addEventListener"
+extern unlisten<T> : T -> string -> (Event -> ()) -> () = send "removeEventListener"
+
+/// Runs `run` at each event with this name on `target`, until the cleanup runs.
+export let onEvent : t -> string -> (Event -> ()) -> () -> () = (target, name, run) => {
+  listen(target, name, run);
+  () => unlisten(target, name, run)
+}
 
 extern listenOn : Element -> string -> (() -> ()) -> () = send "addEventListener"
 /// Runs `run` at each click on `el`.
@@ -70,10 +82,8 @@ export let onClick : Element -> (() -> ()) -> () = (el, run) =>
   listenOn(el, "click", run)
 
 /// Runs `run` with the event of each key, until the cleanup runs.
-export let onKeyEvent : Document -> (Event -> ()) -> () -> () = (doc, run) => {
-  listen(doc, "keydown", run);
-  () => unlisten(doc, "keydown", run)
-}
+export let onKeyEvent : Document -> (Event -> ()) -> () -> () = (doc, run) =>
+  onEvent(doc, "keydown", run)
 
 /// Runs `run` with the key in lower case, until the cleanup runs.
 export let onKeyDown : Document -> (string -> ()) -> () -> () = (doc, run) =>

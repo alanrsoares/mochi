@@ -8,7 +8,7 @@ Tap, or press `Space`, to fire the jetpack. Fly between the dango.
 flappy-mochi
 ```
 
-The rules and the drawing are Mochi, compiled to a 14 kB [WebAssembly](webassembly) module. A small TypeScript file gives it the GPU and the taps. The shaders have no pictures and no models: each piece is a formula for a distance, and Mochi, the language, moves its joints.
+The rules and the drawing are Mochi, compiled to a 14 kB [WebAssembly](webassembly) module. The page is Mochi too, compiled to JavaScript: it gives the module the GPU and the taps. The shaders have no pictures and no models: each piece is a formula for a distance, and Mochi, the language, moves its joints.
 
 The rules are functions from one state to the next. This is the flap:
 

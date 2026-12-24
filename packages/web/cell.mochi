@@ -1,0 +1,12 @@
+/// A place for a value that changes between two events of the browser. A value in Mochi does
+/// not change, so a listener and a frame need one place where both find the newest one.
+
+export type Cell<A> = { value: A }
+
+export let cell : a -> Cell<a> = value => { value }
+
+export extern write<A> : Cell<A> -> A -> () = set "value"
+
+/// Puts in the cell what `next` makes of its value.
+export let change : Cell<a> -> (a -> a) -> () = (at, next) =>
+  write(at, next(at.value))

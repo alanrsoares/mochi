@@ -6,10 +6,12 @@
   "exports": {
     "./dom": "./dom.mochi",
     "./canvas": "./canvas.mochi",
+    "./cell": "./cell.mochi",
     "./clipboard": "./clipboard.mochi",
     "./location": "./location.mochi",
     "./media": "./media.mochi",
     "./storage": "./storage.mochi",
-    "./time": "./time.mochi"
+    "./time": "./time.mochi",
+    "./webgl": "./webgl.mochi"
   }
 }
