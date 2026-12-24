@@ -1,8 +1,8 @@
 /** One compile for the playground. It runs in the worker, or on the page without one. */
 import { type CompileTargets, compileTargets, type Diagnostic } from "@mochi/compiler";
 import { preactDtsTypeNames } from "@mochi/plugin-preact";
-import { isErr } from "@onrails/result";
-import { pretty } from "../pretty";
+import { isErr, unwrapOr } from "@onrails/result";
+import { pretty } from "../pretty.mochi";
 import { err, ok, type Task } from "../task";
 import { wasmSummary } from "./wasm-summary";
 
@@ -12,6 +12,8 @@ export type PlaygroundCompileErr = {
   message?: string;
   ms: number;
 };
+
+const laidOut = async (code: string): Promise<string> => unwrapOr(await pretty(code)(), code);
 
 /**
  * `ms` is the time of the compiler, without the formatter and the WebAssembly view.
@@ -32,9 +34,9 @@ export const compileSyncTask =
       const ms = performance.now() - start;
       if (isErr(result)) return err({ diagnostics: result.error, ms });
       const [js, ts, dts] = await Promise.all([
-        pretty(result.value.js),
-        pretty(result.value.ts),
-        pretty(result.value.dts),
+        laidOut(result.value.js),
+        laidOut(result.value.ts),
+        laidOut(result.value.dts),
       ]);
       beforeRun();
       return ok({ js, ts, dts, wasm: wasmSummary(source), ms });

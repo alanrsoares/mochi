@@ -1,12 +1,98 @@
-// Playground share-link encode/decode as mochi `Task<A, E>` (ADR 0006). Host is
-// `shared-code.ts` — same Result shape the UI uses. Failures are plain strings
-// (missing DecompressionStream, corrupt payload, …).
+// The text of a share link. `z:` is gzip and `b:` is plain bytes, both in base64url. A link
+// from an old version of the site has no prefix and is `encodeURIComponent` text.
+extern type Bytes
+extern type Buffer
+extern type Encoder
+extern type Decoder
+extern type Transform
+extern type Blob
+extern type Stream
+extern type Response
+extern type Class
 
-extern encodeShared : string -> Task<string, string> = "./shared-code" "encodeSharedCode"
-extern decodeShared : string -> Task<string, string> = "./shared-code" "decodeSharedCode"
+extern encoder : () -> Encoder = new "TextEncoder"
+extern utf8 : Encoder -> string -> Bytes = send "encode"
+extern decoder : () -> Decoder = new "TextDecoder"
+extern textOf : Decoder -> Bytes -> string = send "decode"
+extern byteCodes : Bytes -> [number] = global "Array" "from"
+extern bytesFrom : [number] -> Bytes = global "Uint8Array" "from"
+extern btoa : string -> string = global "btoa"
+extern atob : string -> Result<string, HostError> = try global "atob"
+extern decodeUri : string -> Result<string, HostError> = try global "decodeURIComponent"
 
-/// Encode then decode — proves the railway; settles Ok(source) on success.
-export let roundTrip = source =>
-  let! enc = encodeShared(source) in decodeShared(enc)
+extern compression : Option<Class> = nullable global "CompressionStream"
+extern decompression : Option<Class> = nullable global "DecompressionStream"
+extern compressor : string -> Transform = new "CompressionStream"
+extern decompressor : string -> Transform = new "DecompressionStream"
+extern blob : [Bytes] -> Blob = new "Blob"
+extern streamOf : Blob -> Stream = send "stream"
+extern pipeThrough : Stream -> Transform -> Stream = send "pipeThrough"
+extern response : Stream -> Response = new "Response"
+extern bufferOf : Response -> Promise<Buffer> = send "arrayBuffer"
+extern bytesOf : Buffer -> Bytes = new "Uint8Array"
 
-export let runRoundTrip = source => Task.run(roundTrip(source))
+export let MAX_ENCODED_CODE_LENGTH = 300 * 1024
+export let MAX_DECODED_SOURCE_LENGTH = 200 * 1024
+
+let toBase64Url = bytes =>
+  byteCodes(bytes)
+    |> map(Str.fromCode)
+    |> Str.join("")
+    |> btoa
+    |> Str.replace("+", "-")
+    |> Str.replace("/", "_")
+    |> Regex.replace(Regex.make("=+$", ""), "")
+
+// `atob` needs no `=` at the end.
+let fromBase64Url = text =>
+  text
+    |> Str.replace("-", "+")
+    |> Str.replace("_", "/")
+    |> atob
+    |> Result.map(binary =>
+      Str.chars(binary)
+        |> map(c => Str.codeAt(0, c) |> Option.unwrapOr(0))
+        |> bytesFrom)
+
+let transformed = (transform, bytes) =>
+  Task.fromPromise(() =>
+    blob([bytes])->streamOf()->pipeThrough(transform()) |> response |> bufferOf)
+    |> Task.map(bytesOf)
+
+let messageOf = (e: HostError) => e.message
+
+/// Uses gzip when the browser has it.
+export let encodeSharedCode : string -> Task<string, string> = source =>
+  let bytes = encoder()->utf8(source) in
+    switch compression {
+      | None => Task.of("b:" ++ toBase64Url(bytes))
+      | Some(_) => transformed(() => compressor("gzip"), bytes)
+          |> Task.map(zipped => "z:" ++ toBase64Url(zipped))
+          |> Task.mapErr(messageOf)
+    }
+
+let payloadOf = encoded =>
+  Str.slice(2, Str.length(encoded), encoded) |> fromBase64Url |> Task.fromResult
+
+let decoded = encoded =>
+  Str.startsWith("z:", encoded)
+    ? (let! zipped = payloadOf(encoded) in
+      transformed(() => decompressor("gzip"), zipped))
+      |> Task.map(bytes => decoder()->textOf(bytes))
+    : Str.startsWith("b:", encoded)
+    ? payloadOf(encoded) |> Task.map(bytes => decoder()->textOf(bytes))
+    : Task.of(decodeUri(encoded) |> Result.unwrapOr(encoded))
+
+export let decodeSharedCode : string -> Task<string, string> = encoded =>
+  Str.startsWith("z:", encoded) && Option.isNone(decompression)
+    ? Task.fail(
+      "Compressed shared links require browser DecompressionStream support"
+    )
+    : decoded(encoded) |> Task.mapErr(messageOf)
+
+export let isSharedCodeWithinLimits = (encoded, source) =>
+  Str.length(
+    encoded
+  ) <= MAX_ENCODED_CODE_LENGTH && Str.length(
+    source
+  ) <= MAX_DECODED_SOURCE_LENGTH

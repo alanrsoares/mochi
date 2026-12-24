@@ -100,17 +100,14 @@ const manualWatch = (): Plugin => ({
   },
 });
 
+const mochi = (): Plugin =>
+  mochiPlugin({
+    jsxPragmaHeader: 'import { h } from "preact";\n',
+    runtimePlugins: docsRuntimePlugins,
+  });
+
 export default defineConfig({
-  plugins: [
-    headChrome(),
-    manualWatch(),
-    mochiPlugin({
-      jsxPragmaHeader: 'import { h } from "preact";\n',
-      runtimePlugins: docsRuntimePlugins,
-    }),
-    preact(),
-    tailwindcss(),
-  ],
+  plugins: [headChrome(), manualWatch(), mochi(), preact(), tailwindcss()],
   resolve: {
     alias: [
       ...mochiWorkspaceAliases(repoRoot),
@@ -135,8 +132,8 @@ export default defineConfig({
   base: "/mochi/",
   // The compile worker lazily imports the pretty-printer, and code-splitting a
   // worker requires an ES-module worker — Vite's default `iife` cannot express
-  // a dynamic import.
-  worker: { format: "es" },
+  // a dynamic import. Vite does not use the plugins of the page for a worker.
+  worker: { format: "es", plugins: () => [mochi()] },
   build: {
     rollupOptions: {
       input: {

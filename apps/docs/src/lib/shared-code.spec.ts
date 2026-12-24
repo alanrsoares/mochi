@@ -1,46 +1,32 @@
-import { describe, expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
-import { readRepo } from "@mochi/test-support";
-import { match } from "@onrails/pattern";
-import { isErr, unwrapOk } from "@onrails/result";
-import { decodeSharedCode, encodeSharedCode, isSharedCodeWithinLimits } from "./shared-code";
+import { expect, test } from "bun:test";
+import { unwrapOk } from "@onrails/result";
+import { decodeSharedCode, encodeSharedCode, isSharedCodeWithinLimits } from "./shared-code.mochi";
 
-const read = (p: string): string => readRepo(import.meta.url, p);
+// Its base64 has each character that base64url changes, and more than one of each.
+const source = `let greet = "?>?>?>~~~ÿÿÿ🍡" ++ name\n`.repeat(50);
 
-describe("playground shared-code Task (ADR 0006)", () => {
-  test("roundtrips gzip (z:) or raw (b:) payload", async () => {
-    const source = `let greet = name => "hi " ++ name\nlet app = greet("mochi")\n`;
-    const encoded = await encodeSharedCode(source)();
-    expect(encoded._tag).toBe("Ok");
-    if (encoded._tag !== "Ok") return;
-    expect(encoded.value.startsWith("z:") || encoded.value.startsWith("b:")).toBe(true);
-    const decoded = await decodeSharedCode(encoded.value)();
-    expect(decoded).toEqual({ _tag: "Ok", value: source });
-    expect(isSharedCodeWithinLimits(encoded.value, source)).toBe(true);
+test("a link holds the source as gzip in base64url", async () => {
+  const encoded = unwrapOk(await encodeSharedCode(source)());
+  expect(encoded).toMatch(/^z:[\w-]+$/);
+  const zipped = Buffer.from(encoded.slice(2), "base64url");
+  expect(new TextDecoder().decode(Bun.gunzipSync(zipped))).toBe(source);
+  expect(await decodeSharedCode(encoded)()).toEqual({ _tag: "Ok", value: source });
+  expect(isSharedCodeWithinLimits(encoded, source)).toBe(true);
+});
+
+test("a link of plain bytes and a link from an old version decode", async () => {
+  const plain = Buffer.from(source).toString("base64url");
+  expect(plain).toMatch(/-.*-/);
+  expect(plain).toMatch(/_.*_/);
+  expect(await decodeSharedCode(`b:${plain}`)()).toEqual({ _tag: "Ok", value: source });
+  expect(await decodeSharedCode(encodeURIComponent(source))()).toEqual({
+    _tag: "Ok",
+    value: source,
   });
+  expect(await decodeSharedCode("100%")()).toEqual({ _tag: "Ok", value: "100%" });
+});
 
-  test("decodes legacy encodeURIComponent payloads", async () => {
-    const source = "let x = 1\n";
-    const legacy = encodeURIComponent(source);
-    expect(await decodeSharedCode(legacy)()).toEqual({ _tag: "Ok", value: source });
-  });
-
-  test("shared-code.mochi roundTrip settles Ok", async () => {
-    const src = read("apps/docs/src/lib/shared-code.mochi");
-    expect(isErr(compile(src))).toBe(false);
-    const js = unwrapOk(compile(src))
-      .replace(/^import .*$/gm, "")
-      .replace(/^export /gm, "");
-    const api = new Function(
-      "match",
-      "encodeShared",
-      "decodeShared",
-      `${js}\nreturn { runRoundTrip };`,
-    )(match, encodeSharedCode, decodeSharedCode) as {
-      runRoundTrip: (s: string) => Promise<{ _tag: string; value?: string }>;
-    };
-    const source = "let n = 1\n";
-    const result = await api.runRoundTrip(source);
-    expect(result).toEqual({ _tag: "Ok", value: source });
-  });
+test("a damaged link is an error", async () => {
+  for (const damaged of ["z:AAAA", "z:*", "b:*"])
+    expect((await decodeSharedCode(damaged)())._tag).toBe("Err");
 });

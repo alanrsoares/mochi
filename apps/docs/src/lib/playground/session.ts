@@ -10,7 +10,7 @@ import {
   encodeSharedCode,
   isSharedCodeWithinLimits,
   MAX_ENCODED_CODE_LENGTH,
-} from "../shared-code";
+} from "../shared-code.mochi";
 import { DEFAULT_PRESET_CODE, presetEntries } from "./presets.mochi";
 
 const STORAGE_KEY = "mochi_playground_code_v2";
