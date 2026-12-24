@@ -49,6 +49,30 @@ testEach("a lambda that gets all its arguments goes to the native method", [
   lacks("_curry", program(c.src))
 })
 
+// The body of the arrow is a tail, so a `switch` there needs no helper (ADR 0259).
+testEach("a module does not define a helper that its callbacks do not call", [
+  {
+    label: "a fold",
+    src: "let f = (xs: Array<Option<number>>) => xs |> Array.reduce((acc, x) => switch x { | Some(n) => acc + n | None => acc }, 0)",
+    unused: "_Option_match"
+  },
+  {
+    label: "a fold that writes in place",
+    src: "let f = (xs: Array<Option<number>>) => xs |> Array.reduce((acc, x) => switch x { | Some(n) => Set.add(n, acc) | None => acc }, Set.empty)",
+    unused: "_Option_match"
+  },
+  {
+    label: "mapIndexed",
+    src: "let f = (xs: Array<Option<number>>) => xs |> Array.mapIndexed((x, i) => switch x { | Some(n) => n | None => i })",
+    unused: "_Option_match"
+  },
+  {
+    label: "a curried lambda that gives a function",
+    src: "let r = ([(y: number) => y] |> Array.reduce(acc => f => f, (x: number) => x))(3)",
+    unused: "_curry"
+  }
+], c => lacks(c.unused, program(c.src)))
+
 // The native method makes tsc check the callback, and an item of a string union has
 // the type `string` in a lambda (`arrayCallbacks` in ts-emit-tsc.spec.ts).
 testEach("helpers from outside the module keep their names", [
