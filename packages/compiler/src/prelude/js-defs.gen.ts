@@ -273,7 +273,7 @@ export const preludeJsDefs: Record<string, string> = {
   _Str_endsWith: "const _Str_endsWith = _curry(2, _Str_endsWith$);",
   _Str_slice$: "const _Str_slice$ = (start, end, s) => s.slice(start, end);",
   _Str_slice: "const _Str_slice = _curry(3, _Str_slice$);",
-  _Str_replace$: "const _Str_replace$ = (find, repl, s) => s.replaceAll(find, repl);",
+  _Str_replace$: "const _Str_replace$ = (find, repl, s) => s.replaceAll(find, () => repl);",
   _Str_replace: "const _Str_replace = _curry(3, _Str_replace$);",
   _Str_get$: "const _Str_get$ = (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s[i]) : None;",
   _Str_get: "const _Str_get = _curry(2, _Str_get$);",

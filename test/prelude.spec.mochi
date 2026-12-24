@@ -48,7 +48,8 @@ test("Str searches, slices, replaces and joins two", () => {
         (Str.slice(1, 4, word), Str.replace("l", "L", word), Str.length(word))
       )
     };
-  assertEq("hello world", "world" |> Str.concat("hello "))
+  assertEq("hello world", "world" |> Str.concat("hello "));
+  assertEq("a[$&]b $$", Str.replace("x", "[$&]", "axb $$"))
 })
 
 test("Str reads one character, one code and a number", () => {

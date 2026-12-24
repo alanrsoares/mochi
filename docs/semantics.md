@@ -397,7 +397,8 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
   an empty `s` with a non-empty `sep` gives `[""]`. `Str.join(sep, xs)` is JS
   `join`.
 - `Str.contains`, `Str.startsWith` and `Str.endsWith` compare code units.
-  `Str.replace(f, r, s)` replaces every match, as JS `replaceAll`.
+  `Str.replace(f, r, s)` replaces every match, as JS `replaceAll`, but puts `r` in as it is:
+  `$&` in `r` is two characters (ADR 0279).
 - `Str.chars(s)` splits at code points: a high surrogate and the low
   surrogate after it stay together.
 - `Str.toNumber(s)` is `None` when JS `Number(s)` is `NaN`, and `Some` of it

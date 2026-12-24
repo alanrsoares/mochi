@@ -904,6 +904,7 @@ describe("show and Str agree with the JS backend (ADR 0175)", () => {
         agree("joins", a, b, c);
         agree("replaces", a, b, c);
         agree("replaces", a, b, c + a);
+        agree("replaces", a, b, `${c}$&$$`);
         agree("chars", a);
         agree("toNum", a);
       }),

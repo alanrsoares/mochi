@@ -366,48 +366,20 @@ export let indexOf = (s: string, p: string, from: number) =>
   let f = from != from ? 0 : from < 0 ? ceil(from) : floor(from) in
     findFrom(s, p, f < 0 ? 0 : f > n ? n : f)
 
-// The replacement for a match at i: `$$`, `$&`, "$`" and `$'` expand, as
-// String.prototype.replaceAll's GetSubstitution does with no captures.
-let substitute = (s: string, i: number, m: number, repl: string) =>
-  let k = Str.length(repl) in
-    loop (j = 0, out = "") {
-      j >= k
-        ? out
-        : let c = codeOr(j, repl) in
-        let d = codeOr(j + 1, repl) in
-          c != 36
-            ? recur(j + 1, out ++ Str.fromCode(c))
-            : d == 36
-            ? recur(j + 2, out ++ "$")
-            : d == 38
-            ? recur(j + 2, out ++ Str.slice(i, i + m, s))
-            : d == 96
-            ? recur(j + 2, out ++ Str.slice(0, i, s))
-            : d == 39
-            ? recur(j + 2, out ++ Str.slice(i + m, Str.length(s), s))
-            : recur(j + 1, out ++ "$")
-    }
-
 export let replaceAll = (s: string, find: string, repl: string) =>
   let n = Str.length(s) in
   let m = Str.length(find) in
     m == 0
       ? loop (i = 0, out = "") {
         i == n
-          ? out ++ substitute(s, n, 0, repl)
-          : recur(
-            i + 1,
-            out ++ substitute(s, i, 0, repl) ++ Str.slice(i, i + 1, s)
-          )
+          ? out ++ repl
+          : recur(i + 1, out ++ repl ++ Str.slice(i, i + 1, s))
       }
       : loop (at = 0, out = "") {
         let i = findFrom(s, find, at) in
           i < 0
             ? out ++ Str.slice(at, n, s)
-            : recur(
-              i + m,
-              out ++ Str.slice(at, i, s) ++ substitute(s, i, m, repl)
-            )
+            : recur(i + m, out ++ Str.slice(at, i, s) ++ repl)
       }
 
 // ---- toNumber: ECMAScript Number(string), correctly rounded.

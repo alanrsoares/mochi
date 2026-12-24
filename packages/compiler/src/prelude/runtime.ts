@@ -1377,7 +1377,7 @@ export const _Str_replace: {
   (a: string): (b: string, c: string) => string;
   (a: string, b: string): (c: string) => string;
   (a: string, b: string, c: string): string;
-} = _curry(3, (find: any, repl: any, s: any) => s.replaceAll(find, repl));
+} = _curry(3, (find: any, repl: any, s: any) => s.replaceAll(find, () => repl));
 export const _Str_get: {
   (a: number): (b: string) => Option<string>;
   (a: number, b: string): Option<string>;
