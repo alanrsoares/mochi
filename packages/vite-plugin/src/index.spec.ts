@@ -15,8 +15,9 @@ import type { HmrContext, Plugin, ViteDevServer } from "vite";
  */
 type TestPlugin = Omit<
   Plugin,
-  "transform" | "buildStart" | "configureServer" | "handleHotUpdate"
+  "transform" | "resolveId" | "buildStart" | "configureServer" | "handleHotUpdate"
 > & {
+  resolveId: (id: string) => string | null;
   transform: (code: string, id: string) => { code: string; map: null } | null;
   buildStart: () => Promise<void>;
   configureServer: (server: ViteDevServer) => void;
@@ -35,6 +36,14 @@ const runtimeLanguagePlugin: CompilerPlugin = {
 };
 
 describe("vite-plugin-mochi", () => {
+  it("finds the compiler's own `mochi:gpu` for an app without the package (ADR 0283)", () => {
+    const { resolveId } = testPlugin();
+    expect(resolveId("@mochi/compiler/gpu")).toBe(
+      join(repoRoot(import.meta.url), "packages/compiler/src/gpu/gpu.mochi"),
+    );
+    expect(resolveId("./gpu")).toBeNull();
+  });
+
   it("ignores non-mochi files", () => {
     const plugin = testPlugin({ open: true });
     const result = plugin.transform("const x = 1;", "src/main.ts");

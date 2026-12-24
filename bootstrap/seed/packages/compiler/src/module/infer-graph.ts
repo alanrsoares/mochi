@@ -79,6 +79,7 @@ const outputOf: <G, H, I, J, K>(
         {
           eq: number[];
           eqRows: number[];
+          gpu: boolean;
           ord: number[];
           ordRows: number[];
           rvars: number[];
@@ -140,6 +141,7 @@ const outputOf: <G, H, I, J, K>(
           {
             eq: number[];
             eqRows: number[];
+            gpu: boolean;
             ord: number[];
             ordRows: number[];
             rvars: number[];

@@ -25,6 +25,13 @@ A swizzle reads or writes several fields of a vector
 read can repeat a letter, as in `q.xyy`. `{ ...q, xz: v }` is `{ ...q, x: v.x, z: v.y }`. The type of
 `q` must be known to be a vector: `q => q.xz` reads a field with the name `xz`.
 
+The module `mochi:gpu` has the types `Vec2`, `Vec3` and `Vec4` and the functions of a shader, with
+the names and the argument order of GLSL
+([ADR 0283](adr/0283-the-compiler-supplies-mochi-gpu.md)). `import { mix, length } from "mochi:gpu"`
+needs no package. `mix(a, b, 0.5)` takes numbers or vectors, and `length(v)` takes a vector of any
+size. An argument of an unknown type is a number. With a vector, a call needs all its arguments. A
+name such as `let m = mix` is a function on numbers only.
+
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.
 This doc summarizes it.

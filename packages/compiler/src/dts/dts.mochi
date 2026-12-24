@@ -10,6 +10,7 @@ import * as Ast from "../ast/ast.mochi"
 import { localAliasNames } from "../codegen/ts-aliases.mochi"
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings.mochi"
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls.mochi"
+import { packageSpec } from "../ast/externs.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
@@ -301,7 +302,7 @@ let mochiDtsSpec = from =>
     : from in
     Str.startsWith("./", bare) || Str.startsWith("../", bare)
       ? "${bare}.mochi"
-      : from
+      : packageSpec(from)
 
 /// `import type * as D from "./shapes.mochi"` for each namespace alias the body names.
 let nsTypeImportsFrom = (stmts, body, seen, i) => switch Array.get(i, stmts) {

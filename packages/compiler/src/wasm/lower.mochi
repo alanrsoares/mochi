@@ -255,7 +255,8 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
             eq: [],
             ord: [],
             eqRows: [],
-            ordRows: []
+            ordRows: [],
+            gpu: false
           },
           m
         ),

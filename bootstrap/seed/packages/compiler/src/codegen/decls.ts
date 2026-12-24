@@ -44,6 +44,7 @@ import {
   hostArity,
   isHostFile,
   lazyType,
+  packageSpec,
   takesUnit,
   wrapsResult,
 } from "../ast/externs";
@@ -438,7 +439,9 @@ const stripAlExt: (s: string) => string = (s: string) =>
  */
 const rewriteImportPath = (from: string, ext: string): string => {
   const bare: string = stripAlExt(from);
-  return _Str_startsWith("./", bare) || _Str_startsWith("../", bare) ? `${bare}${ext}` : bare;
+  return _Str_startsWith("./", bare) || _Str_startsWith("../", bare)
+    ? `${bare}${ext}`
+    : packageSpec(bare);
 };
 const genImport$ = (s: Stmt, ext: string): string =>
   ((_v) =>

@@ -1,0 +1,52 @@
+// `mochi:gpu` in functions on numbers, so `gpu.spec.ts` can run them as JS and as wasm.
+import {
+  abs,
+  clamp,
+  cross,
+  dot,
+  length,
+  max,
+  mix,
+  normalize,
+  reflect,
+  smoothstep,
+  v2,
+  v3,
+  v4,
+  Vec3
+} from "mochi:gpu"
+import * as Gpu from "mochi:gpu"
+
+/// The distance to a box.
+let box = (p: Vec3, size: Vec3) =>
+  let q = abs(p) - size in
+    length(max(q, 0)) + Gpu.min(max(q.x, max(q.y, q.z)), 0)
+
+export let boxAt = (x: number, y: number) => box(v3(x, y, 4), v3(1, 2, 3))
+
+export let unit = (x: number, y: number) =>
+  let n = normalize(v2(x, y) + 5) * 2 in n.x - n.y
+
+export let light = (x: number, y: number) =>
+  let n = normalize(cross(v3(x, 1, 2), v3(3, y, 9))) in
+    dot(reflect(v3(x, y, 1), n), n)
+
+export let blend = (x: number, y: number) =>
+  let c = mix(
+    v4(x, y, 1, 0),
+    v4(0, 1, x, y),
+    0.25
+  )->clamp(-1, v4(1, 2, 3, 4)) in
+    c.x + c.y * 10 + c.z * 100 + c.w * 1000
+
+export let wave = (x: number, y: number) =>
+  let s = smoothstep(
+    0,
+    v2(4, 8),
+    abs(v2(x, y))
+  ) + Gpu.fract(
+    v2(x, y) / 3
+  ) * Gpu.mod(x, 2.5) + Gpu.step(v2(1, 1), v2(x, y)) in
+    s.x * 10 + s.y + Gpu.length(v4(x, y, 1, 1))
+
+export let piped = (x: number, y: number) => v2(x, y) |> length |> max(_, 1)

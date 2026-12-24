@@ -78,6 +78,7 @@ import {
 import * as Ast from "../ast/ast";
 import * as Ctors from "../ast/ctors";
 import { exportedCtorKeys, exportedRegistry, tagEntryOf } from "../ast/ctors";
+import { gpuModule } from "../ast/externs";
 import { declaredTypeNames } from "../ast/names";
 import { checkAllWith } from "../check/check";
 import * as Compile from "../compile/compile";
@@ -108,6 +109,7 @@ const placeholder: Scheme = {
   ord: [] as number[],
   eqRows: [] as number[],
   ordRows: [] as number[],
+  gpu: false,
 };
 /**
  * `into` with the entries of `from`, which win.
@@ -360,6 +362,37 @@ const importAlias = (alias: string, dep: Option<Published>, res: Resolved): Reso
     }
   }
 };
+const withVectors: (values: Map<string, Scheme>) => Map<string, Scheme> = (
+  values: Map<string, Scheme>,
+) =>
+  reduce(
+    _curry(2, (acc: Map<string, Scheme>, name: string) => {
+      const $match = _Map_get(name, acc);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: sc } = $match;
+          return _Map_set(name, { ...sc, gpu: true }, acc);
+        }
+        case "None": {
+          return acc;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }),
+    values,
+    _Map_keys(values),
+  );
+const publishedBy = (
+  scope: Map<string, Published>,
+  importer: string,
+  from: string,
+): Option<Published> =>
+  ((_v) =>
+    _v._tag === "Some" && (({ value: d }) => from === gpuModule)(_v)
+      ? (({ value: d }) => Some({ ...d, values: withVectors(d.values) }) as Option<Published>)(_v)
+      : ((dep) => dep)(_v))(_Map_get(resolveImport(importer, from), scope));
 const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved => {
   const local: Set<string> = declaredTypeNames(loaded.stmts);
   return reduce(
@@ -368,7 +401,7 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
       switch ($match._tag) {
         case "SImport": {
           const { names, from } = $match;
-          const dep: Option<Published> = _Map_get(resolveImport(loaded.path, from), scope);
+          const dep: Option<Published> = publishedBy(scope, loaded.path, from);
           return reduce(
             _curry(2, (acc: Resolved, n: Name) =>
               importName(n.name, n.span, from, dep, local, acc),
@@ -379,7 +412,7 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
         }
         case "SImportNs": {
           const { alias, from } = $match;
-          const dep: Option<Published> = _Map_get(resolveImport(loaded.path, from), scope);
+          const dep: Option<Published> = publishedBy(scope, loaded.path, from);
           return importAlias(alias.name, dep, withVariants(dep, res));
         }
         default: {

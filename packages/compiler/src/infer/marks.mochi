@@ -2,6 +2,7 @@
 // each one in the state, and writes them on the AST at the end.
 
 import * as Ast from "../ast/ast.mochi"
+import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { mapChildren, mapStmtExprs } from "../ast/walk.mochi"
 import * as Types from "./types.mochi"
@@ -11,9 +12,24 @@ import { swizzleCall, updateCall } from "./vectors.mochi"
 // Result; inference marks Option when the value's head constructor is Option.
 // A field read of an optional row field is marked `optional`, so codegen
 // wraps it as `Option<T>`. An operator on vectors gets their fields (ADR 0281).
-// A swizzle becomes a call (ADR 0282).
+// A swizzle becomes a call (ADR 0282). A call of `mochi:gpu` with vectors gets its mark
+// also when a pipe writes it (ADR 0283).
 export let mark = (e, value, st: Types.St) =>
   { ...st, marks: Map.set(spanKey(exprSpan(e)), value, st.marks) }
+
+// The call that a pipe stands for, with `origin`. A `let` can hold the piped value.
+let markedPipe = (call, origin) => switch call {
+  | Ast.ECall(fn, args, _, sp) => Ast.ECall(fn, args, Some(origin), sp)
+  | Ast.ELetIn(name, nsp, annot, value, body, sp) => Ast.ELetIn(
+      name,
+      nsp,
+      annot,
+      value,
+      markedPipe(body, origin),
+      sp
+    )
+  | other => other
+}
 
 // `e` with the decisions of `marks` on its nodes.
 let withMarks = (marks, e) => switch mapChildren(e, x => withMarks(marks, x)) {
@@ -38,6 +54,16 @@ let withMarks = (marks, e) => switch mapChildren(e, x => withMarks(marks, x)) {
       Some(Map.get(spanKey(sp), marks) |> Option.unwrapOr("op")),
       sp
     )
+  | Ast.ECall(fn, args, None, sp) => Ast.ECall(
+      fn,
+      args,
+      Map.get(spanKey(sp), marks),
+      sp
+    )
+  | Ast.EPipe(left, right, fast, sp) as pipe => switch Map.get(spanKey(sp), marks) {
+      | Some(origin) => pipeAsCall(left, right, fast, sp)->markedPipe(origin)
+      | None => pipe
+    }
   | other => other
 }
 

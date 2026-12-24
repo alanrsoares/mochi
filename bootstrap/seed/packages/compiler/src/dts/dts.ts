@@ -78,6 +78,7 @@ import * as Ast from "../ast/ast";
 import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
+import { packageSpec } from "../ast/externs";
 import { declaredTypeNames } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
@@ -646,7 +647,9 @@ const mochiDtsSpec: (from: string) => string = (from: string) => {
   const bare: string = _Str_endsWith(".mochi", from)
     ? _Str_slice(0, _Str_length(from) - 6, from)
     : from;
-  return _Str_startsWith("./", bare) || _Str_startsWith("../", bare) ? `${bare}.mochi` : from;
+  return _Str_startsWith("./", bare) || _Str_startsWith("../", bare)
+    ? `${bare}.mochi`
+    : packageSpec(from);
 };
 /**
  * `import type * as D from "./shapes.mochi"` for each namespace alias the body names.

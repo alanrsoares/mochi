@@ -91,6 +91,16 @@ export const isHostFile: (from: string) => boolean = (from: string) => {
   return _Str_contains(".", file) && !_Str_endsWith(".mochi", file);
 };
 /**
+ * The module that the compiler supplies (ADR 0283).
+ */
+export const gpuModule: string = "mochi:gpu";
+/**
+ * The specifier that an output has for the package or the module `from`. A host finds
+ * the compiler's own module in the compiler's package.
+ */
+export const packageSpec: (from: string) => string = (from: string) =>
+  from === gpuModule ? "@mochi/compiler/gpu" : from;
+/**
  * The number of arrows in a signature (`a -> b -> c` has 2).
  */
 export const arrowArity: (te: TypeExpr) => number = (te: TypeExpr) => {

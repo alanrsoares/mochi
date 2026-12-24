@@ -349,6 +349,7 @@ export type Scheme = {
   ord: number[];
   eqRows: number[];
   ordRows: number[];
+  gpu: boolean;
 };
 export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
 export type WasmKept = {
@@ -411,6 +412,7 @@ export type SeedModule = {
   loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], Stamped>>;
   importPath: HostFn<[importer: string, from: string, bare: boolean], Option<string>>;
   importPaths: HostFn<[importer: string, stmts: Stmt[]], [string, string][]>;
+  resolveImport: HostFn<[importer: string, from: string], string>;
   freshWasmCache: () => WasmCache;
   compileGraphWasmCached: HostFn<
     [cache: WasmCache, graph: Loaded[], opts: Opts],

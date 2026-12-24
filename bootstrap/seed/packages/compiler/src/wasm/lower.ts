@@ -435,6 +435,7 @@ const lowerProgram$ = (
           ord: [] as number[],
           eqRows: [] as number[],
           ordRows: [] as number[],
+          gpu: false,
         },
         m,
       ),

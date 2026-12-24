@@ -374,7 +374,16 @@ let rowHoldsFn = row => switch row {
 }
 
 let scheme = ty =>
-  { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
+  {
+    vars: [],
+    rvars: [],
+    ty,
+    eq: [],
+    ord: [],
+    eqRows: [],
+    ordRows: [],
+    gpu: false
+  }
 
 // `st` with a new instance of the generic `f` at type `t`, under `key`.
 // `made` maps each generic name to its instance keys: a key's text cannot
@@ -1075,7 +1084,8 @@ let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt
                             eq: [],
                             ord: [],
                             eqRows: [],
-                            ordRows: []
+                            ordRows: [],
+                            gpu: false
                           },
                           m
                         ),

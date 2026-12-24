@@ -1,0 +1,65 @@
+// The functions of `mochi:gpu` on the CPU (ADR 0283), with values from the GLSL ES 3.00
+// specification. `gpu.spec.ts` has the types, the errors and wasm.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  atan,
+  clamp,
+  cross,
+  dot,
+  fract,
+  length,
+  mix,
+  mod,
+  normalize,
+  reflect,
+  sign,
+  smoothstep,
+  step,
+  v2,
+  v3,
+  v4
+} from "mochi:gpu"
+
+testEach("on numbers", [
+  { label: "fract is never negative", got: fract(-0.25), want: 0.75 },
+  { label: "mod has the sign of y", got: mod(-1, 3), want: 2 },
+  { label: "clamp below", got: clamp(-4, 0, 1), want: 0 },
+  { label: "clamp above", got: clamp(4, 0, 1), want: 1 },
+  { label: "mix", got: mix(10, 20, 0.25), want: 12.5 },
+  { label: "step at the edge", got: step(2, 2), want: 1 },
+  { label: "step below the edge", got: step(2, 1.5), want: 0 },
+  { label: "smoothstep", got: smoothstep(0, 2, 0.5), want: 0.15625 },
+  { label: "sign", got: sign(-3), want: -1 },
+  { label: "atan takes y first", got: atan(0, 1), want: 0 }
+], c => assertEq(c.want, c.got))
+
+test("on each field of a vector", () =>
+  assertEq(
+    (v2(0.5, 0.75), v3(0, 0.5, 1), v2(5, 20)),
+    (
+      fract(v2(1.5, -0.25)),
+      clamp(v3(-1, 0.5, 2), 0, 1),
+      mix(v2(0, 20), v2(10, 20), 0.5)
+    )
+  ))
+
+test("on a whole vector", () =>
+  assertEq(
+    (5, 3, 2, 32),
+    (
+      length(v2(3, 4)),
+      length(v3(1, 2, 2)),
+      length(v4(1, 1, 1, 1)),
+      dot(v3(1, 2, 3), v3(4, 5, 6))
+    )
+  ))
+
+test("a function that gives a vector keeps its fields", () =>
+  assertEq(
+    (v2(0.6, 0.8), v2(1, 1), v3(0, 0, 1)),
+    (
+      normalize(v2(3, 4)),
+      reflect(v2(1, -1), v2(0, 1)),
+      cross(v3(1, 0, 0), v3(0, 1, 0))
+    )
+  ))

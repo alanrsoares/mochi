@@ -25,6 +25,7 @@ import {
   emitDtsForFileWith,
   emptyWasmCache,
   graphFiles,
+  resolveImport,
   type WasmBuildCache,
 } from "@mochi/compiler/module";
 import {
@@ -368,7 +369,8 @@ await match(cmd)
       ? buildModulesTsWith(entry, "@mochi/runtime", opts)
       : buildModulesWith(entry, opts);
     if (result._tag === "Err") dieCompiler(entry, result.error);
-    const outputs = result.value;
+    // The output imports the compiler's own `mochi:gpu` from its package (ADR 0283).
+    const outputs = result.value.filter(({ path }) => path !== resolveImport(entry, "mochi:gpu"));
     const ext = emitTs ? ".ts" : ".js";
     const formattedOutputs = outputs.map(({ path, js }) => {
       const typedExt = js.startsWith("/** @jsx h */") ? ".tsx" : ext;

@@ -9,6 +9,7 @@ import {
   exportedRegistry,
   tagEntryOf
 } from "../ast/ctors.mochi"
+import { gpuModule } from "../ast/externs.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { checkAllWith } from "../check/check.mochi"
 import * as Compile from "../compile/compile.mochi"
@@ -60,7 +61,8 @@ let placeholder : Schemes.Scheme = {
   eq: [],
   ord: [],
   eqRows: [],
-  ordRows: []
+  ordRows: [],
+  gpu: false
 }
 
 /// `into` with the entries of `from`, which win.
@@ -194,23 +196,44 @@ let importAlias = (alias, dep: Option<Published>, res: Resolved) => switch dep {
     }
 }
 
+let withVectors = (values: Map<string, Schemes.Scheme>) =>
+  Map.keys(values)
+    |> Array.reduce(
+      (acc, name) => switch Map.get(name, acc) {
+        | Some(sc) => Map.set(name, { ...sc, gpu: true }, acc)
+        | None => acc
+      },
+      values
+    )
+
+// What the module `from` published. Each function of `mochi:gpu` also takes vectors
+// (ADR 0283).
+let publishedBy = (scope: Map<string, Published>, importer, from) => switch Map.get(resolveImport(importer, from), scope) {
+  | Some(d) when from == gpuModule => Some(
+      { ...d, values: withVectors(d.values) }
+    )
+  | dep => dep
+}
+
 let resolveImports = (scope: Map<string, Published>, loaded: Load.Loaded) =>
   let local = declaredTypeNames(loaded.stmts) in
     loaded.stmts
       |> Array.reduce(
         (res, s) => switch s {
-          | Ast.SImport(names, from, _) => let dep = Map.get(
-              resolveImport(loaded.path, from),
-              scope
+          | Ast.SImport(names, from, _) => let dep = publishedBy(
+              scope,
+              loaded.path,
+              from
             ) in
               names
                 |> Array.reduce(
                   (acc, n) => importName(n.name, n.span, from, dep, local, acc),
                   withVariants(dep, res)
                 )
-          | Ast.SImportNs(alias, from, _) => let dep = Map.get(
-              resolveImport(loaded.path, from),
-              scope
+          | Ast.SImportNs(alias, from, _) => let dep = publishedBy(
+              scope,
+              loaded.path,
+              from
             ) in
               importAlias(alias.name, dep, withVariants(dep, res))
           | _ => res
