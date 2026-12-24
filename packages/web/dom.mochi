@@ -1,43 +1,20 @@
-/// Browser DOM bindings for Mochi applications.
-///
-/// Nullable browser results become `Option`; listener helpers return an effect
-/// cleanup suitable for Preact's `useEffect`.
+/// The document, its elements and the keyboard.
 
 extern type Document
 extern type Element
 extern type InputElement
-extern type Storage
-extern type Frame
-extern type Cleanup
 extern type Style
-extern type MediaQuery
-extern type StorageEvent
+extern type KeyEvent
 extern type Window
-extern type Listener
-extern type Timer
-extern type Location
-extern type History
-extern type Query
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
 
-export extern document : () -> Document = "@mochi/web/runtime" "document"
-export extern getElementById : Document -> string -> Option<Element> = "@mochi/web/runtime" "getElementById"
-export extern inputValue : InputElement -> string = "@mochi/web/runtime" "inputValue"
-export extern localStorage : () -> Storage = "@mochi/web/runtime" "localStorage"
-export extern storageGet : Storage -> string -> Option<string> = "@mochi/web/runtime" "storageGet"
-export extern storageSet : Storage -> string -> string -> () = "@mochi/web/runtime" "storageSet"
-/// Registers a keyboard listener and returns an opaque effect cleanup.
-export extern onKeyDown : Document -> (string -> ()) -> Cleanup = "@mochi/web/runtime" "onKeyDown"
-/// Registers an interval and returns an opaque effect cleanup.
-export extern every : number -> (() -> ()) -> Cleanup = "@mochi/web/runtime" "every"
-export extern pickRandom<T> : T -> [T] -> T = "@mochi/web/runtime" "pickRandom"
-export extern requestFrame : (number -> ()) -> Frame = "@mochi/web/runtime" "requestFrame"
-export extern cancelFrame : Frame -> () = "@mochi/web/runtime" "cancelFrame"
+extern documentOf : Window -> Document = get "document"
+export let document = () => documentOf(self)
 
-/// The text that `localStorage` has for a key. A browser can refuse the storage, as in a
-/// private window, and that is the `Err`.
-export extern storedText : string -> Result<Option<string>, HostError> = try nullable global "localStorage" "getItem"
-export extern storeText : string -> string -> Result<(), HostError> = try global "localStorage" "setItem"
-export extern forgetText : string -> Result<(), HostError> = try global "localStorage" "removeItem"
+export extern getElementById : Document -> string -> Option<Element> = nullable send "getElementById"
+export extern inputValue : InputElement -> string = get "value"
 
 /// The `<html>` element.
 export extern rootElement : Document -> Element = get "documentElement"
@@ -45,72 +22,14 @@ export extern setAttribute : Element -> string -> string -> () = send "setAttrib
 export extern styleOf : Element -> Style = get "style"
 export extern setProperty : Style -> string -> string -> () = send "setProperty"
 
-extern matchMedia : string -> Result<MediaQuery, HostError> = try global "matchMedia"
-extern matches : MediaQuery -> bool = get "matches"
-extern onQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "addEventListener"
-extern offQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "removeEventListener"
-extern windowOf : Document -> Window = get "defaultView"
-extern onWindow : Window -> string -> (StorageEvent -> ()) -> () = send "addEventListener"
-extern offWindow : Window -> string -> (StorageEvent -> ()) -> () = send "removeEventListener"
-extern keyOf : StorageEvent -> Option<string> = nullable get "key"
+extern onKey : Document -> string -> (KeyEvent -> ()) -> () = send "addEventListener"
+extern offKey : Document -> string -> (KeyEvent -> ()) -> () = send "removeEventListener"
+extern keyOf : KeyEvent -> string = get "key"
 
-/// Whether a media query matches now. It is `false` where there are no media queries.
-export let mediaMatches = query =>
-  matchMedia(query) |> Result.map(matches) |> Result.unwrapOr(false)
-
-/// Runs `run` when the answer of a media query changes, until the cleanup runs.
-export let onMediaChange : string -> (() -> ()) -> () -> () = (query, run) => switch matchMedia(query) {
-  | Err(_) => () => ()
-  | Ok(media) => let listener = _ => run() in
-      do {
-        onQuery(media, "change", listener);
-        () => offQuery(media, "change", listener)
-      }
-}
-
-/// Runs `run` with the key that another tab changed, until the cleanup runs. The key is
-/// `None` when the other tab removed all of them.
-export let onStorage : (Option<string> -> ()) -> () -> () = run =>
-  let page = windowOf(document()) in
-  let listener = event => run(keyOf(event)) in
+/// Runs `run` with the key in lower case, until the cleanup runs.
+export let onKeyDown : Document -> (string -> ()) -> () -> () = (doc, run) =>
+  let listener = event => run(Str.toLower(keyOf(event))) in
     do {
-      onWindow(page, "storage", listener);
-      () => offWindow(page, "storage", listener)
-    }
-
-extern setTimer : (() -> ()) -> number -> Timer = global "setTimeout"
-extern clearTimer : Timer -> () = global "clearTimeout"
-
-/// Runs `run` once after `ms`, unless the cleanup runs before.
-export let after : number -> (() -> ()) -> () -> () = (ms, run) =>
-  let timer = setTimer(run, ms) in () => clearTimer(timer)
-
-extern locationOf : Document -> Location = get "location"
-extern searchOf : Location -> string = get "search"
-extern pathOf : Location -> string = get "pathname"
-extern hashOf : Location -> string = get "hash"
-extern historyOf : Window -> History = get "history"
-// The state is text, because a `()` parameter ends the call to the host (ADR 0267).
-extern replaceState : History -> string -> string -> string -> () = send "replaceState"
-extern queryOf : string -> Query = new "URLSearchParams"
-extern paramOf : Query -> string -> Option<string> = nullable send "get"
-extern setParam : Query -> string -> string -> () = send "set"
-extern queryText : Query -> string = send "toString"
-
-/// The value of a parameter in the address of the page.
-export let urlParam : string -> Option<string> = name =>
-  document() |> locationOf |> searchOf |> queryOf |> paramOf(_, name)
-
-/// Sets a parameter in the address of the page, with no new step in the history.
-export let setUrlParam : string -> string -> () = (name, value) =>
-  let at = locationOf(document()) in
-  let query = queryOf(searchOf(at)) in
-    do {
-      setParam(query, name, value);
-      replaceState(
-        historyOf(windowOf(document())),
-        "",
-        "",
-        pathOf(at) ++ "?" ++ queryText(query) ++ hashOf(at)
-      )
+      onKey(doc, "keydown", listener);
+      () => offKey(doc, "keydown", listener)
     }

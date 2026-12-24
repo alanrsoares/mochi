@@ -2,16 +2,13 @@
 
 import {
   document,
-  mediaMatches,
-  onMediaChange,
-  onStorage,
   rootElement,
   setAttribute,
   setProperty,
-  storedText,
-  storeText,
   styleOf
 } from "@mochi/web/dom"
+import { mediaMatches, onMediaChange } from "@mochi/web/media"
+import { onStorage, storedText, storeText } from "@mochi/web/storage"
 
 export let COLOR_SCHEME_KEY = "mochi-color-scheme"
 

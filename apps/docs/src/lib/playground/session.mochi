@@ -2,7 +2,7 @@
 
 // What the playground keeps between visits, and the source in a share link. A browser can
 // refuse the storage. The page then works, and keeps nothing.
-import { forgetText, storedText, storeText } from "@mochi/web/dom"
+import { forgetText, storedText, storeText } from "@mochi/web/storage"
 import {
   decodeSharedCode,
   encodeSharedCode,

@@ -1,3 +1,32 @@
-/// High-resolution browser time for animation and measurement.
+/// The clock, the timers and the frames of the browser.
 
-export extern performanceNow : () -> number = "@mochi/web/runtime" "performanceNow"
+extern type Performance
+extern type Timer
+extern type Frame
+extern type Window
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
+
+extern performanceOf : Window -> Performance = get "performance"
+extern now : Performance -> number = send "now"
+extern startTimer : Window -> (() -> ()) -> number -> Timer = send "setTimeout"
+extern stopTimer : Window -> Timer -> () = send "clearTimeout"
+extern startInterval : Window -> (() -> ()) -> number -> Timer = send "setInterval"
+extern stopInterval : Window -> Timer -> () = send "clearInterval"
+extern startFrame : Window -> (number -> ()) -> Frame = send "requestAnimationFrame"
+extern stopFrame : Window -> Frame -> () = send "cancelAnimationFrame"
+
+/// High-resolution time for animation and measurement, in milliseconds.
+export let performanceNow = () => now(performanceOf(self))
+
+/// Runs `run` once after `ms`, unless the cleanup runs before.
+export let after : number -> (() -> ()) -> () -> () = (ms, run) =>
+  let timer = startTimer(self, run, ms) in () => stopTimer(self, timer)
+
+/// Runs `run` each `ms`, until the cleanup runs.
+export let every : number -> (() -> ()) -> () -> () = (ms, run) =>
+  let timer = startInterval(self, run, ms) in () => stopInterval(self, timer)
+
+export let requestFrame = run => startFrame(self, run)
+export let cancelFrame = frame => stopFrame(self, frame)

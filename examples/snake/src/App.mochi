@@ -4,14 +4,9 @@
 // surface cannot express yet (timer, keyboard, localStorage, canvas2d/rAF,
 // fetch/WS). Board pixels sync via CanvasBoard.mochi effects → canvas.host.
 import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
-import {
-  document,
-  onKeyDown,
-  every,
-  pickRandom,
-  localStorage,
-  storageGet
-} from "@mochi/web/dom"
+import { document, onKeyDown } from "@mochi/web/dom"
+import { storedText } from "@mochi/web/storage"
+import { every } from "@mochi/web/time"
 import {
   defineContainer,
   useContainer,
@@ -62,10 +57,17 @@ import {
 /// The storage key is shared by direct reads and the container interpreter write.
 let highScoreKey = "mochi_snake_highscore"
 
-let readHighScore = () => switch storageGet(localStorage(), highScoreKey) {
-  | Some(raw) => Option.unwrapOr(0, Str.toNumber(raw))
-  | None => 0
+let readHighScore = () => switch storedText(highScoreKey) {
+  | Ok(Some(raw)) => Option.unwrapOr(0, Str.toNumber(raw))
+  | _ => 0
 }
+
+extern random : () -> number = global "Math" "random"
+
+/// One of `items`, or `fallback` when there are none.
+let pickRandom = (fallback, items) =>
+  Array.get(floor(random() * Array.length(items)), items)
+    |> Option.unwrapOr(fallback)
 
 /// One leaderboard row. Type names do not cross module boundaries yet, so the
 /// shape is restated here rather than imported from the host's `ScoreEntry`.

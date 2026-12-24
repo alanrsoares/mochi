@@ -6,7 +6,9 @@
   "exports": {
     "./dom": "./dom.mochi",
     "./canvas": "./canvas.mochi",
-    "./time": "./time.mochi",
-    "./runtime": "./src/runtime.ts"
+    "./location": "./location.mochi",
+    "./media": "./media.mochi",
+    "./storage": "./storage.mochi",
+    "./time": "./time.mochi"
   }
 }
