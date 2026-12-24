@@ -90,7 +90,8 @@ extern searchOf : Location -> string = get "search"
 extern pathOf : Location -> string = get "pathname"
 extern hashOf : Location -> string = get "hash"
 extern historyOf : Window -> History = get "history"
-extern replaceState : History -> () -> string -> string -> () = send "replaceState"
+// The state is text, because a `()` parameter ends the call to the host (ADR 0267).
+extern replaceState : History -> string -> string -> string -> () = send "replaceState"
 extern queryOf : string -> Query = new "URLSearchParams"
 extern paramOf : Query -> string -> Option<string> = nullable send "get"
 extern setParam : Query -> string -> string -> () = send "set"
@@ -108,7 +109,7 @@ export let setUrlParam : string -> string -> () = (name, value) =>
       setParam(query, name, value);
       replaceState(
         historyOf(windowOf(document())),
-        (),
+        "",
         "",
         pathOf(at) ++ "?" ++ queryText(query) ++ hashOf(at)
       )
