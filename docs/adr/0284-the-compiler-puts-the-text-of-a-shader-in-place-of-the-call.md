@@ -28,7 +28,8 @@ a string of the host in all outputs, also in wasm.
 **The argument is a name:** a top-level function of the module, an imported one, or
 `Alias.name`. All else is an error at the argument, and so is a local name that hides a top-level
 one. `shader` without a call is an error too. An error of the printer stays at the code that
-causes it, in its own module. Two shaders with the same wrong code give one error.
+causes it, in its own module, and names the shader. A shader that is in two places gives each
+error once.
 
 **A command that compiles one file gives an error for `shader`.** It does not read the other
 modules. This is for `mochi <file>` and `mochi ts <file>`.
@@ -60,6 +61,8 @@ page cannot set them by their names.
 - A page with a wrong name or a wrong type of a uniform does not compile.
 - A module with a shader that cannot compile has an error in the editor, at the import that
   reaches the wrong code.
+- `shader(fragment)` has a type that the source did not name. So a `.d.ts` also imports the
+  variants and the opaque types of the modules that the source imports by name.
 - `setUniforms` sets every uniform. To set only some of them, use `setUniform` with the name.
 - The JS output has the text once for each call. Bind it to a name to use it twice.
 

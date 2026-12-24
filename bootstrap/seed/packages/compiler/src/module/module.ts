@@ -30,7 +30,7 @@ import { index, indexWith, originsOf } from "../check/symbols";
 import { codegenWith } from "../codegen/codegen";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import * as Compile from "../compile/compile";
-import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
+import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf, withInferredTypes } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { checkGraph } from "./check-graph";
@@ -294,22 +294,28 @@ const emitDtsForFileWith$ = (
                     letParams: TypeAt[];
                     variants: Map<string, VariantInfo>;
                   };
-                  loaded: Loaded;
                   imports: ModuleImports;
+                  loaded: Loaded;
                   keys: Map<string, string[]>;
                   published: Published;
-                }) =>
-                  emitDtsFromTypedWith(
+                }) => {
+                  const stmts: Stmt[] = withInferredTypes(
                     m.program.stmts,
+                    m.imports.quals,
+                    m.imports.named,
+                  );
+                  return emitDtsFromTypedWith(
+                    stmts,
                     m.program.env,
                     aliases,
-                    qualifierMapOf(m.loaded.stmts, m.imports.quals, m.imports.named),
+                    qualifierMapOf(stmts, m.imports.quals, m.imports.named),
                     runtimeImport,
                     opts.docs,
                     dtsHooksFor(opts.plugins),
                     bindingHooksFor(opts.plugins),
                     opts.dtsTypeNames,
-                  ),
+                  );
+                },
                 _Array_get(length(typed.mods) - 1, typed.mods),
               ),
             ) as Result<string, MErr>)(

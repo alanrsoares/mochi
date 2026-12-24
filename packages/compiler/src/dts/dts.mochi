@@ -512,6 +512,38 @@ export let qualifierMapOf = (stmts, quals, named: Map<string, TypeScope.QualScop
       0
     )
 
+/// `stmts`, where each `import { … }` also names the variants and opaque types of its
+/// module that the source cannot spell. An inferred type can have one, as `shader(fragment)`
+/// has a `Shader` (ADR 0284). `namedTypeImports` keeps only those that the body has.
+export let withInferredTypes = (stmts, quals, named: Map<string, TypeScope.QualScope>) =>
+  let known = qualifierMapOf(stmts, quals, named)
+    |> Map.keys
+    |> Set.fromArray
+    |> Set.union(declaredTypeNames(stmts)) in
+    (stmts
+      |> Array.reduce(
+        (acc, s) => switch s {
+          | Ast.SImport(names, from, sp) => let extra = Map.get(from, named)
+              |> Option.mapOr([], (dep: TypeScope.QualScope) =>
+                Set.toArray(dep.types)
+                  |> filter(n =>
+                    !Map.has(n, dep.aliases) && !Set.has(n, acc.known))) in
+              {
+                known: Set.union(acc.known, Set.fromArray(extra)),
+                stmts: Array.append(
+                  Ast.SImport(
+                    names ++ (extra |> map(name => { name, span: sp })),
+                    from,
+                    sp
+                  ),
+                  acc.stmts
+                )
+              }
+          | _ => { ...acc, stmts: Array.append(s, acc.stmts) }
+        },
+        { known, stmts: [] }
+      )).stmts
+
 /// Source -> `.d.ts` text under caller options. Infers first; type errors
 /// surface as diagnostics.
 export let emitDtsTextWith = (src, runtimeImport, opts) =>

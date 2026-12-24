@@ -39,12 +39,15 @@ type Linked = {
   typed: [Types.TypeAt]
 }
 
+// The module of a variant type or of an `extern type`.
+type TypeDecl = { path: string, host: bool }
+
 // What the modules linked so far bind: each module's top-level names and
 // constructors to their linked names, and the module that declares each
 // variant type name.
 type LinkState = {
   names: Map<string, Map<string, string>>,
-  decls: Map<string, string>,
+  decls: Map<string, TypeDecl>,
   stmts: [Ast.Stmt],
   env: Map<string, Schemes.Scheme>,
   typed: [Types.TypeAt],
@@ -186,28 +189,35 @@ let linkValue = (value, scope: Map<string, string>, entry) =>
     (unqual(linked, scope), left)
 
 // Each variant type name a module declares, checked against the modules
-// before it. Inference expands a record type name, so it may repeat.
+// before it. Inference expands a record type name, so it may repeat. Two modules may
+// also have an `extern type` of one name, but not next to a variant, whose values it
+// would make host values.
 let declare = (m: LinkModule, st: LinkState) =>
   m.stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SType(name, nsp, _, [_, ..._], _, _, _, _, _) => [(name, nsp)]
+      | Ast.SType(name, nsp, _, ctors, None, None, _, _, _) => [
+          (name, nsp, ctors == [])
+        ]
       | _ => []
     })
     |> Array.reduce(
       (acc, d) =>
-        let (n, sp) = d in
+        let (n, sp, host) = d in
           switch Map.get(n, acc.decls) {
-            | Some(p) when p != m.path => {
+            | Some(prior) when prior.path != m.path && !(prior.host && host) => {
                 ...acc,
                 errs: acc.errs
                   ++ [
                     errAt(
-                      "wasm: '${n}' is declared in both '${p}' and '${m.path}' (variant types have one name across a program)",
+                      "wasm: '${n}' is declared in both '${prior.path}' and '${m.path}' (variant types have one name across a program)",
                       sp
                     )
                   ]
               }
-            | _ => { ...acc, decls: Map.set(n, m.path, acc.decls) }
+            | _ => {
+                ...acc,
+                decls: Map.set(n, { path: m.path, host }, acc.decls)
+              }
           },
       st
     )

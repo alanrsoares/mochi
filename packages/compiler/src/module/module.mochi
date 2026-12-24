@@ -9,7 +9,8 @@ import * as Compile from "../compile/compile.mochi"
 import {
   emitDtsFromTypedWith,
   emitDtsText,
-  qualifierMapOf
+  qualifierMapOf,
+  withInferredTypes
 } from "../dts/dts.mochi"
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions.mochi"
 import {
@@ -130,17 +131,22 @@ export let emitDtsForFileWith = (entry, runtimeImport, opts: Compile.Opts) =>
     Ok(
       Array.get(Array.length(typed.mods) - 1, typed.mods)
         |> Option.mapOr("", m =>
-          emitDtsFromTypedWith(
+          let stmts = withInferredTypes(
             m.program.stmts,
-            m.program.env,
-            aliases,
-            qualifierMapOf(m.loaded.stmts, m.imports.quals, m.imports.named),
-            runtimeImport,
-            opts.docs,
-            dtsHooksFor(opts.plugins),
-            bindingHooksFor(opts.plugins),
-            opts.dtsTypeNames
-          ))
+            m.imports.quals,
+            m.imports.named
+          ) in
+            emitDtsFromTypedWith(
+              stmts,
+              m.program.env,
+              aliases,
+              qualifierMapOf(stmts, m.imports.quals, m.imports.named),
+              runtimeImport,
+              opts.docs,
+              dtsHooksFor(opts.plugins),
+              bindingHooksFor(opts.plugins),
+              opts.dtsTypeNames
+            ))
     )
 
 /// buildWasmWith : string -> Opts -> Result [number] [MErr]

@@ -182,8 +182,10 @@ export let withShaders = (code: ShaderCode, codeAt) =>
     })
     |> Map.fromEntries in
   let errors : [Load.MErr] = results
-    |> Array.flatMap(((_, r)) => switch r { | Ok(_) => [] | Err(errs) => errs })
-    |> Array.dedupe in
+    |> Array.flatMap(((_, r)) => switch r {
+      | Ok(_) => []
+      | Err(errs) => errs
+    }) in
     {
       stmts: calls == []
         ? code.stmts

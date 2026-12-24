@@ -425,8 +425,9 @@ module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md),
 - `Alias.x`, through `import * as Alias`, is the exported `x` of that
   module. `Alias.C` is the constructor `C`, in expressions and patterns.
 - Two modules may each declare a constructor or a record type of the same
-  name. Two modules may not declare a variant type of the same name; wasm
-  rejects the program.
+  name. Two modules may not declare a variant type of the same name, also when
+  one of them is an `extern type`; wasm rejects the program. `mochi:gpu` has the
+  `extern type` `Shader`.
 - A module that two modules import is one module: its functions and types
   exist once.
 - A program's exports are the exports of its entry module.

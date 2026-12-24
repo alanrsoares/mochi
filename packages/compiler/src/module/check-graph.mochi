@@ -61,7 +61,8 @@ export let checkGraph = (graph: [Load.Loaded], opts: Compile.Opts) =>
           },
       { i: 0, scope: start.scope, errors: start.errors, mods: [] }
     ) in
-    { errors: end_.errors, mods: end_.mods }
+    // Two modules with the same shader have the same errors (ADR 0284).
+    { errors: Array.dedupe(end_.errors), mods: end_.mods }
 
 export let freshRecoveryGraphState : () -> RecoveryGraphState = () =>
   { scope: #{}, errors: [] }

@@ -130,6 +130,18 @@ describe("errors", () => {
     ]);
   });
 
+  test("a shader in two modules gives its error once", async () => {
+    const all = files('import { s } from "./user.mochi"\nlet t = [s, shader(Lib.dark)]');
+    const read = reader({
+      ...all,
+      "/shader/user.mochi":
+        'import { shader } from "mochi:gpu"\nimport { dark } from "./lib.mochi"\nexport let s = shader(dark)\n',
+    });
+    expect(await checkGraphRecovering(MAIN, all[MAIN], read)).toHaveLength(1);
+    const strict = await checkGraph(MAIN, all[MAIN], read);
+    expect(strict._tag === "Err" && strict.error).toHaveLength(1);
+  });
+
   test("a local name 'shader' is not the function of the module", async () => {
     expect(await errorsOf("let s = (shader: number -> number) => shader(1)")).toEqual([]);
   });

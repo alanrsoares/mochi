@@ -273,3 +273,27 @@ export declare const one: Shape;
   // The path of an import is not a name that a type can have.
   expect(dtsOf("far.mochi")).not.toContain("'./shapes'");
 });
+
+test("dts imports a type that only an inferred type has (ADR 0284)", () => {
+  const files: Record<string, string> = {
+    "shapes.mochi": `export type Shape = | Circle(number)
+export type Point = { x: number }
+export let circle = Circle
+export let origin = { x: 0 }
+`,
+    "main.mochi": `import { shader, v4 } from "mochi:gpu"
+import { circle, origin } from "./shapes"
+let fragment = (u: { uTime: number }, _io: {}) => Some(v4(u.uTime, 0, 0, 1))
+export let one = circle(1)
+export let at = origin
+export let text = shader(fragment)
+`,
+  };
+  const r = emitDtsForFileWith(writeGraph(files, "main.mochi"), "@mochi/runtime", defaultOptions);
+  const out = unwrapOk(r);
+  expect(out).toContain('import type { Shader } from "@mochi/compiler/gpu";\n');
+  expect(out).toContain('import type { Shape } from "./shapes.mochi";\n');
+  expect(out).toContain("export declare const one: Shape;\n");
+  expect(out).toContain("export declare const at: { x: number };\n");
+  expect(out).toContain("export declare const text: Shader<{ uTime: number }>;\n");
+});

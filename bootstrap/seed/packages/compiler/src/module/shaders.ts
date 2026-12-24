@@ -24,8 +24,6 @@ import {
   None,
   Some,
   _Array_append,
-  _Array_dedupe,
-  _Array_dedupeBy,
   _Array_flatMap,
   _Array_head,
   _Array_some,
@@ -326,23 +324,21 @@ const withShaders$ = (
       }
     }, results),
   );
-  const errors: Stamped[] = _Array_dedupe(
-    _Array_flatMap(([, r]: [string, Result<string, Stamped[]>]) => {
-      const $match = r;
-      switch ($match._tag) {
-        case "Ok": {
-          return [] as Stamped[];
-        }
-        case "Err": {
-          const { error: errs } = $match;
-          return errs;
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
+  const errors: Stamped[] = _Array_flatMap(([, r]: [string, Result<string, Stamped[]>]) => {
+    const $match = r;
+    switch ($match._tag) {
+      case "Ok": {
+        return [] as Stamped[];
       }
-    }, results),
-  );
+      case "Err": {
+        const { error: errs } = $match;
+        return errs;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, results);
   return {
     stmts: eq(calls, [] as [Expr, Set<string>][])
       ? code.stmts

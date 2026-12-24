@@ -16,6 +16,8 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
+  _Array_dedupe,
+  _Array_dedupeBy,
   _List_concat,
   _Map_set,
   _Option_mapOr,
@@ -291,7 +293,7 @@ const checkGraph$ = (
       }[],
     },
   );
-  return { errors: end_.errors, mods: end_.mods };
+  return { errors: _Array_dedupe(end_.errors), mods: end_.mods };
 };
 /**
  * checkGraph : [Loaded] -> Opts -> { errors, mods }
