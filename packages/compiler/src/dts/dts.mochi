@@ -10,7 +10,13 @@ import * as Ast from "../ast/ast.mochi"
 import { localAliasNames } from "../codegen/ts-aliases.mochi"
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings.mochi"
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls.mochi"
-import { firstCallArity, packageSpec, takesUnit } from "../ast/externs.mochi"
+import {
+  conventionOf,
+  firstCallArity,
+  packageSpec,
+  takesUnit,
+  wrapsResult
+} from "../ast/externs.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
@@ -234,17 +240,27 @@ let requiresComment = sc =>
       ? ""
       : "/** @requires ${Str.join(", ", parts)} */\n"
 
+/// Whether an extern is a default import with no wrapper. Its host takes all of its
+/// arguments in one call (ADR 0009).
+let isRawDefault = (modName, imported, words) =>
+  imported == "default" && conventionOf(modName) == None && !wrapsResult(words)
+
 /// An exported extern as a `let` with the same first call, so that both print one
 /// way. A host that takes `()` gives a lambda with no parameters, and a host value
-/// gives a name.
-let externAsLet = s => switch s {
-  | Ast.SExtern(name, nameSpan, _, te, modName, _, _, true, doc, sp) => let host = Ast.ERef(
+/// gives a name. A name also prints without `_Curry`, which a raw default import
+/// needs. A generic one has no `_Curry`, so it keeps the lambda that binds its types.
+let externAsLet = (s, env: Map<string, Schemes.Scheme>) => switch s {
+  | Ast.SExtern(name, nameSpan, _, te, modName, imported, words, true, doc, sp) => let host = Ast.ERef(
       name,
       sp
     ) in
     let params = Array.range(0, firstCallArity(modName, te))
       |> map(i => Ast.LPName(Str.fromCode(97 + i), None)) in
-    let value = params == []
+    let concrete = Map.get(name, env) |> Option.exists(sc => sc.vars == []) in
+    let flat = Array.length(
+      params
+    ) > 1 && concrete && isRawDefault(modName, imported, words) in
+    let value = params == [] || flat
       ? host
       : Ast.ELambda(takesUnit(te) ? [] : params, host, sp) in
       Ast.SLet(name, nameSpan, None, value, true, doc, sp)
@@ -414,7 +430,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
     aliases,
     recs
   ) in
-  let lets = stmts |> map(externAsLet) in
+  let lets = stmts |> map(s => externAsLet(s, env)) in
   let bindings = bindingDeclsFrom(
     lets,
     env,

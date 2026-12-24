@@ -142,7 +142,14 @@ test.each([
     'load : Task<number, HostError> = lazy "./host" "load"',
     "() => Promise<Result<number, { name: string; message: string }>>",
   ],
-])("an exported extern declares the type of a `let`: %s", (extern, type) => {
+  // A default import has no `_curry`, so a part of the arguments is not a call (ADR 0009).
+  ['sub : number -> number -> number = "./host" "default"', "(a: number, b: number) => number"],
+  ['eq<A> : A -> A -> bool = "./host" "default"', "<A>(a: A, b: A) => boolean"],
+  [
+    'div : number -> number -> Option<number> = nullable "./host" "default"',
+    "_Curry<[a: number, b: number], Option<number>>",
+  ],
+])("an exported extern declares its calls: %s", (extern, type) => {
   const name = extern.split(/[ <]/)[0];
   expect(dts(`export extern ${extern}`)).toEndWith(`export declare const ${name}: ${type};`);
 });
