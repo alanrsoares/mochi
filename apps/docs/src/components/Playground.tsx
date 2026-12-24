@@ -8,7 +8,7 @@ import {
   persistAutorun,
   readAutorun,
   takeUnfinishedRun,
-} from "../lib/playground/session";
+} from "../lib/playground/session.mochi";
 import { EditorInput, EditorMirror, PaneTab } from "../ui/primitives.mochi";
 import { HighlightedCode } from "./HighlightedCode.mochi";
 import { Icon } from "./Icon";
@@ -16,7 +16,7 @@ import { PlaygroundProblems, type Problem } from "./PlaygroundProblems.mochi";
 import { PlaygroundExamples, PlaygroundRight } from "./PlaygroundRight.mochi";
 import { PlaygroundView } from "./PlaygroundView.mochi";
 import { playgroundStatus, usePlaygroundCompile } from "./use-playground-compile";
-import { usePlaygroundSource } from "./use-playground-source";
+import { usePlaygroundSource } from "./use-playground-source.mochi";
 
 /** `text-xs` (12px) × `leading-relaxed` (1.625); replaced by measured value. */
 const EDITOR_LINE_HEIGHT = 19.5;
@@ -85,7 +85,9 @@ const diagSpans = (diags: readonly Diagnostic[]): { start: number; end: number }
   diags.flatMap((d) => (d.span ? [{ start: d.span.start, end: d.span.end }] : []));
 
 export function Playground() {
-  const { code, setCode, draft, replaceCode, bootstrapped, syncShareUrl } = usePlaygroundSource();
+  const source = usePlaygroundSource();
+  const { code, setCode, replaceCode, bootstrapped, syncShareUrl } = source;
+  const draft = source.draft._tag === "Some" ? source.draft.value : null;
   const [unfinished] = useState(takeUnfinishedRun);
   const [autoRun, setAutoRun] = useState(() => !unfinished && readAutorun());
   const {
@@ -184,7 +186,7 @@ export function Playground() {
 
   const handleShare = () => {
     void (async () => {
-      await syncShareUrl(code);
+      await syncShareUrl(code)();
       try {
         await navigator.clipboard.writeText(window.location.href);
         setShareCopied(true);
