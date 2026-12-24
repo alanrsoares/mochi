@@ -1,6 +1,6 @@
 import type { AliasField, Ctor, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
-import type { Doc, Mark } from "../doc/doc";
+import type { Doc } from "../doc/doc";
 import type { FmtNotes } from "./comments";
 import type { FmtCtx } from "./print-expr";
 
@@ -316,11 +316,11 @@ const unitMarks = (
   ctx: FmtCtx,
   comments: { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean }[],
   unit: StmtUnit,
-): Mark[] => [
+): { kind: string; start: number; end: number }[] => [
   { kind: STMT, start: unit.span.start, end: unit.span.end },
   ...(hasCommentIn(comments, unit.span)
     ? marksIn(stmtD({ ...ctx, notes: markingNotes }, unit))
-    : ([] as Mark[])),
+    : ([] as { kind: string; start: number; end: number }[])),
 ];
 const programDoc$ = (
   ctx: FmtCtx,
@@ -328,7 +328,10 @@ const programDoc$ = (
   comments: { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean }[],
 ): Doc => {
   const units: StmtUnit[] = unitsOf(stmts);
-  const marks: Mark[] = _Array_flatMap((u: StmtUnit) => unitMarks(ctx, comments, u), units);
+  const marks: { kind: string; start: number; end: number }[] = _Array_flatMap(
+    (u: StmtUnit) => unitMarks(ctx, comments, u),
+    units,
+  );
   return (([notes, tail]: [
     FmtNotes,
     { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean }[],

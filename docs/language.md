@@ -16,6 +16,10 @@ means the prelude function, so a binding named `add` or `eq` does not change wha
 Unlike in JavaScript, `&&` and `||` have the same precedence and group from the left:
 `a || b && c` means `(a || b) && c`. Use parentheses when you mix them.
 
+`+`, `-`, `*` and the prefix `-` also take vectors: records of numbers with the fields `x, y`,
+`x, y, z` or `x, y, z, w` ([ADR 0281](adr/0281-operators-on-vectors.md)). `(p - c) * 2` works on
+each field. An operand of an unknown type is a number, and next to a vector it must have a type.
+
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.
 This doc summarizes it.

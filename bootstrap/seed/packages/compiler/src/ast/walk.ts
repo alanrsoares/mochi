@@ -27,6 +27,7 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
+  _Str_startsWith,
   _curry,
   _list,
   _push,
@@ -38,7 +39,16 @@ import {
 
 import * as Ast from "./ast";
 const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) =>
-  ((_v) => (_v._tag === "Some" && _v.value === "op" ? true : false))(origin);
+  ((_v) =>
+    _v._tag === "Some" && _v.value === "op"
+      ? true
+      : _v._tag === "Some"
+        ? (({ value: o }) => _Str_startsWith("op ", o))(_v)
+        : _v._tag === "None"
+          ? false
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(origin);
 /**
  * The expression of a sequence literal's element or spread.
  */
@@ -744,3 +754,28 @@ export const typeChildren: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
     }
   }
 };
+const mapStmtExprs$ = (f: (a: Expr) => Expr, stmts: Stmt[]): Stmt[] =>
+  map((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name, nameSpan: ns, annot, value, exported, doc, span: sp } = $match;
+        return Ast.SLet(name, ns, annot, f(value), exported, doc, sp);
+      }
+      case "SExpr": {
+        const { value, span: sp } = $match;
+        return Ast.SExpr(f(value), sp);
+      }
+      default: {
+        const other = $match;
+        return other;
+      }
+    }
+  }, stmts);
+/**
+ * The program with `f` applied to each `let` value and expression statement.
+ */
+export const mapStmtExprs: _Curry<[f: (a: Expr) => Expr, stmts: Stmt[]], Stmt[]> = _curry(
+  2,
+  mapStmtExprs$,
+);

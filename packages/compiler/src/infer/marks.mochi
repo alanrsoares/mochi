@@ -3,13 +3,13 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
-import { mapChildren } from "../ast/walk.mochi"
+import { mapChildren, mapStmtExprs } from "../ast/walk.mochi"
 import * as Types from "./types.mochi"
 
 // `st` with a decision about node `e` (ADR 0204). The parser tags `let?` as
 // Result; inference marks Option when the value's head constructor is Option.
 // A field read of an optional row field is marked `optional`, so codegen
-// wraps it as `Option<T>`.
+// wraps it as `Option<T>`. An operator on vectors gets their fields (ADR 0281).
 export let mark = (e, value, st: Types.St) =>
   { ...st, marks: Map.set(spanKey(exprSpan(e)), value, st.marks) }
 
@@ -29,24 +29,15 @@ let withMarks = (marks, e) => switch mapChildren(e, x => withMarks(marks, x)) {
       optional || Map.has(spanKey(sp), marks),
       sp
     )
+  | Ast.ECall(fn, args, Some("op"), sp) => Ast.ECall(
+      fn,
+      args,
+      Some(Map.get(spanKey(sp), marks) |> Option.unwrapOr("op")),
+      sp
+    )
   | other => other
 }
 
 // `stmts` with the decisions of `marks` on their nodes. No marks, no walk.
 export let applyMarks = (stmts, marks) =>
-  Map.size(marks) == 0
-    ? stmts
-    : stmts
-      |> map(st => switch st {
-        | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
-            name,
-            ns,
-            annot,
-            withMarks(marks, value),
-            exported,
-            doc,
-            sp
-          )
-        | Ast.SExpr(value, sp) => Ast.SExpr(withMarks(marks, value), sp)
-        | other => other
-      })
+  Map.size(marks) == 0 ? stmts : stmts |> mapStmtExprs(e => withMarks(marks, e))

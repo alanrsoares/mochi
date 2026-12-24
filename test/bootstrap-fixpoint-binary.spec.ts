@@ -77,6 +77,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "infer-params",
       "infer-pat",
       "marks",
+      "vectors",
       "type-scope",
       "initial-env",
       "let-groups",

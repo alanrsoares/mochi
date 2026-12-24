@@ -1,0 +1,192 @@
+// Operators on vectors (ADR 0281). A vector is a closed record of numbers with
+// the fields `x, y`, `x, y, z` or `x, y, z, w`.
+//
+// Inference finds the operators and marks each call. `lowerVectors` then writes a
+// marked call as a record of number operators, so a backend needs to know nothing
+// about vectors. A backend with its own vectors can read the mark instead.
+
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, synSpan } from "../ast/spans.mochi"
+import { children, mapChildren, mapStmtExprs } from "../ast/walk.mochi"
+import { tNumber } from "./schemes.mochi"
+import * as Types from "./types.mochi"
+import {
+  rExtend,
+  RowEmpty,
+  RowExtend,
+  tArrow,
+  tRecord,
+  TyRecord
+} from "./types.mochi"
+
+/// The prelude functions whose operators take vectors.
+export let vectorOps = Set.fromArray(["add", "sub", "mul", "negate"])
+
+let isNumber = t => switch t {
+  | Types.TyCon("number", _) => true
+  | Types.TySingleton(base, _) => base == "number"
+  | _ => false
+}
+
+// The labels of a closed row of numbers, or `None` for another row.
+let numberLabels = row => switch row {
+  | RowEmpty => Some([])
+  | RowExtend(label, t, false, rest) when isNumber(t) => numberLabels(rest)
+      |> Option.map(ls => [label, ...ls])
+  | _ => None
+}
+
+/// The fields of a vector type, in order: `"xy"`, `"xyz"` or `"xyzw"`. `t` has no
+/// solved variables left.
+export let vectorFields = t => switch t {
+  | TyRecord(row) => numberLabels(row)
+      |> Option.map(ls => ls |> Array.sort |> Str.join(""))
+      |> Option.flatMap(ls => switch ls {
+        | "xy" => Some("xy")
+        | "xyz" => Some("xyz")
+        | "wxyz" => Some("xyzw")
+        | _ => None
+      })
+  | _ => None
+}
+
+/// The type of a vector with these fields.
+export let vectorTy = fields =>
+  tRecord(
+    Str.split("", fields)
+      |> Array.reverse
+      |> Array.reduce((row, label) => rExtend(label, tNumber, row), RowEmpty)
+  )
+
+// The mark is the `origin` of the call: `op`, the fields, and for each operand `v`
+// (a vector) or `n` (a number), as in `op xyz vn`.
+export let vectorMark = (fields, operands: [bool]) =>
+  "op ${fields} ${operands |> map(v => v ? "v" : "n") |> Str.join("")}"
+
+type Mark = { fields: [string], operands: [string] }
+
+let readMark = origin => switch origin |> Option.map(Str.split(" ")) {
+  | Some(["op", fields, operands]) => Some(
+      { fields: Str.split("", fields), operands: Str.split("", operands) }
+    )
+  | _ => None
+}
+
+// Can the output read `e` once for each field? A name, a field path or a number.
+let isAtom = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.ENum(_, _, _) => true
+  | Ast.EField(target, _, false, _) => isAtom(target)
+  | Ast.ECall(Ast.ERef("negate", _), [Ast.ENum(_, _, _)], Some("op"), _) => true
+  | _ => false
+}
+
+let isMarked = e => switch e {
+  | Ast.ECall(_, _, origin, _) => Option.isSome(readMark(origin))
+  | _ => false
+}
+
+// The operands of a tree of marked calls that are not atoms, from left to right.
+let boundOperands = e => switch e {
+  | Ast.ECall(_, args, _, _) when isMarked(e) => args
+      |> Array.flatMap(boundOperands)
+  | _ => isAtom(e) ? [] : [e]
+}
+
+let tempOf = e => "$v${show(exprSpan(e).start)}"
+
+// The new nodes for field `i` have numbered spans at the operator's own token. No
+// other node starts there.
+let callSpan = (at, i) => synSpan(at, 4 * i)
+let calleeSpan = (at, i) => synSpan(at, 4 * i + 1)
+let operandSpan = (at, i, k) => synSpan(at, 4 * i + 2 + k)
+
+// Field `i` of a marked call, as an operator on numbers.
+let component = (e, i, field) => switch e {
+  | Ast.ECall(Ast.ERef(name, at), args, origin, _) => switch readMark(origin) {
+      | Some(mark) => Ast.ECall(
+          Ast.ERef(name, calleeSpan(at, i)),
+          componentArgs(mark.operands, args, i, field, at, 0),
+          Some("op"),
+          callSpan(at, i)
+        )
+      | None => e
+    }
+  | _ => e
+}
+
+let componentArgs = (operands, args, i, field, at, k) => switch (operands, args) {
+  | ([kind, ...kinds], [arg, ...rest]) => [
+      componentArg(kind, arg, i, field, operandSpan(at, i, k)),
+      ...componentArgs(kinds, rest, i, field, at, k + 1)
+    ]
+  | _ => []
+}
+
+let componentArg = (kind, arg, i, field, sp) =>
+  isMarked(arg)
+    ? component(arg, i, field)
+    : let value = isAtom(arg) ? arg : Ast.ERef(tempOf(arg), exprSpan(arg)) in
+      kind == "v" ? Ast.EField(value, field, false, sp) : value
+
+/// `e` with each marked call as a record of number operators. A tree of marked
+/// calls makes one record. An operand that is not a name, a field path or a number
+/// gets a name first, from left to right, so it runs once:
+///
+/// `f(p) * 2 + q` is `let $v0 = f(p) in { x: $v0.x * 2 + q.x, … }`.
+export let lowerVectors = e => switch e {
+  | Ast.ECall(_, _, origin, sp) => switch readMark(origin) {
+      | None => mapChildren(e, lowerVectors)
+      | Some(mark) => boundOperands(e)
+          |> Array.reverse
+          |> Array.reduce(
+            (body, operand) =>
+              Ast.ELetIn(
+                tempOf(operand),
+                exprSpan(operand),
+                None,
+                lowerVectors(operand),
+                body,
+                sp
+              ),
+            Ast.ERecord(
+              mark.fields
+                |> Array.mapIndexed((name, i) =>
+                  { name, nameSpan: sp, value: component(e, i, name) }),
+              None,
+              sp
+            )
+          )
+    }
+  | _ => mapChildren(e, lowerVectors)
+}
+
+/// The program with every marked call written out.
+export let lowerStmtVectors = stmts => stmts |> mapStmtExprs(lowerVectors)
+
+/// The types of the nodes that `lowerVectors` makes in `e`.
+export let vectorTys = e =>
+  let inner = children(e) |> Array.flatMap(vectorTys) in
+    switch e {
+      | Ast.ECall(Ast.ERef(_, at), args, origin, _) => switch readMark(origin) {
+          | Some(mark) => mark.fields
+              |> Array.mapIndexed((_, i) => nodeTys(at, i, args))
+              |> Array.flatMap(tys => tys)
+              |> Array.concat(inner)
+          | None => inner
+        }
+      | _ => inner
+    }
+
+let typeAt = (span, ty) => { span, ty, sym: None }
+
+let nodeTys = (at, i, args) =>
+  [
+    typeAt(callSpan(at, i), tNumber),
+    typeAt(
+      calleeSpan(at, i),
+      args |> Array.reduce((t, _) => tArrow(tNumber, t), tNumber)
+    ),
+    typeAt(operandSpan(at, i, 0), tNumber),
+    typeAt(operandSpan(at, i, 1), tNumber)
+  ]

@@ -14,6 +14,7 @@
       "runtime-tuple-let-union",
       "runtime-block-let",
       "runtime-record-type",
+      "runtime-vectors",
       "module-graph",
       "transitive-alias",
       "module-cycle",
@@ -161,6 +162,12 @@
       "kind": "runtime",
       "source": "runtime-record-type.mochi",
       "expect": "runtime-record-type.expect.json"
+    },
+    {
+      "id": "runtime-vectors",
+      "kind": "runtime",
+      "source": "runtime-vectors.mochi",
+      "expect": "runtime-vectors.expect.json"
     },
     {
       "id": "module-graph",

@@ -1,5 +1,5 @@
 import type { SpanAt } from "../infer/types";
-import type { Doc, Mark } from "../doc/doc";
+import type { Doc } from "../doc/doc";
 
 export type Comment = {
   start: number;
@@ -20,7 +20,10 @@ export type FmtNotes = {
  * The marks twice over: by start for leading comments, and stably by end for
  * trailing ones. Both lookups bisect.
  */
-export type MarkIndex = { byStart: Mark[]; byEnd: Mark[] };
+export type MarkIndex = {
+  byStart: { kind: string; start: number; end: number }[];
+  byEnd: { kind: string; start: number; end: number }[];
+};
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -339,9 +342,21 @@ export const hasCommentIn: _Curry<[comments: Comment[], sp: SpanAt], boolean> = 
  * It is stable, so a statement stays before its own expression.
  */
 const SPAN_SCALE: number = 10000000;
-const outerFirst: (m: Mark) => number = (m: Mark) => m.start * SPAN_SCALE - m.end;
-const startOf: (m: Mark) => number = (m: Mark) => m.start;
-const endOf: (m: Mark) => number = (m: Mark) => m.end;
+const outerFirst: (m: { kind: string; start: number; end: number }) => number = (m: {
+  kind: string;
+  start: number;
+  end: number;
+}) => m.start * SPAN_SCALE - m.end;
+const startOf: (m: { kind: string; start: number; end: number }) => number = (m: {
+  kind: string;
+  start: number;
+  end: number;
+}) => m.start;
+const endOf: (m: { kind: string; start: number; end: number }) => number = (m: {
+  kind: string;
+  start: number;
+  end: number;
+}) => m.end;
 /**
  * Where the line holding offset `from` starts.
  */
@@ -370,7 +385,11 @@ const lineStartFrom = (src: string, from: number, to: number, known: number): nu
  * largest `end` at or before the comment's start, with no newline between.
  * Among marks sharing that end, the outermost wins.
  */
-const trailedBy = (idx: MarkIndex, c: Comment, src: string): Option<Mark> => {
+const trailedBy = (
+  idx: MarkIndex,
+  c: Comment,
+  src: string,
+): Option<{ kind: string; start: number; end: number }> => {
   const n: number = length(idx.byEnd);
   const past: number = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n);
   return ((_v) =>
@@ -378,15 +397,21 @@ const trailedBy = (idx: MarkIndex, c: Comment, src: string): Option<Mark> => {
       ? (({ value: last }) => _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd))(
           _v,
         )
-      : (None as Option<Mark>))(_Array_get(past - 1, idx.byEnd));
+      : (None as Option<{ kind: string; start: number; end: number }>))(
+    _Array_get(past - 1, idx.byEnd),
+  );
 };
 /**
  * The node an own-line comment most tightly precedes: the first mark that
  * starts at or after the comment ends, outermost first.
  */
-const ledBy = (idx: MarkIndex, c: Comment): Option<Mark> =>
+const ledBy = (idx: MarkIndex, c: Comment): Option<{ kind: string; start: number; end: number }> =>
   _Array_get(lowerBound(idx.byStart, startOf, c.end, 0, length(idx.byStart)), idx.byStart);
-const addNote = (table: Map<string, Comment[]>, m: Mark, c: Comment): Map<string, Comment[]> => {
+const addNote = (
+  table: Map<string, Comment[]>,
+  m: { kind: string; start: number; end: number },
+  c: Comment,
+): Map<string, Comment[]> => {
   const key: string = noteKey(m.kind, { start: m.start, end: m.end });
   return _Map_set(
     key,
@@ -396,10 +421,10 @@ const addNote = (table: Map<string, Comment[]>, m: Mark, c: Comment): Map<string
 };
 const attachComments$ = (
   comments: Comment[],
-  marks: Mark[],
+  marks: { kind: string; start: number; end: number }[],
   src: string,
 ): [FmtNotes, Comment[]] => {
-  const byStart: Mark[] = _Array_sortBy(outerFirst, marks);
+  const byStart: { kind: string; start: number; end: number }[] = _Array_sortBy(outerFirst, marks);
   const idx: MarkIndex = { byStart: byStart, byEnd: _Array_sortBy(endOf, byStart) };
   let i: number = 0;
   let notes: FmtNotes = noNotes;
@@ -411,7 +436,9 @@ const attachComments$ = (
         {
           const c = $loopMatch;
           {
-            const $loopMatch = c.trailing ? trailedBy(idx, c, src) : (None as Option<Mark>);
+            const $loopMatch = c.trailing
+              ? trailedBy(idx, c, src)
+              : (None as Option<{ kind: string; start: number; end: number }>);
             if ($loopMatch._tag === "Some") {
               const { value: m } = $loopMatch;
               const $recur0: number = i + 1;
@@ -460,7 +487,7 @@ const attachComments$ = (
  * marks with one span, the first in `marks` takes the comment.
  */
 export const attachComments: _Curry<
-  [comments: Comment[], marks: Mark[], src: string],
+  [comments: Comment[], marks: { kind: string; start: number; end: number }[], src: string],
   [FmtNotes, Comment[]]
 > = _curry(3, attachComments$);
 /**

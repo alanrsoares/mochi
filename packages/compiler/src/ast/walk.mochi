@@ -6,7 +6,12 @@ import * as Ast from "./ast.mochi"
 
 // Whether a call is operator sugar (ADR 0161): its callee is the prelude's,
 // never a local or a linked name. A labeled call's callee is a reference.
-let isOp = origin => switch origin { | Some("op") => true | _ => false }
+// Inference adds more to the origin of an operator on vectors (ADR 0281).
+let isOp = origin => switch origin {
+  | Some("op") => true
+  | Some(o) => Str.startsWith("op ", o)
+  | None => false
+}
 
 /// The expression of a sequence literal's element or spread.
 export let slotExpr = el => switch el {
@@ -328,3 +333,20 @@ export let typeChildren = te => switch te {
   | Ast.TyUnion(members, _) => members
   | Ast.TyFields(fields, _) => fields |> map(f => f.fieldType)
 }
+
+/// The program with `f` applied to each `let` value and expression statement.
+export let mapStmtExprs = (f, stmts) =>
+  stmts
+    |> map(s => switch s {
+      | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
+          name,
+          ns,
+          annot,
+          f(value),
+          exported,
+          doc,
+          sp
+        )
+      | Ast.SExpr(value, sp) => Ast.SExpr(f(value), sp)
+      | other => other
+    })

@@ -48,6 +48,23 @@ let large = [5, 12, 8] |> filter((> 6)) // => [12, 8]
 
 Subtraction is the exception: `(- 2)` is the number minus two.
 
+### Operators on vectors
+
+`+`, `-` and `*` also work on points and colours: records of numbers with the fields `x, y`, `x, y, z` or `x, y, z, w`. Each field gets the operator.
+
+```mochi
+type Point = { x: number, y: number }
+let start : Point = { x: 1, y: 2 }
+let speed : Point = { x: 10, y: 0 }
+
+let next = start + speed * 0.5 // => { x: 6, y: 2 }
+
+let move = (at: Point, by: Point, time: number) => at + by * time
+let later = move(start, speed, 2) // => { x: 21, y: 2 }
+```
+
+Write the types of the parameters. Without a type, an operand is a number.
+
 ### Named arguments
 
 A `~` before a parameter lets the caller name it. A named argument can have a default value, and then the caller can leave it out.
