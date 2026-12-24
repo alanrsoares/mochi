@@ -141,17 +141,22 @@ export const tString: Ty = tPrim("string");
  * surface `float`/`int`/`string`/`bool` type-expr names -> HM primitive type
  * (used by typeExprToType, further down, for extern signatures)
  */
-const primType: (name: string) => Ty = (name: string) =>
-  ((_v) =>
-    _v === "float"
-      ? tNumber
-      : _v === "int"
-        ? tNumber
-        : _v === "string"
-          ? tString
-          : _v === "bool"
-            ? tBool
-            : tPrim(name))(name);
+const primType: (name: string) => Ty = (name: string) => {
+  const $match = name;
+  if ($match === "float") {
+    return tNumber;
+  }
+  if ($match === "int") {
+    return tNumber;
+  }
+  if ($match === "string") {
+    return tString;
+  }
+  if ($match === "bool") {
+    return tBool;
+  }
+  return tPrim(name);
+};
 
 export const emptyVarSets: VarSets = { tv: _Set_fromArray([]), rv: _Set_fromArray([]) };
 const diffVarSets: <C, D>(
@@ -571,38 +576,47 @@ export const generalizeOver: <A, B>(
  * of an unannotated binding (TypeScript `let`). Written types skip this
  * pass so `"hi"` stays `"hi"` (ADR 0081). Finite unions of lits stay precise.
  */
-export const widenLits: (t: Ty) => Ty = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TySingleton" && _v.base === "string"
-      ? tString
-      : _v._tag === "TySingleton"
-        ? tNumber
-        : _v._tag === "TyOneOf"
-          ? (({ members }) =>
-              tUnion(
-                map((m: Ty) => {
-                  const $match = m;
-                  switch ($match._tag) {
-                    case "TySingleton": {
-                      return m;
-                    }
-                    default: {
-                      return widenLits(m);
-                    }
-                  }
-                }, members),
-              ))(_v)
-          : _v._tag === "TyCon"
-            ? (({ name, args }) => tCon(name, map(widenLits, args)))(_v)
-            : _v._tag === "TyFn"
-              ? (({ from: fromT, to: toT }) => tArrow(widenLits(fromT), widenLits(toT)))(_v)
-              : _v._tag === "TyRecord"
-                ? (({ row }) => tRecord(widenRow(row)))(_v)
-                : _v._tag === "TyVar"
-                  ? t
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(t);
+export const widenLits: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TySingleton" && $match.base === "string") {
+    return tString;
+  }
+  if ($match._tag === "TySingleton") {
+    return tNumber;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return tUnion(
+      map((m: Ty) => {
+        const $match$ = m;
+        switch ($match$._tag) {
+          case "TySingleton": {
+            return m;
+          }
+          default: {
+            return widenLits(m);
+          }
+        }
+      }, members),
+    );
+  }
+  if ($match._tag === "TyCon") {
+    const { name, args } = $match;
+    return tCon(name, map(widenLits, args));
+  }
+  if ($match._tag === "TyFn") {
+    const { from: fromT, to: toT } = $match;
+    return tArrow(widenLits(fromT), widenLits(toT));
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return tRecord(widenRow(row));
+  }
+  if ($match._tag === "TyVar") {
+    return t;
+  }
+  throw new Error("non-exhaustive match");
+};
 const widenRow: (row: Row) => Row = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
@@ -629,24 +643,23 @@ const instMapFrom: <A>(
   st: St,
 ) => [Map<A, Ty>, St] = _curry(
   5,
-  <A>(vars: A[], eqIds: Set<A>, ordIds: Set<A>, acc: Map<A, Ty>, st: St) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(acc, st)
-        : _v.length >= 1
-          ? (([v, ...rest]) =>
-              (([fv, st1]: [Ty, St]) => {
-                const st2: St = ((_v) =>
-                  _v._tag === "TyVar"
-                    ? (({ id }) => obligateVar(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(
-                        _v,
-                      )
-                    : st1)(fv);
-                return instMapFrom(rest, eqIds, ordIds, _Map_set(v, fv, acc), st2);
-              })(freshVar(st)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(vars),
+  <A>(vars: A[], eqIds: Set<A>, ordIds: Set<A>, acc: Map<A, Ty>, st: St) => {
+    const $match = vars;
+    if ($match.length === 0) {
+      return _tuple(acc, st);
+    }
+    if ($match.length >= 1) {
+      const [v, ...rest] = $match;
+      return (([fv, st1]: [Ty, St]) => {
+        const st2: St = ((_v) =>
+          _v._tag === "TyVar"
+            ? (({ id }) => obligateVar(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(_v)
+            : st1)(fv);
+        return instMapFrom(rest, eqIds, ordIds, _Map_set(v, fv, acc), st2);
+      })(freshVar(st));
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const instRowMapFrom: <A>(
   vars: A[],
@@ -656,24 +669,23 @@ const instRowMapFrom: <A>(
   st: St,
 ) => [Map<A, Row>, St] = _curry(
   5,
-  <A>(vars: A[], eqIds: Set<A>, ordIds: Set<A>, acc: Map<A, Row>, st: St) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(acc, st)
-        : _v.length >= 1
-          ? (([v, ...rest]) =>
-              (([fr, st1]: [Row, St]) => {
-                const st2: St = ((_v) =>
-                  _v._tag === "RowVar"
-                    ? (({ id }) => obligateRow(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(
-                        _v,
-                      )
-                    : st1)(fr);
-                return instRowMapFrom(rest, eqIds, ordIds, _Map_set(v, fr, acc), st2);
-              })(freshRowVar(st)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(vars),
+  <A>(vars: A[], eqIds: Set<A>, ordIds: Set<A>, acc: Map<A, Row>, st: St) => {
+    const $match = vars;
+    if ($match.length === 0) {
+      return _tuple(acc, st);
+    }
+    if ($match.length >= 1) {
+      const [v, ...rest] = $match;
+      return (([fr, st1]: [Row, St]) => {
+        const st2: St = ((_v) =>
+          _v._tag === "RowVar"
+            ? (({ id }) => obligateRow(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(_v)
+            : st1)(fr);
+        return instRowMapFrom(rest, eqIds, ordIds, _Map_set(v, fr, acc), st2);
+      })(freshRowVar(st));
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const instSub = (t: Ty, tmap: Map<number, Ty>, rmap: Map<number, Row>): Ty => {
   const $match = t;
@@ -795,20 +807,21 @@ const typeExprListToType = (
   st: St,
   aliases: Map<string, AliasInfo>,
   expanding: Set<string>,
-): [Ty[], Map<string, Ty>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple([] as Ty[], vars, st)
-      : _v.length >= 1
-        ? (([te, ...rest]) =>
-            (([t, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-              (([restTs, vars2, st2]: [Ty[], Map<string, Ty>, St]) =>
-                _tuple(_Array_prepend(t, restTs), vars2, st2))(
-                typeExprListToType(rest, vars1, st1, aliases, expanding),
-              ))(typeExprToType$(te, vars, st, aliases, expanding)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(tes);
+): [Ty[], Map<string, Ty>, St] => {
+  const $match = tes;
+  if ($match.length === 0) {
+    return _tuple([] as Ty[], vars, st);
+  }
+  if ($match.length >= 1) {
+    const [te, ...rest] = $match;
+    return (([t, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
+      (([restTs, vars2, st2]: [Ty[], Map<string, Ty>, St]) =>
+        _tuple(_Array_prepend(t, restTs), vars2, st2))(
+        typeExprListToType(rest, vars1, st1, aliases, expanding),
+      ))(typeExprToType$(te, vars, st, aliases, expanding));
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * `unit` is an ordinary primitive name (ADR 0054), so `()` in TypeExpr — which the
  * parser lowers to `TyName("unit")` — needs no special case here.
@@ -829,34 +842,43 @@ const typeExprName = (
   st: St,
   aliases: Map<string, AliasInfo>,
   expanding: Set<string>,
-): [Ty, Map<string, Ty>, St] =>
-  _Array_contains(name, primTypeNames)
-    ? _tuple(primType(name), vars, st)
-    : _Option_match(
-        _Map_get(name, vars),
-        () => {
-          const $match = _Map_get(name, aliases);
-          switch ($match._tag) {
-            case "Some": {
-              const { value: info } = $match;
-              return (([t, st1]: [Ty, St]) => _tuple(t, vars, st1))(
-                aliasRow(name, info, [] as Ty[], st, aliases, expanding),
-              );
-            }
-            case "None": {
-              return name === "HostError"
-                ? _tuple(hostErrorTy, vars, st)
-                : isUpperStart(name)
-                  ? _tuple(tPrim(name), vars, st)
-                  : (([v, st1]: [Ty, St]) => _tuple(v, _Map_set(name, v, vars), st1))(freshVar(st));
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
+): [Ty, Map<string, Ty>, St] => {
+  if (_Array_contains(name, primTypeNames)) {
+    return _tuple(primType(name), vars, st);
+  } else {
+    const $match = _Map_get(name, vars);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: v } = $match;
+        return _tuple(v, vars, st);
+      }
+      case "None": {
+        const $match$ = _Map_get(name, aliases);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: info } = $match$;
+            return (([t, st1]: [Ty, St]) => _tuple(t, vars, st1))(
+              aliasRow(name, info, [] as Ty[], st, aliases, expanding),
+            );
           }
-        },
-        (v) => _tuple(v, vars, st),
-      );
+          case "None": {
+            return name === "HostError"
+              ? _tuple(hostErrorTy, vars, st)
+              : isUpperStart(name)
+                ? _tuple(tPrim(name), vars, st)
+                : (([v, st1]: [Ty, St]) => _tuple(v, _Map_set(name, v, vars), st1))(freshVar(st));
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const typeExprToType$ = (
   te: TypeExpr,
   vars: Map<string, Ty>,
@@ -994,30 +1016,30 @@ export const typeExprToType: _Curry<
 > = _curry(5, typeExprToType$);
 const aliasLocalVarsFrom: <A>(params: A[], args: Ty[], st: St) => [Map<A, Ty>, St] = _curry(
   3,
-  <A>(params: A[], args: Ty[], st: St) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(new Map<A, Ty>(), st)
-        : _v.length >= 1
-          ? (([p, ...restParams]) =>
-              ((_v) =>
-                _v.length >= 1
-                  ? (([a, ...restArgs]) =>
-                      (([restMap, st1]: [Map<A, Ty>, St]) => _tuple(_Map_set(p, a, restMap), st1))(
-                        aliasLocalVarsFrom(restParams, restArgs, st),
-                      ))(_v)
-                  : _v.length === 0
-                    ? (([v, st1]: [Ty, St]) =>
-                        (([restMap, st2]: [Map<A, Ty>, St]) =>
-                          _tuple(_Map_set(p, v, restMap), st2))(
-                          aliasLocalVarsFrom(restParams, [] as Ty[], st1),
-                        ))(freshVar(st))
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(args))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(params),
+  <A>(params: A[], args: Ty[], st: St) => {
+    const $match = params;
+    if ($match.length === 0) {
+      return _tuple(new Map<A, Ty>(), st);
+    }
+    if ($match.length >= 1) {
+      const [p, ...restParams] = $match;
+      const $match$ = args;
+      if ($match$.length >= 1) {
+        const [a, ...restArgs] = $match$;
+        return (([restMap, st1]: [Map<A, Ty>, St]) => _tuple(_Map_set(p, a, restMap), st1))(
+          aliasLocalVarsFrom(restParams, restArgs, st),
+        );
+      }
+      if ($match$.length === 0) {
+        return (([v, st1]: [Ty, St]) =>
+          (([restMap, st2]: [Map<A, Ty>, St]) => _tuple(_Map_set(p, v, restMap), st2))(
+            aliasLocalVarsFrom(restParams, [] as Ty[], st1),
+          ))(freshVar(st));
+      }
+      throw new Error("non-exhaustive match");
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const rowHasLabel$ = (label: string, row: Row): boolean => {
   const $match = row;
@@ -1076,24 +1098,25 @@ const aliasFieldsFrom = (
   st: St,
   aliases: Map<string, AliasInfo>,
   expanding: Set<string>,
-): [Row, Map<string, Ty>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(RowEmpty as Row, vars, st)
-      : _v.length >= 1
-        ? (([fld, ...rest]) =>
-            (([ft, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-              (([restRow, vars2, st2]: [Row, Map<string, Ty>, St]) =>
-                fld.spread
-                  ? _tuple(spreadRowInto$(ft, restRow), vars2, st2)
-                  : rowHasLabel$(fld.name, restRow)
-                    ? _tuple(restRow, vars2, st2)
-                    : _tuple(rField(fld.name, ft, restRow, fld.optional), vars2, st2))(
-                aliasFieldsFrom(rest, vars1, st1, aliases, expanding),
-              ))(typeExprToType$(fld.fieldType, vars, st, aliases, expanding)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+): [Row, Map<string, Ty>, St] => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return _tuple(RowEmpty as Row, vars, st);
+  }
+  if ($match.length >= 1) {
+    const [fld, ...rest] = $match;
+    return (([ft, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
+      (([restRow, vars2, st2]: [Row, Map<string, Ty>, St]) =>
+        fld.spread
+          ? _tuple(spreadRowInto$(ft, restRow), vars2, st2)
+          : rowHasLabel$(fld.name, restRow)
+            ? _tuple(restRow, vars2, st2)
+            : _tuple(rField(fld.name, ft, restRow, fld.optional), vars2, st2))(
+        aliasFieldsFrom(rest, vars1, st1, aliases, expanding),
+      ))(typeExprToType$(fld.fieldType, vars, st, aliases, expanding));
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * Expand a record alias to its structural row. `args` binds its type params
  * positionally; params past `args.length` become fresh generic vars.
@@ -1109,40 +1132,50 @@ const aliasRow = (
   st: St,
   aliases: Map<string, AliasInfo>,
   expanding: Set<string>,
-): [Ty, St] =>
-  _Set_has(name, expanding)
-    ? _tuple(tCon(bareAliasName(name), args), st)
-    : _Option_match(
-        info.expr,
-        () =>
-          (([local, st1]: [Map<string, Ty>, St]) => {
-            const next: Set<string> = _Set_add(name, expanding);
-            return (([row, , st2]: [Row, Map<string, Ty>, St]) => _tuple(tRecord(row), st2))(
-              aliasFieldsFrom(info.fields, local, st1, aliases, next),
-            );
-          })(aliasLocalVarsFrom(info.params, args, st)),
-        (te) =>
-          (([local, st1]: [Map<string, Ty>, St]) =>
-            (([t, , st2]: [Ty, Map<string, Ty>, St]) => _tuple(t, st2))(
-              typeExprToType$(te, local, st1, aliases, _Set_add(name, expanding)),
-            ))(aliasLocalVarsFrom(info.params, args, st)),
-      );
+): [Ty, St] => {
+  if (_Set_has(name, expanding)) {
+    return _tuple(tCon(bareAliasName(name), args), st);
+  } else {
+    const $match = info.expr;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: te } = $match;
+        return (([local, st1]: [Map<string, Ty>, St]) =>
+          (([t, , st2]: [Ty, Map<string, Ty>, St]) => _tuple(t, st2))(
+            typeExprToType$(te, local, st1, aliases, _Set_add(name, expanding)),
+          ))(aliasLocalVarsFrom(info.params, args, st));
+      }
+      case "None": {
+        return (([local, st1]: [Map<string, Ty>, St]) => {
+          const next: Set<string> = _Set_add(name, expanding);
+          return (([row, , st2]: [Row, Map<string, Ty>, St]) => _tuple(tRecord(row), st2))(
+            aliasFieldsFrom(info.fields, local, st1, aliases, next),
+          );
+        })(aliasLocalVarsFrom(info.params, args, st));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const pvarsFrom: <A>(params: A[], st: St) => [Map<A, Ty>, Ty[], St] = _curry(
   2,
-  <A>(params: A[], st: St) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(new Map<A, Ty>(), [] as Ty[], st)
-        : _v.length >= 1
-          ? (([p, ...rest]) =>
-              (([v, st1]: [Ty, St]) =>
-                (([restMap, restVars, st2]: [Map<A, Ty>, Ty[], St]) =>
-                  _tuple(_Map_set(p, v, restMap), _Array_prepend(v, restVars), st2))(
-                  pvarsFrom(rest, st1),
-                ))(freshVar(st)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(params),
+  <A>(params: A[], st: St) => {
+    const $match = params;
+    if ($match.length === 0) {
+      return _tuple(new Map<A, Ty>(), [] as Ty[], st);
+    }
+    if ($match.length >= 1) {
+      const [p, ...rest] = $match;
+      return (([v, st1]: [Ty, St]) =>
+        (([restMap, restVars, st2]: [Map<A, Ty>, Ty[], St]) =>
+          _tuple(_Map_set(p, v, restMap), _Array_prepend(v, restVars), st2))(pvarsFrom(rest, st1)))(
+        freshVar(st),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const ctorFieldsArrowFrom = (
   fields: CtorField[],
@@ -1150,21 +1183,20 @@ const ctorFieldsArrowFrom = (
   st: St,
   aliases: Map<string, AliasInfo>,
   result: Ty,
-): [Ty, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(result, st)
-      : _v.length >= 1
-        ? (([fld, ...rest]) =>
-            (([ft, , st1]: [Ty, Map<string, Ty>, St]) =>
-              (([restT, st2]: [Ty, St]) => _tuple(tArrow(ft, restT), st2))(
-                ctorFieldsArrowFrom(rest, pvars, st1, aliases, result),
-              ))(
-              typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray([] as string[])),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+): [Ty, St] => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return _tuple(result, st);
+  }
+  if ($match.length >= 1) {
+    const [fld, ...rest] = $match;
+    return (([ft, , st1]: [Ty, Map<string, Ty>, St]) =>
+      (([restT, st2]: [Ty, St]) => _tuple(tArrow(ft, restT), st2))(
+        ctorFieldsArrowFrom(rest, pvars, st1, aliases, result),
+      ))(typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray([] as string[])));
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * A variant's constructors become curried functions into that variant type,
  * polymorphic over the type's parameters. `type Result a e = | Ok(a) | Err(e)`
@@ -1231,18 +1263,19 @@ const armFieldsFrom: <A, B>(
     st: St,
     aliases: Map<string, AliasInfo>,
     acc: Ty[],
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(acc, st)
-        : _v.length >= 1
-          ? (([c, ...rest]) =>
-              (([acc1, st1]: [Ty[], St]) => armFieldsFrom(rest, pvars, st1, aliases, acc1))(
-                armFieldTypes(c.fields, pvars, st, aliases, acc),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(ctors),
+  ) => {
+    const $match = ctors;
+    if ($match.length === 0) {
+      return _tuple(acc, st);
+    }
+    if ($match.length >= 1) {
+      const [c, ...rest] = $match;
+      return (([acc1, st1]: [Ty[], St]) => armFieldsFrom(rest, pvars, st1, aliases, acc1))(
+        armFieldTypes(c.fields, pvars, st, aliases, acc),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const armFieldTypes: <A>(
   fields: ({ fieldType: TypeExpr } & A)[],
@@ -1258,19 +1291,20 @@ const armFieldTypes: <A>(
     st: St,
     aliases: Map<string, AliasInfo>,
     acc: Ty[],
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? _tuple(acc, st)
-        : _v.length >= 1
-          ? (([fld, ...rest]) =>
-              (([ft, , st1]: [Ty, Map<string, Ty>, St]) =>
-                armFieldTypes(rest, pvars, st1, aliases, _Array_append(ft, acc)))(
-                typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray([] as string[])),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(fields),
+  ) => {
+    const $match = fields;
+    if ($match.length === 0) {
+      return _tuple(acc, st);
+    }
+    if ($match.length >= 1) {
+      const [fld, ...rest] = $match;
+      return (([ft, , st1]: [Ty, Map<string, Ty>, St]) =>
+        armFieldTypes(rest, pvars, st1, aliases, _Array_append(ft, acc)))(
+        typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray([] as string[])),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const matchTysFrom = (
   tpls: Ty[],
@@ -1278,22 +1312,20 @@ const matchTysFrom = (
   params: Set<number>,
   binds: Map<number, Ty>,
   i: number,
-): Option<Map<number, Ty>> =>
-  ((_v) =>
-    _v[0]._tag === "Some" && _v[1]._tag === "Some"
-      ? (([{ value: tpl }, { value: actual }]) =>
-          _Option_flatMap(
-            (b: Map<number, Ty>) => matchTysFrom(tpls, actuals, params, b, i + 1),
-            matchTy(tpl, actual, params, binds),
-          ))(
-          _v as [
-            Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
-            Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
-          ],
-        )
-      : (Some(binds) as Option<Map<number, Ty>>))(
-    _tuple(_Array_get(i, tpls), _Array_get(i, actuals)),
-  );
+): Option<Map<number, Ty>> => {
+  const $match = _tuple(_Array_get(i, tpls), _Array_get(i, actuals));
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: tpl }, { value: actual }] = $match as [
+      Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+      Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+    ];
+    return _Option_flatMap(
+      (b: Map<number, Ty>) => matchTysFrom(tpls, actuals, params, b, i + 1),
+      matchTy(tpl, actual, params, binds),
+    );
+  }
+  return Some(binds) as Option<Map<number, Ty>>;
+};
 /**
  * A closed row's fields; `None` for an open one, which never folds.
  */
@@ -1371,107 +1403,102 @@ const matchTy = (
   actual: Ty,
   params: Set<number>,
   binds: Map<number, Ty>,
-): Option<Map<number, Ty>> =>
-  ((_v) =>
-    _v[0]._tag === "TyVar" &&
-    (([{ id }]) => _Set_has(id, params))(
-      _v as [Extract<[Ty, Ty][0], { _tag: "TyVar" }>, [Ty, Ty][1]],
-    )
-      ? (([{ id }]) =>
-          _Option_match(
-            _Map_get(id, binds),
-            () => Some(_Map_set(id, actual, binds)) as Option<Map<number, Ty>>,
-            (prev) =>
-              eq(prev, actual)
-                ? (Some(binds) as Option<Map<number, Ty>>)
-                : (None as Option<Map<number, Ty>>),
-          ))(_v as [Extract<[Ty, Ty][0], { _tag: "TyVar" }>, [Ty, Ty][1]])
-      : _v[0]._tag === "TyVar" && _v[1]._tag === "TyVar"
-        ? (([{ id: a }, { id: b }]) =>
-            a === b ? (Some(binds) as Option<Map<number, Ty>>) : (None as Option<Map<number, Ty>>))(
-            _v as [
-              Extract<[Ty, Ty][0], { _tag: "TyVar" }>,
-              Extract<[Ty, Ty][1], { _tag: "TyVar" }>,
-            ],
-          )
-        : _v[0]._tag === "TyCon" && _v[1]._tag === "TyCon"
-          ? (([{ name: n, args: targs }, { name: m, args: aargs }]) =>
-              n === m && length(targs) === length(aargs)
-                ? matchTysFrom(targs, aargs, params, binds, 0)
-                : (None as Option<Map<number, Ty>>))(
-              _v as [
-                Extract<[Ty, Ty][0], { _tag: "TyCon" }>,
-                Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
-              ],
-            )
-          : _v[0]._tag === "TyFn" && _v[1]._tag === "TyFn"
-            ? (([{ from: tf, to: tt }, { from: af, to: at }]) =>
-                _Option_flatMap(
-                  (b: Map<number, Ty>) => matchTy(tt, at, params, b),
-                  matchTy(tf, af, params, binds),
-                ))(
-                _v as [
-                  Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
-                  Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
-                ],
-              )
-            : _v[0]._tag === "TyRecord" && _v[1]._tag === "TyRecord"
-              ? (([{ row: trow }, { row: arow }]) =>
-                  ((_v) =>
-                    _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                      ? (([{ value: tfs }, { value: afs }]) =>
-                          length(tfs) === length(afs)
-                            ? matchFieldsFrom(tfs, afs, params, binds, 0)
-                            : (None as Option<Map<number, Ty>>))(
-                          _v as [
-                            Extract<
-                              [
-                                Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
-                                Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
-                              ][0],
-                              { _tag: "Some" }
-                            >,
-                            Extract<
-                              [
-                                Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
-                                Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
-                              ][1],
-                              { _tag: "Some" }
-                            >,
-                          ],
-                        )
-                      : (None as Option<Map<number, Ty>>))(
-                    _tuple(
-                      closedFieldsOf(
-                        trow,
-                        [] as { label: string; fieldType: Ty; optional: boolean }[],
-                      ),
-                      closedFieldsOf(
-                        arow,
-                        [] as { label: string; fieldType: Ty; optional: boolean }[],
-                      ),
-                    ),
-                  ))(
-                  _v as [
-                    Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
-                    Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
-                  ],
-                )
-              : _v[0]._tag === "TySingleton" && _v[1]._tag === "TySingleton"
-                ? (([{ base: tb, value: tv }, { base: ab, value: av }]) =>
-                    tb === ab && tv === av
-                      ? (Some(binds) as Option<Map<number, Ty>>)
-                      : (None as Option<Map<number, Ty>>))(
-                    _v as [
-                      Extract<[Ty, Ty][0], { _tag: "TySingleton" }>,
-                      Extract<[Ty, Ty][1], { _tag: "TySingleton" }>,
-                    ],
-                  )
-                : _v[0]._tag === "TyOneOf" && _v[1]._tag === "TyOneOf"
-                  ? eq(tpl, actual)
-                    ? (Some(binds) as Option<Map<number, Ty>>)
-                    : (None as Option<Map<number, Ty>>)
-                  : (None as Option<Map<number, Ty>>))(_tuple(tpl, actual));
+): Option<Map<number, Ty>> => {
+  const $match = _tuple(tpl, actual);
+  if ($match[0]._tag === "TyVar") {
+    const [{ id }] = $match as [Extract<[Ty, Ty][0], { _tag: "TyVar" }>, [Ty, Ty][1]];
+    if (_Set_has(id, params)) {
+      const $match$ = _Map_get(id, binds);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: prev } = $match$;
+          return eq(prev, actual)
+            ? (Some(binds) as Option<Map<number, Ty>>)
+            : (None as Option<Map<number, Ty>>);
+        }
+        case "None": {
+          return Some(_Map_set(id, actual, binds)) as Option<Map<number, Ty>>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  }
+  if ($match[0]._tag === "TyVar" && $match[1]._tag === "TyVar") {
+    const [{ id: a }, { id: b }] = $match as [
+      Extract<[Ty, Ty][0], { _tag: "TyVar" }>,
+      Extract<[Ty, Ty][1], { _tag: "TyVar" }>,
+    ];
+    return a === b ? (Some(binds) as Option<Map<number, Ty>>) : (None as Option<Map<number, Ty>>);
+  }
+  if ($match[0]._tag === "TyCon" && $match[1]._tag === "TyCon") {
+    const [{ name: n, args: targs }, { name: m, args: aargs }] = $match as [
+      Extract<[Ty, Ty][0], { _tag: "TyCon" }>,
+      Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
+    ];
+    return n === m && length(targs) === length(aargs)
+      ? matchTysFrom(targs, aargs, params, binds, 0)
+      : (None as Option<Map<number, Ty>>);
+  }
+  if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyFn") {
+    const [{ from: tf, to: tt }, { from: af, to: at }] = $match as [
+      Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
+      Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
+    ];
+    return _Option_flatMap(
+      (b: Map<number, Ty>) => matchTy(tt, at, params, b),
+      matchTy(tf, af, params, binds),
+    );
+  }
+  if ($match[0]._tag === "TyRecord" && $match[1]._tag === "TyRecord") {
+    const [{ row: trow }, { row: arow }] = $match as [
+      Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
+      Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
+    ];
+    const $match$ = _tuple(
+      closedFieldsOf(trow, [] as { label: string; fieldType: Ty; optional: boolean }[]),
+      closedFieldsOf(arow, [] as { label: string; fieldType: Ty; optional: boolean }[]),
+    );
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+      const [{ value: tfs }, { value: afs }] = $match$ as [
+        Extract<
+          [
+            Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
+            Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
+          ][0],
+          { _tag: "Some" }
+        >,
+        Extract<
+          [
+            Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
+            Option<{ label: string; fieldType: Ty; optional: boolean }[]>,
+          ][1],
+          { _tag: "Some" }
+        >,
+      ];
+      return length(tfs) === length(afs)
+        ? matchFieldsFrom(tfs, afs, params, binds, 0)
+        : (None as Option<Map<number, Ty>>);
+    }
+    return None as Option<Map<number, Ty>>;
+  }
+  if ($match[0]._tag === "TySingleton" && $match[1]._tag === "TySingleton") {
+    const [{ base: tb, value: tv }, { base: ab, value: av }] = $match as [
+      Extract<[Ty, Ty][0], { _tag: "TySingleton" }>,
+      Extract<[Ty, Ty][1], { _tag: "TySingleton" }>,
+    ];
+    return tb === ab && tv === av
+      ? (Some(binds) as Option<Map<number, Ty>>)
+      : (None as Option<Map<number, Ty>>);
+  }
+  if ($match[0]._tag === "TyOneOf" && $match[1]._tag === "TyOneOf") {
+    return eq(tpl, actual)
+      ? (Some(binds) as Option<Map<number, Ty>>)
+      : (None as Option<Map<number, Ty>>);
+  }
+  return None as Option<Map<number, Ty>>;
+};
 const templateRowFrom = (
   fields: AliasField[],
   vars: Map<string, Ty>,
@@ -1730,33 +1757,46 @@ const foldHeadFrom = (t: Ty, tpls: FoldTemplate[], i: number): Option<[string, T
 /**
  * Top-down: a node is tried whole first, then its children fold too.
  */
-const foldWith = (t: Ty, tpls: FoldTemplate[]): Ty =>
-  ((_v) =>
-    _v._tag === "Some"
-      ? (({ value: [name, args] }) =>
-          tCon(
-            name,
-            map((a: Ty) => foldWith(a, tpls), args),
-          ))(_v as Extract<Option<[string, Ty[]]>, { _tag: "Some" }>)
-      : _v._tag === "None"
-        ? ((_v) =>
-            _v._tag === "TyCon"
-              ? (({ name, args }) =>
-                  tCon(
-                    name,
-                    map((a: Ty) => foldWith(a, tpls), args),
-                  ))(_v)
-              : _v._tag === "TyFn"
-                ? (({ from: fromT, to: toT }) =>
-                    tArrow(foldWith(fromT, tpls), foldWith(toT, tpls)))(_v)
-                : _v._tag === "TyRecord"
-                  ? (({ row }) => tRecord(foldRowWith(row, tpls)))(_v)
-                  : _v._tag === "TyOneOf"
-                    ? (({ members }) => tUnion(map((m: Ty) => foldWith(m, tpls), members)))(_v)
-                    : t)(t)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(foldHeadFrom(t, tpls, 0));
+const foldWith = (t: Ty, tpls: FoldTemplate[]): Ty => {
+  const $match = foldHeadFrom(t, tpls, 0);
+  if ($match._tag === "Some") {
+    const {
+      value: [name, args],
+    } = $match as Extract<Option<[string, Ty[]]>, { _tag: "Some" }>;
+    return tCon(
+      name,
+      map((a: Ty) => foldWith(a, tpls), args),
+    );
+  }
+  if ($match._tag === "None") {
+    const $match$ = t;
+    switch ($match$._tag) {
+      case "TyCon": {
+        const { name, args } = $match$;
+        return tCon(
+          name,
+          map((a: Ty) => foldWith(a, tpls), args),
+        );
+      }
+      case "TyFn": {
+        const { from: fromT, to: toT } = $match$;
+        return tArrow(foldWith(fromT, tpls), foldWith(toT, tpls));
+      }
+      case "TyRecord": {
+        const { row } = $match$;
+        return tRecord(foldRowWith(row, tpls));
+      }
+      case "TyOneOf": {
+        const { members } = $match$;
+        return tUnion(map((m: Ty) => foldWith(m, tpls), members));
+      }
+      default: {
+        return t;
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const foldRowWith = (row: Row, tpls: FoldTemplate[]): Row => {
   const $match = row;
   switch ($match._tag) {

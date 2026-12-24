@@ -35,15 +35,18 @@ const absorbParams = (
 ): [LamParam[], { labVar: string; labs: LamParam[] }[], number] =>
   (([positional, labeled]: [LamParam[], LamParam[]]) => {
     const acc1: LamParam[] = _Array_concat(acc, positional);
-    return ((_v) =>
-      _v.length === 0
-        ? _tuple(acc1, fills, labN)
-        : ((labVar: string) =>
-            _tuple(
-              _Array_append(Ast.LPName(labVar, None as Option<TypeExpr>), acc1),
-              _Array_append({ labVar: labVar, labs: labeled }, fills),
-              labN + 1,
-            ))(labN === 0 ? "$lab" : `$lab${show(labN)}`))(labeled);
+    const $match = labeled;
+    if ($match.length === 0) {
+      return _tuple(acc1, fills, labN);
+    }
+    {
+      const labVar: string = labN === 0 ? "$lab" : `$lab${show(labN)}`;
+      return _tuple(
+        _Array_append(Ast.LPName(labVar, None as Option<TypeExpr>), acc1),
+        _Array_append({ labVar: labVar, labs: labeled }, fills),
+        labN + 1,
+      );
+    }
   })(splitParams(params));
 const collapseLambdaFrom = (
   params: LamParam[],
@@ -52,14 +55,16 @@ const collapseLambdaFrom = (
   fills: { labVar: string; labs: LamParam[] }[],
   labN: number,
 ): [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]] =>
-  (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) =>
-    ((_v) =>
-      _v._tag === "ELambda" &&
-      (({ params: params2, body: body2 }) =>
-        length(params) > 0 && length(params2) > 0 && !rebinds(params2, acc1, fills1))(_v)
-        ? (({ params: params2, body: body2 }) =>
-            collapseLambdaFrom(params2, body2, acc1, fills1, labN1))(_v)
-        : _tuple(distinctHoles(acc1), body, fills1))(body))(absorbParams(params, acc, fills, labN));
+  (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) => {
+    const $match = body;
+    if ($match._tag === "ELambda") {
+      const { params: params2, body: body2 } = $match;
+      if (length(params) > 0 && length(params2) > 0 && !rebinds(params2, acc1, fills1)) {
+        return collapseLambdaFrom(params2, body2, acc1, fills1, labN1);
+      }
+    }
+    return _tuple(distinctHoles(acc1), body, fills1);
+  })(absorbParams(params, acc, fills, labN));
 const rebinds: <A>(
   params: LamParam[],
   acc: LamParam[],

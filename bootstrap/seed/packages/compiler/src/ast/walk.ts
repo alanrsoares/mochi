@@ -38,23 +38,29 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
-const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value === "op"
-      ? true
-      : _v._tag === "Some" && _v.value === "swizzle"
-        ? true
-        : _v._tag === "Some" && _v.value === "update"
-          ? true
-          : _v._tag === "Some" && _v.value === "glsl"
-            ? true
-            : _v._tag === "Some"
-              ? (({ value: o }) => _Str_startsWith("op ", o))(_v)
-              : _v._tag === "None"
-                ? false
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(origin);
+const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) => {
+  const $match = origin;
+  if ($match._tag === "Some" && $match.value === "op") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value === "swizzle") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value === "update") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value === "glsl") {
+    return true;
+  }
+  if ($match._tag === "Some") {
+    const { value: o } = $match;
+    return _Str_startsWith("op ", o);
+  }
+  if ($match._tag === "None") {
+    return false;
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * The expression of a sequence literal's element or spread.
  */
@@ -145,40 +151,47 @@ export const labelOf: (p: LamParam) => Option<[string, boolean, Option<Expr>]> =
  * The defaults of a lambda's labeled parameters, in order.
  */
 export const paramDefaults: (params: LamParam[]) => Expr[] = (params: LamParam[]) =>
-  _Array_flatMap(
-    (p: LamParam) =>
-      ((_v) =>
-        _v._tag === "Some" && _v.value[2]._tag === "Some"
-          ? (({ value: [, , { value: d }] }) => [d])(
-              _v as Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }> & {
-                value: [
-                  Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][0],
-                  Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][1],
-                  Extract<
-                    Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][2],
-                    { _tag: "Some" }
-                  >,
-                ];
-              },
-            )
-          : ([] as Expr[]))(labelOf(p)),
-    params,
-  );
-const mapDefault = (p: LamParam, f: (a: Expr) => Expr): LamParam =>
-  ((_v) =>
-    _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-      ? (({ name, annot, optional, defaultValue: { value: d } }) =>
-          Ast.LPLabeled(name, annot, optional, Some(f(d)) as Option<Expr>))(
-          _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-            defaultValue: Extract<
-              Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-              { _tag: "Some" }
-            >;
-          },
-        )
-      : _v._tag === "LPSpanned"
-        ? (({ param: inner, nameSpans: sps }) => Ast.LPSpanned(mapDefault(inner, f), sps))(_v)
-        : p)(p);
+  _Array_flatMap((p: LamParam) => {
+    const $match = labelOf(p);
+    if ($match._tag === "Some" && $match.value[2]._tag === "Some") {
+      const {
+        value: [, , { value: d }],
+      } = $match as Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }> & {
+        value: [
+          Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][0],
+          Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][1],
+          Extract<
+            Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][2],
+            { _tag: "Some" }
+          >,
+        ];
+      };
+      return [d];
+    }
+    return [] as Expr[];
+  }, params);
+const mapDefault = (p: LamParam, f: (a: Expr) => Expr): LamParam => {
+  const $match = p;
+  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "Some") {
+    const {
+      name,
+      annot,
+      optional,
+      defaultValue: { value: d },
+    } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
+      defaultValue: Extract<
+        Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+        { _tag: "Some" }
+      >;
+    };
+    return Ast.LPLabeled(name, annot, optional, Some(f(d)) as Option<Expr>);
+  }
+  if ($match._tag === "LPSpanned") {
+    const { param: inner, nameSpans: sps } = $match;
+    return Ast.LPSpanned(mapDefault(inner, f), sps);
+  }
+  return p;
+};
 /**
  * The direct subexpressions of an expression. An operator's callee is the
  * prelude's, so it is not one.
@@ -297,11 +310,16 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
 /**
  * A block of one expression is that expression.
  */
-export const unblocked: (e: Expr) => Expr = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "EDo" && _v.exprs.length === 1
-      ? (({ exprs: [only] }) => unblocked(only))(_v as Extract<Expr, { _tag: "EDo" }>)
-      : e)(e);
+export const unblocked: (e: Expr) => Expr = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "EDo" && $match.exprs.length === 1) {
+    const {
+      exprs: [only],
+    } = $match as Extract<Expr, { _tag: "EDo" }>;
+    return unblocked(only);
+  }
+  return e;
+};
 const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
   const $match = e;
   switch ($match._tag) {
@@ -456,16 +474,17 @@ const refillEach: <A, B, C>(items: A[], xs: B[], put: (a: A, b: B) => C) => C[] 
   3,
   <A, B, C>(items: A[], xs: B[], put: (a: A, b: B) => C) =>
     _Array_flatMap(
-      (i: number) =>
-        ((_v) =>
-          _v[0]._tag === "Some" && _v[1]._tag === "Some"
-            ? (([{ value: it }, { value: x }]) => [put(it, x)])(
-                _v as [
-                  Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
-                  Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
-                ],
-              )
-            : ([] as C[]))(_tuple(_Array_get(i, items), _Array_get(i, xs))),
+      (i: number) => {
+        const $match = _tuple(_Array_get(i, items), _Array_get(i, xs));
+        if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+          const [{ value: it }, { value: x }] = $match as [
+            Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
+            Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
+          ];
+          return [put(it, x)];
+        }
+        return [] as C[];
+      },
       _Array_range(0, length(items)),
     ),
 );
@@ -508,10 +527,16 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
     }
     case "ECall": {
       const { fn, origin, span: sp } = $match;
-      return isOp(origin)
-        ? Ast.ECall(fn, xs, origin, sp)
-        : ((_v) =>
-            _v.length >= 1 ? (([fn2, ...args2]) => Ast.ECall(fn2, args2, origin, sp))(_v) : e)(xs);
+      if (isOp(origin)) {
+        return Ast.ECall(fn, xs, origin, sp);
+      } else {
+        const $match$ = xs;
+        if ($match$.length >= 1) {
+          const [fn2, ...args2] = $match$;
+          return Ast.ECall(fn2, args2, origin, sp);
+        }
+        return e;
+      }
     }
     case "ELambda": {
       const { params, body, span: sp } = $match;
@@ -531,64 +556,74 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
     }
     case "ELetIn": {
       const { name, nameSpan: ns, annot, span: sp } = $match;
-      return ((_v) =>
-        _v.length === 2
-          ? (([value, body]) => Ast.ELetIn(name, ns, annot, value, body, sp))(_v)
-          : e)(xs);
+      const $match$ = xs;
+      if ($match$.length === 2) {
+        const [value, body] = $match$;
+        return Ast.ELetIn(name, ns, annot, value, body, sp);
+      }
+      return e;
     }
     case "ELetBind": {
       const { param, paramSpan: psp, monad, span: sp } = $match;
-      return ((_v) =>
-        _v.length === 2
-          ? (([value, body]) => Ast.ELetBind(param, psp, monad, value, body, sp))(_v)
-          : e)(xs);
+      const $match$ = xs;
+      if ($match$.length === 2) {
+        const [value, body] = $match$;
+        return Ast.ELetBind(param, psp, monad, value, body, sp);
+      }
+      return e;
     }
     case "EPipe": {
       const { fast, span: sp } = $match;
-      return ((_v) =>
-        _v.length === 2 ? (([left, right]) => Ast.EPipe(left, right, fast, sp))(_v) : e)(xs);
+      const $match$ = xs;
+      if ($match$.length === 2) {
+        const [left, right] = $match$;
+        return Ast.EPipe(left, right, fast, sp);
+      }
+      return e;
     }
     case "ETernary": {
       const { span: sp } = $match;
-      return ((_v) => (_v.length === 3 ? (([c, t, f]) => Ast.ETernary(c, t, f, sp))(_v) : e))(xs);
+      const $match$ = xs;
+      if ($match$.length === 3) {
+        const [c, t, f] = $match$;
+        return Ast.ETernary(c, t, f, sp);
+      }
+      return e;
     }
     case "EMatch": {
       const { arms, span: sp } = $match;
-      return ((_v) =>
-        _v.length >= 1
-          ? (([scrut, ...rest]) =>
-              Ast.EMatch(
-                scrut,
-                refill(
-                  arms,
-                  rest,
-                  (a: MatchArm) => (_Option_isSome(a.guard) ? 2 : 1),
-                  _curry(2, (a: MatchArm, own: Expr[]) =>
-                    ((_v) =>
-                      _v[0]._tag === "Some" && _v[1].length >= 2
-                        ? (([, [guard, body]]) => ({
-                            ...a,
-                            guard: Some(guard) as Option<Expr>,
-                            body: body,
-                          }))(
-                            _v as [
-                              Extract<[Option<Expr>, Expr[]][0], { _tag: "Some" }>,
-                              [Option<Expr>, Expr[]][1],
-                            ],
-                          )
-                        : _v[0]._tag === "None" && _v[1].length >= 1
-                          ? (([, [body]]) => ({ ...a, body: body }))(
-                              _v as [
-                                Extract<[Option<Expr>, Expr[]][0], { _tag: "None" }>,
-                                [Option<Expr>, Expr[]][1],
-                              ],
-                            )
-                          : a)(_tuple(a.guard, own)),
-                  ),
-                ),
-                sp,
-              ))(_v)
-          : e)(xs);
+      const $match$ = xs;
+      if ($match$.length >= 1) {
+        const [scrut, ...rest] = $match$;
+        return Ast.EMatch(
+          scrut,
+          refill(
+            arms,
+            rest,
+            (a: MatchArm) => (_Option_isSome(a.guard) ? 2 : 1),
+            _curry(2, (a: MatchArm, own: Expr[]) => {
+              const $match$$ = _tuple(a.guard, own);
+              if ($match$$[0]._tag === "Some" && $match$$[1].length >= 2) {
+                const [, [guard, body]] = $match$$ as [
+                  Extract<[Option<Expr>, Expr[]][0], { _tag: "Some" }>,
+                  [Option<Expr>, Expr[]][1],
+                ];
+                return { ...a, guard: Some(guard) as Option<Expr>, body: body };
+              }
+              if ($match$$[0]._tag === "None" && $match$$[1].length >= 1) {
+                const [, [body]] = $match$$ as [
+                  Extract<[Option<Expr>, Expr[]][0], { _tag: "None" }>,
+                  [Option<Expr>, Expr[]][1],
+                ];
+                return { ...a, body: body };
+              }
+              return a;
+            }),
+          ),
+          sp,
+        );
+      }
+      return e;
     }
     case "ERecord": {
       const { fields, spread, span: sp } = $match;
@@ -604,8 +639,12 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
     }
     case "EField": {
       const { name, optional, span: sp } = $match;
-      return ((_v) =>
-        _v.length === 1 ? (([target]) => Ast.EField(target, name, optional, sp))(_v) : e)(xs);
+      const $match$ = xs;
+      if ($match$.length === 1) {
+        const [target] = $match$;
+        return Ast.EField(target, name, optional, sp);
+      }
+      return e;
     }
     case "ELoop": {
       const { params, body, span: sp } = $match;
@@ -647,16 +686,17 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
       const { entries, span: sp } = $match;
       return Ast.EMap(
         _Array_flatMap(
-          (i: number) =>
-            ((_v) =>
-              _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                ? (([{ value: key }, { value }]) => [{ key: key, value: value }])(
-                    _v as [
-                      Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
-                      Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
-                    ],
-                  )
-                : ([] as MapEntry[]))(_tuple(_Array_get(2 * i, xs), _Array_get(2 * i + 1, xs))),
+          (i: number) => {
+            const $match$ = _tuple(_Array_get(2 * i, xs), _Array_get(2 * i + 1, xs));
+            if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+              const [{ value: key }, { value }] = $match$ as [
+                Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
+                Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
+              ];
+              return [{ key: key, value: value }];
+            }
+            return [] as MapEntry[];
+          },
           _Array_range(0, length(entries)),
         ),
         sp,
@@ -669,17 +709,17 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
           parts,
           xs,
           (p: InterpPart) => length(interpExprs([p])),
-          _curry(2, (p: InterpPart, own: Expr[]) =>
-            ((_v) =>
-              _v[0]._tag === "IPExpr" && _v[1].length >= 1
-                ? (([, [x]]) => Ast.IPExpr(x))(
-                    _v as [
-                      Extract<[InterpPart, Expr[]][0], { _tag: "IPExpr" }>,
-                      [InterpPart, Expr[]][1],
-                    ],
-                  )
-                : p)(_tuple(p, own)),
-          ),
+          _curry(2, (p: InterpPart, own: Expr[]) => {
+            const $match$ = _tuple(p, own);
+            if ($match$[0]._tag === "IPExpr" && $match$[1].length >= 1) {
+              const [, [x]] = $match$ as [
+                Extract<[InterpPart, Expr[]][0], { _tag: "IPExpr" }>,
+                [InterpPart, Expr[]][1],
+              ];
+              return Ast.IPExpr(x);
+            }
+            return p;
+          }),
         ),
         sp,
       );

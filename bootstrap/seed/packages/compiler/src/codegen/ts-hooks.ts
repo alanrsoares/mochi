@@ -74,37 +74,41 @@ const nameable = (t: Ty, env: TsEnv): Option<string> => {
  * the parameters that they mention, and `tsc` widens the others to `unknown`
  * (ADR 0043, 0164). A type with no parameters needs no cast.
  */
-const castType = (t: Ty, env: TsEnv): Option<string> =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.args.length === 0
-      ? (None as Option<string>)
-      : _v._tag === "TyCon"
-        ? nameable(t, env)
-        : (None as Option<string>))(t);
+const castType = (t: Ty, env: TsEnv): Option<string> => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
+    return None as Option<string>;
+  }
+  if ($match._tag === "TyCon") {
+    return nameable(t, env);
+  }
+  return None as Option<string>;
+};
 /**
  * Whether a call with `n` arguments has a variable in its result that none of
  * the arguments mention (ADR 0164). A partial application is left to `tsc`.
  */
 const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => boolean = _curry(
   2,
-  <A>(sc: { ty: Ty; vars: number[] } & A, n: number) =>
-    ((_v) =>
-      _v[1]._tag === "TyFn"
-        ? false
-        : (([args, ret]) =>
-            ((seen: VarSets) =>
-              ((inResult: Set<number>) =>
-                length(args) === n &&
-                _Array_some(
-                  (id: number) => _Set_has(id, inResult) && !_Set_has(id, seen.tv),
-                  sc.vars,
-                ))(collect(ret, emptyVarSets).tv))(
-              reduce(
-                _curry(2, (acc: VarSets, a: Ty) => collect(a, acc)),
-                emptyVarSets,
-                args,
-              ),
-            ))(_v))(takeArrows(sc.ty, n)),
+  <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => {
+    const $match = takeArrows(sc.ty, n);
+    if ($match[1]._tag === "TyFn") {
+      return false;
+    }
+    {
+      const [args, ret] = $match;
+      const seen: VarSets = reduce(
+        _curry(2, (acc: VarSets, a: Ty) => collect(a, acc)),
+        emptyVarSets,
+        args,
+      );
+      const inResult: Set<number> = collect(ret, emptyVarSets).tv;
+      return (
+        length(args) === n &&
+        _Array_some((id: number) => _Set_has(id, inResult) && !_Set_has(id, seen.tv), sc.vars)
+      );
+    }
+  },
 );
 /**
  * One annotation for each of a lambda's `arity` parameters.
@@ -128,20 +132,19 @@ const genericFns = (
     switch ($match._tag) {
       case "SLet": {
         const { name, value } = $match;
-        return ((_v) =>
-          _v[0]._tag === "ELambda" && _v[1]._tag === "Some"
-            ? (([, { value: sc }]) =>
-                _Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0
-                  ? ([] as GenericFn[])
-                  : ((rendered) => [
-                      { value: value, ty: sc.ty, head: rendered.head, env: rendered.env },
-                    ])(schemeRender(sc, recs)))(
-                _v as [
-                  Extract<[Expr, Option<Scheme>][0], { _tag: "ELambda" }>,
-                  Extract<[Expr, Option<Scheme>][1], { _tag: "Some" }>,
-                ],
-              )
-            : ([] as GenericFn[]))(_tuple(value, _Map_get(name, env)));
+        const $match$ = _tuple(value, _Map_get(name, env));
+        if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "Some") {
+          const [, { value: sc }] = $match$ as [
+            Extract<[Expr, Option<Scheme>][0], { _tag: "ELambda" }>,
+            Extract<[Expr, Option<Scheme>][1], { _tag: "Some" }>,
+          ];
+          return _Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0
+            ? ([] as GenericFn[])
+            : ((rendered) => [{ value: value, ty: sc.ty, head: rendered.head, env: rendered.env }])(
+                schemeRender(sc, recs),
+              );
+        }
+        return [] as GenericFn[];
       }
       default: {
         return [] as GenericFn[];
@@ -163,25 +166,42 @@ const isRef: (e: Expr) => boolean = (e: Expr) => {
  * The spans at this node where codegen can ask for a type: a lambda, a call, a
  * scrutinee, and an empty collection.
  */
-const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ELambda"
-      ? (({ span: sp }) => [sp])(_v)
-      : _v._tag === "ECall"
-        ? (({ span: sp }) => [sp])(_v)
-        : _v._tag === "EMatch"
-          ? (({ scrutinee }) => [exprSpan(scrutinee)])(_v)
-          : _v._tag === "EField" && _v.name === "empty"
-            ? (({ target, span: sp }) => (isRef(target) ? [sp] : ([] as SpanAt[])))(_v)
-            : _v._tag === "EArr" && _v.elements.length === 0
-              ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "EArr" }>)
-              : _v._tag === "EList" && _v.elements.length === 0
-                ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "EList" }>)
-                : _v._tag === "ESet" && _v.elements.length === 0
-                  ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "ESet" }>)
-                  : _v._tag === "EMap" && _v.entries.length === 0
-                    ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "EMap" }>)
-                    : ([] as SpanAt[]))(e);
+const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ELambda") {
+    const { span: sp } = $match;
+    return [sp];
+  }
+  if ($match._tag === "ECall") {
+    const { span: sp } = $match;
+    return [sp];
+  }
+  if ($match._tag === "EMatch") {
+    const { scrutinee } = $match;
+    return [exprSpan(scrutinee)];
+  }
+  if ($match._tag === "EField" && $match.name === "empty") {
+    const { target, span: sp } = $match;
+    return isRef(target) ? [sp] : ([] as SpanAt[]);
+  }
+  if ($match._tag === "EArr" && $match.elements.length === 0) {
+    const { span: sp } = $match as Extract<Expr, { _tag: "EArr" }>;
+    return [sp];
+  }
+  if ($match._tag === "EList" && $match.elements.length === 0) {
+    const { span: sp } = $match as Extract<Expr, { _tag: "EList" }>;
+    return [sp];
+  }
+  if ($match._tag === "ESet" && $match.elements.length === 0) {
+    const { span: sp } = $match as Extract<Expr, { _tag: "ESet" }>;
+    return [sp];
+  }
+  if ($match._tag === "EMap" && $match.entries.length === 0) {
+    const { span: sp } = $match as Extract<Expr, { _tag: "EMap" }>;
+    return [sp];
+  }
+  return [] as SpanAt[];
+};
 const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
   concat(askedSpans(e), _Array_flatMap(askedSpansIn, children(e)));
 /**
@@ -241,30 +261,44 @@ export const tsGenOpts: <A, B, C>(
     return {
       ...jsGenOpts,
       annotateLet: Some(
-        _curry(2, (name: string, value: Expr) =>
-          _Str_startsWith("$", name)
-            ? (None as Option<string>)
-            : ((_v) =>
-                _v._tag === "ELambda"
-                  ? _Option_map(
-                      (sc: Scheme) => `: ${bindingTsType(sc, value, recs, bindingHooks)}`,
-                      _Map_get(name, env),
-                    )
-                  : _Option_map((ts: string) => `: ${ts}`, letTypeAt(value)))(value),
-        ),
+        _curry(2, (name: string, value: Expr) => {
+          if (_Str_startsWith("$", name)) {
+            return None as Option<string>;
+          } else {
+            const $match = value;
+            switch ($match._tag) {
+              case "ELambda": {
+                return _Option_map(
+                  (sc: Scheme) => `: ${bindingTsType(sc, value, recs, bindingHooks)}`,
+                  _Map_get(name, env),
+                );
+              }
+              default: {
+                return _Option_map((ts: string) => `: ${ts}`, letTypeAt(value));
+              }
+            }
+          }
+        }),
       ) as Option<(a: string, b: Expr) => Option<string>>,
       annotateRaw: Some(
-        _curry(2, (name: string, value: Expr) =>
-          _Str_startsWith("$", name)
-            ? (None as Option<string>)
-            : ((_v) =>
-                _v._tag === "ELambda"
-                  ? _Option_flatMap(
-                      (sc: Scheme) => rawReturnTs(sc, value, recs),
-                      _Map_get(name, env),
-                    )
-                  : (None as Option<string>))(value),
-        ),
+        _curry(2, (name: string, value: Expr) => {
+          if (_Str_startsWith("$", name)) {
+            return None as Option<string>;
+          } else {
+            const $match = value;
+            switch ($match._tag) {
+              case "ELambda": {
+                return _Option_flatMap(
+                  (sc: Scheme) => rawReturnTs(sc, value, recs),
+                  _Map_get(name, env),
+                );
+              }
+              default: {
+                return None as Option<string>;
+              }
+            }
+          }
+        }),
       ) as Option<(a: string, b: Expr) => Option<string>>,
       annotateCtor: Some(
         _curry(2, (s: Stmt, c: Ctor) => {
@@ -312,28 +346,32 @@ export const tsGenOpts: <A, B, C>(
       ) as Option<(a: SpanAt, b: number) => ParamAnnots>,
       annotateEmpty: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
       annotateLetin: Some(letTypeAt) as Option<(a: Expr) => Option<string>>,
-      annotateCall: Some((e: Expr) =>
-        ((_v) =>
-          _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "glsl"
-            ? typeTextAt(e)
-            : _v._tag === "ECall" && _v.fn._tag === "ERef"
-              ? (({ fn: { name }, args }) =>
-                  isUpperStart(name) ||
-                  _Option_exists(
-                    (sc: Scheme) => hasPhantomResult(sc, length(args)),
-                    _Map_get(name, env),
-                  )
-                    ? ((key: string) =>
-                        _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt)))(
-                        spanKey(exprSpan(e)),
-                      )
-                    : (None as Option<string>))(
-                  _v as Extract<Expr, { _tag: "ECall" }> & {
-                    fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                  },
-                )
-              : (None as Option<string>))(e),
-      ) as Option<(a: Expr) => Option<string>>,
+      annotateCall: Some((e: Expr) => {
+        const $match = e;
+        if (
+          $match._tag === "ECall" &&
+          $match.origin._tag === "Some" &&
+          $match.origin.value === "glsl"
+        ) {
+          return typeTextAt(e);
+        }
+        if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+          const {
+            fn: { name },
+            args,
+          } = $match as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          };
+          return isUpperStart(name) ||
+            _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), _Map_get(name, env))
+            ? ((key: string) =>
+                _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt)))(
+                spanKey(exprSpan(e)),
+              )
+            : (None as Option<string>);
+        }
+        return None as Option<string>;
+      }) as Option<(a: Expr) => Option<string>>,
       guardBaseType: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
       flattenPipe: true,
       tupleHelper: true,

@@ -115,6 +115,8 @@ let restReads = (ctorKeys: Map<string, [string]>, p) => switch p {
 // value; most patterns need one, an alias or a `restReads` array more.
 export let patReads = (ctorKeys: Map<string, [string]>, p) => switch p {
   | Ast.PAs(pat, name, _, _) => ctorKeys->patReads(pat) ++ [name]
+  | Ast.POr(alts, _) => Array.head(alts)
+      |> Option.mapOr([], first => ctorKeys->patReads(first))
   | _ => switch ctorKeys->restReads(p) {
       | Some(reads) => reads |> filter(s => s != "")
       | None => let s = ctorKeys->patSlot(p) in s == "" ? [] : [s]

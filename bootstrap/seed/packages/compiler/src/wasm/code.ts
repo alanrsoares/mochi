@@ -260,16 +260,17 @@ export const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) =>
   );
 export const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[], ys: B[]) =>
   _Array_flatMap(
-    (i: number) =>
-      ((_v) =>
-        _v[0]._tag === "Some" && _v[1]._tag === "Some"
-          ? (([{ value: x }, { value: y }]) => [_tuple(x, y)])(
-              _v as [
-                Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
-                Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
-              ],
-            )
-          : ([] as [A, B][]))(_tuple(_Array_get(i, xs), _Array_get(i, ys))),
+    (i: number) => {
+      const $match = _tuple(_Array_get(i, xs), _Array_get(i, ys));
+      if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+        const [{ value: x }, { value: y }] = $match as [
+          Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
+          Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
+        ];
+        return [_tuple(x, y)];
+      }
+      return [] as [A, B][];
+    },
     _Array_range(0, length(xs)),
   ),
 );

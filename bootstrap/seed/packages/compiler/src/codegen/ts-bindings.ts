@@ -55,11 +55,16 @@ const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i
 /**
  * `() => R` has a `unit` parameter in its type, and none in JS.
  */
-const dropUnit: (t: Ty) => Ty = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyFn" && (({ from: fromT, to: toT }) => isUnit(fromT))(_v)
-      ? (({ from: fromT, to: toT }) => toT)(_v)
-      : t)(t);
+const dropUnit: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyFn") {
+    const { from: fromT, to: toT } = $match;
+    if (isUnit(fromT)) {
+      return toT;
+    }
+  }
+  return t;
+};
 /**
  * Take one arrow for each lambda parameter, as `name: T` after those in `acc`.
  * Returns the texts and the type that is left.
@@ -95,41 +100,48 @@ const curriedFnType = (params: string[], ret: string): string =>
  * to one level. A nullary lambda is a call level of its own, as in
  * `collapseLambda`: `mk()(3)` needs the type `() => (x: T) => R`.
  */
-const flatParams = (t: Ty, value: Expr, env: TsEnv, acc: string[]): [string[], string] =>
-  ((_v) =>
-    _v._tag === "ELambda" && _v.params.length === 0
-      ? _tuple(acc, tsOf(t, env))
-      : _v._tag === "ELambda"
-        ? (({ params, body }) =>
-            (([ps, rest]: [string[], Ty]) => flatParams(rest, body, env, ps))(
-              takeParams(t, params, env, acc),
-            ))(_v)
-        : _tuple(acc, tsOf(t, env)))(value);
-const flatFn = (t: Ty, value: Expr, env: TsEnv): [string[], string] =>
-  ((_v) =>
-    _v._tag === "ELambda" && _v.params.length === 0
-      ? (({ body }) =>
-          (([ps, ret]: [string[], string]) =>
-            _tuple([] as string[], length(ps) === 0 ? ret : curriedFnType(ps, ret)))(
-            flatParams(dropUnit(t), body, env, [] as string[]),
-          ))(_v as Extract<Expr, { _tag: "ELambda" }>)
-      : flatParams(t, value, env, [] as string[]))(value);
+const flatParams = (t: Ty, value: Expr, env: TsEnv, acc: string[]): [string[], string] => {
+  const $match = value;
+  if ($match._tag === "ELambda" && $match.params.length === 0) {
+    return _tuple(acc, tsOf(t, env));
+  }
+  if ($match._tag === "ELambda") {
+    const { params, body } = $match;
+    return (([ps, rest]: [string[], Ty]) => flatParams(rest, body, env, ps))(
+      takeParams(t, params, env, acc),
+    );
+  }
+  return _tuple(acc, tsOf(t, env));
+};
+const flatFn = (t: Ty, value: Expr, env: TsEnv): [string[], string] => {
+  const $match = value;
+  if ($match._tag === "ELambda" && $match.params.length === 0) {
+    const { body } = $match as Extract<Expr, { _tag: "ELambda" }>;
+    return (([ps, ret]: [string[], string]) =>
+      _tuple([] as string[], length(ps) === 0 ? ret : curriedFnType(ps, ret)))(
+      flatParams(dropUnit(t), body, env, [] as string[]),
+    );
+  }
+  return flatParams(t, value, env, [] as string[]);
+};
 /**
  * The type with one arrow for each written lambda.
  */
-const nestedFn = (t: Ty, value: Expr, env: TsEnv): string =>
-  ((_v) =>
-    _v._tag === "ELambda" && _v.params.length === 0
-      ? (({ body }) => `() => ${nestedFn(dropUnit(t), body, env)}`)(
-          _v as Extract<Expr, { _tag: "ELambda" }>,
-        )
-      : _v._tag === "ELambda"
-        ? (({ params, body }) =>
-            (([ps, rest]: [string[], Ty]) =>
-              `(${_Str_join(", ", ps)}) => ${nestedFn(rest, body, env)}`)(
-              takeParams(t, params, env, [] as string[]),
-            ))(_v)
-        : tsOf(t, env))(value);
+const nestedFn = (t: Ty, value: Expr, env: TsEnv): string => {
+  const $match = value;
+  if ($match._tag === "ELambda" && $match.params.length === 0) {
+    const { body } = $match as Extract<Expr, { _tag: "ELambda" }>;
+    return `() => ${nestedFn(dropUnit(t), body, env)}`;
+  }
+  if ($match._tag === "ELambda") {
+    const { params, body } = $match;
+    return (([ps, rest]: [string[], Ty]) =>
+      `(${_Str_join(", ", ps)}) => ${nestedFn(rest, body, env)}`)(
+      takeParams(t, params, env, [] as string[]),
+    );
+  }
+  return tsOf(t, env);
+};
 /**
  * What a `bindingType` or `dtsBinding` hook prints types with (ADR 0055, 0109).
  */

@@ -20,7 +20,6 @@ import {
   _Map_keys,
   _Map_set,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _PSet,
@@ -409,32 +408,40 @@ const externBindingsInto: <A>(
           switch ($match._tag) {
             case "SExtern": {
               const { name, typeExpr, module: hostModule, imported, hostWords: words } = $match;
-              return _Str_startsWith("mochi:", hostModule)
-                ? a
-                : _Option_match(
-                    _Map_get(name, env),
-                    () => a,
-                    (sc) => {
-                      const dp: string = externDtsPath(path, hostModule);
-                      return _Map_set(
-                        dp,
-                        _Array_append(
-                          {
-                            imported: imported,
-                            scheme: sc,
-                            words: words,
-                            arity: hostArity(hostModule, typeExpr),
-                          },
-                          _Map_getOr(
-                            [] as { imported: string; scheme: A; words: string[]; arity: number }[],
-                            dp,
-                            a,
-                          ),
+              if (_Str_startsWith("mochi:", hostModule)) {
+                return a;
+              } else {
+                const $match$ = _Map_get(name, env);
+                switch ($match$._tag) {
+                  case "None": {
+                    return a;
+                  }
+                  case "Some": {
+                    const { value: sc } = $match$;
+                    const dp: string = externDtsPath(path, hostModule);
+                    return _Map_set(
+                      dp,
+                      _Array_append(
+                        {
+                          imported: imported,
+                          scheme: sc,
+                          words: words,
+                          arity: hostArity(hostModule, typeExpr),
+                        },
+                        _Map_getOr(
+                          [] as { imported: string; scheme: A; words: string[]; arity: number }[],
+                          dp,
+                          a,
                         ),
-                        a,
-                      );
-                    },
-                  );
+                      ),
+                      a,
+                    );
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              }
             }
             default: {
               return a;

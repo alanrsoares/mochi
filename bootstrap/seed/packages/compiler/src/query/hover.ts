@@ -49,44 +49,49 @@ import { inside, tightest, touches } from "./scope";
 
 const hinted = (code: string, doc: string): Option<Hover> =>
   Some({ code: code, doc: Some(doc) as Option<string> }) as Option<Hover>;
-const tokenHint: (tok: Tok) => Option<Hover> = (tok: Tok) =>
-  ((_v) =>
-    _v._tag === "TLet"
-      ? hinted("let binding", "Declares a value binding.")
-      : _v._tag === "TExtern"
-        ? hinted("extern binding", "Declares a typed host binding.")
-        : _v._tag === "TImport"
-          ? hinted("import", "Brings exports from another Mochi module into scope.")
-          : _v._tag === "TExport"
-            ? hinted("export", "Makes a declaration available to importing modules.")
-            : _v._tag === "TLoop"
-              ? hinted("loop", "Starts a tail-recursive loop expression.")
-              : _v._tag === "TRecur"
-                ? hinted("recur", "Continues the nearest loop with replacement values.")
-                : _v._tag === "TDo"
-                  ? hinted("do", "Sequences expressions and returns the last result.")
-                  : _v._tag === "TPipe"
-                    ? hinted("|>", "Pipes the left value into the function on the right.")
-                    : _v._tag === "TConcat"
-                      ? hinted("++", "Concatenates strings.")
-                      : _v._tag === "TSpread"
-                        ? hinted(
-                            "...",
-                            "Splices a collection into a collection literal or pattern.",
-                          )
-                        : _v._tag === "TAt"
-                          ? hinted("@{…}", "A lazy List literal or pattern.")
-                          : _v._tag === "THash"
-                            ? hinted(
-                                "#{…}",
-                                "A Set literal, or a Map literal when entries use `:`.",
-                              )
-                            : _v._tag === "TStr" && _v.value === "use open"
-                              ? hinted(
-                                  '"use open"',
-                                  "Permits unresolved names as host globals in this module.",
-                                )
-                              : (None as Option<Hover>))(tok);
+const tokenHint: (tok: Tok) => Option<Hover> = (tok: Tok) => {
+  const $match = tok;
+  if ($match._tag === "TLet") {
+    return hinted("let binding", "Declares a value binding.");
+  }
+  if ($match._tag === "TExtern") {
+    return hinted("extern binding", "Declares a typed host binding.");
+  }
+  if ($match._tag === "TImport") {
+    return hinted("import", "Brings exports from another Mochi module into scope.");
+  }
+  if ($match._tag === "TExport") {
+    return hinted("export", "Makes a declaration available to importing modules.");
+  }
+  if ($match._tag === "TLoop") {
+    return hinted("loop", "Starts a tail-recursive loop expression.");
+  }
+  if ($match._tag === "TRecur") {
+    return hinted("recur", "Continues the nearest loop with replacement values.");
+  }
+  if ($match._tag === "TDo") {
+    return hinted("do", "Sequences expressions and returns the last result.");
+  }
+  if ($match._tag === "TPipe") {
+    return hinted("|>", "Pipes the left value into the function on the right.");
+  }
+  if ($match._tag === "TConcat") {
+    return hinted("++", "Concatenates strings.");
+  }
+  if ($match._tag === "TSpread") {
+    return hinted("...", "Splices a collection into a collection literal or pattern.");
+  }
+  if ($match._tag === "TAt") {
+    return hinted("@{…}", "A lazy List literal or pattern.");
+  }
+  if ($match._tag === "THash") {
+    return hinted("#{…}", "A Set literal, or a Map literal when entries use `:`.");
+  }
+  if ($match._tag === "TStr" && $match.value === "use open") {
+    return hinted('"use open"', "Permits unresolved names as host globals in this module.");
+  }
+  return None as Option<Hover>;
+};
 const isGt: (t: LocTok) => boolean = (t: LocTok) => {
   const $match = t.tok;
   switch ($match._tag) {
@@ -156,54 +161,56 @@ const inCtor$ = (owner: string, params: string[], c: Ctor): Candidate[] =>
     _Array_flatMap((f: CtorField) => inType(f.fieldType), c.fields),
   );
 const inCtor: _Curry<[owner: string, params: string[], c: Ctor], Candidate[]> = _curry(3, inCtor$);
-const inStmt: (s: Stmt) => Candidate[] = (s: Stmt) =>
-  ((_v) =>
-    _v._tag === "SLet" && _v.annot._tag === "Some"
-      ? (({ annot: { value: annot } }) => inType(annot))(
-          _v as Extract<Stmt, { _tag: "SLet" }> & {
-            annot: Extract<Extract<Stmt, { _tag: "SLet" }>["annot"], { _tag: "Some" }>;
-          },
-        )
-      : _v._tag === "SExtern"
-        ? (({ name, nameSpan, typeExpr, module: from, imported, doc }) =>
-            _Array_append(
-              {
-                span: nameSpan,
-                text: () => {
-                  const head: string = renderHoverTypeExpr(typeExpr, `extern ${name}: `);
-                  return {
-                    code: `${head}
+const inStmt: (s: Stmt) => Candidate[] = (s: Stmt) => {
+  const $match = s;
+  if ($match._tag === "SLet" && $match.annot._tag === "Some") {
+    const {
+      annot: { value: annot },
+    } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+      annot: Extract<Extract<Stmt, { _tag: "SLet" }>["annot"], { _tag: "Some" }>;
+    };
+    return inType(annot);
+  }
+  if ($match._tag === "SExtern") {
+    const { name, nameSpan, typeExpr, module: from, imported, doc } = $match;
+    return _Array_append(
+      {
+        span: nameSpan,
+        text: () => {
+          const head: string = renderHoverTypeExpr(typeExpr, `extern ${name}: `);
+          return {
+            code: `${head}
 = ${show(from)} ${show(imported)}`,
-                    doc: doc,
-                  };
-                },
-              },
-              inType(typeExpr),
-            ))(_v)
-        : _v._tag === "SType"
-          ? (({ name, nameSpan, params, ctors, alias, aliasType, doc, span }) =>
-              ((decl: () => Hover) =>
-                ((fields: Candidate[]) =>
-                  ((body: Candidate[]) => [
-                    { span: span, text: decl },
-                    { span: nameSpan, text: decl },
-                    ..._Array_flatMap(inCtor(name, params), ctors),
-                    ...fields,
-                    ...body,
-                  ])(
-                    _Option_match(
-                      aliasType,
-                      () => [] as Candidate[],
-                      (t) => inType(t),
-                    ),
-                  ))(
-                  _Option_match(
-                    alias,
-                    () => [] as Candidate[],
-                    (fs) => _Array_flatMap(inAliasField, fs),
-                  ),
-                ))(() => ({ code: renderHoverTypeDecl(s), doc: doc })))(_v)
-          : ([] as Candidate[]))(s);
+            doc: doc,
+          };
+        },
+      },
+      inType(typeExpr),
+    );
+  }
+  if ($match._tag === "SType") {
+    const { name, nameSpan, params, ctors, alias, aliasType, doc, span } = $match;
+    const decl: () => Hover = () => ({ code: renderHoverTypeDecl(s), doc: doc });
+    const fields: Candidate[] = _Option_match(
+      alias,
+      () => [] as Candidate[],
+      (fs) => _Array_flatMap(inAliasField, fs),
+    );
+    const body: Candidate[] = _Option_match(
+      aliasType,
+      () => [] as Candidate[],
+      (t) => inType(t),
+    );
+    return [
+      { span: span, text: decl },
+      { span: nameSpan, text: decl },
+      ..._Array_flatMap(inCtor(name, params), ctors),
+      ...fields,
+      ...body,
+    ];
+  }
+  return [] as Candidate[];
+};
 const syntaxHoverAt$ = (stmts: Stmt[], offset: number): Option<Hover> =>
   hoverOf(_Array_flatMap(inStmt, stmts), offset);
 /**
@@ -330,16 +337,20 @@ const leadOf: (sym: Option<BinderSym>) => string = (sym: Option<BinderSym>) => {
     }
     case "Some": {
       const { value: s } = $match;
-      return ((_v) =>
-        _v === "let"
-          ? `let ${s.name}: `
-          : _v === "extern"
-            ? `extern ${s.name}: `
-            : _v === "parameter"
-              ? `(parameter) ${s.name}: `
-              : _v === "property"
-                ? `(property) ${s.name}: `
-                : "")(s.kind);
+      const $match$ = s.kind;
+      if ($match$ === "let") {
+        return `let ${s.name}: `;
+      }
+      if ($match$ === "extern") {
+        return `extern ${s.name}: `;
+      }
+      if ($match$ === "parameter") {
+        return `(parameter) ${s.name}: `;
+      }
+      if ($match$ === "property") {
+        return `(property) ${s.name}: `;
+      }
+      return "";
     }
     default: {
       throw new Error("non-exhaustive match");

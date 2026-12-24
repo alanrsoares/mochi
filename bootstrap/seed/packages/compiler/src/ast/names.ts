@@ -326,12 +326,14 @@ export const withGroup: <A>(
     group: ({ name: string; ns: Span; annot: Option<TypeExpr>; sp: Span } & A)[],
     values: Expr[],
     rest: Expr,
-  ) =>
-    ((_v) =>
-      _v[0].length >= 1 && _v[1].length >= 1
-        ? (([[g, ...gs], [v, ...vs]]) =>
-            Ast.ELetIn(g.name, g.ns, g.annot, v, withGroup(gs, vs, rest), g.sp))(_v)
-        : rest)(_tuple(group, values)),
+  ) => {
+    const $match = _tuple(group, values);
+    if ($match[0].length >= 1 && $match[1].length >= 1) {
+      const [[g, ...gs], [v, ...vs]] = $match;
+      return Ast.ELetIn(g.name, g.ns, g.annot, v, withGroup(gs, vs, rest), g.sp);
+    }
+    return rest;
+  },
 );
 /**
  * Each of an expression's `children`, with the names that the expression binds
@@ -407,62 +409,68 @@ export const mapScoped: _Curry<[e: Expr, f: (a: Expr, b: string[]) => Expr], Exp
   2,
   mapScoped$,
 );
-const freeRefs$ = (e: Expr, bound: Set<string>): [string, Span][] =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name, span: sp }) =>
-          _Set_has(name, bound) ? ([] as [string, Span][]) : [_tuple(name, sp)])(_v)
-      : _v._tag === "ELetIn" && _v.value._tag === "ELambda"
-        ? (([group, rest]: [
-            {
-              name: string;
-              ns: Span;
-              annot: Option<TypeExpr>;
-              fn: { params: LamParam[]; body: Expr; sp: Span };
-              sp: Span;
-            }[],
-            Expr,
-          ]) => {
-            const inner: Set<string> = bindAll(
-              map(
-                (g: {
-                  name: string;
-                  ns: Span;
-                  annot: Option<TypeExpr>;
-                  fn: { params: LamParam[]; body: Expr; sp: Span };
-                  sp: Span;
-                }) => g.name,
-                group,
-              ),
-              bound,
-            );
-            return concat(
-              _Array_flatMap(
-                (g: {
-                  fn: { params: LamParam[]; body: Expr; sp: Span };
-                  name: string;
-                  ns: Span;
-                  annot: Option<TypeExpr>;
-                  sp: Span;
-                }) => freeRefs$(groupLambda(g), inner),
-                group,
-              ),
-              freeRefs$(rest, inner),
-            );
-          })(localGroup(e))
-        : _v._tag === "EField" && _v.target._tag === "ERef"
-          ? (({ target: { name: ns, span: nsp }, name, span: sp }) =>
-              _Set_has(ns, bound)
-                ? ([] as [string, Span][])
-                : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)])(
-              _v as Extract<Expr, { _tag: "EField" }> & {
-                target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-              },
-            )
-          : _Array_flatMap(
-              (c: { expr: Expr; names: string[] }) => freeRefs$(c.expr, bindAll(c.names, bound)),
-              scopedChildren(e),
-            ))(e);
+const freeRefs$ = (e: Expr, bound: Set<string>): [string, Span][] => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name, span: sp } = $match;
+    return _Set_has(name, bound) ? ([] as [string, Span][]) : [_tuple(name, sp)];
+  }
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+    return (([group, rest]: [
+      {
+        name: string;
+        ns: Span;
+        annot: Option<TypeExpr>;
+        fn: { params: LamParam[]; body: Expr; sp: Span };
+        sp: Span;
+      }[],
+      Expr,
+    ]) => {
+      const inner: Set<string> = bindAll(
+        map(
+          (g: {
+            name: string;
+            ns: Span;
+            annot: Option<TypeExpr>;
+            fn: { params: LamParam[]; body: Expr; sp: Span };
+            sp: Span;
+          }) => g.name,
+          group,
+        ),
+        bound,
+      );
+      return concat(
+        _Array_flatMap(
+          (g: {
+            fn: { params: LamParam[]; body: Expr; sp: Span };
+            name: string;
+            ns: Span;
+            annot: Option<TypeExpr>;
+            sp: Span;
+          }) => freeRefs$(groupLambda(g), inner),
+          group,
+        ),
+        freeRefs$(rest, inner),
+      );
+    })(localGroup(e));
+  }
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+    const {
+      target: { name: ns, span: nsp },
+      name,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    return _Set_has(ns, bound)
+      ? ([] as [string, Span][])
+      : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)];
+  }
+  return _Array_flatMap(
+    (c: { expr: Expr; names: string[] }) => freeRefs$(c.expr, bindAll(c.names, bound)),
+    scopedChildren(e),
+  );
+};
 /**
  * Every reference to a name outside `bound`, with its span, in source order.
  * An operator's callee is the prelude's, never a local. `Ns.member` is also a
@@ -472,77 +480,81 @@ export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, Span][]> =
   2,
   freeRefs$,
 );
-const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name: n, span: sp }) =>
-          _Option_mapOr(e, (u: string) => Ast.ERef(u, sp), _Map_get(n, scope)))(_v)
-      : _v._tag === "ELetIn" && _v.value._tag === "ELambda"
-        ? (([group, rest]: [
-            {
+const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name: n, span: sp } = $match;
+    return _Option_mapOr(e, (u: string) => Ast.ERef(u, sp), _Map_get(n, scope));
+  }
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+    return (([group, rest]: [
+      {
+        name: string;
+        ns: Span;
+        annot: Option<TypeExpr>;
+        fn: { params: LamParam[]; body: Expr; sp: Span };
+        sp: Span;
+      }[],
+      Expr,
+    ]) => {
+      const inner: Map<string, string> = reduce(
+        _curry(
+          2,
+          (
+            m: Map<string, string>,
+            g: {
               name: string;
               ns: Span;
               annot: Option<TypeExpr>;
               fn: { params: LamParam[]; body: Expr; sp: Span };
               sp: Span;
-            }[],
-            Expr,
-          ]) => {
-            const inner: Map<string, string> = reduce(
-              _curry(
-                2,
-                (
-                  m: Map<string, string>,
-                  g: {
-                    name: string;
-                    ns: Span;
-                    annot: Option<TypeExpr>;
-                    fn: { params: LamParam[]; body: Expr; sp: Span };
-                    sp: Span;
-                  },
-                ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
-              ),
-              scope,
-              group,
-            );
-            return withGroup(
-              map(
-                (g: {
-                  name: string;
-                  ns: Span;
-                  annot: Option<TypeExpr>;
-                  fn: { params: LamParam[]; body: Expr; sp: Span };
-                  sp: Span;
-                }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
-                group,
-              ),
-              map(
-                (g: {
-                  fn: { params: LamParam[]; body: Expr; sp: Span };
-                  name: string;
-                  ns: Span;
-                  annot: Option<TypeExpr>;
-                  sp: Span;
-                }) => uniqueLocals$(groupLambda(g), inner),
-                group,
-              ),
-              uniqueLocals$(rest, inner),
-            );
-          })(localGroup(e))
-        : _v._tag === "ELetIn"
-          ? (({ name, nameSpan: ns, annot, value, body, span: sp }) =>
-              Ast.ELetIn(
-                uniqueName(name, ns),
-                ns,
-                annot,
-                uniqueLocals$(value, scope),
-                uniqueLocals$(body, _Map_set(name, uniqueName(name, ns), scope)),
-                sp,
-              ))(_v)
-          : mapScoped$(
-              e,
-              _curry(2, (x: Expr, names: string[]) => uniqueLocals$(x, unbindAll$(names, scope))),
-            ))(e);
+            },
+          ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
+        ),
+        scope,
+        group,
+      );
+      return withGroup(
+        map(
+          (g: {
+            name: string;
+            ns: Span;
+            annot: Option<TypeExpr>;
+            fn: { params: LamParam[]; body: Expr; sp: Span };
+            sp: Span;
+          }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
+          group,
+        ),
+        map(
+          (g: {
+            fn: { params: LamParam[]; body: Expr; sp: Span };
+            name: string;
+            ns: Span;
+            annot: Option<TypeExpr>;
+            sp: Span;
+          }) => uniqueLocals$(groupLambda(g), inner),
+          group,
+        ),
+        uniqueLocals$(rest, inner),
+      );
+    })(localGroup(e));
+  }
+  if ($match._tag === "ELetIn") {
+    const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+    return Ast.ELetIn(
+      uniqueName(name, ns),
+      ns,
+      annot,
+      uniqueLocals$(value, scope),
+      uniqueLocals$(body, _Map_set(name, uniqueName(name, ns), scope)),
+      sp,
+    );
+  }
+  return mapScoped$(
+    e,
+    _curry(2, (x: Expr, names: string[]) => uniqueLocals$(x, unbindAll$(names, scope))),
+  );
+};
 /**
  * `e` with each `let … in` binder and its references renamed to
  * `name$<binder start>`, which no other binder has. A parameter, pattern or

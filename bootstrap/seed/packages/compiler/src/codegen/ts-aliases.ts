@@ -16,7 +16,6 @@ import {
   _Map_get,
   _Map_getOr,
   _Map_keys,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -64,31 +63,32 @@ import { mkSt, RowEmpty, RowExtend } from "../infer/types";
 /**
  * The row that a use of the alias has after inference. Later fields win.
  */
-const aliasRowOf = (fields: AliasField[], aliases: Map<string, AliasInfo>): Row =>
-  ((_v) =>
-    _v.length === 0
-      ? (RowEmpty as Row)
-      : _v.length >= 1
-        ? (([f, ...later]) =>
-            (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) => {
-              const rest: Row = aliasRowOf(later, aliases);
-              return f.spread
-                ? spreadRowInto(t, rest)
-                : rowHasLabel(f.name, rest)
-                  ? rest
-                  : RowExtend(f.name, t, f.optional, rest);
-            })(
-              typeExprToType(
-                f.fieldType,
-                new Map<string, Ty>(),
-                mkSt(0),
-                aliases,
-                _Set_fromArray([] as string[]),
-              ),
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(fields);
+const aliasRowOf = (fields: AliasField[], aliases: Map<string, AliasInfo>): Row => {
+  const $match = fields;
+  if ($match.length === 0) {
+    return RowEmpty as Row;
+  }
+  if ($match.length >= 1) {
+    const [f, ...later] = $match;
+    return (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) => {
+      const rest: Row = aliasRowOf(later, aliases);
+      return f.spread
+        ? spreadRowInto(t, rest)
+        : rowHasLabel(f.name, rest)
+          ? rest
+          : RowExtend(f.name, t, f.optional, rest);
+    })(
+      typeExprToType(
+        f.fieldType,
+        new Map<string, Ty>(),
+        mkSt(0),
+        aliases,
+        _Set_fromArray([] as string[]),
+      ),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 const shapeOf = (fields: AliasField[], aliases: Map<string, AliasInfo>): Option<string> =>
   rowShapeKey(aliasRowOf(fields, aliases), new Map<number, string>());
 /**
@@ -108,37 +108,41 @@ const namedShapes: (aliases: Map<string, AliasInfo>) => [string, string][] = (
   aliases: Map<string, AliasInfo>,
 ) =>
   _Array_flatMap(
-    (key: string) =>
-      ((_v) =>
-        _v._tag === "Some" &&
-        _v.value.params.length === 0 &&
-        _v.value.expr._tag === "None" &&
-        (({ value: { fields } }) => length(fields) > 0)(
-          _v as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
-            value: Extract<Option<AliasInfo>, { _tag: "Some" }>["value"] & {
-              expr: Extract<
-                Extract<Option<AliasInfo>, { _tag: "Some" }>["value"]["expr"],
-                { _tag: "None" }
-              >;
-            };
-          },
-        )
-          ? (({ value: { fields } }) =>
-              _Option_match(
-                shapeOf(fields, aliases),
-                () => [] as [string, string][],
-                (shape) => [_tuple(shape, bareName(key))],
-              ))(
-              _v as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
-                value: Extract<Option<AliasInfo>, { _tag: "Some" }>["value"] & {
-                  expr: Extract<
-                    Extract<Option<AliasInfo>, { _tag: "Some" }>["value"]["expr"],
-                    { _tag: "None" }
-                  >;
-                };
-              },
-            )
-          : ([] as [string, string][]))(_Map_get(key, aliases)),
+    (key: string) => {
+      const $match = _Map_get(key, aliases);
+      if (
+        $match._tag === "Some" &&
+        $match.value.params.length === 0 &&
+        $match.value.expr._tag === "None"
+      ) {
+        const {
+          value: { fields },
+        } = $match as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
+          value: Extract<Option<AliasInfo>, { _tag: "Some" }>["value"] & {
+            expr: Extract<
+              Extract<Option<AliasInfo>, { _tag: "Some" }>["value"]["expr"],
+              { _tag: "None" }
+            >;
+          };
+        };
+        if (length(fields) > 0) {
+          const $match$ = shapeOf(fields, aliases);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: shape } = $match$;
+              return [_tuple(shape, bareName(key))];
+            }
+            case "None": {
+              return [] as [string, string][];
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+      }
+      return [] as [string, string][];
+    },
     _Array_sort(_Map_keys(aliases)),
   );
 /**
@@ -174,19 +178,19 @@ const parameterizedNames: (aliases: Map<string, AliasInfo>) => Set<string> = (
  */
 const localRecordNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
   _Set_fromArray(
-    _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SType" && _v.params.length === 0 && _v.alias._tag === "Some"
-            ? (({ name, alias: { value: fields } }) =>
-                length(fields) > 0 ? [name] : ([] as string[]))(
-                _v as Extract<Stmt, { _tag: "SType" }> & {
-                  alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
-                },
-              )
-            : ([] as string[]))(s),
-      stmts,
-    ),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SType" && $match.params.length === 0 && $match.alias._tag === "Some") {
+        const {
+          name,
+          alias: { value: fields },
+        } = $match as Extract<Stmt, { _tag: "SType" }> & {
+          alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
+        };
+        return length(fields) > 0 ? [name] : ([] as string[]);
+      }
+      return [] as string[];
+    }, stmts),
   );
 const aliasNames$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string, string> => {
   const shapes: [string, string][] = namedShapes(aliases);

@@ -253,137 +253,125 @@ const ownOf = (
   const none = { stamp: 0, key: None, recs: [], arrows: [], arrs: [], insts: [], bareGen: false };
   const kk: (a: number) => Option<string> = (i: number) =>
     _Option_flatMap((k: Option<string>) => k, _Array_get(i, kks));
-  return ((_v) =>
-    _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
-      ? { ...none, key: Some("number") as Option<string> }
-      : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
-        ? { ...none, key: Some("bool") as Option<string> }
-        : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-          ? { ...none, key: Some("string") as Option<string> }
-          : _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
-            ? { ...none, key: Some("unit") as Option<string> }
-            : _v._tag === "TyCon" &&
-                _v.args.length === 0 &&
-                (({ name }) => _Map_has(name, gens))(_v as Extract<Ty, { _tag: "TyCon" }>)
-              ? (({ name }) => ({ ...none, bareGen: true }))(_v as Extract<Ty, { _tag: "TyCon" }>)
-              : _v._tag === "TyCon" &&
-                  _v.args.length === 0 &&
-                  (({ name }) => _Map_has(name, bases))(_v as Extract<Ty, { _tag: "TyCon" }>)
-                ? (({ name }) => ({ ...none, key: Some(name) as Option<string> }))(
-                    _v as Extract<Ty, { _tag: "TyCon" }>,
-                  )
-                : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-                  ? (({ args: [t] }) =>
-                      ((key: Option<string>) => ({
-                        ...none,
-                        key: key,
-                        arrs: keyed(key, (k: string) => _tuple(k, t)),
-                      }))(_Option_map((k: string) => `[${k}]`, kk(0))))(
-                      _v as Extract<Ty, { _tag: "TyCon" }>,
-                    )
-                  : _v._tag === "TyCon" && _v.name === "tuple"
-                    ? (({ args: ts }) =>
-                        ((key: Option<string>) => ({
-                          ...none,
-                          key: key,
-                          recs: keyed(key, (k: string) => _tuple(k, tupleFields(ts))),
-                        }))(
-                          recKey(
-                            map(
-                              (ik: [number, Option<string>]) =>
-                                (([i, k]: [number, Option<string>]) => _tuple(show(i), k))(ik),
-                              indexed(kks),
-                            ),
-                          ),
-                        ))(_v)
-                    : _v._tag === "TyCon" && _v.args.length >= 1
-                      ? (({ name }) =>
-                          ((key: Option<string>) => ({
-                            ...none,
-                            key: key,
-                            insts: _Option_mapOr(
-                              [] as WasmVariant[],
-                              (g: WasmGeneric) =>
-                                _Option_mapOr(
-                                  [] as WasmVariant[],
-                                  (k: string) => [
-                                    {
-                                      key: k,
-                                      ctors: g.ctors,
-                                      inst: Some(Schemes.widenLits(ty)) as Option<Ty>,
-                                      env: g.env,
-                                    },
-                                  ],
-                                  key,
-                                ),
-                              _Map_get(name, gens),
-                            ),
-                          }))(
-                            _Option_flatMap(
-                              (k: string) =>
-                                _Map_has(k, bases) || _Map_has(name, bases)
-                                  ? (Some(k) as Option<string>)
-                                  : (None as Option<string>),
-                              _Option_map(
-                                (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
-                                allSome(kks),
-                              ),
-                            ),
-                          ))(_v as Extract<Ty, { _tag: "TyCon" }>)
-                      : _v._tag === "TyRecord"
-                        ? (({ row }) =>
-                            ((fs: [string, Ty, boolean][]) =>
-                              ((key: Option<string>) => ({
-                                ...none,
-                                key: key,
-                                recs: keyed(key, (k: string) =>
-                                  _tuple(
-                                    k,
-                                    map(
-                                      (f: [string, Ty, boolean]) =>
-                                        (([l, t, ,]: [string, Ty, boolean]) => _tuple(l, t))(f),
-                                      fs,
-                                    ),
-                                  ),
-                                ),
-                              }))(
-                                rowClosed(row)
-                                  ? recKey(
-                                      map(
-                                        (ifs: [number, [string, Ty, boolean]]) =>
-                                          (([i, f]: [number, [string, Ty, boolean]]) =>
-                                            (([l, , o]: [string, Ty, boolean]) =>
-                                              _tuple(o ? `${l}?` : l, kk(i)))(f))(ifs),
-                                        indexed(fs),
-                                      ),
-                                    )
-                                  : (None as Option<string>),
-                              ))(rowAll(row)))(_v)
-                        : _v._tag === "TyFn"
-                          ? (({ from: a, to: b }) =>
-                              ((_v) =>
-                                _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                                  ? (([{ value: ka }, { value: kb }]) =>
-                                      ((k: string) => ({
-                                        ...none,
-                                        key: Some(k) as Option<string>,
-                                        arrows: [
-                                          { key: k, from: a, to: b, fromKey: ka, toKey: kb },
-                                        ],
-                                      }))(`(${ka}->${kb})`))(
-                                      _v as [
-                                        Extract<
-                                          [Option<string>, Option<string>][0],
-                                          { _tag: "Some" }
-                                        >,
-                                        Extract<
-                                          [Option<string>, Option<string>][1],
-                                          { _tag: "Some" }
-                                        >,
-                                      ],
-                                    )
-                                  : none)(_tuple(kk(0), kk(1))))(_v)
-                          : none)(w);
+  const $match = w;
+  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+    return { ...none, key: Some("number") as Option<string> };
+  }
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+    return { ...none, key: Some("bool") as Option<string> };
+  }
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+    return { ...none, key: Some("string") as Option<string> };
+  }
+  if ($match._tag === "TyCon" && $match.name === "unit" && $match.args.length === 0) {
+    return { ...none, key: Some("unit") as Option<string> };
+  }
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
+    const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    if (_Map_has(name, gens)) {
+      return { ...none, bareGen: true };
+    }
+  }
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
+    const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    if (_Map_has(name, bases)) {
+      return { ...none, key: Some(name) as Option<string> };
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+    const {
+      args: [t],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    const key: Option<string> = _Option_map((k: string) => `[${k}]`, kk(0));
+    return { ...none, key: key, arrs: keyed(key, (k: string) => _tuple(k, t)) };
+  }
+  if ($match._tag === "TyCon" && $match.name === "tuple") {
+    const { args: ts } = $match;
+    const key: Option<string> = recKey(
+      map(
+        (ik: [number, Option<string>]) =>
+          (([i, k]: [number, Option<string>]) => _tuple(show(i), k))(ik),
+        indexed(kks),
+      ),
+    );
+    return { ...none, key: key, recs: keyed(key, (k: string) => _tuple(k, tupleFields(ts))) };
+  }
+  if ($match._tag === "TyCon" && $match.args.length >= 1) {
+    const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    const key: Option<string> = _Option_flatMap(
+      (k: string) =>
+        _Map_has(k, bases) || _Map_has(name, bases)
+          ? (Some(k) as Option<string>)
+          : (None as Option<string>),
+      _Option_map((ks: string[]) => `${name}<${_Str_join(",", ks)}>`, allSome(kks)),
+    );
+    return {
+      ...none,
+      key: key,
+      insts: _Option_mapOr(
+        [] as WasmVariant[],
+        (g: WasmGeneric) =>
+          _Option_mapOr(
+            [] as WasmVariant[],
+            (k: string) => [
+              {
+                key: k,
+                ctors: g.ctors,
+                inst: Some(Schemes.widenLits(ty)) as Option<Ty>,
+                env: g.env,
+              },
+            ],
+            key,
+          ),
+        _Map_get(name, gens),
+      ),
+    };
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    const fs: [string, Ty, boolean][] = rowAll(row);
+    const key: Option<string> = rowClosed(row)
+      ? recKey(
+          map(
+            (ifs: [number, [string, Ty, boolean]]) =>
+              (([i, f]: [number, [string, Ty, boolean]]) =>
+                (([l, , o]: [string, Ty, boolean]) => _tuple(o ? `${l}?` : l, kk(i)))(f))(ifs),
+            indexed(fs),
+          ),
+        )
+      : (None as Option<string>);
+    return {
+      ...none,
+      key: key,
+      recs: keyed(key, (k: string) =>
+        _tuple(
+          k,
+          map(
+            (f: [string, Ty, boolean]) => (([l, t, ,]: [string, Ty, boolean]) => _tuple(l, t))(f),
+            fs,
+          ),
+        ),
+      ),
+    };
+  }
+  if ($match._tag === "TyFn") {
+    const { from: a, to: b } = $match;
+    const $match$ = _tuple(kk(0), kk(1));
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+      const [{ value: ka }, { value: kb }] = $match$ as [
+        Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
+        Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
+      ];
+      const k: string = `(${ka}->${kb})`;
+      return {
+        ...none,
+        key: Some(k) as Option<string>,
+        arrows: [{ key: k, from: a, to: b, fromKey: ka, toKey: kb }],
+      };
+    }
+    return none;
+  }
+  return none;
 };
 const internTy = (
   ty: Ty,
@@ -588,24 +576,32 @@ export const scanTy: _Curry<
     arrs: [string, Ty][];
   }
 > = _curry(2, scanTy$);
-const sigOf$ = (ty: Ty, arity: number, bases: Map<string, number>): Option<WasmSig> =>
-  arity === 0
-    ? _Option_map(
-        (result: WasmRep) => ({ params: [] as WasmRep[], result: result }),
-        repOf(ty, bases),
-      )
-    : ((_v) =>
-        _v._tag === "TyFn"
-          ? (({ from, to }) =>
-              _Option_flatMap(
-                (r: WasmRep) =>
-                  _Option_map(
-                    (s: WasmSig) => ({ ...s, params: concat([r], s.params) }),
-                    sigOf$(to, arity - 1, bases),
-                  ),
-                repOf(from, bases),
-              ))(_v)
-          : (None as Option<WasmSig>))(ty);
+const sigOf$ = (ty: Ty, arity: number, bases: Map<string, number>): Option<WasmSig> => {
+  if (arity === 0) {
+    return _Option_map(
+      (result: WasmRep) => ({ params: [] as WasmRep[], result: result }),
+      repOf(ty, bases),
+    );
+  } else {
+    const $match = ty;
+    switch ($match._tag) {
+      case "TyFn": {
+        const { from, to } = $match;
+        return _Option_flatMap(
+          (r: WasmRep) =>
+            _Option_map(
+              (s: WasmSig) => ({ ...s, params: concat([r], s.params) }),
+              sigOf$(to, arity - 1, bases),
+            ),
+          repOf(from, bases),
+        );
+      }
+      default: {
+        return None as Option<WasmSig>;
+      }
+    }
+  }
+};
 export const sigOf: _Curry<
   [ty: Ty, arity: number, bases: Map<string, number>],
   Option<WasmSig>
@@ -718,14 +714,22 @@ export const sigIn: <A>(
     }
   },
 );
-const paramTys$ = (ty: Ty, n: number): Option<Ty[]> =>
-  n === 0
-    ? (Some([] as Ty[]) as Option<Ty[]>)
-    : ((_v) =>
-        _v._tag === "TyFn"
-          ? (({ from: a, to: b }) =>
-              _Option_map((ps: Ty[]) => concat([a], ps), paramTys$(b, n - 1)))(_v)
-          : (None as Option<Ty[]>))(ty);
+const paramTys$ = (ty: Ty, n: number): Option<Ty[]> => {
+  if (n === 0) {
+    return Some([] as Ty[]) as Option<Ty[]>;
+  } else {
+    const $match = ty;
+    switch ($match._tag) {
+      case "TyFn": {
+        const { from: a, to: b } = $match;
+        return _Option_map((ps: Ty[]) => concat([a], ps), paramTys$(b, n - 1));
+      }
+      default: {
+        return None as Option<Ty[]>;
+      }
+    }
+  }
+};
 export const paramTys: _Curry<[ty: Ty, n: number], Option<Ty[]>> = _curry(2, paramTys$);
 const payloadOf = (c: Ctor, inst: Option<Ty>, env: Map<string, Scheme>): Option<Ty[]> => {
   const n: number = length(c.fields);
@@ -891,30 +895,41 @@ const rowBudget = (row: Row, budget: number): number => {
     }
   }
 };
-const conKey = (name: string, ks: Option<string>[], bases: Map<string, number>): Option<string> =>
-  ((_v) =>
-    _v.length === 0 &&
-    (_Array_contains(name, ["number", "bool", "string", "unit"]) || _Map_has(name, bases))
-      ? (Some(name) as Option<string>)
-      : name === "tuple"
-        ? recKey(
-            map(
-              (ik: [number, Option<string>]) =>
-                (([i, k]: [number, Option<string>]) => _tuple(show(i), k))(ik),
-              indexed(ks),
-            ),
-          )
-        : _v.length === 1 && (([k]) => name === "Array")(_v)
-          ? (([k]) => _Option_map((k: string) => `[${k}]`, k))(_v)
-          : _v.length === 0
-            ? (None as Option<string>)
-            : _Option_flatMap(
-                (k: string) =>
-                  _Map_has(k, bases) || _Map_has(name, bases)
-                    ? (Some(k) as Option<string>)
-                    : (None as Option<string>),
-                _Option_map((ks: string[]) => `${name}<${_Str_join(",", ks)}>`, allSome(ks)),
-              ))(ks);
+const conKey = (name: string, ks: Option<string>[], bases: Map<string, number>): Option<string> => {
+  const $match = ks;
+  if ($match.length === 0) {
+    if (_Array_contains(name, ["number", "bool", "string", "unit"]) || _Map_has(name, bases)) {
+      return Some(name) as Option<string>;
+    }
+  }
+  {
+    if (name === "tuple") {
+      return recKey(
+        map(
+          (ik: [number, Option<string>]) =>
+            (([i, k]: [number, Option<string>]) => _tuple(show(i), k))(ik),
+          indexed(ks),
+        ),
+      );
+    }
+  }
+  if ($match.length === 1) {
+    const [k] = $match;
+    if (name === "Array") {
+      return _Option_map((k: string) => `[${k}]`, k);
+    }
+  }
+  if ($match.length === 0) {
+    return None as Option<string>;
+  }
+  return _Option_flatMap(
+    (k: string) =>
+      _Map_has(k, bases) || _Map_has(name, bases)
+        ? (Some(k) as Option<string>)
+        : (None as Option<string>),
+    _Option_map((ks: string[]) => `${name}<${_Str_join(",", ks)}>`, allSome(ks)),
+  );
+};
 const instsWalk$ = (
   ty: Ty,
   need: boolean,
@@ -1060,25 +1075,29 @@ const nestsItself = (name: string, g: WasmGeneric): boolean =>
       _Option_exists(
         (sc: Scheme) => {
           const n: number = length(c.fields);
-          return ((_v) =>
-            _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[1].value._tag === "TyCon"
-              ? (([
-                  { value: ps },
-                  {
-                    value: { args },
-                  },
-                ]) => _Array_some((p: Ty) => mentionsAt(name, args, p), ps))(
-                  _v as [
-                    Extract<[Option<Ty[]>, Option<Ty>][0], { _tag: "Some" }>,
-                    Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }>["value"],
-                        { _tag: "TyCon" }
-                      >;
-                    },
-                  ],
-                )
-              : false)(_tuple(paramTys$(sc.ty, n), dropParams(sc.ty, n)));
+          const $match = _tuple(paramTys$(sc.ty, n), dropParams(sc.ty, n));
+          if (
+            $match[0]._tag === "Some" &&
+            $match[1]._tag === "Some" &&
+            $match[1].value._tag === "TyCon"
+          ) {
+            const [
+              { value: ps },
+              {
+                value: { args },
+              },
+            ] = $match as [
+              Extract<[Option<Ty[]>, Option<Ty>][0], { _tag: "Some" }>,
+              Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }> & {
+                value: Extract<
+                  Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }>["value"],
+                  { _tag: "TyCon" }
+                >;
+              },
+            ];
+            return _Array_some((p: Ty) => mentionsAt(name, args, p), ps);
+          }
+          return false;
         },
         _Map_get(c.name, g.env),
       ),
@@ -1164,78 +1183,71 @@ export const collectTypes: <A>(
     types: Ty[],
     dicts: A,
   ) => {
-    const plain: WasmVariant[] = _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SType" &&
-          _v.params.length === 0 &&
-          _v.alias._tag === "None" &&
-          _v.aliasType._tag === "None"
-            ? (({ name, ctors }) => [
-                { key: name, ctors: ctors, inst: None as Option<Ty>, env: env },
-              ])(
-                _v as Extract<Stmt, { _tag: "SType" }> & {
-                  alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-                  aliasType: Extract<
-                    Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                    { _tag: "None" }
-                  >;
-                },
-              )
-            : ([] as WasmVariant[]))(s),
-      stmts,
-    );
+    const plain: WasmVariant[] = _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if (
+        $match._tag === "SType" &&
+        $match.params.length === 0 &&
+        $match.alias._tag === "None" &&
+        $match.aliasType._tag === "None"
+      ) {
+        const { name, ctors } = $match as Extract<Stmt, { _tag: "SType" }> & {
+          alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+          aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
+        };
+        return [{ key: name, ctors: ctors, inst: None as Option<Ty>, env: env }];
+      }
+      return [] as WasmVariant[];
+    }, stmts);
     const gens: Map<string, WasmGeneric> = _Map_fromEntries(
       concat(
         concat(
-          _Array_flatMap(
-            (s: Stmt) =>
-              ((_v) =>
-                _v._tag === "SType" &&
-                _v.params.length >= 1 &&
-                _v.alias._tag === "None" &&
-                _v.aliasType._tag === "None"
-                  ? (({ name, ctors, span: sp }) => [
-                      _tuple(name, { ctors: ctors, span: sp, env: env }),
-                    ])(
-                      _v as Extract<Stmt, { _tag: "SType" }> & {
-                        alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-                        aliasType: Extract<
-                          Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                          { _tag: "None" }
-                        >;
-                      },
-                    )
-                  : ([] as [string, WasmGeneric][]))(s),
-            stmts,
-          ),
+          _Array_flatMap((s: Stmt) => {
+            const $match = s;
+            if (
+              $match._tag === "SType" &&
+              $match.params.length >= 1 &&
+              $match.alias._tag === "None" &&
+              $match.aliasType._tag === "None"
+            ) {
+              const {
+                name,
+                ctors,
+                span: sp,
+              } = $match as Extract<Stmt, { _tag: "SType" }> & {
+                alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+                aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
+              };
+              return [_tuple(name, { ctors: ctors, span: sp, env: env })];
+            }
+            return [] as [string, WasmGeneric][];
+          }, stmts),
           map(
             (d: { name: string; ctors: Ctor[]; params: string[] }) =>
               _tuple(d.name, { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }),
             builtinDeclsFor(stmts),
           ),
         ),
-        _Array_flatMap(
-          (s: Stmt) =>
-            ((_v) =>
-              _v._tag === "SType" &&
-              _v.params.length >= 1 &&
-              _v.alias._tag === "None" &&
-              _v.aliasType._tag === "None"
-                ? (({ name, ctors, span: sp }) => [
-                    _tuple(name, { ctors: ctors, span: sp, env: builtinEnv }),
-                  ])(
-                    _v as Extract<Stmt, { _tag: "SType" }> & {
-                      alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-                      aliasType: Extract<
-                        Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                        { _tag: "None" }
-                      >;
-                    },
-                  )
-                : ([] as [string, WasmGeneric][]))(s),
-          libStmts,
-        ),
+        _Array_flatMap((s: Stmt) => {
+          const $match = s;
+          if (
+            $match._tag === "SType" &&
+            $match.params.length >= 1 &&
+            $match.alias._tag === "None" &&
+            $match.aliasType._tag === "None"
+          ) {
+            const {
+              name,
+              ctors,
+              span: sp,
+            } = $match as Extract<Stmt, { _tag: "SType" }> & {
+              alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+              aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
+            };
+            return [_tuple(name, { ctors: ctors, span: sp, env: builtinEnv })];
+          }
+          return [] as [string, WasmGeneric][];
+        }, libStmts),
       ),
     );
     const nests: Set<string> = _Set_fromArray(
@@ -1244,15 +1256,18 @@ export const collectTypes: <A>(
         _Map_keys(gens),
       ),
     );
-    const isNest: (a: WasmVariant) => boolean = (v: WasmVariant) =>
-      ((_v) =>
-        _v._tag === "Some" && _v.value._tag === "TyCon"
-          ? (({ value: { name: n } }) => _Set_has(n, nests))(
-              _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
-              },
-            )
-          : false)(v.inst);
+    const isNest: (a: WasmVariant) => boolean = (v: WasmVariant) => {
+      const $match = v.inst;
+      if ($match._tag === "Some" && $match.value._tag === "TyCon") {
+        const {
+          value: { name: n },
+        } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+        };
+        return _Set_has(n, nests);
+      }
+      return false;
+    };
     const keySet: (a: string[]) => Map<string, number> = (ks) =>
       _Map_fromEntries(map((k) => _tuple(k, -1), ks));
     const keys0: Map<string, number> = keySet(
@@ -1419,18 +1434,21 @@ export const collectTypes: <A>(
           ),
         );
         const roots: number[] = _Array_flatMap(
-          (key: Option<string>) =>
-            ((_v) =>
-              _v._tag === "Some" && _v.value._tag === "RRef"
-                ? (({ value: { base: i } }) => [i])(
-                    _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<Option<WasmRep>, { _tag: "Some" }>["value"],
-                        { _tag: "RRef" }
-                      >;
-                    },
-                  )
-                : ([] as number[]))(_Option_flatMap((k: string) => repOfKey(k, bases), key)),
+          (key: Option<string>) => {
+            const $match = _Option_flatMap((k: string) => repOfKey(k, bases), key);
+            if ($match._tag === "Some" && $match.value._tag === "RRef") {
+              const {
+                value: { base: i },
+              } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+                value: Extract<
+                  Extract<Option<WasmRep>, { _tag: "Some" }>["value"],
+                  { _tag: "RRef" }
+                >;
+              };
+              return [i];
+            }
+            return [] as number[];
+          },
           _Option_mapOr(
             [] as Option<string>[],
             (s: {
@@ -1470,26 +1488,27 @@ export const collectTypes: <A>(
             switch ($match._tag) {
               case "SExtern": {
                 const { name, module: modName } = $match;
-                return ((_v) =>
-                  _v._tag === "Some" && _v.value.word === "set"
-                    ? (({ value: { target } }) =>
-                        _Option_mapOr(
-                          [] as string[],
-                          (k: string) => [`${k}.${target}`],
-                          _Option_flatMap(
-                            (t: Ty) => tyKey(t, bases),
-                            _Option_flatMap(
-                              _Array_head,
-                              _Option_flatMap(
-                                (sc: Scheme) => paramTys$(sc.ty, 1),
-                                _Map_get(name, env),
-                              ),
-                            ),
-                          ),
-                        ))(
-                        _v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>,
-                      )
-                    : ([] as string[]))(conventionOf(modName));
+                const $match$ = conventionOf(modName);
+                if ($match$._tag === "Some" && $match$.value.word === "set") {
+                  const {
+                    value: { target },
+                  } = $match$ as Extract<
+                    Option<{ word: string; target: string }>,
+                    { _tag: "Some" }
+                  >;
+                  return _Option_mapOr(
+                    [] as string[],
+                    (k: string) => [`${k}.${target}`],
+                    _Option_flatMap(
+                      (t: Ty) => tyKey(t, bases),
+                      _Option_flatMap(
+                        _Array_head,
+                        _Option_flatMap((sc: Scheme) => paramTys$(sc.ty, 1), _Map_get(name, env)),
+                      ),
+                    ),
+                  );
+                }
+                return [] as string[];
               }
               default: {
                 return [] as string[];
@@ -1573,17 +1592,15 @@ export const collectTypes: <A>(
                   ),
                 v.ctors,
               );
-              return ((_v) =>
-                _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                  ? (([{ value: b }]) => [_tuple(b, cs)])(
-                      _v as [
-                        Extract<[Option<number>, Option<WasmCtor>][0], { _tag: "Some" }>,
-                        Extract<[Option<number>, Option<WasmCtor>][1], { _tag: "Some" }>,
-                      ],
-                    )
-                  : ([] as [number, WasmCtor[]][]))(
-                _tuple(_Map_get(v.key, bases), _Array_head(cs)),
-              );
+              const $match = _tuple(_Map_get(v.key, bases), _Array_head(cs));
+              if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+                const [{ value: b }] = $match as [
+                  Extract<[Option<number>, Option<WasmCtor>][0], { _tag: "Some" }>,
+                  Extract<[Option<number>, Option<WasmCtor>][1], { _tag: "Some" }>,
+                ];
+                return [_tuple(b, cs)];
+              }
+              return [] as [number, WasmCtor[]][];
             }, variants),
           ),
           recs: _Map_fromEntries(recList),

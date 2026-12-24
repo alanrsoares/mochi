@@ -6,6 +6,7 @@ import { paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
+import { patBinds } from "../ast/names.mochi"
 import {
   allOf,
   patConds,
@@ -50,6 +51,7 @@ import {
   CfRecord,
   CfTagTest,
   curries,
+  endsInMatch,
   FfEmpty,
   FfMember,
   FfRuntime,
@@ -71,7 +73,10 @@ import {
   PfCall,
   PfFlat,
   pipeForm,
-  tailSwitch,
+  tailForm,
+  TfIf,
+  TfOptional,
+  TfSwitch,
   setHelper,
   twinName
 } from "./forms.mochi"
@@ -398,7 +403,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // infers `p`'s type from `v` in the all-at-once overload; the curried split
     // leaves `p` unconstrained. Equivalent under `_curry`.
     let rt = bindRuntime(monad) in
-    let f = "(${genParam(param)}) => ${ctx->genLambdaBody(body)}" in
+    let f = "(${genParam(param)}) => ${ctx->genLetBody(body)}" in
     let v = ctx->genExpr(value) in
       switch ctx->bindTwin(monad) {
         | Some(raw) => "${raw}(${f}, ${v})"
@@ -512,7 +517,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
 let genDo = (ctx: Gen.GCtx, exprs) => "(() => { ${ctx->genDoSteps(exprs)} })()"
 
 let genDoSteps = (ctx: Gen.GCtx, exprs) => switch exprs {
-  | [last] => "return ${ctx->genExpr(last)};"
+  | [last] => ctx->genLeave(last)
   | [first, ...rest] => "${ctx->genExpr(first)}; ${ctx->genDoSteps(rest)}"
   | [] => ctx->throwError("empty do block")
 }
@@ -550,12 +555,26 @@ let genMember = (ctx: Gen.GCtx, e) => switch e {
 /// `const slot = root; `, or nothing for a pattern that binds nothing.
 let bindTo = (slot, root) => slot == "" ? "" : "const ${slot} = ${root}; "
 
-// Each tail leaves the arm, so a guard that fails falls through to the next arm,
-// and past the last one to `end`.
-let genLoopMatchArms = (ctx: Gen.GCtx, arms, i, root, params, end) => switch Array.get(i, arms) {
+/// One `const` for each destructuring that binds `p`, read from `view`.
+/// `[...all]` binds the whole value, not a copy.
+let bindPattern = (ctx: Gen.GCtx, p, view) =>
+  let reads = switch p {
+    | Ast.PArr([], Some(Ast.PBind(name, _)), _) => [name]
+    | Ast.PList(_, Some(Ast.PBind(name, _)), _) => [name]
+    | _ => ctx.keys->patReads(p)
+  } in
+    Str.join("", reads |> map(slot => bindTo(slot, view)))
+
+/// The arms of a match as one `if` each. `leave` prints the end of an arm, which
+/// always leaves the match, so a guard that fails falls through to the next arm,
+/// and past the last one to `end`.
+let genArms = (ctx: Gen.GCtx, arms, i, root, base, leave: Ast.MatchArm -> string, end) => switch Array.get(i, arms) {
   | None => end
-  | Some(a) => let bind = bindTo(ctx.keys->patSlot(a.pattern), root) in
-    let tail = ctx->genLoopTail(a.body, params) in
+  | Some(a) => let bind = ctx->bindPattern(
+      a.pattern,
+      ctx->armView(a.pattern, root, base)
+    ) in
+    let tail = leave(a) in
     let run = switch a.guard {
       | Some(g) => "if (${ctx->genExpr(g)}) { ${tail} }"
       | None => tail
@@ -563,38 +582,62 @@ let genLoopMatchArms = (ctx: Gen.GCtx, arms, i, root, params, end) => switch Arr
     let body = "{ ${bind}${run} }" in
     let catches = isCatchAll(a.pattern) in
       catches && Option.isNone(a.guard)
-        ? bind == "" ? tail : body
+        ? bind == "" && !declares(a.body) ? tail : body
         : let test = catches
           ? ""
           : "if (${Str.join(" && ", ctx.keys->patConds(a.pattern, root))}) " in
-          "${test}${body} ${ctx->genLoopMatchArms(arms, i + 1, root, params, end)}"
+          "${test}${body} ${ctx->genArms(arms, i + 1, root, base, leave, end)}"
 }
+
+/// Does the tail `e` start with a `const` or a `let` of a source name? Such a name
+/// would hide the outer one from the whole block.
+let declares = e => switch unblocked(e) {
+  | Ast.ELetIn(_, _, _, _, _, _) => true
+  | Ast.ELoop(_, _, _) => true
+  | _ => false
+}
+
+/// A free name for a temporary, and the context for the code under it. An arm
+/// reads the temporary in the block where its body may declare the next one.
+let withTemp = (ctx: Gen.GCtx, name) =>
+  let temp = ctx->tempName(name) in
+    (temp, { ...ctx, userNames: Set.add(temp, ctx.userNames) })
+
+/// A match on an optional field: no `Option`, and `leave` prints the end of an arm.
+/// V8 is slower on `!= null` in an `if` (ADR 0285).
+let genOptional = (ctx: Gen.GCtx, fused: Forms.FusedMatch, leave: Gen.GCtx -> Ast.Expr -> [string] -> string) =>
+  let (value, nested) = ctx->withTemp("$optional") in
+  let present = leave(nested, fused.present, [fused.binding]) in
+  let absent = leave(nested, fused.absent, []) in
+    "const ${value} = ${ctx->genMember(fused.target)}.${fused.field}; if (${value} !== undefined && ${value} !== null) { ${bindTo(fused.binding, value)}${present} } else { ${absent} }"
 
 let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) =>
   let root = ctx->tempName("$loopMatch") in
   let read = "const ${root} = ${ctx->genExpr(scrutinee)};" in
+  let leave = (a: Ast.MatchArm) => ctx->genLoopTail(a.body, params) in
     switch (ctx->fusedMatch(scrutinee, arms), sharedScan(scrutinee)) {
-      | (Some(fused), _) => let value = ctx->tempName("$optional") in
-          "{ const ${value} = ${ctx->genMember(fused.target)}.${fused.field}; if (${value} != null) { ${bindTo(fused.binding, value)}${ctx->genLoopTail(fused.present, params)} } else { ${ctx->genLoopTail(fused.absent, params)} } }"
+      | (Some(fused), _) => "{ ${ctx->genOptional(fused, (c, e, _) => c->genLoopTail(e, params))} }"
       | (_, Some((i, xs))) => let last = Array.length(arms) - 1 in
         let inBounds = ctx->genInBounds(ctx->genExpr(i), ctx->genMember(xs)) in
-        let some = ctx->genLoopMatchArms(
+        let some = ctx->genArms(
           Array.take(last, arms),
           0,
           root,
-          params,
+          None,
+          leave,
           ""
         ) in
-        let rest = ctx->genLoopMatchArms(
+        let rest = ctx->genArms(
           Array.drop(last, arms),
           0,
           root,
-          params,
+          None,
+          leave,
           ""
         ) in
           "{ if (${inBounds}) { ${read} ${some}} ${rest} }"
       | _ => let end = ctx->throwError("non-exhaustive match") in
-          "{ ${read} ${ctx->genLoopMatchArms(arms, 0, root, params, end)} }"
+          "{ ${read} ${ctx->genArms(arms, 0, root, None, leave, end)} }"
     }
 
 let loopParamNames = params => Str.join(", ", params |> map(p => p.name))
@@ -645,17 +688,17 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
     }
   | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(e)
       ? "if (${ctx->genExpr(cond)}) { ${ctx->genLoopTail(thenE, params)} } else { ${ctx->genLoopTail(elseE, params)} }"
-      : "return ${ctx->genExpr(e)};"
+      : ctx->genLeave(e)
   | Ast.ELetIn(name, _, _, value, body, _) => hasRecur(e)
       ?
         // A let-in in loop-tail position stays a JS block rather than flattening
         // into the loop body: consecutive `let _ = … in` effects and shadowing
         // rebinds would otherwise redeclare the same `const`.
         ctx->genLetBlock(name, value, ctx->genLoopTail(body, params))
-      : "return ${ctx->genExpr(e)};"
+      : ctx->genLeave(e)
   | Ast.EDo(exprs, _) => hasRecur(e)
       ? "{ ${ctx->genDoLoopTail(exprs, params)} }"
-      : "return ${ctx->genExpr(e)};"
+      : ctx->genLeave(e)
   | Ast.EMatch(scrutinee, arms, sp) => hasRecur(e)
       ? switch loopStep(e, arms, sp, params) {
         | None => ctx->genLoopMatch(scrutinee, arms, params)
@@ -668,8 +711,8 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
               ? "${head} ${rebind} continue;"
               : "${head} if (_step._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return _step.value;"
       }
-      : "return ${ctx->genExpr(e)};"
-  | _ => "return ${ctx->genExpr(e)};"
+      : ctx->genLeave(e)
+  | _ => ctx->genLeave(e)
 }
 
 // A let-in as a block around the statements `rest`, with the ADR 0035 annotation
@@ -740,9 +783,16 @@ let genLambdaBody = (ctx: Gen.GCtx, e) => switch unblocked(e) {
 
 /// The body of a `let` that binds by a function call. `tailRefs` relies on a
 /// match here being the same statements as at the end of a block.
-let genLetBody = (ctx: Gen.GCtx, e) => switch unblocked(e) {
-  | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) => "{ ${ctx->genSwitch(scrutinee, arms)} }"
-  | _ => ctx->genLambdaBody(e)
+let genLetBody = (ctx: Gen.GCtx, e) => switch ctx->genTailMatch(e) {
+  | Some(tail) => "{ ${tail} }"
+  | None => ctx->genLambdaBody(e)
+}
+
+/// `e` as the last statement of a function, in a block of its own when it is a
+/// match.
+let genLeave = (ctx: Gen.GCtx, e) => switch ctx->genTailMatch(e) {
+  | Some(tail) => "{ ${tail} }"
+  | None => "return ${ctx->genExpr(e)};"
 }
 
 // One `const` per label, reading the collapsed `$lab` record. A default is
@@ -896,27 +946,39 @@ let genLambdaBodyIn = (ctx: Gen.GCtx, e, bound, prefix) =>
           : "{ ${block}return ${Array.length(decls) == 0 ? ctx->genLambdaBody(e) : ctx->genExpr(rest)}; }"
     }
 
-// The statements for a loop or a constructor `switch` at the end of a block
-// that already binds `bound`. `None`: `e` is a value to return.
+// The statements for a loop or a match at the end of a block that already binds
+// `bound`. `None`: `e` is a value to return.
 let genBlockTail = (ctx: Gen.GCtx, e, bound) => switch e {
   | Ast.ELoop(params, body, _) => loopFitsBlock(params, bound)
       ? Some(ctx->genLoopBlock(params, body))
       : None
-  | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) => Some(
-      ctx->genSwitch(scrutinee, arms)
-    )
+  | _ => ctx->genTailMatch(e)
+}
+
+/// The statements for a match that ends a function (`tailForm`), or for a ternary
+/// around one. Its names are in blocks of their own, except the temporary.
+let genTailMatch = (ctx: Gen.GCtx, e) => switch unblocked(e) {
+  | Ast.EMatch(scrutinee, arms, _) => switch ctx->tailForm(scrutinee, arms) {
+      | Some(TfSwitch(cases)) => Some(ctx->genSwitch(scrutinee, cases))
+      | Some(TfOptional(fused)) => Some(
+          ctx->genOptional(fused, (c, e, names) =>
+            c->genFunctionTail(e, Set.fromArray(names)))
+        )
+      | Some(TfIf(split)) => Some(ctx->genIfs(scrutinee, split))
+      | None => None
+    }
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->endsInMatch(
+      thenE
+    ) || ctx->endsInMatch(elseE)
+      ? let none = Set.fromArray([]) in
+        Some(
+          "if (${ctx->genExpr(cond)}) { ${ctx->genFunctionTail(thenE, none)} } else { ${ctx->genFunctionTail(elseE, none)} }"
+        )
+      : None
   | _ => None
 }
 
-let functionPatternNames = pattern => switch pattern {
-  | Ast.PCtor(_, args, _, _) => args
-      |> Array.flatMap(p => switch p {
-        | Ast.PBind(name, _) => [name]
-        | _ => []
-      })
-  | Ast.PBind(name, _) => [name]
-  | _ => []
-}
+let armNames = (a: Ast.MatchArm) => Set.fromArray(patBinds(a.pattern))
 
 let genFunctionTail = (ctx: Gen.GCtx, e, bound) =>
   let (decls, rest, seen) = ctx->letBlockLoop(e, bound, []) in
@@ -941,8 +1003,7 @@ let genFunctionCases = (ctx: Gen.GCtx, arms, root) =>
         } in
         let slot = ctx.keys->patSlot(a.pattern) in
         let bind = bindTo(slot, root) in
-        let bound = Set.fromArray(functionPatternNames(a.pattern)) in
-          "${label} { ${bind}${ctx->genFunctionTail(a.body, bound)} }")
+          "${label} { ${bind}${ctx->genFunctionTail(a.body, armNames(a))} }")
   )
 
 /// The discriminant key a ctor `switch` reads: every arm names a ctor of one
@@ -958,14 +1019,21 @@ let switchKey = (ctx: Gen.GCtx, arms) => switch arms {
     }
 }
 
-/// A match at the end of a block, as statements.
+/// A match at the end of a block, as one `if` for each arm.
+let genIfs = (ctx: Gen.GCtx, scrutinee, arms) =>
+  let (root, nested) = ctx->withTemp("$match") in
+  let leave = (a: Ast.MatchArm) =>
+    nested->genFunctionTail(a.body, armNames(a)) in
+  let end = ctx->throwError("non-exhaustive match") in
+    "const ${root} = ${ctx->genExpr(scrutinee)}; ${nested->genArms(arms, 0, root, ctx->baseType(scrutinee), leave, end)}"
+
+/// A match at the end of a block, as a constructor `switch`.
 let genSwitch = (ctx: Gen.GCtx, scrutinee, arms) =>
-  let root = ctx->tempName("$match") in
-  let nestedCtx = { ...ctx, userNames: Set.add(root, ctx.userNames) } in
+  let (root, nested) = ctx->withTemp("$match") in
   let fallback = someOf(a => isCatchAll(a.pattern), arms)
     ? ""
     : "default: { ${ctx->throwError("non-exhaustive match")} }" in
-    "const ${root} = ${ctx->genExpr(scrutinee)}; switch (${root}.${ctx->switchKey(arms)}) { ${nestedCtx->genFunctionCases(arms, root)} ${fallback} }"
+    "const ${root} = ${ctx->genExpr(scrutinee)}; switch (${root}.${ctx->switchKey(arms)}) { ${nested->genFunctionCases(arms, root)} ${fallback} }"
 
 // The handler parameter for a catch-all pattern: bind the name, destructure a
 // record's/tuple's binds, or ignore the value.
@@ -1093,16 +1161,17 @@ let hasArrArm = arms =>
     arms
   )
 
-/// `_v` as an arm's bindings see it: cast to the arm's narrowed type when the
-/// tests do not narrow it themselves and that type refines the base. The tests just proved the cast, as they
-/// prove the `_v is T` predicate of the `match()` form.
-let armView = (ctx: Gen.GCtx, p, base) => switch base {
+/// The matched value `root` as an arm's bindings see it: cast to the arm's
+/// narrowed type when the tests do not narrow it themselves and that type refines
+/// the base. The tests just proved the cast, as they prove the `_v is T` predicate
+/// of the `match()` form.
+let armView = (ctx: Gen.GCtx, p, root, base) => switch base {
   | Some(b) when !(ctx->isShallowArm(p)) =>
     // Only a refining target: `_v as base` would close a row-polymorphic
     // `{…} & R` scrutinee and lose `R` (ADR 0034).
     let target = ctx.keys->patTarget(p, b) in
-      target == b ? "_v" : "(_v as ${target})"
-  | _ => "_v"
+      target == b ? root : "(${root} as ${target})"
+  | _ => root
 }
 
 /// Run `body` under the pattern's bindings, destructured from `view`.
@@ -1119,7 +1188,7 @@ let ternArmTest = (ctx: Gen.GCtx, p, guardOpt, base) =>
   let conds = ctx.keys->patConds(p, "_v") in
   let all = switch guardOpt {
     | Some(g) => Array.append(
-        ctx->underBinds(p, ctx->armView(p, base), "(${ctx->genExpr(g)})"),
+        ctx->underBinds(p, ctx->armView(p, "_v", base), "(${ctx->genExpr(g)})"),
         conds
       )
     | None => conds
@@ -1134,7 +1203,7 @@ let ternArms = (ctx: Gen.GCtx, arms, i, base) => switch Array.get(i, arms) {
           | "()" => body
           | param => "(${param} => ${body})(_v)"
         }
-        : "${ctx->ternArmTest(a.pattern, a.guard, base)}\n    ? ${ctx->underBinds(a.pattern, ctx->armView(a.pattern, base), body)}\n    : ${ctx->ternArms(arms, i + 1, base)}"
+        : "${ctx->ternArmTest(a.pattern, a.guard, base)}\n    ? ${ctx->underBinds(a.pattern, ctx->armView(a.pattern, "_v", base), body)}\n    : ${ctx->ternArms(arms, i + 1, base)}"
 }
 
 let genFusedMatch = (ctx: Gen.GCtx, fused: Forms.FusedMatch) =>

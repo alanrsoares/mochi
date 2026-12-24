@@ -78,17 +78,17 @@ testEach("a literal arm lowers to an equality test", [
   {
     label: "string",
     src: "let f = s => switch s { | \"a\" => 1 | _ => 0 }",
-    want: "_v === \"a\"\n    ? (1)"
+    want: "if ($match === \"a\") {  return 1; }"
   },
   {
     label: "true",
     src: "let f = b => switch b { | true => 1 | false => 0 }",
-    want: "_v === true\n    ? (1)"
+    want: "if ($match === true) {  return 1; }"
   },
   {
     label: "false",
     src: "let f = b => switch b { | true => 1 | false => 0 }",
-    want: "_v === false\n    ? (0)"
+    want: "if ($match === false) {  return 0; }"
   }
 ], c => has(c.want, js(c.src)))
 

@@ -23,10 +23,8 @@ import {
   _Map_getOr,
   _Map_keys,
   _Map_set,
-  _Option_match,
   _PMap,
   _P_MIN,
-  _Result_match,
   _Set_size,
   _curry,
   _eqHash,
@@ -67,33 +65,50 @@ import { freeInType } from "./schemes";
 import { sizedArrayErrs } from "./sized-arrays";
 import { recordedTypes, showType, tUnit, zonk } from "./types";
 import * as Types from "./types";
-const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St, IErr[]] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(st, errs)
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SExpr"
-                ? (({ value, span }) =>
-                    ((_v) =>
-                      _v._tag === "Err"
-                        ? (({ error: e }) =>
-                            inferExprStmtsFrom(ctx, rest, st, _Array_append(e, errs)))(_v)
-                        : _v._tag === "Ok"
-                          ? (({ value: [t, st1] }) =>
-                              _Result_match(
-                                unifyAt(ctx, t, tUnit, st1, span),
-                                (e) => inferExprStmtsFrom(ctx, rest, st1, _Array_append(e, errs)),
-                                (st2) => inferExprStmtsFrom(ctx, rest, st2, errs),
-                              ))(_v as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>)
-                          : (() => {
-                              throw new Error("non-exhaustive match");
-                            })())(inferExpr(ctx, value, st)))(_v)
-                : inferExprStmtsFrom(ctx, rest, st, errs))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(stmts);
+const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St, IErr[]] => {
+  const $match = stmts;
+  if ($match.length === 0) {
+    return _tuple(st, errs);
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    switch ($match$._tag) {
+      case "SExpr": {
+        const { value, span } = $match$;
+        const $match$$ = inferExpr(ctx, value, st);
+        if ($match$$._tag === "Err") {
+          const { error: e } = $match$$;
+          return inferExprStmtsFrom(ctx, rest, st, _Array_append(e, errs));
+        }
+        if ($match$$._tag === "Ok") {
+          const {
+            value: [t, st1],
+          } = $match$$ as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>;
+          const $match$$$ = unifyAt(ctx, t, tUnit, st1, span);
+          switch ($match$$$._tag) {
+            case "Err": {
+              const { error: e } = $match$$$;
+              return inferExprStmtsFrom(ctx, rest, st1, _Array_append(e, errs));
+            }
+            case "Ok": {
+              const { value: st2 } = $match$$$;
+              return inferExprStmtsFrom(ctx, rest, st2, errs);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+      default: {
+        return inferExprStmtsFrom(ctx, rest, st, errs);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * Zonk every recorded node type against the FINAL state and restore source
  * order (`recordAt` prepends). Types are only resolved
@@ -142,39 +157,47 @@ const allSameConcrete = (shown: string, uses: Ty[]): boolean => allSameConcreteF
  * the FINAL state, like `zonkRecorded` — a use recorded mid-inference is still
  * full of unsolved vars.
  */
-const resolveLetParamsFrom = (keys: string[], st: St): TypeAt[] =>
-  ((_v) =>
-    _v.length === 0
-      ? ([] as TypeAt[])
-      : _v.length >= 1
-        ? (([k, ...rest]) =>
-            ((tail) =>
-              ((uses: Ty[]) => {
-                const $match = _Array_get(0, uses);
-                switch ($match._tag) {
-                  case "None": {
-                    return tail;
-                  }
-                  case "Some": {
-                    const { value: first } = $match;
-                    return allSameConcrete(showType(first), uses)
-                      ? _Option_match(
-                          _Map_get(k, st.letSpans),
-                          () => tail,
-                          (span) => _Array_prepend({ span: span, ty: first, sym: None }, tail),
-                        )
-                      : tail;
-                  }
-                  default: {
-                    throw new Error("non-exhaustive match");
-                  }
-                }
-              })(map((t: Ty) => zonk(t, st), _Map_getOr([] as Ty[], k, st.letUses))))(
-              resolveLetParamsFrom(rest, st) as TypeAt[],
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(keys);
+const resolveLetParamsFrom = (keys: string[], st: St): TypeAt[] => {
+  const $match = keys;
+  if ($match.length === 0) {
+    return [] as TypeAt[];
+  }
+  if ($match.length >= 1) {
+    const [k, ...rest] = $match;
+    const tail = resolveLetParamsFrom(rest, st) as TypeAt[];
+    const uses: Ty[] = map((t: Ty) => zonk(t, st), _Map_getOr([] as Ty[], k, st.letUses));
+    const $match$ = _Array_get(0, uses);
+    switch ($match$._tag) {
+      case "None": {
+        return tail;
+      }
+      case "Some": {
+        const { value: first } = $match$;
+        if (allSameConcrete(showType(first), uses)) {
+          const $match$$ = _Map_get(k, st.letSpans);
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: span } = $match$$;
+              return _Array_prepend({ span: span, ty: first, sym: None }, tail);
+            }
+            case "None": {
+              return tail;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        } else {
+          return tail;
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const resolveLetParams: (st: St) => TypeAt[] = (st: St) =>
   resolveLetParamsFrom(_Map_keys(st.letSpans), st) as TypeAt[];
 const isLet: (s: Stmt) => boolean = (s: Stmt) => {
@@ -247,37 +270,38 @@ const inferProgram$ = (
       (([st2, errs1]: [St, IErr[]]) => {
         const errs2: IErr[] =
           length(errs1) === 0 ? literalErrs(after, stmts, imports.reg, st2) : errs1;
-        return ((_v) =>
-          _v.length === 0
-            ? (Ok({
-                env: after.env,
-                types: zonkRecorded(st2),
-                stmts: applyMarks(stmts, st2.marks),
-                aliases: after.aliasMap,
-                letParams: resolveLetParams(st2),
-                variants: st2.variants,
-              }) as Result<
-                {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                },
-                IErr[]
-              >)
-            : (Err(errs2) as Result<
-                {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                },
-                IErr[]
-              >))(errs2);
+        const $match = errs2;
+        if ($match.length === 0) {
+          return Ok({
+            env: after.env,
+            types: zonkRecorded(st2),
+            stmts: applyMarks(stmts, st2.marks),
+            aliases: after.aliasMap,
+            letParams: resolveLetParams(st2),
+            variants: st2.variants,
+          }) as Result<
+            {
+              env: Map<string, Scheme>;
+              types: TypeAt[];
+              stmts: Stmt[];
+              aliases: Map<string, AliasInfo>;
+              letParams: TypeAt[];
+              variants: Map<string, VariantInfo>;
+            },
+            IErr[]
+          >;
+        }
+        return Err(errs2) as Result<
+          {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          },
+          IErr[]
+        >;
       })(inferExprStmtsFrom(after, stmts, st1, errs)))(
       inferGroups(
         ctx,

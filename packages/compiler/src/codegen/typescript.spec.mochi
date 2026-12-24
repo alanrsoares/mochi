@@ -94,7 +94,7 @@ test("a tuple match in a generic binding names its guard base (ADR 0164)", () =>
       "let both = (ra, rb) => switch (ra, rb) { | (Ok(a), Ok(b)) => Ok((a, b)) | _ => Err(\"no\") }"
     )
       |> Str.contains(
-        "(_v as [Extract<([Result<A, B>, Result<C, D>])[0], { _tag: \"Ok\" }>"
+        "($match as [Extract<([Result<A, B>, Result<C, D>])[0], { _tag: \"Ok\" }>"
       )
   ))
 

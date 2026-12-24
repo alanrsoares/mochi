@@ -40,7 +40,6 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
-  _Result_match,
   _Str_endsWith,
   _curry,
   _eqHash,
@@ -193,43 +192,58 @@ export const importPaths: _Curry<[importer: string, stmts: Stmt[]], [string, str
   importPaths$,
 );
 
-const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Acc, Stamped> =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value === "done"
-      ? (Ok(acc) as Result<Acc, Stamped>)
-      : _v._tag === "Some" && _v.value === "loading"
-        ? (Err(placeless$("check", `import cycle through '${path}'`)) as Result<Acc, Stamped>)
-        : _Result_match(
-            readFile(path),
-            () => Err(placeless$("check", `cannot read module '${path}'`)) as Result<Acc, Stamped>,
-            (src) =>
-              _Result_flatMap(
-                (stmts) =>
-                  _Result_flatMap(
-                    (deps) =>
-                      Ok({
-                        state: _Map_set(path, "done", deps.state),
-                        order: _Array_append({ path: path, src: src, stmts: stmts }, deps.order),
-                      }) as Result<Acc, Stamped>,
-                    visitAll(
-                      map(([, dep]: [string, string]) => dep, importPaths$(path, stmts)),
-                      { ...acc, state: _Map_set(path, "loading", acc.state) },
-                      plugins,
-                    ),
-                  ),
-                parseModule(path, src, plugins) as Result<Stmt[], Stamped>,
-              ),
-          ))(_Map_get(path, acc.state));
-const visitAll = (paths: string[], acc: Acc, plugins: Option<HostPlugin[]>): Result<Acc, Stamped> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(acc) as Result<Acc, Stamped>)
-      : _v.length >= 1
-        ? (([path, ...rest]) =>
-            _Result_flatMap((next) => visitAll(rest, next, plugins), visit(path, acc, plugins)))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(paths);
+const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Acc, Stamped> => {
+  const $match = _Map_get(path, acc.state);
+  if ($match._tag === "Some" && $match.value === "done") {
+    return Ok(acc) as Result<Acc, Stamped>;
+  }
+  if ($match._tag === "Some" && $match.value === "loading") {
+    return Err(placeless$("check", `import cycle through '${path}'`)) as Result<Acc, Stamped>;
+  }
+  const $match$ = readFile(path);
+  switch ($match$._tag) {
+    case "Err": {
+      return Err(placeless$("check", `cannot read module '${path}'`)) as Result<Acc, Stamped>;
+    }
+    case "Ok": {
+      const { value: src } = $match$;
+      return _Result_flatMap(
+        (stmts) =>
+          _Result_flatMap(
+            (deps) =>
+              Ok({
+                state: _Map_set(path, "done", deps.state),
+                order: _Array_append({ path: path, src: src, stmts: stmts }, deps.order),
+              }) as Result<Acc, Stamped>,
+            visitAll(
+              map(([, dep]: [string, string]) => dep, importPaths$(path, stmts)),
+              { ...acc, state: _Map_set(path, "loading", acc.state) },
+              plugins,
+            ),
+          ),
+        parseModule(path, src, plugins) as Result<Stmt[], Stamped>,
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const visitAll = (
+  paths: string[],
+  acc: Acc,
+  plugins: Option<HostPlugin[]>,
+): Result<Acc, Stamped> => {
+  const $match = paths;
+  if ($match.length === 0) {
+    return Ok(acc) as Result<Acc, Stamped>;
+  }
+  if ($match.length >= 1) {
+    const [path, ...rest] = $match;
+    return _Result_flatMap((next) => visitAll(rest, next, plugins), visit(path, acc, plugins));
+  }
+  throw new Error("non-exhaustive match");
+};
 const loadGraphWith$ = (entry: string, plugins: Option<HostPlugin[]>): Result<Loaded[], Stamped> =>
   _Result_map(
     (acc: Acc) => acc.order,

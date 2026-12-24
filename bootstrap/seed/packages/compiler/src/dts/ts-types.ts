@@ -28,7 +28,6 @@ import {
   _Map_size,
   _Option_flatMap,
   _Option_map,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _PSet,
@@ -160,23 +159,31 @@ const genericNamesFrom: <A>(ids: A[], i: number, names: Map<A, string>) => Map<A
     }
   },
 );
-const primitiveTs: (name: string) => string = (name: string) =>
-  ((_v) =>
-    _v === "number"
-      ? "number"
-      : _v === "int"
-        ? "number"
-        : _v === "float"
-          ? "number"
-          : _v === "string"
-            ? "string"
-            : _v === "bool"
-              ? "boolean"
-              : _v === "unit"
-                ? "undefined"
-                : _v === "Regex"
-                  ? "RegExp"
-                  : name)(name);
+const primitiveTs: (name: string) => string = (name: string) => {
+  const $match = name;
+  if ($match === "number") {
+    return "number";
+  }
+  if ($match === "int") {
+    return "number";
+  }
+  if ($match === "float") {
+    return "number";
+  }
+  if ($match === "string") {
+    return "string";
+  }
+  if ($match === "bool") {
+    return "boolean";
+  }
+  if ($match === "unit") {
+    return "undefined";
+  }
+  if ($match === "Regex") {
+    return "RegExp";
+  }
+  return name;
+};
 const namesOf = (ts: Ty[], env: TsEnv): string =>
   _Str_join(
     ", ",
@@ -188,11 +195,16 @@ const namesOf = (ts: Ty[], env: TsEnv): string =>
  * under the bare name, which is never a row-shape key. Declaration hosts can
  * also supply nominal spellings here (ADR 0144). Empty entries fall through.
  */
-const qualifiedCon = (name: string, env: TsEnv): string =>
-  ((_v) =>
-    _v._tag === "Some" && (({ value: qual }) => qual !== "")(_v)
-      ? (({ value: qual }) => qual)(_v)
-      : primitiveTs(name))(_Map_get(name, env.recs));
+const qualifiedCon = (name: string, env: TsEnv): string => {
+  const $match = _Map_get(name, env.recs);
+  if ($match._tag === "Some") {
+    const { value: qual } = $match;
+    if (qual !== "") {
+      return qual;
+    }
+  }
+  return primitiveTs(name);
+};
 const nominal = (name: string, args: Ty[], env: TsEnv): string => {
   const shown: string = qualifiedCon(name, env);
   return length(args) === 0 ? shown : `${shown}<${namesOf(args, env)}>`;
@@ -275,56 +287,77 @@ const shapeJoined = (ts: Ty[], vars: Map<number, string>): string =>
  * Type text for a shape key. Same spelling as `tsOf` with an empty index,
  * except a closed record's fields are sorted at every depth.
  */
-const shapeType = (t: Ty, vars: Map<number, string>): string =>
-  ((_v) =>
-    _v._tag === "TyRecord"
-      ? (({ row }) =>
-          _Option_match(
-            shapeFieldsFrom(row, vars),
-            () => tsOf$(t, plainEnv(vars)),
-            (fs) => (length(fs) === 0 ? "{}" : `{ ${_Str_join("; ", _Array_sort(fs))} }`),
-          ))(_v)
-      : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-        ? (({ args: [elem] }) =>
-            ((inner: string) => arrayText(widenLits(elem), inner))(shapeType(elem, vars)))(
-            _v as Extract<Ty, { _tag: "TyCon" }>,
-          )
-        : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
-          ? (({ args: [elem] }) => `Iterable<${shapeType(elem, vars)}>`)(
-              _v as Extract<Ty, { _tag: "TyCon" }>,
-            )
-          : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-            ? (({ args: [elem] }) => `Record<string, ${shapeType(elem, vars)}>`)(
-                _v as Extract<Ty, { _tag: "TyCon" }>,
-              )
-            : _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
-              ? (({ args: [value, error] }) =>
-                  `() => Promise<Result<${shapeType(value, vars)}, ${shapeType(error, vars)}>>`)(
-                  _v as Extract<Ty, { _tag: "TyCon" }>,
-                )
-              : _v._tag === "TyCon" && _v.name === "tuple"
-                ? (({ args: elems }) => `[${shapeJoined(elems, vars)}]`)(_v)
-                : _v._tag === "TyCon"
-                  ? (({ name, args }) =>
-                      length(args) === 0
-                        ? primitiveTs(name)
-                        : `${name}<${shapeJoined(args, vars)}>`)(_v)
-                  : _v._tag === "TyOneOf"
-                    ? (({ members }) =>
-                        _Str_join(
-                          " | ",
-                          map(
-                            (m: Ty) =>
-                              ((_v) =>
-                                _v._tag === "TySingleton" && _v.base === "string"
-                                  ? (({ value }) => `"${value}"`)(_v)
-                                  : _v._tag === "TySingleton"
-                                    ? (({ value }) => value)(_v)
-                                    : shapeType(m, vars))(m),
-                            members,
-                          ),
-                        ))(_v)
-                    : tsOf$(t, plainEnv(vars)))(widenLits(t));
+const shapeType = (t: Ty, vars: Map<number, string>): string => {
+  const $match = widenLits(t);
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    const $match$ = shapeFieldsFrom(row, vars);
+    switch ($match$._tag) {
+      case "None": {
+        return tsOf$(t, plainEnv(vars));
+      }
+      case "Some": {
+        const { value: fs } = $match$;
+        return length(fs) === 0 ? "{}" : `{ ${_Str_join("; ", _Array_sort(fs))} }`;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+    const {
+      args: [elem],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    const inner: string = shapeType(elem, vars);
+    return arrayText(widenLits(elem), inner);
+  }
+  if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
+    const {
+      args: [elem],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return `Iterable<${shapeType(elem, vars)}>`;
+  }
+  if ($match._tag === "TyCon" && $match.name === "Dict" && $match.args.length === 1) {
+    const {
+      args: [elem],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return `Record<string, ${shapeType(elem, vars)}>`;
+  }
+  if ($match._tag === "TyCon" && $match.name === "Task" && $match.args.length === 2) {
+    const {
+      args: [value, error],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return `() => Promise<Result<${shapeType(value, vars)}, ${shapeType(error, vars)}>>`;
+  }
+  if ($match._tag === "TyCon" && $match.name === "tuple") {
+    const { args: elems } = $match;
+    return `[${shapeJoined(elems, vars)}]`;
+  }
+  if ($match._tag === "TyCon") {
+    const { name, args } = $match;
+    return length(args) === 0 ? primitiveTs(name) : `${name}<${shapeJoined(args, vars)}>`;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Str_join(
+      " | ",
+      map((m: Ty) => {
+        const $match$ = m;
+        if ($match$._tag === "TySingleton" && $match$.base === "string") {
+          const { value } = $match$;
+          return `"${value}"`;
+        }
+        if ($match$._tag === "TySingleton") {
+          const { value } = $match$;
+          return value;
+        }
+        return shapeType(m, vars);
+      }, members),
+    );
+  }
+  return tsOf$(t, plainEnv(vars));
+};
 const rowShapeKey$ = (row: Row, vars: Map<number, string>): Option<string> =>
   _Option_map((fs: string[]) => _Str_join("; ", _Array_sort(fs)), shapeFieldsFrom(row, vars));
 /**
@@ -347,17 +380,20 @@ const aliasNameFor = (row: Row, env: TsEnv): Option<string> =>
   _Map_size(env.recs) === 0
     ? (None as Option<string>)
     : _Option_flatMap(
-        (k: string) =>
-          ((_v) =>
-            _v._tag === "Some" && _v.value === ""
-              ? (None as Option<string>)
-              : _v._tag === "Some"
-                ? (({ value: name }) => Some(name) as Option<string>)(_v)
-                : _v._tag === "None"
-                  ? (None as Option<string>)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(_Map_get(k, env.recs)),
+        (k: string) => {
+          const $match = _Map_get(k, env.recs);
+          if ($match._tag === "Some" && $match.value === "") {
+            return None as Option<string>;
+          }
+          if ($match._tag === "Some") {
+            const { value: name } = $match;
+            return Some(name) as Option<string>;
+          }
+          if ($match._tag === "None") {
+            return None as Option<string>;
+          }
+          throw new Error("non-exhaustive match");
+        },
         rowShapeKey$(row, env.vars),
       );
 const rowAliasName$ = (row: Row, recs: Map<string, string>): Option<string> =>
@@ -452,58 +488,80 @@ const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenLits(t), env);
  * singleton types widen at this boundary just as the TS backend does.
  */
 export const tsOf: _Curry<[t: Ty, env: TsEnv], string> = _curry(2, tsOf$);
-const tsOfRaw = (t: Ty, env: TsEnv): string =>
-  ((_v) =>
-    _v._tag === "TyVar"
-      ? (({ id }) => _Option_unwrapOr("unknown", _Map_get(id, env.vars)))(_v)
-      : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-        ? (({ args: [elem] }) => ((inner: string) => arrayText(elem, inner))(tsOfRaw(elem, env)))(
-            _v as Extract<Ty, { _tag: "TyCon" }>,
-          )
-        : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
-          ? (({ args: [elem] }) => `Iterable<${tsOfRaw(elem, env)}>`)(
-              _v as Extract<Ty, { _tag: "TyCon" }>,
-            )
-          : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-            ? (({ args: [elem] }) => `Record<string, ${tsOfRaw(elem, env)}>`)(
-                _v as Extract<Ty, { _tag: "TyCon" }>,
-              )
-            : _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
-              ? (({ args: [value, error] }) =>
-                  `() => Promise<Result<${tsOfRaw(value, env)}, ${tsOfRaw(error, env)}>>`)(
-                  _v as Extract<Ty, { _tag: "TyCon" }>,
-                )
-              : _v._tag === "TyCon" && _v.name === "tuple"
-                ? (({ args: elems }) => `[${namesOf(elems, env)}]`)(_v)
-                : _v._tag === "TyCon"
-                  ? (({ name, args }) => nominal(name, args, env))(_v)
-                  : _v._tag === "TyFn"
-                    ? (({ from: fromT, to: toT }) => tsArrow(fromT, toT, env))(_v)
-                    : _v._tag === "TyRecord"
-                      ? (({ row }) => tsRow(row, env))(_v)
-                      : _v._tag === "TySingleton" && _v.base === "string"
-                        ? (({ value }) => `"${value}"`)(_v)
-                        : _v._tag === "TySingleton"
-                          ? (({ value }) => value)(_v)
-                          : _v._tag === "TyOneOf"
-                            ? (({ members }) =>
-                                _Str_join(
-                                  " | ",
-                                  map((m: Ty) => {
-                                    const text: string = tsOfRaw(m, env);
-                                    return ((_v) =>
-                                      _v._tag === "TyFn"
-                                        ? `(${text})`
-                                        : _v._tag === "TyCon" &&
-                                            _v.name === "Task" &&
-                                            _v.args.length === 2
-                                          ? `(${text})`
-                                          : text)(m);
-                                  }, members),
-                                ))(_v)
-                            : (() => {
-                                throw new Error("non-exhaustive match");
-                              })())(t);
+const tsOfRaw = (t: Ty, env: TsEnv): string => {
+  const $match = t;
+  if ($match._tag === "TyVar") {
+    const { id } = $match;
+    return _Option_unwrapOr("unknown", _Map_get(id, env.vars));
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+    const {
+      args: [elem],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    const inner: string = tsOfRaw(elem, env);
+    return arrayText(elem, inner);
+  }
+  if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
+    const {
+      args: [elem],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return `Iterable<${tsOfRaw(elem, env)}>`;
+  }
+  if ($match._tag === "TyCon" && $match.name === "Dict" && $match.args.length === 1) {
+    const {
+      args: [elem],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return `Record<string, ${tsOfRaw(elem, env)}>`;
+  }
+  if ($match._tag === "TyCon" && $match.name === "Task" && $match.args.length === 2) {
+    const {
+      args: [value, error],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return `() => Promise<Result<${tsOfRaw(value, env)}, ${tsOfRaw(error, env)}>>`;
+  }
+  if ($match._tag === "TyCon" && $match.name === "tuple") {
+    const { args: elems } = $match;
+    return `[${namesOf(elems, env)}]`;
+  }
+  if ($match._tag === "TyCon") {
+    const { name, args } = $match;
+    return nominal(name, args, env);
+  }
+  if ($match._tag === "TyFn") {
+    const { from: fromT, to: toT } = $match;
+    return tsArrow(fromT, toT, env);
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return tsRow(row, env);
+  }
+  if ($match._tag === "TySingleton" && $match.base === "string") {
+    const { value } = $match;
+    return `"${value}"`;
+  }
+  if ($match._tag === "TySingleton") {
+    const { value } = $match;
+    return value;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Str_join(
+      " | ",
+      map((m: Ty) => {
+        const text: string = tsOfRaw(m, env);
+        const $match$ = m;
+        if ($match$._tag === "TyFn") {
+          return `(${text})`;
+        }
+        if ($match$._tag === "TyCon" && $match$.name === "Task" && $match$.args.length === 2) {
+          return `(${text})`;
+        }
+        return text;
+      }, members),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * A scheme variable prints as `A`, `B`, … then `T26`. A nominal type named
  * `Tok` is not one of those letters, so it must not be treated as a hole.
@@ -1174,15 +1232,27 @@ const notePin: <A, B>(
   st: { bad: Set<A>; pins: Map<A, B> },
 ) => { bad: Set<A>; pins: Map<A, B> } = _curry(
   3,
-  <A, B>(id: A, concrete: B, st: { bad: Set<A>; pins: Map<A, B> }) =>
-    _Set_has(id, st.bad)
-      ? st
-      : _Option_match(
-          _Map_get(id, st.pins),
-          () => ({ pins: _Map_set(id, concrete, st.pins), bad: st.bad }),
-          (prev) =>
-            eq(prev, concrete) ? st : { pins: _Map_delete(id, st.pins), bad: _Set_add(id, st.bad) },
-        ),
+  <A, B>(id: A, concrete: B, st: { bad: Set<A>; pins: Map<A, B> }) => {
+    if (_Set_has(id, st.bad)) {
+      return st;
+    } else {
+      const $match = _Map_get(id, st.pins);
+      switch ($match._tag) {
+        case "None": {
+          return { pins: _Map_set(id, concrete, st.pins), bad: st.bad };
+        }
+        case "Some": {
+          const { value: prev } = $match;
+          return eq(prev, concrete)
+            ? st
+            : { pins: _Map_delete(id, st.pins), bad: _Set_add(id, st.bad) };
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  },
 );
 const mergeSubst: <A, B, C>(
   letters: A[],

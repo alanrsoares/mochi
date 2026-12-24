@@ -42,11 +42,13 @@ import { aliasNames } from "./ts-aliases";
 import { typeDeclsTs } from "./ts-decls";
 import { tsGenOpts } from "./ts-hooks";
 import { builtinTypesUsed } from "./ts-names";
-const hasJsx: (e: Expr) => boolean = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "jsx"
-      ? true
-      : anyJsx(children(e)))(e);
+const hasJsx: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "jsx") {
+    return true;
+  }
+  return anyJsx(children(e));
+};
 const anyJsx: (es: Expr[]) => boolean = (es: Expr[]) => _Array_some(hasJsx, es);
 /**
  * Helpers that this backend writes as infix operators, so a use in the AST does
@@ -84,11 +86,14 @@ const helpersUsed = (
     prim,
   );
   return filter(
-    (name: string) =>
-      ((_v) =>
-        _v.length === 2
-          ? (([, alias]) => _Str_contains(`${alias}(`, body))(_v)
-          : !_Set_has(name, infixHelpers) || _Str_contains(name, body))(_Str_split(" as ", name)),
+    (name: string) => {
+      const $match = _Str_split(" as ", name);
+      if ($match.length === 2) {
+        const [, alias] = $match;
+        return _Str_contains(`${alias}(`, body);
+      }
+      return !_Set_has(name, infixHelpers) || _Str_contains(name, body);
+    },
     _Str_contains("_tuple(", body) ? _Array_append("_tuple", found) : found,
   );
 };

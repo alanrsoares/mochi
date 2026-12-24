@@ -114,50 +114,46 @@ const showRoots: <A>(
       dicts: boolean;
       bases: Map<string, number>;
     } & A,
-  ) =>
-    ((_v) =>
-      _v._tag === "ECall" &&
-      _v.fn._tag === "ERef" &&
-      _v.args.length === 1 &&
-      (({ fn: { name: f }, args: [a] }) => f === "show" || f === "prelude:show")(
-        _v as Extract<Expr, { _tag: "ECall" }> & {
-          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-        },
-      )
-        ? (({ fn: { name: f }, args: [a] }) =>
-            concat(
-              _Option_mapOr(
-                [] as number[],
-                (r: WasmRep) => {
-                  const $match = r;
-                  switch ($match._tag) {
-                    case "RRef": {
-                      const { base: i } = $match;
-                      const reach: number[] = eqReach(all, i);
-                      return _Array_some((j: number) => !showable(all, j), reach)
-                        ? ([] as number[])
-                        : [i];
-                    }
-                    default: {
-                      return [] as number[];
-                    }
-                  }
-                },
-                _Option_flatMap(
-                  (t: Ty) => repOf(t, all.bases),
-                  _Map_get(spanKey(exprSpan(a)), tys),
-                ),
-              ),
-              showRoots(a, tys, all),
-            ))(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+  ) => {
+    const $match = e;
+    if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 1) {
+      const {
+        fn: { name: f },
+        args: [a],
+      } = $match as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      };
+      if (f === "show" || f === "prelude:show") {
+        return concat(
+          _Option_mapOr(
+            [] as number[],
+            (r: WasmRep) => {
+              const $match$ = r;
+              switch ($match$._tag) {
+                case "RRef": {
+                  const { base: i } = $match$;
+                  const reach: number[] = eqReach(all, i);
+                  return _Array_some((j: number) => !showable(all, j), reach)
+                    ? ([] as number[])
+                    : [i];
+                }
+                default: {
+                  return [] as number[];
+                }
+              }
             },
-          )
-        : _v._tag === "EPipe"
-          ? (({ left, right, fast, span: sp }) =>
-              showRoots(pipeCall(left, right, fast, sp), tys, all))(_v)
-          : _Array_flatMap((c: Expr) => showRoots(c, tys, all), children(e)))(e),
+            _Option_flatMap((t: Ty) => repOf(t, all.bases), _Map_get(spanKey(exprSpan(a)), tys)),
+          ),
+          showRoots(a, tys, all),
+        );
+      }
+    }
+    if ($match._tag === "EPipe") {
+      const { left, right, fast, span: sp } = $match;
+      return showRoots(pipeCall(left, right, fast, sp), tys, all);
+    }
+    return _Array_flatMap((c: Expr) => showRoots(c, tys, all), children(e));
+  },
 );
 const showable: <A>(
   all: {
@@ -234,14 +230,19 @@ export const withOrd: <A>(
           ((idxs: Set<number>) => ({
             ...tys,
             recs: _Map_fromEntries(marked),
-            types: map(
-              (it: [number, number[]]) =>
-                ((_v) =>
-                  _v[1].length >= 2 && (([i, [st, n, ...rest]]) => _Set_has(i, idxs))(_v)
-                    ? (([i, [st, n, ...rest]]) => concat(concat([st, n + 1], rest), [124, 0]))(_v)
-                    : (([, t]) => t)(_v))(it),
-              indexed(tys.types),
-            ),
+            types: map((it: [number, number[]]) => {
+              const $match = it;
+              if ($match[1].length >= 2) {
+                const [i, [st, n, ...rest]] = $match;
+                if (_Set_has(i, idxs)) {
+                  return concat(concat([st, n + 1], rest), [124, 0]);
+                }
+              }
+              {
+                const [, t] = $match;
+                return t;
+              }
+            }, indexed(tys.types)),
           }))(
             _Set_fromArray(
               _Array_flatMap(

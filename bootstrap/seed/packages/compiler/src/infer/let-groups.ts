@@ -144,21 +144,28 @@ const preBindGroupFrom = (
   group: Stmt[],
   env: Map<string, Scheme>,
   st: St,
-): [Map<string, Scheme>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(env, st)
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SLet"
-                ? (({ name }) =>
-                    (([v, st1]: [Ty, St]) =>
-                      preBindGroupFrom(rest, _Map_set(name, mono(v), env), st1))(freshVar(st)))(_v)
-                : preBindGroupFrom(rest, env, st))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(group);
+): [Map<string, Scheme>, St] => {
+  const $match = group;
+  if ($match.length === 0) {
+    return _tuple(env, st);
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    switch ($match$._tag) {
+      case "SLet": {
+        const { name } = $match$;
+        return (([v, st1]: [Ty, St]) => preBindGroupFrom(rest, _Map_set(name, mono(v), env), st1))(
+          freshVar(st),
+        );
+      }
+      default: {
+        return preBindGroupFrom(rest, env, st);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const openGroup$ = (ctx: Ctx, group: Stmt[], st: St): [Ctx, St] =>
   (([env, st1]: [Map<string, Scheme>, St]) => {
     const names: string[] = _Array_flatMap((s: Stmt) => {
@@ -185,19 +192,26 @@ export const openGroup: _Curry<[ctx: Ctx, group: Stmt[], st: St], [Ctx, St]> = _
 );
 const dropGroupFrom: <A>(group: Stmt[], env: Map<string, A>) => Map<string, A> = _curry(
   2,
-  <A>(group: Stmt[], env: Map<string, A>) =>
-    ((_v) =>
-      _v.length === 0
-        ? env
-        : _v.length >= 1
-          ? (([s, ...rest]) =>
-              ((_v) =>
-                _v._tag === "SLet"
-                  ? (({ name }) => dropGroupFrom(rest, _Map_delete(name, env)))(_v)
-                  : dropGroupFrom(rest, env))(s))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(group),
+  <A>(group: Stmt[], env: Map<string, A>) => {
+    const $match = group;
+    if ($match.length === 0) {
+      return env;
+    }
+    if ($match.length >= 1) {
+      const [s, ...rest] = $match;
+      const $match$ = s;
+      switch ($match$._tag) {
+        case "SLet": {
+          const { name } = $match$;
+          return dropGroupFrom(rest, _Map_delete(name, env));
+        }
+        default: {
+          return dropGroupFrom(rest, env);
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const generalizeGroupFrom = (
   group: Stmt[],
@@ -206,71 +220,84 @@ const generalizeGroupFrom = (
   env: Map<string, Scheme>,
   names: string[],
   st: St,
-): Map<string, Scheme> =>
-  ((_v) =>
-    _v.length === 0
-      ? env
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SLet"
-                ? (({ name, annot }) =>
-                    _Option_match(
-                      _Map_get(name, bodyTypes),
-                      () =>
-                        generalizeGroupFrom(
-                          rest,
-                          bodyTypes,
-                          preEnv,
-                          _Option_match(
-                            _Map_get(name, preEnv),
-                            () => env,
-                            (sc) => _Map_set(name, sc, env),
-                          ),
-                          names,
-                          st,
-                        ),
-                      (t) => {
-                        const widen: boolean = _Option_match(
-                          annot,
-                          () => true,
-                          () => false,
-                        );
-                        return generalizeGroupFrom(
-                          rest,
-                          bodyTypes,
-                          preEnv,
-                          _Map_set(name, generalizeOver(env, names, t, st, widen), env),
-                          names,
-                          st,
-                        );
-                      },
-                    ))(_v)
-                : generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, st))(s))(_v)
-        : (() => {
+): Map<string, Scheme> => {
+  const $match = group;
+  if ($match.length === 0) {
+    return env;
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    switch ($match$._tag) {
+      case "SLet": {
+        const { name, annot } = $match$;
+        const $match$$ = _Map_get(name, bodyTypes);
+        switch ($match$$._tag) {
+          case "Some": {
+            const { value: t } = $match$$;
+            const widen: boolean = _Option_match(
+              annot,
+              () => true,
+              () => false,
+            );
+            return generalizeGroupFrom(
+              rest,
+              bodyTypes,
+              preEnv,
+              _Map_set(name, generalizeOver(env, names, t, st, widen), env),
+              names,
+              st,
+            );
+          }
+          case "None": {
+            return generalizeGroupFrom(
+              rest,
+              bodyTypes,
+              preEnv,
+              _Option_match(
+                _Map_get(name, preEnv),
+                () => env,
+                (sc) => _Map_set(name, sc, env),
+              ),
+              names,
+              st,
+            );
+          }
+          default: {
             throw new Error("non-exhaustive match");
-          })())(group);
+          }
+        }
+      }
+      default: {
+        return generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, st);
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const noteGroupLets = (
   group: Stmt[],
   letOwner: Map<string, SpanAt>,
   st: St,
-): [Map<string, SpanAt>, St] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(letOwner, st)
-      : _v.length >= 1
-        ? (([s, ...rest]) =>
-            ((_v) =>
-              _v._tag === "SLet" && (({ name, value }) => !_Str_startsWith("$", name))(_v)
-                ? (({ name, value }) =>
-                    ((sp: SpanAt) =>
-                      noteGroupLets(rest, _Map_set(name, sp, letOwner), noteLet(sp, st)))(
-                      exprSpan(value),
-                    ))(_v)
-                : noteGroupLets(rest, letOwner, st))(s))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(group);
+): [Map<string, SpanAt>, St] => {
+  const $match = group;
+  if ($match.length === 0) {
+    return _tuple(letOwner, st);
+  }
+  if ($match.length >= 1) {
+    const [s, ...rest] = $match;
+    const $match$ = s;
+    if ($match$._tag === "SLet") {
+      const { name, value } = $match$;
+      if (!_Str_startsWith("$", name)) {
+        const sp: SpanAt = exprSpan(value);
+        return noteGroupLets(rest, _Map_set(name, sp, letOwner), noteLet(sp, st));
+      }
+    }
+    return noteGroupLets(rest, letOwner, st);
+  }
+  throw new Error("non-exhaustive match");
+};
 const closeGroup$ = (
   ctx: Ctx,
   inner: Ctx,

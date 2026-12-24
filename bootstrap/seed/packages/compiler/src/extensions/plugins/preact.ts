@@ -10,7 +10,6 @@ import {
   Ok,
   Some,
   _Array_get,
-  _Option_match,
   _Result_flatMap,
   _Result_map,
   _curry,
@@ -54,19 +53,20 @@ const inferArgs: <A, B, C, D>(
   inferExpr: (a: A, b: B) => Result<[C, B], D>,
 ) => Result<B, D> = _curry(
   3,
-  <A, B, C, D>(args: A[], st: B, inferExpr: (a: A, b: B) => Result<[C, B], D>) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<B, D>)
-        : _v.length >= 1
-          ? (([arg, ...rest]) =>
-              _Result_flatMap(
-                ([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr),
-                inferExpr(arg, st),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(args),
+  <A, B, C, D>(args: A[], st: B, inferExpr: (a: A, b: B) => Result<[C, B], D>) => {
+    const $match = args;
+    if ($match.length === 0) {
+      return Ok(st) as Result<B, D>;
+    }
+    if ($match.length >= 1) {
+      const [arg, ...rest] = $match;
+      return _Result_flatMap(
+        ([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr),
+        inferExpr(arg, st),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const inferUseState: <A, B, C, D>(
   fn: Expr,
@@ -80,23 +80,33 @@ const inferUseState: <A, B, C, D>(
     args: A[],
     st: B,
     api: { inferExpr: (a: A, b: B) => Result<[Ty, St], C> } & D,
-  ) =>
-    isRef(fn, "useState") && length(args) === 1
-      ? _Option_match(
-          _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>,
-          (init) =>
-            _Result_map(
-              ([state, st1]: [Ty, St]) => {
-                const value: Ty = widenLits(zonk(state, st1));
-                return Some(
-                  _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st1),
-                ) as Option<[Ty, St]>;
-              },
-              api.inferExpr(init, st),
-            ),
-        )
-      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>),
+  ) => {
+    if (isRef(fn, "useState") && length(args) === 1) {
+      const $match = _Array_get(0, args);
+      switch ($match._tag) {
+        case "None": {
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>;
+        }
+        case "Some": {
+          const { value: init } = $match;
+          return _Result_map(
+            ([state, st1]: [Ty, St]) => {
+              const value: Ty = widenLits(zonk(state, st1));
+              return Some(
+                _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st1),
+              ) as Option<[Ty, St]>;
+            },
+            api.inferExpr(init, st),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>;
+    }
+  },
 );
 const inferUseLazyState: <A, B, C, D, E>(
   fn: Expr,
@@ -116,28 +126,38 @@ const inferUseLazyState: <A, B, C, D, E>(
       unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<St, C>;
       inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, B], C>;
     } & E,
-  ) =>
-    isRef(fn, "useLazyState") && length(args) === 1
-      ? _Option_match(
-          _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>,
-          (thunk) =>
-            (([state, st1]: [Ty, { next: number } & D]) =>
-              _Result_flatMap(
-                ([thunkT, st2]: [A, B]) =>
-                  _Result_map(
-                    (st3: St) => {
-                      const value: Ty = widenLits(zonk(state, st3));
-                      return Some(
-                        _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st3),
-                      ) as Option<[Ty, St]>;
-                    },
-                    api.unify(thunkT, tArrow(tUnit, state), st2, exprSpan(thunk)),
-                  ),
-                api.inferExpr(thunk, st1),
-              ))(freshVar(st)),
-        )
-      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>),
+  ) => {
+    if (isRef(fn, "useLazyState") && length(args) === 1) {
+      const $match = _Array_get(0, args);
+      switch ($match._tag) {
+        case "None": {
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>;
+        }
+        case "Some": {
+          const { value: thunk } = $match;
+          return (([state, st1]: [Ty, { next: number } & D]) =>
+            _Result_flatMap(
+              ([thunkT, st2]: [A, B]) =>
+                _Result_map(
+                  (st3: St) => {
+                    const value: Ty = widenLits(zonk(state, st3));
+                    return Some(
+                      _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st3),
+                    ) as Option<[Ty, St]>;
+                  },
+                  api.unify(thunkT, tArrow(tUnit, state), st2, exprSpan(thunk)),
+                ),
+              api.inferExpr(thunk, st1),
+            ))(freshVar(st));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>;
+    }
+  },
 );
 const inferUseRef: <A, B, C, D>(
   fn: Expr,
@@ -151,21 +171,31 @@ const inferUseRef: <A, B, C, D>(
     args: A[],
     st: B,
     api: { inferExpr: (a: A, b: B) => Result<[Ty, St], C> } & D,
-  ) =>
-    isRef(fn, "useRef") && length(args) === 1
-      ? _Option_match(
-          _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>,
-          (init) =>
-            _Result_map(
-              ([state, st1]: [Ty, St]) =>
-                Some(
-                  _tuple(tRecord(rExtend("current", zonk(state, st1), RowEmpty as Row)), st1),
-                ) as Option<[Ty, St]>,
-              api.inferExpr(init, st),
-            ),
-        )
-      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>),
+  ) => {
+    if (isRef(fn, "useRef") && length(args) === 1) {
+      const $match = _Array_get(0, args);
+      switch ($match._tag) {
+        case "None": {
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>;
+        }
+        case "Some": {
+          const { value: init } = $match;
+          return _Result_map(
+            ([state, st1]: [Ty, St]) =>
+              Some(
+                _tuple(tRecord(rExtend("current", zonk(state, st1), RowEmpty as Row)), st1),
+              ) as Option<[Ty, St]>,
+            api.inferExpr(init, st),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>;
+    }
+  },
 );
 const inferDeps: <A, B, E, F>(
   args: Expr[],
@@ -255,37 +285,45 @@ const inferEffectLike: <A, D, E, F>(
       inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, { next: number } & E], BoundErr>;
     } & F,
     name: string,
-  ) =>
-    isRef(fn, name) && length(args) >= 1
-      ? _Option_match(
-          _Array_get(0, args),
-          () => Ok(None) as Result<Option<[Ty, { next: number } & D]>, BoundErr>,
-          (effect) =>
-            (([cleanup, st1]: [Ty, { next: number } & D]) =>
-              _Result_flatMap(
-                ([effectT, st2]: [A, { next: number } & E]) =>
-                  _Result_flatMap(
-                    (st3: { next: number } & D) =>
-                      length(args) === 1
-                        ? (([dep, st4]: [Ty, { next: number } & D]) =>
-                            Ok(
-                              Some(_tuple(tArrow(arrOf(dep), tUnit), st4)) as Option<
-                                [Ty, { next: number } & D]
-                              >,
-                            ) as Result<Option<[Ty, { next: number } & D]>, BoundErr>)(
-                            freshVar(st3),
-                          )
-                        : _Result_map(
-                            (st4: { next: number } & D) =>
-                              Some(_tuple(tUnit, st4)) as Option<[Ty, { next: number } & D]>,
-                            inferDeps(args, st3, api, name),
-                          ),
-                    api.unify(effectT, tArrow(tUnit, cleanup), st2, exprSpan(effect)),
-                  ),
-                api.inferExpr(effect, st1),
-              ))(freshVar(st)),
-        )
-      : (Ok(None) as Result<Option<[Ty, { next: number } & D]>, BoundErr>),
+  ) => {
+    if (isRef(fn, name) && length(args) >= 1) {
+      const $match = _Array_get(0, args);
+      switch ($match._tag) {
+        case "None": {
+          return Ok(None) as Result<Option<[Ty, { next: number } & D]>, BoundErr>;
+        }
+        case "Some": {
+          const { value: effect } = $match;
+          return (([cleanup, st1]: [Ty, { next: number } & D]) =>
+            _Result_flatMap(
+              ([effectT, st2]: [A, { next: number } & E]) =>
+                _Result_flatMap(
+                  (st3: { next: number } & D) =>
+                    length(args) === 1
+                      ? (([dep, st4]: [Ty, { next: number } & D]) =>
+                          Ok(
+                            Some(_tuple(tArrow(arrOf(dep), tUnit), st4)) as Option<
+                              [Ty, { next: number } & D]
+                            >,
+                          ) as Result<Option<[Ty, { next: number } & D]>, BoundErr>)(freshVar(st3))
+                      : _Result_map(
+                          (st4: { next: number } & D) =>
+                            Some(_tuple(tUnit, st4)) as Option<[Ty, { next: number } & D]>,
+                          inferDeps(args, st3, api, name),
+                        ),
+                  api.unify(effectT, tArrow(tUnit, cleanup), st2, exprSpan(effect)),
+                ),
+              api.inferExpr(effect, st1),
+            ))(freshVar(st));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return Ok(None) as Result<Option<[Ty, { next: number } & D]>, BoundErr>;
+    }
+  },
 );
 const inferUseCallback: <C>(
   fn: Expr,
@@ -305,29 +343,39 @@ const inferUseCallback: <C>(
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
     } & C,
-  ) =>
-    isRef(fn, "useCallback") && length(args) >= 1
-      ? _Option_match(
-          _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>,
-          (callback) =>
-            _Result_flatMap(
-              ([callbackT, st1]: [Ty, St]) =>
-                length(args) === 1
-                  ? (([dep, st2]: [Ty, St]) =>
-                      Ok(
-                        Some(_tuple(tArrow(arrOf(dep), zonk(callbackT, st2)), st2)) as Option<
-                          [Ty, St]
-                        >,
-                      ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st1))
-                  : _Result_map(
-                      (st2: St) => Some(_tuple(zonk(callbackT, st2), st2)) as Option<[Ty, St]>,
-                      inferDeps(args, st1, api, "useCallback"),
-                    ),
-              api.inferExpr(callback, st),
-            ),
-        )
-      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>),
+  ) => {
+    if (isRef(fn, "useCallback") && length(args) >= 1) {
+      const $match = _Array_get(0, args);
+      switch ($match._tag) {
+        case "None": {
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+        }
+        case "Some": {
+          const { value: callback } = $match;
+          return _Result_flatMap(
+            ([callbackT, st1]: [Ty, St]) =>
+              length(args) === 1
+                ? (([dep, st2]: [Ty, St]) =>
+                    Ok(
+                      Some(_tuple(tArrow(arrOf(dep), zonk(callbackT, st2)), st2)) as Option<
+                        [Ty, St]
+                      >,
+                    ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st1))
+                : _Result_map(
+                    (st2: St) => Some(_tuple(zonk(callbackT, st2), st2)) as Option<[Ty, St]>,
+                    inferDeps(args, st1, api, "useCallback"),
+                  ),
+            api.inferExpr(callback, st),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+    }
+  },
 );
 const inferUseMemo: <A, D, E>(
   fn: Expr,
@@ -347,34 +395,44 @@ const inferUseMemo: <A, D, E>(
       unify: (a: A, b: Ty, c: { next: number } & D, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[A, { next: number } & D], BoundErr>;
     } & E,
-  ) =>
-    isRef(fn, "useMemo") && length(args) >= 1
-      ? _Option_match(
-          _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>,
-          (thunk) =>
-            (([value, st1]: [Ty, St]) =>
-              _Result_flatMap(
-                ([thunkT, st2]: [A, { next: number } & D]) =>
-                  _Result_flatMap(
-                    (st3: St) =>
-                      length(args) === 1
-                        ? (([dep, st4]: [Ty, St]) =>
-                            Ok(
-                              Some(_tuple(tArrow(arrOf(dep), zonk(value, st4)), st4)) as Option<
-                                [Ty, St]
-                              >,
-                            ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st3))
-                        : _Result_map(
-                            (st4: St) => Some(_tuple(zonk(value, st4), st4)) as Option<[Ty, St]>,
-                            inferDeps(args, st3, api, "useMemo"),
-                          ),
-                    api.unify(thunkT, tArrow(tUnit, value), st2, exprSpan(thunk)),
-                  ),
-                api.inferExpr(thunk, st1),
-              ))(freshVar(st)),
-        )
-      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>),
+  ) => {
+    if (isRef(fn, "useMemo") && length(args) >= 1) {
+      const $match = _Array_get(0, args);
+      switch ($match._tag) {
+        case "None": {
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+        }
+        case "Some": {
+          const { value: thunk } = $match;
+          return (([value, st1]: [Ty, St]) =>
+            _Result_flatMap(
+              ([thunkT, st2]: [A, { next: number } & D]) =>
+                _Result_flatMap(
+                  (st3: St) =>
+                    length(args) === 1
+                      ? (([dep, st4]: [Ty, St]) =>
+                          Ok(
+                            Some(_tuple(tArrow(arrOf(dep), zonk(value, st4)), st4)) as Option<
+                              [Ty, St]
+                            >,
+                          ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st3))
+                      : _Result_map(
+                          (st4: St) => Some(_tuple(zonk(value, st4), st4)) as Option<[Ty, St]>,
+                          inferDeps(args, st3, api, "useMemo"),
+                        ),
+                  api.unify(thunkT, tArrow(tUnit, value), st2, exprSpan(thunk)),
+                ),
+              api.inferExpr(thunk, st1),
+            ))(freshVar(st));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+    }
+  },
 );
 const inferHookDeps: <A, B, C, D, E>(
   fn: Expr,
@@ -444,74 +502,122 @@ export const inferPreactCall: <A, D>(
     } & D,
   ) =>
     _Result_flatMap(
-      (first) =>
-        _Option_match(
-          first,
-          () =>
-            _Result_flatMap(
-              (lazy) =>
-                _Option_match(
-                  lazy,
-                  () =>
-                    _Result_flatMap(
-                      (ref) =>
-                        _Option_match(
-                          ref,
-                          () =>
-                            _Result_flatMap(
-                              (effect) =>
-                                _Option_match(
-                                  effect,
-                                  () =>
-                                    _Result_flatMap(
-                                      (layout) =>
-                                        _Option_match(
-                                          layout,
-                                          () =>
-                                            _Result_flatMap(
-                                              (callback) =>
-                                                _Option_match(
-                                                  callback,
-                                                  () =>
-                                                    _Result_flatMap(
-                                                      (memo) =>
-                                                        _Option_match(
-                                                          memo,
-                                                          () => inferHookDeps(fn, args, st, api),
-                                                          () =>
-                                                            Ok(memo) as Result<
-                                                              Option<[Ty, St]>,
-                                                              BoundErr
-                                                            >,
-                                                        ),
-                                                      inferUseMemo(fn, args, st, api),
-                                                    ),
-                                                  () =>
-                                                    Ok(callback) as Result<
+      (first) => {
+        const $match = first;
+        switch ($match._tag) {
+          case "Some": {
+            return Ok(first) as Result<Option<[Ty, St]>, BoundErr>;
+          }
+          case "None": {
+            return _Result_flatMap(
+              (lazy) => {
+                const $match$ = lazy;
+                switch ($match$._tag) {
+                  case "Some": {
+                    return Ok(lazy) as Result<Option<[Ty, St]>, BoundErr>;
+                  }
+                  case "None": {
+                    return _Result_flatMap(
+                      (ref) => {
+                        const $match$$ = ref;
+                        switch ($match$$._tag) {
+                          case "Some": {
+                            return Ok(ref) as Result<Option<[Ty, St]>, BoundErr>;
+                          }
+                          case "None": {
+                            return _Result_flatMap(
+                              (effect) => {
+                                const $match$$$ = effect;
+                                switch ($match$$$._tag) {
+                                  case "Some": {
+                                    return Ok(effect) as Result<Option<[Ty, St]>, BoundErr>;
+                                  }
+                                  case "None": {
+                                    return _Result_flatMap(
+                                      (layout) => {
+                                        const $match$$$$ = layout;
+                                        switch ($match$$$$._tag) {
+                                          case "Some": {
+                                            return Ok(layout) as Result<Option<[Ty, St]>, BoundErr>;
+                                          }
+                                          case "None": {
+                                            return _Result_flatMap(
+                                              (callback) => {
+                                                const $match$$$$$ = callback;
+                                                switch ($match$$$$$._tag) {
+                                                  case "Some": {
+                                                    return Ok(callback) as Result<
                                                       Option<[Ty, St]>,
                                                       BoundErr
-                                                    >,
-                                                ),
+                                                    >;
+                                                  }
+                                                  case "None": {
+                                                    return _Result_flatMap(
+                                                      (memo) => {
+                                                        const $match$$$$$$ = memo;
+                                                        switch ($match$$$$$$._tag) {
+                                                          case "Some": {
+                                                            return Ok(memo) as Result<
+                                                              Option<[Ty, St]>,
+                                                              BoundErr
+                                                            >;
+                                                          }
+                                                          case "None": {
+                                                            return inferHookDeps(fn, args, st, api);
+                                                          }
+                                                          default: {
+                                                            throw new Error("non-exhaustive match");
+                                                          }
+                                                        }
+                                                      },
+                                                      inferUseMemo(fn, args, st, api),
+                                                    );
+                                                  }
+                                                  default: {
+                                                    throw new Error("non-exhaustive match");
+                                                  }
+                                                }
+                                              },
                                               inferUseCallback(fn, args, st, api),
-                                            ),
-                                          () => Ok(layout) as Result<Option<[Ty, St]>, BoundErr>,
-                                        ),
+                                            );
+                                          }
+                                          default: {
+                                            throw new Error("non-exhaustive match");
+                                          }
+                                        }
+                                      },
                                       inferEffectLike(fn, args, st, api, "useLayoutEffect"),
-                                    ),
-                                  () => Ok(effect) as Result<Option<[Ty, St]>, BoundErr>,
-                                ),
+                                    );
+                                  }
+                                  default: {
+                                    throw new Error("non-exhaustive match");
+                                  }
+                                }
+                              },
                               inferEffectLike(fn, args, st, api, "useEffect"),
-                            ),
-                          () => Ok(ref) as Result<Option<[Ty, St]>, BoundErr>,
-                        ),
+                            );
+                          }
+                          default: {
+                            throw new Error("non-exhaustive match");
+                          }
+                        }
+                      },
                       inferUseRef(fn, args, st, api),
-                    ),
-                  () => Ok(lazy) as Result<Option<[Ty, St]>, BoundErr>,
-                ),
+                    );
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              },
               inferUseLazyState(fn, args, st, api),
-            ),
-          () => Ok(first) as Result<Option<[Ty, St]>, BoundErr>,
-        ),
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      },
       inferUseState(fn, args, st, api),
     ),
 );

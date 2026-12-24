@@ -11,7 +11,6 @@ import {
   _Map_set,
   _Map_size,
   _Option_isSome,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -62,62 +61,86 @@ const markedPipe = (call: Expr, origin: string): Expr => {
     }
   }
 };
-const withMarks = (marks: Map<string, string>, e: Expr): Expr =>
-  ((_v) =>
-    _v._tag === "ELetBind"
-      ? (({ param, paramSpan: psp, monad, value, body, span: sp }) =>
-          Ast.ELetBind(
-            param,
-            psp,
-            _Option_unwrapOr(monad, _Map_get(spanKey(sp), marks)),
-            value,
-            body,
-            sp,
-          ))(_v)
-      : _v._tag === "EField"
-        ? (({ target, name, optional, span: sp }) =>
-            ((_v) =>
-              _v._tag === "Some" && _v.value === "swizzle"
-                ? swizzleCall(target, name, sp)
-                : ((found) => Ast.EField(target, name, optional || _Option_isSome(found), sp))(_v))(
-              _Map_get(spanKey(sp), marks),
-            ))(_v)
-        : _v._tag === "ERecord" && _v.spread._tag === "Some"
-          ? ((record) =>
-              (({ span: sp }) => (_Map_has(spanKey(sp), marks) ? updateCall(record, sp) : record))(
-                record,
-              ))(
-              _v as Extract<Expr, { _tag: "ERecord" }> & {
-                spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
-              },
-            )
-          : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "op"
-            ? (({ fn, args, span: sp }) =>
-                Ast.ECall(
-                  fn,
-                  args,
-                  Some(_Option_unwrapOr("op", _Map_get(spanKey(sp), marks))) as Option<string>,
-                  sp,
-                ))(
-                _v as Extract<Expr, { _tag: "ECall" }> & {
-                  origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-                },
-              )
-            : _v._tag === "ECall" && _v.origin._tag === "None"
-              ? (({ fn, args, span: sp }) => Ast.ECall(fn, args, _Map_get(spanKey(sp), marks), sp))(
-                  _v as Extract<Expr, { _tag: "ECall" }> & {
-                    origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-                  },
-                )
-              : _v._tag === "EPipe"
-                ? ((pipe) =>
-                    (({ left, right, fast, span: sp }) =>
-                      _Option_match(
-                        _Map_get(spanKey(sp), marks),
-                        () => pipe,
-                        (origin) => markedPipe(pipeAsCall(left, right, fast, sp), origin),
-                      ))(pipe))(_v)
-                : ((other) => other)(_v))(mapChildren(e, (x: Expr) => withMarks(marks, x)));
+const withMarks = (marks: Map<string, string>, e: Expr): Expr => {
+  const $match = mapChildren(e, (x: Expr) => withMarks(marks, x));
+  if ($match._tag === "ELetBind") {
+    const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
+    return Ast.ELetBind(
+      param,
+      psp,
+      _Option_unwrapOr(monad, _Map_get(spanKey(sp), marks)),
+      value,
+      body,
+      sp,
+    );
+  }
+  if ($match._tag === "EField") {
+    const { target, name, optional, span: sp } = $match;
+    const $match$ = _Map_get(spanKey(sp), marks);
+    if ($match$._tag === "Some" && $match$.value === "swizzle") {
+      return swizzleCall(target, name, sp);
+    }
+    {
+      const found = $match$;
+      return Ast.EField(target, name, optional || _Option_isSome(found), sp);
+    }
+  }
+  if ($match._tag === "ERecord" && $match.spread._tag === "Some") {
+    const { span: sp } = $match as Extract<Expr, { _tag: "ERecord" }> & {
+      spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
+    };
+    const record = $match as Extract<Expr, { _tag: "ERecord" }> & {
+      spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
+    };
+    return _Map_has(spanKey(sp), marks) ? updateCall(record, sp) : record;
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "op") {
+    const {
+      fn,
+      args,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    return Ast.ECall(
+      fn,
+      args,
+      Some(_Option_unwrapOr("op", _Map_get(spanKey(sp), marks))) as Option<string>,
+      sp,
+    );
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+    const {
+      fn,
+      args,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    return Ast.ECall(fn, args, _Map_get(spanKey(sp), marks), sp);
+  }
+  if ($match._tag === "EPipe") {
+    const { left, right, fast, span: sp } = $match;
+    const pipe = $match;
+    const $match$ = _Map_get(spanKey(sp), marks);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: origin } = $match$;
+        return markedPipe(pipeAsCall(left, right, fast, sp), origin);
+      }
+      case "None": {
+        return pipe;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  {
+    const other = $match;
+    return other;
+  }
+};
 const applyMarks$ = (stmts: Stmt[], marks: Map<string, string>): Stmt[] =>
   _Map_size(marks) === 0 ? stmts : mapStmtExprs((e: Expr) => withMarks(marks, e), stmts);
 export const applyMarks: _Curry<[stmts: Stmt[], marks: Map<string, string>], Stmt[]> = _curry(

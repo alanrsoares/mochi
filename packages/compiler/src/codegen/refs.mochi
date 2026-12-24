@@ -20,6 +20,7 @@ import {
   FfMember,
   FfRuntime,
   fieldForm,
+  fusedMatch,
   mapHelper,
   matchForm,
   matchLib,
@@ -32,7 +33,7 @@ import {
   PfFlat,
   pipeForm,
   setHelper,
-  tailSwitch,
+  tailForm,
   twinName
 } from "./forms.mochi"
 import { declHelpers } from "./decls.mochi"
@@ -61,17 +62,47 @@ let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) => switch ctx->twinName(fn, argc
       |> Option.mapOr(acc, raw => Set.add(raw, acc))
 }
 
-/// `exprRefs` for the body of a function or a `let`. A match there is a `switch`
-/// (`tailSwitch`), so it calls no dispatch helper, and its arms end the same way.
-/// A match that goes on with a loop is the loop's.
-let tailRefs = (ctx: Gen.GCtx, e, acc) => switch unblocked(e) {
-  | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) && !someOf(a => hasRecur(a.body), arms) => Array.reduce(
-      (r, a) => ctx->tailRefs(a.body, r),
-      ctx->exprRefs(scrutinee, acc),
+/// `exprRefs` for the body of a function or a `let`. A match that goes on with a
+/// loop is the loop's.
+let tailRefs = (ctx: Gen.GCtx, e, acc) =>
+  hasRecur(e) ? ctx->exprRefs(e, acc) : ctx->stmtRefs(e, acc)
+
+/// `exprRefs` for a tail that prints as statements. A match there (`tailForm`)
+/// calls no dispatch helper, and its arms end the same way.
+let stmtRefs = (ctx: Gen.GCtx, e, acc) => switch unblocked(e) {
+  | Ast.EMatch(scrutinee, arms, _) when Option.isSome(ctx->tailForm(scrutinee, arms)) => Array.reduce(
+      (r, a) => ctx->stmtRefs(a.body, ctx->guardRefs(a, r)),
+      ctx->scrutineeRefs(scrutinee, arms, acc),
       arms
+    )
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->stmtRefs(
+      elseE,
+      ctx->stmtRefs(thenE, ctx->exprRefs(cond, acc))
+    )
+  | Ast.ELetIn(_, _, _, value, body, _) => ctx->stmtRefs(
+      body,
+      ctx->exprRefs(value, acc)
     )
   | body => ctx->exprRefs(body, acc)
 }
+
+/// The last expression of a block is a tail.
+let doRefs = (ctx: Gen.GCtx, exprs, acc) => switch exprs {
+  | [last] => ctx->tailRefs(last, acc)
+  | [first, ...rest] => ctx->doRefs(rest, ctx->exprRefs(first, acc))
+  | [] => acc
+}
+
+let guardRefs = (ctx: Gen.GCtx, a: Ast.MatchArm, acc) => switch a.guard {
+  | Some(g) => ctx->exprRefs(g, acc)
+  | None => acc
+}
+
+/// The value that a match reads. An optional field is read without its `Option`.
+let scrutineeRefs = (ctx: Gen.GCtx, scrutinee, arms, acc) =>
+  let read = ctx->fusedMatch(scrutinee, arms)
+    |> Option.mapOr(scrutinee, f => f.target) in
+    ctx->exprRefs(read, acc)
 
 /// `acc` with every name that the emitted form of `e` refers to: source names,
 /// prelude helpers, aliased helpers (`aliasedHelpers`) and `matchLib`. Coarse:
@@ -128,9 +159,15 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       body,
       ctx->exprRefs(value, acc)
     )
-  | Ast.ELetBind(_, _, monad, value, body, _) => ctx->refsOf(
-      [value, body],
-      Set.add(ctx->bindTwin(monad) |> Option.unwrapOr(bindRuntime(monad)), acc)
+  | Ast.ELetBind(_, _, monad, value, body, _) => ctx->tailRefs(
+      body,
+      ctx->exprRefs(
+        value,
+        Set.add(
+          ctx->bindTwin(monad) |> Option.unwrapOr(bindRuntime(monad)),
+          acc
+        )
+      )
     )
   | Ast.EPipe(left, right, fast, sp) => switch ctx->pipeForm(left, right, fast, sp) {
       | PfCall(call) => ctx->exprRefs(call, acc)
@@ -140,7 +177,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
         )
       | PfApply => ctx->refsOf([left, right], acc)
     }
-  | Ast.EDo(exprs, _) => ctx->refsOf(exprs, acc)
+  | Ast.EDo(exprs, _) => ctx->doRefs(exprs, acc)
   | Ast.ETernary(cond, thenE, elseE, _) => ctx->refsOf(
       [cond, thenE, elseE],
       acc
@@ -166,11 +203,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       arms
     ) in
       Array.reduce(
-        (r, a) =>
-          ctx->exprRefs(
-            a.body,
-            switch a.guard { | Some(g) => ctx->exprRefs(g, r) | None => r }
-          ),
+        (r, a) => ctx->exprRefs(a.body, ctx->guardRefs(a, r)),
         bindsList ? Set.add("_list", acc1) : acc1,
         arms
       )
@@ -183,10 +216,13 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       | FfRuntime(rt) => Set.add(rt, acc)
       | FfMember => ctx->exprRefs(target, optional ? Set.add("_opt", acc) : acc)
     }
-  | Ast.ELoop(params, body, _) => let steps = loopNeedsStep(body, params)
-      ? Set.add("_recur", Set.add("_done", acc))
-      : acc in
-      ctx->exprRefs(body, ctx->refsOf(params |> map(p => p.init), steps))
+  | Ast.ELoop(params, body, _) => let inits = params |> map(p => p.init) in
+      loopNeedsStep(body, params)
+        ? ctx->exprRefs(
+          body,
+          ctx->refsOf(inits, Set.add("_recur", Set.add("_done", acc)))
+        )
+        : ctx->stmtRefs(body, ctx->refsOf(inits, acc))
   | Ast.ERecur(args, _) => ctx->refsOf(args, acc)
   | Ast.ETuple(elements, _) => ctx->refsOf(elements, acc)
   | Ast.EArr(elements, _) => ctx->refsOf(elemExprs(elements), acc)

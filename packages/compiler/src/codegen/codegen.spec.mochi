@@ -72,7 +72,11 @@ testEach("builtin matches at a function or let tail are switches without the hel
   "let f = x => let fallback = 0 in switch x { | None => fallback | Some(n) => n }",
   "let r = let x = Some(1) in switch x { | Some(n) => n | None => 0 }",
   "let f = x => let x = Some(x) in switch x { | Some(n) => n | None => 0 }",
-  "let f = x => switch x { | Some(y) => switch y { | Ok(n) => n | Err(_) => 0 } | None => 1 }"
+  "let f = x => switch x { | Some(y) => switch y { | Ok(n) => n | Err(_) => 0 } | None => 1 }",
+  "let f = x => switch x { | Some(y) => (y > 1 ? (switch x { | Some(n) => n | None => 0 }) : 2) | None => 1 }",
+  "let f = x => let? y = x in switch y { | Some(n) => Some(n) | None => None }",
+  "let f = xs => loop (i = 0) { i > 3 ? (switch xs { | Some(n) => n | None => 0 }) : recur(i + 1) }",
+  "let f = x => { ignore(x); switch x { | Some(n) => n | None => 0 } }"
 ], source => switch genSrc(source) {
   | Ok(js) => (js
       |> Str.contains(
@@ -86,10 +90,10 @@ testEach("builtin matches at a function or let tail are switches without the hel
 // defines the helper it calls.
 testEach("a builtin match in an expression defines its helper", [
   "let f = x => switch x { | Some(y) => 1 + (switch y { | Some(n) => n | None => 0 }) | None => 1 }",
-  "let f = x => switch x { | Some(y) => (y > 1 ? (switch x { | Some(n) => n | None => 0 }) : 2) | None => 1 }",
-  "let f = x => let? y = x in switch y { | Some(n) => Some(n) | None => None }",
+  "let f = x => switch x { | Some(y) => 1 + (y > 1 ? (switch x { | Some(n) => n | None => 0 }) : 2) | None => 1 }",
+  "let f = x => let? y = x in Some(1 + (switch y { | Some(n) => n | None => 0 }))",
   "let r = switch Some(1) { | Some(n) => n | None => 0 }",
-  "let f = xs => loop (i = 0) { i > 3 ? (switch xs { | Some(n) => n | None => 0 }) : recur(i + 1) }"
+  "let f = xs => loop (i = 0) { i > 3 ? 1 + (switch xs { | Some(n) => n | None => 0 }) : recur(i + 1) }"
 ], source => switch genSrc(source) {
   | Ok(js) => (js
       |> Str.contains(
@@ -304,7 +308,7 @@ testEach("the JS backend lowers every match without @onrails/pattern", [
   {
     label: "nested pattern",
     src: "type Box = Full(value: Option<number>) | Empty\nlet f = b => switch b { | Full(Some(n)) => n | _ => 0 }",
-    want: "_v._tag === \"Full\" && _v.value._tag === \"Some\"\n    ? (({ value: { value: n } }) => (n))(_v)\n    : (0)"
+    want: "if ($match._tag === \"Full\" && $match.value._tag === \"Some\") { const { value: { value: n } } = $match;  return n; }  return 0;"
   },
   { label: "plain binding", src: "let value = 1", want: "const value = 1;" }
 ], row => switch genSrc(row.src) {
@@ -565,7 +569,7 @@ testEach("over-application, loop inits and aliases (ADR 0200)", [
   {
     label: "a tuple alias binds the whole value",
     src: "let f = p => switch p { | (a, b) as t => (a, t) }",
-    want: "(t, [a, b] = t) =>"
+    want: "{ const [a, b] = $match; const t = $match;  return [a, t]; }"
   }
 ], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
 
@@ -670,7 +674,7 @@ testEach("guardBaseType casts an arm its own tests do not narrow", [
   {
     label: "nested ctor arm casts to its Extract target",
     src: "type Shape = Wrap(value: Shape) | Dot\nlet f = s => switch s { | Wrap(Wrap(inner)) => inner | Wrap(x) => x | Dot => Dot }",
-    want: "(({ value: { value: inner } }) => (inner))((_v as Extract<Shape, { _tag: \"Wrap\" }> & { \"value\": Extract<Extract<Shape, { _tag: \"Wrap\" }>[\"value\"], { _tag: \"Wrap\" }> }))"
+    want: "const { value: { value: inner } } = ($match as Extract<Shape, { _tag: \"Wrap\" }> & { \"value\": Extract<Extract<Shape, { _tag: \"Wrap\" }>[\"value\"], { _tag: \"Wrap\" }> });  return inner;"
   },
   {
     label: "a discriminant test narrows on its own",
@@ -680,12 +684,12 @@ testEach("guardBaseType casts an arm its own tests do not narrow", [
   {
     label: "a guard runs under the same view as the body",
     src: "type Shape = Wrap(value: Shape) | Dot\nlet f = s => switch s { | Wrap(Wrap(inner)) when true => inner | _ => s }",
-    want: "&& (({ value: { value: inner } }) => (true))((_v as Extract<Shape"
+    want: "if ($match._tag === \"Wrap\" && $match.value._tag === \"Wrap\") { const { value: { value: inner } } = ($match as Extract<Shape"
   },
   {
     label: "eager-array match closes with a throw check.mochi proved dead (ADR 0038)",
     src: "let f = xs => switch xs { | [] => 0 | [h, ...t] => h }",
-    want: ": (() => { throw new Error(\"non-exhaustive match\"); })())(xs)"
+    want: "const [h, ...t] = $match;  return h; } throw new Error(\"non-exhaustive match\"); }"
   }
 ], row => emitted(guardOpts, row.src) |> Str.contains(row.want) |> ok)
 

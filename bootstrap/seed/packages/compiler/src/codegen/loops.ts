@@ -361,17 +361,21 @@ const alwaysRecur: (e: Expr) => boolean = (e: Expr) => {
     }
   }
 };
-const lastDoExpr: (exprs: Expr[]) => Expr = (exprs: Expr[]) =>
-  ((_v) =>
-    _v.length === 1
-      ? (([last]) => last)(_v)
-      : _v.length >= 1
-        ? (([, ...rest]) => lastDoExpr(rest))(_v)
-        : _v.length === 0
-          ? Ast.EUnit({ start: 0, end: 0 })
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(exprs);
+const lastDoExpr: (exprs: Expr[]) => Expr = (exprs: Expr[]) => {
+  const $match = exprs;
+  if ($match.length === 1) {
+    const [last] = $match;
+    return last;
+  }
+  if ($match.length >= 1) {
+    const [, ...rest] = $match;
+    return lastDoExpr(rest);
+  }
+  if ($match.length === 0) {
+    return Ast.EUnit({ start: 0, end: 0 });
+  }
+  throw new Error("non-exhaustive match");
+};
 const mapTails = (f: (a: Expr) => Expr, e: Expr): Expr => {
   const $match = e;
   switch ($match._tag) {
@@ -578,30 +582,42 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
     }
   }
 };
-const defaultCaptures = (names: string[], p: LamParam): boolean =>
-  ((_v) =>
-    _v._tag === "LPSpanned"
-      ? (({ param: inner }) => defaultCaptures(names, inner))(_v)
-      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-        ? (({ defaultValue: { value: d } }) => capturesAny(names, true, d))(
-            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-              defaultValue: Extract<
-                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-                { _tag: "Some" }
-              >;
-            },
-          )
-        : false)(p);
-const plainParam: (p: LamParam) => Option<[string, SpanAt]> = (p: LamParam) =>
-  ((_v) =>
-    _v._tag === "LPSpanned" && _v.param._tag === "LPName" && _v.nameSpans.length === 1
-      ? (({ param: { name }, nameSpans: [nsp] }) =>
-          Some(_tuple(name, nsp)) as Option<[string, SpanAt]>)(
-          _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
-            param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
-          },
-        )
-      : (None as Option<[string, SpanAt]>))(p);
+const defaultCaptures = (names: string[], p: LamParam): boolean => {
+  const $match = p;
+  if ($match._tag === "LPSpanned") {
+    const { param: inner } = $match;
+    return defaultCaptures(names, inner);
+  }
+  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "Some") {
+    const {
+      defaultValue: { value: d },
+    } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
+      defaultValue: Extract<
+        Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+        { _tag: "Some" }
+      >;
+    };
+    return capturesAny(names, true, d);
+  }
+  return false;
+};
+const plainParam: (p: LamParam) => Option<[string, SpanAt]> = (p: LamParam) => {
+  const $match = p;
+  if (
+    $match._tag === "LPSpanned" &&
+    $match.param._tag === "LPName" &&
+    $match.nameSpans.length === 1
+  ) {
+    const {
+      param: { name },
+      nameSpans: [nsp],
+    } = $match as Extract<LamParam, { _tag: "LPSpanned" }> & {
+      param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
+    };
+    return Some(_tuple(name, nsp)) as Option<[string, SpanAt]>;
+  }
+  return None as Option<[string, SpanAt]>;
+};
 const plainParams: (ps: LamParam[]) => Option<[string, SpanAt][]> = (ps: LamParam[]) => {
   const named: [string, SpanAt][] = _Array_flatMap(
     (p: LamParam) =>
@@ -612,88 +628,76 @@ const plainParams: (ps: LamParam[]) => Option<[string, SpanAt][]> = (ps: LamPara
     ? (Some(named) as Option<[string, SpanAt][]>)
     : (None as Option<[string, SpanAt][]>);
 };
-const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.fn._tag === "ERef" &&
-    _v.origin._tag === "None" &&
-    (({ fn: { name: g }, args, span: sp }) => g === f && length(args) === length(ps))(
-      _v as Extract<Expr, { _tag: "ECall" }> & {
-        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-        origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-      },
-    )
-      ? (({ fn: { name: g }, args, span: sp }) => _tuple(Ast.ERecur(args, sp), true))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-          },
-        )
-      : _v._tag === "ETernary"
-        ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
-            (([t2, a]: [Expr, boolean]) =>
-              (([x2, b]: [Expr, boolean]) => _tuple(Ast.ETernary(c, t2, x2, sp), a || b))(
-                toRecur(f, ps, x),
-              ))(toRecur(f, ps, t)))(_v)
-        : _v._tag === "ELetIn"
-          ? (({ name, nameSpan: ns, annot, value, body, span: sp }) =>
-              name === f || _Array_contains(name, ps)
-                ? _tuple(e, false)
-                : (([b2, a]: [Expr, boolean]) =>
-                    _tuple(Ast.ELetIn(name, ns, annot, value, b2, sp), a))(toRecur(f, ps, body)))(
-              _v,
-            )
-          : _v._tag === "EDo"
-            ? (({ exprs: es, span: sp }) =>
-                ((last: number) => {
-                  const $match = _Array_get(last, es);
-                  switch ($match._tag) {
-                    case "Some": {
-                      const { value: x } = $match;
-                      return (([x2, a]: [Expr, boolean]) =>
-                        _tuple(Ast.EDo(concat(_Array_take(last, es), [x2]), sp), a))(
-                        toRecur(f, ps, x),
-                      );
-                    }
-                    case "None": {
-                      return _tuple(e, false);
-                    }
-                    default: {
-                      throw new Error("non-exhaustive match");
-                    }
-                  }
-                })(length(es) - 1))(_v)
-            : _v._tag === "EMatch"
-              ? (({ scrutinee: scrut, arms, span: sp }) =>
-                  ((done: [MatchArm, boolean][]) =>
-                    _tuple(
-                      Ast.EMatch(
-                        scrut,
-                        map(
-                          (d: [MatchArm, boolean]) => (([arm, ,]: [MatchArm, boolean]) => arm)(d),
-                          done,
-                        ),
-                        sp,
-                      ),
-                      someOf(
-                        (d: [MatchArm, boolean]) => (([, a]: [MatchArm, boolean]) => a)(d),
-                        done,
-                      ),
-                    ))(
-                    map(
-                      (arm: MatchArm) =>
-                        someOf(
-                          (nm: string) => nm === f || _Array_contains(nm, ps),
-                          boundIn(arm.pattern),
-                        )
-                          ? _tuple(arm, false)
-                          : (([b2, a]: [Expr, boolean]) => _tuple({ ...arm, body: b2 }, a))(
-                              toRecur(f, ps, arm.body),
-                            ),
-                      arms,
-                    ),
-                  ))(_v)
-              : _tuple(e, false))(e);
+const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+    const {
+      fn: { name: g },
+      args,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    if (g === f && length(args) === length(ps)) {
+      return _tuple(Ast.ERecur(args, sp), true);
+    }
+  }
+  if ($match._tag === "ETernary") {
+    const { cond: c, thenE: t, elseE: x, span: sp } = $match;
+    return (([t2, a]: [Expr, boolean]) =>
+      (([x2, b]: [Expr, boolean]) => _tuple(Ast.ETernary(c, t2, x2, sp), a || b))(
+        toRecur(f, ps, x),
+      ))(toRecur(f, ps, t));
+  }
+  if ($match._tag === "ELetIn") {
+    const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+    return name === f || _Array_contains(name, ps)
+      ? _tuple(e, false)
+      : (([b2, a]: [Expr, boolean]) => _tuple(Ast.ELetIn(name, ns, annot, value, b2, sp), a))(
+          toRecur(f, ps, body),
+        );
+  }
+  if ($match._tag === "EDo") {
+    const { exprs: es, span: sp } = $match;
+    const last: number = length(es) - 1;
+    const $match$ = _Array_get(last, es);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: x } = $match$;
+        return (([x2, a]: [Expr, boolean]) =>
+          _tuple(Ast.EDo(concat(_Array_take(last, es), [x2]), sp), a))(toRecur(f, ps, x));
+      }
+      case "None": {
+        return _tuple(e, false);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if ($match._tag === "EMatch") {
+    const { scrutinee: scrut, arms, span: sp } = $match;
+    const done: [MatchArm, boolean][] = map(
+      (arm: MatchArm) =>
+        someOf((nm: string) => nm === f || _Array_contains(nm, ps), boundIn(arm.pattern))
+          ? _tuple(arm, false)
+          : (([b2, a]: [Expr, boolean]) => _tuple({ ...arm, body: b2 }, a))(
+              toRecur(f, ps, arm.body),
+            ),
+      arms,
+    );
+    return _tuple(
+      Ast.EMatch(
+        scrut,
+        map((d: [MatchArm, boolean]) => (([arm, ,]: [MatchArm, boolean]) => arm)(d), done),
+        sp,
+      ),
+      someOf((d: [MatchArm, boolean]) => (([, a]: [MatchArm, boolean]) => a)(d), done),
+    );
+  }
+  return _tuple(e, false);
+};
 const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {
@@ -734,27 +738,31 @@ const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
-const givesArray = (f: string, n: number, k: number, e: Expr): boolean =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name: g }) => g !== f)(_v)
-      : _v._tag === "ECall" &&
-          _v.fn._tag === "ERef" &&
-          (({ fn: { name: g }, args }) => g === f && length(args) === n)(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            },
-          )
-        ? (({ fn: { name: g }, args }) =>
-            _Option_exists(isArrayLit, _Array_get(k, args)) &&
-            allOf((x: Expr) => givesArray(f, n, k, x), args))(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            },
-          )
-        : ((other) => allOf((x: Expr) => givesArray(f, n, k, x), children(other)))(_v))(
-    flatPipe(e),
-  );
+const givesArray = (f: string, n: number, k: number, e: Expr): boolean => {
+  const $match = flatPipe(e);
+  if ($match._tag === "ERef") {
+    const { name: g } = $match;
+    return g !== f;
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name: g },
+      args,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    if (g === f && length(args) === n) {
+      return (
+        _Option_exists(isArrayLit, _Array_get(k, args)) &&
+        allOf((x: Expr) => givesArray(f, n, k, x), args)
+      );
+    }
+  }
+  {
+    const other = $match;
+    return allOf((x: Expr) => givesArray(f, n, k, x), children(other));
+  }
+};
 const tailLoop = (
   own: Own,
   f: string,
@@ -766,47 +774,48 @@ const tailLoop = (
     case "ELambda": {
       const { params: ps0, body, span: sp } = $match;
       const ps: LamParam[] = distinctHoles(ps0);
-      return ((_v) =>
-        _v._tag === "Some" &&
-        (({ value: named }) =>
-          !someOf((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm === f)(nn), named))(
-          _v,
-        )
-          ? (({ value: named }) =>
-              (([b2, found]: [Expr, boolean]) => {
-                const params: LoopParam[] = map(
-                  (nn: [string, SpanAt]) =>
-                    (([nm, nsp]: [string, SpanAt]) => ({
-                      name: nm,
-                      nameSpan: nsp,
-                      init: Ast.ERef(nm, nsp),
-                    }))(nn),
-                  named,
-                );
-                const scanned: Expr = scanTail(own, params, true, b2);
-                return found && !loopNeedsStep(scanned, params)
-                  ? ((n: number) =>
-                      ((owns: (a: number, b: Expr) => boolean) =>
-                        Ast.ELambda(
-                          ps,
-                          Ast.ELoop(params, ownLoop(own, params, owns, scanned), sp),
-                          sp,
-                        ))(
-                        _curry(
-                          2,
-                          (k: number, grown: Expr) =>
-                            growsAt(grown, k) && givesArray(f, n, k, grown) && given(n, k),
-                        ),
-                      ))(length(params))
-                  : lam;
-              })(
-                toRecur(
-                  f,
-                  map((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm)(nn), named),
-                  body,
-                ),
-              ))(_v)
-          : lam)(plainParams(ps));
+      const $match$ = plainParams(ps);
+      if ($match$._tag === "Some") {
+        const { value: named } = $match$;
+        if (
+          !someOf((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm === f)(nn), named)
+        ) {
+          return (([b2, found]: [Expr, boolean]) => {
+            const params: LoopParam[] = map(
+              (nn: [string, SpanAt]) =>
+                (([nm, nsp]: [string, SpanAt]) => ({
+                  name: nm,
+                  nameSpan: nsp,
+                  init: Ast.ERef(nm, nsp),
+                }))(nn),
+              named,
+            );
+            const scanned: Expr = scanTail(own, params, true, b2);
+            return found && !loopNeedsStep(scanned, params)
+              ? ((n: number) =>
+                  ((owns: (a: number, b: Expr) => boolean) =>
+                    Ast.ELambda(
+                      ps,
+                      Ast.ELoop(params, ownLoop(own, params, owns, scanned), sp),
+                      sp,
+                    ))(
+                    _curry(
+                      2,
+                      (k: number, grown: Expr) =>
+                        growsAt(grown, k) && givesArray(f, n, k, grown) && given(n, k),
+                    ),
+                  ))(length(params))
+              : lam;
+          })(
+            toRecur(
+              f,
+              map((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm)(nn), named),
+              body,
+            ),
+          );
+        }
+      }
+      return lam;
     }
     default: {
       return lam;
@@ -821,24 +830,29 @@ const pushAllMark: string = "@pushAll";
 /**
  * The `Grow` that `ownLoop` put at a `recur` argument.
  */
-export const growOf: (arg: Expr) => Option<Grow> = (arg: Expr) =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.fn.name === "@push"
-      ? (({ args: xs }) => Some(GrowPush(xs)) as Option<Grow>)(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          },
-        )
-      : _v._tag === "ECall" &&
-          _v.fn._tag === "ERef" &&
-          _v.fn.name === "@pushAll" &&
-          _v.args.length === 1
-        ? (({ args: [xs] }) => Some(GrowAll(xs)) as Option<Grow>)(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            },
-          )
-        : (None as Option<Grow>))(arg);
+export const growOf: (arg: Expr) => Option<Grow> = (arg: Expr) => {
+  const $match = arg;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.fn.name === "@push") {
+    const { args: xs } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return Some(GrowPush(xs)) as Option<Grow>;
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "@pushAll" &&
+    $match.args.length === 1
+  ) {
+    const {
+      args: [xs],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return Some(GrowAll(xs)) as Option<Grow>;
+  }
+  return None as Option<Grow>;
+};
 const collReads: Map<string, number> = new Map([
   ["length", 1],
   ["_Array_head", 1],
@@ -851,50 +865,66 @@ const collReads: Map<string, number> = new Map([
   ["_Set_has", 2],
   ["_Set_size", 1],
 ]);
-const heldPath = (held: Map<string, string[]>, e: Expr): Option<string[]> =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name: n }) => _Map_get(n, held))(_v)
-      : _v._tag === "EField" && _v.optional === false
-        ? (({ target, name: f }) =>
-            ((_v) =>
-              _v._tag === "Some" &&
-              _v.value.length >= 1 &&
-              (({ value: [g, ...rest] }) => f === g)(
-                _v as Extract<Option<string[]>, { _tag: "Some" }>,
-              )
-                ? (({ value: [g, ...rest] }) => Some(rest) as Option<string[]>)(
-                    _v as Extract<Option<string[]>, { _tag: "Some" }>,
-                  )
-                : (None as Option<string[]>))(heldPath(held, target)))(_v)
-        : (None as Option<string[]>))(e);
-const isHeld = (held: Map<string, string[]>, e: Expr): boolean =>
-  ((_v) => (_v._tag === "Some" && _v.value.length === 0 ? true : false))(heldPath(held, e));
+const heldPath = (held: Map<string, string[]>, e: Expr): Option<string[]> => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name: n } = $match;
+    return _Map_get(n, held);
+  }
+  if ($match._tag === "EField" && $match.optional === false) {
+    const { target, name: f } = $match;
+    const $match$ = heldPath(held, target);
+    if ($match$._tag === "Some" && $match$.value.length >= 1) {
+      const {
+        value: [g, ...rest],
+      } = $match$ as Extract<Option<string[]>, { _tag: "Some" }>;
+      if (f === g) {
+        return Some(rest) as Option<string[]>;
+      }
+    }
+    return None as Option<string[]>;
+  }
+  return None as Option<string[]>;
+};
+const isHeld = (held: Map<string, string[]>, e: Expr): boolean => {
+  const $match = heldPath(held, e);
+  if ($match._tag === "Some" && $match.value.length === 0) {
+    return true;
+  }
+  return false;
+};
 const flatPipe: (e: Expr) => Expr = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
     case "EPipe": {
       const { left, right, fast, span: sp } = $match;
-      return ((_v) =>
-        _v._tag === "ECall" && (({ fn, args, origin }) => !fast && !hasPipeHole(right))(_v)
-          ? (({ fn, args, origin }) => Ast.ECall(fn, _Array_append(left, args), origin, sp))(_v)
-          : pipeAsCall(left, right, fast, sp))(right);
+      const $match$ = right;
+      if ($match$._tag === "ECall") {
+        const { fn, args, origin } = $match$;
+        if (!fast && !hasPipeHole(right)) {
+          return Ast.ECall(fn, _Array_append(left, args), origin, sp);
+        }
+      }
+      return pipeAsCall(left, right, fast, sp);
     }
     default: {
       return e;
     }
   }
 };
-const helperOf = (own: Own, fn: Expr): string =>
-  ((_v) =>
-    _v._tag === "EField" && _v.target._tag === "ERef"
-      ? (({ target: { name: target }, name: member }) =>
-          _Option_unwrapOr("", _Option_flatMap(_Map_get(member), _Map_get(target, own.ns))))(
-          _v as Extract<Expr, { _tag: "EField" }> & {
-            target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-          },
-        )
-      : "")(fn);
+const helperOf = (own: Own, fn: Expr): string => {
+  const $match = fn;
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+    const {
+      target: { name: target },
+      name: member,
+    } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    return _Option_unwrapOr("", _Option_flatMap(_Map_get(member), _Map_get(target, own.ns)));
+  }
+  return "";
+};
 const mentions = (held: Map<string, string[]>, e: Expr): boolean => {
   const $match = e;
   switch ($match._tag) {
@@ -904,72 +934,86 @@ const mentions = (held: Map<string, string[]>, e: Expr): boolean => {
     }
     case "EField": {
       const { target, name: f } = $match;
-      return ((_v) =>
-        _v._tag === "Some" && _v.value.length >= 1
-          ? (({ value: [g] }) => f === g)(_v as Extract<Option<string[]>, { _tag: "Some" }>)
-          : _v._tag === "Some" && _v.value.length === 0
-            ? true
-            : _v._tag === "None"
-              ? mentions(held, target)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(heldPath(held, target));
+      const $match$ = heldPath(held, target);
+      if ($match$._tag === "Some" && $match$.value.length >= 1) {
+        const {
+          value: [g],
+        } = $match$ as Extract<Option<string[]>, { _tag: "Some" }>;
+        return f === g;
+      }
+      if ($match$._tag === "Some" && $match$.value.length === 0) {
+        return true;
+      }
+      if ($match$._tag === "None") {
+        return mentions(held, target);
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       return someOf((x: Expr) => mentions(held, x), children(e));
     }
   }
 };
-const onlyReads = (own: Own, held: Map<string, string[]>, e: Expr): boolean =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name: m }) => !_Map_has(m, held))(_v)
-      : _v._tag === "EField" && (({ target }) => _Option_isSome(heldPath(held, target)))(_v)
-        ? (({ target }) => !mentions(held, e))(_v)
-        : _v._tag === "ELambda"
-          ? !mentions(held, e)
-          : _v._tag === "ELetBind"
-            ? !mentions(held, e)
-            : _v._tag === "EList"
-              ? !mentions(held, e)
-              : _v._tag === "ELoop"
-                ? !mentions(held, e)
-                : _v._tag === "ECall" &&
-                    _v.fn._tag === "ERef" &&
-                    _v.args.length === 2 &&
-                    (({ fn: { name: m }, args: [i] }) =>
-                      _Array_contains(m, [hasMark, atMark, scanMark]))(
-                      _v as Extract<Expr, { _tag: "ECall" }> & {
-                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                      },
-                    )
-                  ? (({ fn: { name: m }, args: [i] }) => !isHeld(held, i))(
-                      _v as Extract<Expr, { _tag: "ECall" }> & {
-                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                      },
-                    )
-                  : _v._tag === "ECall" &&
-                      (({ fn, args }) =>
-                        eq(
-                          _Map_get(helperOf(own, fn), collReads),
-                          Some(length(args)) as Option<number>,
-                        ))(_v)
-                    ? (({ fn, args }) =>
-                        ((last: number) =>
-                          allOf((x: Expr) => onlyReads(own, held, x), _Array_take(last, args)) &&
-                          allOf(
-                            (x: Expr) => isHeld(held, x) || onlyReads(own, held, x),
-                            _Array_drop(last, args),
-                          ))(length(args) - 1))(_v)
-                    : ((other) => allOf((x: Expr) => onlyReads(own, held, x), children(other)))(
-                        _v,
-                      ))(flatPipe(e));
-const growBy = (xs: Expr, sp: SpanAt): Expr =>
-  ((_v) =>
-    _v._tag === "EArr" && (({ elements: els }) => allOf(isPlainSlot, els))(_v)
-      ? (({ elements: els }) =>
-          Ast.ECall(Ast.ERef(pushMark, sp), map(slotExpr, els), None as Option<string>, sp))(_v)
-      : Ast.ECall(Ast.ERef(pushAllMark, sp), [xs], None as Option<string>, sp))(xs);
+const onlyReads = (own: Own, held: Map<string, string[]>, e: Expr): boolean => {
+  const $match = flatPipe(e);
+  if ($match._tag === "ERef") {
+    const { name: m } = $match;
+    return !_Map_has(m, held);
+  }
+  if ($match._tag === "EField") {
+    const { target } = $match;
+    if (_Option_isSome(heldPath(held, target))) {
+      return !mentions(held, e);
+    }
+  }
+  if ($match._tag === "ELambda") {
+    return !mentions(held, e);
+  }
+  if ($match._tag === "ELetBind") {
+    return !mentions(held, e);
+  }
+  if ($match._tag === "EList") {
+    return !mentions(held, e);
+  }
+  if ($match._tag === "ELoop") {
+    return !mentions(held, e);
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 2) {
+    const {
+      fn: { name: m },
+      args: [i],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    if (_Array_contains(m, [hasMark, atMark, scanMark])) {
+      return !isHeld(held, i);
+    }
+  }
+  if ($match._tag === "ECall") {
+    const { fn, args } = $match;
+    if (eq(_Map_get(helperOf(own, fn), collReads), Some(length(args)) as Option<number>)) {
+      const last: number = length(args) - 1;
+      return (
+        allOf((x: Expr) => onlyReads(own, held, x), _Array_take(last, args)) &&
+        allOf((x: Expr) => isHeld(held, x) || onlyReads(own, held, x), _Array_drop(last, args))
+      );
+    }
+  }
+  {
+    const other = $match;
+    return allOf((x: Expr) => onlyReads(own, held, x), children(other));
+  }
+};
+const growBy = (xs: Expr, sp: SpanAt): Expr => {
+  const $match = xs;
+  if ($match._tag === "EArr") {
+    const { elements: els } = $match;
+    if (allOf(isPlainSlot, els)) {
+      return Ast.ECall(Ast.ERef(pushMark, sp), map(slotExpr, els), None as Option<string>, sp);
+    }
+  }
+  return Ast.ECall(Ast.ERef(pushAllMark, sp), [xs], None as Option<string>, sp);
+};
 const isPlainSlot: (el: SeqElem) => boolean = (el: SeqElem) => {
   const $match = el;
   switch ($match._tag) {
@@ -984,30 +1028,35 @@ const isPlainSlot: (el: SeqElem) => boolean = (el: SeqElem) => {
     }
   }
 };
-const isEmptyColl = (own: Own, e: Expr): boolean =>
-  ((_v) =>
-    _v._tag === "EField" && _v.target._tag === "ERef" && _v.name === "empty"
-      ? (({ target: { name: target } }) => target === "Map" || target === "Set")(
-          _v as Extract<Expr, { _tag: "EField" }> & {
-            target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-          },
-        )
-      : _v._tag === "EMap" && _v.entries.length === 0
-        ? true
-        : _v._tag === "ESet" && _v.elements.length === 0
-          ? true
-          : _v._tag === "ECall" &&
-              _v.args.length === 1 &&
-              _v.args[0]._tag === "EArr" &&
-              _v.args[0].elements.length === 0
-            ? (({ fn }) => helperOf(own, fn) === "_Set_fromArray")(
-                _v as Extract<Expr, { _tag: "ECall" }> & {
-                  args: [
-                    Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "EArr" }>,
-                  ];
-                },
-              )
-            : false)(e);
+const isEmptyColl = (own: Own, e: Expr): boolean => {
+  const $match = e;
+  if ($match._tag === "EField" && $match.target._tag === "ERef" && $match.name === "empty") {
+    const {
+      target: { name: target },
+    } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    return target === "Map" || target === "Set";
+  }
+  if ($match._tag === "EMap" && $match.entries.length === 0) {
+    return true;
+  }
+  if ($match._tag === "ESet" && $match.elements.length === 0) {
+    return true;
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.args.length === 1 &&
+    $match.args[0]._tag === "EArr" &&
+    $match.args[0].elements.length === 0
+  ) {
+    const { fn } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      args: [Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "EArr" }>];
+    };
+    return helperOf(own, fn) === "_Set_fromArray";
+  }
+  return false;
+};
 const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
   const write: Option<[Expr, string, Expr, Expr[], SpanAt]> = ((_v) =>
     _v._tag === "ECall" &&
@@ -1041,54 +1090,65 @@ const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Exp
     write,
   );
 };
-const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.args.length === 2 &&
-    (({ fn, args: [x, xs], span: sp }) => helperOf(own, fn) === "_Array_append")(
-      _v as Extract<Expr, { _tag: "ECall" }>,
-    )
-      ? (({ fn, args: [x, xs], span: sp }) =>
-          Some(_tuple(xs, Ast.EArr([Ast.SEExpr(x)], sp), sp)) as Option<[Expr, Expr, SpanAt]>)(
-          _v as Extract<Expr, { _tag: "ECall" }>,
-        )
-      : _v._tag === "ECall" &&
-          _v.fn._tag === "ERef" &&
-          _v.fn.name === "concat" &&
-          _v.args.length === 2 &&
-          _v.origin._tag === "Some" &&
-          _v.origin.value === "op"
-        ? (({ args: [xs, ys], span: sp }) =>
-            Some(_tuple(xs, ys, sp)) as Option<[Expr, Expr, SpanAt]>)(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-              origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-            },
-          )
-        : _v._tag === "EArr" && _v.elements.length >= 1 && _v.elements[0]._tag === "SESpread"
-          ? (({ elements: [{ expr: xs }, ...rest], span: sp }) =>
-              Some(_tuple(xs, Ast.EArr(rest, sp), sp)) as Option<[Expr, Expr, SpanAt]>)(
-              _v as Extract<Expr, { _tag: "EArr" }> & {
-                elements: [
-                  Extract<
-                    Extract<Expr, { _tag: "EArr" }>["elements"][number],
-                    { _tag: "SESpread" }
-                  >,
-                  ...Extract<Expr, { _tag: "EArr" }>["elements"],
-                ];
-              },
-            )
-          : (None as Option<[Expr, Expr, SpanAt]>))(flatPipe(e));
-const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
-  ((_v) =>
-    _v._tag === "Some" &&
-    (({ value: [xs, ys, sp] }) => isHeld(held, xs) && onlyReads(own, held, ys))(
-      _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-    )
-      ? (({ value: [xs, ys, sp] }) => Some(growBy(ys, sp)) as Option<Expr>)(
-          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-        )
-      : nextValue(own, [] as string[], held, e))(appendOf(own, e));
+const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
+  const $match = flatPipe(e);
+  if ($match._tag === "ECall" && $match.args.length === 2) {
+    const {
+      fn,
+      args: [x, xs],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }>;
+    if (helperOf(own, fn) === "_Array_append") {
+      return Some(_tuple(xs, Ast.EArr([Ast.SEExpr(x)], sp), sp)) as Option<[Expr, Expr, SpanAt]>;
+    }
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "concat" &&
+    $match.args.length === 2 &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
+    const {
+      args: [xs, ys],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    return Some(_tuple(xs, ys, sp)) as Option<[Expr, Expr, SpanAt]>;
+  }
+  if (
+    $match._tag === "EArr" &&
+    $match.elements.length >= 1 &&
+    $match.elements[0]._tag === "SESpread"
+  ) {
+    const {
+      elements: [{ expr: xs }, ...rest],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EArr" }> & {
+      elements: [
+        Extract<Extract<Expr, { _tag: "EArr" }>["elements"][number], { _tag: "SESpread" }>,
+        ...Extract<Expr, { _tag: "EArr" }>["elements"],
+      ];
+    };
+    return Some(_tuple(xs, Ast.EArr(rest, sp), sp)) as Option<[Expr, Expr, SpanAt]>;
+  }
+  return None as Option<[Expr, Expr, SpanAt]>;
+};
+const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
+  const $match = appendOf(own, e);
+  if ($match._tag === "Some") {
+    const {
+      value: [xs, ys, sp],
+    } = $match as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>;
+    if (isHeld(held, xs) && onlyReads(own, held, ys)) {
+      return Some(growBy(ys, sp)) as Option<Expr>;
+    }
+  }
+  return nextValue(own, [] as string[], held, e);
+};
 const ownedAt = (
   own: Own,
   held: Map<string, string[]>,
@@ -1132,39 +1192,43 @@ const holdBy = (
       }
       if ($loopMatch._tag === "LPRecord") {
         const { fields } = $loopMatch;
-        return ((_v) =>
-          _v.length >= 1
-            ? (([f, ...rest]) =>
-                Some(_Array_contains(f, fields) ? _Map_set(f, rest, held) : held) as Option<
-                  Map<string, string[]>
-                >)(_v)
-            : _v.length === 0
-              ? (None as Option<Map<string, string[]>>)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(path);
+        {
+          const $match = path;
+          if ($match.length >= 1) {
+            const [f, ...rest] = $match;
+            return Some(_Array_contains(f, fields) ? _Map_set(f, rest, held) : held) as Option<
+              Map<string, string[]>
+            >;
+          }
+          if ($match.length === 0) {
+            return None as Option<Map<string, string[]>>;
+          }
+          throw new Error("non-exhaustive match");
+        }
       }
       if ($loopMatch._tag === "LPTuple") {
         const { names } = $loopMatch;
-        return ((_v) =>
-          _v.length >= 1
-            ? (([i, ...rest]) =>
-                Some(
-                  reduce(
-                    _curry(2, (h: Map<string, string[]>, n: string) => _Map_set(n, rest, h)),
-                    held,
-                    _Array_flatMap(
-                      (k: number) =>
-                        _Option_mapOr([] as string[], (n: string) => [n], _Array_get(k, names)),
-                      filter((k: number) => show(k) === i, _Array_range(0, length(names))),
-                    ),
-                  ),
-                ) as Option<Map<string, string[]>>)(_v)
-            : _v.length === 0
-              ? (None as Option<Map<string, string[]>>)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(path);
+        {
+          const $match = path;
+          if ($match.length >= 1) {
+            const [i, ...rest] = $match;
+            return Some(
+              reduce(
+                _curry(2, (h: Map<string, string[]>, n: string) => _Map_set(n, rest, h)),
+                held,
+                _Array_flatMap(
+                  (k: number) =>
+                    _Option_mapOr([] as string[], (n: string) => [n], _Array_get(k, names)),
+                  filter((k: number) => show(k) === i, _Array_range(0, length(names))),
+                ),
+              ),
+            ) as Option<Map<string, string[]>>;
+          }
+          if ($match.length === 0) {
+            return None as Option<Map<string, string[]>>;
+          }
+          throw new Error("non-exhaustive match");
+        }
       }
       if ($loopMatch._tag === "LPLabeled") {
         return None as Option<Map<string, string[]>>;
@@ -1178,17 +1242,27 @@ const holdLet = (
   held: Map<string, string[]>,
   p: LamParam,
   value: Expr,
-): Option<Map<string, string[]>> =>
-  _Option_isSome(labelOf(p)) || someOf((n: string) => _Map_has(n, held), paramBinds(p))
-    ? (None as Option<Map<string, string[]>>)
-    : _Option_match(
-        heldPath(held, value),
-        () =>
-          onlyReads(own, held, value)
-            ? (Some(held) as Option<Map<string, string[]>>)
-            : (None as Option<Map<string, string[]>>),
-        (path) => holdBy(held, p, path),
-      );
+): Option<Map<string, string[]>> => {
+  if (_Option_isSome(labelOf(p)) || someOf((n: string) => _Map_has(n, held), paramBinds(p))) {
+    return None as Option<Map<string, string[]>>;
+  } else {
+    const $match = heldPath(held, value);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: path } = $match;
+        return holdBy(held, p, path);
+      }
+      case "None": {
+        return onlyReads(own, held, value)
+          ? (Some(held) as Option<Map<string, string[]>>)
+          : (None as Option<Map<string, string[]>>);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const ownedTails = (
   own: Own,
   held: Map<string, string[]>,
@@ -1202,83 +1276,87 @@ const ownedTails = (
       return Some(done) as Option<Expr>;
     }
     case "None": {
-      return ((_v) =>
-        _v._tag === "ETernary" &&
-        (({ cond: c, thenE: t, elseE: x, span: sp }) => onlyReads(own, held, c))(_v)
-          ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
-              ((_v) =>
-                _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                  ? (([{ value: t2 }, { value: x2 }]) =>
-                      Some(Ast.ETernary(c, t2, x2, sp)) as Option<Expr>)(
-                      _v as [
-                        Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
-                        Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
-                      ],
-                    )
-                  : (None as Option<Expr>))(
-                _tuple(ownedTails(own, held, next, t), ownedTails(own, held, next, x)),
-              ))(_v)
-          : _v._tag === "ELetIn"
-            ? (({ name, nameSpan: nsp, annot, value, body, span: sp }) =>
-                _Option_map(
-                  (b: Expr) => Ast.ELetIn(name, nsp, annot, value, b, sp),
-                  _Option_flatMap(
-                    (h: Map<string, string[]>) => ownedTails(own, h, next, body),
-                    holdLet(own, held, Ast.LPName(name, None as Option<TypeExpr>), value),
-                  ),
-                ))(_v)
-            : _v._tag === "ECall" &&
-                _v.fn._tag === "ELambda" &&
-                _v.fn.params.length === 1 &&
-                _v.args.length === 1
-              ? (({
-                  fn: {
-                    params: [p],
-                    body,
-                    span: lsp,
-                  },
-                  args: [value],
-                  origin,
-                  span: sp,
-                }) =>
-                  _Option_map(
-                    (b: Expr) => Ast.ECall(Ast.ELambda([p], b, lsp), [value], origin, sp),
-                    _Option_flatMap(
-                      (h: Map<string, string[]>) => ownedTails(own, h, next, body),
-                      holdLet(own, held, p, value),
+      const $match$ = e;
+      if ($match$._tag === "ETernary") {
+        const { cond: c, thenE: t, elseE: x, span: sp } = $match$;
+        if (onlyReads(own, held, c)) {
+          const $match$$ = _tuple(ownedTails(own, held, next, t), ownedTails(own, held, next, x));
+          if ($match$$[0]._tag === "Some" && $match$$[1]._tag === "Some") {
+            const [{ value: t2 }, { value: x2 }] = $match$$ as [
+              Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
+              Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
+            ];
+            return Some(Ast.ETernary(c, t2, x2, sp)) as Option<Expr>;
+          }
+          return None as Option<Expr>;
+        }
+      }
+      if ($match$._tag === "ELetIn") {
+        const { name, nameSpan: nsp, annot, value, body, span: sp } = $match$;
+        return _Option_map(
+          (b: Expr) => Ast.ELetIn(name, nsp, annot, value, b, sp),
+          _Option_flatMap(
+            (h: Map<string, string[]>) => ownedTails(own, h, next, body),
+            holdLet(own, held, Ast.LPName(name, None as Option<TypeExpr>), value),
+          ),
+        );
+      }
+      if (
+        $match$._tag === "ECall" &&
+        $match$.fn._tag === "ELambda" &&
+        $match$.fn.params.length === 1 &&
+        $match$.args.length === 1
+      ) {
+        const {
+          fn: {
+            params: [p],
+            body,
+            span: lsp,
+          },
+          args: [value],
+          origin,
+          span: sp,
+        } = $match$ as Extract<Expr, { _tag: "ECall" }> & {
+          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
+        };
+        return _Option_map(
+          (b: Expr) => Ast.ECall(Ast.ELambda([p], b, lsp), [value], origin, sp),
+          _Option_flatMap(
+            (h: Map<string, string[]>) => ownedTails(own, h, next, body),
+            holdLet(own, held, p, value),
+          ),
+        );
+      }
+      if ($match$._tag === "EDo") {
+        const { exprs: es, span: sp } = $match$;
+        const steps: Expr[] = _Array_take(length(es) - 1, es);
+        return allOf((x: Expr) => onlyReads(own, held, x), steps)
+          ? _Option_map(
+              (x: Expr) => Ast.EDo(concat(steps, [x]), sp),
+              ownedTails(own, held, next, lastDoExpr(es)),
+            )
+          : (None as Option<Expr>);
+      }
+      if ($match$._tag === "EMatch") {
+        const { scrutinee: scrut, arms, span: sp } = $match$;
+        if (onlyReads(own, held, scrut)) {
+          return _Option_map(
+            (done: MatchArm[]) => Ast.EMatch(scrut, done, sp),
+            mapAll(
+              (arm: MatchArm) =>
+                someOf((n: string) => _Map_has(n, held), boundIn(arm.pattern)) ||
+                _Option_exists((g: Expr) => !onlyReads(own, held, g), arm.guard)
+                  ? (None as Option<MatchArm>)
+                  : _Option_map(
+                      (b: Expr) => ({ ...arm, body: b }),
+                      ownedTails(own, held, next, arm.body),
                     ),
-                  ))(
-                  _v as Extract<Expr, { _tag: "ECall" }> & {
-                    fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
-                  },
-                )
-              : _v._tag === "EDo"
-                ? (({ exprs: es, span: sp }) =>
-                    ((steps: Expr[]) =>
-                      allOf((x: Expr) => onlyReads(own, held, x), steps)
-                        ? _Option_map(
-                            (x: Expr) => Ast.EDo(concat(steps, [x]), sp),
-                            ownedTails(own, held, next, lastDoExpr(es)),
-                          )
-                        : (None as Option<Expr>))(_Array_take(length(es) - 1, es)))(_v)
-                : _v._tag === "EMatch" &&
-                    (({ scrutinee: scrut, arms, span: sp }) => onlyReads(own, held, scrut))(_v)
-                  ? (({ scrutinee: scrut, arms, span: sp }) =>
-                      _Option_map(
-                        (done: MatchArm[]) => Ast.EMatch(scrut, done, sp),
-                        mapAll(
-                          (arm: MatchArm) =>
-                            someOf((n: string) => _Map_has(n, held), boundIn(arm.pattern)) ||
-                            _Option_exists((g: Expr) => !onlyReads(own, held, g), arm.guard)
-                              ? (None as Option<MatchArm>)
-                              : _Option_map(
-                                  (b: Expr) => ({ ...arm, body: b }),
-                                  ownedTails(own, held, next, arm.body),
-                                ),
-                          arms,
-                        ),
-                      ))(_v)
-                  : (None as Option<Expr>))(e);
+              arms,
+            ),
+          );
+        }
+      }
+      return None as Option<Expr>;
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -1289,18 +1367,25 @@ const ownedTail = (own: Own, k: number, n: string, e: Expr): Option<Expr> =>
   ownedTails(
     own,
     _Map_set(n, [] as string[], new Map<string, string[]>()),
-    _curry(2, (held: Map<string, string[]>, x: Expr) =>
-      !hasRecur(x)
-        ? (Some(x) as Option<Expr>)
-        : ((_v) =>
-            _v._tag === "ERecur"
-              ? (({ args, span: sp }) =>
-                  _Option_map(
-                    (as2: Expr[]) => Ast.ERecur(as2, sp),
-                    ownedAt(own, held, k, args, (a: Expr) => ownedArg(own, held, a)),
-                  ))(_v)
-              : (None as Option<Expr>))(x),
-    ),
+    _curry(2, (held: Map<string, string[]>, x: Expr) => {
+      if (!hasRecur(x)) {
+        return Some(x) as Option<Expr>;
+      } else {
+        const $match = x;
+        switch ($match._tag) {
+          case "ERecur": {
+            const { args, span: sp } = $match;
+            return _Option_map(
+              (as2: Expr[]) => Ast.ERecur(as2, sp),
+              ownedAt(own, held, k, args, (a: Expr) => ownedArg(own, held, a)),
+            );
+          }
+          default: {
+            return None as Option<Expr>;
+          }
+        }
+      }
+    }),
     e,
   );
 const isArrayLit: (e: Expr) => boolean = (e: Expr) => {
@@ -1435,33 +1520,37 @@ const isRef: (e: Expr) => boolean = (e: Expr) => {
     }
   }
 };
-const rawRead = (own: Own, e: Expr): Option<[Expr, Pattern]> =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.args.length === 2 &&
-    (({ fn, args: [i, s], span: sp }) => isRef(i) && isRef(s))(
-      _v as Extract<Expr, { _tag: "ECall" }>,
-    )
-      ? (({ fn, args: [i, s], span: sp }) =>
-          ((_v) =>
-            _v === "_Str_codeAt"
-              ? (Some(
-                  _tuple(
-                    Ast.ECall(Ast.ERef("@codeAt", sp), [i, s], None as Option<string>, sp),
-                    Ast.PLit(-1, "-1", sp),
-                  ),
-                ) as Option<[Expr, Pattern]>)
-              : _v === "_Str_get"
-                ? (Some(
-                    _tuple(
-                      Ast.ECall(Ast.ERef("@charAt", sp), [i, s], None as Option<string>, sp),
-                      Ast.PStr("", sp),
-                    ),
-                  ) as Option<[Expr, Pattern]>)
-                : (None as Option<[Expr, Pattern]>))(helperOf(own, fn)))(
-          _v as Extract<Expr, { _tag: "ECall" }>,
-        )
-      : (None as Option<[Expr, Pattern]>))(flatPipe(e));
+const rawRead = (own: Own, e: Expr): Option<[Expr, Pattern]> => {
+  const $match = flatPipe(e);
+  if ($match._tag === "ECall" && $match.args.length === 2) {
+    const {
+      fn,
+      args: [i, s],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }>;
+    if (isRef(i) && isRef(s)) {
+      const $match$ = helperOf(own, fn);
+      if ($match$ === "_Str_codeAt") {
+        return Some(
+          _tuple(
+            Ast.ECall(Ast.ERef("@codeAt", sp), [i, s], None as Option<string>, sp),
+            Ast.PLit(-1, "-1", sp),
+          ),
+        ) as Option<[Expr, Pattern]>;
+      }
+      if ($match$ === "_Str_get") {
+        return Some(
+          _tuple(
+            Ast.ECall(Ast.ERef("@charAt", sp), [i, s], None as Option<string>, sp),
+            Ast.PStr("", sp),
+          ),
+        ) as Option<[Expr, Pattern]>;
+      }
+      return None as Option<[Expr, Pattern]>;
+    }
+  }
+  return None as Option<[Expr, Pattern]>;
+};
 const isCharLit: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {
@@ -1501,63 +1590,62 @@ const absentArm: <A, B>(
   arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
 ) => Option<{ pattern: Pattern; guard: Option<A> } & B> = _curry(
   2,
-  <A, B>(none: Pattern, arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) =>
-    ((_v) =>
-      _v.length === 0
-        ? None
-        : _v.length >= 1
-          ? (([a, ...rest]) =>
-              ((_v) =>
-                _v._tag === "PCtor" && _v.ctor === "Some" && _v.ns._tag === "None"
-                  ? absentArm(none, rest)
-                  : _v._tag === "PCtor" &&
-                      _v.ctor === "None" &&
-                      _v.args.length === 0 &&
-                      _v.ns._tag === "None"
-                    ? _Option_isSome(a.guard)
-                      ? None
-                      : (Some({ ...a, pattern: none }) as Option<
-                          { pattern: Pattern; guard: Option<A> } & B
-                        >)
-                    : _v._tag === "PWild"
-                      ? _Option_isSome(a.guard)
-                        ? None
-                        : (Some({ ...a, pattern: none }) as Option<
-                            { pattern: Pattern; guard: Option<A> } & B
-                          >)
-                      : None)(a.pattern))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(arms),
+  <A, B>(none: Pattern, arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) => {
+    const $match = arms;
+    if ($match.length === 0) {
+      return None;
+    }
+    if ($match.length >= 1) {
+      const [a, ...rest] = $match;
+      const $match$ = a.pattern;
+      if ($match$._tag === "PCtor" && $match$.ctor === "Some" && $match$.ns._tag === "None") {
+        return absentArm(none, rest);
+      }
+      if (
+        $match$._tag === "PCtor" &&
+        $match$.ctor === "None" &&
+        $match$.args.length === 0 &&
+        $match$.ns._tag === "None"
+      ) {
+        return _Option_isSome(a.guard)
+          ? None
+          : (Some({ ...a, pattern: none }) as Option<{ pattern: Pattern; guard: Option<A> } & B>);
+      }
+      if ($match$._tag === "PWild") {
+        return _Option_isSome(a.guard)
+          ? None
+          : (Some({ ...a, pattern: none }) as Option<{ pattern: Pattern; guard: Option<A> } & B>);
+      }
+      return None;
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const presentArm: <A>(
   none: Pattern,
   a: { pattern: Pattern; guard: Option<Expr> } & A,
 ) => Option<{ pattern: Pattern; guard: Option<Expr> } & A> = _curry(
   2,
-  <A>(none: Pattern, a: { pattern: Pattern; guard: Option<Expr> } & A) =>
-    ((_v) =>
-      _v[0]._tag === "PBind" && _v[1]._tag === "Some"
-        ? (([{ name: c, span: sp }, { value: g }]) =>
-            ((test: Expr) =>
-              Some({ ...a, guard: guardAfter(test, g, sp) }) as Option<
-                { pattern: Pattern; guard: Option<Expr> } & A
-              >)(
-              ((_v) =>
-                _v._tag === "PStr"
-                  ? opCall("gt", Ast.ERef(c, sp), Ast.EStr("", sp), sp)
-                  : opCall("gte", Ast.ERef(c, sp), Ast.ENum(0, "0", sp), sp))(none),
-            ))(
-            _v as [
-              Extract<[Pattern, Option<Expr>][0], { _tag: "PBind" }>,
-              Extract<[Pattern, Option<Expr>][1], { _tag: "Some" }>,
-            ],
-          )
-        : _v[0]._tag === "PWild"
-          ? None
-          : (Some(a) as Option<{ pattern: Pattern; guard: Option<Expr> } & A>))(
-      _tuple(a.pattern, a.guard),
-    ),
+  <A>(none: Pattern, a: { pattern: Pattern; guard: Option<Expr> } & A) => {
+    const $match = _tuple(a.pattern, a.guard);
+    if ($match[0]._tag === "PBind" && $match[1]._tag === "Some") {
+      const [{ name: c, span: sp }, { value: g }] = $match as [
+        Extract<[Pattern, Option<Expr>][0], { _tag: "PBind" }>,
+        Extract<[Pattern, Option<Expr>][1], { _tag: "Some" }>,
+      ];
+      const test: Expr = ((_v) =>
+        _v._tag === "PStr"
+          ? opCall("gt", Ast.ERef(c, sp), Ast.EStr("", sp), sp)
+          : opCall("gte", Ast.ERef(c, sp), Ast.ENum(0, "0", sp), sp))(none);
+      return Some({ ...a, guard: guardAfter(test, g, sp) }) as Option<
+        { pattern: Pattern; guard: Option<Expr> } & A
+      >;
+    }
+    if ($match[0]._tag === "PWild") {
+      return None;
+    }
+    return Some(a) as Option<{ pattern: Pattern; guard: Option<Expr> } & A>;
+  },
 );
 const mapAll: <A, B>(f: (a: A) => Option<B>, xs: A[]) => Option<B[]> = _curry(
   2,
@@ -1578,95 +1666,100 @@ const rawArms: <A>(
     arms: ({ pattern: Pattern; guard: Option<Expr> } & A)[],
     absent: Option<{ pattern: Pattern; guard: Option<Expr> } & A>,
     present: ({ pattern: Pattern; guard: Option<Expr> } & A)[],
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? None
-        : _v.length >= 1
-          ? (([a, ...rest]) =>
-              ((_v) =>
-                _v._tag === "PCtor" &&
-                _v.ctor === "Some" &&
-                _v.args.length === 1 &&
-                _v.ns._tag === "None" &&
-                (({ args: [p] }) => _Option_isSome(a.guard))(
-                  _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                    ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                  },
-                )
-                  ? (({ args: [p] }) =>
-                      isTotalPat(p) || isCharLit(p)
-                        ? rawArms(none, rest, absent, concat(present, [{ ...a, pattern: p }]))
-                        : None)(
-                      _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                        ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                      },
-                    )
-                  : _Option_isSome(a.guard)
-                    ? None
-                    : _v._tag === "PCtor" &&
-                        _v.ctor === "None" &&
-                        _v.args.length === 0 &&
-                        _v.ns._tag === "None"
-                      ? rawArms(
-                          none,
-                          rest,
-                          _Option_orElse(
-                            Some({ ...a, pattern: none }) as Option<
-                              { pattern: Pattern; guard: Option<Expr> } & A
-                            >,
-                            absent,
-                          ),
-                          present,
-                        )
-                      : _v._tag === "PCtor" &&
-                          _v.ctor === "Some" &&
-                          _v.args.length === 1 &&
-                          _v.ns._tag === "None"
-                        ? (({ args: [p] }) =>
-                            isTotalPat(p)
-                              ? _Option_map(
-                                  (x: { pattern: Pattern; guard: Option<Expr> } & A) =>
-                                    concat(concat([x], present), [{ ...a, pattern: p }]),
-                                  _Option_orElse(absentArm(none, rest), absent),
-                                )
-                              : isCharLit(p)
-                                ? rawArms(
-                                    none,
-                                    rest,
-                                    absent,
-                                    concat(present, [{ ...a, pattern: p }]),
-                                  )
-                                : None)(
-                            _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                              ns: Extract<
-                                Extract<Pattern, { _tag: "PCtor" }>["ns"],
-                                { _tag: "None" }
-                              >;
-                            },
-                          )
-                        : _v._tag === "PWild"
-                          ? _Option_match(
-                              absent,
-                              () =>
-                                _Option_map(
-                                  (xs: ({ pattern: Pattern; guard: Option<Expr> } & A)[]) =>
-                                    concat(xs, [a]),
-                                  mapAll(
-                                    (x: { pattern: Pattern; guard: Option<Expr> } & A) =>
-                                      presentArm(none, x),
-                                    present,
-                                  ),
-                                ),
-                              (x) =>
-                                Some(concat(concat([x], present), [a])) as Option<
-                                  ({ pattern: Pattern; guard: Option<Expr> } & A)[]
-                                >,
-                            )
-                          : None)(a.pattern))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(arms),
+  ) => {
+    const $match = arms;
+    if ($match.length === 0) {
+      return None;
+    }
+    if ($match.length >= 1) {
+      const [a, ...rest] = $match;
+      const $match$ = a.pattern;
+      if (
+        $match$._tag === "PCtor" &&
+        $match$.ctor === "Some" &&
+        $match$.args.length === 1 &&
+        $match$.ns._tag === "None"
+      ) {
+        const {
+          args: [p],
+        } = $match$ as Extract<Pattern, { _tag: "PCtor" }> & {
+          ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+        };
+        if (_Option_isSome(a.guard)) {
+          return isTotalPat(p) || isCharLit(p)
+            ? rawArms(none, rest, absent, concat(present, [{ ...a, pattern: p }]))
+            : None;
+        }
+      }
+      {
+        if (_Option_isSome(a.guard)) {
+          return None;
+        }
+      }
+      if (
+        $match$._tag === "PCtor" &&
+        $match$.ctor === "None" &&
+        $match$.args.length === 0 &&
+        $match$.ns._tag === "None"
+      ) {
+        return rawArms(
+          none,
+          rest,
+          _Option_orElse(
+            Some({ ...a, pattern: none }) as Option<{ pattern: Pattern; guard: Option<Expr> } & A>,
+            absent,
+          ),
+          present,
+        );
+      }
+      if (
+        $match$._tag === "PCtor" &&
+        $match$.ctor === "Some" &&
+        $match$.args.length === 1 &&
+        $match$.ns._tag === "None"
+      ) {
+        const {
+          args: [p],
+        } = $match$ as Extract<Pattern, { _tag: "PCtor" }> & {
+          ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+        };
+        return isTotalPat(p)
+          ? _Option_map(
+              (x: { pattern: Pattern; guard: Option<Expr> } & A) =>
+                concat(concat([x], present), [{ ...a, pattern: p }]),
+              _Option_orElse(absentArm(none, rest), absent),
+            )
+          : isCharLit(p)
+            ? rawArms(none, rest, absent, concat(present, [{ ...a, pattern: p }]))
+            : None;
+      }
+      if ($match$._tag === "PWild") {
+        const $match$$ = absent;
+        switch ($match$$._tag) {
+          case "Some": {
+            const { value: x } = $match$$;
+            return Some(concat(concat([x], present), [a])) as Option<
+              ({ pattern: Pattern; guard: Option<Expr> } & A)[]
+            >;
+          }
+          case "None": {
+            return _Option_map(
+              (xs: ({ pattern: Pattern; guard: Option<Expr> } & A)[]) => concat(xs, [a]),
+              mapAll(
+                (x: { pattern: Pattern; guard: Option<Expr> } & A) => presentArm(none, x),
+                present,
+              ),
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      return None;
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const hasMark: string = "@has";
 const atMark: string = "@at";
@@ -1674,28 +1767,39 @@ const scanMark: string = "@scan";
 /**
  * The index and the array of a scan whose last arm also takes `None`.
  */
-export const sharedScan: (e: Expr) => Option<[Expr, Expr]> = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.fn.name === "@scan" && _v.args.length === 2
-      ? (({ args: [i, xs] }) => Some(_tuple(i, xs)) as Option<[Expr, Expr]>)(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          },
-        )
-      : (None as Option<[Expr, Expr]>))(e);
+export const sharedScan: (e: Expr) => Option<[Expr, Expr]> = (e: Expr) => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "@scan" &&
+    $match.args.length === 2
+  ) {
+    const {
+      args: [i, xs],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return Some(_tuple(i, xs)) as Option<[Expr, Expr]>;
+  }
+  return None as Option<[Expr, Expr]>;
+};
 /**
  * Is `e` the raw read of a scan? The type at its span is still the `Option` that
  * the source reads.
  */
-export const isRawRead: (e: Expr) => boolean = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.fn._tag === "ERef"
-      ? (({ fn: { name } }) => _Array_contains(name, [atMark, "@codeAt", "@charAt"]))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          },
-        )
-      : false)(e);
+export const isRawRead: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name },
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return _Array_contains(name, [atMark, "@codeAt", "@charAt"]);
+  }
+  return false;
+};
 const elementSwitch = (
   read: (a: string) => Expr,
   flat: (a: MatchArm[]) => boolean,
@@ -1711,63 +1815,68 @@ const elementSwitch = (
         Ast.ETernary(read(hasMark), Ast.EMatch(read(atMark), some, sp), body, sp),
       ) as Option<Expr>,
   );
-  return ((_v) =>
-    _v.length === 0
-      ? _Option_flatMap((body: Expr) => split(body, present), absent)
-      : _v.length >= 1
-        ? (([a, ...rest]) =>
-            ((_v) =>
-              _v._tag === "PCtor" &&
-              _v.ctor === "Some" &&
-              _v.args.length === 1 &&
-              _v.ns._tag === "None"
-                ? (({ args: [p] }) =>
-                    elementSwitch(
-                      read,
-                      flat,
-                      rest,
-                      absent,
-                      concat(present, [{ ...a, pattern: p }]),
-                      sp,
-                    ))(
-                    _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                      ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                    },
-                  )
-                : _Option_isSome(a.guard)
-                  ? (None as Option<Expr>)
-                  : _v._tag === "PCtor" &&
-                      _v.ctor === "None" &&
-                      _v.args.length === 0 &&
-                      _v.ns._tag === "None"
-                    ? elementSwitch(
-                        read,
-                        flat,
-                        rest,
-                        _Option_orElse(Some(a.body) as Option<Expr>, absent),
-                        present,
-                        sp,
-                      )
-                    : _v._tag === "PWild"
-                      ? _Option_match(
-                          absent,
-                          () =>
-                            someOf(
-                              (x: MatchArm) => _Option_isNone(x.guard) && isTotalPat(x.pattern),
-                              present,
-                            )
-                              ? split(a.body, present)
-                              : flat(present)
-                                ? (Some(
-                                    Ast.EMatch(read(scanMark), concat(present, [a]), sp),
-                                  ) as Option<Expr>)
-                                : (None as Option<Expr>),
-                          (body) => split(body, concat(present, [a])),
-                        )
-                      : (None as Option<Expr>))(a.pattern))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(arms);
+  const $match = arms;
+  if ($match.length === 0) {
+    return _Option_flatMap((body: Expr) => split(body, present), absent);
+  }
+  if ($match.length >= 1) {
+    const [a, ...rest] = $match;
+    const $match$ = a.pattern;
+    if (
+      $match$._tag === "PCtor" &&
+      $match$.ctor === "Some" &&
+      $match$.args.length === 1 &&
+      $match$.ns._tag === "None"
+    ) {
+      const {
+        args: [p],
+      } = $match$ as Extract<Pattern, { _tag: "PCtor" }> & {
+        ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+      };
+      return elementSwitch(read, flat, rest, absent, concat(present, [{ ...a, pattern: p }]), sp);
+    }
+    {
+      if (_Option_isSome(a.guard)) {
+        return None as Option<Expr>;
+      }
+    }
+    if (
+      $match$._tag === "PCtor" &&
+      $match$.ctor === "None" &&
+      $match$.args.length === 0 &&
+      $match$.ns._tag === "None"
+    ) {
+      return elementSwitch(
+        read,
+        flat,
+        rest,
+        _Option_orElse(Some(a.body) as Option<Expr>, absent),
+        present,
+        sp,
+      );
+    }
+    if ($match$._tag === "PWild") {
+      const $match$$ = absent;
+      switch ($match$$._tag) {
+        case "Some": {
+          const { value: body } = $match$$;
+          return split(body, concat(present, [a]));
+        }
+        case "None": {
+          return someOf((x: MatchArm) => _Option_isNone(x.guard) && isTotalPat(x.pattern), present)
+            ? split(a.body, present)
+            : flat(present)
+              ? (Some(Ast.EMatch(read(scanMark), concat(present, [a]), sp)) as Option<Expr>)
+              : (None as Option<Expr>);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    return None as Option<Expr>;
+  }
+  throw new Error("non-exhaustive match");
 };
 const scanArray = (
   own: Own,
@@ -1775,24 +1884,27 @@ const scanArray = (
   scrut: Expr,
   arms: MatchArm[],
   sp: SpanAt,
-): Option<Expr> =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.args.length === 2 &&
-    (({ fn, args: [i, xs], span: csp }) =>
-      isRef(i) && isRef(xs) && helperOf(own, fn) === "_Array_get")(
-      _v as Extract<Expr, { _tag: "ECall" }>,
-    )
-      ? (({ fn, args: [i, xs], span: csp }) =>
-          elementSwitch(
-            (mark: string) => Ast.ECall(Ast.ERef(mark, csp), [i, xs], None as Option<string>, csp),
-            flat,
-            arms,
-            None as Option<Expr>,
-            [] as MatchArm[],
-            sp,
-          ))(_v as Extract<Expr, { _tag: "ECall" }>)
-      : (None as Option<Expr>))(flatPipe(scrut));
+): Option<Expr> => {
+  const $match = flatPipe(scrut);
+  if ($match._tag === "ECall" && $match.args.length === 2) {
+    const {
+      fn,
+      args: [i, xs],
+      span: csp,
+    } = $match as Extract<Expr, { _tag: "ECall" }>;
+    if (isRef(i) && isRef(xs) && helperOf(own, fn) === "_Array_get") {
+      return elementSwitch(
+        (mark: string) => Ast.ECall(Ast.ERef(mark, csp), [i, xs], None as Option<string>, csp),
+        flat,
+        arms,
+        None as Option<Expr>,
+        [] as MatchArm[],
+        sp,
+      );
+    }
+  }
+  return None as Option<Expr>;
+};
 const scanString = (own: Own, scrut: Expr, arms: MatchArm[], sp: SpanAt): Option<Expr> =>
   _Option_flatMap(
     (r: [Expr, Pattern]) =>
@@ -1804,43 +1916,48 @@ const scanString = (own: Own, scrut: Expr, arms: MatchArm[], sp: SpanAt): Option
     rawRead(own, scrut),
   );
 const scanTail: <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e: Expr) => Expr =
-  _curry(4, <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e: Expr) =>
-    !hasRecur(e)
-      ? e
-      : ((_v) =>
-          _v._tag === "ETernary"
-            ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
-                Ast.ETernary(
-                  c,
-                  scanTail(own, params, stmt, t),
-                  scanTail(own, params, stmt, x),
-                  sp,
-                ))(_v)
-            : _v._tag === "ELetIn"
-              ? (({ name, nameSpan: nsp, annot, value, body, span: sp }) =>
-                  Ast.ELetIn(name, nsp, annot, value, scanTail(own, params, stmt, body), sp))(_v)
-              : _v._tag === "EDo"
-                ? (({ exprs: es, span: sp }) =>
-                    Ast.EDo(
-                      concat(_Array_take(length(es) - 1, es), [
-                        scanTail(own, params, stmt, lastDoExpr(es)),
-                      ]),
-                      sp,
-                    ))(_v)
-                : _v._tag === "EMatch"
-                  ? (({ scrutinee: scrut, arms, span: sp }) =>
-                      ((flat: (a: MatchArm[]) => boolean) =>
-                        ((scan: Expr) => scanArms(own, params, stmt, scan))(
-                          _Option_unwrapOr(
-                            e,
-                            _Option_orElse(
-                              scanArray(own, flat, scrut, arms, sp),
-                              scanString(own, scrut, arms, sp),
-                            ),
-                          ),
-                        ))((some) => stmt && canStatementMatch(some, params)))(_v)
-                  : e)(e),
-  );
+  _curry(4, <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e: Expr) => {
+    if (!hasRecur(e)) {
+      return e;
+    } else {
+      const $match = e;
+      switch ($match._tag) {
+        case "ETernary": {
+          const { cond: c, thenE: t, elseE: x, span: sp } = $match;
+          return Ast.ETernary(
+            c,
+            scanTail(own, params, stmt, t),
+            scanTail(own, params, stmt, x),
+            sp,
+          );
+        }
+        case "ELetIn": {
+          const { name, nameSpan: nsp, annot, value, body, span: sp } = $match;
+          return Ast.ELetIn(name, nsp, annot, value, scanTail(own, params, stmt, body), sp);
+        }
+        case "EDo": {
+          const { exprs: es, span: sp } = $match;
+          return Ast.EDo(
+            concat(_Array_take(length(es) - 1, es), [scanTail(own, params, stmt, lastDoExpr(es))]),
+            sp,
+          );
+        }
+        case "EMatch": {
+          const { scrutinee: scrut, arms, span: sp } = $match;
+          const flat: (a: MatchArm[]) => boolean = (some) =>
+            stmt && canStatementMatch(some, params);
+          const scan: Expr = _Option_unwrapOr(
+            e,
+            _Option_orElse(scanArray(own, flat, scrut, arms, sp), scanString(own, scrut, arms, sp)),
+          );
+          return scanArms(own, params, stmt, scan);
+        }
+        default: {
+          return e;
+        }
+      }
+    }
+  });
 const scanArms: <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e: Expr) => Expr =
   _curry(4, <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e: Expr) => {
     const $match = e;
@@ -1866,18 +1983,22 @@ const scanArms: <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e
 const foldMark: string = "@fold";
 const appendMark: string = "@append";
 const extendMark: string = "@extend";
-const extendBy = (xs: Expr, ys: Expr, sp: SpanAt): Expr =>
-  ((_v) =>
-    _v._tag === "EArr" && _v.elements.length === 1 && _v.elements[0]._tag === "SEExpr"
-      ? (({ elements: [{ expr: y }] }) =>
-          Ast.ECall(Ast.ERef(appendMark, sp), [xs, y], None as Option<string>, sp))(
-          _v as Extract<Expr, { _tag: "EArr" }> & {
-            elements: [
-              Extract<Extract<Expr, { _tag: "EArr" }>["elements"][number], { _tag: "SEExpr" }>,
-            ];
-          },
-        )
-      : Ast.ECall(Ast.ERef(extendMark, sp), [xs, ys], None as Option<string>, sp))(ys);
+const extendBy = (xs: Expr, ys: Expr, sp: SpanAt): Expr => {
+  const $match = ys;
+  if (
+    $match._tag === "EArr" &&
+    $match.elements.length === 1 &&
+    $match.elements[0]._tag === "SEExpr"
+  ) {
+    const {
+      elements: [{ expr: y }],
+    } = $match as Extract<Expr, { _tag: "EArr" }> & {
+      elements: [Extract<Extract<Expr, { _tag: "EArr" }>["elements"][number], { _tag: "SEExpr" }>];
+    };
+    return Ast.ECall(Ast.ERef(appendMark, sp), [xs, y], None as Option<string>, sp);
+  }
+  return Ast.ECall(Ast.ERef(extendMark, sp), [xs, ys], None as Option<string>, sp);
+};
 const fieldAt: <A, B>(f: A, fields: ({ name: A } & B)[]) => Option<number> = _curry(
   2,
   <A, B>(f: A, fields: ({ name: A } & B)[]) =>
@@ -1893,84 +2014,84 @@ const nextValue = (own: Own, path: string[], held: Map<string, string[]>, e: Exp
     _curry(2, (h: Map<string, string[]>, x: Expr) => nextTail(own, path, h, x)),
     e,
   );
-const nextTail = (own: Own, path: string[], held: Map<string, string[]>, e: Expr): Option<Expr> =>
-  eq(heldPath(held, e), Some(path) as Option<string[]>)
-    ? (Some(e) as Option<Expr>)
-    : ((_v) =>
-        _v.length === 0
-          ? nextColl(own, held, e)
-          : _v.length >= 1
-            ? (([f, ...rest]) =>
-                ((_v) =>
-                  _v._tag === "ETuple"
-                    ? (({ elements: es, span: sp }) =>
-                        _Option_map(
-                          (done: Expr[]) => Ast.ETuple(done, sp),
-                          _Option_flatMap(
-                            (k: number) =>
-                              ownedAt(own, held, k, es, (x: Expr) => nextValue(own, rest, held, x)),
-                            _Array_find((k: number) => show(k) === f, _Array_range(0, length(es))),
-                          ),
-                        ))(_v)
-                    : _v._tag === "ERecord"
-                      ? (({ fields, spread, span: sp }) =>
-                          ((same: boolean) =>
-                            ((values: Expr[]) =>
-                              !same && _Option_exists((s: Expr) => !onlyReads(own, held, s), spread)
-                                ? (None as Option<Expr>)
-                                : _Option_match(
-                                    fieldAt(f, fields),
-                                    () =>
-                                      same && allOf((x: Expr) => onlyReads(own, held, x), values)
-                                        ? (Some(e) as Option<Expr>)
-                                        : (None as Option<Expr>),
-                                    (k) =>
-                                      _Option_map(
-                                        (done: Expr[]) =>
-                                          Ast.ERecord(
-                                            _Array_flatMap(
-                                              (i: number) =>
-                                                ((_v) =>
-                                                  _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                                                    ? (([{ value: x }, { value }]) => [
-                                                        { ...x, value: value },
-                                                      ])(
-                                                        _v as [
-                                                          Extract<
-                                                            [Option<Field>, Option<Expr>][0],
-                                                            { _tag: "Some" }
-                                                          >,
-                                                          Extract<
-                                                            [Option<Field>, Option<Expr>][1],
-                                                            { _tag: "Some" }
-                                                          >,
-                                                        ],
-                                                      )
-                                                    : ([] as Field[]))(
-                                                  _tuple(
-                                                    _Array_get(i, fields),
-                                                    _Array_get(i, done),
-                                                  ),
-                                                ),
-                                              _Array_range(0, length(fields)),
-                                            ),
-                                            spread,
-                                            sp,
-                                          ),
-                                        ownedAt(own, held, k, values, (x: Expr) =>
-                                          nextValue(own, rest, held, x),
-                                        ),
-                                      ),
-                                  ))(map((x: Field) => x.value, fields)))(
-                            _Option_exists(
-                              (s: Expr) => eq(heldPath(held, s), Some(path) as Option<string[]>),
-                              spread,
-                            ),
-                          ))(_v)
-                      : (None as Option<Expr>))(e))(_v)
-            : (() => {
+const nextTail = (own: Own, path: string[], held: Map<string, string[]>, e: Expr): Option<Expr> => {
+  if (eq(heldPath(held, e), Some(path) as Option<string[]>)) {
+    return Some(e) as Option<Expr>;
+  } else {
+    const $match = path;
+    if ($match.length === 0) {
+      return nextColl(own, held, e);
+    }
+    if ($match.length >= 1) {
+      const [f, ...rest] = $match;
+      const $match$ = e;
+      switch ($match$._tag) {
+        case "ETuple": {
+          const { elements: es, span: sp } = $match$;
+          return _Option_map(
+            (done: Expr[]) => Ast.ETuple(done, sp),
+            _Option_flatMap(
+              (k: number) => ownedAt(own, held, k, es, (x: Expr) => nextValue(own, rest, held, x)),
+              _Array_find((k: number) => show(k) === f, _Array_range(0, length(es))),
+            ),
+          );
+        }
+        case "ERecord": {
+          const { fields, spread, span: sp } = $match$;
+          const same: boolean = _Option_exists(
+            (s: Expr) => eq(heldPath(held, s), Some(path) as Option<string[]>),
+            spread,
+          );
+          const values: Expr[] = map((x: Field) => x.value, fields);
+          if (!same && _Option_exists((s: Expr) => !onlyReads(own, held, s), spread)) {
+            return None as Option<Expr>;
+          } else {
+            const $match$$ = fieldAt(f, fields);
+            switch ($match$$._tag) {
+              case "Some": {
+                const { value: k } = $match$$;
+                return _Option_map(
+                  (done: Expr[]) =>
+                    Ast.ERecord(
+                      _Array_flatMap(
+                        (i: number) => {
+                          const $match$$$ = _tuple(_Array_get(i, fields), _Array_get(i, done));
+                          if ($match$$$[0]._tag === "Some" && $match$$$[1]._tag === "Some") {
+                            const [{ value: x }, { value }] = $match$$$ as [
+                              Extract<[Option<Field>, Option<Expr>][0], { _tag: "Some" }>,
+                              Extract<[Option<Field>, Option<Expr>][1], { _tag: "Some" }>,
+                            ];
+                            return [{ ...x, value: value }];
+                          }
+                          return [] as Field[];
+                        },
+                        _Array_range(0, length(fields)),
+                      ),
+                      spread,
+                      sp,
+                    ),
+                  ownedAt(own, held, k, values, (x: Expr) => nextValue(own, rest, held, x)),
+                );
+              }
+              case "None": {
+                return same && allOf((x: Expr) => onlyReads(own, held, x), values)
+                  ? (Some(e) as Option<Expr>)
+                  : (None as Option<Expr>);
+              }
+              default: {
                 throw new Error("non-exhaustive match");
-              })())(path);
+              }
+            }
+          }
+        }
+        default: {
+          return None as Option<Expr>;
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  }
+};
 const nextColl = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
   isEmptyColl(own, e)
     ? (Some(e) as Option<Expr>)
@@ -1983,37 +2104,45 @@ const nextColl = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
           nextArray(own, held, e),
         ),
       );
-const keepsOrder = (own: Own, e: Expr, xs: Expr, ys: Expr): boolean =>
-  ((_v) =>
-    _v._tag === "ECall" && (({ fn }) => helperOf(own, fn) === "_Array_append")(_v)
-      ? (({ fn }) => isStill(ys) || stillItems(own, xs))(_v)
-      : true)(flatPipe(e));
-const stillItems = (own: Own, e: Expr): boolean =>
-  ((_v) =>
-    _v._tag === "Some"
-      ? (({ value: [xs, ys] }) => isStill(ys) && stillItems(own, xs))(
-          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-        )
-      : _v._tag === "None"
-        ? isStill(e)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(appendOf(own, e));
-const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
-  ((_v) =>
-    _v._tag === "Some" &&
-    (({ value: [xs, ys, sp] }) => onlyReads(own, held, ys))(
-      _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-    )
-      ? (({ value: [xs, ys, sp] }) =>
-          isHeld(held, xs)
-            ? (Some(extendBy(xs, ys, sp)) as Option<Expr>)
-            : mentions(held, ys) || !keepsOrder(own, e, xs, ys)
-              ? (None as Option<Expr>)
-              : _Option_map((x: Expr) => extendBy(x, ys, sp), nextArray(own, held, xs)))(
-          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-        )
-      : (None as Option<Expr>))(appendOf(own, e));
+const keepsOrder = (own: Own, e: Expr, xs: Expr, ys: Expr): boolean => {
+  const $match = flatPipe(e);
+  if ($match._tag === "ECall") {
+    const { fn } = $match;
+    if (helperOf(own, fn) === "_Array_append") {
+      return isStill(ys) || stillItems(own, xs);
+    }
+  }
+  return true;
+};
+const stillItems = (own: Own, e: Expr): boolean => {
+  const $match = appendOf(own, e);
+  if ($match._tag === "Some") {
+    const {
+      value: [xs, ys],
+    } = $match as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>;
+    return isStill(ys) && stillItems(own, xs);
+  }
+  if ($match._tag === "None") {
+    return isStill(e);
+  }
+  throw new Error("non-exhaustive match");
+};
+const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
+  const $match = appendOf(own, e);
+  if ($match._tag === "Some") {
+    const {
+      value: [xs, ys, sp],
+    } = $match as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>;
+    if (onlyReads(own, held, ys)) {
+      return isHeld(held, xs)
+        ? (Some(extendBy(xs, ys, sp)) as Option<Expr>)
+        : mentions(held, ys) || !keepsOrder(own, e, xs, ys)
+          ? (None as Option<Expr>)
+          : _Option_map((x: Expr) => extendBy(x, ys, sp), nextArray(own, held, xs));
+    }
+  }
+  return None as Option<Expr>;
+};
 const isStill: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -2074,13 +2203,15 @@ const ownPaths: (init: Expr) => string[][] = (init: Expr) => {
 };
 const pathsIn = (name: string, e: Expr): string[][] =>
   map((p: string[]) => [name, ...p], ownPaths(e));
-const ownFold = (own: Own, e: Expr): Expr =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.args.length === 3 &&
-    _v.args[0]._tag === "ELambda" &&
-    _v.args[0].params.length === 2 &&
-    (({
+const ownFold = (own: Own, e: Expr): Expr => {
+  const $match = flatPipe(e);
+  if (
+    $match._tag === "ECall" &&
+    $match.args.length === 3 &&
+    $match.args[0]._tag === "ELambda" &&
+    $match.args[0].params.length === 2
+  ) {
+    const {
       fn,
       args: [
         {
@@ -2093,69 +2224,47 @@ const ownFold = (own: Own, e: Expr): Expr =>
       ],
       origin,
       span: sp,
-    }) => helperOf(own, fn) === "reduce")(
-      _v as Extract<Expr, { _tag: "ECall" }> & {
-        args: [
-          Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,
-          Extract<Expr, { _tag: "ECall" }>["args"][number],
-          Extract<Expr, { _tag: "ECall" }>["args"][number],
-        ];
-      },
-    )
-      ? (({
-          fn,
-          args: [
-            {
-              params: [p, q],
-              body,
-              span: lsp,
-            },
-            init,
-            xs,
-          ],
-          origin,
-          span: sp,
-        }) =>
-          ((paths: string[][]) =>
-            (([next, owned]: [Expr, boolean]) =>
-              owned
-                ? Ast.ECall(
-                    isStill(init) || isStill(xs) || isEmptyColl(own, init)
-                      ? Ast.ERef(foldMark, sp)
-                      : fn,
-                    [Ast.ELambda([p, q], next, lsp), init, xs],
-                    origin,
-                    sp,
-                  )
-                : e)(
-              reduce(
-                _curry(2, (acc: [Expr, boolean], path: string[]) =>
-                  (([b, ,]: [Expr, boolean]) =>
-                    _Option_mapOr(
-                      acc,
-                      (b2: Expr) => _tuple(b2, true),
-                      _Option_flatMap(
-                        (held: Map<string, string[]>) =>
-                          someOf((n: string) => _Map_has(n, held), paramBinds(q))
-                            ? (None as Option<Expr>)
-                            : nextValue(own, path, held, b),
-                        holdBy(new Map<string, string[]>(), p, path),
-                      ),
-                    ))(acc),
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      args: [
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,
+        Extract<Expr, { _tag: "ECall" }>["args"][number],
+        Extract<Expr, { _tag: "ECall" }>["args"][number],
+      ];
+    };
+    if (helperOf(own, fn) === "reduce") {
+      const paths: string[][] = isEmptyColl(own, init) ? [[] as string[]] : ownPaths(init);
+      return (([next, owned]: [Expr, boolean]) =>
+        owned
+          ? Ast.ECall(
+              isStill(init) || isStill(xs) || isEmptyColl(own, init) ? Ast.ERef(foldMark, sp) : fn,
+              [Ast.ELambda([p, q], next, lsp), init, xs],
+              origin,
+              sp,
+            )
+          : e)(
+        reduce(
+          _curry(2, (acc: [Expr, boolean], path: string[]) =>
+            (([b, ,]: [Expr, boolean]) =>
+              _Option_mapOr(
+                acc,
+                (b2: Expr) => _tuple(b2, true),
+                _Option_flatMap(
+                  (held: Map<string, string[]>) =>
+                    someOf((n: string) => _Map_has(n, held), paramBinds(q))
+                      ? (None as Option<Expr>)
+                      : nextValue(own, path, held, b),
+                  holdBy(new Map<string, string[]>(), p, path),
                 ),
-                _tuple(body, false),
-                paths,
-              ),
-            ))(isEmptyColl(own, init) ? [[] as string[]] : ownPaths(init)))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            args: [
-              Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,
-              Extract<Expr, { _tag: "ECall" }>["args"][number],
-              Extract<Expr, { _tag: "ECall" }>["args"][number],
-            ];
-          },
-        )
-      : e)(flatPipe(e));
+              ))(acc),
+          ),
+          _tuple(body, false),
+          paths,
+        ),
+      );
+    }
+  }
+  return e;
+};
 const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] => {
   const given: (a: string, b: number, c: number) => boolean = _curry(
     3,

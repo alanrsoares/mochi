@@ -40,7 +40,6 @@ import {
   _Option_isNone,
   _Option_isSome,
   _Option_map,
-  _Option_match,
   _Option_unwrapOr,
   _Str_startsWith,
   _curry,
@@ -149,62 +148,69 @@ const infixOf = (
   fn: Expr,
   args: Expr[],
   origin: Option<string>,
-): Option<[OperatorInfo, Expr, Expr]> =>
-  ((_v) =>
-    _v[0]._tag === "ERef" &&
-    _v[0].name === "not" &&
-    _v[1].length === 1 &&
-    _v[1][0]._tag === "ECall" &&
-    _v[1][0].fn._tag === "ERef" &&
-    _v[1][0].fn.name === "eq" &&
-    _v[1][0].args.length === 2
-      ? (([
-          ,
-          [
-            {
-              args: [l, r],
-              origin: eqOrigin,
-            },
-          ],
-        ]) =>
-          isOperatorCall(names, "not", origin) && isOperatorCall(names, "eq", eqOrigin)
-            ? (Some(_tuple(NEQ, l, r)) as Option<[OperatorInfo, Expr, Expr]>)
-            : (None as Option<[OperatorInfo, Expr, Expr]>))(
-          _v as [
-            Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-            [
-              Extract<[Expr, Expr[]][1][number], { _tag: "ECall" }> & {
-                fn: Extract<
-                  Extract<[Expr, Expr[]][1][number], { _tag: "ECall" }>["fn"],
-                  { _tag: "ERef" }
-                >;
-              },
-            ],
-          ],
-        )
-      : _v[0]._tag === "ERef" && _v[1].length === 2
-        ? (([{ name }, [l, r]]) =>
-            isOperatorCall(names, name, origin)
-              ? _Option_map((op: OperatorInfo) => _tuple(op, l, r), operatorOf(name))
-              : (None as Option<[OperatorInfo, Expr, Expr]>))(
-            _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-          )
-        : (None as Option<[OperatorInfo, Expr, Expr]>))(_tuple(fn, args));
+): Option<[OperatorInfo, Expr, Expr]> => {
+  const $match = _tuple(fn, args);
+  if (
+    $match[0]._tag === "ERef" &&
+    $match[0].name === "not" &&
+    $match[1].length === 1 &&
+    $match[1][0]._tag === "ECall" &&
+    $match[1][0].fn._tag === "ERef" &&
+    $match[1][0].fn.name === "eq" &&
+    $match[1][0].args.length === 2
+  ) {
+    const [
+      ,
+      [
+        {
+          args: [l, r],
+          origin: eqOrigin,
+        },
+      ],
+    ] = $match as [
+      Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+      [
+        Extract<[Expr, Expr[]][1][number], { _tag: "ECall" }> & {
+          fn: Extract<
+            Extract<[Expr, Expr[]][1][number], { _tag: "ECall" }>["fn"],
+            { _tag: "ERef" }
+          >;
+        },
+      ],
+    ];
+    return isOperatorCall(names, "not", origin) && isOperatorCall(names, "eq", eqOrigin)
+      ? (Some(_tuple(NEQ, l, r)) as Option<[OperatorInfo, Expr, Expr]>)
+      : (None as Option<[OperatorInfo, Expr, Expr]>);
+  }
+  if ($match[0]._tag === "ERef" && $match[1].length === 2) {
+    const [{ name }, [l, r]] = $match as [
+      Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+      [Expr, Expr[]][1],
+    ];
+    return isOperatorCall(names, name, origin)
+      ? _Option_map((op: OperatorInfo) => _tuple(op, l, r), operatorOf(name))
+      : (None as Option<[OperatorInfo, Expr, Expr]>);
+  }
+  return None as Option<[OperatorInfo, Expr, Expr]>;
+};
 const prefixOf = (
   names: FmtNames,
   fn: Expr,
   args: Expr[],
   origin: Option<string>,
-): Option<[string, Expr]> =>
-  ((_v) =>
-    _v[0]._tag === "ERef" && _v[1].length === 1
-      ? (([{ name }, [operand]]) =>
-          isOperatorCall(names, name, origin)
-            ? _Option_map((symbol: string) => _tuple(symbol, operand), prefixSymbolOf(name))
-            : (None as Option<[string, Expr]>))(
-          _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-        )
-      : (None as Option<[string, Expr]>))(_tuple(fn, args));
+): Option<[string, Expr]> => {
+  const $match = _tuple(fn, args);
+  if ($match[0]._tag === "ERef" && $match[1].length === 1) {
+    const [{ name }, [operand]] = $match as [
+      Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+      [Expr, Expr[]][1],
+    ];
+    return isOperatorCall(names, name, origin)
+      ? _Option_map((symbol: string) => _tuple(symbol, operand), prefixSymbolOf(name))
+      : (None as Option<[string, Expr]>);
+  }
+  return None as Option<[string, Expr]>;
+};
 /**
  * `++` groups to the left. The chain is flat, so a long one breaks at each
  * operand.
@@ -214,15 +220,16 @@ const concatOperands = (names: FmtNames, e: Expr, acc: Expr[]): [Expr, Expr[]] =
   switch ($match._tag) {
     case "ECall": {
       const { fn, args, origin } = $match;
-      return ((_v) =>
-        _v._tag === "Some" &&
-        (({ value: [op, l, r] }) => op.symbol === "++")(
-          _v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>,
-        )
-          ? (({ value: [op, l, r] }) => concatOperands(names, l, _Array_prepend(r, acc)))(
-              _v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>,
-            )
-          : _tuple(e, acc))(infixOf(names, fn, args, origin));
+      const $match$ = infixOf(names, fn, args, origin);
+      if ($match$._tag === "Some") {
+        const {
+          value: [op, l, r],
+        } = $match$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
+        if (op.symbol === "++") {
+          return concatOperands(names, l, _Array_prepend(r, acc));
+        }
+      }
+      return _tuple(e, acc);
     }
     default: {
       return _tuple(e, acc);
@@ -244,69 +251,78 @@ const isRef = (e: Expr, name: string): boolean => {
 /**
  * `($s) => op($s, y)` is `(op y)`, and `($s) => op(x, $s)` is `(x op)`.
  */
-const sectionOf = (names: FmtNames, params: LamParam[], body: Expr): Option<Surface> =>
-  ((_v) =>
-    _v.length === 1 && _v[0]._tag === "LPName" && _v[0].name === "$s"
-      ? ((_v) =>
-          _v._tag === "ECall"
-            ? (({ fn, args, origin }) =>
-                ((_v) =>
-                  _v._tag === "None"
-                    ? (None as Option<Surface>)
-                    : _v._tag === "Some"
-                      ? (({ value: [op, l, r] }) =>
-                          isRef(l, "$s")
-                            ? (Some(SfSection(op, r, true)) as Option<Surface>)
-                            : (Some(SfSection(op, l, false)) as Option<Surface>))(
-                          _v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>,
-                        )
-                      : (() => {
-                          throw new Error("non-exhaustive match");
-                        })())(infixOf(names, fn, args, origin)))(_v)
-            : (None as Option<Surface>))(body)
-      : (None as Option<Surface>))(params);
+const sectionOf = (names: FmtNames, params: LamParam[], body: Expr): Option<Surface> => {
+  const $match = params;
+  if ($match.length === 1 && $match[0]._tag === "LPName" && $match[0].name === "$s") {
+    const $match$ = body;
+    switch ($match$._tag) {
+      case "ECall": {
+        const { fn, args, origin } = $match$;
+        const $match$$ = infixOf(names, fn, args, origin);
+        if ($match$$._tag === "None") {
+          return None as Option<Surface>;
+        }
+        if ($match$$._tag === "Some") {
+          const {
+            value: [op, l, r],
+          } = $match$$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
+          return isRef(l, "$s")
+            ? (Some(SfSection(op, r, true)) as Option<Surface>)
+            : (Some(SfSection(op, l, false)) as Option<Surface>);
+        }
+        throw new Error("non-exhaustive match");
+      }
+      default: {
+        return None as Option<Surface>;
+      }
+    }
+  }
+  return None as Option<Surface>;
+};
 /**
  * `($x) => g(f($x))` is `f >> g`, which groups to the left.
  */
-const composeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] =>
-  ((_v) =>
-    _v._tag === "ELambda" &&
-    _v.params.length === 1 &&
-    _v.body._tag === "ECall" &&
-    _v.body.args.length === 1 &&
-    _v.body.args[0]._tag === "ECall" &&
-    _v.body.args[0].args.length === 1
-      ? (({
-          params: [p],
-          body: {
-            fn: right,
-            args: [
-              {
-                fn: left,
-                args: [inner],
-              },
-            ],
+const composeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
+  const $match = e;
+  if (
+    $match._tag === "ELambda" &&
+    $match.params.length === 1 &&
+    $match.body._tag === "ECall" &&
+    $match.body.args.length === 1 &&
+    $match.body.args[0]._tag === "ECall" &&
+    $match.body.args[0].args.length === 1
+  ) {
+    const {
+      params: [p],
+      body: {
+        fn: right,
+        args: [
+          {
+            fn: left,
+            args: [inner],
           },
-        }) =>
-          ((_v) =>
-            _v._tag === "LPName" && _v.name === "$x" && isRef(inner, "$x")
-              ? composeStages(left, _Array_prepend(right, acc))
-              : _tuple(e, acc))(unspan(p)))(
-          _v as Extract<Expr, { _tag: "ELambda" }> & {
-            body: Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }> & {
-              args: [
-                Extract<
-                  Extract<
-                    Extract<Expr, { _tag: "ELambda" }>["body"],
-                    { _tag: "ECall" }
-                  >["args"][number],
-                  { _tag: "ECall" }
-                >,
-              ];
-            };
-          },
-        )
-      : _tuple(e, acc))(e);
+        ],
+      },
+    } = $match as Extract<Expr, { _tag: "ELambda" }> & {
+      body: Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }> & {
+        args: [
+          Extract<
+            Extract<Extract<Expr, { _tag: "ELambda" }>["body"], { _tag: "ECall" }>["args"][number],
+            { _tag: "ECall" }
+          >,
+        ];
+      };
+    };
+    const $match$ = unspan(p);
+    if ($match$._tag === "LPName" && $match$.name === "$x") {
+      if (isRef(inner, "$x")) {
+        return composeStages(left, _Array_prepend(right, acc));
+      }
+    }
+    return _tuple(e, acc);
+  }
+  return _tuple(e, acc);
+};
 const pipeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
   while (true) {
     {
@@ -380,60 +396,46 @@ const mentions = (name: string, e: Expr): boolean => {
  * last argument, and the rest is inert and does not mention `x`. A
  * same-file function does not contract: its TS has no partial overloads.
  */
-const etaPartial = (names: FmtNames, params: LamParam[], body: Expr): Option<Expr> =>
-  ((_v) =>
-    _v.length === 1
-      ? (([only]) =>
-          ((_v) =>
-            _v._tag === "LPName" &&
-            _v.annot._tag === "None" &&
-            (({ name }) => !_Str_startsWith("$", name))(
-              _v as Extract<LamParam, { _tag: "LPName" }> & {
-                annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "None" }>;
-              },
-            )
-              ? (({ name }) =>
-                  ((_v) =>
-                    _v._tag === "ECall" && _v.origin._tag === "None"
-                      ? (({ fn, args, span: sp }) =>
-                          ((n: number) =>
-                            ((kept: Expr[]) =>
-                              ((endsInParam: boolean) =>
-                                ((fixed: boolean) =>
-                                  eq(preludeArity(names, fn), Some(n) as Option<number>) &&
-                                  endsInParam &&
-                                  fixed
-                                    ? (Some(
-                                        Ast.ECall(fn, kept, None as Option<string>, sp),
-                                      ) as Option<Expr>)
-                                    : (None as Option<Expr>))(
-                                  !_Array_some(
-                                    (e: Expr) => !isInert(e) || mentions(name, e),
-                                    _Array_prepend(fn, kept),
-                                  ),
-                                ))(
-                                _Option_exists(
-                                  (last: Expr) => isRef(last, name),
-                                  _Array_get(n - 1, args),
-                                ),
-                              ))(_Array_take(n - 1, args)))(length(args)))(
-                          _v as Extract<Expr, { _tag: "ECall" }> & {
-                            origin: Extract<
-                              Extract<Expr, { _tag: "ECall" }>["origin"],
-                              { _tag: "None" }
-                            >;
-                          },
-                        )
-                      : (None as Option<Expr>))(_Option_unwrapOr(body, flatCall(names, body))))(
-                  _v as Extract<LamParam, { _tag: "LPName" }> & {
-                    annot: Extract<
-                      Extract<LamParam, { _tag: "LPName" }>["annot"],
-                      { _tag: "None" }
-                    >;
-                  },
-                )
-              : (None as Option<Expr>))(unspan(only)))(_v)
-      : (None as Option<Expr>))(params);
+const etaPartial = (names: FmtNames, params: LamParam[], body: Expr): Option<Expr> => {
+  const $match = params;
+  if ($match.length === 1) {
+    const [only] = $match;
+    const $match$ = unspan(only);
+    if ($match$._tag === "LPName" && $match$.annot._tag === "None") {
+      const { name } = $match$ as Extract<LamParam, { _tag: "LPName" }> & {
+        annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "None" }>;
+      };
+      if (!_Str_startsWith("$", name)) {
+        const $match$$ = _Option_unwrapOr(body, flatCall(names, body));
+        if ($match$$._tag === "ECall" && $match$$.origin._tag === "None") {
+          const {
+            fn,
+            args,
+            span: sp,
+          } = $match$$ as Extract<Expr, { _tag: "ECall" }> & {
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+          };
+          const n: number = length(args);
+          const kept: Expr[] = _Array_take(n - 1, args);
+          const endsInParam: boolean = _Option_exists(
+            (last: Expr) => isRef(last, name),
+            _Array_get(n - 1, args),
+          );
+          const fixed: boolean = !_Array_some(
+            (e: Expr) => !isInert(e) || mentions(name, e),
+            _Array_prepend(fn, kept),
+          );
+          return eq(preludeArity(names, fn), Some(n) as Option<number>) && endsInParam && fixed
+            ? (Some(Ast.ECall(fn, kept, None as Option<string>, sp)) as Option<Expr>)
+            : (None as Option<Expr>);
+        }
+        return None as Option<Expr>;
+      }
+    }
+    return None as Option<Expr>;
+  }
+  return None as Option<Expr>;
+};
 const isUnit: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -449,62 +451,71 @@ const isUnit: (e: Expr) => boolean = (e: Expr) => {
  * The callee of a curried call, and its argument groups. `None` when a group is
  * sugar's own.
  */
-const spineGroups = (e: Expr, acc: Expr[][]): Option<[Expr, Expr[][]]> =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.origin._tag === "Some"
-      ? (None as Option<[Expr, Expr[][]]>)
-      : _v._tag === "ECall" && _v.origin._tag === "None"
-        ? (({ fn, args }) => spineGroups(fn, _Array_prepend(args, acc)))(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-            },
-          )
-        : (Some(_tuple(e, acc)) as Option<[Expr, Expr[][]]>))(e);
+const spineGroups = (e: Expr, acc: Expr[][]): Option<[Expr, Expr[][]]> => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.origin._tag === "Some") {
+    return None as Option<[Expr, Expr[][]]>;
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+    const { fn, args } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    return spineGroups(fn, _Array_prepend(args, acc));
+  }
+  return Some(_tuple(e, acc)) as Option<[Expr, Expr[][]]>;
+};
 /**
  * `f(a)(b)` as `f(a, b)` when `f`'s flat arity is known (ADR 0065). An empty
  * group passes `unit`, which a merge would drop, and arguments past the arity
  * apply the result, so those calls stay as written.
  */
-const flatCall = (names: FmtNames, e: Expr): Option<Expr> =>
-  ((_v) =>
-    _v._tag === "None"
-      ? (None as Option<Expr>)
-      : _v._tag === "Some"
-        ? (({ value: [head, written] }) =>
-            (([callee, groups]: [Expr, Expr[][]]) => {
-              const args: Expr[] = _Array_flatMap((g: Expr[]) => g, groups);
-              const dropsUnit: boolean =
-                _Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args);
-              return length(groups) < 2 || dropsUnit
-                ? (None as Option<Expr>)
-                : ((_v) =>
-                    _v._tag === "Some" && (({ value: arity }) => length(args) <= arity)(_v)
-                      ? (({ value: arity }) =>
-                          Some(
-                            Ast.ECall(callee, args, None as Option<string>, exprSpan(e)),
-                          ) as Option<Expr>)(_v)
-                      : (None as Option<Expr>))(calleeArity(names, callee));
-            })(
+const flatCall = (names: FmtNames, e: Expr): Option<Expr> => {
+  const $match = spineGroups(e, [] as Expr[][]);
+  if ($match._tag === "None") {
+    return None as Option<Expr>;
+  }
+  if ($match._tag === "Some") {
+    const {
+      value: [head, written],
+    } = $match as Extract<Option<[Expr, Expr[][]]>, { _tag: "Some" }>;
+    return (([callee, groups]: [Expr, Expr[][]]) => {
+      const args: Expr[] = _Array_flatMap((g: Expr[]) => g, groups);
+      const dropsUnit: boolean =
+        _Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args);
+      if (length(groups) < 2 || dropsUnit) {
+        return None as Option<Expr>;
+      } else {
+        const $match$ = calleeArity(names, callee);
+        if ($match$._tag === "Some") {
+          const { value: arity } = $match$;
+          if (length(args) <= arity) {
+            return Some(
+              Ast.ECall(callee, args, None as Option<string>, exprSpan(e)),
+            ) as Option<Expr>;
+          }
+        }
+        return None as Option<Expr>;
+      }
+    })(
+      ((_v) =>
+        _v._tag === "ELambda"
+          ? (({ params, body }) =>
               ((_v) =>
-                _v._tag === "ELambda"
-                  ? (({ params, body }) =>
-                      ((_v) =>
-                        _v._tag === "Some" && _v.value._tag === "ECall"
-                          ? (({ value: { fn, args } }) =>
-                              _tuple(fn, _Array_prepend(args, written)))(
-                              _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-                                value: Extract<
-                                  Extract<Option<Expr>, { _tag: "Some" }>["value"],
-                                  { _tag: "ECall" }
-                                >;
-                              },
-                            )
-                          : _tuple(head, written))(etaPartial(names, params, body)))(_v)
-                  : _tuple(head, written))(head),
-            ))(_v as Extract<Option<[Expr, Expr[][]]>, { _tag: "Some" }>)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(spineGroups(e, [] as Expr[][]));
+                _v._tag === "Some" && _v.value._tag === "ECall"
+                  ? (({ value: { fn, args } }) => _tuple(fn, _Array_prepend(args, written)))(
+                      _v as Extract<Option<Expr>, { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<Option<Expr>, { _tag: "Some" }>["value"],
+                          { _tag: "ECall" }
+                        >;
+                      },
+                    )
+                  : _tuple(head, written))(etaPartial(names, params, body)))(_v)
+          : _tuple(head, written))(head),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * `let _ = a in let _ = b in c` runs `a`, `b` and `c` in order.
  */
@@ -541,25 +552,31 @@ const ternaryArms = (e: Expr, acc: TernaryArm[]): [TernaryArm[], Expr] => {
 /**
  * The parser writes `let (a, b) = v in body` as a call of a lambda.
  */
-const patternLet = (fn: Expr, args: Expr[]): Option<Surface> =>
-  ((_v) =>
-    _v[0]._tag === "ELambda" && _v[0].params.length === 1 && _v[1].length === 1
-      ? (([
-          {
-            params: [p],
-            body,
-          },
-          [value],
-        ]) =>
-          ((_v) =>
-            _v._tag === "LPTuple"
-              ? (Some(SfLet(LhPattern(p), value, body)) as Option<Surface>)
-              : _v._tag === "LPRecord"
-                ? (Some(SfLet(LhPattern(p), value, body)) as Option<Surface>)
-                : (None as Option<Surface>))(unspan(p)))(
-          _v as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]],
-        )
-      : (None as Option<Surface>))(_tuple(fn, args));
+const patternLet = (fn: Expr, args: Expr[]): Option<Surface> => {
+  const $match = _tuple(fn, args);
+  if ($match[0]._tag === "ELambda" && $match[0].params.length === 1 && $match[1].length === 1) {
+    const [
+      {
+        params: [p],
+        body,
+      },
+      [value],
+    ] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]];
+    const $match$ = unspan(p);
+    switch ($match$._tag) {
+      case "LPTuple": {
+        return Some(SfLet(LhPattern(p), value, body)) as Option<Surface>;
+      }
+      case "LPRecord": {
+        return Some(SfLet(LhPattern(p), value, body)) as Option<Surface>;
+      }
+      default: {
+        return None as Option<Surface>;
+      }
+    }
+  }
+  return None as Option<Surface>;
+};
 const callSurface = (
   names: FmtNames,
   fn: Expr,
@@ -574,39 +591,38 @@ const callSurface = (
       return form;
     }
     case "None": {
-      return ((_v) =>
-        _v._tag === "Some"
-          ? (({ value: [op, l, r] }) =>
-              (([first, rest]: [Expr, Expr[]]) => SfInfix(op, first, rest))(
-                op.symbol === "++" ? concatOperands(names, l, [r]) : _tuple(l, [r]),
-              ))(_v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>)
-          : _v._tag === "None"
-            ? ((_v) =>
-                _v._tag === "Some"
-                  ? (({ value: [symbol, operand] }) => SfPrefix(symbol, operand))(
-                      _v as Extract<Option<[string, Expr]>, { _tag: "Some" }>,
-                    )
-                  : _v._tag === "None"
-                    ? ((_v) =>
-                        _v._tag === "Some" && _v.value._tag === "ECall"
-                          ? (({ value: { fn: flatFn, args: flatArgs, origin: flatOrigin } }) =>
-                              callSurface(names, flatFn, flatArgs, flatOrigin, sp))(
-                              _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-                                value: Extract<
-                                  Extract<Option<Expr>, { _tag: "Some" }>["value"],
-                                  { _tag: "ECall" }
-                                >;
-                              },
-                            )
-                          : SfCall(fn, args, origin))(
-                        flatCall(names, Ast.ECall(fn, args, origin, sp)),
-                      )
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(prefixOf(names, fn, args, origin))
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(infixOf(names, fn, args, origin));
+      const $match$ = infixOf(names, fn, args, origin);
+      if ($match$._tag === "Some") {
+        const {
+          value: [op, l, r],
+        } = $match$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
+        return (([first, rest]: [Expr, Expr[]]) => SfInfix(op, first, rest))(
+          op.symbol === "++" ? concatOperands(names, l, [r]) : _tuple(l, [r]),
+        );
+      }
+      if ($match$._tag === "None") {
+        const $match$$ = prefixOf(names, fn, args, origin);
+        if ($match$$._tag === "Some") {
+          const {
+            value: [symbol, operand],
+          } = $match$$ as Extract<Option<[string, Expr]>, { _tag: "Some" }>;
+          return SfPrefix(symbol, operand);
+        }
+        if ($match$$._tag === "None") {
+          const $match$$$ = flatCall(names, Ast.ECall(fn, args, origin, sp));
+          if ($match$$$._tag === "Some" && $match$$$.value._tag === "ECall") {
+            const {
+              value: { fn: flatFn, args: flatArgs, origin: flatOrigin },
+            } = $match$$$ as Extract<Option<Expr>, { _tag: "Some" }> & {
+              value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
+            };
+            return callSurface(names, flatFn, flatArgs, flatOrigin, sp);
+          }
+          return SfCall(fn, args, origin);
+        }
+        throw new Error("non-exhaustive match");
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -621,57 +637,82 @@ const lambdaSurface = (names: FmtNames, e: Expr, params: LamParam[], body: Expr)
       return form;
     }
     case "None": {
-      return ((_v) =>
-        _v[1].length === 0
-          ? SfLambda(params, body)
-          : (([first, rest]) => SfCompose(first, rest))(_v))(composeStages(e, [] as Expr[]));
+      const $match$ = composeStages(e, [] as Expr[]);
+      if ($match$[1].length === 0) {
+        return SfLambda(params, body);
+      }
+      {
+        const [first, rest] = $match$;
+        return SfCompose(first, rest);
+      }
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-const surfaceOf$ = (names: FmtNames, e: Expr): Surface =>
-  ((_v) =>
-    _v._tag === "ECall"
-      ? (({ fn, args, origin, span: sp }) => callSurface(names, fn, args, origin, sp))(_v)
-      : _v._tag === "ELambda"
-        ? (({ params, body }) =>
-            _Option_match(
-              etaPartial(names, params, body),
-              () => lambdaSurface(names, e, params, body),
-              (partial) => surfaceOf$(names, partial),
-            ))(_v)
-        : _v._tag === "EPipe" && _v.right._tag === "ECall" && _v.fast === true
-          ? (({ left, right: { fn, args, origin } }) => SfFastPipe(left, fn, args, origin))(
-              _v as Extract<Expr, { _tag: "EPipe" }> & {
-                right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
-              },
-            )
-          : _v._tag === "EPipe"
-            ? (({ left, right }) =>
-                (([first, stages]: [Expr, Expr[]]) => SfPipe(first, stages))(
-                  pipeStages(left, [right]),
-                ))(_v)
-            : _v._tag === "EDo"
-              ? (({ exprs }) => SfDo(exprs))(_v)
-              : _v._tag === "ELetIn" &&
-                  _v.name === "_" &&
-                  (({ body }) => _Option_isNone(restOfBlock(body)))(_v)
-                ? (({ body }) => SfDo(sequence(e, [] as Expr[])))(_v)
-                : _v._tag === "ELetIn"
-                  ? (({ name, annot, value, body }) => SfLet(LhName(name, annot), value, body))(_v)
-                  : _v._tag === "ELetBind"
-                    ? (({ param, monad, value, body }) => SfLet(LhBind(monad, param), value, body))(
-                        _v,
-                      )
-                    : _v._tag === "ETernary"
-                      ? (({ cond, thenE, elseE }) =>
-                          (([rest, otherwise]: [TernaryArm[], Expr]) =>
-                            SfTernary({ cond: cond, thenE: thenE }, rest, otherwise))(
-                            ternaryArms(elseE, [] as TernaryArm[]),
-                          ))(_v)
-                      : (SfNode as Surface))(e);
+const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
+  const $match = e;
+  if ($match._tag === "ECall") {
+    const { fn, args, origin, span: sp } = $match;
+    return callSurface(names, fn, args, origin, sp);
+  }
+  if ($match._tag === "ELambda") {
+    const { params, body } = $match;
+    const $match$ = etaPartial(names, params, body);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: partial } = $match$;
+        return surfaceOf$(names, partial);
+      }
+      case "None": {
+        return lambdaSurface(names, e, params, body);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.fast === true) {
+    const {
+      left,
+      right: { fn, args, origin },
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
+    };
+    return SfFastPipe(left, fn, args, origin);
+  }
+  if ($match._tag === "EPipe") {
+    const { left, right } = $match;
+    return (([first, stages]: [Expr, Expr[]]) => SfPipe(first, stages))(pipeStages(left, [right]));
+  }
+  if ($match._tag === "EDo") {
+    const { exprs } = $match;
+    return SfDo(exprs);
+  }
+  if ($match._tag === "ELetIn" && $match.name === "_") {
+    const { body } = $match;
+    if (_Option_isNone(restOfBlock(body))) {
+      return SfDo(sequence(e, [] as Expr[]));
+    }
+  }
+  if ($match._tag === "ELetIn") {
+    const { name, annot, value, body } = $match;
+    return SfLet(LhName(name, annot), value, body);
+  }
+  if ($match._tag === "ELetBind") {
+    const { param, monad, value, body } = $match;
+    return SfLet(LhBind(monad, param), value, body);
+  }
+  if ($match._tag === "ETernary") {
+    const { cond, thenE, elseE } = $match;
+    return (([rest, otherwise]: [TernaryArm[], Expr]) =>
+      SfTernary({ cond: cond, thenE: thenE }, rest, otherwise))(
+      ternaryArms(elseE, [] as TernaryArm[]),
+    );
+  }
+  return SfNode as Surface;
+};
 export const surfaceOf: _Curry<[names: FmtNames, e: Expr], Surface> = _curry(2, surfaceOf$);
 const bodySurfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   const $match = e;

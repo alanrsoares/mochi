@@ -37,74 +37,66 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { listTy } from "./arrays";
 import { indexed } from "./code";
-const elemTyAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<Ty> =>
-  ((_v) =>
-    _v._tag === "Some" &&
-    _v.value._tag === "TyCon" &&
-    _v.value.args.length === 1 &&
-    (({
+const elemTyAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<Ty> => {
+  const $match = _Map_get(spanKey(sp), tyAt);
+  if ($match._tag === "Some" && $match.value._tag === "TyCon" && $match.value.args.length === 1) {
+    const {
       value: {
         name: n,
         args: [a],
       },
-    }) => n === listTy)(
-      _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-        value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
-      },
-    )
-      ? (({
-          value: {
-            name: n,
-            args: [a],
-          },
-        }) => Some(a) as Option<Ty>)(
-          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
-          },
-        )
-      : (None as Option<Ty>))(_Map_get(spanKey(sp), tyAt));
+    } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+    };
+    if (n === listTy) {
+      return Some(a) as Option<Ty>;
+    }
+  }
+  return None as Option<Ty>;
+};
 
-const mapAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<WasmMapLit> =>
-  ((_v) =>
-    _v._tag === "Some" &&
-    _v.value._tag === "TyCon" &&
-    _v.value.name === "Map" &&
-    _v.value.args.length === 2
-      ? (({
-          value: {
-            args: [k, v],
-          },
-        }) =>
-          Some({
-            ns: "Map",
-            map: Types.TyCon("Map", [k, v]),
-            entry: Types.TyCon("tuple", [k, v]),
-          }) as Option<WasmMapLit>)(
-          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
-          },
-        )
-      : _v._tag === "Some" &&
-          _v.value._tag === "TyCon" &&
-          _v.value.name === "Dict" &&
-          _v.value.args.length === 1
-        ? (({
-            value: {
-              args: [v],
-            },
-          }) =>
-            Some({
-              ns: "Dict",
-              map: Types.TyCon("Dict", [v]),
-              entry: Types.TyCon("tuple", [Types.tPrim("string"), v]),
-            }) as Option<WasmMapLit>)(
-            _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
-            },
-          )
-        : (None as Option<WasmMapLit>))(
-    _Option_map(Schemes.widenLits, _Map_get(spanKey(sp), tyAt)),
-  );
+const mapAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<WasmMapLit> => {
+  const $match = _Option_map(Schemes.widenLits, _Map_get(spanKey(sp), tyAt));
+  if (
+    $match._tag === "Some" &&
+    $match.value._tag === "TyCon" &&
+    $match.value.name === "Map" &&
+    $match.value.args.length === 2
+  ) {
+    const {
+      value: {
+        args: [k, v],
+      },
+    } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+    };
+    return Some({
+      ns: "Map",
+      map: Types.TyCon("Map", [k, v]),
+      entry: Types.TyCon("tuple", [k, v]),
+    }) as Option<WasmMapLit>;
+  }
+  if (
+    $match._tag === "Some" &&
+    $match.value._tag === "TyCon" &&
+    $match.value.name === "Dict" &&
+    $match.value.args.length === 1
+  ) {
+    const {
+      value: {
+        args: [v],
+      },
+    } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+    };
+    return Some({
+      ns: "Dict",
+      map: Types.TyCon("Dict", [v]),
+      entry: Types.TyCon("tuple", [Types.tPrim("string"), v]),
+    }) as Option<WasmMapLit>;
+  }
+  return None as Option<WasmMapLit>;
+};
 const lowerableArm: <A, B>(arm: { guard: Option<A>; pattern: Pattern } & B) => boolean = <A, B>(
   arm: { guard: Option<A>; pattern: Pattern } & B,
 ) =>
@@ -140,82 +132,93 @@ const lazySwitch: <A, B>(arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) =
   ) && _Array_every((a: { guard: Option<A>; pattern: Pattern } & B) => lowerableArm(a), arms);
 const lowerCollections$ = (e: Expr, tyAt: Map<string, Ty>): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => lowerCollections$(x, tyAt);
-  return ((_v) =>
-    _v._tag === "EList"
-      ? (({ elements: elems, span: sp }) => lowerListLit(mapElems(elems, go), sp))(_v)
-      : _v._tag === "EMatch" && (({ scrutinee: scrut, arms, span: sp }) => lazySwitch(arms))(_v)
-        ? (({ scrutinee: scrut, arms, span: sp }) =>
-            ((v: string) =>
-              ((ref: Expr) =>
-                ((lowered: MatchArm[]) =>
-                  Ast.ELetIn(
-                    v,
-                    exprSpan(scrut),
-                    None as Option<TypeExpr>,
-                    go(scrut),
-                    lazyArm(lowered, 0, ref, sp),
-                    sp,
-                  ))(map((a: MatchArm) => ({ ...a, body: go(a.body) }), arms)))(
-                Ast.ERef(v, exprSpan(scrut)),
-              ))(`$ls${show(sp.start)}`))(_v)
-        : _v._tag === "ECall" &&
-            _v.fn._tag === "ERef" &&
-            _v.fn.name === "concat" &&
-            _v.args.length === 2 &&
-            _v.origin._tag === "Some" &&
-            _v.origin.value === "op" &&
-            (({ fn: { span: fsp }, args: [a, b], span: sp }) => _Option_isSome(elemTyAt(tyAt, sp)))(
-              _v as Extract<Expr, { _tag: "ECall" }> & {
-                fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-              },
-            )
-          ? (({ fn: { span: fsp }, args: [a, b], span: sp }) =>
-              Ast.ECall(
-                Ast.ERef("prelude:List.concat", fsp),
-                [go(a), go(b)],
-                None as Option<string>,
-                sp,
-              ))(
-              _v as Extract<Expr, { _tag: "ECall" }> & {
-                fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-              },
-            )
-          : _v._tag === "EMap"
-            ? (({ entries, span: sp }) =>
-                _Option_match(
-                  mapAt(tyAt, sp),
-                  () => mapChildren(e, go),
-                  (mk) =>
-                    Ast.ECall(
-                      Ast.ERef(`prelude:${mk.ns}.fromEntries`, synSpan(sp, 1)),
-                      [
-                        Ast.EArr(
-                          map(
-                            (ix: [number, MapEntry]) =>
-                              (([i, x]: [number, MapEntry]) =>
-                                Ast.SEExpr(
-                                  Ast.ETuple([go(x.key), go(x.value)], synSpan(sp, 3 + i)),
-                                ))(ix),
-                            indexed(entries),
-                          ),
-                          synSpan(sp, 2),
-                        ),
-                      ],
-                      None as Option<string>,
-                      sp,
-                    ),
-                ))(_v)
-            : _v._tag === "ESet"
-              ? (({ elements: elems, span: sp }) =>
-                  Ast.ECall(
-                    Ast.ERef("prelude:Set.fromArray", setRefSpan(sp)),
-                    [Ast.EArr(mapElems(elems, go), sp)],
-                    None as Option<string>,
-                    sp,
-                  ))(_v)
-              : mapChildren(e, go))(e);
+  const $match = e;
+  if ($match._tag === "EList") {
+    const { elements: elems, span: sp } = $match;
+    return lowerListLit(mapElems(elems, go), sp);
+  }
+  if ($match._tag === "EMatch") {
+    const { scrutinee: scrut, arms, span: sp } = $match;
+    if (lazySwitch(arms)) {
+      const v: string = `$ls${show(sp.start)}`;
+      const ref: Expr = Ast.ERef(v, exprSpan(scrut));
+      const lowered: MatchArm[] = map((a: MatchArm) => ({ ...a, body: go(a.body) }), arms);
+      return Ast.ELetIn(
+        v,
+        exprSpan(scrut),
+        None as Option<TypeExpr>,
+        go(scrut),
+        lazyArm(lowered, 0, ref, sp),
+        sp,
+      );
+    }
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "concat" &&
+    $match.args.length === 2 &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
+    const {
+      fn: { span: fsp },
+      args: [a, b],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    if (_Option_isSome(elemTyAt(tyAt, sp))) {
+      return Ast.ECall(
+        Ast.ERef("prelude:List.concat", fsp),
+        [go(a), go(b)],
+        None as Option<string>,
+        sp,
+      );
+    }
+  }
+  if ($match._tag === "EMap") {
+    const { entries, span: sp } = $match;
+    const $match$ = mapAt(tyAt, sp);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: mk } = $match$;
+        return Ast.ECall(
+          Ast.ERef(`prelude:${mk.ns}.fromEntries`, synSpan(sp, 1)),
+          [
+            Ast.EArr(
+              map(
+                (ix: [number, MapEntry]) =>
+                  (([i, x]: [number, MapEntry]) =>
+                    Ast.SEExpr(Ast.ETuple([go(x.key), go(x.value)], synSpan(sp, 3 + i))))(ix),
+                indexed(entries),
+              ),
+              synSpan(sp, 2),
+            ),
+          ],
+          None as Option<string>,
+          sp,
+        );
+      }
+      case "None": {
+        return mapChildren(e, go);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if ($match._tag === "ESet") {
+    const { elements: elems, span: sp } = $match;
+    return Ast.ECall(
+      Ast.ERef("prelude:Set.fromArray", setRefSpan(sp)),
+      [Ast.EArr(mapElems(elems, go), sp)],
+      None as Option<string>,
+      sp,
+    );
+  }
+  return mapChildren(e, go);
 };
 /**
  * `e` with each collection literal, each lazy `List` switch and each `++` on
@@ -286,141 +289,130 @@ const lazyArm: <A>(
   sp: SpanAt,
 ) => Expr = _curry(
   4,
-  <A>(arms: ({ body: Expr; pattern: Pattern } & A)[], i: number, ref0: Expr, sp: SpanAt) =>
-    ((_v) =>
-      _v._tag === "Some" && _v.value.pattern._tag === "PList"
-        ? (({
-            value: {
-              pattern: { elems: ps, rest },
-              body,
-            },
-          }) =>
-            ((k: number) =>
-              ((want: number) =>
-                ((b: number) =>
-                  ((num: (a: number, b: number) => Expr) =>
-                    ((rsp: SpanAt) =>
-                      ((v: string) =>
-                        ((ref: Expr) =>
-                          ((pull: Expr) =>
-                            ((bound: Expr) =>
-                              ((hit: MatchArm) =>
-                                Ast.ELetIn(
-                                  v,
-                                  rsp,
-                                  None as Option<TypeExpr>,
-                                  Ast.ECall(
-                                    Ast.ERef("prelude:List.lbuf", synSpan(sp, b + 8)),
-                                    [num(want, 9), ref0],
-                                    None as Option<string>,
-                                    synSpan(sp, b + 10),
-                                  ),
-                                  Ast.EMatch(
-                                    pull,
-                                    i + 1 < length(arms)
-                                      ? [
-                                          hit,
-                                          {
-                                            pattern: Ast.PWild(sp),
-                                            guard: None as Option<Expr>,
-                                            body: lazyArm(arms, i + 1, ref, sp),
-                                          },
-                                        ]
-                                      : [hit],
-                                    sp,
-                                  ),
-                                  sp,
-                                ))({
-                                pattern: Ast.PArr(
-                                  ps,
-                                  _Option_map((_: Pattern) => Ast.PWild(sp), rest),
-                                  synSpan(sp, b + 6),
-                                ),
-                                guard: None,
-                                body: bound,
-                              }))(
-                              ((_v) =>
-                                _v._tag === "Some" && _v.value._tag === "PBind"
-                                  ? (({ value: { name: r, span: rsp } }) =>
-                                      Ast.ELetIn(
-                                        r,
-                                        rsp,
-                                        None as Option<TypeExpr>,
-                                        Ast.ECall(
-                                          Ast.ERef("prelude:drop", synSpan(sp, b + 4)),
-                                          [num(k, 5), ref],
-                                          None as Option<string>,
-                                          synSpan(sp, b + 7),
-                                        ),
-                                        body,
-                                        sp,
-                                      ))(
-                                      _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
-                                        value: Extract<
-                                          Extract<Option<Pattern>, { _tag: "Some" }>["value"],
-                                          { _tag: "PBind" }
-                                        >;
-                                      },
-                                    )
-                                  : body)(rest),
-                            ))(
-                            Ast.ECall(
-                              Ast.ERef("prelude:List.lpull", synSpan(sp, b + 1)),
-                              [num(want, 2), ref],
-                              None as Option<string>,
-                              synSpan(sp, b + 3),
-                            ),
-                          ))(Ast.ERef(v, rsp)))(`$lb${show(sp.start)}_${show(i)}`))(
-                      exprSpan(ref0),
-                    ))(
-                    _curry(2, (x: number, j: number) => Ast.ENum(x, show(x), synSpan(sp, b + j))),
-                  ))(12 * i))(_Option_isSome(rest) ? k : k + 1))(length(ps)))(
-            _v as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
-              value: Extract<
-                Option<{ body: Expr; pattern: Pattern } & A>,
-                { _tag: "Some" }
-              >["value"] & {
-                pattern: Extract<
-                  Extract<
-                    Option<{ body: Expr; pattern: Pattern } & A>,
-                    { _tag: "Some" }
-                  >["value"]["pattern"],
-                  { _tag: "PList" }
-                >;
-              };
-            },
-          )
-        : _v._tag === "Some" && _v.value.pattern._tag === "PBind"
-          ? (({
-              value: {
-                pattern: { name: x, span: xsp },
+  <A>(arms: ({ body: Expr; pattern: Pattern } & A)[], i: number, ref0: Expr, sp: SpanAt) => {
+    const $match = _Array_get(i, arms);
+    if ($match._tag === "Some" && $match.value.pattern._tag === "PList") {
+      const {
+        value: {
+          pattern: { elems: ps, rest },
+          body,
+        },
+      } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
+        value: Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>["value"] & {
+          pattern: Extract<
+            Extract<
+              Option<{ body: Expr; pattern: Pattern } & A>,
+              { _tag: "Some" }
+            >["value"]["pattern"],
+            { _tag: "PList" }
+          >;
+        };
+      };
+      const k: number = length(ps);
+      const want: number = _Option_isSome(rest) ? k : k + 1;
+      const b: number = 12 * i;
+      const num: (a: number, b: number) => Expr = _curry(2, (x: number, j: number) =>
+        Ast.ENum(x, show(x), synSpan(sp, b + j)),
+      );
+      const rsp: SpanAt = exprSpan(ref0);
+      const v: string = `$lb${show(sp.start)}_${show(i)}`;
+      const ref: Expr = Ast.ERef(v, rsp);
+      const pull: Expr = Ast.ECall(
+        Ast.ERef("prelude:List.lpull", synSpan(sp, b + 1)),
+        [num(want, 2), ref],
+        None as Option<string>,
+        synSpan(sp, b + 3),
+      );
+      const bound: Expr = ((_v) =>
+        _v._tag === "Some" && _v.value._tag === "PBind"
+          ? (({ value: { name: r, span: rsp } }) =>
+              Ast.ELetIn(
+                r,
+                rsp,
+                None as Option<TypeExpr>,
+                Ast.ECall(
+                  Ast.ERef("prelude:drop", synSpan(sp, b + 4)),
+                  [num(k, 5), ref],
+                  None as Option<string>,
+                  synSpan(sp, b + 7),
+                ),
                 body,
-              },
-            }) => Ast.ELetIn(x, xsp, None as Option<TypeExpr>, ref0, body, sp))(
-              _v as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
+                sp,
+              ))(
+              _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
                 value: Extract<
-                  Option<{ body: Expr; pattern: Pattern } & A>,
-                  { _tag: "Some" }
-                >["value"] & {
-                  pattern: Extract<
-                    Extract<
-                      Option<{ body: Expr; pattern: Pattern } & A>,
-                      { _tag: "Some" }
-                    >["value"]["pattern"],
-                    { _tag: "PBind" }
-                  >;
-                };
+                  Extract<Option<Pattern>, { _tag: "Some" }>["value"],
+                  { _tag: "PBind" }
+                >;
               },
             )
-          : _v._tag === "Some"
-            ? (({ value: { body } }) => body)(
-                _v as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>,
-              )
-            : _v._tag === "None"
-              ? ref0
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_Array_get(i, arms)),
+          : body)(rest);
+      const hit: MatchArm = {
+        pattern: Ast.PArr(
+          ps,
+          _Option_map((_: Pattern) => Ast.PWild(sp), rest),
+          synSpan(sp, b + 6),
+        ),
+        guard: None,
+        body: bound,
+      };
+      return Ast.ELetIn(
+        v,
+        rsp,
+        None as Option<TypeExpr>,
+        Ast.ECall(
+          Ast.ERef("prelude:List.lbuf", synSpan(sp, b + 8)),
+          [num(want, 9), ref0],
+          None as Option<string>,
+          synSpan(sp, b + 10),
+        ),
+        Ast.EMatch(
+          pull,
+          i + 1 < length(arms)
+            ? [
+                hit,
+                {
+                  pattern: Ast.PWild(sp),
+                  guard: None as Option<Expr>,
+                  body: lazyArm(arms, i + 1, ref, sp),
+                },
+              ]
+            : [hit],
+          sp,
+        ),
+        sp,
+      );
+    }
+    if ($match._tag === "Some" && $match.value.pattern._tag === "PBind") {
+      const {
+        value: {
+          pattern: { name: x, span: xsp },
+          body,
+        },
+      } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
+        value: Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>["value"] & {
+          pattern: Extract<
+            Extract<
+              Option<{ body: Expr; pattern: Pattern } & A>,
+              { _tag: "Some" }
+            >["value"]["pattern"],
+            { _tag: "PBind" }
+          >;
+        };
+      };
+      return Ast.ELetIn(x, xsp, None as Option<TypeExpr>, ref0, body, sp);
+    }
+    if ($match._tag === "Some") {
+      const {
+        value: { body },
+      } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>;
+      return body;
+    }
+    if ($match._tag === "None") {
+      return ref0;
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const typeAt = (span: { end: number; start: number }, ty: Ty): TypeAt => ({
   span: span,

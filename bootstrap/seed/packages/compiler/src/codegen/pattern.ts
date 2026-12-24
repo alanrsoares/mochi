@@ -14,6 +14,7 @@ import {
   _Map_get,
   _Option_flatMap,
   _Option_isSome,
+  _Option_mapOr,
   _Option_unwrapOr,
   _Str_join,
   _curry,
@@ -159,29 +160,30 @@ const precordEntries = (
     }
   }
 };
-const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) =>
-  ((_v) =>
-    _v._tag === "PAs" && _v.pat._tag === "PBind"
-      ? true
-      : _v._tag === "PAs" && _v.pat._tag === "PWild"
-        ? false
-        : _v._tag === "PAs"
-          ? true
-          : _v._tag === "PArr" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-            ? (({ elems }) => someOf(aliasDestructure, elems))(
-                _v as Extract<Pattern, { _tag: "PArr" }> & {
-                  rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<
-                        Extract<Pattern, { _tag: "PArr" }>["rest"],
-                        { _tag: "Some" }
-                      >["value"],
-                      { _tag: "PBind" }
-                    >;
-                  };
-                },
-              )
-            : false)(p);
+const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  if ($match._tag === "PAs" && $match.pat._tag === "PBind") {
+    return true;
+  }
+  if ($match._tag === "PAs" && $match.pat._tag === "PWild") {
+    return false;
+  }
+  if ($match._tag === "PAs") {
+    return true;
+  }
+  if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
+    const { elems } = $match as Extract<Pattern, { _tag: "PArr" }> & {
+      rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
+        value: Extract<
+          Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }>["value"],
+          { _tag: "PBind" }
+        >;
+      };
+    };
+    return someOf(aliasDestructure, elems);
+  }
+  return false;
+};
 const elemEntries = (ctorKeys: Map<string, string[]>, elems: Pattern[], i: number): string[] => {
   const $match = _Array_get(i, elems);
   switch ($match._tag) {
@@ -218,40 +220,48 @@ const elemsSlot = (ctorKeys: Map<string, string[]>, elems: Pattern[]): string =>
         someOf((s: string) => s !== "", slots) ? `[${_Str_join(", ", slots)}]` : "")(
         map((el: Pattern) => elemSlot(ctorKeys, el), elems),
       );
-const restReads = (ctorKeys: Map<string, string[]>, p: Pattern): Option<string[]> =>
-  ((_v) =>
-    _v._tag === "PArr" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-      ? (({
-          elems,
-          rest: {
-            value: { name },
-          },
-        }) =>
-          aliasDestructure(p)
-            ? (Some([
-                elemsSlot(ctorKeys, elems),
-                `[${_Str_join(
-                  "",
-                  map((_: Pattern) => ",", elems),
-                )} ...${name}]`,
-              ]) as Option<string[]>)
-            : (None as Option<string[]>))(
-          _v as Extract<Pattern, { _tag: "PArr" }> & {
-            rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
-              value: Extract<
-                Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }>["value"],
-                { _tag: "PBind" }
-              >;
-            };
-          },
-        )
-      : (None as Option<string[]>))(p);
+const restReads = (ctorKeys: Map<string, string[]>, p: Pattern): Option<string[]> => {
+  const $match = p;
+  if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
+    const {
+      elems,
+      rest: {
+        value: { name },
+      },
+    } = $match as Extract<Pattern, { _tag: "PArr" }> & {
+      rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
+        value: Extract<
+          Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }>["value"],
+          { _tag: "PBind" }
+        >;
+      };
+    };
+    return aliasDestructure(p)
+      ? (Some([
+          elemsSlot(ctorKeys, elems),
+          `[${_Str_join(
+            "",
+            map((_: Pattern) => ",", elems),
+          )} ...${name}]`,
+        ]) as Option<string[]>)
+      : (None as Option<string[]>);
+  }
+  return None as Option<string[]>;
+};
 const patReads$ = (ctorKeys: Map<string, string[]>, p: Pattern): string[] => {
   const $match = p;
   switch ($match._tag) {
     case "PAs": {
       const { pat, name } = $match;
       return concat(patReads$(ctorKeys, pat), [name]);
+    }
+    case "POr": {
+      const { alts } = $match;
+      return _Option_mapOr(
+        [] as string[],
+        (first: Pattern) => patReads$(ctorKeys, first),
+        _Array_head(alts),
+      );
     }
     default: {
       const $match$ = restReads(ctorKeys, p);
@@ -328,34 +338,36 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
     }
     case "PArr": {
       const { elems, rest } = $match;
-      return ((_v) =>
-        _v[1]._tag === "Some"
-          ? (([, { value: reads }]) => readsSlot(arrTemp(ctorKeys), reads))(
-              _v as [
-                [Option<Pattern>, Option<string[]>][0],
-                Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
-              ],
-            )
-          : _v[0]._tag === "Some" && _v[0].value._tag === "PBind" && _v[1]._tag === "None"
-            ? (([
-                {
-                  value: { name },
-                },
-              ]) =>
-                ((slots: string[]) => `[${_Str_join(", ", _Array_append(`...${name}`, slots))}]`)(
-                  map((el: Pattern) => elemSlot(ctorKeys, el), elems),
-                ))(
-                _v as [
-                  Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }>["value"],
-                      { _tag: "PBind" }
-                    >;
-                  },
-                  Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "None" }>,
-                ],
-              )
-            : elemsSlot(ctorKeys, elems))(_tuple(rest, restReads(ctorKeys, p)));
+      const $match$ = _tuple(rest, restReads(ctorKeys, p));
+      if ($match$[1]._tag === "Some") {
+        const [, { value: reads }] = $match$ as [
+          [Option<Pattern>, Option<string[]>][0],
+          Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
+        ];
+        return readsSlot(arrTemp(ctorKeys), reads);
+      }
+      if (
+        $match$[0]._tag === "Some" &&
+        $match$[0].value._tag === "PBind" &&
+        $match$[1]._tag === "None"
+      ) {
+        const [
+          {
+            value: { name },
+          },
+        ] = $match$ as [
+          Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }> & {
+            value: Extract<
+              Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }>["value"],
+              { _tag: "PBind" }
+            >;
+          },
+          Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "None" }>,
+        ];
+        const slots: string[] = map((el: Pattern) => elemSlot(ctorKeys, el), elems);
+        return `[${_Str_join(", ", _Array_append(`...${name}`, slots))}]`;
+      }
+      return elemsSlot(ctorKeys, elems);
     }
     case "POr": {
       const { alts } = $match;
@@ -865,22 +877,23 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
     case "PArr": {
       const { elems, rest: restOpt } = $match;
       const elemBase: string = `(${base})[number]`;
-      return !arrRefines(ctorKeys, elems, elemBase, 0)
-        ? base
-        : ((heads: string) => {
-            const $match$ = restOpt;
-            switch ($match$._tag) {
-              case "Some": {
-                return `[${heads}, ...${base}]`;
-              }
-              case "None": {
-                return `[${heads}]`;
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          })(_Str_join(", ", arrTargets(ctorKeys, elems, elemBase, 0)));
+      if (!arrRefines(ctorKeys, elems, elemBase, 0)) {
+        return base;
+      } else {
+        const heads: string = _Str_join(", ", arrTargets(ctorKeys, elems, elemBase, 0));
+        const $match$ = restOpt;
+        switch ($match$._tag) {
+          case "Some": {
+            return `[${heads}, ...${base}]`;
+          }
+          case "None": {
+            return `[${heads}]`;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
     }
     default: {
       return base;

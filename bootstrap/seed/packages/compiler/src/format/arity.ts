@@ -15,7 +15,6 @@ import {
   _Map_get,
   _Map_has,
   _Map_set,
-  _Option_match,
   _PMap,
   _P_MIN,
   _Set_fromArray,
@@ -138,39 +137,51 @@ const isPrelude$ = (names: FmtNames, name: string): boolean => !_Set_has(name, n
  * Whether `name` can only be the prelude's.
  */
 export const isPrelude: _Curry<[names: FmtNames, name: string], boolean> = _curry(2, isPrelude$);
-const preludeArity$ = (names: FmtNames, fn: Expr): Option<number> =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name }) =>
-          isPrelude$(names, name) ? _Map_get(name, runtimeArity) : (None as Option<number>))(_v)
-      : _v._tag === "EField" && _v.target._tag === "ERef"
-        ? (({ target: { name: ns }, name: member }) =>
-            isPrelude$(names, ns)
-              ? _Option_match(
-                  _Map_get(ns, namespaceRuntime),
-                  () => None as Option<number>,
-                  (members) => {
-                    const $match = _Map_get(member, members);
-                    switch ($match._tag) {
-                      case "None": {
-                        return None as Option<number>;
-                      }
-                      case "Some": {
-                        const { value: jsId } = $match;
-                        return _Map_get(jsId, runtimeArity);
-                      }
-                      default: {
-                        throw new Error("non-exhaustive match");
-                      }
-                    }
-                  },
-                )
-              : (None as Option<number>))(
-            _v as Extract<Expr, { _tag: "EField" }> & {
-              target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-            },
-          )
-        : (None as Option<number>))(fn);
+const preludeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
+  const $match = fn;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    return isPrelude$(names, name) ? _Map_get(name, runtimeArity) : (None as Option<number>);
+  }
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+    const {
+      target: { name: ns },
+      name: member,
+    } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    if (isPrelude$(names, ns)) {
+      const $match$ = _Map_get(ns, namespaceRuntime);
+      switch ($match$._tag) {
+        case "None": {
+          return None as Option<number>;
+        }
+        case "Some": {
+          const { value: members } = $match$;
+          const $match$$ = _Map_get(member, members);
+          switch ($match$$._tag) {
+            case "None": {
+              return None as Option<number>;
+            }
+            case "Some": {
+              const { value: jsId } = $match$$;
+              return _Map_get(jsId, runtimeArity);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    } else {
+      return None as Option<number>;
+    }
+  }
+  return None as Option<number>;
+};
 /**
  * The flat arity of a prelude function or namespace member: two or more, or
  * `None`.
@@ -179,11 +190,16 @@ export const preludeArity: _Curry<[names: FmtNames, fn: Expr], Option<number>> =
   2,
   preludeArity$,
 );
-const calleeArity$ = (names: FmtNames, fn: Expr): Option<number> =>
-  ((_v) =>
-    _v._tag === "ERef" && (({ name }) => _Map_has(name, names.arities))(_v)
-      ? (({ name }) => _Map_get(name, names.arities))(_v)
-      : preludeArity$(names, fn))(fn);
+const calleeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
+  const $match = fn;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    if (_Map_has(name, names.arities)) {
+      return _Map_get(name, names.arities);
+    }
+  }
+  return preludeArity$(names, fn);
+};
 /**
  * The flat arity of any callee that this file or the prelude defines.
  */

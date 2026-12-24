@@ -22,54 +22,59 @@ export const NEQ = { fnName: "neq", symbol: "!=", prec: 8 };
 /**
  * The operator that a prelude function is written as.
  */
-export const operatorOf: (fnName: string) => Option<OperatorInfo> = (fnName: string) =>
-  ((_v) =>
-    _v === "or"
-      ? (Some({ fnName: fnName, symbol: "||", prec: 7 }) as Option<OperatorInfo>)
-      : _v === "and"
-        ? (Some({ fnName: fnName, symbol: "&&", prec: 7 }) as Option<OperatorInfo>)
-        : _v === "eq"
-          ? (Some({ fnName: fnName, symbol: "==", prec: 8 }) as Option<OperatorInfo>)
-          : _v === "lt"
-            ? (Some({ fnName: fnName, symbol: "<", prec: 8 }) as Option<OperatorInfo>)
-            : _v === "lte"
-              ? (Some({ fnName: fnName, symbol: "<=", prec: 8 }) as Option<OperatorInfo>)
-              : _v === "gt"
-                ? (Some({ fnName: fnName, symbol: ">", prec: 8 }) as Option<OperatorInfo>)
-                : _v === "gte"
-                  ? (Some({ fnName: fnName, symbol: ">=", prec: 8 }) as Option<OperatorInfo>)
-                  : _v === "concat"
-                    ? (Some({ fnName: fnName, symbol: "++", prec: 10 }) as Option<OperatorInfo>)
-                    : _v === "add"
-                      ? (Some({ fnName: fnName, symbol: "+", prec: 10 }) as Option<OperatorInfo>)
-                      : _v === "sub"
-                        ? (Some({ fnName: fnName, symbol: "-", prec: 10 }) as Option<OperatorInfo>)
-                        : _v === "mul"
-                          ? (Some({
-                              fnName: fnName,
-                              symbol: "*",
-                              prec: 20,
-                            }) as Option<OperatorInfo>)
-                          : _v === "div"
-                            ? (Some({
-                                fnName: fnName,
-                                symbol: "/",
-                                prec: 20,
-                              }) as Option<OperatorInfo>)
-                            : _v === "mod"
-                              ? (Some({
-                                  fnName: fnName,
-                                  symbol: "%",
-                                  prec: 20,
-                                }) as Option<OperatorInfo>)
-                              : (None as Option<OperatorInfo>))(fnName);
+export const operatorOf: (fnName: string) => Option<OperatorInfo> = (fnName: string) => {
+  const $match = fnName;
+  if ($match === "or") {
+    return Some({ fnName: fnName, symbol: "||", prec: 7 }) as Option<OperatorInfo>;
+  }
+  if ($match === "and") {
+    return Some({ fnName: fnName, symbol: "&&", prec: 7 }) as Option<OperatorInfo>;
+  }
+  if ($match === "eq") {
+    return Some({ fnName: fnName, symbol: "==", prec: 8 }) as Option<OperatorInfo>;
+  }
+  if ($match === "lt") {
+    return Some({ fnName: fnName, symbol: "<", prec: 8 }) as Option<OperatorInfo>;
+  }
+  if ($match === "lte") {
+    return Some({ fnName: fnName, symbol: "<=", prec: 8 }) as Option<OperatorInfo>;
+  }
+  if ($match === "gt") {
+    return Some({ fnName: fnName, symbol: ">", prec: 8 }) as Option<OperatorInfo>;
+  }
+  if ($match === "gte") {
+    return Some({ fnName: fnName, symbol: ">=", prec: 8 }) as Option<OperatorInfo>;
+  }
+  if ($match === "concat") {
+    return Some({ fnName: fnName, symbol: "++", prec: 10 }) as Option<OperatorInfo>;
+  }
+  if ($match === "add") {
+    return Some({ fnName: fnName, symbol: "+", prec: 10 }) as Option<OperatorInfo>;
+  }
+  if ($match === "sub") {
+    return Some({ fnName: fnName, symbol: "-", prec: 10 }) as Option<OperatorInfo>;
+  }
+  if ($match === "mul") {
+    return Some({ fnName: fnName, symbol: "*", prec: 20 }) as Option<OperatorInfo>;
+  }
+  if ($match === "div") {
+    return Some({ fnName: fnName, symbol: "/", prec: 20 }) as Option<OperatorInfo>;
+  }
+  if ($match === "mod") {
+    return Some({ fnName: fnName, symbol: "%", prec: 20 }) as Option<OperatorInfo>;
+  }
+  return None as Option<OperatorInfo>;
+};
 /**
  * The prefix symbol that a prelude function is written as.
  */
-export const prefixSymbolOf: (fnName: string) => Option<string> = (fnName: string) =>
-  ((_v) =>
-    _v === "not"
-      ? (Some("!") as Option<string>)
-      : _v === "negate"
-        ? (Some("-") as Option<string>)
-        : (None as Option<string>))(fnName);
+export const prefixSymbolOf: (fnName: string) => Option<string> = (fnName: string) => {
+  const $match = fnName;
+  if ($match === "not") {
+    return Some("!") as Option<string>;
+  }
+  if ($match === "negate") {
+    return Some("-") as Option<string>;
+  }
+  return None as Option<string>;
+};

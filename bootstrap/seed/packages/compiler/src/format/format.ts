@@ -87,13 +87,16 @@ const prologueText = (src: string, stop: number): string =>
     "\n",
     map((line: string) => trimEnd(line), _Str_split("\n", _Str_trim(_Str_slice(0, stop, src)))),
   );
-const isJsxText = (src: string, sp: SpanAt): boolean =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value === ">"
-      ? true
-      : _v._tag === "Some" && _v.value === "}"
-        ? true
-        : false)(_Str_get(sp.start - 1, src));
+const isJsxText = (src: string, sp: SpanAt): boolean => {
+  const $match = _Str_get(sp.start - 1, src);
+  if ($match._tag === "Some" && $match.value === ">") {
+    return true;
+  }
+  if ($match._tag === "Some" && $match.value === "}") {
+    return true;
+  }
+  return false;
+};
 const addTexts = (src: string, acc: SpanAt[], e: Expr): SpanAt[] => {
   const $match = e;
   switch ($match._tag) {
@@ -184,12 +187,13 @@ const formatProgramWith$ = (stmts: Stmt[], src: string, hooks: FormatHooks): str
     src: src,
   };
   const body: string = render(programDoc(ctx, stmts, comments), WIDTH);
-  return ((_v) =>
-    _v.length === 0
-      ? body
-      : `${prologueText(src, prologue.end)}
+  const $match = prologue.directives;
+  if ($match.length === 0) {
+    return body;
+  }
+  return `${prologueText(src, prologue.end)}
 
-${body}`)(prologue.directives);
+${body}`;
 };
 /**
  * `formatProgram` with a plugin list's format hooks (`formatHooksFor`).

@@ -553,29 +553,40 @@ const altMapsFrom: <A, B>(
       }
       case "Some": {
         const { value: alt } = $match;
-        return isCatchAll(alt)
-          ? (Err(
+        if (isCatchAll(alt)) {
+          return Err(
+            checkErr(
+              "an or-pattern alternative can't be a catch-all (`_` or a bare binding)",
+              patSpan(alt),
+            ),
+          ) as Result<Map<string, string>[], PErr>;
+        } else {
+          if (_Option_isSome(seqElemsRest(alt))) {
+            return Err(
               checkErr(
-                "an or-pattern alternative can't be a catch-all (`_` or a bare binding)",
+                "array/list patterns can't appear as an or-pattern alternative",
                 patSpan(alt),
               ),
-            ) as Result<Map<string, string>[], PErr>)
-          : _Option_isSome(seqElemsRest(alt))
-            ? (Err(
-                checkErr(
-                  "array/list patterns can't appear as an or-pattern alternative",
-                  patSpan(alt),
-                ),
-              ) as Result<Map<string, string>[], PErr>)
-            : _Option_match(
-                checkPattern(alt, reg, false),
-                () =>
-                  _Result_flatMap(
-                    (m) => altMapsFrom(alts, i + 1, reg, _Array_append(m, acc)),
-                    binderPaths(alt, "", new Map<string, string>()),
-                  ),
-                (e) => Err(e) as Result<Map<string, string>[], PErr>,
-              );
+            ) as Result<Map<string, string>[], PErr>;
+          } else {
+            const $match$ = checkPattern(alt, reg, false);
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: e } = $match$;
+                return Err(e) as Result<Map<string, string>[], PErr>;
+              }
+              case "None": {
+                return _Result_flatMap(
+                  (m) => altMapsFrom(alts, i + 1, reg, _Array_append(m, acc)),
+                  binderPaths(alt, "", new Map<string, string>()),
+                );
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+        }
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -782,35 +793,33 @@ const checkSeqExhaustive: <A>(
                   mSpan,
                 ),
               ))(
-          someOf(
-            (p: Pattern) =>
-              ((_v) =>
-                _v._tag === "Some"
-                  ? (({ value: [elems, rest] }) => length(elems) === 1 && _Option_isSome(rest))(
-                      _v as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>,
-                    )
-                  : _v._tag === "None"
-                    ? false
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(seqElemsRest(p)),
-            seqs,
-          ),
+          someOf((p: Pattern) => {
+            const $match = seqElemsRest(p);
+            if ($match._tag === "Some") {
+              const {
+                value: [elems, rest],
+              } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
+              return length(elems) === 1 && _Option_isSome(rest);
+            }
+            if ($match._tag === "None") {
+              return false;
+            }
+            throw new Error("non-exhaustive match");
+          }, seqs),
         ))(
-        someOf(
-          (p: Pattern) =>
-            ((_v) =>
-              _v._tag === "Some"
-                ? (({ value: [elems, rest] }) => length(elems) === 0 && _Option_isNone(rest))(
-                    _v as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>,
-                  )
-                : _v._tag === "None"
-                  ? false
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(seqElemsRest(p)),
-          seqs,
-        ),
+        someOf((p: Pattern) => {
+          const $match = seqElemsRest(p);
+          if ($match._tag === "Some") {
+            const {
+              value: [elems, rest],
+            } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
+            return length(elems) === 0 && _Option_isNone(rest);
+          }
+          if ($match._tag === "None") {
+            return false;
+          }
+          throw new Error("non-exhaustive match");
+        }, seqs),
       );
 });
 const ctorLoop: <A, B, C, D>(
@@ -872,21 +881,23 @@ const ctorLoop: <A, B, C, D>(
                             }
                           }
                           {
-                            const covered2: Set<string> =
-                              allOf(isCatchAll, args) && _Option_isNone(a.guard)
-                                ? _Set_add(ctor, covered)
-                                : covered;
-                            const $recur0 = arms;
-                            const $recur1 = i + 1;
-                            const $recur2 = reg;
-                            const $recur3 = Some(info.owner) as Option<string>;
-                            const $recur4 = covered2;
-                            arms = $recur0;
-                            i = $recur1;
-                            reg = $recur2;
-                            owner = $recur3;
-                            covered = $recur4;
-                            continue;
+                            {
+                              const covered2: Set<string> =
+                                allOf(isCatchAll, args) && _Option_isNone(a.guard)
+                                  ? _Set_add(ctor, covered)
+                                  : covered;
+                              const $recur0 = arms;
+                              const $recur1 = i + 1;
+                              const $recur2 = reg;
+                              const $recur3 = Some(info.owner) as Option<string>;
+                              const $recur4 = covered2;
+                              arms = $recur0;
+                              i = $recur1;
+                              reg = $recur2;
+                              owner = $recur3;
+                              covered = $recur4;
+                              continue;
+                            }
                           }
                         }
                       }
@@ -1060,32 +1071,31 @@ const checkMatch: <A>(
                   (a: { pattern: Pattern; guard: Option<Expr> }) => isPCtor(a.pattern),
                   leaves,
                 );
-                return someOf((a: MatchArm) => isPList(a.pattern), arms)
-                  ? hasCatchAll
-                    ? (None as Option<PErr>)
-                    : seqVerdict(arms, mSpan)
-                  : ((_v) =>
-                      _v._tag === "Err"
-                        ? (({ error: e }) => Some(e) as Option<PErr>)(_v)
-                        : _v._tag === "Ok"
-                          ? (({ value: [ownerOpt] }) =>
-                              matrixVerdict(arms, leaves, ownerOpt, mSpan, reg))(
-                              _v as Extract<
-                                Result<[Option<string>, Set<string>], PErr>,
-                                { _tag: "Ok" }
-                              >,
-                            )
-                          : (() => {
-                              throw new Error("non-exhaustive match");
-                            })())(
-                      ctorLoop(
-                        ctorArms,
-                        0,
-                        reg,
-                        None as Option<string>,
-                        _Set_fromArray([] as string[]),
-                      ),
-                    );
+                if (someOf((a: MatchArm) => isPList(a.pattern), arms)) {
+                  return hasCatchAll ? (None as Option<PErr>) : seqVerdict(arms, mSpan);
+                } else {
+                  const $match$$$ = ctorLoop(
+                    ctorArms,
+                    0,
+                    reg,
+                    None as Option<string>,
+                    _Set_fromArray([] as string[]),
+                  );
+                  if ($match$$$._tag === "Err") {
+                    const { error: e } = $match$$$;
+                    return Some(e) as Option<PErr>;
+                  }
+                  if ($match$$$._tag === "Ok") {
+                    const {
+                      value: [ownerOpt],
+                    } = $match$$$ as Extract<
+                      Result<[Option<string>, Set<string>], PErr>,
+                      { _tag: "Ok" }
+                    >;
+                    return matrixVerdict(arms, leaves, ownerOpt, mSpan, reg);
+                  }
+                  throw new Error("non-exhaustive match");
+                }
               }
               default: {
                 throw new Error("non-exhaustive match");

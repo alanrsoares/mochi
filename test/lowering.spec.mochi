@@ -122,7 +122,7 @@ test("a switch in tail position is a JS switch that returns (ADR 0147)", () => {
 })
 
 test("a negative literal is a pattern", () =>
-  has("_v === -1", js("let f = n => switch n { | -1 => 0 | _ => n }")))
+  has("$match === -1", js("let f = n => switch n { | -1 => 0 | _ => n }")))
 
 // A leading string that stands alone is a directive (ADR 0160).
 

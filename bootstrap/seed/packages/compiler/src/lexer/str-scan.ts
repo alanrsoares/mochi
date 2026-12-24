@@ -15,7 +15,6 @@ import {
   _Array_append,
   _List_concat,
   _Option_contains,
-  _Option_match,
   _Str_chars,
   _Str_fromCode,
   _Str_get,
@@ -239,19 +238,27 @@ export const findHoleEnd: _Curry<[src: string, start: number], Option<number>> =
   findHoleEnd$,
 );
 const cr: string = _Str_fromCode(13);
-const escChar: (c: string) => string = (c: string) =>
-  ((_v) =>
-    _v === "\\"
-      ? "\\\\"
-      : _v === '"'
-        ? '\\"'
-        : _v === "\n"
-          ? "\\n"
-          : _v === "\t"
-            ? "\\t"
-            : c === cr
-              ? "\\r"
-              : c)(c);
+const escChar: (c: string) => string = (c: string) => {
+  const $match = c;
+  if ($match === "\\") {
+    return "\\\\";
+  }
+  if ($match === '"') {
+    return '\\"';
+  }
+  if ($match === "\n") {
+    return "\\n";
+  }
+  if ($match === "\t") {
+    return "\\t";
+  }
+  {
+    if (c === cr) {
+      return "\\r";
+    }
+  }
+  return c;
+};
 /**
  * The text between the quotes of a literal whose value is `s`. A `${` in the
  * value stays text: unescaped, it would open a hole (ADR 0023).

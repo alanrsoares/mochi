@@ -171,20 +171,20 @@ const recordNames: (mods: GlslSource[]) => Map<string, string> = (mods: GlslSour
   _Map_fromEntries(
     _Array_flatMap(
       (m: GlslSource) =>
-        _Array_flatMap(
-          (s: Stmt) =>
-            ((_v) =>
-              _v._tag === "SType" && _v.params.length === 0 && _v.alias._tag === "Some"
-                ? (({ name, span: sp }) => [
-                    _tuple(showType(canon(aliasedType(Ast.TyName(name, sp), m.aliases))), name),
-                  ])(
-                    _v as Extract<Stmt, { _tag: "SType" }> & {
-                      alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
-                    },
-                  )
-                : ([] as [string, string][]))(s),
-          m.stmts,
-        ),
+        _Array_flatMap((s: Stmt) => {
+          const $match = s;
+          if (
+            $match._tag === "SType" &&
+            $match.params.length === 0 &&
+            $match.alias._tag === "Some"
+          ) {
+            const { name, span: sp } = $match as Extract<Stmt, { _tag: "SType" }> & {
+              alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
+            };
+            return [_tuple(showType(canon(aliasedType(Ast.TyName(name, sp), m.aliases))), name)];
+          }
+          return [] as [string, string][];
+        }, m.stmts),
       mods,
     ),
   );
@@ -395,39 +395,53 @@ const uniformType = (
         ),
       };
 };
-const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanAt): GlslHost =>
-  ((_v) =>
-    _v._tag === "TyCon" &&
-    _v.args.length === 1 &&
-    (({ name: con, args: [item] }) => _Option_isSome(sizeOf(con)))(
-      _v as Extract<Ty, { _tag: "TyCon" }>,
-    )
-      ? (({ name: con, args: [item] }) =>
-          ((type_: { name: string; zero: string; st: GlslState }) =>
-            ((size: number) =>
-              withHost(
-                host,
-                name,
-                GlslArray(name, size),
-                `uniform ${type_.name} ${name}[${show(size)}];`,
-                type_.st,
-              ))(_Option_unwrapOr(0, sizeOf(con))))(uniformType(name, item, path, sp, host.st)))(
-          _v as Extract<Ty, { _tag: "TyCon" }>,
-        )
-      : _v._tag === "TyCon" && _v.name === "Array"
-        ? {
-            ...host,
-            st: cannotUse(
-              `the uniform '${name}': an array needs a size, such as '[number; 10]'`,
-              path,
-              sp,
-              host.st,
-            ),
-          }
-        : ((type_: { name: string; zero: string; st: GlslState }) =>
-            withHost(host, name, pathCode(name, 1), `uniform ${type_.name} ${name};`, type_.st))(
-            uniformType(name, t, path, sp, host.st),
-          ))(t);
+const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanAt): GlslHost => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.args.length === 1) {
+    const {
+      name: con,
+      args: [item],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    if (_Option_isSome(sizeOf(con))) {
+      const type_: { name: string; zero: string; st: GlslState } = uniformType(
+        name,
+        item,
+        path,
+        sp,
+        host.st,
+      );
+      const size: number = _Option_unwrapOr(0, sizeOf(con));
+      return withHost(
+        host,
+        name,
+        GlslArray(name, size),
+        `uniform ${type_.name} ${name}[${show(size)}];`,
+        type_.st,
+      );
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array") {
+    return {
+      ...host,
+      st: cannotUse(
+        `the uniform '${name}': an array needs a size, such as '[number; 10]'`,
+        path,
+        sp,
+        host.st,
+      ),
+    };
+  }
+  {
+    const type_: { name: string; zero: string; st: GlslState } = uniformType(
+      name,
+      t,
+      path,
+      sp,
+      host.st,
+    );
+    return withHost(host, name, pathCode(name, 1), `uniform ${type_.name} ${name};`, type_.st);
+  }
+};
 const addVarying = (
   host: GlslHost,
   name: string,
@@ -456,13 +470,16 @@ const addVarying = (
 };
 const section: (lines: string[]) => string[] = (lines: string[]) =>
   eq(lines, [] as string[]) ? ([] as string[]) : ["", ...lines];
-const isPixel: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "Option" && _v.args.length === 1
-      ? (({ args: [color] }) => eq(vectorFields(color), Some("xyzw") as Option<string>))(
-          _v as Extract<Ty, { _tag: "TyCon" }>,
-        )
-      : false)(t);
+const isPixel: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "Option" && $match.args.length === 1) {
+    const {
+      args: [color],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    return eq(vectorFields(color), Some("xyzw") as Option<string>);
+  }
+  return false;
+};
 const noEntry: <C>(message: string, path: string, sp: SpanAt) => Result<C, GlslErr[]> = _curry(
   3,
   <C>(message: string, path: string, sp: SpanAt) =>
@@ -497,40 +514,33 @@ const glslShader$ = (
         }, m.stmts),
       ),
   );
-  return ((_v) =>
-    _v[0]._tag === "Some" && _v[1]._tag === "Some"
-      ? (([{ value: mod }, { value: e }]) =>
-          shaderOf(
-            mods,
-            mod,
-            name,
-            e.span,
-            e.annot,
-            e.value,
-            sources,
-            startState(name, recordNames(sources)),
-          ))(
-          _v as [
-            Extract<
-              [
-                Option<GlslModule>,
-                Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>,
-              ][0],
-              { _tag: "Some" }
-            >,
-            Extract<
-              [
-                Option<GlslModule>,
-                Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>,
-              ][1],
-              { _tag: "Some" }
-            >,
-          ],
-        )
-      : (noEntry(`there is no function '${name}' for a shader`, path, {
-          start: 0,
-          end: 0,
-        }) as Result<string, GlslErr[]>))(_tuple(_Map_get(path, mods), entry));
+  const $match = _tuple(_Map_get(path, mods), entry);
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: mod }, { value: e }] = $match as [
+      Extract<
+        [Option<GlslModule>, Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>][0],
+        { _tag: "Some" }
+      >,
+      Extract<
+        [Option<GlslModule>, Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>][1],
+        { _tag: "Some" }
+      >,
+    ];
+    return shaderOf(
+      mods,
+      mod,
+      name,
+      e.span,
+      e.annot,
+      e.value,
+      sources,
+      startState(name, recordNames(sources)),
+    );
+  }
+  return noEntry(`there is no function '${name}' for a shader`, path, {
+    start: 0,
+    end: 0,
+  }) as Result<string, GlslErr[]>;
 };
 /**
  * The text of the fragment shader for the function `name` of the module at `path`, or
@@ -554,95 +564,85 @@ const shaderOf = (
   const fn: { v: GlslValue; st: GlslState } = evalExpr(Ast.ERef(name, sp), cx, st0);
   const t: Ty = _Map_getOr(Types.tVar(-1), spanKey(exprSpan(value)), mod.types);
   const shape: [Ty[], Ty] = takeArrows(t, 2);
-  return ((_v) =>
-    _v[0]._tag === "GlslFn" &&
-    _v[1][0].length === 2 &&
-    (([{ fn: closure }, [[uniformsT, varyingsT], result]]) => isPixel(result))(
-      _v as [Extract<[GlslValue, [Ty[], Ty]][0], { _tag: "GlslFn" }>, [GlslValue, [Ty[], Ty]][1]],
-    )
-      ? (([{ fn: closure }, [[uniformsT, varyingsT], result]]) =>
-          ((us: { fields: { label: string; ty: Ty }[]; st: GlslState }) =>
-            ((vs: { fields: { label: string; ty: Ty }[]; st: GlslState }) =>
-              ((uniforms: GlslHost) =>
-                ((varyings: GlslHost) =>
-                  ((args: GlslArg[]) =>
-                    ((out: { name: string; st: GlslState }) =>
-                      ((color: { v: GlslValue; st: GlslState }) =>
-                        ((pixel: { name: string; zero: string; st: GlslState }) =>
-                          ((local: { name: string; st: GlslState }) =>
-                            eq(pixel.st.errs, [] as GlslErr[])
-                              ? (Ok(
-                                  _Str_join("\n", [
-                                    "#version 300 es",
-                                    "precision highp float;",
-                                    "precision highp int;",
-                                    ...section(pixel.st.structText),
-                                    ...section(uniforms.lines),
-                                    ...section(varyings.lines),
-                                    `out vec4 ${out.name};`,
-                                    ...section(pixel.st.consts),
-                                    ..._Array_flatMap((f: string) => ["", f], pixel.st.functions),
-                                    "",
-                                    "void main() {",
-                                    ...indented([
-                                      `${pixel.name} ${local.name} = ${textOf(color.v)};`,
-                                      `if (!${local.name}.some) discard;`,
-                                      `${out.name} = ${local.name}.value;`,
-                                    ]),
-                                    "}",
-                                    "",
-                                  ]),
-                                ) as Result<string, GlslErr[]>)
-                              : (Err(pixel.st.errs) as Result<string, GlslErr[]>))(
-                            newLocal("color", pixel.st),
-                          ))(glslType(result, mod.path, sp, color.st)))(
-                        callFn(closure, args, t, cx, sp, out.st),
-                      ))(newGlobal("outColor", varyings.st)))([
-                    { v: GlslRecord(uniforms.values), sp: sp },
-                    { v: GlslRecord(varyings.values), sp: sp },
-                  ]))(
-                  reduce(
-                    _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
-                      addVarying(host, f.label, f.ty, uniforms, mod.path, sp),
-                    ),
-                    noHost(uniforms.st),
-                    vs.fields,
-                  ),
-                ))(
-                reduce(
-                  _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
-                    addUniform(host, f.label, f.ty, mod.path, sp),
-                  ),
-                  noHost(reserve(concat(us.fields, vs.fields), vs.st)),
-                  us.fields,
-                ),
-              ))(
-              hostFields(
-                "the varyings",
-                declaredParam(1, annot, mod.path, closure, varyingsT, sources),
-                mod.path,
-                sp,
-                us.st,
-              ),
-            ))(
-            hostFields(
-              "the uniforms",
-              declaredParam(0, annot, mod.path, closure, uniformsT, sources),
-              mod.path,
-              sp,
-              fn.st,
-            ),
-          ))(
-          _v as [
-            Extract<[GlslValue, [Ty[], Ty]][0], { _tag: "GlslFn" }>,
-            [GlslValue, [Ty[], Ty]][1],
-          ],
-        )
-      : eq(fn.st.errs, [] as GlslErr[])
-        ? (noEntry(
-            `the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'`,
-            mod.path,
-            sp,
+  const $match = _tuple(fn.v, shape);
+  if ($match[0]._tag === "GlslFn" && $match[1][0].length === 2) {
+    const [{ fn: closure }, [[uniformsT, varyingsT], result]] = $match as [
+      Extract<[GlslValue, [Ty[], Ty]][0], { _tag: "GlslFn" }>,
+      [GlslValue, [Ty[], Ty]][1],
+    ];
+    if (isPixel(result)) {
+      const us: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
+        "the uniforms",
+        declaredParam(0, annot, mod.path, closure, uniformsT, sources),
+        mod.path,
+        sp,
+        fn.st,
+      );
+      const vs: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
+        "the varyings",
+        declaredParam(1, annot, mod.path, closure, varyingsT, sources),
+        mod.path,
+        sp,
+        us.st,
+      );
+      const uniforms: GlslHost = reduce(
+        _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
+          addUniform(host, f.label, f.ty, mod.path, sp),
+        ),
+        noHost(reserve(concat(us.fields, vs.fields), vs.st)),
+        us.fields,
+      );
+      const varyings: GlslHost = reduce(
+        _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
+          addVarying(host, f.label, f.ty, uniforms, mod.path, sp),
+        ),
+        noHost(uniforms.st),
+        vs.fields,
+      );
+      const args: GlslArg[] = [
+        { v: GlslRecord(uniforms.values), sp: sp },
+        { v: GlslRecord(varyings.values), sp: sp },
+      ];
+      const out: { name: string; st: GlslState } = newGlobal("outColor", varyings.st);
+      const color: { v: GlslValue; st: GlslState } = callFn(closure, args, t, cx, sp, out.st);
+      const pixel: { name: string; zero: string; st: GlslState } = glslType(
+        result,
+        mod.path,
+        sp,
+        color.st,
+      );
+      const local: { name: string; st: GlslState } = newLocal("color", pixel.st);
+      return eq(pixel.st.errs, [] as GlslErr[])
+        ? (Ok(
+            _Str_join("\n", [
+              "#version 300 es",
+              "precision highp float;",
+              "precision highp int;",
+              ...section(pixel.st.structText),
+              ...section(uniforms.lines),
+              ...section(varyings.lines),
+              `out vec4 ${out.name};`,
+              ...section(pixel.st.consts),
+              ..._Array_flatMap((f: string) => ["", f], pixel.st.functions),
+              "",
+              "void main() {",
+              ...indented([
+                `${pixel.name} ${local.name} = ${textOf(color.v)};`,
+                `if (!${local.name}.some) discard;`,
+                `${out.name} = ${local.name}.value;`,
+              ]),
+              "}",
+              "",
+            ]),
           ) as Result<string, GlslErr[]>)
-        : (Err(fn.st.errs) as Result<string, GlslErr[]>))(_tuple(fn.v, shape));
+        : (Err(pixel.st.errs) as Result<string, GlslErr[]>);
+    }
+  }
+  return eq(fn.st.errs, [] as GlslErr[])
+    ? (noEntry(
+        `the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'`,
+        mod.path,
+        sp,
+      ) as Result<string, GlslErr[]>)
+    : (Err(fn.st.errs) as Result<string, GlslErr[]>);
 };

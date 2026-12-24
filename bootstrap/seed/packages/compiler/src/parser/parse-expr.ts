@@ -329,18 +329,19 @@ const parseLamParam: _Curry<
 /**
  * True when every labeled parameter (if any) sits after every positional one.
  */
-const labeledTrailing = (params: LamParam[], seen: boolean): boolean =>
-  ((_v) =>
-    _v.length === 0
-      ? true
-      : _v.length >= 1
-        ? (([p, ...rest]) =>
-            _Option_isSome(labelOf(p))
-              ? labeledTrailing(rest, true)
-              : !seen && labeledTrailing(rest, false))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(params);
+const labeledTrailing = (params: LamParam[], seen: boolean): boolean => {
+  const $match = params;
+  if ($match.length === 0) {
+    return true;
+  }
+  if ($match.length >= 1) {
+    const [p, ...rest] = $match;
+    return _Option_isSome(labelOf(p))
+      ? labeledTrailing(rest, true)
+      : !seen && labeledTrailing(rest, false);
+  }
+  throw new Error("non-exhaustive match");
+};
 const parseLambda = (
   toks: LocTok[],
   pos: number,
@@ -477,27 +478,33 @@ const bindingRest = (
   _Result_flatMap(
     (p) =>
       _Result_flatMap(
-        ([value, p1]) =>
-          ((_v) =>
-            _v._tag === "TSemi" && inBlock === true
-              ? _Result_flatMap(
-                  ([body, p2]) => Ok(_tuple(value, body, p2)) as Result<[Expr, Expr, number], PErr>,
-                  blockRest(toks, p1, hooks),
-                )
-              : _v._tag === "TRbrace" && inBlock === true
-                ? (errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
-                    [Expr, Expr, number],
-                    PErr
-                  >)
-                : _Result_flatMap(
-                    (p2) =>
-                      _Result_flatMap(
-                        ([body, p3]) =>
-                          Ok(_tuple(value, body, p3)) as Result<[Expr, Expr, number], PErr>,
-                        parseExpr$(toks, p2, hooks),
-                      ),
-                    expectWord("in", "after let binding", toks, p1),
-                  ))(tokAt(toks, p1).tok),
+        ([value, p1]) => {
+          const $match = tokAt(toks, p1).tok;
+          if ($match._tag === "TSemi") {
+            if (inBlock === true) {
+              return _Result_flatMap(
+                ([body, p2]) => Ok(_tuple(value, body, p2)) as Result<[Expr, Expr, number], PErr>,
+                blockRest(toks, p1, hooks),
+              );
+            }
+          }
+          if ($match._tag === "TRbrace") {
+            if (inBlock === true) {
+              return errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
+                [Expr, Expr, number],
+                PErr
+              >;
+            }
+          }
+          return _Result_flatMap(
+            (p2) =>
+              _Result_flatMap(
+                ([body, p3]) => Ok(_tuple(value, body, p3)) as Result<[Expr, Expr, number], PErr>,
+                parseExpr$(toks, p2, hooks),
+              ),
+            expectWord("in", "after let binding", toks, p1),
+          );
+        },
         parseExpr$(toks, p, hooks),
       ),
     expectTok(TEq as Tok, toks, pos),
@@ -571,61 +578,57 @@ const parseLetIn = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
-      ((_v) =>
-        _v._tag === "TQuestion"
-          ? parseLetBind(toks, start, "Result", p + 1, inBlock, hooks)
-          : _v._tag === "TBang"
-            ? parseLetBind(toks, start, "Task", p + 1, inBlock, hooks)
-            : _v._tag === "TLparen"
-              ? ((paramStart: SpanAt) =>
-                  _Result_flatMap(
-                    ([param, p1]) =>
-                      _Result_flatMap(
-                        ([value, body, p2]) =>
-                          ((fn: Expr) =>
-                            Ok(
-                              _tuple(
-                                Ast.ECall(
-                                  fn,
-                                  [value],
-                                  None as Option<string>,
-                                  toEnd(start, toks, p2),
-                                ),
-                                p2,
-                              ),
-                            ) as Result<[Expr, number], PErr>)(
-                            Ast.ELambda([param], body, toEnd(paramStart, toks, p2)),
-                          ),
-                        bindingRest(toks, p1, inBlock, hooks),
+    (p) => {
+      const $match = tokAt(toks, p).tok;
+      switch ($match._tag) {
+        case "TQuestion": {
+          return parseLetBind(toks, start, "Result", p + 1, inBlock, hooks);
+        }
+        case "TBang": {
+          return parseLetBind(toks, start, "Task", p + 1, inBlock, hooks);
+        }
+        case "TLparen": {
+          const paramStart: SpanAt = spanOf(tokAt(toks, p));
+          return _Result_flatMap(
+            ([param, p1]) =>
+              _Result_flatMap(
+                ([value, body, p2]) =>
+                  ((fn: Expr) =>
+                    Ok(
+                      _tuple(
+                        Ast.ECall(fn, [value], None as Option<string>, toEnd(start, toks, p2)),
+                        p2,
                       ),
-                    parseParam(toks, p),
-                  ))(spanOf(tokAt(toks, p)))
-              : _Result_flatMap(
-                  ([nm, p1]) =>
-                    _Result_flatMap(
-                      ([annot, p2]) =>
-                        _Result_flatMap(
-                          ([value, body, p3]) =>
-                            Ok(
-                              _tuple(
-                                Ast.ELetIn(
-                                  nm.name,
-                                  nm.span,
-                                  annot,
-                                  value,
-                                  body,
-                                  toEnd(start, toks, p3),
-                                ),
-                                p3,
-                              ),
-                            ) as Result<[Expr, number], PErr>,
-                          bindingRest(toks, p2, inBlock, hooks),
+                    ) as Result<[Expr, number], PErr>)(
+                    Ast.ELambda([param], body, toEnd(paramStart, toks, p2)),
+                  ),
+                bindingRest(toks, p1, inBlock, hooks),
+              ),
+            parseParam(toks, p),
+          );
+        }
+        default: {
+          return _Result_flatMap(
+            ([nm, p1]) =>
+              _Result_flatMap(
+                ([annot, p2]) =>
+                  _Result_flatMap(
+                    ([value, body, p3]) =>
+                      Ok(
+                        _tuple(
+                          Ast.ELetIn(nm.name, nm.span, annot, value, body, toEnd(start, toks, p3)),
+                          p3,
                         ),
-                      parseAnnot(toks, p1),
-                    ),
-                  expectId(toks, p),
-                ))(tokAt(toks, p).tok),
+                      ) as Result<[Expr, number], PErr>,
+                    bindingRest(toks, p2, inBlock, hooks),
+                  ),
+                parseAnnot(toks, p1),
+              ),
+            expectId(toks, p),
+          );
+        }
+      }
+    },
     expectTok(TLet as Tok, toks, pos),
   );
 };
@@ -799,17 +802,23 @@ const parseInfix = (
     }
     case "IxFastPipe": {
       return _Result_flatMap(
-        ([right, p]) =>
-          ((_v) =>
-            _v._tag === "ECall"
-              ? (({ span: rightSpan }) =>
-                  Ok(
-                    _tuple(Ast.EPipe(left, right, true, spanning(exprSpan(left), rightSpan)), p),
-                  ) as Result<[Expr, number], PErr>)(_v)
-              : (errAt(
-                  "fast pipe needs a call on the right, like `a -> f(b)`; use `|>` for a bare function or operator section, like `a |> f` or `a |> (+ 3)`",
-                  lt,
-                ) as Result<[Expr, number], PErr>))(right),
+        ([right, p]) => {
+          const $match$ = right;
+          switch ($match$._tag) {
+            case "ECall": {
+              const { span: rightSpan } = $match$;
+              return Ok(
+                _tuple(Ast.EPipe(left, right, true, spanning(exprSpan(left), rightSpan)), p),
+              ) as Result<[Expr, number], PErr>;
+            }
+            default: {
+              return errAt(
+                "fast pipe needs a call on the right, like `a -> f(b)`; use `|>` for a bare function or operator section, like `a |> f` or `a |> (+ 3)`",
+                lt,
+              ) as Result<[Expr, number], PErr>;
+            }
+          }
+        },
         parseAtomOrCall(toks, pos + 1, hooks),
       );
     }
@@ -902,18 +911,21 @@ const infixLoop = (
     b: number,
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
-): Result<[Expr, number], PErr> =>
-  ((_v) =>
-    _v._tag === "Some" &&
-    (({ value: [infix, prec] }) => prec >= minBp)(
-      _v as Extract<Option<[Infix, number]>, { _tag: "Some" }>,
-    )
-      ? (({ value: [infix, prec] }) =>
-          _Result_flatMap(
-            ([next, p]) => infixLoop(toks, minBp, next, p, hooks),
-            parseInfix(toks, infix, left, pos, hooks),
-          ))(_v as Extract<Option<[Infix, number]>, { _tag: "Some" }>)
-      : (Ok(_tuple(left, pos)) as Result<[Expr, number], PErr>))(infixAt(toks, pos));
+): Result<[Expr, number], PErr> => {
+  const $match = infixAt(toks, pos);
+  if ($match._tag === "Some") {
+    const {
+      value: [infix, prec],
+    } = $match as Extract<Option<[Infix, number]>, { _tag: "Some" }>;
+    if (prec >= minBp) {
+      return _Result_flatMap(
+        ([next, p]) => infixLoop(toks, minBp, next, p, hooks),
+        parseInfix(toks, infix, left, pos, hooks),
+      );
+    }
+  }
+  return Ok(_tuple(left, pos)) as Result<[Expr, number], PErr>;
+};
 const ternaryTail = (
   toks: LocTok[],
   cond: Expr,
@@ -1067,30 +1079,36 @@ const splitCallParts = (
   parts: CallPart[],
   positional: Expr[],
   labeled: CallPart[],
-): Result<[Expr[], CallPart[]], PErr> =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok(_tuple(positional, labeled)) as Result<[Expr[], CallPart[]], PErr>)
-      : _v.length >= 1
-        ? (([p, ...rest]) =>
-            ((_v) =>
-              _v._tag === "CPLab"
-                ? splitCallParts(rest, positional, _Array_append(p, labeled))
-                : _v._tag === "CPPos"
-                  ? (({ value }) =>
-                      ((_v) =>
-                        _v.length === 0
-                          ? splitCallParts(rest, _Array_append(value, positional), labeled)
-                          : (errAt(
-                              "labeled arguments must be a trailing group",
-                              callPartSpan(p),
-                            ) as Result<[Expr[], CallPart[]], PErr>))(labeled))(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(p))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(parts);
+): Result<[Expr[], CallPart[]], PErr> => {
+  const $match = parts;
+  if ($match.length === 0) {
+    return Ok(_tuple(positional, labeled)) as Result<[Expr[], CallPart[]], PErr>;
+  }
+  if ($match.length >= 1) {
+    const [p, ...rest] = $match;
+    const $match$ = p;
+    switch ($match$._tag) {
+      case "CPLab": {
+        return splitCallParts(rest, positional, _Array_append(p, labeled));
+      }
+      case "CPPos": {
+        const { value } = $match$;
+        const $match$$ = labeled;
+        if ($match$$.length === 0) {
+          return splitCallParts(rest, _Array_append(value, positional), labeled);
+        }
+        return errAt("labeled arguments must be a trailing group", callPartSpan(p)) as Result<
+          [Expr[], CallPart[]],
+          PErr
+        >;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const labeledField: (p: CallPart) => Field = (p: CallPart) => {
   const $match = p;
   switch ($match._tag) {
@@ -1107,15 +1125,17 @@ const labeledField: (p: CallPart) => Field = (p: CallPart) => {
     }
   }
 };
-const unionSpans = (parts: CallPart[], acc: SpanAt): SpanAt =>
-  ((_v) =>
-    _v.length === 0
-      ? acc
-      : _v.length >= 1
-        ? (([p, ...rest]) => unionSpans(rest, spanning(acc, callPartSpan(p))))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(parts);
+const unionSpans = (parts: CallPart[], acc: SpanAt): SpanAt => {
+  const $match = parts;
+  if ($match.length === 0) {
+    return acc;
+  }
+  if ($match.length >= 1) {
+    const [p, ...rest] = $match;
+    return unionSpans(rest, spanning(acc, callPartSpan(p)));
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * A trailing labeled group collapses to one record argument, tagged
  * `origin = Some("labeled")` so the formatter can re-fold the sugar.
@@ -1124,26 +1144,27 @@ const callArgsOf: (parts: CallPart[]) => Result<[Expr[], Option<string>], PErr> 
   parts: CallPart[],
 ) =>
   _Result_map(
-    ([positional, labeled]: [Expr[], CallPart[]]) =>
-      ((_v) =>
-        _v.length === 0
-          ? _tuple(positional, None as Option<string>)
-          : _v.length >= 1
-            ? (([first, ...rest]) =>
-                _tuple(
-                  _Array_append(
-                    Ast.ERecord(
-                      map(labeledField, labeled),
-                      None as Option<Expr>,
-                      unionSpans(rest, callPartSpan(first)),
-                    ),
-                    positional,
-                  ),
-                  Some("labeled") as Option<string>,
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(labeled),
+    ([positional, labeled]: [Expr[], CallPart[]]) => {
+      const $match = labeled;
+      if ($match.length === 0) {
+        return _tuple(positional, None as Option<string>);
+      }
+      if ($match.length >= 1) {
+        const [first, ...rest] = $match;
+        return _tuple(
+          _Array_append(
+            Ast.ERecord(
+              map(labeledField, labeled),
+              None as Option<Expr>,
+              unionSpans(rest, callPartSpan(first)),
+            ),
+            positional,
+          ),
+          Some("labeled") as Option<string>,
+        );
+      }
+      throw new Error("non-exhaustive match");
+    },
     splitCallParts(parts, [] as Expr[], [] as CallPart[]),
   );
 const postfixLoop = (
@@ -1274,50 +1295,38 @@ const parseParen = (
 ): Result<[Expr, number], PErr> => {
   const sp: SpanAt = spanOf(tokAt(toks, pos));
   const nxt: Tok = tokAt(toks, pos + 1).tok;
-  return nxt._tag === "TRparen"
-    ? (Ok(_tuple(Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<[Expr, number], PErr>)
-    : ((_v) =>
-        _v._tag === "Some" &&
-        _v.value[0]._tag === "IxOp" &&
-        (({ value: [{ op }] }) => nxt._tag !== "TMinus" && !tagAt(toks, pos + 1))(
-          _v as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
-            value: [
-              Extract<
-                Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][0],
-                { _tag: "IxOp" }
-              >,
-              Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][1],
-            ];
-          },
-        )
-          ? (({ value: [{ op }] }) => parseRightSection(toks, op, sp, pos + 1, hooks))(
-              _v as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
-                value: [
-                  Extract<
-                    Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][0],
-                    { _tag: "IxOp" }
-                  >,
-                  Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][1],
-                ];
-              },
+  if (nxt._tag === "TRparen") {
+    return Ok(_tuple(Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<[Expr, number], PErr>;
+  } else {
+    const $match = infixAt(toks, pos + 1);
+    if ($match._tag === "Some" && $match.value[0]._tag === "IxOp") {
+      const {
+        value: [{ op }],
+      } = $match as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
+        value: [
+          Extract<Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][0], { _tag: "IxOp" }>,
+          Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][1],
+        ];
+      };
+      if (nxt._tag !== "TMinus" && !tagAt(toks, pos + 1)) {
+        return parseRightSection(toks, op, sp, pos + 1, hooks);
+      }
+    }
+    return _Result_flatMap(
+      ([first, p]) =>
+        tokAt(toks, p).tok._tag === "TComma"
+          ? _Result_flatMap(
+              ([elements, p2]) =>
+                Ok(_tuple(Ast.ETuple(elements, toEnd(sp, toks, p2)), p2)) as Result<
+                  [Expr, number],
+                  PErr
+                >,
+              sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p + 1, [first]),
             )
-          : _Result_flatMap(
-              ([first, p]) =>
-                tokAt(toks, p).tok._tag === "TComma"
-                  ? _Result_flatMap(
-                      ([elements, p2]) =>
-                        Ok(_tuple(Ast.ETuple(elements, toEnd(sp, toks, p2)), p2)) as Result<
-                          [Expr, number],
-                          PErr
-                        >,
-                      sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p + 1, [first]),
-                    )
-                  : _Result_map(
-                      (p2: number) => _tuple(first, p2),
-                      expectTok(TRparen as Tok, toks, p),
-                    ),
-              parseExpr$(toks, pos + 1, hooks),
-            ))(infixAt(toks, pos + 1));
+          : _Result_map((p2: number) => _tuple(first, p2), expectTok(TRparen as Tok, toks, p)),
+      parseExpr$(toks, pos + 1, hooks),
+    );
+  }
 };
 const parseAtom = (
   toks: LocTok[],
@@ -1361,48 +1370,47 @@ const parseAtom = (
     }
     default: {
       return _Result_flatMap(
-        (claimed) =>
-          ((_v) =>
-            _v._tag === "Some"
-              ? (({ value: [e, p] }) => Ok(_tuple(e, p)) as Result<[Expr, number], PErr>)(
-                  _v as Extract<Option<[Expr, number]>, { _tag: "Some" }>,
-                )
-              : _v._tag === "None"
-                ? ((_v) =>
-                    _v._tag === "TNum"
-                      ? (({ value, raw }) =>
-                          Ok(_tuple(Ast.ENum(value, raw, sp), pos + 1)) as Result<
-                            [Expr, number],
-                            PErr
-                          >)(_v)
-                      : _v._tag === "TBool"
-                        ? (({ value }) =>
-                            Ok(_tuple(Ast.EBool(value, sp), pos + 1)) as Result<
-                              [Expr, number],
-                              PErr
-                            >)(_v)
-                        : _v._tag === "TStr"
-                          ? (({ value }) =>
-                              Ok(_tuple(Ast.EStr(value, sp), pos + 1)) as Result<
-                                [Expr, number],
-                                PErr
-                              >)(_v)
-                          : _v._tag === "TId"
-                            ? (({ value: name }) =>
-                                Ok(_tuple(Ast.ERef(name, sp), pos + 1)) as Result<
-                                  [Expr, number],
-                                  PErr
-                                >)(_v)
-                            : _v._tag === "TLparen"
-                              ? parseParen(toks, pos, hooks)
-                              : ((t) =>
-                                  errAt(`unexpected token ${tokName(t)}`, lt) as Result<
-                                    [Expr, number],
-                                    PErr
-                                  >)(_v))(lt.tok)
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(claimed),
+        (claimed) => {
+          const $match$ = claimed;
+          if ($match$._tag === "Some") {
+            const {
+              value: [e, p],
+            } = $match$ as Extract<Option<[Expr, number]>, { _tag: "Some" }>;
+            return Ok(_tuple(e, p)) as Result<[Expr, number], PErr>;
+          }
+          if ($match$._tag === "None") {
+            const $match$$ = lt.tok;
+            switch ($match$$._tag) {
+              case "TNum": {
+                const { value, raw } = $match$$;
+                return Ok(_tuple(Ast.ENum(value, raw, sp), pos + 1)) as Result<
+                  [Expr, number],
+                  PErr
+                >;
+              }
+              case "TBool": {
+                const { value } = $match$$;
+                return Ok(_tuple(Ast.EBool(value, sp), pos + 1)) as Result<[Expr, number], PErr>;
+              }
+              case "TStr": {
+                const { value } = $match$$;
+                return Ok(_tuple(Ast.EStr(value, sp), pos + 1)) as Result<[Expr, number], PErr>;
+              }
+              case "TId": {
+                const { value: name } = $match$$;
+                return Ok(_tuple(Ast.ERef(name, sp), pos + 1)) as Result<[Expr, number], PErr>;
+              }
+              case "TLparen": {
+                return parseParen(toks, pos, hooks);
+              }
+              default: {
+                const t = $match$$;
+                return errAt(`unexpected token ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
+              }
+            }
+          }
+          throw new Error("non-exhaustive match");
+        },
         runParseHooks(
           hooks,
           toks,
@@ -1722,71 +1730,73 @@ const parseHash = (
   return _Result_flatMap(
     (p) =>
       _Result_flatMap(
-        (p1) =>
-          ((_v) =>
-            _v._tag === "TRbrace"
-              ? (Ok(
-                  _tuple(Ast.EMap([] as MapEntry[], toEnd(start, toks, p1 + 1)), p1 + 1),
-                ) as Result<[Expr, number], PErr>)
-              : _v._tag === "TSpread"
-                ? _Result_flatMap(
-                    ([elements, p2]) =>
-                      Ok(_tuple(Ast.ESet(elements, toEnd(start, toks, p2)), p2)) as Result<
-                        [Expr, number],
-                        PErr
-                      >,
-                    elemsTo(TRbrace as Tok, toks, p1, hooks),
-                  )
-                : _Result_flatMap(
-                    ([first, p2]) =>
-                      tokAt(toks, p2).tok._tag === "TColon"
-                        ? _Result_flatMap(
-                            ([value, p3]) =>
-                              _Result_flatMap(
-                                ([rest, p4]) =>
-                                  Ok(
-                                    _tuple(
-                                      Ast.EMap(
-                                        _Array_prepend({ key: first, value: value }, rest),
-                                        toEnd(start, toks, p4),
-                                      ),
-                                      p4,
-                                    ),
-                                  ) as Result<[Expr, number], PErr>,
-                                tokAt(toks, p3).tok._tag === "TComma"
-                                  ? listTo(
-                                      TRbrace as Tok,
-                                      hooked(parseMapEntry, hooks),
-                                      toks,
-                                      p3 + 1,
-                                    )
-                                  : _Result_map(
-                                      (k: number) => _tuple([] as MapEntry[], k),
-                                      expectTok(TRbrace as Tok, toks, p3),
-                                    ),
-                              ),
-                            parseExpr$(toks, p2 + 1, hooks),
-                          )
-                        : _Result_flatMap(
-                            ([rest, p3]) =>
+        (p1) => {
+          const $match = tokAt(toks, p1).tok;
+          switch ($match._tag) {
+            case "TRbrace": {
+              return Ok(
+                _tuple(Ast.EMap([] as MapEntry[], toEnd(start, toks, p1 + 1)), p1 + 1),
+              ) as Result<[Expr, number], PErr>;
+            }
+            case "TSpread": {
+              return _Result_flatMap(
+                ([elements, p2]) =>
+                  Ok(_tuple(Ast.ESet(elements, toEnd(start, toks, p2)), p2)) as Result<
+                    [Expr, number],
+                    PErr
+                  >,
+                elemsTo(TRbrace as Tok, toks, p1, hooks),
+              );
+            }
+            default: {
+              return _Result_flatMap(
+                ([first, p2]) =>
+                  tokAt(toks, p2).tok._tag === "TColon"
+                    ? _Result_flatMap(
+                        ([value, p3]) =>
+                          _Result_flatMap(
+                            ([rest, p4]) =>
                               Ok(
                                 _tuple(
-                                  Ast.ESet(
-                                    _Array_prepend(Ast.SEExpr(first), rest),
-                                    toEnd(start, toks, p3),
+                                  Ast.EMap(
+                                    _Array_prepend({ key: first, value: value }, rest),
+                                    toEnd(start, toks, p4),
                                   ),
-                                  p3,
+                                  p4,
                                 ),
                               ) as Result<[Expr, number], PErr>,
-                            tokAt(toks, p2).tok._tag === "TComma"
-                              ? elemsTo(TRbrace as Tok, toks, p2 + 1, hooks)
+                            tokAt(toks, p3).tok._tag === "TComma"
+                              ? listTo(TRbrace as Tok, hooked(parseMapEntry, hooks), toks, p3 + 1)
                               : _Result_map(
-                                  (k: number) => _tuple([] as SeqElem[], k),
-                                  expectTok(TRbrace as Tok, toks, p2),
+                                  (k: number) => _tuple([] as MapEntry[], k),
+                                  expectTok(TRbrace as Tok, toks, p3),
                                 ),
                           ),
-                    parseExpr$(toks, p1, hooks),
-                  ))(tokAt(toks, p1).tok),
+                        parseExpr$(toks, p2 + 1, hooks),
+                      )
+                    : _Result_flatMap(
+                        ([rest, p3]) =>
+                          Ok(
+                            _tuple(
+                              Ast.ESet(
+                                _Array_prepend(Ast.SEExpr(first), rest),
+                                toEnd(start, toks, p3),
+                              ),
+                              p3,
+                            ),
+                          ) as Result<[Expr, number], PErr>,
+                        tokAt(toks, p2).tok._tag === "TComma"
+                          ? elemsTo(TRbrace as Tok, toks, p2 + 1, hooks)
+                          : _Result_map(
+                              (k: number) => _tuple([] as SeqElem[], k),
+                              expectTok(TRbrace as Tok, toks, p2),
+                            ),
+                      ),
+                parseExpr$(toks, p1, hooks),
+              );
+            }
+          }
+        },
         expectTok(TLbrace as Tok, toks, p),
       ),
     expectTok(THash as Tok, toks, pos),
@@ -1800,16 +1810,16 @@ const parseGuard = (
     b: number,
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
-): Result<[Option<Expr>, number], PErr> =>
-  ((_v) =>
-    _v._tag === "TId" && _v.value === "when"
-      ? _Result_map(
-          ([g, p]: [Expr, number]) => _tuple(Some(g) as Option<Expr>, p),
-          parseExpr$(toks, pos + 1, hooks),
-        )
-      : (Ok(_tuple(None as Option<Expr>, pos)) as Result<[Option<Expr>, number], PErr>))(
-    tokAt(toks, pos).tok,
-  );
+): Result<[Option<Expr>, number], PErr> => {
+  const $match = tokAt(toks, pos).tok;
+  if ($match._tag === "TId" && $match.value === "when") {
+    return _Result_map(
+      ([g, p]: [Expr, number]) => _tuple(Some(g) as Option<Expr>, p),
+      parseExpr$(toks, pos + 1, hooks),
+    );
+  }
+  return Ok(_tuple(None as Option<Expr>, pos)) as Result<[Option<Expr>, number], PErr>;
+};
 const altsLoop = (
   toks: LocTok[],
   pos: number,
@@ -2038,21 +2048,26 @@ const parseRecur = (
   return _Result_flatMap(
     (p) =>
       _Result_flatMap(
-        (p1) =>
-          ((_v) =>
-            _v._tag === "TRparen"
-              ? (Ok(_tuple(Ast.ERecur([] as Expr[], toEnd(start, toks, p1 + 1)), p1 + 1)) as Result<
-                  [Expr, number],
-                  PErr
-                >)
-              : _Result_flatMap(
-                  ([args, p2]) =>
-                    Ok(_tuple(Ast.ERecur(args, toEnd(start, toks, p2)), p2)) as Result<
-                      [Expr, number],
-                      PErr
-                    >,
-                  sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p1, [] as Expr[]),
-                ))(tokAt(toks, p1).tok),
+        (p1) => {
+          const $match = tokAt(toks, p1).tok;
+          switch ($match._tag) {
+            case "TRparen": {
+              return Ok(
+                _tuple(Ast.ERecur([] as Expr[], toEnd(start, toks, p1 + 1)), p1 + 1),
+              ) as Result<[Expr, number], PErr>;
+            }
+            default: {
+              return _Result_flatMap(
+                ([args, p2]) =>
+                  Ok(_tuple(Ast.ERecur(args, toEnd(start, toks, p2)), p2)) as Result<
+                    [Expr, number],
+                    PErr
+                  >,
+                sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p1, [] as Expr[]),
+              );
+            }
+          }
+        },
         expectTok(TLparen as Tok, toks, p),
       ),
     expectTok(TRecur as Tok, toks, pos),
@@ -2075,18 +2090,19 @@ const parseMatch = (
           _Result_flatMap(
             (p2) =>
               _Result_flatMap(
-                ([arms, p3]) =>
-                  ((_v) =>
-                    _v === 0
-                      ? (errAt("switch needs at least one | arm", tokAt(toks, p3)) as Result<
-                          [Expr, number],
-                          PErr
-                        >)
-                      : _Result_map(
-                          (p4: number) =>
-                            _tuple(Ast.EMatch(scrutinee, arms, toEnd(start, toks, p4)), p4),
-                          expectTok(TRbrace as Tok, toks, p3),
-                        ))(length(arms)),
+                ([arms, p3]) => {
+                  const $match = length(arms);
+                  if ($match === 0) {
+                    return errAt("switch needs at least one | arm", tokAt(toks, p3)) as Result<
+                      [Expr, number],
+                      PErr
+                    >;
+                  }
+                  return _Result_map(
+                    (p4: number) => _tuple(Ast.EMatch(scrutinee, arms, toEnd(start, toks, p4)), p4),
+                    expectTok(TRbrace as Tok, toks, p3),
+                  );
+                },
                 armsLoop(toks, p2, [] as MatchArm[], hooks),
               ),
             expectTok(TLbrace as Tok, toks, p1),

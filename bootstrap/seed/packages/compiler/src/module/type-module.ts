@@ -50,7 +50,6 @@ import {
   _PMap,
   _P_MIN,
   _Result_flatMap,
-  _Result_match,
   _Set_has,
   _Str_startsWith,
   _curry,
@@ -226,37 +225,29 @@ const withCtor = (name: string, info: CtorInfo, dep: Published, res: Resolved): 
   },
   keys: withKeys(name, name, dep.keys, res.keys),
 });
-const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): Resolved =>
-  ((_v) =>
-    _v[0]._tag === "None"
-      ? res
-      : _v[0]._tag === "Some" &&
-          _v[1]._tag === "Some" &&
-          (([{ value: info }, { value: prior }]) => prior.owner !== info.owner)(
-            _v as [
-              Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
-              Extract<[Option<CtorInfo>, Option<CtorInfo>][1], { _tag: "Some" }>,
-            ],
-          )
-        ? (([{ value: info }, { value: prior }]) => ({
-            ...withError(`duplicate constructor '${name}'`, span, res),
-            clash: true,
-          }))(
-            _v as [
-              Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
-              Extract<[Option<CtorInfo>, Option<CtorInfo>][1], { _tag: "Some" }>,
-            ],
-          )
-        : _v[0]._tag === "Some"
-          ? (([{ value: info }]) => withCtor(name, info, dep, res))(
-              _v as [
-                Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
-                [Option<CtorInfo>, Option<CtorInfo>][1],
-              ],
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_tuple(_Map_get(name, dep.reg.ctors), _Map_get(name, res.mod.reg.ctors)));
+const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): Resolved => {
+  const $match = _tuple(_Map_get(name, dep.reg.ctors), _Map_get(name, res.mod.reg.ctors));
+  if ($match[0]._tag === "None") {
+    return res;
+  }
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: info }, { value: prior }] = $match as [
+      Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
+      Extract<[Option<CtorInfo>, Option<CtorInfo>][1], { _tag: "Some" }>,
+    ];
+    if (prior.owner !== info.owner) {
+      return { ...withError(`duplicate constructor '${name}'`, span, res), clash: true };
+    }
+  }
+  if ($match[0]._tag === "Some") {
+    const [{ value: info }] = $match as [
+      Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
+      [Option<CtorInfo>, Option<CtorInfo>][1],
+    ];
+    return withCtor(name, info, dep, res);
+  }
+  throw new Error("non-exhaustive match");
+};
 const importName = (
   name: string,
   span: SpanAt,
@@ -274,22 +265,24 @@ const importName = (
       const { value: d } = $match;
       const isType: boolean = _Set_has(name, d.quals.types);
       const typed: Resolved = withTypes(from, d.quals, res);
-      return ((_v) =>
-        _v._tag === "None" && isType === true
-          ? _Set_has(name, local)
-            ? withError(`duplicate type '${name}'`, span, typed)
-            : typed
-          : _v._tag === "None"
-            ? withError(
-                `'${from}' has no export '${name}'`,
-                span,
-                withValue(name, placeholder, res),
-              )
-            : _v._tag === "Some"
-              ? (({ value: sc }) => importCtor(name, span, d, withValue(name, sc, typed)))(_v)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_Map_get(name, d.values));
+      const $match$ = _Map_get(name, d.values);
+      if ($match$._tag === "None") {
+        if (isType === true) {
+          return _Set_has(name, local) ? withError(`duplicate type '${name}'`, span, typed) : typed;
+        }
+      }
+      if ($match$._tag === "None") {
+        return withError(
+          `'${from}' has no export '${name}'`,
+          span,
+          withValue(name, placeholder, res),
+        );
+      }
+      if ($match$._tag === "Some") {
+        const { value: sc } = $match$;
+        return importCtor(name, span, d, withValue(name, sc, typed));
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -394,11 +387,19 @@ const publishedBy = (
   scope: Map<string, Published>,
   importer: string,
   from: string,
-): Option<Published> =>
-  ((_v) =>
-    _v._tag === "Some" && (({ value: d }) => from === gpuModule)(_v)
-      ? (({ value: d }) => Some({ ...d, values: withVectors(d.values) }) as Option<Published>)(_v)
-      : ((dep) => dep)(_v))(_Map_get(resolveImport(importer, from), scope));
+): Option<Published> => {
+  const $match = _Map_get(resolveImport(importer, from), scope);
+  if ($match._tag === "Some") {
+    const { value: d } = $match;
+    if (from === gpuModule) {
+      return Some({ ...d, values: withVectors(d.values) }) as Option<Published>;
+    }
+  }
+  {
+    const dep = $match;
+    return dep;
+  }
+};
 const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved => {
   const local: Set<string> = declaredTypeNames(loaded.stmts);
   return reduce(
@@ -439,18 +440,21 @@ export const withoutTypeImports: <A, B, C, D>(
 ) => Stmt[] = <A, B, C, D>(
   m: { imports: { values: Map<string, A> } & B; program: { stmts: Stmt[] } & C } & D,
 ) =>
-  _Array_flatMap(
-    (s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SImport" && _v.names.length >= 1
-          ? (({ names, from, span: sp }) =>
-              ((_v) =>
-                _v.length === 0 ? ([] as Stmt[]) : ((kept) => [Ast.SImport(kept, from, sp)])(_v))(
-                filter((n: Name) => _Map_has(n.name, m.imports.values), names),
-              ))(_v as Extract<Stmt, { _tag: "SImport" }>)
-          : [s])(s),
-    m.program.stmts,
-  );
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    if ($match._tag === "SImport" && $match.names.length >= 1) {
+      const { names, from, span: sp } = $match as Extract<Stmt, { _tag: "SImport" }>;
+      const $match$ = filter((n: Name) => _Map_has(n.name, m.imports.values), names);
+      if ($match$.length === 0) {
+        return [] as Stmt[];
+      }
+      {
+        const kept = $match$;
+        return [Ast.SImport(kept, from, sp)];
+      }
+    }
+    return [s];
+  }, m.program.stmts);
 const typeModule$ = (
   scope: Map<string, Published>,
   parsed: Loaded,
@@ -475,27 +479,30 @@ const typeModule$ = (
 } => {
   const res: Resolved = resolveImports(scope, parsed);
   const missing: Stamped[] = map((e: StageErr) => atPath("check", parsed.path, e), res.errors);
-  return res.clash
-    ? {
-        errors: missing,
-        typed: None as Option<{
-          loaded: Loaded;
-          imports: ModuleImports;
-          keys: Map<string, string[]>;
-          program: {
-            env: Map<string, Scheme>;
-            types: TypeAt[];
-            stmts: Stmt[];
-            aliases: Map<string, AliasInfo>;
-            letParams: TypeAt[];
-            variants: Map<string, VariantInfo>;
-          };
-          published: Published;
-        }>,
-      }
-    : _Result_match(
-        checkAllWith(parsed.stmts, res.mod.reg, res.mod.quals),
-        (es) => ({
+  if (res.clash) {
+    return {
+      errors: missing,
+      typed: None as Option<{
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      }>,
+    };
+  } else {
+    const $match = checkAllWith(parsed.stmts, res.mod.reg, res.mod.quals);
+    switch ($match._tag) {
+      case "Err": {
+        const { error: es } = $match;
+        return {
           errors: concat(
             missing,
             map((e: StageErr) => atPath("check", parsed.path, e), es),
@@ -514,90 +521,96 @@ const typeModule$ = (
             };
             published: Published;
           }>,
-        }),
-        (stmts) => {
-          const loaded: Loaded = { ...parsed, stmts: stmts };
-          const $match = inferProgram(
-            loaded.stmts,
-            builtins,
-            namespaces,
-            open,
-            res.mod,
-            opts.plugins,
-          );
-          switch ($match._tag) {
-            case "Err": {
-              const { error: es } = $match;
-              return {
-                errors: concat(
-                  missing,
-                  map((e: IErr) => typeErrAt(loaded.path, e), es),
-                ),
-                typed: None as Option<{
-                  loaded: Loaded;
-                  imports: ModuleImports;
-                  keys: Map<string, string[]>;
-                  program: {
-                    env: Map<string, Scheme>;
-                    types: TypeAt[];
-                    stmts: Stmt[];
-                    aliases: Map<string, AliasInfo>;
-                    letParams: TypeAt[];
-                    variants: Map<string, VariantInfo>;
-                  };
-                  published: Published;
-                }>,
-              };
-            }
-            case "Ok": {
-              const { value: r } = $match;
-              const code: ShaderCode = {
-                path: loaded.path,
-                stmts: r.stmts,
-                types: r.types,
-                aliases: r.aliases,
-              };
-              const shaders: { stmts: Stmt[]; errors: Stamped[] } = withShaders(
-                code,
-                (path: string) => _Option_map((d: Published) => d.code, _Map_get(path, scope)),
-              );
-              return {
-                errors: concat(missing, shaders.errors),
-                typed: Some({
-                  loaded: loaded,
-                  imports: res.mod,
-                  keys: res.keys,
-                  program: { ...r, stmts: shaders.stmts },
-                  published: {
-                    values: exportedSchemes(loaded.stmts, r.env),
-                    reg: exportedRegistry(loaded.stmts),
-                    variants: r.variants,
-                    keys: exportedCtorKeys(loaded.stmts),
-                    quals: typeScope(loaded.stmts, res.mod.quals, res.mod.named),
-                    code: code,
-                  },
-                }) as Option<{
-                  loaded: Loaded;
-                  imports: ModuleImports;
-                  keys: Map<string, string[]>;
-                  program: {
-                    env: Map<string, Scheme>;
-                    types: TypeAt[];
-                    stmts: Stmt[];
-                    aliases: Map<string, AliasInfo>;
-                    letParams: TypeAt[];
-                    variants: Map<string, VariantInfo>;
-                  };
-                  published: Published;
-                }>,
-              };
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
+        };
+      }
+      case "Ok": {
+        const { value: stmts } = $match;
+        const loaded: Loaded = { ...parsed, stmts: stmts };
+        const $match$ = inferProgram(
+          loaded.stmts,
+          builtins,
+          namespaces,
+          open,
+          res.mod,
+          opts.plugins,
+        );
+        switch ($match$._tag) {
+          case "Err": {
+            const { error: es } = $match$;
+            return {
+              errors: concat(
+                missing,
+                map((e: IErr) => typeErrAt(loaded.path, e), es),
+              ),
+              typed: None as Option<{
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              }>,
+            };
           }
-        },
-      );
+          case "Ok": {
+            const { value: r } = $match$;
+            const code: ShaderCode = {
+              path: loaded.path,
+              stmts: r.stmts,
+              types: r.types,
+              aliases: r.aliases,
+            };
+            const shaders: { stmts: Stmt[]; errors: Stamped[] } = withShaders(
+              code,
+              (path: string) => _Option_map((d: Published) => d.code, _Map_get(path, scope)),
+            );
+            return {
+              errors: concat(missing, shaders.errors),
+              typed: Some({
+                loaded: loaded,
+                imports: res.mod,
+                keys: res.keys,
+                program: { ...r, stmts: shaders.stmts },
+                published: {
+                  values: exportedSchemes(loaded.stmts, r.env),
+                  reg: exportedRegistry(loaded.stmts),
+                  variants: r.variants,
+                  keys: exportedCtorKeys(loaded.stmts),
+                  quals: typeScope(loaded.stmts, res.mod.quals, res.mod.named),
+                  code: code,
+                },
+              }) as Option<{
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              }>,
+            };
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
 };
 /**
  * typeModule : Map string Published -> Loaded -> bool -> Opts -> { errors, typed }
@@ -664,108 +677,105 @@ const typeStrict$ = (
       published: Published;
     }>;
   } = typeModule$(scope, loaded, openMode(loaded.src, loaded.stmts, opts.open), opts);
-  return ((_v) =>
-    _v[0].length === 0 && _v[1]._tag === "Some"
-      ? (([, { value: m }]) =>
-          Ok(m) as Result<
-            {
-              loaded: Loaded;
-              imports: ModuleImports;
-              keys: Map<string, string[]>;
-              program: {
-                env: Map<string, Scheme>;
-                types: TypeAt[];
-                stmts: Stmt[];
-                aliases: Map<string, AliasInfo>;
-                letParams: TypeAt[];
-                variants: Map<string, VariantInfo>;
-              };
-              published: Published;
-            },
-            Stamped
-          >)(
-          _v as [
-            [
-              Stamped[],
-              Option<{
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              }>,
-            ][0],
-            Extract<
-              [
-                Stamped[],
-                Option<{
-                  loaded: Loaded;
-                  imports: ModuleImports;
-                  keys: Map<string, string[]>;
-                  program: {
-                    env: Map<string, Scheme>;
-                    types: TypeAt[];
-                    stmts: Stmt[];
-                    aliases: Map<string, AliasInfo>;
-                    letParams: TypeAt[];
-                    variants: Map<string, VariantInfo>;
-                  };
-                  published: Published;
-                }>,
-              ][1],
-              { _tag: "Some" }
-            >,
-          ],
-        )
-      : _v[0].length >= 1
-        ? (([[e]]) =>
-            Err(e) as Result<
-              {
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              },
-              Stamped
-            >)(_v)
-        : _v[0].length === 0 && _v[1]._tag === "None"
-          ? (Err(
-              atPath("type", loaded.path, { message: "type error", start: 0, end: 0 }),
-            ) as Result<
-              {
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              },
-              Stamped
-            >)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_tuple(r.errors, r.typed));
+  const $match = _tuple(r.errors, r.typed);
+  if ($match[0].length === 0 && $match[1]._tag === "Some") {
+    const [, { value: m }] = $match as [
+      [
+        Stamped[],
+        Option<{
+          loaded: Loaded;
+          imports: ModuleImports;
+          keys: Map<string, string[]>;
+          program: {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          };
+          published: Published;
+        }>,
+      ][0],
+      Extract<
+        [
+          Stamped[],
+          Option<{
+            loaded: Loaded;
+            imports: ModuleImports;
+            keys: Map<string, string[]>;
+            program: {
+              env: Map<string, Scheme>;
+              types: TypeAt[];
+              stmts: Stmt[];
+              aliases: Map<string, AliasInfo>;
+              letParams: TypeAt[];
+              variants: Map<string, VariantInfo>;
+            };
+            published: Published;
+          }>,
+        ][1],
+        { _tag: "Some" }
+      >,
+    ];
+    return Ok(m) as Result<
+      {
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      },
+      Stamped
+    >;
+  }
+  if ($match[0].length >= 1) {
+    const [[e]] = $match;
+    return Err(e) as Result<
+      {
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      },
+      Stamped
+    >;
+  }
+  if ($match[0].length === 0 && $match[1]._tag === "None") {
+    return Err(atPath("type", loaded.path, { message: "type error", start: 0, end: 0 })) as Result<
+      {
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      },
+      Stamped
+    >;
+  }
+  throw new Error("non-exhaustive match");
 };
 /**
  * `typeModule` under the module's own `"use open"`, as its typed form or its

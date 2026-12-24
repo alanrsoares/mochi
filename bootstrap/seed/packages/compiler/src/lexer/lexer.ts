@@ -87,10 +87,8 @@ import {
   _Option_contains,
   _Option_exists,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _Result_map,
-  _Result_match,
   _Set_fromArray,
   _Set_has,
   _Str_fromCode,
@@ -184,109 +182,158 @@ const isDigit: (c: string) => boolean = (c: string) => _Set_has(c, digitChars);
 const isIdStart: (c: string) => boolean = (c: string) => _Set_has(c, idStartChars);
 const isIdChar: (c: string) => boolean = (c: string) => isIdStart(c) || isDigit(c);
 const isNumChar: (c: string) => boolean = (c: string) => isDigit(c) || c === ".";
-const keywordTok: (word: string) => Option<Tok> = (word: string) =>
-  ((_v) =>
-    _v === "let"
-      ? (Some(TLet as Tok) as Option<Tok>)
-      : _v === "type"
-        ? (Some(TType as Tok) as Option<Tok>)
-        : _v === "extern"
-          ? (Some(TExtern as Tok) as Option<Tok>)
-          : _v === "switch"
-            ? (Some(TSwitch as Tok) as Option<Tok>)
-            : _v === "loop"
-              ? (Some(TLoop as Tok) as Option<Tok>)
-              : _v === "recur"
-                ? (Some(TRecur as Tok) as Option<Tok>)
-                : _v === "do"
-                  ? (Some(TDo as Tok) as Option<Tok>)
-                  : _v === "import"
-                    ? (Some(TImport as Tok) as Option<Tok>)
-                    : _v === "export"
-                      ? (Some(TExport as Tok) as Option<Tok>)
-                      : _v === "true"
-                        ? (Some(TBool(true)) as Option<Tok>)
-                        : _v === "false"
-                          ? (Some(TBool(false)) as Option<Tok>)
-                          : (None as Option<Tok>))(word);
+const keywordTok: (word: string) => Option<Tok> = (word: string) => {
+  const $match = word;
+  if ($match === "let") {
+    return Some(TLet as Tok) as Option<Tok>;
+  }
+  if ($match === "type") {
+    return Some(TType as Tok) as Option<Tok>;
+  }
+  if ($match === "extern") {
+    return Some(TExtern as Tok) as Option<Tok>;
+  }
+  if ($match === "switch") {
+    return Some(TSwitch as Tok) as Option<Tok>;
+  }
+  if ($match === "loop") {
+    return Some(TLoop as Tok) as Option<Tok>;
+  }
+  if ($match === "recur") {
+    return Some(TRecur as Tok) as Option<Tok>;
+  }
+  if ($match === "do") {
+    return Some(TDo as Tok) as Option<Tok>;
+  }
+  if ($match === "import") {
+    return Some(TImport as Tok) as Option<Tok>;
+  }
+  if ($match === "export") {
+    return Some(TExport as Tok) as Option<Tok>;
+  }
+  if ($match === "true") {
+    return Some(TBool(true)) as Option<Tok>;
+  }
+  if ($match === "false") {
+    return Some(TBool(false)) as Option<Tok>;
+  }
+  return None as Option<Tok>;
+};
 const identTok: (word: string) => Tok = (word: string) =>
   _Option_unwrapOr(TId(word), keywordTok(word));
-const digraphTok: (two: string) => Option<Tok> = (two: string) =>
-  ((_v) =>
-    _v === "|>"
-      ? (Some(TPipe as Tok) as Option<Tok>)
-      : _v === "++"
-        ? (Some(TConcat as Tok) as Option<Tok>)
-        : _v === "=="
-          ? (Some(TEqeq as Tok) as Option<Tok>)
-          : _v === "!="
-            ? (Some(TNeq as Tok) as Option<Tok>)
-            : _v === "<="
-              ? (Some(TLte as Tok) as Option<Tok>)
-              : _v === ">="
-                ? (Some(TGte as Tok) as Option<Tok>)
-                : _v === "&&"
-                  ? (Some(TAndand as Tok) as Option<Tok>)
-                  : _v === "||"
-                    ? (Some(TOror as Tok) as Option<Tok>)
-                    : _v === "=>"
-                      ? (Some(TArrow as Tok) as Option<Tok>)
-                      : _v === "->"
-                        ? (Some(TTarrow as Tok) as Option<Tok>)
-                        : (None as Option<Tok>))(two);
-const punctTok: (c: string) => Option<Tok> = (c: string) =>
-  ((_v) =>
-    _v === "|"
-      ? (Some(TBar as Tok) as Option<Tok>)
-      : _v === "="
-        ? (Some(TEq as Tok) as Option<Tok>)
-        : _v === "("
-          ? (Some(TLparen as Tok) as Option<Tok>)
-          : _v === ")"
-            ? (Some(TRparen as Tok) as Option<Tok>)
-            : _v === "{"
-              ? (Some(TLbrace as Tok) as Option<Tok>)
-              : _v === "}"
-                ? (Some(TRbrace as Tok) as Option<Tok>)
-                : _v === "["
-                  ? (Some(TLbracket as Tok) as Option<Tok>)
-                  : _v === "]"
-                    ? (Some(TRbracket as Tok) as Option<Tok>)
-                    : _v === ","
-                      ? (Some(TComma as Tok) as Option<Tok>)
-                      : _v === ";"
-                        ? (Some(TSemi as Tok) as Option<Tok>)
-                        : _v === "."
-                          ? (Some(TDot as Tok) as Option<Tok>)
-                          : _v === ":"
-                            ? (Some(TColon as Tok) as Option<Tok>)
-                            : _v === "?"
-                              ? (Some(TQuestion as Tok) as Option<Tok>)
-                              : _v === "@"
-                                ? (Some(TAt as Tok) as Option<Tok>)
-                                : _v === "#"
-                                  ? (Some(THash as Tok) as Option<Tok>)
-                                  : _v === "~"
-                                    ? (Some(TTilde as Tok) as Option<Tok>)
-                                    : _v === "+"
-                                      ? (Some(TPlus as Tok) as Option<Tok>)
-                                      : _v === "-"
-                                        ? (Some(TMinus as Tok) as Option<Tok>)
-                                        : _v === "*"
-                                          ? (Some(TStar as Tok) as Option<Tok>)
-                                          : _v === "/"
-                                            ? (Some(TSlash as Tok) as Option<Tok>)
-                                            : _v === "%"
-                                              ? (Some(TPercent as Tok) as Option<Tok>)
-                                              : _v === "!"
-                                                ? (Some(TBang as Tok) as Option<Tok>)
-                                                : _v === "`"
-                                                  ? (Some(TBacktick as Tok) as Option<Tok>)
-                                                  : _v === "<"
-                                                    ? (Some(TLt as Tok) as Option<Tok>)
-                                                    : _v === ">"
-                                                      ? (Some(TGt as Tok) as Option<Tok>)
-                                                      : (None as Option<Tok>))(c);
+const digraphTok: (two: string) => Option<Tok> = (two: string) => {
+  const $match = two;
+  if ($match === "|>") {
+    return Some(TPipe as Tok) as Option<Tok>;
+  }
+  if ($match === "++") {
+    return Some(TConcat as Tok) as Option<Tok>;
+  }
+  if ($match === "==") {
+    return Some(TEqeq as Tok) as Option<Tok>;
+  }
+  if ($match === "!=") {
+    return Some(TNeq as Tok) as Option<Tok>;
+  }
+  if ($match === "<=") {
+    return Some(TLte as Tok) as Option<Tok>;
+  }
+  if ($match === ">=") {
+    return Some(TGte as Tok) as Option<Tok>;
+  }
+  if ($match === "&&") {
+    return Some(TAndand as Tok) as Option<Tok>;
+  }
+  if ($match === "||") {
+    return Some(TOror as Tok) as Option<Tok>;
+  }
+  if ($match === "=>") {
+    return Some(TArrow as Tok) as Option<Tok>;
+  }
+  if ($match === "->") {
+    return Some(TTarrow as Tok) as Option<Tok>;
+  }
+  return None as Option<Tok>;
+};
+const punctTok: (c: string) => Option<Tok> = (c: string) => {
+  const $match = c;
+  if ($match === "|") {
+    return Some(TBar as Tok) as Option<Tok>;
+  }
+  if ($match === "=") {
+    return Some(TEq as Tok) as Option<Tok>;
+  }
+  if ($match === "(") {
+    return Some(TLparen as Tok) as Option<Tok>;
+  }
+  if ($match === ")") {
+    return Some(TRparen as Tok) as Option<Tok>;
+  }
+  if ($match === "{") {
+    return Some(TLbrace as Tok) as Option<Tok>;
+  }
+  if ($match === "}") {
+    return Some(TRbrace as Tok) as Option<Tok>;
+  }
+  if ($match === "[") {
+    return Some(TLbracket as Tok) as Option<Tok>;
+  }
+  if ($match === "]") {
+    return Some(TRbracket as Tok) as Option<Tok>;
+  }
+  if ($match === ",") {
+    return Some(TComma as Tok) as Option<Tok>;
+  }
+  if ($match === ";") {
+    return Some(TSemi as Tok) as Option<Tok>;
+  }
+  if ($match === ".") {
+    return Some(TDot as Tok) as Option<Tok>;
+  }
+  if ($match === ":") {
+    return Some(TColon as Tok) as Option<Tok>;
+  }
+  if ($match === "?") {
+    return Some(TQuestion as Tok) as Option<Tok>;
+  }
+  if ($match === "@") {
+    return Some(TAt as Tok) as Option<Tok>;
+  }
+  if ($match === "#") {
+    return Some(THash as Tok) as Option<Tok>;
+  }
+  if ($match === "~") {
+    return Some(TTilde as Tok) as Option<Tok>;
+  }
+  if ($match === "+") {
+    return Some(TPlus as Tok) as Option<Tok>;
+  }
+  if ($match === "-") {
+    return Some(TMinus as Tok) as Option<Tok>;
+  }
+  if ($match === "*") {
+    return Some(TStar as Tok) as Option<Tok>;
+  }
+  if ($match === "/") {
+    return Some(TSlash as Tok) as Option<Tok>;
+  }
+  if ($match === "%") {
+    return Some(TPercent as Tok) as Option<Tok>;
+  }
+  if ($match === "!") {
+    return Some(TBang as Tok) as Option<Tok>;
+  }
+  if ($match === "`") {
+    return Some(TBacktick as Tok) as Option<Tok>;
+  }
+  if ($match === "<") {
+    return Some(TLt as Tok) as Option<Tok>;
+  }
+  if ($match === ">") {
+    return Some(TGt as Tok) as Option<Tok>;
+  }
+  return None as Option<Tok>;
+};
 const scanWhile = (pred: (a: string) => boolean, src: string, j: number): number => {
   while (true) {
     {
@@ -307,8 +354,22 @@ const scanWhile = (pred: (a: string) => boolean, src: string, j: number): number
     }
   }
 };
-const escChar: (n: string) => string = (n: string) =>
-  ((_v) => (_v === "n" ? "\n" : _v === "t" ? "\t" : _v === "r" ? cr : ((c) => c)(_v)))(n);
+const escChar: (n: string) => string = (n: string) => {
+  const $match = n;
+  if ($match === "n") {
+    return "\n";
+  }
+  if ($match === "t") {
+    return "\t";
+  }
+  if ($match === "r") {
+    return cr;
+  }
+  {
+    const c = $match;
+    return c;
+  }
+};
 const PLit = (value: string): TPart => ({ _tag: "PLit", value });
 const PHole = _curry(2, (start, end) => ({ _tag: "PHole", start, end })) as (
   start: number,
@@ -421,16 +482,21 @@ const scanComment = (src: string, start: number, lineTok: boolean): Comment => {
         )
       : PlainOwn(stop);
 };
-const mkTok = (tok: Tok, start: number, stop: number, doc: string[]): LocTok =>
-  ((_v) =>
-    _v.length === 0
-      ? { tok: tok, start: start, end: stop, doc: None as Option<string> }
-      : ((lines) => ({
-          tok: tok,
-          start: start,
-          end: stop,
-          doc: Some(_Str_join("\n", lines)) as Option<string>,
-        }))(_v))(doc);
+const mkTok = (tok: Tok, start: number, stop: number, doc: string[]): LocTok => {
+  const $match = doc;
+  if ($match.length === 0) {
+    return { tok: tok, start: start, end: stop, doc: None as Option<string> };
+  }
+  {
+    const lines = $match;
+    return {
+      tok: tok,
+      start: start,
+      end: stop,
+      doc: Some(_Str_join("\n", lines)) as Option<string>,
+    };
+  }
+};
 
 const pushRun = (run: LocTok[], buf: LocTok[][]): LocTok[][] => {
   while (true) {
@@ -802,16 +868,18 @@ const tagInParens = (src: string, i: number): boolean => {
       return false;
     }
     case "None": {
-      return ((_v) =>
-        _v._tag === "Some" && _v.value === "/"
-          ? eq(_Str_get(next + 1, src), Some(">") as Option<string>)
-          : _v._tag === "Some"
-            ? (({ value: c }) => c === ">" || c === "{" || isIdStart(c))(_v)
-            : _v._tag === "None"
-              ? false
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_Str_get(next, src));
+      const $match$ = _Str_get(next, src);
+      if ($match$._tag === "Some" && $match$.value === "/") {
+        return eq(_Str_get(next + 1, src), Some(">") as Option<string>);
+      }
+      if ($match$._tag === "Some") {
+        const { value: c } = $match$;
+        return c === ">" || c === "{" || isIdStart(c);
+      }
+      if ($match$._tag === "None") {
+        return false;
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -955,29 +1023,33 @@ const textTok = (
   c: string,
   recovering: number,
   mode: Mode,
-): { tok: Tok; stop: number; mode: Mode } =>
-  ((_v) =>
-    _v === "<"
-      ? {
-          tok: TLt as Tok,
-          stop: i + 1,
-          mode: _Option_contains("/", _Str_get(i + 1, src))
-            ? MCloseTag(outside(mode))
-            : opensTag(src, i)
-              ? MTag(mode)
-              : mode,
-        }
-      : _v === "{"
-        ? { tok: TLbrace as Tok, stop: i + 1, mode: MHole(0, mode) }
-        : _v === "}"
-          ? { tok: TRbrace as Tok, stop: i + 1, mode: mode }
-          : _v === ">"
-            ? { tok: TGt as Tok, stop: i + 1, mode: mode }
-            : ((stop: number) => ({
-                tok: TJsxText(_Str_slice(i, stop, src)),
-                stop: stop,
-                mode: mode,
-              }))(textEnd(src, i, recovering)))(c);
+): { tok: Tok; stop: number; mode: Mode } => {
+  const $match = c;
+  if ($match === "<") {
+    return {
+      tok: TLt as Tok,
+      stop: i + 1,
+      mode: _Option_contains("/", _Str_get(i + 1, src))
+        ? MCloseTag(outside(mode))
+        : opensTag(src, i)
+          ? MTag(mode)
+          : mode,
+    };
+  }
+  if ($match === "{") {
+    return { tok: TLbrace as Tok, stop: i + 1, mode: MHole(0, mode) };
+  }
+  if ($match === "}") {
+    return { tok: TRbrace as Tok, stop: i + 1, mode: mode };
+  }
+  if ($match === ">") {
+    return { tok: TGt as Tok, stop: i + 1, mode: mode };
+  }
+  {
+    const stop: number = textEnd(src, i, recovering);
+    return { tok: TJsxText(_Str_slice(i, stop, src)), stop: stop, mode: mode };
+  }
+};
 const inTag: (mode: Mode) => boolean = (mode: Mode) => {
   const $match = mode;
   switch ($match._tag) {
@@ -1220,47 +1292,64 @@ const nextTok = (
   src: string,
   i: number,
   c: string,
-): Result<{ tok: Tok; stop: number }, { message: string; start: number; end: number }> =>
-  _Str_slice(i, i + 3, src) === "..."
-    ? (Ok({ tok: TSpread as Tok, stop: i + 3 }) as Result<
-        { tok: Tok; stop: number },
-        { message: string; start: number; end: number }
-      >)
-    : _Option_match(
-        digraphTok(_Str_slice(i, i + 2, src)),
-        () =>
-          numStart(src, i, c)
-            ? ((j: number) =>
-                ((raw: string) =>
-                  Ok({ tok: TNum(numValue(raw), raw), stop: j }) as Result<
-                    { tok: Tok; stop: number },
-                    { message: string; start: number; end: number }
-                  >)(_Str_slice(i, j, src)))(scanWhile(isNumChar, src, i + 1))
-            : _Option_match(
-                punctTok(c),
-                () =>
-                  isIdStart(c)
-                    ? ((j: number) =>
-                        Ok({ tok: identTok(_Str_slice(i, j, src)), stop: j }) as Result<
-                          { tok: Tok; stop: number },
-                          { message: string; start: number; end: number }
-                        >)(scanWhile(isIdChar, src, i + 1))
-                    : (lexError(`unexpected char '${c}'`, i, i + 1) as Result<
-                        { tok: Tok; stop: number },
-                        { message: string; start: number; end: number }
-                      >),
-                (t) =>
-                  Ok({ tok: t, stop: i + 1 }) as Result<
-                    { tok: Tok; stop: number },
-                    { message: string; start: number; end: number }
-                  >,
-              ),
-        (t) =>
-          Ok({ tok: t, stop: i + 2 }) as Result<
+): Result<{ tok: Tok; stop: number }, { message: string; start: number; end: number }> => {
+  if (_Str_slice(i, i + 3, src) === "...") {
+    return Ok({ tok: TSpread as Tok, stop: i + 3 }) as Result<
+      { tok: Tok; stop: number },
+      { message: string; start: number; end: number }
+    >;
+  } else {
+    const $match = digraphTok(_Str_slice(i, i + 2, src));
+    switch ($match._tag) {
+      case "Some": {
+        const { value: t } = $match;
+        return Ok({ tok: t, stop: i + 2 }) as Result<
+          { tok: Tok; stop: number },
+          { message: string; start: number; end: number }
+        >;
+      }
+      case "None": {
+        if (numStart(src, i, c)) {
+          const j: number = scanWhile(isNumChar, src, i + 1);
+          const raw: string = _Str_slice(i, j, src);
+          return Ok({ tok: TNum(numValue(raw), raw), stop: j }) as Result<
             { tok: Tok; stop: number },
             { message: string; start: number; end: number }
-          >,
-      );
+          >;
+        } else {
+          const $match$ = punctTok(c);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: t } = $match$;
+              return Ok({ tok: t, stop: i + 1 }) as Result<
+                { tok: Tok; stop: number },
+                { message: string; start: number; end: number }
+              >;
+            }
+            case "None": {
+              return isIdStart(c)
+                ? ((j: number) =>
+                    Ok({ tok: identTok(_Str_slice(i, j, src)), stop: j }) as Result<
+                      { tok: Tok; stop: number },
+                      { message: string; start: number; end: number }
+                    >)(scanWhile(isIdChar, src, i + 1))
+                : (lexError(`unexpected char '${c}'`, i, i + 1) as Result<
+                    { tok: Tok; stop: number },
+                    { message: string; start: number; end: number }
+                  >);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 const lexWith = (
   src: string,
   recovering: number,

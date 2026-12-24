@@ -4,6 +4,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
+import { unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern.mochi"
@@ -587,15 +588,42 @@ let functionMatchArms = (arms, tags) => switch arms {
     }
 }
 
-/// Does a match at the end of a function or a `let` print as a constructor
-/// `switch` with direct returns (ADR 0147, 0259)? An optional field has a test
-/// of its own.
-export let tailSwitch = (scrutinee, arms) =>
+/// How a match at the end of a function or a `let` prints: statements with
+/// direct returns, and no closure for an arm (ADR 0285).
+export type TailForm =
+  /// A constructor `switch` (ADR 0147, 0259).
+  | TfSwitch([Ast.MatchArm])
+  /// A test of an optional field.
+  | TfOptional(FusedMatch)
+  /// One `if` for each arm, in order. A guard that fails falls through.
+  | TfIf([Ast.MatchArm])
+
+/// `None`: the match stays an expression.
+export let tailForm = (ctx: Gen.GCtx, scrutinee, arms) =>
   let optional = switch scrutinee {
     | Ast.EField(_, _, opt, _) => opt
     | _ => false
   } in
     !optional && functionMatchArms(arms, Set.fromArray([]))
+      ? Some(TfSwitch(arms))
+      : switch ctx->matchForm(scrutinee, arms) {
+        | MfFused(fused) => Some(TfOptional(fused))
+        | MfTernary(split) => Some(TfIf(split))
+        | _ => None
+      }
+
+/// Does `e` end in a match that prints as statements? Then a ternary around it
+/// is an `if`.
+export let endsInMatch = (ctx: Gen.GCtx, e) => switch unblocked(e) {
+  | Ast.EMatch(scrutinee, arms, _) => Option.isSome(
+      ctx->tailForm(scrutinee, arms)
+    )
+  | Ast.ETernary(_, thenE, elseE, _) => ctx->endsInMatch(
+      thenE
+    ) || ctx->endsInMatch(elseE)
+  | Ast.ELetIn(_, _, _, _, body, _) => ctx->endsInMatch(body)
+  | _ => false
+}
 
 // Sub-pattern flat matcher-object form can express: bind, wildcard, or a
 // primitive literal (the matcher compares values with `!==`, so only

@@ -32,7 +32,6 @@ import {
   _Map_values,
   _Option_map,
   _Option_mapOr,
-  _Option_match,
   _PSet,
   _P_MIN,
   _Result_mapErr,
@@ -92,22 +91,31 @@ const depsFrom = (
   path: string,
   codeAt: (a: string) => Option<ShaderCode>,
   acc: ShaderDeps,
-): ShaderDeps =>
-  _Set_has(path, acc.seen)
-    ? acc
-    : _Option_match(
-        codeAt(path),
-        () => ({ ...acc, whole: false }),
-        (code) => {
-          const source: GlslSource = sourceOf(code);
-          const below: ShaderDeps = reduce(
-            _curry(2, (deps: ShaderDeps, dep: string) => depsFrom(dep, codeAt, deps)),
-            { ...acc, seen: _Set_add(path, acc.seen) },
-            _Map_values(source.imports),
-          );
-          return { ...below, sources: _Array_append(source, below.sources) };
-        },
-      );
+): ShaderDeps => {
+  if (_Set_has(path, acc.seen)) {
+    return acc;
+  } else {
+    const $match = codeAt(path);
+    switch ($match._tag) {
+      case "None": {
+        return { ...acc, whole: false };
+      }
+      case "Some": {
+        const { value: code } = $match;
+        const source: GlslSource = sourceOf(code);
+        const below: ShaderDeps = reduce(
+          _curry(2, (deps: ShaderDeps, dep: string) => depsFrom(dep, codeAt, deps)),
+          { ...acc, seen: _Set_add(path, acc.seen) },
+          _Map_values(source.imports),
+        );
+        return { ...below, sources: _Array_append(source, below.sources) };
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+};
 
 const hasLet = (name: string, code: ShaderCode): boolean =>
   _Array_some((s: Stmt) => {
@@ -132,67 +140,76 @@ const importOf = (has: (a: Stmt) => Option<string>, code: ShaderCode): Option<st
       ),
     ),
   );
-const entryOf = (arg: Expr, free: Set<string>, code: ShaderCode): Option<ShaderEntry> =>
-  !_Set_has(spanKey(exprSpan(arg)), free)
-    ? (None as Option<ShaderEntry>)
-    : ((_v) =>
-        _v._tag === "ERef"
-          ? (({ name }) =>
-              hasLet(name, code)
-                ? (Some({ path: code.path, name: name }) as Option<ShaderEntry>)
-                : _Option_map(
-                    (path: string) => ({ path: path, name: name }),
-                    importOf((s: Stmt) => {
-                      const $match = s;
-                      switch ($match._tag) {
-                        case "SImport": {
-                          const { names, from } = $match;
-                          return _Array_some((n: Name) => n.name === name, names)
-                            ? (Some(from) as Option<string>)
-                            : (None as Option<string>);
-                        }
-                        default: {
-                          return None as Option<string>;
-                        }
-                      }
-                    }, code),
-                  ))(_v)
-          : _v._tag === "EField" && _v.target._tag === "ERef"
-            ? (({ target: { name: ns }, name }) =>
-                _Option_map(
-                  (path: string) => ({ path: path, name: name }),
-                  importOf((s: Stmt) => {
-                    const $match = s;
-                    switch ($match._tag) {
-                      case "SImportNs": {
-                        const { alias, from } = $match;
-                        return alias.name === ns
-                          ? (Some(from) as Option<string>)
-                          : (None as Option<string>);
-                      }
-                      default: {
-                        return None as Option<string>;
-                      }
-                    }
-                  }, code),
-                ))(
-                _v as Extract<Expr, { _tag: "EField" }> & {
-                  target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-                },
-              )
-            : (None as Option<ShaderEntry>))(arg);
-const shaderArgs: (e: Expr) => Expr[] = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.args.length === 1 &&
-    _v.origin._tag === "Some" &&
-    _v.origin.value === "shader"
-      ? (({ args: [arg] }) => [arg, ...shaderArgs(arg)])(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-          },
-        )
-      : _Array_flatMap(shaderArgs, children(e)))(e);
+const entryOf = (arg: Expr, free: Set<string>, code: ShaderCode): Option<ShaderEntry> => {
+  if (!_Set_has(spanKey(exprSpan(arg)), free)) {
+    return None as Option<ShaderEntry>;
+  } else {
+    const $match = arg;
+    if ($match._tag === "ERef") {
+      const { name } = $match;
+      return hasLet(name, code)
+        ? (Some({ path: code.path, name: name }) as Option<ShaderEntry>)
+        : _Option_map(
+            (path: string) => ({ path: path, name: name }),
+            importOf((s: Stmt) => {
+              const $match$ = s;
+              switch ($match$._tag) {
+                case "SImport": {
+                  const { names, from } = $match$;
+                  return _Array_some((n: Name) => n.name === name, names)
+                    ? (Some(from) as Option<string>)
+                    : (None as Option<string>);
+                }
+                default: {
+                  return None as Option<string>;
+                }
+              }
+            }, code),
+          );
+    }
+    if ($match._tag === "EField" && $match.target._tag === "ERef") {
+      const {
+        target: { name: ns },
+        name,
+      } = $match as Extract<Expr, { _tag: "EField" }> & {
+        target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+      };
+      return _Option_map(
+        (path: string) => ({ path: path, name: name }),
+        importOf((s: Stmt) => {
+          const $match$ = s;
+          switch ($match$._tag) {
+            case "SImportNs": {
+              const { alias, from } = $match$;
+              return alias.name === ns ? (Some(from) as Option<string>) : (None as Option<string>);
+            }
+            default: {
+              return None as Option<string>;
+            }
+          }
+        }, code),
+      );
+    }
+    return None as Option<ShaderEntry>;
+  }
+};
+const shaderArgs: (e: Expr) => Expr[] = (e: Expr) => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.args.length === 1 &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "shader"
+  ) {
+    const {
+      args: [arg],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    return [arg, ...shaderArgs(arg)];
+  }
+  return _Array_flatMap(shaderArgs, children(e));
+};
 const textFor = (
   arg: Expr,
   free: Set<string>,
@@ -213,51 +230,67 @@ const textFor = (
     }
     case "Some": {
       const { value: entry } = $match;
-      return ((_v) =>
-        _v._tag === "None"
-          ? (Err([] as Stamped[]) as Result<string, Stamped[]>)
-          : _v._tag === "Some" && (({ value: from }) => !hasLet(entry.name, from))(_v)
-            ? (({ value: from }) => Err([notKnown]) as Result<string, Stamped[]>)(_v)
-            : _v._tag === "Some"
-              ? ((deps: ShaderDeps) =>
-                  deps.whole
-                    ? _Result_mapErr(
-                        (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
-                        glslShader(deps.sources, entry.path, entry.name),
-                      )
-                    : (Err([] as Stamped[]) as Result<string, Stamped[]>))(
-                  depsFrom(entry.path, codeAt, {
-                    seen: _Set_fromArray([] as string[]),
-                    sources: [] as GlslSource[],
-                    whole: true,
-                  }),
-                )
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(codeAt(entry.path));
+      const $match$ = codeAt(entry.path);
+      if ($match$._tag === "None") {
+        return Err([] as Stamped[]) as Result<string, Stamped[]>;
+      }
+      if ($match$._tag === "Some") {
+        const { value: from } = $match$;
+        if (!hasLet(entry.name, from)) {
+          return Err([notKnown]) as Result<string, Stamped[]>;
+        }
+      }
+      if ($match$._tag === "Some") {
+        const deps: ShaderDeps = depsFrom(entry.path, codeAt, {
+          seen: _Set_fromArray([] as string[]),
+          sources: [] as GlslSource[],
+          whole: true,
+        });
+        return deps.whole
+          ? _Result_mapErr(
+              (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
+              glslShader(deps.sources, entry.path, entry.name),
+            )
+          : (Err([] as Stamped[]) as Result<string, Stamped[]>);
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-const withTexts$ = (texts: Map<string, string>, e: Expr): Expr =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.args.length === 1 &&
-    _v.origin._tag === "Some" &&
-    _v.origin.value === "shader"
-      ? (({ fn, args: [arg], span: sp }) =>
-          _Option_match(
-            _Map_get(spanKey(exprSpan(arg)), texts),
-            () => e,
-            (text) => Ast.ECall(fn, [Ast.EStr(text, sp)], Some("glsl") as Option<string>, sp),
-          ))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-          },
-        )
-      : mapChildren(e, (x: Expr) => withTexts$(texts, x)))(e);
+const withTexts$ = (texts: Map<string, string>, e: Expr): Expr => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.args.length === 1 &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "shader"
+  ) {
+    const {
+      fn,
+      args: [arg],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    const $match$ = _Map_get(spanKey(exprSpan(arg)), texts);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: text } = $match$;
+        return Ast.ECall(fn, [Ast.EStr(text, sp)], Some("glsl") as Option<string>, sp);
+      }
+      case "None": {
+        return e;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  return mapChildren(e, (x: Expr) => withTexts$(texts, x));
+};
 const withTexts: _Curry<[texts: Map<string, string>, e: Expr], Expr> = _curry(2, withTexts$);
 const withShaders$ = (
   code: ShaderCode,
@@ -281,22 +314,22 @@ const withShaders$ = (
       }
     }, code)._tag === "None"
       ? ([] as [Expr, Set<string>][])
-      : _Array_flatMap(
-          (e: Expr) =>
-            ((_v) =>
-              _v.length === 0
-                ? ([] as [Expr, Set<string>][])
-                : ((args) =>
-                    ((free: Set<string>) => map((arg: Expr) => _tuple(arg, free), args))(
-                      _Set_fromArray(
-                        map(
-                          ([, sp]: [string, SpanAt]) => spanKey(sp),
-                          freeRefs(e, _Set_fromArray([] as string[])),
-                        ),
-                      ),
-                    ))(_v))(shaderArgs(e)),
-          stmtExprs(code.stmts),
-        );
+      : _Array_flatMap((e: Expr) => {
+          const $match = shaderArgs(e);
+          if ($match.length === 0) {
+            return [] as [Expr, Set<string>][];
+          }
+          {
+            const args = $match;
+            const free: Set<string> = _Set_fromArray(
+              map(
+                ([, sp]: [string, SpanAt]) => spanKey(sp),
+                freeRefs(e, _Set_fromArray([] as string[])),
+              ),
+            );
+            return map((arg: Expr) => _tuple(arg, free), args);
+          }
+        }, stmtExprs(code.stmts));
   const results = map(
     ([arg, free]: [Expr, Set<string>]) =>
       _tuple(

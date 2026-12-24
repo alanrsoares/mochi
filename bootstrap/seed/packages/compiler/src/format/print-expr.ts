@@ -189,61 +189,67 @@ const sectionD = (ctx: FmtCtx, op: OperatorInfo, operand: Expr, opFirst: boolean
  * `f(~tone="amber")` — a labeled call is lowered to a record argument tagged
  * `origin: "labeled"` (ADR 0098 §2); print the labels back.
  */
-const labeledArgD = (ctx: FmtCtx, f: Field): Doc =>
-  ((_v) =>
-    _v._tag === "ERef" && (({ name }) => name === f.name)(_v)
-      ? (({ name }) => labeledD(ctx, "~", f.value))(_v)
-      : labeledD(ctx, `~${f.name}=`, f.value))(f.value);
+const labeledArgD = (ctx: FmtCtx, f: Field): Doc => {
+  const $match = f.value;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    if (name === f.name) {
+      return labeledD(ctx, "~", f.value);
+    }
+  }
+  return labeledD(ctx, `~${f.name}=`, f.value);
+};
 /**
  * The arguments as written, and whether a comment leads one of them.
  */
 const argDocs = (ctx: FmtCtx, args: Expr[], origin: Option<string>): [Doc[], boolean] => {
   const plain: (a: Expr[]) => Doc[] = (xs: Expr[]) => map((x: Expr) => exprD$(ctx, x), xs);
-  return ((_v) =>
-    _v[0]._tag === "Some" &&
-    _v[0].value === "labeled" &&
-    _v[1]._tag === "Some" &&
-    _v[1].value._tag === "ERecord" &&
-    _v[1].value.spread._tag === "None"
-      ? (([
-          ,
-          {
-            value: { fields },
-          },
-        ]) =>
-          ((positional: Expr[]) =>
-            _tuple(
-              _Array_concat(
-                plain(positional),
-                map((f: Field) => labeledArgD(ctx, f), fields),
-              ),
-              anyLed(
-                ctx,
-                _Array_concat(
-                  positional,
-                  map((f: Field) => f.value, fields),
-                ),
-              ),
-            ))(_Array_take(length(args) - 1, args)))(
-          _v as [
-            Extract<[Option<string>, Option<Expr>][0], { _tag: "Some" }>,
-            Extract<[Option<string>, Option<Expr>][1], { _tag: "Some" }> & {
-              value: Extract<
-                Extract<[Option<string>, Option<Expr>][1], { _tag: "Some" }>["value"],
-                { _tag: "ERecord" }
-              > & {
-                spread: Extract<
-                  Extract<
-                    Extract<[Option<string>, Option<Expr>][1], { _tag: "Some" }>["value"],
-                    { _tag: "ERecord" }
-                  >["spread"],
-                  { _tag: "None" }
-                >;
-              };
-            },
-          ],
-        )
-      : _tuple(plain(args), anyLed(ctx, args)))(_tuple(origin, _Array_get(length(args) - 1, args)));
+  const $match = _tuple(origin, _Array_get(length(args) - 1, args));
+  if (
+    $match[0]._tag === "Some" &&
+    $match[0].value === "labeled" &&
+    $match[1]._tag === "Some" &&
+    $match[1].value._tag === "ERecord" &&
+    $match[1].value.spread._tag === "None"
+  ) {
+    const [
+      ,
+      {
+        value: { fields },
+      },
+    ] = $match as [
+      Extract<[Option<string>, Option<Expr>][0], { _tag: "Some" }>,
+      Extract<[Option<string>, Option<Expr>][1], { _tag: "Some" }> & {
+        value: Extract<
+          Extract<[Option<string>, Option<Expr>][1], { _tag: "Some" }>["value"],
+          { _tag: "ERecord" }
+        > & {
+          spread: Extract<
+            Extract<
+              Extract<[Option<string>, Option<Expr>][1], { _tag: "Some" }>["value"],
+              { _tag: "ERecord" }
+            >["spread"],
+            { _tag: "None" }
+          >;
+        };
+      },
+    ];
+    const positional: Expr[] = _Array_take(length(args) - 1, args);
+    return _tuple(
+      _Array_concat(
+        plain(positional),
+        map((f: Field) => labeledArgD(ctx, f), fields),
+      ),
+      anyLed(
+        ctx,
+        _Array_concat(
+          positional,
+          map((f: Field) => f.value, fields),
+        ),
+      ),
+    );
+  }
+  return _tuple(plain(args), anyLed(ctx, args));
 };
 const LaLambda = (_0: boolean): LastArg => ({ _tag: "LaLambda", _0 });
 const LaOther: LastArg = { _tag: "LaOther" };
@@ -313,40 +319,49 @@ const callD = (
 ): Doc =>
   (([docs, led]: [Doc[], boolean]) => {
     const ownLines: () => Doc = () => cat([fnD, bracketed("(", ")", docs)]);
-    return led
-      ? ownLines()
-      : ((_v) =>
-          _v.length === 1 && _v[0]._tag === "ETuple"
-            ? group(cat([fnD, txt("("), ...docs, txt(")")]))
-            : ((_v) =>
-                _v._tag === "LaOther"
-                  ? ownLines()
-                  : _v._tag === "LaLambda"
-                    ? (({ _0: braces }) =>
-                        group(
-                          cat([
-                            fnD,
-                            txt("("),
-                            join(txt(", "), docs),
-                            braces || !asCallee ? txt(")") : cat([softline, txt(")")]),
-                          ]),
-                        ))(_v)
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(lastArgOf(ctx, args)))(args);
+    if (led) {
+      return ownLines();
+    } else {
+      const $match = args;
+      if ($match.length === 1 && $match[0]._tag === "ETuple") {
+        return group(cat([fnD, txt("("), ...docs, txt(")")]));
+      }
+      const $match$ = lastArgOf(ctx, args);
+      switch ($match$._tag) {
+        case "LaOther": {
+          return ownLines();
+        }
+        case "LaLambda": {
+          const { _0: braces } = $match$;
+          return group(
+            cat([
+              fnD,
+              txt("("),
+              join(txt(", "), docs),
+              braces || !asCallee ? txt(")") : cat([softline, txt(")")]),
+            ]),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
   })(argDocs(ctx, args, origin));
 /**
  * A callee, without its comments. One that is itself a plain call lays out as
  * a call; any other origin is a plugin's, which lays its own calls out.
  */
-const calleeD = (ctx: FmtCtx, e: Expr): Doc =>
-  ((_v) =>
-    _v._tag === "SfCall" &&
-    (({ _0: fn, _1: args, _2: origin }) =>
-      origin._tag === "None" || eq(origin, Some("labeled") as Option<string>))(_v)
-      ? (({ _0: fn, _1: args, _2: origin }) =>
-          callD(ctx, noted(ctx, fn, calleeD(ctx, fn)), args, origin, true))(_v)
-      : targetD(ctx, e))(formOf(ctx, e));
+const calleeD = (ctx: FmtCtx, e: Expr): Doc => {
+  const $match = formOf(ctx, e);
+  if ($match._tag === "SfCall") {
+    const { _0: fn, _1: args, _2: origin } = $match;
+    if (origin._tag === "None" || eq(origin, Some("labeled") as Option<string>)) {
+      return callD(ctx, noted(ctx, fn, calleeD(ctx, fn)), args, origin, true);
+    }
+  }
+  return targetD(ctx, e);
+};
 const annotText = (sep: string, annot: Option<TypeExpr>): string => {
   const $match = annot;
   switch ($match._tag) {
@@ -399,22 +414,21 @@ const paramText = (ctx: FmtCtx, p: LamParam): string => {
  * A lone un-annotated name drops its parens (`x => …`); annotations and every
  * other shape keep them (`(x: number) => …`, `(a, b) => …`, `({ x }) => …`).
  */
-const paramsText = (ctx: FmtCtx, ps: LamParam[]): string =>
-  ((_v) =>
-    _v.length === 1 && _v[0]._tag === "LPName" && _v[0].annot._tag === "None"
-      ? (([{ name }]) => name)(
-          _v as [
-            Extract<LamParam[][number], { _tag: "LPName" }> & {
-              annot: Extract<
-                Extract<LamParam[][number], { _tag: "LPName" }>["annot"],
-                { _tag: "None" }
-              >;
-            },
-          ],
-        )
-      : ((shapes) => `(${commaJoin((p: LamParam) => paramText(ctx, p), shapes)})`)(_v))(
-    map(unspan, ps),
-  );
+const paramsText = (ctx: FmtCtx, ps: LamParam[]): string => {
+  const $match = map(unspan, ps);
+  if ($match.length === 1 && $match[0]._tag === "LPName" && $match[0].annot._tag === "None") {
+    const [{ name }] = $match as [
+      Extract<LamParam[][number], { _tag: "LPName" }> & {
+        annot: Extract<Extract<LamParam[][number], { _tag: "LPName" }>["annot"], { _tag: "None" }>;
+      },
+    ];
+    return name;
+  }
+  {
+    const shapes = $match;
+    return `(${commaJoin((p: LamParam) => paramText(ctx, p), shapes)})`;
+  }
+};
 const letHeadText = (ctx: FmtCtx, head: LetHead): string => {
   const $match = head;
   switch ($match._tag) {
@@ -491,27 +505,45 @@ const doBlockD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
  * After `=>`, the parser reads `{` as a block only when it finds a `;` there, so
  * a block with one expression keeps its `do`: `n => { n }` is a record.
  */
-const needsDo: (exprs: Expr[]) => boolean = (exprs: Expr[]) =>
-  ((_v) => (_v.length === 1 ? (([only]) => _Option_isNone(restOfBlock(only)))(_v) : false))(exprs);
+const needsDo: (exprs: Expr[]) => boolean = (exprs: Expr[]) => {
+  const $match = exprs;
+  if ($match.length === 1) {
+    const [only] = $match;
+    return _Option_isNone(restOfBlock(only));
+  }
+  return false;
+};
 const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
   const head: string = `${paramsText(ctx, params)} =>`;
   const sp: SpanAt = exprSpan(body);
   const commented: (a: Doc) => Doc = (doc: Doc) => withComments(ctx.notes, EXPR, sp, doc);
   const below: () => Doc = () =>
     group(cat([txt(head), indent(cat([line, commented(bareD(ctx, body, true))]))]));
-  return hasLead(ctx.notes, EXPR, sp)
-    ? below()
-    : ((_v) =>
-        _v._tag === "EMatch"
-          ? cat([txt(`${head} `), exprD$(ctx, body)])
-          : ((_v) =>
-              _v._tag === "SfDo"
-                ? (({ _0: exprs }) =>
-                    cat([
-                      txt(needsDo(exprs) ? `${head} do ` : `${head} `),
-                      commented(doBlockD(ctx, exprs)),
-                    ]))(_v)
-                : below())(formOf(ctx, body)))(body);
+  if (hasLead(ctx.notes, EXPR, sp)) {
+    return below();
+  } else {
+    const $match = body;
+    switch ($match._tag) {
+      case "EMatch": {
+        return cat([txt(`${head} `), exprD$(ctx, body)]);
+      }
+      default: {
+        const $match$ = formOf(ctx, body);
+        switch ($match$._tag) {
+          case "SfDo": {
+            const { _0: exprs } = $match$;
+            return cat([
+              txt(needsDo(exprs) ? `${head} do ` : `${head} `),
+              commented(doBlockD(ctx, exprs)),
+            ]);
+          }
+          default: {
+            return below();
+          }
+        }
+      }
+    }
+  }
 };
 /**
  * `"…${x}…"` (ADR 0023) — holes render flat. The body is escaped per part, so it
@@ -608,11 +640,16 @@ const loopD = (ctx: FmtCtx, params: LoopParam[], body: Expr): Doc => {
 /**
  * `{ x }` when the value is a same-name ref, else `{ x: e }` (ADR 0068).
  */
-const recordFieldD = (ctx: FmtCtx, f: Field): Doc =>
-  ((_v) =>
-    _v._tag === "ERef" && (({ name }) => name === f.name)(_v)
-      ? (({ name }) => exprD$(ctx, f.value))(_v)
-      : labeledD(ctx, `${f.name}: `, f.value))(f.value);
+const recordFieldD = (ctx: FmtCtx, f: Field): Doc => {
+  const $match = f.value;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    if (name === f.name) {
+      return exprD$(ctx, f.value);
+    }
+  }
+  return labeledD(ctx, `${f.name}: `, f.value);
+};
 const spreadD = (ctx: FmtCtx, e: Expr): Doc => cat([txt("..."), exprD$(ctx, e)]);
 const recordD = (ctx: FmtCtx, fields: Field[], spread: Option<Expr>): Doc => {
   const fieldDocs: Doc[] = map((f: Field) => recordFieldD(ctx, f), fields);

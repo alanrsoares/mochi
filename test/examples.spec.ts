@@ -261,6 +261,46 @@ test("invalid fast pipes explain how to use sections and bare functions", () => 
   expect(compileAndEval("let inc = n => n + 1\nlet x = 5 |> inc |> (+ 3)", "x")).toBe(9);
 });
 
+test("a tail match tests its guards once each, in order, and stops at the first", () => {
+  const log: string[] = [];
+  const run = compileAndEval(
+    `let run = (read, ask) => switch read("value") {
+  | Ok(x) when ask("first", x) => "first"
+  | Err(e) when ask("err", e) => "err"
+  | Ok(x) when ask("second", x) => "second"
+  | Ok(_) => "ok"
+  | rest when ask("rest", 0) => "rest"
+  | _ => "none"
+}`,
+    "run",
+  ) as (read: (key: string) => unknown, ask: (name: string, x: number) => boolean) => string;
+  const ran = (value: unknown, yes: string): readonly [string, readonly string[]] => {
+    log.length = 0;
+    const answer = run(
+      (key) => {
+        log.push(key);
+        return value;
+      },
+      (name, x) => {
+        log.push(`${name} ${x}`);
+        if (yes === "throw") throw new Error(name);
+        return name === yes;
+      },
+    );
+    return [answer, [...log]];
+  };
+  const ok = { _tag: "Ok", value: 1 };
+  const err = { _tag: "Err", error: 2 };
+  expect(ran(ok, "first")).toEqual(["first", ["value", "first 1"]]);
+  expect(ran(ok, "second")).toEqual(["second", ["value", "first 1", "second 1"]]);
+  expect(ran(ok, "")).toEqual(["ok", ["value", "first 1", "second 1"]]);
+  expect(ran(err, "err")).toEqual(["err", ["value", "err 2"]]);
+  expect(ran(err, "rest")).toEqual(["rest", ["value", "err 2", "rest 0"]]);
+  expect(ran(err, "")).toEqual(["none", ["value", "err 2", "rest 0"]]);
+  expect(() => ran(ok, "throw")).toThrow("first");
+  expect(log).toEqual(["value", "first 1"]);
+});
+
 test("tail switch evaluates its scrutinee and recur arguments once in order", () => {
   const source = `let run = (choose: number -> bool, mark: number -> number) =>
     loop (i = 0, total = 0) { switch choose(i) {

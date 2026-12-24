@@ -118,6 +118,60 @@ let read = (row: Row) => switch row.value { | Some(v) => v | None => 0 }`,
     batch: 32,
   },
   {
+    name: "guard-match",
+    title: "Match with a guard",
+    size: "30,000 matches",
+    source: `let kind = (o: Option<number>, k: number) => switch o {
+  | Some(x) when x > k => x
+  | Some(x) => x * 2
+  | None => 1
+}`,
+    javascript:
+      'const kind = (o, k) => o._tag === "Some" ? (o.value > k ? o.value : o.value * 2) : 1;',
+    driver:
+      "const run = xs => { let acc = 0; for (let i = 0; i < 30000; i++) acc += kind(xs[i % 300], 100); return acc; };",
+    input:
+      'Array.from({ length: 300 }, (_, i) => i % 3 ? { _tag: "Some", value: i } : { _tag: "None" })',
+    expected:
+      "input.reduce((acc, o) => acc + (o.value === undefined ? 1 : o.value > 100 ? o.value : o.value * 2), 0) * 100",
+    batch: 32,
+  },
+  {
+    name: "nested-pattern",
+    title: "Match nested patterns",
+    size: "expression tree, depth 13",
+    source: `type E = Num(number) | Neg(E) | Add(E, E)
+let simp = (e: E) => switch e {
+  | Add(Num(0), x) => simp(x)
+  | Add(x, Num(0)) => simp(x)
+  | Neg(Neg(x)) => simp(x)
+  | Add(a, b) => simp(a) + simp(b)
+  | Neg(a) => 0 - simp(a)
+  | Num(n) => n
+}
+let build = (d: number) =>
+  d == 0 ? Num(1) : d % 3 == 0 ? Neg(build(d - 1)) : Add(build(d - 1), build(d - 1))
+let run = (d: number) => simp(build(d))`,
+    javascript: `const num = n => ({ tag: "Num", n }), neg = a => ({ tag: "Neg", a }), add = (a, b) => ({ tag: "Add", a, b });
+const simp = e => {
+  switch (e.tag) {
+    case "Num": return e.n;
+    case "Neg": return e.a.tag === "Neg" ? simp(e.a.a) : -simp(e.a);
+    default:
+      if (e.a.tag === "Num" && e.a.n === 0) return simp(e.b);
+      if (e.b.tag === "Num" && e.b.n === 0) return simp(e.a);
+      return simp(e.a) + simp(e.b);
+  }
+};
+const build = d => d === 0 ? num(1) : d % 3 === 0 ? neg(build(d - 1)) : add(build(d - 1), build(d - 1));
+const run = d => simp(build(d));`,
+    input: "13",
+    // Each level doubles the sum, and every third level negates it instead.
+    expected:
+      "Array.from({ length: input }, (_, i) => i + 1).reduce((v, d) => d % 3 === 0 ? -v : v * 2, 1)",
+    batch: 256,
+  },
+  {
     name: "record-pipeline",
     title: "Record pipeline",
     size: "20,000 records",

@@ -77,27 +77,24 @@ export const unusedBindings: (stmts: Stmt[]) => Unused[] = (stmts: Stmt[]) => {
       ),
     ),
   );
-  return _Array_flatMap(
-    (o: Occurrence) =>
-      o.role !== "def" || parked(o.name) || _Set_has(o.defStart, live)
-        ? ([] as Unused[])
-        : ((span: SpanAt) => {
-            const $match = _Map_get(o.defStart, tops);
-            switch ($match._tag) {
-              case "None": {
-                return [{ name: o.name, span: span, kind: "local" }];
-              }
-              case "Some": {
-                const { value: t } = $match;
-                return t.exported
-                  ? ([] as Unused[])
-                  : [{ name: o.name, span: span, kind: "top-level" }];
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          })({ start: o.defStart, end: o.defEnd }),
-    occurrences,
-  );
+  return _Array_flatMap((o: Occurrence) => {
+    if (o.role !== "def" || parked(o.name) || _Set_has(o.defStart, live)) {
+      return [] as Unused[];
+    } else {
+      const span: SpanAt = { start: o.defStart, end: o.defEnd };
+      const $match = _Map_get(o.defStart, tops);
+      switch ($match._tag) {
+        case "None": {
+          return [{ name: o.name, span: span, kind: "local" }];
+        }
+        case "Some": {
+          const { value: t } = $match;
+          return t.exported ? ([] as Unused[]) : [{ name: o.name, span: span, kind: "top-level" }];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  }, occurrences);
 };

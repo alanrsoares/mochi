@@ -10,7 +10,6 @@ import {
   _Array_get,
   _Option_map,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _Str_contains,
   _Str_endsWith,
@@ -118,11 +117,13 @@ export const arrowArity: (te: TypeExpr) => number = (te: TypeExpr) => {
 /**
  * Whether a function type takes `()`: a call of it passes no argument.
  */
-export const takesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) =>
-  ((_v) =>
-    _v._tag === "TyArrow" && _v.from._tag === "TyName" && _v.from.name === "unit" ? true : false)(
-    te,
-  );
+export const takesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  if ($match._tag === "TyArrow" && $match.from._tag === "TyName" && $match.from.name === "unit") {
+    return true;
+  }
+  return false;
+};
 /**
  * The parameters of the first call. No JS host takes a `()`, so a `()` is a
  * call of its own: `a -> b -> () -> c` is `(a, b) => () => c` (ADR 0267).
@@ -139,23 +140,27 @@ const callArity: (te: TypeExpr) => number = (te: TypeExpr) => {
     }
   }
 };
-const hostArity$ = (modName: string, te: TypeExpr): number =>
-  ((_v) =>
-    _v[0]._tag === "Some" && _v[0].value.word === "get"
-      ? 1
-      : _v[0]._tag === "Some" && _v[0].value.word === "set"
-        ? 2
-        : _v[0]._tag === "Some" && _v[0].value.word === "send" && _v[1]._tag === "TyArrow"
-          ? (([, { to }]) => 1 + callArity(to))(
-              _v as [
-                Extract<[Option<{ word: string; target: string }>, TypeExpr][0], { _tag: "Some" }>,
-                Extract<
-                  [Option<{ word: string; target: string }>, TypeExpr][1],
-                  { _tag: "TyArrow" }
-                >,
-              ],
-            )
-          : callArity(te))(_tuple(conventionOf(modName), te));
+const hostArity$ = (modName: string, te: TypeExpr): number => {
+  const $match = _tuple(conventionOf(modName), te);
+  if ($match[0]._tag === "Some" && $match[0].value.word === "get") {
+    return 1;
+  }
+  if ($match[0]._tag === "Some" && $match[0].value.word === "set") {
+    return 2;
+  }
+  if (
+    $match[0]._tag === "Some" &&
+    $match[0].value.word === "send" &&
+    $match[1]._tag === "TyArrow"
+  ) {
+    const [, { to }] = $match as [
+      Extract<[Option<{ word: string; target: string }>, TypeExpr][0], { _tag: "Some" }>,
+      Extract<[Option<{ word: string; target: string }>, TypeExpr][1], { _tag: "TyArrow" }>,
+    ];
+    return 1 + callArity(to);
+  }
+  return callArity(te);
+};
 /**
  * The number of arguments in the call that reaches the host. It is less than
  * `arrowArity` when the host returns a function.
@@ -198,45 +203,58 @@ const resultAfter = (n: number, te: TypeExpr): TypeExpr => {
 /**
  * The type in a written `Result<T, HostError>`.
  */
-const okOf: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) =>
-  ((_v) =>
-    _v._tag === "TyApp" &&
-    _v.ctor === "Result" &&
-    _v.args.length === 2 &&
-    _v.args[1]._tag === "TyName" &&
-    _v.args[1].name === "HostError"
-      ? (({ args: [ok] }) => Some(ok) as Option<TypeExpr>)(
-          _v as Extract<TypeExpr, { _tag: "TyApp" }> & {
-            args: [
-              Extract<TypeExpr, { _tag: "TyApp" }>["args"][number],
-              Extract<Extract<TypeExpr, { _tag: "TyApp" }>["args"][number], { _tag: "TyName" }>,
-            ];
-          },
-        )
-      : (None as Option<TypeExpr>))(te);
-const isOption: (te: TypeExpr) => boolean = (te: TypeExpr) =>
-  ((_v) => (_v._tag === "TyApp" && _v.ctor === "Option" && _v.args.length === 1 ? true : false))(
-    te,
-  );
+const okOf: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) => {
+  const $match = te;
+  if (
+    $match._tag === "TyApp" &&
+    $match.ctor === "Result" &&
+    $match.args.length === 2 &&
+    $match.args[1]._tag === "TyName" &&
+    $match.args[1].name === "HostError"
+  ) {
+    const {
+      args: [ok],
+    } = $match as Extract<TypeExpr, { _tag: "TyApp" }> & {
+      args: [
+        Extract<TypeExpr, { _tag: "TyApp" }>["args"][number],
+        Extract<Extract<TypeExpr, { _tag: "TyApp" }>["args"][number], { _tag: "TyName" }>,
+      ];
+    };
+    return Some(ok) as Option<TypeExpr>;
+  }
+  return None as Option<TypeExpr>;
+};
+const isOption: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  if ($match._tag === "TyApp" && $match.ctor === "Option" && $match.args.length === 1) {
+    return true;
+  }
+  return false;
+};
 /**
  * The type `T` that a `lazy` extern of type `Task<T, HostError>` loads.
  */
-export const lazyType: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) =>
-  ((_v) =>
-    _v._tag === "TyApp" &&
-    _v.ctor === "Task" &&
-    _v.args.length === 2 &&
-    _v.args[1]._tag === "TyName" &&
-    _v.args[1].name === "HostError"
-      ? (({ args: [loaded] }) => Some(loaded) as Option<TypeExpr>)(
-          _v as Extract<TypeExpr, { _tag: "TyApp" }> & {
-            args: [
-              Extract<TypeExpr, { _tag: "TyApp" }>["args"][number],
-              Extract<Extract<TypeExpr, { _tag: "TyApp" }>["args"][number], { _tag: "TyName" }>,
-            ];
-          },
-        )
-      : (None as Option<TypeExpr>))(te);
+export const lazyType: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) => {
+  const $match = te;
+  if (
+    $match._tag === "TyApp" &&
+    $match.ctor === "Task" &&
+    $match.args.length === 2 &&
+    $match.args[1]._tag === "TyName" &&
+    $match.args[1].name === "HostError"
+  ) {
+    const {
+      args: [loaded],
+    } = $match as Extract<TypeExpr, { _tag: "TyApp" }> & {
+      args: [
+        Extract<TypeExpr, { _tag: "TyApp" }>["args"][number],
+        Extract<Extract<TypeExpr, { _tag: "TyApp" }>["args"][number], { _tag: "TyName" }>,
+      ];
+    };
+    return Some(loaded) as Option<TypeExpr>;
+  }
+  return None as Option<TypeExpr>;
+};
 const wordsErr$ = (words: string[], modName: string, te: TypeExpr): Option<string> => {
   const kind: string = _Option_mapOr(
     "",
@@ -246,35 +264,53 @@ const wordsErr$ = (words: string[], modName: string, te: TypeExpr): Option<strin
   const result: TypeExpr = resultAfter(hostArity$(modName, te), te);
   const tried: boolean = _Array_contains("try", words);
   const value: Option<TypeExpr> = tried ? okOf(result) : (Some(result) as Option<TypeExpr>);
-  return kind === "lazy" && !eq(words, [] as string[])
-    ? (Some("'lazy' takes no other word: its Task holds the error of the import") as Option<string>)
-    : kind === "lazy" && lazyType(te)._tag === "None"
-      ? (Some(
-          "'lazy' needs the type Task<T, HostError>, where T is what it loads",
-        ) as Option<string>)
-      : kind === "meta" && arrowArity(te) > 0
-        ? (Some("'meta' reads a value, so its type cannot be a function") as Option<string>)
-        : kind === "new" && arrowArity(te) === 0
-          ? (Some("'new' needs the type of a function, like () -> Date") as Option<string>)
-          : _Array_contains("curried", words) && kind !== ""
-            ? (Some(
-                "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
-              ) as Option<string>)
-            : _Option_match(
-                value,
-                () =>
-                  Some(
-                    "'try' needs a signature that returns Result<T, HostError>, where T is what the host returns",
-                  ) as Option<string>,
-                (te1) =>
-                  _Array_contains("nullable", words) && !isOption(te1)
-                    ? (Some(
-                        tried
-                          ? "'try nullable' needs a signature that returns Result<Option<T>, HostError>"
-                          : "'nullable' needs a signature that returns Option<T>",
-                      ) as Option<string>)
-                    : (None as Option<string>),
-              );
+  if (kind === "lazy" && !eq(words, [] as string[])) {
+    return Some(
+      "'lazy' takes no other word: its Task holds the error of the import",
+    ) as Option<string>;
+  } else {
+    if (kind === "lazy" && lazyType(te)._tag === "None") {
+      return Some(
+        "'lazy' needs the type Task<T, HostError>, where T is what it loads",
+      ) as Option<string>;
+    } else {
+      if (kind === "meta" && arrowArity(te) > 0) {
+        return Some("'meta' reads a value, so its type cannot be a function") as Option<string>;
+      } else {
+        if (kind === "new" && arrowArity(te) === 0) {
+          return Some("'new' needs the type of a function, like () -> Date") as Option<string>;
+        } else {
+          if (_Array_contains("curried", words) && kind !== "") {
+            return Some(
+              "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
+            ) as Option<string>;
+          } else {
+            const $match = value;
+            switch ($match._tag) {
+              case "None": {
+                return Some(
+                  "'try' needs a signature that returns Result<T, HostError>, where T is what the host returns",
+                ) as Option<string>;
+              }
+              case "Some": {
+                const { value: te1 } = $match;
+                return _Array_contains("nullable", words) && !isOption(te1)
+                  ? (Some(
+                      tried
+                        ? "'try nullable' needs a signature that returns Result<Option<T>, HostError>"
+                        : "'nullable' needs a signature that returns Option<T>",
+                    ) as Option<string>)
+                  : (None as Option<string>);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 };
 /**
  * Why an extern with these words and this host cannot have the signature `te`,

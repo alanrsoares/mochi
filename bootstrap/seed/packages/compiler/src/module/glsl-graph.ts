@@ -46,39 +46,39 @@ const compileGraphGlsl$ = (graph: Loaded[], name: string, opts: Opts): Result<st
       published: Published;
     }[];
   } = checkGraph(graph, opts);
-  return ((_v) =>
-    _v[0].length === 0 && _v[1]._tag === "Some"
-      ? (([, { value: entry }]) =>
-          _Result_mapErr(
-            (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
-            (($pipe: GlslSource[]) => glslShader($pipe, entry.path, name))(
-              map(
-                (m: {
-                  published: Published;
-                  loaded: Loaded;
-                  imports: ModuleImports;
-                  keys: Map<string, string[]>;
-                  program: {
-                    env: Map<string, Scheme>;
-                    types: TypeAt[];
-                    stmts: Stmt[];
-                    aliases: Map<string, AliasInfo>;
-                    letParams: TypeAt[];
-                    variants: Map<string, VariantInfo>;
-                  };
-                }) => sourceOf(m.published.code),
-                checked.mods,
-              ),
-            ),
-          ))(
-          _v as [
-            [MErr[], Option<Loaded>][0],
-            Extract<[MErr[], Option<Loaded>][1], { _tag: "Some" }>,
-          ],
-        )
-      : (([errors]) => Err(errors) as Result<string, MErr[]>)(_v))(
-    _tuple(checked.errors, _Array_get(length(graph) - 1, graph)),
-  );
+  const $match = _tuple(checked.errors, _Array_get(length(graph) - 1, graph));
+  if ($match[0].length === 0 && $match[1]._tag === "Some") {
+    const [, { value: entry }] = $match as [
+      [MErr[], Option<Loaded>][0],
+      Extract<[MErr[], Option<Loaded>][1], { _tag: "Some" }>,
+    ];
+    return _Result_mapErr(
+      (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
+      (($pipe: GlslSource[]) => glslShader($pipe, entry.path, name))(
+        map(
+          (m: {
+            published: Published;
+            loaded: Loaded;
+            imports: ModuleImports;
+            keys: Map<string, string[]>;
+            program: {
+              env: Map<string, Scheme>;
+              types: TypeAt[];
+              stmts: Stmt[];
+              aliases: Map<string, AliasInfo>;
+              letParams: TypeAt[];
+              variants: Map<string, VariantInfo>;
+            };
+          }) => sourceOf(m.published.code),
+          checked.mods,
+        ),
+      ),
+    );
+  }
+  {
+    const [errors] = $match;
+    return Err(errors) as Result<string, MErr[]>;
+  }
 };
 /**
  * compileGraphGlsl : [Loaded] -> string -> Opts -> Result string [MErr]

@@ -29,11 +29,16 @@ export const commaJoin: <A>(f: (a: A) => string, xs: A[]) => string = _curry(
 /**
  * `{ x }` when the field puns to its own name, else `{ label: pat }`.
  */
-const patField: (f: PatField) => string = (f: PatField) =>
-  ((_v) =>
-    _v._tag === "PBind" && (({ name }) => name === f.label)(_v)
-      ? (({ name }) => f.label)(_v)
-      : `${f.label}: ${pattern(f.pat)}`)(f.pat);
+const patField: (f: PatField) => string = (f: PatField) => {
+  const $match = f.pat;
+  if ($match._tag === "PBind") {
+    const { name } = $match;
+    if (name === f.label) {
+      return f.label;
+    }
+  }
+  return `${f.label}: ${pattern(f.pat)}`;
+};
 const restOf: (rest: Option<Pattern>) => string[] = (rest: Option<Pattern>) => {
   const $match = rest;
   switch ($match._tag) {
@@ -139,11 +144,16 @@ export const ctorText: (c: Ctor) => string = (c: Ctor) => {
  */
 export const tagText: <A>(ctors: ({ tagKey: string } & A)[]) => Option<string> = <A>(
   ctors: ({ tagKey: string } & A)[],
-) =>
-  ((_v) =>
-    _v._tag === "Some" && (({ value: c }) => c.tagKey !== "_tag")(_v)
-      ? (({ value: c }) => Some(`@tag(${strLit(c.tagKey)})`) as Option<string>)(_v)
-      : (None as Option<string>))(_Array_get(0, ctors));
+) => {
+  const $match = _Array_get(0, ctors);
+  if ($match._tag === "Some") {
+    const { value: c } = $match;
+    if (c.tagKey !== "_tag") {
+      return Some(`@tag(${strLit(c.tagKey)})`) as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
 const generics: (params: string[]) => string = (params: string[]) =>
   length(params) === 0 ? "" : `<${_Str_join(", ", params)}>`;
 const typeHeadText$ = (name: string, params: string[]): string => `type ${name}${generics(params)}`;
@@ -164,21 +174,24 @@ const externText$ = (
     map((w: string) => `${w} `, words),
   );
   const head: string = `extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = ${before}`;
-  return ((_v) =>
-    _v._tag === "None"
-      ? `${head}${strLit(module)} ${strLit(imported)}`
-      : _v._tag === "Some" && _v.value.word === "get_index"
-        ? `${head}get_index`
-        : _v._tag === "Some" && _v.value.word === "set_index"
-          ? `${head}set_index`
-          : _v._tag === "Some"
-            ? (({ value: { word, target } }) =>
-                ((second: string) => `${head}${word} ${strLit(target)}${second}`)(
-                  imported === "" ? "" : ` ${strLit(imported)}`,
-                ))(_v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(conventionOf(module));
+  const $match = conventionOf(module);
+  if ($match._tag === "None") {
+    return `${head}${strLit(module)} ${strLit(imported)}`;
+  }
+  if ($match._tag === "Some" && $match.value.word === "get_index") {
+    return `${head}get_index`;
+  }
+  if ($match._tag === "Some" && $match.value.word === "set_index") {
+    return `${head}set_index`;
+  }
+  if ($match._tag === "Some") {
+    const {
+      value: { word, target },
+    } = $match as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
+    const second: string = imported === "" ? "" : ` ${strLit(imported)}`;
+    return `${head}${word} ${strLit(target)}${second}`;
+  }
+  throw new Error("non-exhaustive match");
 };
 /**
  * `extern x : T = "mod" "name"`, or a JS convention, which prints without the

@@ -148,8 +148,14 @@ const lettersFor: <A>(ids: A[]) => Map<A, string> = <A>(ids: A[]) =>
 /**
  * The arguments of one call.
  */
-const callText: (group: HostParam[]) => string = (group: HostParam[]) =>
-  ((_v) => (_v.length === 1 ? (([p]) => `(${p.alone})`)(_v) : groupText(group)))(group);
+const callText: (group: HostParam[]) => string = (group: HostParam[]) => {
+  const $match = group;
+  if ($match.length === 1) {
+    const [p] = $match;
+    return `(${p.alone})`;
+  }
+  return groupText(group);
+};
 const groupText: (group: HostParam[]) => string = (group: HostParam[]) =>
   `(${_Str_join(
     ", ",
@@ -250,53 +256,43 @@ const hostValueType: (t: Ty) => string = (t: Ty) =>
  * The type of the host itself, before `try` and `nullable` change what it
  * returns (ADR 0278).
  */
-const rawType = (words: string[], t: Ty, arity: number): Ty =>
-  ((_v) =>
-    _v[0]._tag === "TyFn" &&
-    (([{ from, to }, n]) => n > 0)(
-      _v as [Extract<[Ty, number][0], { _tag: "TyFn" }>, [Ty, number][1]],
-    )
-      ? (([{ from, to }, n]) => TyFn(from, rawType(words, to, n - 1)))(
-          _v as [Extract<[Ty, number][0], { _tag: "TyFn" }>, [Ty, number][1]],
-        )
-      : _v[0]._tag === "TyCon" &&
-          _v[0].name === "Result" &&
-          _v[0].args.length === 2 &&
-          (([
-            {
-              args: [ok],
-            },
-          ]) => _Array_contains("try", words))(
-            _v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]],
-          )
-        ? (([
-            {
-              args: [ok],
-            },
-          ]) =>
-            rawType(
-              filter((w: string) => w !== "try", words),
-              ok,
-              0,
-            ))(_v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]])
-        : _v[0]._tag === "TyCon" &&
-            _v[0].name === "Option" &&
-            _v[0].args.length === 1 &&
-            (([
-              {
-                args: [value],
-              },
-            ]) => _Array_contains("nullable", words))(
-              _v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]],
-            )
-          ? (([
-              {
-                args: [value],
-              },
-            ]) => TyOneOf([value, tCon("null", [] as Ty[]), tCon("undefined", [] as Ty[])]))(
-              _v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]],
-            )
-          : t)(_tuple(t, arity));
+const rawType = (words: string[], t: Ty, arity: number): Ty => {
+  const $match = _tuple(t, arity);
+  if ($match[0]._tag === "TyFn") {
+    const [{ from, to }, n] = $match as [
+      Extract<[Ty, number][0], { _tag: "TyFn" }>,
+      [Ty, number][1],
+    ];
+    if (n > 0) {
+      return TyFn(from, rawType(words, to, n - 1));
+    }
+  }
+  if ($match[0]._tag === "TyCon" && $match[0].name === "Result" && $match[0].args.length === 2) {
+    const [
+      {
+        args: [ok],
+      },
+    ] = $match as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]];
+    if (_Array_contains("try", words)) {
+      return rawType(
+        filter((w: string) => w !== "try", words),
+        ok,
+        0,
+      );
+    }
+  }
+  if ($match[0]._tag === "TyCon" && $match[0].name === "Option" && $match[0].args.length === 1) {
+    const [
+      {
+        args: [value],
+      },
+    ] = $match as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]];
+    if (_Array_contains("nullable", words)) {
+      return TyOneOf([value, tCon("null", [] as Ty[]), tCon("undefined", [] as Ty[])]);
+    }
+  }
+  return t;
+};
 /**
  * `imported` is the name that the JS module exports, not the Mochi one, and
  * `arity` the number of arguments that the host takes. `default` is a word of

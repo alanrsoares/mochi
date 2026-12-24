@@ -108,56 +108,59 @@ const stubBody = (s: WasmStub, next: Option<WasmStub>): number[] => {
     ),
   );
 };
-const uses: (e: Expr) => [string, number][] = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name }) => [_tuple(name, -1)])(_v)
-      : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
-        ? (({ fn: { name }, args }) =>
-            concat([_tuple(name, length(args))], _Array_flatMap(uses, args)))(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-              origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-            },
-          )
-        : _v._tag === "EPipe" && _v.right._tag === "ERef"
-          ? (({ left, right: { name } }) => concat([_tuple(name, 1)], uses(left)))(
-              _v as Extract<Expr, { _tag: "EPipe" }> & {
-                right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
-              },
-            )
-          : _v._tag === "EPipe" &&
-              _v.right._tag === "ECall" &&
-              _v.right.fn._tag === "ERef" &&
-              _v.right.origin._tag === "None"
-            ? (({
-                left,
-                right: {
-                  fn: { name },
-                  args,
-                },
-              }) =>
-                concat(
-                  concat([_tuple(name, length(args) + 1)], uses(left)),
-                  _Array_flatMap(uses, args),
-                ))(
-                _v as Extract<Expr, { _tag: "EPipe" }> & {
-                  right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
-                    fn: Extract<
-                      Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
-                      { _tag: "ERef" }
-                    >;
-                    origin: Extract<
-                      Extract<
-                        Extract<Expr, { _tag: "EPipe" }>["right"],
-                        { _tag: "ECall" }
-                      >["origin"],
-                      { _tag: "None" }
-                    >;
-                  };
-                },
-              )
-            : _Array_flatMap(uses, children(e)))(e);
+const uses: (e: Expr) => [string, number][] = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    return [_tuple(name, -1)];
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+    const {
+      fn: { name },
+      args,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    return concat([_tuple(name, length(args))], _Array_flatMap(uses, args));
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+    const {
+      left,
+      right: { name },
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+    };
+    return concat([_tuple(name, 1)], uses(left));
+  }
+  if (
+    $match._tag === "EPipe" &&
+    $match.right._tag === "ECall" &&
+    $match.right.fn._tag === "ERef" &&
+    $match.right.origin._tag === "None"
+  ) {
+    const {
+      left,
+      right: {
+        fn: { name },
+        args,
+      },
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+        origin: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["origin"],
+          { _tag: "None" }
+        >;
+      };
+    };
+    return concat(concat([_tuple(name, length(args) + 1)], uses(left)), _Array_flatMap(uses, args));
+  }
+  return _Array_flatMap(uses, children(e));
+};
 /**
  * The stubs of every function that a body in `fns` or an expression in `values`
  * uses as a value, from struct type `envBase` and function index `stubBase` on,

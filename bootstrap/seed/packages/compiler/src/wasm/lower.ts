@@ -122,21 +122,22 @@ const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<string>): Opti
     _v._tag === "EPipe"
       ? (({ left, right, fast, span: sp }) => pipeCall(left, right, fast, sp))(_v)
       : e)(e);
-  return ((_v) =>
-    _v._tag === "ECall" &&
-    _v.fn._tag === "ERef" &&
-    (({ fn: { name: n, span: rsp }, args }) =>
-      _Set_has(spanKey(rsp), free) && eq(_Map_get(n, exts), Some(length(args)) as Option<number>))(
-      _v as Extract<Expr, { _tag: "ECall" }> & {
-        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-      },
-    )
-      ? (({ fn: { name: n, span: rsp }, args }) => Some(c) as Option<Expr>)(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          },
-        )
-      : (None as Option<Expr>))(c);
+  const $match = c;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name: n, span: rsp },
+      args,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    if (
+      _Set_has(spanKey(rsp), free) &&
+      eq(_Map_get(n, exts), Some(length(args)) as Option<number>)
+    ) {
+      return Some(c) as Option<Expr>;
+    }
+  }
+  return None as Option<Expr>;
 };
 const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<string> =>
   _Set_fromArray(
@@ -146,40 +147,40 @@ const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<string> =>
       freeRefs(e, new Set<string>()),
     ),
   );
-const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<string>): Expr =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value._tag === "ECall" && _v.value.fn._tag === "ERef"
-      ? (({
-          value: {
-            fn: { name: n },
-            args,
-            origin,
-            span: csp,
-          },
-        }) =>
-          Ast.ECall(
-            Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
-            [
-              Ast.ECall(
-                Ast.ERef(n, synSpan(csp, 3)),
-                map((a: Expr) => lowerTaskCalls(a, exts, free), args),
-                origin,
-                synSpan(csp, 2),
-              ),
-            ],
-            None as Option<string>,
-            csp,
-          ))(
-          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }> & {
-              fn: Extract<
-                Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>["fn"],
-                { _tag: "ERef" }
-              >;
-            };
-          },
-        )
-      : mapChildren(e, (c: Expr) => lowerTaskCalls(c, exts, free)))(asTaskCall(e, exts, free));
+const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<string>): Expr => {
+  const $match = asTaskCall(e, exts, free);
+  if ($match._tag === "Some" && $match.value._tag === "ECall" && $match.value.fn._tag === "ERef") {
+    const {
+      value: {
+        fn: { name: n },
+        args,
+        origin,
+        span: csp,
+      },
+    } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+      };
+    };
+    return Ast.ECall(
+      Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
+      [
+        Ast.ECall(
+          Ast.ERef(n, synSpan(csp, 3)),
+          map((a: Expr) => lowerTaskCalls(a, exts, free), args),
+          origin,
+          synSpan(csp, 2),
+        ),
+      ],
+      None as Option<string>,
+      csp,
+    );
+  }
+  return mapChildren(e, (c: Expr) => lowerTaskCalls(c, exts, free));
+};
 const taskCallTys = (
   e: Expr,
   exts: Map<string, number>,
@@ -224,24 +225,28 @@ const taskCallTys = (
     _Array_flatMap((c: Expr) => taskCallTys(c, exts, free, env0, tyAt) as TypeAt[], children(e)),
   );
 };
-const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): HookErr[] =>
-  ((_v) =>
-    _v._tag === "Some" && _v.value._tag === "ECall"
-      ? (({ value: { args } }) => _Array_flatMap((a: Expr) => bareTaskRefs(a, exts, free), args))(
-          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
-          },
-        )
-      : ((_v) =>
-          _v._tag === "ERef" && (({ name: n, span: sp }) => _Set_has(spanKey(sp), free))(_v)
-            ? (({ name: n, span: sp }) =>
-                unsupportedAt(
-                  `extern '${n}' that returns a Task, other than called with all its arguments`,
-                  sp,
-                ))(_v)
-            : _Array_flatMap((c: Expr) => bareTaskRefs(c, exts, free), children(e)))(e))(
-    asTaskCall(e, exts, free),
-  );
+const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): HookErr[] => {
+  const $match = asTaskCall(e, exts, free);
+  if ($match._tag === "Some" && $match.value._tag === "ECall") {
+    const {
+      value: { args },
+    } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
+    };
+    return _Array_flatMap((a: Expr) => bareTaskRefs(a, exts, free), args);
+  }
+  const $match$ = e;
+  if ($match$._tag === "ERef") {
+    const { name: n, span: sp } = $match$;
+    if (_Set_has(spanKey(sp), free)) {
+      return unsupportedAt(
+        `extern '${n}' that returns a Task, other than called with all its arguments`,
+        sp,
+      );
+    }
+  }
+  return _Array_flatMap((c: Expr) => bareTaskRefs(c, exts, free), children(e));
+};
 const valuesOf: (stmts: Stmt[]) => Expr[] = (stmts: Stmt[]) =>
   _Array_flatMap((s: Stmt) => {
     const $match = s;
@@ -302,25 +307,22 @@ const lowerProgram$ = (
   }, stmts);
   const opaque: Set<string> = _Set_fromArray(
     concat(
-      _Array_flatMap(
-        (s: Stmt) =>
-          ((_v) =>
-            _v._tag === "SType" &&
-            _v.ctors.length === 0 &&
-            _v.alias._tag === "None" &&
-            _v.aliasType._tag === "None"
-              ? (({ name: n }) => [n])(
-                  _v as Extract<Stmt, { _tag: "SType" }> & {
-                    alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-                    aliasType: Extract<
-                      Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                      { _tag: "None" }
-                    >;
-                  },
-                )
-              : ([] as string[]))(s),
-        stmts,
-      ),
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        if (
+          $match._tag === "SType" &&
+          $match.ctors.length === 0 &&
+          $match.alias._tag === "None" &&
+          $match.aliasType._tag === "None"
+        ) {
+          const { name: n } = $match as Extract<Stmt, { _tag: "SType" }> & {
+            alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+            aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
+          };
+          return [n];
+        }
+        return [] as string[];
+      }, stmts),
       _Array_contains("VNode", declared) ? ([] as string[]) : ["VNode"],
     ),
   );

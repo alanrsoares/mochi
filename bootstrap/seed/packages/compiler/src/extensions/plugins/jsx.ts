@@ -51,7 +51,6 @@ import {
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
-  _Result_match,
   _Str_chars,
   _Str_codeAt,
   _Str_contains,
@@ -133,22 +132,28 @@ import {
 const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] => {
   const minusTok = tokAt(toks, pos);
   const partTok = tokAt(toks, pos + 1);
-  return minusTok.tok._tag === "TMinus" &&
+  if (
+    minusTok.tok._tag === "TMinus" &&
     minusTok.start === acc.span.end &&
     partTok.start === minusTok.end
-    ? ((_v) =>
-        _v._tag === "Ok"
-          ? (({ value: [part, p1] }) =>
-              jxAttrNameFrom(toks, p1, {
-                name: `${acc.name}-${part.name}`,
-                span: { start: acc.span.start, end: part.span.end },
-              }))(_v as Extract<Result<[Name, number], PErr>, { _tag: "Ok" }>)
-          : _v._tag === "Err"
-            ? _tuple(acc, pos)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(expectLabel(toks, pos + 1))
-    : _tuple(acc, pos);
+  ) {
+    const $match = expectLabel(toks, pos + 1);
+    if ($match._tag === "Ok") {
+      const {
+        value: [part, p1],
+      } = $match as Extract<Result<[Name, number], PErr>, { _tag: "Ok" }>;
+      return jxAttrNameFrom(toks, p1, {
+        name: `${acc.name}-${part.name}`,
+        span: { start: acc.span.start, end: part.span.end },
+      });
+    }
+    if ($match._tag === "Err") {
+      return _tuple(acc, pos);
+    }
+    throw new Error("non-exhaustive match");
+  } else {
+    return _tuple(acc, pos);
+  }
 };
 /**
  * `expectLabel` plus any adjacent `-part` continuations.
@@ -351,21 +356,28 @@ const joinLines: (raw: string) => string = (raw: string) => {
     ),
   );
 };
-const entityChar: (name: string) => Option<string> = (name: string) =>
-  ((_v) =>
-    _v === "amp"
-      ? (Some("&") as Option<string>)
-      : _v === "lt"
-        ? (Some("<") as Option<string>)
-        : _v === "gt"
-          ? (Some(">") as Option<string>)
-          : _v === "quot"
-            ? (Some('"') as Option<string>)
-            : _v === "apos"
-              ? (Some("'") as Option<string>)
-              : _v === "nbsp"
-                ? (Some(_Str_fromCode(160)) as Option<string>)
-                : (None as Option<string>))(name);
+const entityChar: (name: string) => Option<string> = (name: string) => {
+  const $match = name;
+  if ($match === "amp") {
+    return Some("&") as Option<string>;
+  }
+  if ($match === "lt") {
+    return Some("<") as Option<string>;
+  }
+  if ($match === "gt") {
+    return Some(">") as Option<string>;
+  }
+  if ($match === "quot") {
+    return Some('"') as Option<string>;
+  }
+  if ($match === "apos") {
+    return Some("'") as Option<string>;
+  }
+  if ($match === "nbsp") {
+    return Some(_Str_fromCode(160)) as Option<string>;
+  }
+  return None as Option<string>;
+};
 const isAlnum: (c: string) => boolean = (c: string) =>
   _Option_exists(
     (n: number) => (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122),
@@ -381,38 +393,47 @@ const isEntityName: (name: string) => boolean = (name: string) => {
  * `text` with its entities decoded, or the name of one that is not known. An
  * `&` that starts no entity is itself.
  */
-const decodeText: (text: string) => Result<string, string> = (text: string) =>
-  ((_v) =>
-    _v.length === 0
-      ? (Ok("") as Result<string, string>)
-      : _v.length >= 1
-        ? (([head, ...rest]) =>
-            reduce(
-              _curry(2, (acc: Result<string, string>, part: string) =>
-                _Result_flatMap(
-                  (done) =>
-                    ((_v) =>
-                      _v.length >= 2 && (([name, next, ...more]) => isEntityName(name))(_v)
-                        ? (([name, next, ...more]) =>
-                            _Option_match(
-                              entityChar(name),
-                              () => Err(name) as Result<string, string>,
-                              (c) =>
-                                Ok(`${done}${c}${_Str_join(";", [next, ...more])}`) as Result<
-                                  string,
-                                  string
-                                >,
-                            ))(_v)
-                        : (Ok(`${done}&${part}`) as Result<string, string>))(_Str_split(";", part)),
-                  acc,
-                ),
-              ),
-              Ok(head) as Result<string, string>,
-              rest,
-            ))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(_Str_split("&", text));
+const decodeText: (text: string) => Result<string, string> = (text: string) => {
+  const $match = _Str_split("&", text);
+  if ($match.length === 0) {
+    return Ok("") as Result<string, string>;
+  }
+  if ($match.length >= 1) {
+    const [head, ...rest] = $match;
+    return reduce(
+      _curry(2, (acc: Result<string, string>, part: string) =>
+        _Result_flatMap((done) => {
+          const $match$ = _Str_split(";", part);
+          if ($match$.length >= 2) {
+            const [name, next, ...more] = $match$;
+            if (isEntityName(name)) {
+              const $match$$ = entityChar(name);
+              switch ($match$$._tag) {
+                case "Some": {
+                  const { value: c } = $match$$;
+                  return Ok(`${done}${c}${_Str_join(";", [next, ...more])}`) as Result<
+                    string,
+                    string
+                  >;
+                }
+                case "None": {
+                  return Err(name) as Result<string, string>;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }
+          }
+          return Ok(`${done}&${part}`) as Result<string, string>;
+        }, acc),
+      ),
+      Ok(head) as Result<string, string>,
+      rest,
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
 /**
  * One token between two tags that is no tag and no hole. `None` is text that
  * is only layout.
@@ -427,23 +448,33 @@ const jsxTextChild: <A>(
     switch ($match._tag) {
       case "TJsxText": {
         const { value: raw } = $match;
-        return ((_v) =>
-          _v === ""
-            ? (Ok(None as Option<SeqElem>) as Result<Option<SeqElem>, PErr>)
-            : ((text) =>
-                _Result_match(
-                  decodeText(text),
-                  (name) =>
-                    errAt(
-                      `unknown entity '&${name};' in JSX text; write the character itself`,
-                      lt,
-                    ) as Result<Option<SeqElem>, PErr>,
-                  (value) =>
-                    Ok(Some(Ast.SEExpr(Ast.EStr(value, spanOf(lt)))) as Option<SeqElem>) as Result<
-                      Option<SeqElem>,
-                      PErr
-                    >,
-                ))(_v))(joinLines(raw));
+        const $match$ = joinLines(raw);
+        if ($match$ === "") {
+          return Ok(None as Option<SeqElem>) as Result<Option<SeqElem>, PErr>;
+        }
+        {
+          const text = $match$;
+          const $match$$ = decodeText(text);
+          switch ($match$$._tag) {
+            case "Ok": {
+              const { value } = $match$$;
+              return Ok(Some(Ast.SEExpr(Ast.EStr(value, spanOf(lt)))) as Option<SeqElem>) as Result<
+                Option<SeqElem>,
+                PErr
+              >;
+            }
+            case "Err": {
+              const { error: name } = $match$$;
+              return errAt(
+                `unknown entity '&${name};' in JSX text; write the character itself`,
+                lt,
+              ) as Result<Option<SeqElem>, PErr>;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
       }
       case "TLt": {
         return strayChar("<", lt) as Result<Option<SeqElem>, PErr>;
@@ -666,19 +697,26 @@ const parseJsxAtom: _Curry<
   ],
   Result<Option<[Expr, number]>, PErr>
 > = _curry(3, parseJsxAtom$);
-const isChildType: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-      ? true
-      : _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
-        ? true
-        : _v._tag === "TyCon" && _v.name === "VNode" && _v.args.length === 0
-          ? true
-          : _v._tag === "TySingleton"
-            ? true
-            : _v._tag === "TyOneOf"
-              ? (({ members }) => _Array_every(isChildType, members))(_v)
-              : false)(t);
+const isChildType: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TyCon" && $match.name === "VNode" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TySingleton") {
+    return true;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Array_every(isChildType, members);
+  }
+  return false;
+};
 const inferJsxArrElems: <A, B, C, D>(
   elements: SeqElem[],
   st: A,
@@ -695,26 +733,25 @@ const inferJsxArrElems: <A, B, C, D>(
       inferMixed: (a: Expr, b: (a: Ty) => boolean, c: A) => Result<[B, A], C>;
       inferExpr: (a: Expr, b: A) => Result<[B, A], C>;
     } & D,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<A, C>)
-        : _v.length >= 1
-          ? (([el, ...rest]) =>
-              ((typed) =>
-                _Result_flatMap(([, st1]: [B, A]) => inferJsxArrElems(rest, st1, api), typed))(
-                ((_v) =>
-                  _v._tag === "SEExpr"
-                    ? (({ expr: child }) => api.inferMixed(child, isChildType, st))(_v)
-                    : _v._tag === "SESpread"
-                      ? (({ expr: items }) => api.inferExpr(items, st))(_v)
-                      : (() => {
-                          throw new Error("non-exhaustive match");
-                        })())(el),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(elements),
+  ) => {
+    const $match = elements;
+    if ($match.length === 0) {
+      return Ok(st) as Result<A, C>;
+    }
+    if ($match.length >= 1) {
+      const [el, ...rest] = $match;
+      const typed = ((_v) =>
+        _v._tag === "SEExpr"
+          ? (({ expr: child }) => api.inferMixed(child, isChildType, st))(_v)
+          : _v._tag === "SESpread"
+            ? (({ expr: items }) => api.inferExpr(items, st))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(el);
+      return _Result_flatMap(([, st1]: [B, A]) => inferJsxArrElems(rest, st1, api), typed);
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const inferJsxChildren: <A, B, C, D>(
   children: Expr[],
@@ -732,25 +769,30 @@ const inferJsxChildren: <A, B, C, D>(
       inferMixed: (a: Expr, b: (a: Ty) => boolean, c: A) => Result<[B, A], C>;
       inferExpr: (a: Expr, b: A) => Result<[B, A], C>;
     } & D,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<A, C>)
-        : _v.length >= 1 && _v[0]._tag === "EArr"
-          ? (([{ elements }, ...rest]) =>
-              _Result_flatMap(
-                (st1: A) => inferJsxChildren(rest, st1, api),
-                inferJsxArrElems(elements, st, api),
-              ))(_v as [Extract<Expr[][number], { _tag: "EArr" }>, ...Expr[]])
-          : _v.length >= 1
-            ? (([child, ...rest]) =>
-                _Result_flatMap(
-                  ([, st1]: [B, A]) => inferJsxChildren(rest, st1, api),
-                  api.inferExpr(child, st),
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(children),
+  ) => {
+    const $match = children;
+    if ($match.length === 0) {
+      return Ok(st) as Result<A, C>;
+    }
+    if ($match.length >= 1 && $match[0]._tag === "EArr") {
+      const [{ elements }, ...rest] = $match as [
+        Extract<Expr[][number], { _tag: "EArr" }>,
+        ...Expr[],
+      ];
+      return _Result_flatMap(
+        (st1: A) => inferJsxChildren(rest, st1, api),
+        inferJsxArrElems(elements, st, api),
+      );
+    }
+    if ($match.length >= 1) {
+      const [child, ...rest] = $match;
+      return _Result_flatMap(
+        ([, st1]: [B, A]) => inferJsxChildren(rest, st1, api),
+        api.inferExpr(child, st),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 /**
  * Walk a row for `label`; open tails / missing labels → None.
@@ -783,15 +825,17 @@ const rowField = (row: Row, label: string): Option<Ty> => {
 };
 const fieldNamed: <A, B>(label: A, fields: ({ name: A } & B)[]) => boolean = _curry(
   2,
-  <A, B>(label: A, fields: ({ name: A } & B)[]) =>
-    ((_v) =>
-      _v.length === 0
-        ? false
-        : _v.length >= 1
-          ? (([f, ...rest]) => eq(f.name, label) || fieldNamed(label, rest))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(fields),
+  <A, B>(label: A, fields: ({ name: A } & B)[]) => {
+    const $match = fields;
+    if ($match.length === 0) {
+      return false;
+    }
+    if ($match.length >= 1) {
+      const [f, ...rest] = $match;
+      return eq(f.name, label) || fieldNamed(label, rest);
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const recordHasAttr = (expr: Expr, label: string): boolean => {
   const $match = expr;
@@ -805,13 +849,14 @@ const recordHasAttr = (expr: Expr, label: string): boolean => {
     }
   }
 };
-const jsxChildCount: (restArgs: Expr[]) => number = (restArgs: Expr[]) =>
-  ((_v) =>
-    _v.length >= 1 && _v[0]._tag === "EArr"
-      ? (([{ elements }]) => length(elements))(
-          _v as [Extract<Expr[][number], { _tag: "EArr" }>, ...Expr[]],
-        )
-      : 0)(restArgs);
+const jsxChildCount: (restArgs: Expr[]) => number = (restArgs: Expr[]) => {
+  const $match = restArgs;
+  if ($match.length >= 1 && $match[0]._tag === "EArr") {
+    const [{ elements }] = $match as [Extract<Expr[][number], { _tag: "EArr" }>, ...Expr[]];
+    return length(elements);
+  }
+  return 0;
+};
 /**
  * Runtime hosts fold h's 3rd arg into props.children. When the component
  * expects that field and the JSX body supplied kids, synthesize it onto the
@@ -868,79 +913,92 @@ export const attrKindType: (kind: string) => Option<Ty> = (kind: string) =>
                   tUnion(map(tLit, _Str_split(",", _Str_slice(5, _Str_length(kind), kind)))),
                 ) as Option<Ty>)
               : (None as Option<Ty>);
-const mismatchHint: (name: string) => Option<string> = (name: string) =>
-  ((_v) =>
-    _v === "class"
-      ? (Some("In JSX, use 'className' instead of 'class'.") as Option<string>)
-      : _v === "for"
-        ? (Some("In JSX, use 'htmlFor' instead of 'for'.") as Option<string>)
-        : _v === "tabindex"
-          ? (Some("In JSX, use 'tabIndex' instead of 'tabindex'.") as Option<string>)
-          : _v === "autofocus"
-            ? (Some("In JSX, use 'autoFocus' instead of 'autofocus'.") as Option<string>)
-            : _v === "autocomplete"
-              ? (Some("In JSX, use 'autoComplete' instead of 'autocomplete'.") as Option<string>)
-              : _v === "readonly"
-                ? (Some("In JSX, use 'readOnly' instead of 'readonly'.") as Option<string>)
-                : _v === "maxlength"
-                  ? (Some("In JSX, use 'maxLength' instead of 'maxlength'.") as Option<string>)
-                  : _v === "minlength"
-                    ? (Some("In JSX, use 'minLength' instead of 'minlength'.") as Option<string>)
-                    : _v === "spellcheck"
-                      ? (Some(
-                          "In JSX, use 'spellCheck' instead of 'spellcheck'.",
-                        ) as Option<string>)
-                      : _v === "contenteditable"
-                        ? (Some(
-                            "In JSX, use 'contentEditable' instead of 'contenteditable'.",
-                          ) as Option<string>)
-                        : _v === "viewbox"
-                          ? (Some("In JSX, use 'viewBox' instead of 'viewbox'.") as Option<string>)
-                          : _v === "strokewidth"
-                            ? (Some(
-                                "In JSX, use 'strokeWidth' instead of 'strokewidth'.",
-                              ) as Option<string>)
-                            : _v === "strokelinecap"
-                              ? (Some(
-                                  "In JSX, use 'strokeLinecap' instead of 'strokelinecap'.",
-                                ) as Option<string>)
-                              : _v === "strokelinejoin"
-                                ? (Some(
-                                    "In JSX, use 'strokeLinejoin' instead of 'strokelinejoin'.",
-                                  ) as Option<string>)
-                                : _v === "onclick"
-                                  ? (Some(
-                                      "In JSX, event handlers are camelCase: use 'onClick' instead of 'onclick'.",
-                                    ) as Option<string>)
-                                  : _v === "onchange"
-                                    ? (Some(
-                                        "In JSX, event handlers are camelCase: use 'onChange' instead of 'onchange'.",
-                                      ) as Option<string>)
-                                    : _v === "oninput"
-                                      ? (Some(
-                                          "In JSX, event handlers are camelCase: use 'onInput' instead of 'oninput'.",
-                                        ) as Option<string>)
-                                      : _v === "onkeydown"
-                                        ? (Some(
-                                            "In JSX, event handlers are camelCase: use 'onKeyDown' instead of 'onkeydown'.",
-                                          ) as Option<string>)
-                                        : _v === "onkeyup"
-                                          ? (Some(
-                                              "In JSX, event handlers are camelCase: use 'onKeyUp' instead of 'onkeyup'.",
-                                            ) as Option<string>)
-                                          : _v === "onsubmit"
-                                            ? (Some(
-                                                "In JSX, event handlers are camelCase: use 'onSubmit' instead of 'onsubmit'.",
-                                              ) as Option<string>)
-                                            : _v === "onfocus"
-                                              ? (Some(
-                                                  "In JSX, event handlers are camelCase: use 'onFocus' instead of 'onfocus'.",
-                                                ) as Option<string>)
-                                              : _v === "onblur"
-                                                ? (Some(
-                                                    "In JSX, event handlers are camelCase: use 'onBlur' instead of 'onblur'.",
-                                                  ) as Option<string>)
-                                                : (None as Option<string>))(name);
+const mismatchHint: (name: string) => Option<string> = (name: string) => {
+  const $match = name;
+  if ($match === "class") {
+    return Some("In JSX, use 'className' instead of 'class'.") as Option<string>;
+  }
+  if ($match === "for") {
+    return Some("In JSX, use 'htmlFor' instead of 'for'.") as Option<string>;
+  }
+  if ($match === "tabindex") {
+    return Some("In JSX, use 'tabIndex' instead of 'tabindex'.") as Option<string>;
+  }
+  if ($match === "autofocus") {
+    return Some("In JSX, use 'autoFocus' instead of 'autofocus'.") as Option<string>;
+  }
+  if ($match === "autocomplete") {
+    return Some("In JSX, use 'autoComplete' instead of 'autocomplete'.") as Option<string>;
+  }
+  if ($match === "readonly") {
+    return Some("In JSX, use 'readOnly' instead of 'readonly'.") as Option<string>;
+  }
+  if ($match === "maxlength") {
+    return Some("In JSX, use 'maxLength' instead of 'maxlength'.") as Option<string>;
+  }
+  if ($match === "minlength") {
+    return Some("In JSX, use 'minLength' instead of 'minlength'.") as Option<string>;
+  }
+  if ($match === "spellcheck") {
+    return Some("In JSX, use 'spellCheck' instead of 'spellcheck'.") as Option<string>;
+  }
+  if ($match === "contenteditable") {
+    return Some("In JSX, use 'contentEditable' instead of 'contenteditable'.") as Option<string>;
+  }
+  if ($match === "viewbox") {
+    return Some("In JSX, use 'viewBox' instead of 'viewbox'.") as Option<string>;
+  }
+  if ($match === "strokewidth") {
+    return Some("In JSX, use 'strokeWidth' instead of 'strokewidth'.") as Option<string>;
+  }
+  if ($match === "strokelinecap") {
+    return Some("In JSX, use 'strokeLinecap' instead of 'strokelinecap'.") as Option<string>;
+  }
+  if ($match === "strokelinejoin") {
+    return Some("In JSX, use 'strokeLinejoin' instead of 'strokelinejoin'.") as Option<string>;
+  }
+  if ($match === "onclick") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onClick' instead of 'onclick'.",
+    ) as Option<string>;
+  }
+  if ($match === "onchange") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onChange' instead of 'onchange'.",
+    ) as Option<string>;
+  }
+  if ($match === "oninput") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onInput' instead of 'oninput'.",
+    ) as Option<string>;
+  }
+  if ($match === "onkeydown") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onKeyDown' instead of 'onkeydown'.",
+    ) as Option<string>;
+  }
+  if ($match === "onkeyup") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onKeyUp' instead of 'onkeyup'.",
+    ) as Option<string>;
+  }
+  if ($match === "onsubmit") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onSubmit' instead of 'onsubmit'.",
+    ) as Option<string>;
+  }
+  if ($match === "onfocus") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onFocus' instead of 'onfocus'.",
+    ) as Option<string>;
+  }
+  if ($match === "onblur") {
+    return Some(
+      "In JSX, event handlers are camelCase: use 'onBlur' instead of 'onblur'.",
+    ) as Option<string>;
+  }
+  return None as Option<string>;
+};
 
 const noJxSuggestions: Hint[] = [] as Hint[];
 const jxTypeErr: <A>(message: string, sp: SpanAt) => Result<A, BoundErr> = _curry(
@@ -1046,90 +1104,108 @@ const inferIntrinsicFields: <A>(
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & A,
     schema: Option<Map<string, string>>,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<St, BoundErr>)
-        : _v.length >= 1
-          ? (([f, ...rest]) =>
-              ((cont: (a: St) => Result<St, BoundErr>) => {
-                const $match = mismatchHint(f.name);
-                switch ($match._tag) {
-                  case "Some": {
-                    const { value: msg } = $match;
-                    return jxTypeErr(msg, exprSpan(f.value)) as Result<St, BoundErr>;
-                  }
+  ) => {
+    const $match = fields;
+    if ($match.length === 0) {
+      return Ok(st) as Result<St, BoundErr>;
+    }
+    if ($match.length >= 1) {
+      const [f, ...rest] = $match;
+      const cont: (a: St) => Result<St, BoundErr> = (st1: St) =>
+        inferIntrinsicFields(tag, rest, st1, api, schema);
+      const $match$ = mismatchHint(f.name);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: msg } = $match$;
+          return jxTypeErr(msg, exprSpan(f.value)) as Result<St, BoundErr>;
+        }
+        case "None": {
+          if (_Str_startsWith("data-", f.name) || _Str_startsWith("aria-", f.name)) {
+            return _Result_flatMap(
+              ([valT, st1]) => cont(noteProp(f, valT, st1)),
+              api.inferExpr(f.value, st),
+            );
+          } else {
+            const $match$$ = schema;
+            switch ($match$$._tag) {
+              case "None": {
+                return _Result_flatMap(
+                  ([valT, st1]) => cont(noteProp(f, valT, st1)),
+                  api.inferExpr(f.value, st),
+                );
+              }
+              case "Some": {
+                const { value: m } = $match$$;
+                const expected: Option<string> = _Option_match(
+                  _Map_get(f.name, m),
+                  () =>
+                    isHandlerName(f.name)
+                      ? (Some("event") as Option<string>)
+                      : (None as Option<string>),
+                  (k) => Some(k) as Option<string>,
+                );
+                const $match$$$ = expected;
+                switch ($match$$$._tag) {
                   case "None": {
-                    return _Str_startsWith("data-", f.name) || _Str_startsWith("aria-", f.name)
-                      ? _Result_flatMap(
-                          ([valT, st1]) => cont(noteProp(f, valT, st1)),
+                    return unknownProp(tag, f.name, f.value, m) as Result<St, BoundErr>;
+                  }
+                  case "Some": {
+                    const { value: kind } = $match$$$;
+                    if (kind === "event") {
+                      return checkHandler(f.name, f.value, st, api, (st1: St) =>
+                        cont(noteProp(f, handlerType, st1)),
+                      );
+                    } else {
+                      if (kind === "any") {
+                        return _Result_flatMap(
+                          ([, st1]) => cont(noteProp(f, tPrim("any"), st1)),
                           api.inferExpr(f.value, st),
-                        )
-                      : _Option_match(
-                          schema,
-                          () =>
-                            _Result_flatMap(
-                              ([valT, st1]) => cont(noteProp(f, valT, st1)),
-                              api.inferExpr(f.value, st),
-                            ),
-                          (m) => {
-                            const expected: Option<string> = _Option_match(
-                              _Map_get(f.name, m),
-                              () =>
-                                isHandlerName(f.name)
-                                  ? (Some("event") as Option<string>)
-                                  : (None as Option<string>),
-                              (k) => Some(k) as Option<string>,
-                            );
-                            const $match$ = expected;
-                            switch ($match$._tag) {
-                              case "None": {
-                                return unknownProp(tag, f.name, f.value, m) as Result<St, BoundErr>;
-                              }
-                              case "Some": {
-                                const { value: kind } = $match$;
-                                return kind === "event"
-                                  ? checkHandler(f.name, f.value, st, api, (st1: St) =>
-                                      cont(noteProp(f, handlerType, st1)),
-                                    )
-                                  : kind === "any"
-                                    ? _Result_flatMap(
-                                        ([, st1]) => cont(noteProp(f, tPrim("any"), st1)),
-                                        api.inferExpr(f.value, st),
-                                      )
-                                    : _Option_match(
-                                        attrKindType(kind),
-                                        () =>
-                                          _Result_flatMap(
-                                            ([, st1]) => cont(st1),
-                                            api.inferExpr(f.value, st),
-                                          ),
-                                        (expectedT) =>
-                                          _Result_flatMap(
-                                            ([valT, st1]) =>
-                                              _Result_flatMap(
-                                                (st2) => cont(noteProp(f, expectedT, st2)),
-                                                api.unify(valT, expectedT, st1, exprSpan(f.value)),
-                                              ),
-                                            api.inferExpr(f.value, st),
-                                          ),
-                                      );
-                              }
-                              default: {
-                                throw new Error("non-exhaustive match");
-                              }
-                            }
-                          },
                         );
+                      } else {
+                        const $match$$$$ = attrKindType(kind);
+                        switch ($match$$$$._tag) {
+                          case "Some": {
+                            const { value: expectedT } = $match$$$$;
+                            return _Result_flatMap(
+                              ([valT, st1]) =>
+                                _Result_flatMap(
+                                  (st2) => cont(noteProp(f, expectedT, st2)),
+                                  api.unify(valT, expectedT, st1, exprSpan(f.value)),
+                                ),
+                              api.inferExpr(f.value, st),
+                            );
+                          }
+                          case "None": {
+                            return _Result_flatMap(
+                              ([, st1]) => cont(st1),
+                              api.inferExpr(f.value, st),
+                            );
+                          }
+                          default: {
+                            throw new Error("non-exhaustive match");
+                          }
+                        }
+                      }
+                    }
                   }
                   default: {
                     throw new Error("non-exhaustive match");
                   }
                 }
-              })((st1: St) => inferIntrinsicFields(tag, rest, st1, api, schema)))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(fields),
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const inferFragmentFields: <A, B, C, D>(
   fields: ({ name: string; value: Expr } & C)[],
@@ -1141,24 +1217,25 @@ const inferFragmentFields: <A, B, C, D>(
     fields: ({ name: string; value: Expr } & C)[],
     st: A,
     api: { inferExpr: (a: Expr, b: A) => Result<[B, A], BoundErr> } & D,
-  ) =>
-    ((_v) =>
-      _v.length === 0
-        ? (Ok(st) as Result<A, BoundErr>)
-        : _v.length >= 1
-          ? (([f, ...rest]) =>
-              f.name === "key"
-                ? _Result_flatMap(
-                    ([, st1]) => inferFragmentFields(rest, st1, api),
-                    api.inferExpr(f.value, st),
-                  )
-                : (jxTypeErr(
-                    `JSX fragments only accept the 'key' prop, got '${f.name}'`,
-                    exprSpan(f.value),
-                  ) as Result<A, BoundErr>))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(fields),
+  ) => {
+    const $match = fields;
+    if ($match.length === 0) {
+      return Ok(st) as Result<A, BoundErr>;
+    }
+    if ($match.length >= 1) {
+      const [f, ...rest] = $match;
+      return f.name === "key"
+        ? _Result_flatMap(
+            ([, st1]) => inferFragmentFields(rest, st1, api),
+            api.inferExpr(f.value, st),
+          )
+        : (jxTypeErr(
+            `JSX fragments only accept the 'key' prop, got '${f.name}'`,
+            exprSpan(f.value),
+          ) as Result<A, BoundErr>);
+    }
+    throw new Error("non-exhaustive match");
+  },
 );
 const unknownTagErr: <A>(tagName: string, sp: SpanAt) => Result<A, BoundErr> = _curry(
   2,
@@ -1192,24 +1269,33 @@ const inferStringTag: <A>(
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & A,
-  ) =>
-    tagName === "Fragment"
-      ? inferFragmentFields(fields, st, api)
-      : _Option_match(
-          _Map_get(tagName, intrinsicElements),
-          () =>
-            _Str_contains("-", tagName)
-              ? inferIntrinsicFields(tagName, fields, st, api, None as Option<Map<string, string>>)
-              : (unknownTagErr(tagName, exprSpan(tagExpr)) as Result<St, BoundErr>),
-          (schema) =>
-            inferIntrinsicFields(
-              tagName,
-              fields,
-              st,
-              api,
-              Some(schema) as Option<Map<string, string>>,
-            ),
-        ),
+  ) => {
+    if (tagName === "Fragment") {
+      return inferFragmentFields(fields, st, api);
+    } else {
+      const $match = _Map_get(tagName, intrinsicElements);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: schema } = $match;
+          return inferIntrinsicFields(
+            tagName,
+            fields,
+            st,
+            api,
+            Some(schema) as Option<Map<string, string>>,
+          );
+        }
+        case "None": {
+          return _Str_contains("-", tagName)
+            ? inferIntrinsicFields(tagName, fields, st, api, None as Option<Map<string, string>>)
+            : (unknownTagErr(tagName, exprSpan(tagExpr)) as Result<St, BoundErr>);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  },
 );
 /**
  * Each attribute of a component tag hovers with the prop type it fills.
@@ -1368,16 +1454,19 @@ const inferJsxCallHook: <A, B>(
     switch ($match._tag) {
       case "Some": {
         const { value: o } = $match;
-        return o === "jsx"
-          ? ((_v) =>
-              _v.length >= 2
-                ? (([tagExpr, propsExpr, ...rest]) =>
-                    _Result_map(
-                      (r: [Ty, St]) => Some(r) as Option<[Ty, St]>,
-                      inferJsxCall(tagExpr, propsExpr, rest, st, api),
-                    ))(_v)
-                : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>))(args)
-          : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>);
+        if (o === "jsx") {
+          const $match$ = args;
+          if ($match$.length >= 2) {
+            const [tagExpr, propsExpr, ...rest] = $match$;
+            return _Result_map(
+              (r: [Ty, St]) => Some(r) as Option<[Ty, St]>,
+              inferJsxCall(tagExpr, propsExpr, rest, st, api),
+            );
+          }
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+        } else {
+          return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+        }
       }
       case "None": {
         return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
@@ -1429,13 +1518,17 @@ const isComponentType: (t: Ty) => boolean = (t: Ty) => {
  * A lambda whose body is parser-synthesized JSX (ADR 0011 §5), for a binding
  * whose return has not pinned to `VNode` yet.
  */
-const jsxBodied: (body: Expr) => boolean = (body: Expr) =>
-  ((_v) =>
-    _v._tag === "ELambda"
-      ? (({ body: inner }) => jsxBodied(inner))(_v)
-      : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "jsx"
-        ? true
-        : false)(body);
+const jsxBodied: (body: Expr) => boolean = (body: Expr) => {
+  const $match = body;
+  if ($match._tag === "ELambda") {
+    const { body: inner } = $match;
+    return jsxBodied(inner);
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "jsx") {
+    return true;
+  }
+  return false;
+};
 const isJsxComponentLambda: (value: Expr) => boolean = (value: Expr) => {
   const $match = value;
   switch ($match._tag) {
@@ -1456,16 +1549,16 @@ const componentPropFieldTs: <A>(
   label: string,
   t: Ty,
   api: { tsType: (a: Ty) => string } & A,
-) => string = _curry(3, <A>(label: string, t: Ty, api: { tsType: (a: Ty) => string } & A) =>
-  ((_v) =>
-    _v._tag === "TyVar"
-      ? isHandlerLabel(label)
-        ? "() => void"
-        : "unknown"
-      : _v._tag === "TyCon" && _v.name === "VNode"
-        ? vnodeTs(api)
-        : api.tsType(t))(t),
-);
+) => string = _curry(3, <A>(label: string, t: Ty, api: { tsType: (a: Ty) => string } & A) => {
+  const $match = t;
+  if ($match._tag === "TyVar") {
+    return isHandlerLabel(label) ? "() => void" : "unknown";
+  }
+  if ($match._tag === "TyCon" && $match.name === "VNode") {
+    return vnodeTs(api);
+  }
+  return api.tsType(t);
+});
 const propFieldsFrom: <A>(
   row: Row,
   api: { tsType: (a: Ty) => string } & A,
@@ -1552,13 +1645,16 @@ const componentPropsParamTs: <A>(
 );
 const extraParamTs: <A>(t: Ty, api: { tsType: (a: Ty) => string } & A) => string = _curry(
   2,
-  <A>(t: Ty, api: { tsType: (a: Ty) => string } & A) =>
-    ((_v) =>
-      _v._tag === "TyVar"
-        ? "unknown"
-        : _v._tag === "TyCon" && _v.name === "VNode"
-          ? vnodeTs(api)
-          : api.tsType(t))(t),
+  <A>(t: Ty, api: { tsType: (a: Ty) => string } & A) => {
+    const $match = t;
+    if ($match._tag === "TyVar") {
+      return "unknown";
+    }
+    if ($match._tag === "TyCon" && $match.name === "VNode") {
+      return vnodeTs(api);
+    }
+    return api.tsType(t);
+  },
 );
 /**
  * Params after `props`, for a component that takes more than one.
@@ -1626,48 +1722,59 @@ const componentBindingTs: <A>(
     value: Expr,
     t: Ty,
     api: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & A,
-  ) =>
-    ((_v) =>
-      _v._tag === "TyCon" && _v.name === "VNode" && _v.args.length === 0
-        ? (Some(vnodeTs(api)) as Option<string>)
-        : isComponentType(t) || isJsxComponentLambda(value)
-          ? (Some(componentSig(t, api)) as Option<string>)
-          : (None as Option<string>))(t),
+  ) => {
+    const $match = t;
+    if ($match._tag === "TyCon" && $match.name === "VNode" && $match.args.length === 0) {
+      return Some(vnodeTs(api)) as Option<string>;
+    }
+    return isComponentType(t) || isJsxComponentLambda(value)
+      ? (Some(componentSig(t, api)) as Option<string>)
+      : (None as Option<string>);
+  },
 );
 
 /**
  * The exact call shape the parser emits; anything else prints as a plain call.
  */
-const jsxShape: (e: Expr) => Option<JsxShape> = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "ECall" &&
-    _v.fn._tag === "ERef" &&
-    _v.fn.name === "h" &&
-    _v.args.length === 3 &&
-    _v.args[1]._tag === "ERecord" &&
-    _v.args[2]._tag === "EArr" &&
-    _v.origin._tag === "Some" &&
-    _v.origin.value === "jsx"
-      ? (({ args: [tag, { fields, spread }, { elements: children }] }) =>
-          Some({
-            tag: tag,
-            fields: fields,
-            spread: spread,
-            children: children,
-          }) as Option<JsxShape>)(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            args: [
-              Extract<Expr, { _tag: "ECall" }>["args"][number],
-              Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ERecord" }>,
-              Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "EArr" }>,
-            ];
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-          },
-        )
-      : (None as Option<JsxShape>))(e);
-const isFragment: (tag: Expr) => boolean = (tag: Expr) =>
-  ((_v) => (_v._tag === "EStr" && _v.value === "Fragment" ? true : false))(tag);
+const jsxShape: (e: Expr) => Option<JsxShape> = (e: Expr) => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "h" &&
+    $match.args.length === 3 &&
+    $match.args[1]._tag === "ERecord" &&
+    $match.args[2]._tag === "EArr" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "jsx"
+  ) {
+    const {
+      args: [tag, { fields, spread }, { elements: children }],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      args: [
+        Extract<Expr, { _tag: "ECall" }>["args"][number],
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ERecord" }>,
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "EArr" }>,
+      ];
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    return Some({
+      tag: tag,
+      fields: fields,
+      spread: spread,
+      children: children,
+    }) as Option<JsxShape>;
+  }
+  return None as Option<JsxShape>;
+};
+const isFragment: (tag: Expr) => boolean = (tag: Expr) => {
+  const $match = tag;
+  if ($match._tag === "EStr" && $match.value === "Fragment") {
+    return true;
+  }
+  return false;
+};
 const jsxTag = (tag: Expr, api: FormatApi): string => {
   const $match = tag;
   switch ($match._tag) {
@@ -1686,16 +1793,20 @@ const jsxHoleD = (open: string, e: Expr, api: FormatApi): Doc =>
  * A valueless attribute parses to `true` spanning its own name, so the name
  * still reads back from the source; an explicit `={true}` does not.
  */
-const jsxAttrD = (name: string, value: Expr, api: FormatApi): Doc =>
-  ((_v) =>
-    _v._tag === "EBool" && _v.value === true
-      ? (({ span: sp }) =>
-          api.sourceText(sp.start, sp.end) === name
-            ? txt(name)
-            : jsxHoleD(`${name}={`, value, api))(_v)
-      : _v._tag === "EStr"
-        ? (({ value: v }) => txt(`${name}=${api.strLit(v)}`))(_v)
-        : jsxHoleD(`${name}={`, value, api))(value);
+const jsxAttrD = (name: string, value: Expr, api: FormatApi): Doc => {
+  const $match = value;
+  if ($match._tag === "EBool" && $match.value === true) {
+    const { span: sp } = $match;
+    return api.sourceText(sp.start, sp.end) === name
+      ? txt(name)
+      : jsxHoleD(`${name}={`, value, api);
+  }
+  if ($match._tag === "EStr") {
+    const { value: v } = $match;
+    return txt(`${name}=${api.strLit(v)}`);
+  }
+  return jsxHoleD(`${name}={`, value, api);
+};
 const jsxOpenD = (tag: string, attrs: Doc[], selfClosing: boolean): Doc =>
   length(attrs) === 0
     ? txt(selfClosing ? `<${tag} />` : `<${tag}>`)
@@ -1732,12 +1843,14 @@ const jsxTextSource = (e: Expr, api: FormatApi): Option<string> => {
   switch ($match._tag) {
     case "EStr": {
       const { span: sp } = $match;
-      return ((_v) =>
-        _v === ">"
-          ? (Some(api.sourceText(sp.start, sp.end)) as Option<string>)
-          : _v === "}"
-            ? (Some(api.sourceText(sp.start, sp.end)) as Option<string>)
-            : (None as Option<string>))(api.sourceText(sp.start - 1, sp.start));
+      const $match$ = api.sourceText(sp.start - 1, sp.start);
+      if ($match$ === ">") {
+        return Some(api.sourceText(sp.start, sp.end)) as Option<string>;
+      }
+      if ($match$ === "}") {
+        return Some(api.sourceText(sp.start, sp.end)) as Option<string>;
+      }
+      return None as Option<string>;
     }
     default: {
       return None as Option<string>;
@@ -1815,15 +1928,19 @@ const jsxChildD = (child: SeqElem, api: FormatApi): JsxChild => {
 /**
  * The break between two ends that meet.
  */
-const jsxBreakD = (before: Edge, after: Edge): Doc =>
-  ((_v) =>
-    _v[0]._tag === "Blank"
-      ? txt("")
-      : _v[1]._tag === "Blank"
-        ? txt("")
-        : _v[0]._tag === "Open" && _v[1]._tag === "Open"
-          ? softline
-          : softWrap)(_tuple(before, after));
+const jsxBreakD = (before: Edge, after: Edge): Doc => {
+  const $match = _tuple(before, after);
+  if ($match[0]._tag === "Blank") {
+    return txt("");
+  }
+  if ($match[1]._tag === "Blank") {
+    return txt("");
+  }
+  if ($match[0]._tag === "Open" && $match[1]._tag === "Open") {
+    return softline;
+  }
+  return softWrap;
+};
 /**
  * The break next to the tag around the children: a text there takes a line of
  * its own.

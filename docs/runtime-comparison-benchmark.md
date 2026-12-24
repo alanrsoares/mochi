@@ -83,6 +83,10 @@ Read the emitted code of each workload in the recorded JSON.
   fields ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)). Before that it
   called the structural `eq`, which walks the keys at run time, and took 21x and 26x the JS
   time.
+- **Match an optional field:** in the recorded run, the match is a call of a closure. A match
+  at the end of a function is now statements
+  ([ADR 0285](adr/0285-a-tail-match-prints-as-statements.md)). In a direct comparison of the
+  old and the new output, the time on Bun fell from 218 to 90.5, and on Node from 84.0 to 81.6.
 - **Scan a string:** a loop that switches on `Str.codeAt` matches the raw character code
   ([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)). Before that it made an
   `Option` and a step object for each character, and took 20x and 9.2x the JS time.
@@ -106,6 +110,9 @@ Read the emitted code of each workload in the recorded JSON.
 - **Sum in a tail loop:** a `loop` with a tail switch against a `for` loop.
 - **Match an optional field** and **Compare records with ==:** a shared host loop calls one
   small function, so the function is measured and not the loop.
+- **Match with a guard** and **Match nested patterns:** the arms are tested in order
+  ([ADR 0285](adr/0285-a-tail-match-prints-as-statements.md)). They are newer than the
+  recorded run, so the tables do not have them.
 - **Record pipeline:** filter, dedupe, normalize a missing amount and sum. Both sides use
   the same stages and make the intermediate arrays.
 - **Chain Result steps:** two steps that can fail, then a map. The handwritten code returns
