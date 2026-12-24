@@ -49,7 +49,7 @@ const documentOf = (title: string, summary: string, body: string): string => `<!
   </head>
   <body class="min-h-screen antialiased">
     ${body}
-    <script type="module" src="/src/manual-main.tsx"></script>
+    <script type="module" src="/src/manual-main.mochi"></script>
   </body>
 </html>
 `;

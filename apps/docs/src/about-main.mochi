@@ -1,0 +1,6 @@
+"use open"
+
+import { mountPage } from "./lib/site"
+import { AboutPage } from "./pages/AboutPage"
+
+mountPage(<AboutPage />)

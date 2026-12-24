@@ -1,0 +1,56 @@
+"use open"
+
+// The script of the landing page and of the manual. The text is in the HTML; this adds the
+// header and the copy buttons.
+import { copyText } from "@mochi/web/clipboard"
+import {
+  append,
+  attribute,
+  createElement,
+  document,
+  getElementById,
+  onClick,
+  selectAll,
+  selectIn,
+  setAttribute,
+  setTextContent,
+  textContent
+} from "@mochi/web/dom"
+import { after } from "@mochi/web/time"
+import { SiteHeader } from "./components/SiteChrome"
+import { initColorScheme } from "./lib/color-scheme"
+
+extern render<E> : VNode -> E -> () = "preact" "render"
+
+let showHeader = root => {
+  let current = attribute(root, "data-current") |> Option.unwrapOr("");
+  setTextContent(root, "");
+  setAttribute(root, "class", "contents");
+  render(<SiteHeader current={current} wide={false} />, root)
+}
+
+let addCopyButton = sample => {
+  let code = selectIn(sample, "code") |> Option.mapOr("", textContent);
+  let button = createElement(document(), "button");
+  let show = text => {
+    setTextContent(button, text);
+    ignore(after(1500, () => setTextContent(button, "Copy")))
+  };
+  let copy = copyText(code)
+    |> Task.map(_ => show("Copied"))
+    |> Task.mapErr(_ => show("Copy failed"));
+  setAttribute(button, "type", "button");
+  setAttribute(
+    button,
+    "class",
+    "py-2 text-fur-deep underline-offset-4 hover:underline"
+  );
+  setTextContent(button, "Copy");
+  onClick(button, () => ignore(Task.run(copy)));
+  selectIn(sample, "[data-actions]")
+    |> Option.mapOr((), actions => append(actions, button))
+}
+
+initColorScheme()
+getElementById(document(), "site-header") |> Option.mapOr((), showHeader)
+selectAll(document(), ".manual-sample") |> Array.forEach(addCopyButton)
