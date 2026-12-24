@@ -1,7 +1,7 @@
 /** The script of the landing page and of the manual. The text is in the HTML; this adds the header and the copy buttons. */
 import { render } from "preact";
 import { SiteHeader } from "./components/SiteChrome.mochi";
-import { initColorScheme } from "./lib/color-scheme";
+import { initColorScheme } from "./lib/color-scheme.mochi";
 
 initColorScheme();
 

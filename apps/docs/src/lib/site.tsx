@@ -3,7 +3,7 @@
  */
 import { render, type VNode } from "preact";
 import "../index.css";
-import { initColorScheme } from "./color-scheme";
+import { initColorScheme } from "./color-scheme.mochi";
 
 export const mountPage = (page: VNode): void => {
   initColorScheme();

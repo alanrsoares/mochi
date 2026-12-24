@@ -12,15 +12,14 @@ import { compile, compileTargets, formatError } from "@mochi/compiler";
 import { type CompilerDiagnostic, checkGraph } from "@mochi/compiler/graph";
 import { isErr } from "@onrails/result";
 import * as prettier from "prettier";
-import { highlightMochiCode } from "../src/lib/highlight.mochi";
-import { highlightJsCode, type TokenSpan } from "../src/lib/highlight-js";
-import { encodeSharedCode } from "../src/lib/shared-code";
+import { highlightJsCode, highlightMochiCode, type SpanTok } from "../src/lib/highlight.mochi";
+import { encodeSharedCode } from "../src/lib/shared-code.mochi";
 import type { Fence } from "./markdown";
 
 export type Sample = {
   readonly label: string;
-  readonly code: readonly TokenSpan[];
-  readonly output: readonly TokenSpan[];
+  readonly code: readonly SpanTok[];
+  readonly output: readonly SpanTok[];
   readonly error: string;
   readonly playgroundHref: string;
 };
@@ -34,16 +33,16 @@ const LABELS: Readonly<Record<string, string>> = {
   json: "JSON",
 };
 
-const plain = (text: string): readonly TokenSpan[] => [{ text, kind: "plain", start: -1 }];
+const plain = (text: string): readonly SpanTok[] => [{ text, kind: "plain", start: -1 }];
 
-const highlight = (language: string, code: string): readonly TokenSpan[] =>
+const highlight = (language: string, code: string): readonly SpanTok[] =>
   language.startsWith("mochi")
     ? highlightMochiCode(code)
     : /^(js|ts|tsx|json)$/.test(language)
       ? highlightJsCode(code)
       : plain(code);
 
-export type Target = { readonly id: string; readonly label: string; readonly code: TokenSpan[] };
+export type Target = { readonly id: string; readonly label: string; readonly code: SpanTok[] };
 
 /** Each text output of the compiler for `code`, as the landing page shows them. */
 export const targetsOf = async (code: string): Promise<readonly Target[]> => {

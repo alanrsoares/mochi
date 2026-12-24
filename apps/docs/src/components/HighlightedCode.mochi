@@ -3,6 +3,7 @@
 // The coloured text of the playground, on one glyph grid with the editor. Bold and
 // italic change the width of a letter there, so this uses only the colour of a token.
 import {
+  highlightJsCode,
   highlightMochiCode,
   splitSpansIntoLines,
   tokenClass
@@ -18,8 +19,6 @@ export type Props = {
   errorSpans: [ErrorSpan],
   lineHeightPx: number
 }
-
-extern highlightJsCode : string -> [Span] = "../lib/highlight-js" "highlightJsCode"
 
 let colorOf = kind =>
   tokenClass(kind)

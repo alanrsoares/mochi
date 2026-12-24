@@ -1,0 +1,38 @@
+// The layout of the emitted code that the playground shows. The compiler does not wrap a
+// long line, and a reader needs that.
+//
+// The rest of the repository uses Biome, but its WebAssembly build is 37 MB. The standalone
+// Prettier with the TypeScript parser is about 300 KB after gzip, and it loads at the first
+// use. The TypeScript parser also reads plain JavaScript, so there is one set of plugins.
+extern type Prettier
+extern type Plugin
+type Options = {
+  parser: string,
+  plugins: [Plugin],
+  printWidth: number,
+  semi: bool
+}
+
+extern standalone : Task<Prettier, HostError> = lazy "prettier/standalone"
+extern estree : Task<Plugin, HostError> = lazy "prettier/plugins/estree"
+extern typescript : Task<Plugin, HostError> = lazy "prettier/plugins/typescript"
+extern format : Prettier -> string -> Options -> Promise<string> = send "format"
+extern trimEnd : string -> string = send "trimEnd"
+
+let formatted = source =>
+  let! prettier = standalone in
+  let! plugins = Task.all([estree, typescript]) in
+    Task.fromPromise(() =>
+      prettier->format(
+        source,
+        { parser: "typescript", plugins, printWidth: 88, semi: true }
+      ))
+
+/// The source with a new layout. It is the source as it was when the formatter does not
+/// load or cannot read it, so the layout never stops the playground.
+export let pretty : string -> Task<string, string> = source =>
+  Str.trim(source) == ""
+    ? Task.of(source)
+    : formatted(source)
+      |> Task.map(trimEnd)
+      |> Task.recover(_ => Task.of(source))

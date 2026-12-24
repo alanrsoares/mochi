@@ -1,8 +1,16 @@
 "use open"
 
-// Tokens to coloured spans. The JavaScript highlighter is in highlight-js.ts, because it
-// needs a regular expression.
-extern lex<A, B> : string -> Result<A, B> = "./lex-tokens" "lexTokens"
+// Source text to coloured spans, for Mochi and for JavaScript.
+extern type Tok
+extern type LexError
+type Located = { tok: Tok, start: number, end: number }
+extern lex : string -> Result<[Located], LexError> = "@mochi/compiler/syntax" "lex"
+extern tagOf : Tok -> string = get "_tag"
+extern nameOf : Tok -> string = get "value"
+
+/// A lexer token as the highlighter reads it. `TLet` has the tag `let`, and only an
+/// `id` has a value.
+type Token = { tag: string, value: string, start: number, end: number }
 
 /// Closed token shape — pins bootstrap/TS schemes (open-row link mismatch
 /// under Array.append([]) / spread, same class as packages/compiler/src/infer/scc.mochi ADR note).
@@ -84,40 +92,100 @@ let plainSpan = (text, start) => { text, kind: "plain", start }
 let gapSpan = text =>
   { text, kind: Str.contains("//", text) ? "comment" : "plain", start: -1 }
 
-let highlightGo = (code, tokens, i, curPos, spans) =>
+let toToken : Located -> Token = ({ tok, start, end }) =>
+  let name = tagOf(tok) in
+  let tag = Str.toLower(Str.slice(1, Str.length(name), name)) in
+    { tag, value: tag == "id" ? nameOf(tok) : "", start, end }
+
+/// The lexer gives each text part of `"a ${b} c"` the span of the whole string. Here a
+/// part goes from the token before it to the token after it, so the spans do not overlap.
+let templatePart : [Token] -> Token -> number -> Token = (all, token, i) =>
+  let isMiddle = token.tag == "tmplmid" in
+  let start = isMiddle || token.tag == "tmplend"
+    ? Array.get(i - 1, all) |> Option.mapOr(token.start, t => t.end)
+    : token.start in
+  let end = isMiddle || token.tag == "tmplstart"
+    ? Array.get(i + 1, all) |> Option.mapOr(token.end, t => t.start)
+    : token.end in
+    { ...token, start, end }
+
+let highlightGo : string -> [Token] -> number -> number -> [SpanTok] -> [SpanTok] = (code, tokens, i, curPos, spans) =>
   loop (j = i, pos = curPos, acc = spans) {
     switch Array.get(j, tokens) {
       | None => pos < Str.length(code)
           ? [...acc, gapSpan(Str.slice(pos, Str.length(code), code))]
           : acc
-      | Some(t) => let spans1 = t.span.start > pos
-          ? [...acc, gapSpan(Str.slice(pos, t.span.start, code))]
+      | Some(t) => let spans1 = t.start > pos
+          ? [...acc, gapSpan(Str.slice(pos, t.start, code))]
           : acc in
-        let value = t.t == "id" ? t.v : "" in
         let prevTag = switch Array.get(j - 1, tokens) {
-          | Some(p) => p.t == "id" && p.v == "let" ? "let" : p.t
+          | Some(p) => p.value == "let" ? "let" : p.tag
           | None => ""
         } in
         let nextTag = switch Array.get(j + 1, tokens) {
-          | Some(n) => n.t
+          | Some(n) => n.tag
           | None => ""
         } in
         let spans2 = [
           ...spans1,
           {
-            text: Str.slice(t.span.start, t.span.end, code),
-            kind: tokenKindFromLexTag(t.t, value, prevTag, nextTag),
-            start: t.span.start
+            text: Str.slice(t.start, t.end, code),
+            kind: tokenKindFromLexTag(t.tag, t.value, prevTag, nextTag),
+            start: t.start
           }
         ] in
-          recur(j + 1, t.span.end, spans2)
+          recur(j + 1, t.end, spans2)
     }
   }
 
 export let highlightMochiCode = code => switch lex(code) {
   | Err(_) => [plainSpan(code, -1)]
-  | Ok(tokens) => highlightGo(code, tokens, 0, 0, [])
+  | Ok(located) => let tokens = map(toToken, located) in
+      highlightGo(
+        code,
+        Array.mapIndexed(templatePart(tokens), tokens),
+        0,
+        0,
+        []
+      )
 }
+
+/// Each group of `jsToken` is one kind of token, in the order of `jsKinds`.
+let jsToken = Regex.make(
+  "(\\/\\/.*$|\\/\\*[\\s\\S]*?\\*\\/)|([\"'`].*?[\"'`])|\\b(const|let|var|function|return|export|default|import|from|if|else|typeof|type|interface|null|undefined|true|false|as|readonly|declare)\\b|\\b([A-Z][A-Za-z0-9_]*)\\b|(\\d+\\.?\\d*)|([=><!+\\-*/%&|:]+)|([{}()[\\];,])",
+  "gm"
+)
+let jsKinds = [
+  "comment",
+  "string",
+  "keyword",
+  "type",
+  "number",
+  "operator",
+  "punctuation"
+]
+
+export let highlightJsCode : string -> [SpanTok] = code =>
+  let matches = Regex.findAll(jsToken, code) in
+  let textFrom = (pos, end) =>
+    pos < end ? [plainSpan(Str.slice(pos, end, code), -1)] : [] in
+    loop (i = 0, pos = 0, acc = []) {
+      switch Array.get(i, matches) {
+        | None => [...acc, ...textFrom(pos, Str.length(code))]
+        | Some(m) => let kind = Array.findIndex(Option.isSome, m.groups)
+            |> Option.flatMap(k => Array.get(k, jsKinds))
+            |> Option.unwrapOr("plain") in
+            recur(
+              i + 1,
+              m.index + Str.length(m.text),
+              [
+                ...acc,
+                ...textFrom(pos, m.index),
+                { text: m.text, kind, start: m.index }
+              ]
+            )
+      }
+    }
 
 /// Push a split fragment onto the line grid. `p > 0` starts a new line;
 /// empty `part` still carries a zero-length token (avoids bare `[]`).

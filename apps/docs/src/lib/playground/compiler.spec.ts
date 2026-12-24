@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { compileTargets } from "@mochi/compiler";
 import { preactDtsTypeNames } from "@mochi/plugin-preact";
 import { readRepo } from "@mochi/test-support";
-import { pretty } from "../pretty";
+import { unwrapOk } from "@onrails/result";
+import { pretty } from "../pretty.mochi";
 import type { CompileWorkerRequest } from "./compile.worker";
 import { compileSyncTask } from "./compile-sync";
 import { createPlaygroundCompiler } from "./compiler";
@@ -21,9 +22,9 @@ describe("playground compile Task (ADR 0006)", () => {
     expect(result._tag).toBe("Ok");
     if (expected._tag !== "Ok" || result._tag !== "Ok") return;
     expect(result.value).toMatchObject({
-      js: await pretty(expected.value.js),
-      ts: await pretty(expected.value.ts),
-      dts: await pretty(expected.value.dts),
+      js: unwrapOk(await pretty(expected.value.js)()),
+      ts: unwrapOk(await pretty(expected.value.ts)()),
+      dts: unwrapOk(await pretty(expected.value.dts)()),
     });
     expect(result.value.ts).toContain('from "@mochi/compiler/runtime"');
   });

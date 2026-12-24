@@ -1,5 +1,18 @@
 "use open"
 
+import {
+  document,
+  mediaMatches,
+  onMediaChange,
+  onStorage,
+  rootElement,
+  setAttribute,
+  setProperty,
+  storedText,
+  storeText,
+  styleOf
+} from "@mochi/web/dom"
+
 export let COLOR_SCHEME_KEY = "mochi-color-scheme"
 
 export type ColorSchemePref = "system" | "light" | "dark"
@@ -29,4 +42,46 @@ export let prefIcon = pref => switch pref {
   | "system" => "monitor"
   | "light" => "sun"
   | _ => "moon"
+}
+
+let darkQuery = "(prefers-color-scheme: dark)"
+
+/// The stored preference, or "system" when there is none or the browser refuses it.
+export let readPref = () =>
+  storedText(COLOR_SCHEME_KEY)
+    |> Result.unwrapOr(None)
+    |> Option.flatMap(v => isPref(v) ? Some(v) : None)
+    |> Option.unwrapOr("system")
+
+export let resolveScheme = pref =>
+  resolveSchemeWithSystem(pref, mediaMatches(darkQuery))
+
+let applyScheme = pref =>
+  let resolved = resolveScheme(pref) in
+  let root = rootElement(document()) in
+    do {
+      setAttribute(root, "data-theme", resolved);
+      setProperty(styleOf(root), "color-scheme", resolved)
+    }
+
+/// A browser that refuses the storage still shows the scheme until the page closes.
+export let setPref = pref => {
+  ignore(storeText(COLOR_SCHEME_KEY, pref));
+  applyScheme(pref)
+}
+
+/// Runs `run` when another tab changes the preference, until the cleanup runs.
+export let onPrefChange = run =>
+  onStorage(key =>
+    Option.mapOr(true, k => k == COLOR_SCHEME_KEY, key) ? run() : ())
+
+/// Shows the stored preference, and follows the system and the other tabs while the page
+/// is open.
+export let initColorScheme = () => {
+  applyScheme(readPref());
+  ignore(
+    onMediaChange(darkQuery, () =>
+      readPref() == "system" ? applyScheme("system") : ())
+  );
+  ignore(onPrefChange(() => applyScheme(readPref())))
 }
