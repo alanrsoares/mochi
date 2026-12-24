@@ -50,7 +50,7 @@ Subtraction is the exception: `(- 2)` is the number minus two.
 
 ### Operators on vectors
 
-`+`, `-` and `*` also work on points and colours: records of numbers with the fields `x, y`, `x, y, z` or `x, y, z, w`. Each field gets the operator.
+`+`, `-`, `*` and `/` also work on points and colours: records of numbers with the fields `x, y`, `x, y, z` or `x, y, z, w`. Each field gets the operator.
 
 ```mochi
 type Point = { x: number, y: number }
@@ -64,6 +64,16 @@ let later = move(start, speed, 2) // => { x: 21, y: 2 }
 ```
 
 Write the types of the parameters. Without a type, an operand is a number.
+
+Read several fields at once with their letters. In an update, the same letters write them.
+
+```mochi
+type Place = { x: number, y: number, z: number }
+let home : Place = { x: 1, y: 2, z: 3 }
+
+let ground = home.xz // => { x: 1, y: 3 }
+let moved = { ...home, xz: ground * 10 } // => { x: 10, y: 2, z: 30 }
+```
 
 ### Named arguments
 

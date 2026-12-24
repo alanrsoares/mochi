@@ -75,7 +75,14 @@ import {
   zonk
 } from "./types.mochi"
 import * as Types from "./types.mochi"
-import { vectorFields, vectorMark, vectorOps, vectorTy } from "./vectors.mochi"
+import {
+  isSwizzle,
+  swizzleTy,
+  vectorFields,
+  vectorMark,
+  vectorOps,
+  vectorTy
+} from "./vectors.mochi"
 
 // loop params: inits infer in the OUTER ctx; each binds monomorphic —
 // `recur` rebinds them, so generalizing would let iterations disagree. Each
@@ -322,7 +329,7 @@ let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) =>
   let? (fnT, st1) = ctx->inferExpr(fn, st) in
     ctx->inferAppliedAt(fn, fnT, args, false, st1)
 
-// The operands of `+`, `-` and `*`. A vector stays as it is, and every other
+// The operands of `+`, `-`, `*` and `/`. A vector stays as it is, and every other
 // operand is a `number`, as the type of the operator says.
 let inferOperands = (ctx: Env.Ctx, fnT, args, st: Types.St) => switch args {
   | [] => Ok(([], st))
@@ -345,7 +352,7 @@ let inferOperands = (ctx: Env.Ctx, fnT, args, st: Types.St) => switch args {
       Ok(([{ ty: found, sp, fields, known }, ...operands], st4))
 }
 
-// `+`, `-` and `*` on two numbers, on two vectors with the same fields, or on a
+// `+`, `-`, `*` and `/` on two numbers, on two vectors with the same fields, or on a
 // vector and a number (ADR 0281). An operand of an unknown type is a number, but
 // next to a vector it could be either, so there the program must say it.
 let inferArith = (ctx: Env.Ctx, e, fn, fnT, args, st: Types.St) =>
@@ -614,6 +621,55 @@ let inferRecordRow = (ctx: Env.Ctx, fields, st: Types.St) => switch fields {
       Ok((rExtend(f.name, ft, restRow), st2))
 }
 
+// Each field of an update of a vector. A swizzle takes a vector (ADR 0282), and
+// `written` has the letters that the fields before this one write.
+let inferVectorWrites = (ctx: Env.Ctx, known, written, fields, st: Types.St) => switch fields {
+  | [] => Ok(st)
+  | [f, ...rest] => let letters = Str.split("", f.name) in
+    let want = Str.length(f.name) == 1 && Str.contains(f.name, known)
+      ? Some(tNumber)
+      : swizzleTy(known, f.name) in
+      switch (want, letters |> Array.find(l => Str.contains(l, written)), Array.length(Array.dedupe(letters)) == Array.length(letters)) {
+        | (None, _, _) => Err(
+            typeErr("record missing field '${f.name}'", f.nameSpan)
+          )
+        | (Some(t), None, true) => let? (got, st1) = ctx->inferExpr(
+            f.value,
+            st
+          ) in
+          let? st2 = ctx->unifyAt(t, got, st1, exprSpan(f.value)) in
+            ctx->inferVectorWrites(known, written ++ f.name, rest, st2)
+        | _ => Err(
+            typeErr("'${f.name}' writes a field a second time", f.nameSpan)
+          )
+      }
+}
+
+// `{ ...base, f: v }`: the base must already carry each listed field at its value's
+// type (extra base fields flow through the fresh tail). Result type = base type:
+// fields are replaced in-kind, so a wrong-typed value or a field absent from a
+// closed base fails to unify.
+let inferUpdate = (ctx: Env.Ctx, base, fields, sp, st: Types.St) =>
+  let? (row, st1) = ctx->inferRecordRow(fields, st) in
+  let? (baseT, st2) = ctx->inferExpr(base, st1) in
+  let (tailVar, st3) = freshRowVar(st2) in
+  let? st4 = ctx->unifyAt(baseT, tRecord(rWithTail(row, tailVar)), st3, sp) in
+    Ok((baseT, st4))
+
+// An update with a field such as `xz` writes a swizzle when the base is a vector.
+let inferSwizzleUpdate = (ctx: Env.Ctx, e, base, fields, sp, st: Types.St) =>
+  let? (baseT, st1) = ctx->inferExpr(base, st) in
+    switch vectorFields(zonk(baseT, st1)) {
+      | None => ctx->inferUpdate(base, fields, sp, st)
+      | Some(known) => let? st2 = ctx->inferVectorWrites(
+          known,
+          "",
+          fields,
+          st1
+        ) in
+          Ok((baseT, mark(e, "update", st2)))
+    }
+
 // Rebuild a closed row (ending `RowEmpty`) onto a different tail — reuses the
 // (label, fieldType) pairs a record literal already inferred rather than
 // re-inferring field values a second time. Used by the update-typing case
@@ -655,9 +711,12 @@ let inferFieldAccess = (ctx: Env.Ctx, field, target, name, sp, st: Types.St) =>
           | Some((ft, optional)) => optional
               ? Ok((tCon("Option", [ft]), mark(field, "optional", st1)))
               : Ok((ft, st1))
-          | None => rowEndsEmpty(row)
-              ? Err(typeErr("record missing field '${name}'", sp))
-              : ctx->inferDuckField(targetT, name, sp, st1)
+          | None => switch vectorFields(zonked) |> Option.flatMap(fields => swizzleTy(fields, name)) {
+              | Some(t) => Ok((t, mark(field, "swizzle", st1)))
+              | None => rowEndsEmpty(row)
+                  ? Err(typeErr("record missing field '${name}'", sp))
+                  : ctx->inferDuckField(targetT, name, sp, st1)
+            }
         }
       | _ => ctx->inferDuckField(targetT, name, sp, st1)
     }
@@ -937,21 +996,9 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
   | Ast.ERecord(fields, spread, sp) => switch spread {
       | None => let? (row, st1) = ctx->inferRecordRow(fields, st) in
           Ok((tRecord(row), st1))
-      | Some(spreadExpr) =>
-        // Update (`{ ...base, f: v }`): the base must already carry each listed
-        // field at its value's type (extra base fields flow through the fresh
-        // tail). Result type = base type — fields are replaced in-kind, so a
-        // wrong-typed value or a field absent from a closed base fails to unify.
-        let? (row, st1) = ctx->inferRecordRow(fields, st) in
-        let? (baseT, st2) = ctx->inferExpr(spreadExpr, st1) in
-        let (tailVar, st3) = freshRowVar(st2) in
-        let? st4 = ctx->unifyAt(
-          baseT,
-          tRecord(rWithTail(row, tailVar)),
-          st3,
-          sp
-        ) in
-          Ok((baseT, st4))
+      | Some(base) => fields |> Array.some(f => isSwizzle(f.name))
+          ? ctx->inferSwizzleUpdate(e, base, fields, sp, st)
+          : ctx->inferUpdate(base, fields, sp, st)
     }
   | Ast.EField(target, name, _, sp) => switch target {
       | Ast.ERef(tname, _) => Map.has(tname, ctx.ns) && !Map.has(tname, ctx.env)

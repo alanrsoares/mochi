@@ -31,17 +31,21 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_dedupe,
+  _Array_dedupeBy,
   _Array_every,
   _Array_find,
   _Array_get,
   _Array_prepend,
   _Array_reverse,
   _Array_some,
+  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_flatMap,
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
@@ -52,11 +56,15 @@ import {
   _Result_mapErr,
   _Result_match,
   _Set_has,
+  _Str_contains,
+  _Str_length,
+  _Str_split,
   _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -71,6 +79,7 @@ import {
   _pPut,
   _pSame,
   _tuple,
+  concat,
   eq,
   filter,
   length,
@@ -135,7 +144,7 @@ import {
   zonk,
 } from "./types";
 import * as Types from "./types";
-import { vectorFields, vectorMark, vectorOps, vectorTy } from "./vectors";
+import { isSwizzle, swizzleTy, vectorFields, vectorMark, vectorOps, vectorTy } from "./vectors";
 const inferLoopParamsFrom = (
   ctx: Ctx,
   params: LoopParam[],
@@ -1155,6 +1164,100 @@ const inferRecordRow = (ctx: Ctx, fields: Field[], st: St): Result<[Row, St], IE
         : (() => {
             throw new Error("non-exhaustive match");
           })())(fields);
+const inferVectorWrites = (
+  ctx: Ctx,
+  known: string,
+  written: string,
+  fields: Field[],
+  st: St,
+): Result<St, IErr> =>
+  ((_v) =>
+    _v.length === 0
+      ? (Ok(st) as Result<St, IErr>)
+      : _v.length >= 1
+        ? (([f, ...rest]) =>
+            ((letters: string[]) =>
+              ((want: Option<Ty>) =>
+                ((_v) =>
+                  _v[0]._tag === "None"
+                    ? (Err(typeErr(`record missing field '${f.name}'`, f.nameSpan)) as Result<
+                        St,
+                        IErr
+                      >)
+                    : _v[0]._tag === "Some" && _v[1]._tag === "None" && _v[2] === true
+                      ? (([{ value: t }, ,]) =>
+                          _Result_flatMap(
+                            ([got, st1]) =>
+                              _Result_flatMap(
+                                (st2) =>
+                                  inferVectorWrites(ctx, known, concat(written, f.name), rest, st2),
+                                unifyAt(ctx, t, got, st1, exprSpan(f.value)),
+                              ),
+                            inferExpr$(ctx, f.value, st),
+                          ))(
+                          _v as [
+                            Extract<[Option<Ty>, Option<string>, boolean][0], { _tag: "Some" }>,
+                            Extract<[Option<Ty>, Option<string>, boolean][1], { _tag: "None" }>,
+                            [Option<Ty>, Option<string>, boolean][2],
+                          ],
+                        )
+                      : (Err(
+                          typeErr(`'${f.name}' writes a field a second time`, f.nameSpan),
+                        ) as Result<St, IErr>))(
+                  _tuple(
+                    want,
+                    _Array_find((l: string) => _Str_contains(l, written), letters),
+                    length(_Array_dedupe(letters)) === length(letters),
+                  ),
+                ))(
+                _Str_length(f.name) === 1 && _Str_contains(f.name, known)
+                  ? (Some(tNumber) as Option<Ty>)
+                  : swizzleTy(known, f.name),
+              ))(_Str_split("", f.name)))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(fields);
+const inferUpdate = (
+  ctx: Ctx,
+  base: Expr,
+  fields: Field[],
+  sp: SpanAt,
+  st: St,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([row, st1]) =>
+      _Result_flatMap(
+        ([baseT, st2]) =>
+          (([tailVar, st3]: [Row, St]) =>
+            _Result_flatMap(
+              (st4) => Ok(_tuple(baseT, st4)) as Result<[Ty, St], IErr>,
+              unifyAt(ctx, baseT, tRecord(rWithTail(row, tailVar)), st3, sp),
+            ))(freshRowVar(st2)),
+        inferExpr$(ctx, base, st1),
+      ),
+    inferRecordRow(ctx, fields, st),
+  );
+const inferSwizzleUpdate = (
+  ctx: Ctx,
+  e: Expr,
+  base: Expr,
+  fields: Field[],
+  sp: SpanAt,
+  st: St,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([baseT, st1]) =>
+      _Option_match(
+        vectorFields(zonk(baseT, st1)),
+        () => inferUpdate(ctx, base, fields, sp, st),
+        (known) =>
+          _Result_flatMap(
+            (st2) => Ok(_tuple(baseT, mark(e, "update", st2))) as Result<[Ty, St], IErr>,
+            inferVectorWrites(ctx, known, "", fields, st1),
+          ),
+      ),
+    inferExpr$(ctx, base, st),
+  );
 const rWithTail = (row: Row, tail: Row): Row => {
   const $match = row;
   switch ($match._tag) {
@@ -1244,9 +1347,20 @@ const inferFieldAccess = (
                     _v as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>,
                   )
                 : _v._tag === "None"
-                  ? rowEndsEmpty(row)
-                    ? (Err(typeErr(`record missing field '${name}'`, sp)) as Result<[Ty, St], IErr>)
-                    : inferDuckField(ctx, targetT, name, sp, st1)
+                  ? _Option_match(
+                      _Option_flatMap(
+                        (fields: string) => swizzleTy(fields, name),
+                        vectorFields(zonked),
+                      ),
+                      () =>
+                        rowEndsEmpty(row)
+                          ? (Err(typeErr(`record missing field '${name}'`, sp)) as Result<
+                              [Ty, St],
+                              IErr
+                            >)
+                          : inferDuckField(ctx, targetT, name, sp, st1),
+                      (t) => Ok(_tuple(t, mark(field, "swizzle", st1))) as Result<[Ty, St], IErr>,
+                    )
                   : (() => {
                       throw new Error("non-exhaustive match");
                     })())(lookupField$(row, name));
@@ -1761,20 +1875,10 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
           );
         }
         case "Some": {
-          const { value: spreadExpr } = $match$;
-          return _Result_flatMap(
-            ([row, st1]) =>
-              _Result_flatMap(
-                ([baseT, st2]) =>
-                  (([tailVar, st3]: [Row, St]) =>
-                    _Result_flatMap(
-                      (st4) => Ok(_tuple(baseT, st4)) as Result<[Ty, St], IErr>,
-                      unifyAt(ctx, baseT, tRecord(rWithTail(row, tailVar)), st3, sp),
-                    ))(freshRowVar(st2)),
-                inferExpr$(ctx, spreadExpr, st1),
-              ),
-            inferRecordRow(ctx, fields, st),
-          );
+          const { value: base } = $match$;
+          return _Array_some((f: Field) => isSwizzle(f.name), fields)
+            ? inferSwizzleUpdate(ctx, e, base, fields, sp, st)
+            : inferUpdate(ctx, base, fields, sp, st);
         }
         default: {
           throw new Error("non-exhaustive match");
