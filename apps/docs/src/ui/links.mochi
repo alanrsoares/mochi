@@ -1,0 +1,12 @@
+// The looks of a link, for the static pages and for the scripts. It imports nothing, so both
+// can use it.
+
+export let primaryLink = "inline-flex min-h-12 items-center rounded-xl bg-fur px-6 font-bold text-on-fur transition-colors hover:bg-fur/85 focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
+
+export let secondaryLink = "inline-flex min-h-12 items-center rounded-xl border-2 border-ink px-6 font-bold text-ink transition-colors hover:bg-peach focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-2"
+
+/// A link that is a heading, or the name of a page.
+export let titleLink = "font-bold text-ink underline decoration-2 decoration-fur underline-offset-6 transition-colors hover:decoration-ink"
+
+/// What the reader can do with a sample.
+export let actionLink = "py-1.5 text-mute underline decoration-line-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-fur"

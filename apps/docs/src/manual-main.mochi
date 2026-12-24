@@ -13,12 +13,12 @@ import {
   selectAll,
   selectIn,
   setAttribute,
-  setTextContent,
-  textContent
+  setTextContent
 } from "@mochi/web/dom"
 import { after } from "@mochi/web/time"
 import { SiteHeader } from "./components/SiteChrome"
 import { initColorScheme } from "./lib/color-scheme"
+import { actionLink } from "./ui/links"
 
 extern render<E> : VNode -> E -> () = "preact" "render"
 
@@ -30,7 +30,7 @@ let showHeader = root => {
 }
 
 let addCopyButton = sample => {
-  let code = selectIn(sample, "code") |> Option.mapOr("", textContent);
+  let code = attribute(sample, "data-code") |> Option.unwrapOr("");
   let button = createElement(document(), "button");
   let show = text => {
     setTextContent(button, text);
@@ -40,11 +40,7 @@ let addCopyButton = sample => {
     |> Task.map(_ => show("Copied"))
     |> Task.mapErr(_ => show("Copy failed"));
   setAttribute(button, "type", "button");
-  setAttribute(
-    button,
-    "class",
-    "py-2 text-fur-deep underline-offset-4 hover:underline"
-  );
+  setAttribute(button, "class", actionLink);
   setTextContent(button, "Copy");
   onClick(button, () => ignore(Task.run(copy)));
   selectIn(sample, "[data-actions]")

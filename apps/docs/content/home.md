@@ -1,4 +1,18 @@
 ```mochi
+type Payment = | Card(string) | Cash | Voucher(string)
+
+let label = payment => switch payment {
+  | Card(number) => "card ${number}"
+  | Cash => "cash"
+  | Voucher(id) => "voucher ${id}"
+}
+```
+
+## You can read what it writes
+
+Each function becomes a function, and each case becomes a case. You get JavaScript, strict TypeScript or type declarations from the same source.
+
+```mochi
 type Shape =
   | Circle(r: number)
   | Rect(w: number, h: number)
@@ -10,21 +24,6 @@ let area = shape => switch shape {
 
 export let total = shapes =>
   shapes |> map(area) |> reduce(add, 0)
-```
-
-## A forgotten case does not compile
-
-Describe your data as a set of cases. If a `switch` misses one, the compiler names it, today and after you add a case next year.
-
-[Pattern matching](pattern-matching)
-
-```mochi,fail
-type Payment = | Card(string) | Cash | Voucher(string)
-
-let label = payment => switch payment {
-  | Card(number) => "card ${number}"
-  | Cash => "cash"
-}
 ```
 
 ## Types you do not write

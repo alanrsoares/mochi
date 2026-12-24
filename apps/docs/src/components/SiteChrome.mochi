@@ -5,7 +5,6 @@ import { Icon } from "./Icon"
 import { logoUrl, siteHrefs } from "../lib/site-hrefs"
 import { NavLink } from "../ui/primitives"
 import { ColorSchemeToggle } from "./ColorSchemeToggle"
-import { HeaderBadge } from "./HeaderBadge"
 
 export let githubUrl = "https://github.com/alanrsoares/mochi"
 
@@ -93,14 +92,14 @@ export type SiteHeaderProps = { current: string, wide: bool }
 
 export let SiteHeader : SiteHeaderProps -> VNode = props =>
   <header
-    className="sticky top-0 z-50 shrink-0 border-line border-b-2 bg-paper/95 backdrop-blur-md"
+    className={"sticky top-0 z-50 shrink-0 bg-paper/95 backdrop-blur-md"
+      ++ (props.wide ? " border-line border-b-2" : "")}
   >
     <div
       className={"flex h-14 items-center gap-4 px-4 sm:px-6 "
         ++ (props.wide ? "" : "mx-auto max-w-6xl")}
     >
       <BrandLink />
-      <HeaderBadge label="pre-release" className="hidden md:inline-flex" />
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
         <nav ariaLabel="Main" className="hidden sm:block">
           <NavItems

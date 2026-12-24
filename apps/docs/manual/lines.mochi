@@ -1,0 +1,58 @@
+"use open"
+
+// Highlighted code as lines, so that a message can go below the line that it is about.
+import { SpanTok } from "../src/lib/highlight.mochi"
+
+/// `isWrong` marks the code that a fault is about.
+export type Part = { text: string, kind: string, isWrong: bool }
+/// `note` goes below the line. An empty string is no note.
+export type Line = { parts: [Part], note: string }
+/// A message about the code from `start` to `end`.
+export type Fault = { start: number, end: number, text: string }
+
+type Piece = { text: string, kind: string, start: number, line: number }
+type Place = { start: number, line: number, pieces: [Piece] }
+
+/// Adds one span, cut at its line breaks.
+let addSpan = (place: Place, span: SpanTok) =>
+  Str.split("\n", span.text)
+    |> Array.mapIndexed((text, i) => (text, i))
+    |> reduce(
+      (at: Place, (text, i)) =>
+        let start = i == 0 ? at.start : at.start + 1 in
+        let line = i == 0 ? at.line : at.line + 1 in
+          {
+            start: start + Str.length(text),
+            line,
+            pieces: [...at.pieces, { text, kind: span.kind, start, line }]
+          },
+      place
+    )
+
+/// The lines of the code in `spans`, each with the faults that start on it.
+export let linesOf : [Fault] -> [SpanTok] -> [Line] = (faults, spans) =>
+  let last = reduce(addSpan, { start: 0, line: 0, pieces: [] }, spans) in
+    Array.range(0, last.line + 1)
+      |> map(line =>
+        let pieces = filter((p: Piece) => p.line == line, last.pieces) in
+        let start = Array.head(pieces) |> Option.mapOr(0, p => p.start) in
+        let end = Array.get(Array.length(pieces) - 1, pieces)
+          |> Option.mapOr(0, p => p.start + Str.length(p.text)) in
+        let here = filter(
+          (f: Fault) => f.start >= start && f.start <= end,
+          faults
+        ) in
+          {
+            parts: pieces
+              |> filter(p => p.text != "")
+              |> map(p =>
+                {
+                  text: p.text,
+                  kind: p.kind,
+                  isWrong: Array.some(
+                    f => p.start >= f.start && p.start < f.end,
+                    here
+                  )
+                }),
+            note: here |> map(f => f.text) |> Str.join("\n")
+          })

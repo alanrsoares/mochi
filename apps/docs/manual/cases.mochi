@@ -1,0 +1,83 @@
+"use open"
+
+// The first sample of the landing page: a `switch` whose cases the reader can take out. The
+// compiler reads each choice of cases when the site is built, so each message is its own.
+import { highlightMochiCode } from "../src/lib/highlight.mochi"
+import { Line, linesOf } from "./lines.mochi"
+import { faultsOf } from "./samples.mochi"
+
+extern hoverAt : string -> number -> Option<{ code: string }> = nullable "@mochi/dx" "hoverAt"
+
+/// `kept` has one item for each case. `message` is the error, or the type of the last `let`.
+export type Choice = { kept: [bool], compiles: bool, message: string }
+export type Cases = {
+  before: [Line],
+  cases: [{ name: string, line: Line }],
+  after: [Line],
+  choices: [Choice]
+}
+
+let caseLine = Regex.make("^  \\| (\\w+)", "")
+
+let letWord = Regex.make("^let (?=\\w)", "gm")
+
+let isCase = Regex.test(caseLine)
+
+let nameOf = line => switch Regex.find(caseLine, line) {
+  | Some({ groups: [Some(name), ..._] }) => name
+  | _ => line
+}
+
+let choicesOf = cases =>
+  reduce(
+    (choices, _) =>
+      Array.flatMap(kept => [[...kept, true], [...kept, false]], choices),
+    [[]],
+    cases
+  )
+
+/// `code` with only the cases of `kept`.
+let withCases = (lines, kept) =>
+  let step = ((left, rest), line) => switch rest {
+    | [keep, ...others] when isCase(line) => (
+        keep ? [...left, line] : left,
+        others
+      )
+    | _ => ([...left, line], rest)
+  } in
+  let (left, _) = reduce(step, ([], kept), lines) in Str.join("\n", left)
+
+/// The last `let` of `code` with its type, as the editor shows it.
+let typeIn = code =>
+  let at = Regex.findAll(letWord, code)
+    |> reduce((_, found) => found.index + Str.length(found.text), 0) in
+    hoverAt(code, at)
+      |> Option.mapOr("", hover =>
+        Str.slice(4, Str.length(hover.code), hover.code))
+
+let choiceOf = (lines, kept) =>
+  let code = withCases(lines, kept) in
+    switch faultsOf(code) {
+      | [] => { kept, compiles: true, message: typeIn(code) }
+      | faults => {
+          kept,
+          compiles: false,
+          message: faults |> map(f => f.text) |> Str.join("\n")
+        }
+    }
+
+export let casesOf : string -> Cases = code =>
+  let texts = Str.split("\n", code) in
+  let lines = linesOf([], highlightMochiCode(code)) in
+  let first = Array.findIndex(isCase, texts) |> Option.unwrapOr(0) in
+  let names = filter(isCase, texts) |> map(nameOf) in
+  let count = Array.length(names) in
+    {
+      before: Array.take(first, lines),
+      cases: Array.drop(first, lines)
+        |> Array.take(count)
+        |> Array.mapIndexed((line, i) =>
+          { name: Array.get(i, names) |> Option.unwrapOr(""), line }),
+      after: Array.drop(first + count, lines),
+      choices: choicesOf(names) |> map(kept => choiceOf(texts, kept))
+    }

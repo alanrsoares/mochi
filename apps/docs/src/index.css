@@ -8,7 +8,8 @@
   paper, foam and peach.
   Light (default): cozy cream / peach mascot theme.
   Dark: cosmic nebula from mochi_cosmic_types.jpg.
-  Applied via html[data-theme="light"|"dark"] (system pref + manual switch).
+  Applied via html[data-theme="light"|"dark"] (system pref + manual switch). An element with
+  data-theme="dark" is dark in both themes.
 */
 @theme {
   --color-paper: oklch(97.1% 0.0186 75.33);
@@ -31,6 +32,8 @@
   --color-lime: oklch(83.6% 0.2041 129.98);
   --color-nebula: oklch(41.7% 0.0852 290.14);
   --color-nebula-ink: oklch(23.6% 0.0473 289.62);
+  /* Behind code. */
+  --color-slab: var(--color-peach);
   --color-code-surface: oklch(17.9% 0.0193 270.11);
   --color-code-line: oklch(26.3% 0.035 269.74);
   --color-code-number: oklch(50.8% 0.093 237.98);
@@ -57,22 +60,15 @@
   --tracking-label: 0.14em;
   --tracking-eyebrow: 0.18em;
   --tracking-kicker: 0.2em;
-  --leading-hero: 1.05;
 
   --radius-panel: 1rem;
   --radius-frame: 1.35rem;
 
   --shadow-soft: 0 12px 40px color-mix(in oklab, var(--color-plum) 12%, transparent);
   --shadow-panel: 0 8px 28px color-mix(in oklab, var(--color-plum) 8%, transparent);
-  --shadow-cta: 0 8px 24px color-mix(in oklab, var(--color-fur) 35%, transparent);
-
-  /* Hero wash accents (overridden in dark) */
-  --hero-wash-a: color-mix(in oklab, var(--color-lavender) 55%, transparent);
-  --hero-wash-b: color-mix(in oklab, var(--color-fur) 28%, transparent);
-  --hero-wash-c: color-mix(in oklab, var(--color-bao) 22%, transparent);
 }
 
-html[data-theme="dark"] {
+[data-theme="dark"] {
   --color-paper: oklch(30.0% 0.0790 290.00);
   --color-peach: oklch(39.7% 0.0832 294.26);
   --color-foam: oklch(43.6% 0.0786 295.41);
@@ -91,6 +87,7 @@ html[data-theme="dark"] {
   --color-lime: oklch(83.6% 0.2041 129.98);
   --color-nebula: oklch(50.1% 0.1047 288.88);
   --color-nebula-ink: oklch(23.1% 0.0512 292.14);
+  --color-slab: var(--color-code-surface);
   --color-code-surface: oklch(21.5% 0.0536 291.07);
   --color-code-line: oklch(28.4% 0.0663 290.22);
   --color-code-number: oklch(82.8% 0.0900 268.18);
@@ -104,11 +101,6 @@ html[data-theme="dark"] {
 
   --shadow-soft: 0 12px 40px color-mix(in oklab, oklch(20.6% 0.0613 294.87) 55%, transparent);
   --shadow-panel: 0 8px 28px color-mix(in oklab, oklch(20.6% 0.0613 294.87) 45%, transparent);
-  --shadow-cta: 0 8px 24px color-mix(in oklab, var(--color-fur) 35%, transparent);
-
-  --hero-wash-a: color-mix(in oklab, var(--color-lavender) 35%, transparent);
-  --hero-wash-b: color-mix(in oklab, oklch(77.9% 0.0898 26.98) 28%, transparent);
-  --hero-wash-c: color-mix(in oklab, var(--color-fur) 18%, transparent);
 }
 
 @layer base {
@@ -173,13 +165,17 @@ html[data-theme="dark"] .site-grain::before {
   }
 }
 
-/* Soft blob field — light peach/lavender; dark nebula blooms via --hero-wash-* */
-.hero-wash {
-  background:
-    radial-gradient(ellipse 70% 55% at 90% 15%, var(--hero-wash-a), transparent 58%),
-    radial-gradient(ellipse 55% 45% at 8% 85%, var(--hero-wash-b), transparent 55%),
-    radial-gradient(ellipse 40% 35% at 40% 0%, var(--hero-wash-c), transparent 50%),
-    var(--color-peach);
+/* The first sample of the landing page. A checked box keeps its case. `data-when` says which
+   boxes an element needs: `1-in` is box 1 checked, and `1-out` is box 1 not checked. */
+.cases {
+  &:has(#case-0:checked) [data-when~="0-out"],
+  &:not(:has(#case-0:checked)) [data-when~="0-in"],
+  &:has(#case-1:checked) [data-when~="1-out"],
+  &:not(:has(#case-1:checked)) [data-when~="1-in"],
+  &:has(#case-2:checked) [data-when~="2-out"],
+  &:not(:has(#case-2:checked)) [data-when~="2-in"] {
+    display: none;
+  }
 }
 
 /* The text of a manual page: HTML from Markdown, which has no classes. */
@@ -197,19 +193,20 @@ html[data-theme="dark"] .site-grain::before {
       font-family: var(--font-display);
       font-weight: 700;
       line-height: 1.25;
-      letter-spacing: -0.015em;
+      letter-spacing: -0.02em;
       text-wrap: balance;
     }
     & h2 {
-      margin-top: 2.6em;
-      font-size: 1.5rem;
+      margin-top: 1.9em;
+      font-size: 2rem;
+      line-height: 1.15;
     }
     & > :first-child {
       margin-top: 0;
     }
     & h3 {
-      margin-top: 2em;
-      font-size: 1.1875rem;
+      margin-top: 1.8em;
+      font-size: 1.375rem;
     }
     & :is(h2, h3) a {
       color: inherit;
