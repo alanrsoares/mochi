@@ -133,7 +133,7 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       toLower: (s: string) => s.toLowerCase(),
       trim: (s: string) => s.trim(),
       indexOf: (s: string, p: string, from: number) => s.indexOf(p, from),
-      replaceAll: (s: string, find: string, repl: string) => s.replaceAll(find, repl),
+      replaceAll: (s: string, find: string, repl: string) => s.replaceAll(find, () => repl),
       toNumber: (s: string) => Number(s),
       // An export's values cross as the JS backend's values (ADR 0180).
       objNew: () => ({}),

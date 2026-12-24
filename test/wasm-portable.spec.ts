@@ -177,7 +177,7 @@ describe("the portable mochi:host agrees with host.ts (ADR 0225)", () => {
         expect(rd(call("toUpper", mk(a)))).toBe(a.toUpperCase());
         expect(rd(call("toLower", mk(a)))).toBe(a.toLowerCase());
         expect(call("indexOf", mk(a), mk(b), i)).toBe(a.indexOf(b, i));
-        expect(rd(call("replaceAll", mk(a), mk(b), mk(c)))).toBe(a.replaceAll(b, c));
+        expect(rd(call("replaceAll", mk(a), mk(b), mk(c)))).toBe(a.replaceAll(b, () => c));
       }),
       { numRuns: 300 },
     );
