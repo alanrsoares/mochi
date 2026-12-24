@@ -1,0 +1,48 @@
+// The paper lantern of Flappy Mochi, as a shader in Mochi (ADR 0282). The other modules
+// of this folder are what it needs of the shared shader code.
+import { abs, exp, length, min, sin, v3, Vec2, Vec3 } from "mochi:gpu"
+import { block } from "./shapes.mochi"
+import { sculpt } from "./solid.mochi"
+import { rgb, shade, turn } from "./world.mochi"
+
+/// Every uniform of this shader. The host can set each field by its name.
+export type Uniforms = {
+  uTime: number,
+  uTravel: number,
+  uPixel: number,
+  uRings: [Vec3; 10],
+  uPosts: [number; 3],
+  uCenter: Vec3,
+  uDepth: number,
+  uMirror: number,
+  uFlicker: number
+}
+
+export type Varyings = { vPlane: Vec2, vLocal: Vec2 }
+
+let place = (u: Uniforms, p: Vec3) =>
+  let q = p - u.uCenter in
+  let q = { ...q, xy: turn(0.07 * sin(u.uTime * 1.3 + u.uCenter.z), q.xy) } in
+    { ...q, xz: turn(0.6 + 0.2 * sin(u.uTime * 0.4 + u.uCenter.z), q.xz) }
+
+let distance = (u: Uniforms, p: Vec3) =>
+  let q = place(u, p) in
+  let d = block(q, v3(10, 13, 10), 3) in
+  let d = min(d, block(q - v3(0, -13, 0), v3(14, 2.2, 14), 1)) in
+    min(d, block(q - v3(0, 13, 0), v3(10.5, 1.4, 10.5), 0.6))
+
+let paint = (u: Uniforms, p: Vec3, n: Vec3, rd: Vec3, open: number) =>
+  let q = place(u, p) in
+  let a = abs(q.xz) in
+    abs(q.y) > 11.4 || min(a.x, a.y) > 8.4
+      ? shade(u, rgb(0.42, 0.25, 0.24), p, n, rd, open, 0.1, 0.2)
+      : let low = exp(-length((q - v3(0, -4, 0)) * v3(1, 0.8, 1)) / 11) in
+      let weave = 0.93 + 0.07 * sin(q.y * 3) in
+        (rgb(
+          1,
+          0.66,
+          0.34
+        ) * 0.8 + rgb(1, 0.82, 0.5) * low * 2.6) * weave * u.uFlicker
+
+export let fragment = (u: Uniforms, io: Varyings) =>
+  sculpt({ distance, paint }, u, io)

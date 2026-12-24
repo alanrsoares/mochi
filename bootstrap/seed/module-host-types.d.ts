@@ -395,6 +395,7 @@ export type SeedModule = {
     Result<{ path: string; js: string }[], MErr[]>
   >;
   buildWasmWith: HostFn<[entry: string, opts: Opts], Result<number[], MErr[]>>;
+  buildGlslWith: HostFn<[entry: string, name: string, opts: Opts], Result<string, MErr[]>>;
   compileGraphWith: HostFn<
     [graph: Loaded[], opts: Opts],
     Result<{ path: string; js: string }[], MErr[]>

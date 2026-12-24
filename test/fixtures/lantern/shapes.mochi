@@ -1,0 +1,6 @@
+// The one shape of `shapes.glsl` that the lantern needs.
+import { abs, length, max, min, Vec3 } from "mochi:gpu"
+
+export let block = (p: Vec3, half: Vec3, round: number) =>
+  let q = abs(p) - half + round in
+    length(max(q, 0)) + min(max(q.x, max(q.y, q.z)), 0) - round

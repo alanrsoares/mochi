@@ -24,7 +24,7 @@ export let paramBinds = p => switch p {
 }
 
 /// The names a pattern binds. An or-pattern's alternatives bind the same names.
-let patBinds = p => switch p {
+export let patBinds = p => switch p {
   | Ast.PBind(name, _) => [name]
   | Ast.PAs(inner, name, _, _) => [name] ++ patBinds(inner)
   | Ast.PTuple(ps, _) => Array.flatMap(patBinds, ps)

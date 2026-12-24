@@ -206,6 +206,7 @@ writeFileSync(
               "buildModulesWith",
               "buildModulesTsWith",
               "buildWasmWith",
+              "buildGlslWith",
               "compileGraphWith",
               "exportedOrigins",
               "symbolOccurrences",

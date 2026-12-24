@@ -1,0 +1,744 @@
+// The GLSL text of small shaders, and each error (ADR 0282). To add a case, compile its
+// text with a real WebGL 2 context first.
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Compile from "../compile/compile.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { compileGraphGlsl } from "../module/glsl-graph.mochi"
+import { loadGraph, resolveImport } from "../module/load.mochi"
+import { parse } from "../parser/parser.mochi"
+
+let opts : Compile.Opts = {
+  open: false,
+  runtime: true,
+  docs: true,
+  moduleExt: ".js",
+  strictEntry: true,
+  plugins: None,
+  dtsTypeNames: #{}
+}
+
+let gpuGraph = loadGraph(resolveImport("/v/main.mochi", "mochi:gpu"))
+  |> Result.unwrapOr([])
+
+// The shader `fragment` of the last file. The files come with dependencies first.
+let shaderOf = files =>
+  let own = files
+    |> Array.flatMap(((name, src)) => switch lex(src) |> Result.flatMap(parse) {
+      | Ok(stmts) => [{ path: "/v/${name}.mochi", src, stmts }]
+      | Err(_) => []
+    }) in
+    compileGraphGlsl([...gpuGraph, ...own], "fragment", opts)
+
+let head = Str.join(
+  "\n",
+  [
+    "import * as Gpu from \"mochi:gpu\"",
+    "import { dot, max, mix, normalize, pow, sin, smoothstep, v2, v3, v4, Vec2, Vec3, Vec4 } from \"mochi:gpu\"",
+    "type U = { uTime: number, uOn: bool, uAt: Vec3, uPosts: [number; 3] }",
+    "type V = { vAt: Vec2, vFar: number }",
+    ""
+  ]
+)
+
+// A module where the first field of the pixel is `use`.
+let sourceOf = (decls, use) =>
+  let pixel = Str.startsWith("let?", use) ? use : "Some(v4(${use}, 0, 0, 1))" in
+    "${head}${decls}\nexport let fragment = (u: U, io: V) => ${pixel}"
+
+// The source text and the message of each error.
+let errorsIn = (src, files) => switch shaderOf(files) {
+  | Ok(_) => []
+  | Err(es) => es
+      |> map(e =>
+        (
+          Str.slice(e.start, e.end, src),
+          Str.split("': ", e.message) |> Array.tail |> Str.join("': ")
+        ))
+}
+
+test("a whole shader", () =>
+  shaderOf(
+    [
+      (
+        "main",
+        "${head}export let fragment = (u: U, io: V) => io.vFar > u.uTime ? None : Some(v4(io.vAt.x, 0, 0, 1))"
+      )
+    ]
+  )
+    |> assertEq(
+      Ok(
+        Str.join(
+          "\n",
+          [
+            "#version 300 es",
+            "precision highp float;",
+            "precision highp int;",
+            "",
+            "struct Option_vec4 { bool some; vec4 value; };",
+            "",
+            "uniform float uTime;",
+            "uniform bool uOn;",
+            "uniform vec3 uAt;",
+            "uniform float uPosts[3];",
+            "",
+            "in vec2 vAt;",
+            "in float vFar;",
+            "out vec4 outColor;",
+            "",
+            "Option_vec4 fragment() {",
+            "  if (vFar > uTime) {",
+            "    return Option_vec4(false, vec4(0.0));",
+            "  }",
+            "  return Option_vec4(true, vec4(vAt.x, 0.0, 0.0, 1.0));",
+            "}",
+            "",
+            "void main() {",
+            "  Option_vec4 color = fragment();",
+            "  if (!color.some) discard;",
+            "  outColor = color.value;",
+            "}",
+            ""
+          ]
+        )
+      )
+    ))
+
+testEach("the constants and functions of a shader", [
+  {
+    label: "numbers and bools",
+    decls: "let f = (a: number, b: number, c: bool) => (a != 1 || c) && !c && a - (b - -1) <= -(-a) / (a * b) || a % b > 0.5",
+    use: "f(1, 2, u.uOn) ? 1 : 0",
+    lines: [
+      "bool f(float a, float b, bool c) {",
+      "  return (a != 1.0 || c) && !c && a - (b - -1.0) <= -(-a) / (a * b) || mod(a, b) > 0.5;",
+      "}"
+    ]
+  },
+  {
+    label: "vectors",
+    decls: "let f = (a: Vec3, b: Vec3, t: number) => (-a * 2 + b / a) * (t - 1) - v3(t, 0, 1)",
+    use: "f(u.uAt, u.uAt.zyx, 2).x",
+    lines: [
+      "vec3 f(vec3 a, vec3 b, float t) {",
+      "  return (-a * 2.0 + b / a) * (t - 1.0) - vec3(t, 0.0, 1.0);",
+      "}"
+    ]
+  },
+  {
+    label: "a record that is a vector",
+    decls: "let f = (x: number) => ({ y: 1, x }).yxx",
+    use: "f(1).z",
+    lines: ["vec3 f(float x) {", "  return vec2(x, 1.0).yxx;", "}"]
+  },
+  {
+    label: "a swizzle write",
+    decls: "let f = (q: Vec3, a: Vec2) => { ...q, xz: a.yx, y: 1 }",
+    use: "f(u.uAt, io.vAt).x",
+    lines: [
+      "vec3 f(vec3 q, vec2 a) {",
+      "  vec3 result = q;",
+      "  result.xz = a.yx;",
+      "  result.y = 1.0;",
+      "  return result;",
+      "}"
+    ]
+  },
+  {
+    label: "numbers in a function on vectors",
+    decls: "let f = (a: Vec3, b: Vec3, t: number) => mix(a, b, t) + max(a, 0) + max(0, a) + pow(a, 2) + smoothstep(0, a, b)",
+    use: "f(u.uAt, u.uAt, 1).x",
+    lines: [
+      "vec3 f(vec3 a, vec3 b, float t) {",
+      "  return mix(a, b, t) + max(a, 0.0) + max(vec3(0.0), a) + pow(a, vec3(2.0)) + smoothstep(vec3(0.0), a, b);",
+      "}"
+    ]
+  },
+  {
+    label: "functions of the prelude",
+    decls: "let f = (x: number) => x |> Gpu.abs |> floor |> max(_, 1)",
+    use: "f(1)",
+    lines: [
+      "float f(float x) {",
+      "  float pipe = floor(abs(x));",
+      "  return max(pipe, 1.0);",
+      "}"
+    ]
+  },
+  {
+    label: "a ternary",
+    decls: "let f = (x: number) => x > 1 ? 1 : x > 0 ? x : 0",
+    use: "f(1)",
+    lines: [
+      "float f(float x) {",
+      "  return x > 1.0 ? 1.0 : x > 0.0 ? x : 0.0;",
+      "}"
+    ]
+  },
+  {
+    label: "a ternary with a let",
+    decls: "let f = (x: number) => x > 1 ? (let y = x * x in y + y) : 0",
+    use: "f(1)",
+    lines: [
+      "float f(float x) {",
+      "  if (x > 1.0) {",
+      "    float y = x * x;",
+      "    return y + y;",
+      "  }",
+      "  return 0.0;",
+      "}"
+    ]
+  },
+  {
+    label: "a ternary of structs, which WebGL does not have",
+    decls: "let f = (x: number) => x > 0 ? Some(x) : None",
+    use: "f(1) == None ? 1 : 0",
+    lines: [
+      "Option_float f(float x) {",
+      "  if (x > 0.0) {",
+      "    return Option_float(true, x);",
+      "  }",
+      "  return Option_float(false, 0.0);",
+      "}"
+    ]
+  },
+  {
+    label: "a right side of && that needs a statement runs only when it must",
+    decls: "let f = (x: number) => x > 0 && (let y = 1 / x in y * y > 2)",
+    use: "f(1) ? 1 : 0",
+    lines: [
+      "bool f(float x) {",
+      "  bool result;",
+      "  if (x > 0.0) {",
+      "    float y = 1.0 / x;",
+      "    result = y * y > 2.0;",
+      "  } else {",
+      "    result = false;",
+      "  }",
+      "  return result;",
+      "}"
+    ]
+  },
+  {
+    label: "a switch on Option",
+    decls: "let f = (x: Option<number>) => switch x { | Some(1) => 0 | Some(h) when h > 5 => h | Some(h) => -h | None => 3 }",
+    use: "f(Some(1))",
+    lines: [
+      "float f(Option_float x) {",
+      "  if (x.some && x.value == 1.0) {",
+      "    return 0.0;",
+      "  }",
+      "  if (x.some && x.value > 5.0) {",
+      "    return x.value;",
+      "  }",
+      "  if (x.some) {",
+      "    return -x.value;",
+      "  }",
+      "  return 3.0;",
+      "}"
+    ]
+  },
+  {
+    label: "a guard that needs a statement runs only when the pattern fits",
+    decls: "let f = (x: Option<number>) => switch x { | Some(n) when n > 0 && (let m = n * n in m > 2) => 1 | _ => 2 }",
+    use: "f(None)",
+    lines: [
+      "float f(Option_float x) {",
+      "  bool guard = false;",
+      "  if (x.some) {",
+      "    bool result;",
+      "    if (x.value > 0.0) {",
+      "      float m = x.value * x.value;",
+      "      result = m > 2.0;",
+      "    } else {",
+      "      result = false;",
+      "    }",
+      "    guard = result;",
+      "  }",
+      "  if (guard) {",
+      "    return 1.0;",
+      "  }",
+      "  return 2.0;",
+      "}"
+    ]
+  },
+  {
+    label: "let? on Option",
+    decls: "let half = (x: number) => x > 0 ? Some(x / 2) : None\nlet g = (x: number) => let? h = half(x) in Some(h + 1)",
+    use: "let? h = g(1) in Some(v4(h, 0, 0, 1))",
+    lines: [
+      "Option_float half_2(float x) {",
+      "  if (x > 0.0) {",
+      "    return Option_float(true, x / 2.0);",
+      "  }",
+      "  return Option_float(false, 0.0);",
+      "}",
+      "Option_float g(float x) {",
+      "  Option_float h = half_2(x);",
+      "  if (!h.some) {",
+      "    return Option_float(false, 0.0);",
+      "  }",
+      "  return Option_float(true, h.value + 1.0);",
+      "}"
+    ]
+  },
+  {
+    label: "a switch on literals",
+    decls: "let f = (x: number, b: bool) => switch b { | true => (switch x { | 1 | 2 => 10 | n => n }) | false => 0 }",
+    use: "f(1, u.uOn)",
+    lines: [
+      "float f(float x, bool b) {",
+      "  if (b) {",
+      "    if (x == 1.0 || x == 2.0) {",
+      "      return 10.0;",
+      "    }",
+      "    return x;",
+      "  }",
+      "  return 0.0;",
+      "}"
+    ]
+  },
+  {
+    label: "a switch on a record",
+    decls: "type P = { a: Option<number>, b: number }\nlet f = (p: P) => switch p { | { a: Some(x), b: 1 } => x | { a: None, b } as q => b + q.b | _ => 0 }",
+    use: "f({ b: 1, a: None })",
+    lines: [
+      "float f(P p) {",
+      "  if (p.a.some && p.b == 1.0) {",
+      "    return p.a.value;",
+      "  }",
+      "  if (!p.a.some) {",
+      "    return p.b + p.b;",
+      "  }",
+      "  return 0.0;",
+      "}"
+    ]
+  },
+  {
+    label: "a loop, which writes its values at the same time",
+    decls: "let f = (n: number) => loop (i = 0, a = 0, b = 1) { i >= n ? a : recur(i + 1, b, a + b) }",
+    use: "f(9)",
+    lines: [
+      "float f(float n) {",
+      "  float i = 0.0;",
+      "  float a = 0.0;",
+      "  float b = 1.0;",
+      "  float result;",
+      "  while (true) {",
+      "    if (i >= n) {",
+      "      result = a;",
+      "      break;",
+      "    }",
+      "    float next_i = i + 1.0;",
+      "    float next_a = b;",
+      "    b = a + b;",
+      "    i = next_i;",
+      "    a = next_a;",
+      "  }",
+      "  return result;",
+      "}"
+    ]
+  },
+  {
+    label: "a loop in a loop",
+    decls: "let f = (n: number) => loop (i = 0, sum = 0) { i >= n ? sum : (let row = loop (j = 0) { j > i ? j : recur(j + 1) } in recur(i + 1, sum + row)) }",
+    use: "f(3)",
+    lines: [
+      "float f(float n) {",
+      "  float i = 0.0;",
+      "  float sum = 0.0;",
+      "  float result;",
+      "  while (true) {",
+      "    if (i >= n) {",
+      "      result = sum;",
+      "      break;",
+      "    }",
+      "    float row;",
+      "    float j = 0.0;",
+      "    while (true) {",
+      "      if (j > i) {",
+      "        row = j;",
+      "        break;",
+      "      }",
+      "      j = j + 1.0;",
+      "    }",
+      "    float next_i = i + 1.0;",
+      "    sum = sum + row;",
+      "    i = next_i;",
+      "  }",
+      "  return result;",
+      "}"
+    ]
+  },
+  {
+    label: "a function argument gives a copy",
+    decls: "let near = (g, x: number) => g(x) + g(x + 1)\nlet sq = (x: number) => x * x\nlet f = (x: number) => near(sq, x) + near(y => y * 3, x) + near(sq, 2) + near(sin, x)",
+    use: "f(1)",
+    lines: [
+      "float sq(float x) {",
+      "  return x * x;",
+      "}",
+      "float near(float x) {",
+      "  return sq(x) + sq(x + 1.0);",
+      "}",
+      "float lambda(float y) {",
+      "  return y * 3.0;",
+      "}",
+      "float near_2(float x) {",
+      "  return lambda(x) + lambda(x + 1.0);",
+      "}",
+      "float near_3(float x) {",
+      "  return sin(x) + sin(x + 1.0);",
+      "}",
+      "float f(float x) {",
+      "  return near(x) + near_2(x) + near(2.0) + near_3(x);",
+      "}"
+    ]
+  },
+  {
+    label: "a record of functions gives a copy",
+    decls: "let sq = (x: number) => x * x\nlet both = (p, x: number) => p.one(x) + p.two(x)\nlet f = (x: number) => both({ one: sq, two: y => y + 1 }, x)",
+    use: "f(1)",
+    lines: [
+      "float sq(float x) {",
+      "  return x * x;",
+      "}",
+      "float lambda(float y) {",
+      "  return y + 1.0;",
+      "}",
+      "float both(float x) {",
+      "  return sq(x) + lambda(x);",
+      "}",
+      "float f(float x) {",
+      "  return both(x);",
+      "}"
+    ]
+  },
+  {
+    label: "a generic function has a copy for each type",
+    decls: "let same = x => x\nlet f = (a: Vec3, b: number) => same(a) * same(b)",
+    use: "f(u.uAt, 1).x",
+    lines: [
+      "vec3 same(vec3 x) {",
+      "  return x;",
+      "}",
+      "float same_2(float x) {",
+      "  return x;",
+      "}",
+      "vec3 f(vec3 a, float b) {",
+      "  return same(a) * same_2(b);",
+      "}"
+    ]
+  },
+  {
+    label: "a local function that reads a local name goes to its call",
+    decls: "let f = (x: number) => let k = x * 2 in let add = (y: number) => let z = y * k in z + z in let one = (y: number) => y + 1 in add(one(x))",
+    use: "f(1)",
+    lines: [
+      "float one(float y) {",
+      "  return y + 1.0;",
+      "}",
+      "float f(float x) {",
+      "  float k = x * 2.0;",
+      "  float y = one(x);",
+      "  float z = y * k;",
+      "  return z + z;",
+      "}"
+    ]
+  },
+  {
+    label: "a function that gets its arguments in two calls",
+    decls: "let f = (a: number) => (b: number) => a - b",
+    use: "f(1)(2)",
+    lines: ["float f(float a, float b) {", "  return a - b;", "}"]
+  },
+  {
+    label: "a parameter that is a record pattern",
+    decls: "let g = ({ x, y }) => x * y\nlet f = (a: Vec2) => g({ x: a.y, y: 1 })",
+    use: "f(io.vAt)",
+    lines: [
+      "float g(vec2 v) {",
+      "  return v.x * v.y;",
+      "}",
+      "float f(vec2 a) {",
+      "  return g(vec2(a.y, 1.0));",
+      "}"
+    ]
+  },
+  {
+    label: "values of the top level",
+    decls: "let tau = 6.28\nlet dir = normalize(v3(tau / 4, 0, 1))\nlet steps = loop (i = 0) { i > 3 ? i : recur(i + 1) }\nlet f = (x: number) => dir.x * steps * x",
+    use: "f(1)",
+    lines: [
+      "const float tau = 6.28;",
+      "const vec3 dir = normalize(vec3(tau / 4.0, 0.0, 1.0));",
+      "float steps_2() {",
+      "  float i = 0.0;",
+      "  float result;",
+      "  while (true) {",
+      "    if (i > 3.0) {",
+      "      result = i;",
+      "      break;",
+      "    }",
+      "    i = i + 1.0;",
+      "  }",
+      "  return result;",
+      "}",
+      "float f(float x) {",
+      "  return dir.x * steps_2() * x;",
+      "}"
+    ]
+  },
+  {
+    label: "names that GLSL keeps",
+    decls: "let half = (sample: number, gl_x: number) => sample + gl_x\nlet main = (a__b: number) => let vec3 = a__b in vec3 * vec3\nlet f = (uTime: number) => half(uTime, main(2))",
+    use: "f(1)",
+    lines: [
+      "float main_2(float a_b) {",
+      "  return a_b * a_b;",
+      "}",
+      "float half_2(float sample_2, float my_gl_x) {",
+      "  return sample_2 + my_gl_x;",
+      "}",
+      "float f(float uTime_2) {",
+      "  return half_2(uTime_2, main_2(2.0));",
+      "}"
+    ]
+  }
+], c => switch shaderOf([("main", sourceOf(c.decls, c.use))]) {
+  | Err(es) => es |> map(e => e.message) |> assertEq([])
+  | Ok(text) => text
+      |> Str.split("\n")
+      |> Array.filter(line => line != "")
+      |> between("out vec4 outColor;", "Option_vec4 fragment() {")
+      |> assertEq(c.lines)
+})
+
+let between = (first, last, lines: [string]) =>
+  let from = Array.findIndex(line => line == first, lines)
+    |> Option.unwrapOr(-1) in
+  let to = Array.findIndex(line => line == last, lines) |> Option.unwrapOr(0) in
+    lines |> Array.take(to) |> Array.drop(from + 1)
+
+testEach("what a shader cannot use is an error at its place", [
+  {
+    label: "recursion",
+    decls: "let f = (x: number) => x > 0 ? f(x - 1) : 0",
+    use: "f(1)",
+    errors: [("f(x - 1)", "recursion: 'f' needs itself")]
+  },
+  {
+    label: "two functions that need each other",
+    decls: "let f = (x: number) => g(x)\nlet g = (x: number) => f(x)",
+    use: "f(1)",
+    errors: [("f(x)", "recursion: 'f' needs itself")]
+  },
+  {
+    label: "a string",
+    decls: "let f = (s: string) => 1",
+    use: "f(\"a\")",
+    errors: [("\"a\"", "a string"), ("s", "a value of the type string")]
+  },
+  {
+    label: "a function of Str",
+    decls: "",
+    use: "Str.length(\"abc\")",
+    errors: [("Str.length(\"abc\")", "'Str.length'")]
+  },
+  {
+    label: "a function of Array",
+    decls: "",
+    use: "Array.length(u.uPosts)",
+    errors: [("Array.length(u.uPosts)", "'Array.length'")]
+  },
+  {
+    label: "an array",
+    decls: "",
+    use: "(switch Array.get(0, [1, 2]) { | Some(x) => x | None => 0 })",
+    errors: [("[1, 2]", "an array that is not a uniform")]
+  },
+  {
+    label: "a variant",
+    decls: "type S = | A(x: number) | B",
+    use: "(switch A(1) { | A(x) => x | B => 0 })",
+    errors: [("A", "'A'"), ("A(x)", "the variant 'A'")]
+  },
+  {
+    label: "Ok",
+    decls: "",
+    use: "(let r = Ok(1) in 1)",
+    errors: [("Ok(1)", "'Ok'")]
+  },
+  {
+    label: "an extern",
+    decls: "extern rnd : () -> number = global \"Math\" \"random\"",
+    use: "rnd()",
+    errors: [("rnd", "the extern 'rnd'")]
+  },
+  {
+    label: "a function known only when the program runs",
+    decls: "let f = (x: number) => x\nlet g = (x: number) => -x",
+    use: "(u.uOn ? f : g)(1)",
+    errors: [
+      ("u.uOn ? f : g", "a function that is known only when the program runs"),
+      ("f", "a function that is known only when the program runs"),
+      ("g", "a function that is known only when the program runs")
+    ]
+  },
+  {
+    label: "a function argument that reads a local name",
+    decls: "let near = (f, x: number) => f(x)",
+    use: "(let k = io.vFar in near(x => x + k, 1))",
+    errors: [("x => x + k", "a function argument that uses the local name 'k'")]
+  },
+  {
+    label: "a local value deep in a record of functions",
+    decls: "let sq = (x: number) => x * x\nlet both = (p, y: number) => p.q.one(y) + p.q.k\nlet f = (x: number) => both({ q: { one: sq, k: x } }, 1)",
+    use: "f(1)",
+    errors: [
+      (
+        "{ q: { one: sq, k: x } }",
+        "a record of functions or of uniforms that also has a local value"
+      )
+    ]
+  },
+  {
+    label: "statements beside a function at the top level",
+    decls: "let sq = (x: number) => x * x\nlet p = { f: sq, k: loop (i = 0) { i > 3 ? i : recur(i + 1) } }",
+    use: "p.f(p.k)",
+    errors: [
+      (
+        "{ f: sq, k: loop (i = 0) { i > 3 ? i : recur(i + 1) } }",
+        "a function next to a value that needs statements: give the value its own name at the top level"
+      )
+    ]
+  },
+  {
+    label: "a constant of the prelude",
+    decls: "let f = (x: number) => x",
+    use: "f(pi)",
+    errors: [("pi", "'pi'")]
+  },
+  {
+    label: "a call with too few arguments",
+    decls: "let add2 = (a: number, b: number) => a + b",
+    use: "(let g = add2(1) in g(1))",
+    errors: [("add2(1)", "a function that gets only a part of its arguments")]
+  },
+  {
+    label: "a tuple",
+    decls: "",
+    use: "(let p = (1, 2) in 1)",
+    errors: [("(1, 2)", "a tuple")]
+  },
+  {
+    label: "a type that inference does not know",
+    decls: "",
+    use: "(let n = None in 1)",
+    errors: [("None", "a value of an unknown type: write its type")]
+  }
+], c =>
+  let src = sourceOf(c.decls, c.use) in
+    errorsIn(src, [("main", src)])
+      |> assertEq(
+        c.errors
+          |> map(((at, what)) =>
+            (at, "the shader 'fragment' cannot use ${what}"))
+      ))
+
+testEach("the uniforms and the varyings must fit GLSL", [
+  {
+    label: "an open record",
+    decls: "export let fragment = (u, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the uniforms without a record type that has all the fields"
+  },
+  {
+    label: "an array without a size",
+    decls: "type W = { xs: [number] }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the uniform 'xs': an array needs a size, such as '[number; 10]'"
+  },
+  {
+    label: "a name that GLSL keeps",
+    decls: "type W = { sample: number }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the name 'sample' for the uniforms: a shader cannot have it"
+  },
+  {
+    label: "a name that GLSL keeps, in an item of an array",
+    decls: "type P = { half: number, on: bool }\ntype W = { ps: [P; 2] }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the name 'half' for the uniforms: a shader cannot have it"
+  },
+  {
+    label: "a field that gets another spelling in the struct",
+    decls: "type P = { x_f: number, on: bool }\ntype W = { p: P }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the name 'x_f' for the uniforms: a shader cannot have it"
+  },
+  {
+    label: "an array in a record of the uniforms",
+    decls: "type P = { xs: [number; 2] }\ntype W = { p: P }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use an array in a record of the uniforms: make it a uniform"
+  },
+  {
+    label: "one name for a uniform and a varying",
+    decls: "type W = { vFar: number }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use 'vFar' as a uniform and also as a varying"
+  },
+  {
+    label: "a varying that is a bool",
+    decls: "type W = { on: bool }\nexport let fragment = (u: U, io: W) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use the varying 'on': a varying is a number or a vector"
+  },
+  {
+    label: "another type",
+    decls: "export let fragment = (u: U) => Some(v4(0, 0, 0, 1))",
+    error: "must be a function '(uniforms, varyings) => Option<Vec4>'"
+  }
+], c =>
+  let src = "${head}${c.decls}" in
+    errorsIn(src, [("main", src)])
+      |> assertEq([("fragment", "the shader 'fragment' ${c.error}")]))
+
+// The lines of a shader that start with one of `starts`.
+let linesOf = (starts, src) => switch shaderOf([("main", "${head}${src}")]) {
+  | Err(es) => es |> map(e => e.message)
+  | Ok(text) => text
+      |> Str.split("\n")
+      |> Array.filter(line =>
+        starts |> Array.some(start => Str.startsWith(start, line)))
+}
+
+test("a struct does not take the name of a uniform or a varying", () =>
+  linesOf(
+    ["struct P", "uniform", "in "],
+    "type P = { a: number, on: bool }\ntype Q = { b: number, on: bool }\ntype W = { p: P, P: number }\ntype X = { Q: number }\nlet q = { b: 1, on: true }\nexport let fragment = (u: W, io: X) => Some(v4(u.p.a, u.P, io.Q, q.b))"
+  )
+    |> assertEq(
+      [
+        "struct P_2 { float a; bool on; };",
+        "uniform P_2 p;",
+        "uniform float P;",
+        "in float Q;"
+      ]
+    ))
+
+test("the entry can be another name for a function", () =>
+  linesOf(
+    ["uniform float"],
+    "let shape = (u: U, io: V) => Some(v4(u.uTime, 0, 0, 1))\nexport let fragment = shape"
+  )
+    |> assertEq(["uniform float uTime;", "uniform float uPosts[3];"]))
+
+test("the entry must be in the module", () =>
+  errorsIn("", [("main", head)])
+    |> assertEq([("", "there is no function 'fragment' for a shader")]))
+
+test("an error in another module names that module", () =>
+  let dep = "export let size = (x: number) => Str.length(\"a\") + x" in
+    switch shaderOf([("dep", dep), ("main", sourceOf("import { size } from \"./dep\"", "size(1)"))]) {
+      | Ok(_) => assertEq("an error", "a shader")
+      | Err(es) => es
+          |> map(e => e.message)
+          |> assertEq(
+            [
+              "module '/v/dep.mochi': the shader 'fragment' cannot use 'Str.length'"
+            ]
+          )
+    })

@@ -1,0 +1,91 @@
+// The end of each sculpted piece. A piece is a record of two functions: the distance to it
+// and its colour. `sculpt` walks the ray and lights what it meets.
+import {
+  clamp,
+  dot,
+  exp,
+  max,
+  mix,
+  normalize,
+  pow,
+  reflect,
+  v3,
+  v4,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { display, eye, water } from "./world.mochi"
+
+type Piece<u> = {
+  distance: u -> Vec3 -> number,
+  paint: u -> Vec3 -> Vec3 -> Vec3 -> number -> Vec3
+}
+type Ray = { ro: Vec3, rd: Vec3, gone: number, strength: number }
+
+let normalAt = (piece: Piece<u>, u, p: Vec3) =>
+  let a = v3(0.35, -0.35, -0.35) in
+  let b = v3(-0.35, -0.35, 0.35) in
+  let c = v3(-0.35, 0.35, -0.35) in
+  let d = v3(0.35, 0.35, 0.35) in
+    normalize(
+      a * piece.distance(
+        u,
+        p + a
+      ) + b * piece.distance(
+        u,
+        p + b
+      ) + c * piece.distance(u, p + c) + d * piece.distance(u, p + d)
+    )
+
+/// The ray of this pixel, or `None` when the mirror image cannot show here.
+let look = (u, plane: Vec2) =>
+  let rd = normalize(v3(plane.x, plane.y, 0) - eye) in
+    u.uMirror <= 0.5
+      ? Some({ ro: eye, rd, gone: 0, strength: 1 })
+      : rd.y > -0.0001
+      ? None
+      : let gone = -eye.y / rd.y in
+      let ro = eye + rd * gone in
+      let wave = water(u, ro.xz) in
+      let n = normalize(v3(-wave.x, 1, -wave.y)) in
+      let strength = mix(0.42, 0.8, pow(1 - max(dot(-rd, n), 0), 3)) in
+      let bent = reflect(rd, n) in
+        bent.z > -0.05 ? None : Some({ ro, rd: bent, gone, strength })
+
+/// The ray march: at most 72 steps. It gives the nearest miss in pixels and where it was.
+let march = (piece: Piece<u>, u, ray: Ray, from: number, end: number) =>
+  loop (i = 0, t = from, nearest = 1000000000, at = from) {
+    i == 72 || t >= end
+      ? { nearest, at }
+      : let d = piece.distance(u, ray.ro + ray.rd * t) in
+      let pixel = (ray.gone + t) * u.uPixel / eye.z in
+      let closer = d / pixel < nearest in
+      let best = closer ? d / pixel : nearest in
+      let where = closer ? t : at in
+        d < pixel * 0.25
+          ? { nearest: best, at: where }
+          : recur(i + 1, t + d * 0.85, best, where)
+  }
+
+/// The premultiplied colour of one pixel, or `None` to discard it.
+export let sculpt = (piece: Piece<u>, u, io) =>
+  let? ray = look(u, io.vPlane) in
+  let from = max((u.uCenter.z + u.uDepth - ray.ro.z) / ray.rd.z, 0) in
+  let end = (u.uCenter.z - u.uDepth - ray.ro.z) / ray.rd.z in
+  let hit = march(piece, u, ray, from, end) in
+    hit.nearest > 1
+      ? None
+      : let p = ray.ro + ray.rd * hit.at in
+      let edge = clamp(1.25 - hit.nearest, 0, 1) in
+      // A piece in the water fades into the depth.
+      let cover = p.y < 0
+        ? edge * (u.uMirror > 0.5 ? 0 : 0.4 * exp(p.y / 14))
+        : edge in
+      let n = normalAt(piece, u, p) in
+      let near = piece.distance(
+        u,
+        p + n * 3
+      ) / 3 + piece.distance(u, p + n * 8) / 8 in
+      let open = clamp(0.35 + 0.65 * near * 0.5, 0, 1) in
+      let c = display(piece.paint(u, p, n, ray.rd, open)) in
+        Some(v4(c.x, c.y, c.z, 1) * cover * ray.strength)

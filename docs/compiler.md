@@ -239,6 +239,51 @@ makes the imports of a JS host, and an export that holds a struct gets a wrapper
 that converts to and from the JS backend's values
 ([ADR 0180](adr/0180-wasm-exports-convert-js-values.md)).
 
+## The GLSL printer
+
+`buildGlslWith(entry, name, opts)` from `@mochi/compiler/module` gives one function of a
+module graph as a GLSL ES 3.00 fragment shader
+([ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)). The function has the type
+`(uniforms, varyings) => Option<Vec4>`, and `None` discards the pixel. As the wasm backend,
+the printer can fail. Each error has the place of the code that a shader cannot use, and
+names the shader.
+
+`module/glsl-graph.mochi` types the graph once and gives it to `packages/compiler/src/glsl/`:
+
+| Module | Responsibility |
+|---|---|
+| `glsl.mochi` | the uniforms, the varyings and `main`, and the order of the parts in the text |
+| `glsl-expr.mochi` | the walk of the code: expressions, statements, patterns and loops |
+| `glsl-state.mochi` | what the walk has made: types, functions, names, lines and errors |
+| `glsl-code.mochi` | the text of an expression, with only the parentheses that it needs |
+| `glsl-names.mochi` | names that GLSL accepts |
+
+The walk starts at the entry and runs each expression as far as it can at build time. A
+function, a record of functions and the uniforms are values that it knows. So
+`piece.distance(u, p)` becomes a call of the function that the record has, and `u` does not
+become an argument. All else becomes text. The printer reads the marks that inference puts
+on vectors ([ADR 0281](adr/0281-operators-on-vectors.md),
+[ADR 0283](adr/0283-the-compiler-supplies-mochi-gpu.md)) before another pass writes them
+out, so the text has `a + b`, `q.xz` and `mix(a, b, t)`.
+
+- A call makes one GLSL function for each set of function arguments and types.
+- A local function that reads local names has no place at the top level. Its body goes to
+  the place of the call.
+- A `switch`, a `loop`, a `let?`, and a ternary with a `let` or with structs become
+  statements that write one variable.
+- `Option<T>` is a struct with the fields `some` and `value`.
+- `Array.get(i, u.uRings)` is the only function of `Array`. It gives `None` outside the
+  array, as on the CPU.
+- A top-level value is a `const`. If it needs statements, it is a function. A function
+  or a record of functions cannot have such a value beside it.
+- The host sets the uniforms and the varyings by name. So each of them keeps its name, also
+  a field of a struct, and all else in the shader gets another one.
+
+`glsl.spec.mochi` has the text of small shaders and one test for each error.
+`test/glsl.spec.ts` prints the paper lantern of Flappy Mochi. No test compiles the text with
+a GLSL compiler, because the repository has none. Compile it in a browser with WebGL 2 before
+you change an expected text.
+
 ## Self-hosting
 
 The compiler is authored in mochi under `packages/compiler/src/` (`lexer/lexer.mochi`,

@@ -166,9 +166,9 @@ let matchRow = (p, c, s: Subst) =>
       | _ => matched
     }
 
-// `t` with every record's fields sorted by label, so the spellings of one
-// record type name one instance (the wasm layout sorts labels too).
-let canon = t => switch t {
+/// `t` with every record's fields sorted by label, so the spellings of one
+/// record type name one instance (the wasm layout sorts labels too).
+export let canon = t => switch t {
   | Types.TyCon(n, args) => Types.TyCon(n, args |> map(canon))
   | Types.TyFn(a, b) => Types.TyFn(canon(a), canon(b))
   | Types.TyRecord(row) => let (fs, tail) = rowParts(row) in

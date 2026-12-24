@@ -18,6 +18,7 @@ import {
   runtimeDeps
 } from "../prelude/prelude.gen.mochi"
 import { checkGraph } from "./check-graph.mochi"
+import { compileGraphGlsl } from "./glsl-graph.mochi"
 import { loadGraphWith } from "./load.mochi"
 import { emitTsGraph } from "./ts-graph.mochi"
 import {
@@ -148,4 +149,12 @@ export let buildWasmWith = (entry, opts: Compile.Opts) => switch entry->loadGrap
   | Err(e) => Err([e])
   | Ok(graph) => compileGraphWasmCached(freshWasmCache(), graph, opts)
       |> Result.map(b => b.bytes)
+}
+
+/// buildGlslWith : string -> string -> Opts -> Result string [MErr]
+/// The fragment shader of the function `name` in the entry file, as GLSL ES 3.00
+/// (ADR 0282).
+export let buildGlslWith = (entry, name, opts: Compile.Opts) => switch entry->loadGraphWith(opts.plugins) {
+  | Err(e) => Err([e])
+  | Ok(graph) => graph->compileGraphGlsl(name, opts)
 }

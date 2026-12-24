@@ -87,6 +87,16 @@ export const buildWasmWith = (
     : err([{ kind: "check", message: invalidModuleMessage(bytes), start: 0, end: 0 }]);
 };
 
+/**
+ * The function `name` of the module at `entry` as a GLSL ES 3.00 fragment shader
+ * (ADR 0282). Its type is `(uniforms, varyings) => Option<Vec4>`.
+ */
+export const buildGlslWith = (
+  entry: string,
+  name: string,
+  opts: CompilerOptions,
+): Result<string, CompilerDiagnostic[]> => seed.buildGlslWith(entry, name, toSeedOptions(opts));
+
 /** What a wasm graph build keeps for the next one; one cache per options (ADR 0233). */
 export type WasmBuildCache = Parameters<SeedModule["compileGraphWasmCached"]>[0];
 export const emptyWasmCache: WasmBuildCache = seed.freshWasmCache();
