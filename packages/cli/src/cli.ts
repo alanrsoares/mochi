@@ -7,7 +7,7 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   expandMochiGlobs,
   loadTransform,
@@ -25,6 +25,7 @@ import {
   emitDtsForFileWith,
   emptyWasmCache,
   graphFiles,
+  relSpec,
   resolveImport,
   type WasmBuildCache,
 } from "@mochi/compiler/module";
@@ -369,8 +370,17 @@ await match(cmd)
       ? buildModulesTsWith(entry, "@mochi/runtime", opts)
       : buildModulesWith(entry, opts);
     if (result._tag === "Err") dieCompiler(entry, result.error);
-    // The output imports the compiler's own `mochi:gpu` from its package (ADR 0283).
-    const outputs = result.value.filter(({ path }) => path !== resolveImport(entry, "mochi:gpu"));
+    // The compiler's own `mochi:gpu` goes beside the entry, so the output does not need the
+    // compiler's package (ADR 0283).
+    const gpuSource = resolveImport(entry, "mochi:gpu");
+    const gpuCopy = join(dirname(resolve(entry)), "mochi-gpu.mochi");
+    const outputs = result.value.map(({ path, js }) => ({
+      path: path === gpuSource ? gpuCopy : path,
+      js: js.replace(
+        /^(import .*)"@mochi\/compiler\/gpu";$/gm,
+        (_, head: string) => `${head}"${relSpec(path, gpuCopy)}${emitTs ? "" : ".js"}";`,
+      ),
+    }));
     const ext = emitTs ? ".ts" : ".js";
     const formattedOutputs = outputs.map(({ path, js }) => {
       const typedExt = js.startsWith("/** @jsx h */") ? ".tsx" : ext;

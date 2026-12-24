@@ -18,6 +18,11 @@ path for the name `mochi:gpu`, so the loader, the editor and wasm read it as any
 JS, TypeScript and `.d.ts` output import it as `@mochi/compiler/gpu`. The Vite plugin resolves
 that name, so an app does not need the package. A compiled `mochi` binary has the file inside.
 
+**`mochi build` writes the module beside the entry**, as `mochi-gpu.js` or `mochi-gpu.ts`, and the
+output imports that file. The compiler's package is private and exports Mochi source, which Node
+cannot load ([ADR 0237](0237-tagged-binary-releases.md)). For a sidecar from `mochi dts`, the
+package has the types in `gpu.d.mochi.ts`, and a test compares that file with the module.
+
 **The type of the function tells how it takes vectors:**
 
 | Function in `gpu.mochi` | With vectors |

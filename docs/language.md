@@ -28,9 +28,11 @@ read can repeat a letter, as in `q.xyy`. `{ ...q, xz: v }` is `{ ...q, x: v.x, z
 The module `mochi:gpu` has the types `Vec2`, `Vec3` and `Vec4` and the functions of a shader, with
 the names and the argument order of GLSL
 ([ADR 0283](adr/0283-the-compiler-supplies-mochi-gpu.md)). `import { mix, length } from "mochi:gpu"`
-needs no package. `mix(a, b, 0.5)` takes numbers or vectors, and `length(v)` takes a vector of any
-size. An argument of an unknown type is a number. With a vector, a call needs all its arguments. A
-name such as `let m = mix` is a function on numbers only.
+needs no package: `mochi build` writes the module as `mochi-gpu.js` or `mochi-gpu.ts` beside the
+entry. `mix(a, b, 0.5)` takes numbers or vectors, and `length(v)` takes a vector of any size. An
+argument of an unknown type is a number. But `length`, `dot`, `normalize` and `reflect` take only
+vectors, so their argument must have a known type, as in `(v: Vec3) => length(v)`. With a vector, a
+call needs all its arguments. A name such as `let m = mix` is a function on numbers only.
 
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.

@@ -24,10 +24,10 @@ import type {
   CompilerRecoveryGraphState,
   CompilerSymbolIndex,
 } from "./graph.ts";
-import { readFile } from "./host.mjs";
+import { readFile, relSpec } from "./host.mjs";
 
 export type { CompilerOptions };
-export { defaultOptions, editorOptions };
+export { defaultOptions, editorOptions, relSpec };
 
 /** The paths of the Mochi modules that a module's statements import, in source order. */
 export const importedModules = (path: string, stmts: Stmt[]): string[] =>

@@ -1,0 +1,45 @@
+import type { _Curry } from "@mochi/runtime";
+export type Vec2 = { x: number; y: number };
+export type Vec3 = { x: number; y: number; z: number };
+export type Vec4 = { x: number; y: number; z: number; w: number };
+export declare const v2: _Curry<[x: number, y: number], Vec2>;
+export declare const v3: _Curry<[x: number, y: number, z: number], Vec3>;
+export declare const v4: _Curry<[x: number, y: number, z: number, w: number], Vec4>;
+/**
+ * The part of `x` after the point. It is never negative: `fract(-0.25)` is 0.75.
+ */
+export declare const fract: (x: number) => number;
+/**
+ * The rest of `x / y`, with the sign of `y`.
+ */
+export declare const mod: _Curry<[x: number, y: number], number>;
+/**
+ * `x`, but not less than `low` and not more than `high`.
+ */
+export declare const clamp: _Curry<[x: number, low: number, high: number], number>;
+/**
+ * From `a` at `t = 0` to `b` at `t = 1`.
+ */
+export declare const mix: _Curry<[a: number, b: number, t: number], number>;
+/**
+ * 0 when `x` is less than `edge`, and 1 from there.
+ */
+export declare const step: _Curry<[edge: number, x: number], number>;
+/**
+ * 0 up to `low`, 1 from `high`, and a smooth curve between them.
+ */
+export declare const smoothstep: _Curry<[low: number, high: number, x: number], number>;
+export declare const dot: _Curry<[a: Vec4, b: Vec4], number>;
+export declare const length: (v: Vec4) => number;
+/**
+ * `v` with the length 1.
+ */
+export declare const normalize: (v: Vec4) => Vec4;
+/**
+ * The direction of a ray `i` after it hits a surface with the normal `n`.
+ */
+export declare const reflect: _Curry<[i: Vec4, n: Vec4], Vec4>;
+/**
+ * The vector at a right angle to `a` and to `b`.
+ */
+export declare const cross: _Curry<[a: Vec3, b: Vec3], Vec3>;

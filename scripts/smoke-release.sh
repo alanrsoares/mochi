@@ -64,8 +64,10 @@ expect "TS type import" 0 'import type { Side } from "../shapes/side";' grep "im
 echo 'import { Vec2, dot, v2 } from "mochi:gpu"
 let square = (p: Vec2) => dot(p, p)
 export let total = (n: number) => square(v2(n, 1))' > main.mochi
+"$mochi" build main.mochi
+expect "mochi:gpu JS output runs" 0 "10" node run.js
 "$mochi" build --emit=ts main.mochi
-expect "mochi:gpu type import" 0 'import type { Vec2 } from "@mochi/compiler/gpu";' grep "import type { Vec2" main.ts
+expect "mochi:gpu type import" 0 'import type { Vec2 } from "./mochi-gpu";' grep "import type { Vec2" main.ts
 "$mochi" build --emit=wasm main.mochi
 expect "mochi:gpu wasm output runs" 0 "10" node run-wasm.js
 
