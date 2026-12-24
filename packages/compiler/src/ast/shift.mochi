@@ -24,6 +24,12 @@ let shTy = (t, d) => switch t {
       shiftSpan(sp, d)
     )
   | Ast.TyList(e, sp) => Ast.TyList(shTy(e, d), shiftSpan(sp, d))
+  | Ast.TySized(e, size, nsp, sp) => Ast.TySized(
+      shTy(e, d),
+      size,
+      shiftSpan(nsp, d),
+      shiftSpan(sp, d)
+    )
   | Ast.TyQual(al, n, nsp, args, sp) => Ast.TyQual(
       al,
       n,

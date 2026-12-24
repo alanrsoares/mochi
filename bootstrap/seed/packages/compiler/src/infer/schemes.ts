@@ -864,90 +864,114 @@ const typeExprToType$ = (
   aliases: Map<string, AliasInfo>,
   expanding: Set<string>,
 ): [Ty, Map<string, Ty>, St] => {
-  const $match = te;
-  switch ($match._tag) {
-    case "TyArrow": {
-      const { from: fromTe, to: toTe } = $match;
-      return (([fromT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-        (([toT, vars2, st2]: [Ty, Map<string, Ty>, St]) => _tuple(tArrow(fromT, toT), vars2, st2))(
-          typeExprToType$(toTe, vars1, st1, aliases, expanding),
-        ))(typeExprToType$(fromTe, vars, st, aliases, expanding));
-    }
-    case "TyApp": {
-      const { ctor, args: argTes } = $match;
-      return (([args, vars1, st1]: [Ty[], Map<string, Ty>, St]) => {
-        const $match$ = _Map_get(ctor, aliases);
-        switch ($match$._tag) {
-          case "Some": {
-            const { value: info } = $match$;
-            return (([t, st2]: [Ty, St]) => _tuple(t, vars1, st2))(
-              aliasRow(ctor, info, args, st1, aliases, expanding),
-            );
+  let $te = te;
+  let $vars = vars;
+  let $st = st;
+  let $aliases = aliases;
+  let $expanding = expanding;
+  while (true) {
+    const te = $te,
+      vars = $vars,
+      st = $st,
+      aliases = $aliases,
+      expanding = $expanding;
+    {
+      const $loopMatch = te;
+      if ($loopMatch._tag === "TyArrow") {
+        const { from: fromTe, to: toTe } = $loopMatch;
+        return (([fromT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
+          (([toT, vars2, st2]: [Ty, Map<string, Ty>, St]) =>
+            _tuple(tArrow(fromT, toT), vars2, st2))(
+            typeExprToType$(toTe, vars1, st1, aliases, expanding),
+          ))(typeExprToType$(fromTe, vars, st, aliases, expanding));
+      }
+      if ($loopMatch._tag === "TyApp") {
+        const { ctor, args: argTes } = $loopMatch;
+        return (([args, vars1, st1]: [Ty[], Map<string, Ty>, St]) => {
+          const $match = _Map_get(ctor, aliases);
+          switch ($match._tag) {
+            case "Some": {
+              const { value: info } = $match;
+              return (([t, st2]: [Ty, St]) => _tuple(t, vars1, st2))(
+                aliasRow(ctor, info, args, st1, aliases, expanding),
+              );
+            }
+            case "None": {
+              return _tuple(tCon(ctor, args), vars1, st1);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "None": {
-            return _tuple(tCon(ctor, args), vars1, st1);
+        })(typeExprListToType(argTes, vars, st, aliases, expanding));
+      }
+      if ($loopMatch._tag === "TyTuple") {
+        const { elems: elemTes } = $loopMatch;
+        return (([elems, vars1, st1]: [Ty[], Map<string, Ty>, St]) =>
+          _tuple(tTuple(elems), vars1, st1))(
+          typeExprListToType(elemTes, vars, st, aliases, expanding),
+        );
+      }
+      if ($loopMatch._tag === "TySized") {
+        const { elem: elemTe, span: sp } = $loopMatch;
+        const $recur0 = Ast.TyList(elemTe, sp);
+        const $recur1 = vars;
+        const $recur2 = st;
+        const $recur3 = aliases;
+        const $recur4 = expanding;
+        $te = $recur0;
+        $vars = $recur1;
+        $st = $recur2;
+        $aliases = $recur3;
+        $expanding = $recur4;
+        continue;
+      }
+      if ($loopMatch._tag === "TyList") {
+        const { elem: elemTe } = $loopMatch;
+        return (([elemT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
+          _tuple(tCon("Array", [elemT]), vars1, st1))(
+          typeExprToType$(elemTe, vars, st, aliases, expanding),
+        );
+      }
+      if ($loopMatch._tag === "TyName") {
+        const { name } = $loopMatch;
+        return typeExprName(name, vars, st, aliases, expanding);
+      }
+      if ($loopMatch._tag === "TyQual") {
+        const { alias, name, args: argTes } = $loopMatch;
+        return (([args, vars1, st1]: [Ty[], Map<string, Ty>, St]) => {
+          const $match = _Map_get(`${alias}.${name}`, aliases);
+          switch ($match._tag) {
+            case "Some": {
+              const { value: info } = $match;
+              return (([t, st2]: [Ty, St]) => _tuple(t, vars1, st2))(
+                aliasRow(name, info, args, st1, aliases, expanding),
+              );
+            }
+            case "None": {
+              return _tuple(tCon(name, args), vars1, st1);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      })(typeExprListToType(argTes, vars, st, aliases, expanding));
-    }
-    case "TyTuple": {
-      const { elems: elemTes } = $match;
-      return (([elems, vars1, st1]: [Ty[], Map<string, Ty>, St]) =>
-        _tuple(tTuple(elems), vars1, st1))(
-        typeExprListToType(elemTes, vars, st, aliases, expanding),
-      );
-    }
-    case "TyList": {
-      const { elem: elemTe } = $match;
-      return (([elemT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-        _tuple(tCon("Array", [elemT]), vars1, st1))(
-        typeExprToType$(elemTe, vars, st, aliases, expanding),
-      );
-    }
-    case "TyName": {
-      const { name } = $match;
-      return typeExprName(name, vars, st, aliases, expanding);
-    }
-    case "TyQual": {
-      const { alias, name, args: argTes } = $match;
-      return (([args, vars1, st1]: [Ty[], Map<string, Ty>, St]) => {
-        const $match$ = _Map_get(`${alias}.${name}`, aliases);
-        switch ($match$._tag) {
-          case "Some": {
-            const { value: info } = $match$;
-            return (([t, st2]: [Ty, St]) => _tuple(t, vars1, st2))(
-              aliasRow(name, info, args, st1, aliases, expanding),
-            );
-          }
-          case "None": {
-            return _tuple(tCon(name, args), vars1, st1);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      })(typeExprListToType(argTes, vars, st, aliases, expanding));
-    }
-    case "TyLit": {
-      const { value } = $match;
-      return _tuple(tLit(value), vars, st);
-    }
-    case "TyUnion": {
-      const { members } = $match;
-      return (([ts, vars1, st1]: [Ty[], Map<string, Ty>, St]) => _tuple(tUnion(ts), vars1, st1))(
-        typeExprListToType(members, vars, st, aliases, expanding),
-      );
-    }
-    case "TyFields": {
-      const { fields } = $match;
-      return (([row, vars1, st1]: [Row, Map<string, Ty>, St]) => _tuple(tRecord(row), vars1, st1))(
-        aliasFieldsFrom(fields, vars, st, aliases, expanding),
-      );
-    }
-    default: {
+        })(typeExprListToType(argTes, vars, st, aliases, expanding));
+      }
+      if ($loopMatch._tag === "TyLit") {
+        const { value } = $loopMatch;
+        return _tuple(tLit(value), vars, st);
+      }
+      if ($loopMatch._tag === "TyUnion") {
+        const { members } = $loopMatch;
+        return (([ts, vars1, st1]: [Ty[], Map<string, Ty>, St]) => _tuple(tUnion(ts), vars1, st1))(
+          typeExprListToType(members, vars, st, aliases, expanding),
+        );
+      }
+      if ($loopMatch._tag === "TyFields") {
+        const { fields } = $loopMatch;
+        return (([row, vars1, st1]: [Row, Map<string, Ty>, St]) =>
+          _tuple(tRecord(row), vars1, st1))(aliasFieldsFrom(fields, vars, st, aliases, expanding));
+      }
       throw new Error("non-exhaustive match");
     }
   }

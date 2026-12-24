@@ -278,6 +278,7 @@ const CTOR_MODULES = [
   "let-groups",
   "infer-expr",
   "literal-switches",
+  "sized-arrays",
   "lexer",
   "str-scan",
   "cursor",

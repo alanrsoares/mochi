@@ -1,0 +1,119 @@
+// An array with a size, `[Vec3; 10]`, is only for a record that can be the uniforms
+// of a shader (ADR 0282). `type-scope.mochi` knows what each field stands for, so the
+// rule runs here and not in the checker.
+
+import * as Ast from "../ast/ast.mochi"
+import { showTypeExpr } from "../ast/show-type-expr.mochi"
+import { typeSpan } from "../ast/spans.mochi"
+import { typeErrHelp } from "./infer-err.mochi"
+import * as Start from "./initial-env.mochi"
+import { isUpperStart, typeExprToType } from "./schemes.mochi"
+import * as Schemes from "./schemes.mochi"
+import { mkSt, RowEmpty, RowExtend, TyCon, TyRecord } from "./types.mochi"
+
+let isSized = (f: Ast.AliasField) => switch f.fieldType {
+  | Ast.TySized(_, _, _, _) => true
+  | _ => false
+}
+
+// A number, a `bool`, or a closed record of them.
+let isShaderValue = t => switch t {
+  | TyCon(name, _) => name == "number" || name == "bool"
+  | TyRecord(row) => isShaderRow(row)
+  | _ => false
+}
+
+let isShaderRow = row => switch row {
+  | RowEmpty => true
+  | RowExtend(_, t, false, rest) => isShaderValue(t) && isShaderRow(rest)
+  | _ => false
+}
+
+let isUniform = t => switch t {
+  | TyCon("[;]", [item]) => isShaderValue(item)
+  | _ => isShaderValue(t)
+}
+
+// The first field that cannot be a uniform.
+let badField = row => switch row {
+  | RowExtend(name, t, optional, rest) => !optional && isUniform(t)
+      ? badField(rest)
+      : Some(name)
+  | _ => None
+}
+
+// A type does not keep the size of an array, so here `[T; n]` is a type of its own,
+// also in the records that a field or a `...` names. No source can spell its name.
+let marked = (fields: [Ast.AliasField]) =>
+  fields
+    |> map(f => switch f.fieldType {
+      | Ast.TySized(elem, _, _, sp) => {
+          ...f,
+          fieldType: Ast.TyApp("[;]", [elem], sp)
+        }
+      | _ => f
+    })
+
+let markedAliases = (aliases: Map<string, Schemes.AliasInfo>) =>
+  Map.keys(aliases)
+    |> Array.reduce(
+      (acc, name) => switch Map.get(name, acc) {
+        | Some(info) => Map.set(
+            name,
+            { ...info, fields: marked(info.fields) },
+            acc
+          )
+        | None => acc
+      },
+      aliases
+    )
+
+let recordErrs = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasInfo>) => switch Array.find(isSized, fields) {
+  | None => []
+  | Some(sized) => let sp = typeSpan(sized.fieldType) in
+    let (t, _, _) = typeExprToType(
+      Ast.TyFields(marked(fields), sp),
+      #{},
+      mkSt(0),
+      markedAliases(aliases),
+      Set.fromArray([])
+    ) in
+    let bad = switch t { | TyRecord(row) => badField(row) | _ => None } in
+      switch bad {
+        | None => []
+        | Some(name) => [
+            typeErrHelp(
+              "'${showTypeExpr(sized.fieldType)}' needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform",
+              sp,
+              "a uniform is a number, a bool, a closed record of them, or an array of them with a size"
+            )
+          ]
+      }
+}
+
+// Is each type that the module imports known? In a file without its module graph, or
+// next to a dependency with errors, an imported name can stand for any type.
+let importsKnown = (stmts, imports: Start.ModuleImports) =>
+  stmts
+    |> Array.every(s => switch s {
+      | Ast.SImport(names, from, _) => Map.has(
+          from,
+          imports.named
+        ) || !Array.some((n: Ast.Name) => isUpperStart(n.name), names)
+      | Ast.SImportNs(alias, _, _) => Map.has(alias.name, imports.quals)
+      | _ => true
+    })
+
+/// An error for each record type that has an array with a size and a field that
+/// cannot be a uniform.
+export let sizedArrayErrs = (stmts, imports: Start.ModuleImports, aliases: Map<string, Schemes.AliasInfo>) =>
+  importsKnown(stmts, imports)
+    ? stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SType(_, _, _, _, Some(fields), _, _, _, _) => recordErrs(
+            fields,
+            aliases
+          )
+        | _ => []
+      })
+    : []

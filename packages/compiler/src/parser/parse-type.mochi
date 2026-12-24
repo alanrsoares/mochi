@@ -31,9 +31,23 @@ import {
   TLt,
   TGt,
   TComma,
+  TSemi,
+  TNum,
   TStr,
   TId
 } from "../lexer/lexer.mochi"
+
+/// The size in `[T; n]`. Its text must be the digits of the number, so `10.0` and
+/// `010` are errors too.
+let arraySize = lt => switch lt.tok {
+  | TNum(n, raw) when n >= 1 && show(n) == raw && !Str.contains(".", raw) => Ok(
+      n
+    )
+  | _ => errAt(
+      "the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
+      lt
+    )
+}
 
 let parseTypeAtom = (toks, pos) =>
   let lt = toks->tokAt(pos) in
@@ -57,8 +71,13 @@ let parseTypeAtom = (toks, pos) =>
                   Ok((Ast.TyTuple(elems, toEnd(sp, toks, p2)), p2))
                 : expectTok(TRparen, toks, p) |> Result.map(p2 => (inner, p2))
       | TLbracket => let? (elem, p) = parseTypeExpr(toks, pos + 1) in
-        let? p2 = expectTok(TRbracket, toks, p) in
-          Ok((Ast.TyList(elem, toEnd(sp, toks, p2)), p2))
+          tokAt(toks, p).tok == TSemi
+            ? let? size = arraySize(tokAt(toks, p + 1)) in
+            let? p2 = expectTok(TRbracket, toks, p + 2) in
+            let sizeSpan = spanOf(tokAt(toks, p + 1)) in
+              Ok((Ast.TySized(elem, size, sizeSpan, toEnd(sp, toks, p2)), p2))
+            : let? p2 = expectTok(TRbracket, toks, p) in
+              Ok((Ast.TyList(elem, toEnd(sp, toks, p2)), p2))
       | TLbrace => let? (fields, p) = listTo(
           TRbrace,
           parseAliasField,

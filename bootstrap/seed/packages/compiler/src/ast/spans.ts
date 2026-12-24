@@ -240,6 +240,10 @@ export const typeSpan: (t: TypeExpr) => Span = (t: TypeExpr) => {
       const { span: sp } = $match;
       return sp;
     }
+    case "TySized": {
+      const { span: sp } = $match;
+      return sp;
+    }
     case "TyQual": {
       const { span: sp } = $match;
       return sp;

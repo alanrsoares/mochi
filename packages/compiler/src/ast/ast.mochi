@@ -100,6 +100,9 @@ export type TypeExpr =
   | TyApp(ctor: string, args: [TypeExpr], span: Span)
   | TyTuple(elems: [TypeExpr], span: Span)
   | TyList(elem: TypeExpr, span: Span)
+  // `[Vec3; 10]`, only for a field of a declared record type (ADR 0282). For
+  // inference it is `[Vec3]`. A shader printer reads the size.
+  | TySized(elem: TypeExpr, size: number, sizeSpan: Span, span: Span)
   // `Alias.Name` (nullary, `args: []`) or `Alias.Name b` (applied) — ADR 0046.
   // One variant covers both arities, unlike the TyName/TyApp split: a qualified
   // name is always a constructor reference, never a variable, so the

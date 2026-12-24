@@ -738,6 +738,10 @@ export const typeChildren: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
       const { elem } = $match;
       return [elem];
     }
+    case "TySized": {
+      const { elem } = $match;
+      return [elem];
+    }
     case "TyQual": {
       const { args } = $match;
       return args;

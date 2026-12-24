@@ -145,6 +145,10 @@ const qualifyTe: <A>(te: TypeExpr, alias: string, from: Map<string, A>) => TypeE
         const { elem, span: sp } = $match;
         return Ast.TyList(qualifyTe(elem, alias, from), sp);
       }
+      case "TySized": {
+        const { elem, size, sizeSpan: nsp, span: sp } = $match;
+        return Ast.TySized(qualifyTe(elem, alias, from), size, nsp, sp);
+      }
       case "TyUnion": {
         const { members, span: sp } = $match;
         return Ast.TyUnion(

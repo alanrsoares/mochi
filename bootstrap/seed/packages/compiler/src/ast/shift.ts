@@ -58,6 +58,10 @@ const shTy = (t: TypeExpr, d: number): TypeExpr => {
       const { elem: e, span: sp } = $match;
       return Ast.TyList(shTy(e, d), shiftSpan$(sp, d));
     }
+    case "TySized": {
+      const { elem: e, size, sizeSpan: nsp, span: sp } = $match;
+      return Ast.TySized(shTy(e, d), size, shiftSpan$(nsp, d), shiftSpan$(sp, d));
+    }
     case "TyQual": {
       const { alias: al, name: n, nameSpan: nsp, args, span: sp } = $match;
       return Ast.TyQual(

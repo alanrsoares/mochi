@@ -82,6 +82,7 @@ export type TypeExpr =
   | { _tag: "TyApp"; ctor: string; args: TypeExpr[]; span: Span }
   | { _tag: "TyTuple"; elems: TypeExpr[]; span: Span }
   | { _tag: "TyList"; elem: TypeExpr; span: Span }
+  | { _tag: "TySized"; elem: TypeExpr; size: number; sizeSpan: Span; span: Span }
   | { _tag: "TyQual"; alias: string; name: string; nameSpan: Span; args: TypeExpr[]; span: Span }
   | { _tag: "TyLit"; value: string; span: Span }
   | { _tag: "TyUnion"; members: TypeExpr[]; span: Span }
@@ -388,6 +389,13 @@ export const TyList = _curry(2, (elem, span) => ({ _tag: "TyList", elem, span })
   elem: TypeExpr,
   span: Span,
 ) => TypeExpr;
+export const TySized = _curry(4, (elem, size, sizeSpan, span) => ({
+  _tag: "TySized",
+  elem,
+  size,
+  sizeSpan,
+  span,
+})) as (elem: TypeExpr, size: number, sizeSpan: Span, span: Span) => TypeExpr;
 export const TyQual = _curry(5, (alias, name, nameSpan, args, span) => ({
   _tag: "TyQual",
   alias,

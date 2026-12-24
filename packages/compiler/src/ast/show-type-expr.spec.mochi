@@ -21,6 +21,7 @@ testEach("a type annotation round-trips through showTypeExpr", [
   "a -> b -> c",
   "[string]",
   "[[number]]",
+  "[D.Shape; 10]",
   "(number, string)",
   "Option<a>",
   "Map<string, number>",

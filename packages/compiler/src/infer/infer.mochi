@@ -6,7 +6,6 @@ import * as Plugins from "../extensions/plugin.mochi"
 import * as Env from "./infer-ctx.mochi"
 import { unifyAt } from "./infer-ctx.mochi"
 import * as Errors from "./infer-err.mochi"
-import { noErrs } from "./infer-err.mochi"
 import { inferExpr, inferGroups } from "./infer-expr.mochi"
 import { initialCtx } from "./initial-env.mochi"
 import * as Start from "./initial-env.mochi"
@@ -14,6 +13,7 @@ import { literalErrs } from "./literal-switches.mochi"
 import { letGroups } from "./let-groups.mochi"
 import { applyMarks } from "./marks.mochi"
 import { freeInType } from "./schemes.mochi"
+import { sizedArrayErrs } from "./sized-arrays.mochi"
 import { recordedTypes, showType, tUnit, zonk } from "./types.mochi"
 import * as Types from "./types.mochi"
 
@@ -110,7 +110,7 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
   let (after, st1, errs) = ctx->inferGroups(
     letGroups(stmts |> Array.filter(isLet)),
     st,
-    noErrs
+    sizedArrayErrs(stmts, imports, ctx.aliasMap)
   ) in
   let (st2, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
   let errs2 = Array.length(errs1) == 0

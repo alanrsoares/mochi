@@ -140,7 +140,7 @@ let importCtor = (name, span: Ast.Span, dep: Published, res: Resolved) => switch
 let importName = (name, span: Ast.Span, from, dep: Option<Published>, local: Set<string>, res: Resolved) => switch dep {
   | None => withValue(name, placeholder, res)
   | Some(d) => let isType = Set.has(name, d.quals.types) in
-    let typed = isType ? withTypes(from, d.quals, res) : res in
+    let typed = withTypes(from, d.quals, res) in
       switch Map.get(name, d.values) {
         | None when isType == true => Set.has(name, local)
             ? withError("duplicate type '${name}'", span, typed)

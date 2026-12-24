@@ -60,6 +60,12 @@ let qualifyTe = (te, alias, from) => switch te {
       sp
     )
   | Ast.TyList(elem, sp) => Ast.TyList(qualifyTe(elem, alias, from), sp)
+  | Ast.TySized(elem, size, nsp, sp) => Ast.TySized(
+      qualifyTe(elem, alias, from),
+      size,
+      nsp,
+      sp
+    )
   | Ast.TyUnion(members, sp) => Ast.TyUnion(
       members |> map(m => qualifyTe(m, alias, from)),
       sp

@@ -106,6 +106,9 @@ let typeExprDoc = (t: Ast.TypeExpr) => switch t {
       elems |> Array.map(typeExprDoc)
     )
   | Ast.TyList(elem, _) => cat([txt("["), typeExprDoc(elem), txt("]")])
+  | Ast.TySized(elem, size, _, _) => cat(
+      [txt("["), typeExprDoc(elem), txt("; ${show(size)}]")]
+    )
   | Ast.TyQual(alias, name, _, args, _) => appliedDoc(
       "${alias}.${name}",
       args |> Array.map(typeExprDoc)

@@ -331,6 +331,7 @@ export let typeChildren = te => switch te {
   | Ast.TyApp(_, args, _) => args
   | Ast.TyTuple(elems, _) => elems
   | Ast.TyList(elem, _) => [elem]
+  | Ast.TySized(elem, _, _, _) => [elem]
   | Ast.TyQual(_, _, _, args, _) => args
   | Ast.TyLit(_, _) => []
   | Ast.TyUnion(members, _) => members

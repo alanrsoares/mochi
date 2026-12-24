@@ -13,9 +13,12 @@ import {
   _Option_match,
   _Result_flatMap,
   _Result_map,
+  _Str_contains,
   _curry,
+  _keyOf,
   _tuple,
   lt,
+  show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -49,9 +52,28 @@ import {
   TLt,
   TGt,
   TComma,
+  TSemi,
+  TNum,
   TStr,
   TId,
 } from "../lexer/lexer";
+/**
+ * The size in `[T; n]`. Its text must be the digits of the number, so `10.0` and
+ * `010` are errors too.
+ */
+const arraySize: <C>(lt: { tok: Tok; end: number; start: number } & C) => Result<number, PErr> = <
+  C,
+>(
+  lt: { tok: Tok; end: number; start: number } & C,
+) =>
+  ((_v) =>
+    _v._tag === "TNum" &&
+    (({ value: n, raw }) => n >= 1 && show(n) === raw && !_Str_contains(".", raw))(_v)
+      ? (({ value: n, raw }) => Ok(n) as Result<number, PErr>)(_v)
+      : (errAt(
+          "the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
+          lt,
+        ) as Result<number, PErr>))(lt.tok);
 const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> => {
   const lt = tokAt(toks, pos);
   const sp: SpanAt = spanOf(lt);
@@ -84,14 +106,27 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
     case "TLbracket": {
       return _Result_flatMap(
         ([elem, p]) =>
-          _Result_flatMap(
-            (p2) =>
-              Ok(_tuple(Ast.TyList(elem, toEnd(sp, toks, p2)), p2)) as Result<
-                [TypeExpr, number],
-                PErr
-              >,
-            expectTok(TRbracket as Tok, toks, p),
-          ),
+          tokAt(toks, p).tok._tag === "TSemi"
+            ? _Result_flatMap(
+                (size) =>
+                  _Result_flatMap(
+                    (p2) =>
+                      ((sizeSpan: SpanAt) =>
+                        Ok(
+                          _tuple(Ast.TySized(elem, size, sizeSpan, toEnd(sp, toks, p2)), p2),
+                        ) as Result<[TypeExpr, number], PErr>)(spanOf(tokAt(toks, p + 1))),
+                    expectTok(TRbracket as Tok, toks, p + 2),
+                  ),
+                arraySize(tokAt(toks, p + 1)),
+              )
+            : _Result_flatMap(
+                (p2) =>
+                  Ok(_tuple(Ast.TyList(elem, toEnd(sp, toks, p2)), p2)) as Result<
+                    [TypeExpr, number],
+                    PErr
+                  >,
+                expectTok(TRbracket as Tok, toks, p),
+              ),
         parseTypeExpr$(toks, pos + 1),
       );
     }

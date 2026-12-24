@@ -181,6 +181,19 @@ let ok : Props = { n: 1 }
 let getId = (p: Props) => p.id   // Option<string>
 ```
 
+A field of a declared record type can be an array with a size, for the uniforms of a shader
+([ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)):
+
+```mochi
+import { Vec3 } from "mochi:gpu"
+type Uniforms = { uRings: [Vec3; 10], uTime: number }
+```
+
+`[Vec3; 10]` is `[Vec3]` for inference and in the output, so an array of any length has this type.
+The size is a whole number from 1, written with digits. Each field of such a record must be a
+number, a `bool`, a closed record of them, or an array of them with a size. No field can be
+optional. Any other place for `[T; n]` is an error, also a record type without a name.
+
 **Tuples** are real product types that erase to JS arrays. **One numeric type**
 (`number`); `int`/`float` are documentation aliases with zero extra semantics —
 `let z : int = 2.5` typechecks ([ADR 0085](adr/0085-int-float-aliases.md)).

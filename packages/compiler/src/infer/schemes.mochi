@@ -440,6 +440,13 @@ export let typeExprToType = (te, vars, st: Types.St, aliases: Map<string, AliasI
       expanding
     ) in
       (tTuple(elems), vars1, st1)
+  | Ast.TySized(elemTe, _, _, sp) => typeExprToType(
+      Ast.TyList(elemTe, sp),
+      vars,
+      st,
+      aliases,
+      expanding
+    )
   | Ast.TyList(elemTe, _) => let (elemT, vars1, st1) = typeExprToType(
       elemTe,
       vars,

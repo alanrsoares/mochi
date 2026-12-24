@@ -57,7 +57,6 @@ import * as Plugins from "../extensions/plugin";
 import * as Env from "./infer-ctx";
 import { unifyAt } from "./infer-ctx";
 import * as Errors from "./infer-err";
-import { noErrs } from "./infer-err";
 import { inferExpr, inferGroups } from "./infer-expr";
 import { initialCtx } from "./initial-env";
 import * as Start from "./initial-env";
@@ -65,6 +64,7 @@ import { literalErrs } from "./literal-switches";
 import { letGroups } from "./let-groups";
 import { applyMarks } from "./marks";
 import { freeInType } from "./schemes";
+import { sizedArrayErrs } from "./sized-arrays";
 import { recordedTypes, showType, tUnit, zonk } from "./types";
 import * as Types from "./types";
 const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St, IErr[]] =>
@@ -279,7 +279,12 @@ const inferProgram$ = (
                 IErr[]
               >))(errs2);
       })(inferExprStmtsFrom(after, stmts, st1, errs)))(
-      inferGroups(ctx, letGroups(filter(isLet, stmts)), st, noErrs),
+      inferGroups(
+        ctx,
+        letGroups(filter(isLet, stmts)),
+        st,
+        sizedArrayErrs(stmts, imports, ctx.aliasMap),
+      ),
     ))(
     initialCtx(stmts, builtins, namespaces, open, imports, resolvePluginsDefault(plugins)) as [
       {
