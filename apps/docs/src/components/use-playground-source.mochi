@@ -1,0 +1,84 @@
+"use open"
+
+// The source text of the playground: what it starts with, the `?code=` of a link, and the
+// copy in storage and in the address that follow each edit. The copy in storage is always
+// made. The address is left as it is when the source is too long for a link.
+import {
+  hookDeps0,
+  hookDeps2,
+  setRef,
+  useEffect,
+  useLazyState,
+  useRef,
+  useState
+} from "@mochi/plugin-preact/hooks"
+import { after, setUrlParam, urlParam } from "@mochi/web/dom"
+import {
+  keepDraft,
+  persistSource,
+  readDraft,
+  readInitialCode,
+  sharedSource,
+  shareParam
+} from "../lib/playground/session"
+
+let URL_SYNC_DEBOUNCE_MS = 360
+
+export let usePlaygroundSource = () =>
+  let (code, setCode) = useLazyState(readInitialCode) in
+  let (bootstrapped, setBootstrapped) = useState(false) in
+  let (draft, setDraft) = useLazyState(readDraft) in
+  let mounted = useRef(true) in
+  let urlSeq = useRef(0) in
+  // Shows other code, and keeps the present code as the draft when it is the user's own.
+  let replaceCode = next =>
+    next == code
+      ? ()
+      : do {
+        keepDraft(code);
+        setDraft(readDraft());
+        setCode(next)
+      } in
+  // Puts `source` in the address, unless a later call started before this one is ready.
+  let syncShareUrl = source =>
+    let seq = urlSeq.current + 1 in
+      do {
+        setRef(urlSeq, seq);
+        shareParam(source)
+          |> Task.map(param => switch param {
+            | Some(text) when seq == urlSeq.current => setUrlParam("code", text)
+            | _ => ()
+          })
+      } in
+    do {
+      useEffect(
+        () =>
+          let start = shared =>
+            mounted.current
+              ? do {
+                Option.mapOr((), replaceCode, shared);
+                setBootstrapped(true)
+              }
+              : () in
+            do {
+              urlParam("code")
+                |> Option.mapOr(Task.of(None), sharedSource)
+                |> Task.map(start)
+                |> Task.run
+                |> ignore;
+              () => setRef(mounted, false)
+            },
+        hookDeps0()
+      );
+      useEffect(
+        () =>
+          bootstrapped
+            ? after(URL_SYNC_DEBOUNCE_MS, () => {
+              persistSource(code);
+              syncShareUrl(code) |> Task.run |> ignore
+            })
+            : () => (),
+        hookDeps2(bootstrapped, code)
+      );
+      { code, setCode, draft, replaceCode, bootstrapped, syncShareUrl }
+    }

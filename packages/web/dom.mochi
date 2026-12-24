@@ -14,6 +14,10 @@ extern type MediaQuery
 extern type StorageEvent
 extern type Window
 extern type Listener
+extern type Timer
+extern type Location
+extern type History
+extern type Query
 
 export extern document : () -> Document = "@mochi/web/runtime" "document"
 export extern getElementById : Document -> string -> Option<Element> = "@mochi/web/runtime" "getElementById"
@@ -72,4 +76,40 @@ export let onStorage : (Option<string> -> ()) -> () -> () = run =>
     do {
       onWindow(page, "storage", listener);
       () => offWindow(page, "storage", listener)
+    }
+
+extern setTimer : (() -> ()) -> number -> Timer = global "setTimeout"
+extern clearTimer : Timer -> () = global "clearTimeout"
+
+/// Runs `run` once after `ms`, unless the cleanup runs before.
+export let after : number -> (() -> ()) -> () -> () = (ms, run) =>
+  let timer = setTimer(run, ms) in () => clearTimer(timer)
+
+extern locationOf : Document -> Location = get "location"
+extern searchOf : Location -> string = get "search"
+extern pathOf : Location -> string = get "pathname"
+extern hashOf : Location -> string = get "hash"
+extern historyOf : Window -> History = get "history"
+extern replaceState : History -> () -> string -> string -> () = send "replaceState"
+extern queryOf : string -> Query = new "URLSearchParams"
+extern paramOf : Query -> string -> Option<string> = nullable send "get"
+extern setParam : Query -> string -> string -> () = send "set"
+extern queryText : Query -> string = send "toString"
+
+/// The value of a parameter in the address of the page.
+export let urlParam : string -> Option<string> = name =>
+  document() |> locationOf |> searchOf |> queryOf |> paramOf(_, name)
+
+/// Sets a parameter in the address of the page, with no new step in the history.
+export let setUrlParam : string -> string -> () = (name, value) =>
+  let at = locationOf(document()) in
+  let query = queryOf(searchOf(at)) in
+    do {
+      setParam(query, name, value);
+      replaceState(
+        historyOf(windowOf(document())),
+        (),
+        "",
+        pathOf(at) ++ "?" ++ queryText(query) ++ hashOf(at)
+      )
     }

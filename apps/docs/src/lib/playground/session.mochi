@@ -1,0 +1,79 @@
+"use open"
+
+// What the playground keeps between visits, and the source in a share link. A browser can
+// refuse the storage. The page then works, and keeps nothing.
+import { forgetText, storedText, storeText } from "@mochi/web/dom"
+import {
+  decodeSharedCode,
+  encodeSharedCode,
+  isSharedCodeWithinLimits,
+  MAX_ENCODED_CODE_LENGTH
+} from "../shared-code"
+import { DEFAULT_PRESET_CODE, presetEntries } from "./presets"
+
+let STORAGE_KEY = "mochi_playground_code_v2"
+let DRAFT_KEY = "mochi_playground_draft"
+let RUNNING_KEY = "mochi_playground_running"
+let AUTORUN_KEY = "mochi_playground_autorun"
+
+let stored = key => storedText(key) |> Result.unwrapOr(None)
+let store = (key, text) => ignore(storeText(key, text))
+let filled = text => text == "" ? None : Some(text)
+
+export let readAutorun = () =>
+  stored(AUTORUN_KEY) |> Option.mapOr(true, v => v == "1")
+
+export let persistAutorun = on => store(AUTORUN_KEY, on ? "1" : "0")
+
+export let readInitialCode = () =>
+  stored(STORAGE_KEY)
+    |> Option.flatMap(filled)
+    |> Option.unwrapOr(DEFAULT_PRESET_CODE)
+
+export let persistSource = source => store(STORAGE_KEY, source)
+
+/// The user's own code that an example or a link replaced last.
+export let readDraft = () => stored(DRAFT_KEY)
+
+/// Keeps `source` before something replaces it. An example needs no copy.
+export let keepDraft = source =>
+  Str.trim(
+    source
+  ) == "" || Array.some(((_, preset)) => preset.code == source, presetEntries)
+    ? ()
+    : store(DRAFT_KEY, source)
+
+/// Runs a program on the page. A loop with no end stops the page, so a mark stays in
+/// storage until the program returns, and the next visit does not run it again. `run`
+/// shows its own errors and does not throw.
+/// shortcut: a loop that starts later, in an event or a Task, is not covered.
+export let markedRun : (() -> ()) -> () = run => {
+  store(RUNNING_KEY, "1");
+  run();
+  ignore(forgetText(RUNNING_KEY))
+}
+
+/// True once after a visit whose program did not return.
+export let takeUnfinishedRun = () =>
+  let unfinished = Option.isSome(stored(RUNNING_KEY)) in
+    do {
+      ignore(forgetText(RUNNING_KEY));
+      unfinished
+    }
+
+/// The source in the `code` parameter of a link. It is `None` for a damaged or an
+/// oversized one.
+export let sharedSource : string -> Task<Option<string>, string> = param =>
+  Str.length(param) > MAX_ENCODED_CODE_LENGTH
+    ? Task.of(None)
+    : decodeSharedCode(param)
+      |> Task.map(source =>
+        isSharedCodeWithinLimits(param, source) ? filled(source) : None)
+      |> Task.recover(_ => Task.of(None))
+
+/// The `code` parameter for a link to `source`. It is `None` when the source is too long.
+export let shareParam : string -> Task<Option<string>, string> = source =>
+  encodeSharedCode(source)
+    |> Task.map(param =>
+      isSharedCodeWithinLimits(param, source) ? Some(param) : None)
+    |> Task.recover(_ => Task.of(None))
