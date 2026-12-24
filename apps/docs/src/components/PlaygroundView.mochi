@@ -2,7 +2,7 @@
 
 // The bar over the playground, and a slot for its body.
 import { Icon } from "./Icon"
-import { StatusLabel, ToolBtn, ToolBtnSolid } from "../ui/primitives"
+import { ToolBtn, ToolBtnSolid } from "../ui/primitives"
 import { when } from "../lib/vnode"
 
 type Props = {
@@ -14,31 +14,19 @@ type Props = {
   onShare: () -> (),
   shareCopied: bool,
   compiling: bool,
-  statusState: "ok" | "err",
-  statusText: string,
   body: VNode
 }
-// Inline rather than `Status.StatusState`: a qualified type in the row makes
-// the sidecar inline this alias and widen `body`, which is the open-props-bag
-// regression ADR 0055 exists to prevent. Kept honest by `StatusLabel`'s own
-// `$state` union — a drift here is a type error at the call site below.
+
 export let PlaygroundView : Props -> VNode = props =>
   <div className="flex min-h-0 flex-1 flex-col bg-paper">
     <div
-      className="flex shrink-0 flex-wrap items-center gap-2 border-line border-b-2 bg-peach px-3 py-2 sm:px-4"
+      className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-2 px-3 pb-2 sm:px-4"
     >
-      <ToolBtn onClick={props.onToggleAutoRun} title="Toggle auto-run">
-        <Icon
-          name={props.autoRun ? "refresh-cw" : "pause"}
-          className="size-3.5 shrink-0"
-        />
-        <span>{"Auto-run"}</span>
-      </ToolBtn>
-      <ToolBtn onClick={props.onRun} title="Run (⌘E)">
+      <ToolBtnSolid onClick={props.onRun} title="Run (⌘E)">
         <Icon name="play" className="size-3.5 shrink-0" />
         <span>{"Run"}</span>
-        <span className="hidden text-mute sm:inline">{" (⌘E)"}</span>
-      </ToolBtn>
+        <span className="hidden sm:inline">{" (⌘E)"}</span>
+      </ToolBtnSolid>
       <ToolBtn onClick={props.onFormat} title="Format (⌘S)">
         <Icon
           name={props.formatNotice ? "check" : "align-left"}
@@ -47,23 +35,32 @@ export let PlaygroundView : Props -> VNode = props =>
         <span>{props.formatNotice ? "Formatted" : "Format"}</span>
         <span className="hidden text-mute sm:inline">{" (⌘S)"}</span>
       </ToolBtn>
-      <ToolBtnSolid onClick={props.onShare} title="Copy share link">
+      <ToolBtn onClick={props.onShare} title="Copy share link">
         <Icon
           name={props.shareCopied ? "check" : "share-2"}
           className="size-3.5 shrink-0"
         />
-        <span>{props.shareCopied ? "Copied!" : "Share"}</span>
-      </ToolBtnSolid>
-      <div className="ml-auto flex items-center gap-1.5 font-mono text-2xs">
-        {when(
-          props.compiling,
-          <Icon
-            name="loader-2"
-            className="size-3.5 shrink-0 animate-spin text-ok"
-          />
-        )}
-        <StatusLabel $state={props.statusState}>{props.statusText}</StatusLabel>
-      </div>
+        <span>{props.shareCopied ? "Copied" : "Share"}</span>
+      </ToolBtn>
+      <ToolBtn
+        onClick={props.onToggleAutoRun}
+        title="Toggle auto-run"
+        aria-pressed={props.autoRun}
+        className={props.autoRun ? "" : "text-mute"}
+      >
+        <Icon
+          name={props.autoRun ? "refresh-cw" : "pause"}
+          className="size-3.5 shrink-0"
+        />
+        <span>{"Auto-run"}</span>
+      </ToolBtn>
+      {when(
+        props.compiling,
+        <Icon
+          name="loader-2"
+          className="ml-auto size-4 shrink-0 animate-spin text-ok"
+        />
+      )}
     </div>
     {props.body}
   </div>

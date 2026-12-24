@@ -2,8 +2,7 @@
 
 ## Existing visual system
 
-Captured from src/index.css, src/ui/ and manual/. The landing page and the manual follow
-"The missing case"; the playground and the about page do not yet.
+Captured from src/index.css, src/ui/ and manual/. Every page follows "The missing case".
 
 ## Theme and colors
 
@@ -29,13 +28,17 @@ manual, a message is below the line that it is about, on a fur plate, and the co
 it is about has a wavy line. Keep fur plates for messages, the main action and the
 current page.
 
+In the playground, the bar below the editor always tells what the compiler says: a green
+plate when the source compiles, and a fur plate with the first message when it does not.
+Select the message to go to its place in the source.
+
 ## Components and layout
 
 Reuse native select/button/input controls, lucide icons, and existing focus
 styles. Pane tabs use a selected underline. The desktop playground splits source
 and result with a draggable divider; mobile switches between them. Avoid nested
 cards and full-height centered boxes for small results. Separate controls from
-content with thin borders; content should use the available width.
+content with space, not with borders; content should use the available width.
 
 Static pages have few boxes. Code is on a flat plate (`bg-slab`) with no border, no
 title bar and no shadow, and what the reader can do with it is below it. On the landing

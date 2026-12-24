@@ -29,8 +29,8 @@ import {
   readAutorun,
   takeUnfinishedRun
 } from "../lib/playground/session"
-import { formatStatus } from "../lib/playground/status"
 import { PaneTab } from "../ui/primitives"
+import { CompilerNote } from "./CompilerNote"
 import { EditorSplitter } from "./EditorSplitter"
 import { GeneratedCode } from "./GeneratedCode"
 import { Icon } from "./Icon"
@@ -49,9 +49,7 @@ extern toFixed : number -> number -> string = send "toFixed"
 
 /// A message over the result.
 let Notice = props =>
-  <p role="status" className="border-line border-b bg-peach px-4 py-3 text-sm">
-    {props.text}
-  </p>
+  <p role="status" className="bg-peach px-4 py-3 text-sm">{props.text}</p>
 
 export let Playground = _ =>
   let source = usePlaygroundSource() in
@@ -134,19 +132,13 @@ export let Playground = _ =>
       }
       : () in
   let isOk = problemCount == 0 in
-  let status = switch state.ms {
-    | None => formatStatus(state.isBusy, { ok: isOk })
-    | Some(ms) => formatStatus(
-        state.isBusy,
-        { timing: toFixed(ms, 1), ok: isOk }
-      )
-  } in
   let noteOr = text => state.isBusy ? "Compiling your source…" : text in
   let isStale = Option.mapOr(
     false,
     compiled => compiled != code,
     state.source
   ) in
+  let hasRun = Option.isSome(state.ms) in
   let paneTab = (id, icon, label) =>
     <PaneTab
       className="flex justify-center"
@@ -162,7 +154,7 @@ export let Playground = _ =>
   let presetKey = Array.find(((_, p)) => p.code == code, presetEntries)
     |> Option.mapOr("", ((key, _)) => key) in
   let result = <>
-    {unfinished && Option.isNone(state.ms)
+    {unfinished && !hasRun
       ? <Notice
         text="This program did not finish the last time, so auto-run is off. Look for a loop that has no end, then select Run."
       />
@@ -195,7 +187,7 @@ export let Playground = _ =>
       : tab == "problems"
       ? <PlaygroundProblems
         problems={state.problems}
-        hasRun={Option.isSome(state.ms)}
+        hasRun={hasRun}
         onSelect={goToProblem}
       />
       : ""}
@@ -208,15 +200,13 @@ export let Playground = _ =>
         formatNotice={isFormatted}
         shareCopied={isShared}
         compiling={state.isBusy}
-        statusState={status.state}
-        statusText={status.text}
         onToggleAutoRun={() => setAutoRun(!autoRun)}
         onRun={run}
         onFormat={formatCode}
         onShare={share}
         body={<>
           <div
-            className="grid shrink-0 grid-cols-2 border-line border-b-2 bg-peach lg:hidden"
+            className="grid shrink-0 grid-cols-2 lg:hidden"
             role="tablist"
             ariaLabel="Editor or result"
           >
@@ -234,10 +224,25 @@ export let Playground = _ =>
           <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
             <div
               className={shown("code")
-                ++ " min-h-0 min-w-0 flex-1 flex-col border-line lg:flex lg:w-(--split) lg:flex-none lg:border-r-2"}
+                ++ " min-h-0 min-w-0 flex-1 flex-col lg:flex lg:w-(--split) lg:flex-none"}
               style={"--split: " ++ show(percent) ++ "%"}
             >
               {editor.view}
+              <CompilerNote
+                problems={isStale ? [] : state.problems}
+                isOk={hasRun && !isStale}
+                text={noteOr(
+                  !hasRun
+                    ? "Run your source to check it."
+                    : isStale
+                    ? "The source changed. Run it to check it."
+                    : "It compiles."
+                )}
+                time={isStale
+                  ? ""
+                  : Option.mapOr("", ms => toFixed(ms, 1) ++ " ms", state.ms)}
+                onSelect={goToProblem}
+              />
             </div>
             <EditorSplitter percent={percent} onPercent={setPercent} />
             <div

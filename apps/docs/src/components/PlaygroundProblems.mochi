@@ -37,7 +37,7 @@ let Item = props =>
 
 export let PlaygroundProblems : Props -> VNode = props =>
   Array.length(props.problems) > 0
-    ? <ul className="divide-y divide-line border-line border-b text-sm">
+    ? <ul className="divide-y divide-line text-sm">
       {map(
         problem => <Item problem={problem} onSelect={props.onSelect} />,
         props.problems

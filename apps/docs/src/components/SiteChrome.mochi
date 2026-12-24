@@ -91,10 +91,7 @@ let PhoneMenu = props =>
 export type SiteHeaderProps = { current: string, wide: bool }
 
 export let SiteHeader : SiteHeaderProps -> VNode = props =>
-  <header
-    className={"sticky top-0 z-50 shrink-0 bg-paper/95 backdrop-blur-md"
-      ++ (props.wide ? " border-line border-b-2" : "")}
-  >
+  <header className="sticky top-0 z-50 shrink-0 bg-paper/95 backdrop-blur-md">
     <div
       className={"flex h-14 items-center gap-4 px-4 sm:px-6 "
         ++ (props.wide ? "" : "mx-auto max-w-6xl")}
@@ -118,9 +115,9 @@ export type SiteFooterProps = { linkHref: string, linkLabel: string }
 
 /// Shared footer: brand mark + one outbound link.
 export let SiteFooter : SiteFooterProps -> VNode = props =>
-  <footer className="border-line border-t-2 bg-peach py-8">
+  <footer className="bg-peach py-8">
     <div
-      className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-6 font-mono text-mute text-xs sm:flex-row"
+      className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-mute text-sm sm:flex-row sm:px-6"
     >
       <div className="flex items-center gap-3">
         <img

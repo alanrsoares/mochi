@@ -5,10 +5,6 @@ import { tw } from "@mochi/plugin-styled-cva/tw"
 
 export let NavLink = tw.a("hover:text-fur-deep transition-colors")
 
-export let SectionEyebrow = tw.div(
-  "font-mono text-2xs text-fur-deep font-bold uppercase tracking-eyebrow"
-)
-
 export let ThemeToggleBtn = tw.button(
   "inline-flex size-8 items-center justify-center rounded-full border-2"
     ++ " border-line-strong bg-foam text-ink transition-colors hover:border-fur"
@@ -17,14 +13,13 @@ export let ThemeToggleBtn = tw.button(
 )
 
 export let PaneTab = tw.button(
-  "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3"
-    ++ " py-2.5 font-mono text-2xs font-semibold transition-colors",
+  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-3"
+    ++ " py-2.5 text-sm transition-colors",
   {
     variants: {
       $active: {
-        on: "text-fur-deep after:absolute after:inset-x-0 after:bottom-0"
-          ++ " after:h-0.5 after:bg-fur",
-        off: "text-mute hover:text-ink"
+        on: "border-fur font-semibold text-ink",
+        off: "border-transparent text-mute hover:text-ink"
       }
     },
     defaultVariants: { $active: "off" }
@@ -32,26 +27,16 @@ export let PaneTab = tw.button(
 )
 
 export let ToolBtn = tw.button(
-  "inline-flex items-center gap-1.5 rounded-full border-2 border-fur/40 bg-foam"
-    ++ " px-3.5 py-1.5 font-mono text-2xs font-semibold text-fur-deep"
-    ++ " transition-colors hover:border-fur hover:bg-fur-subtle"
-    ++ " focus-visible:outline-2 focus-visible:outline-bao"
-    ++ " focus-visible:outline-offset-2 disabled:opacity-40"
+  "inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 font-semibold"
+    ++ " text-sm text-ink transition-colors hover:bg-peach"
+    ++ " focus-visible:outline-2 focus-visible:outline-fur disabled:opacity-40"
 )
 
 export let ToolBtnSolid = tw.button(
-  "inline-flex items-center gap-1.5 rounded-full border-2 border-fur bg-fur"
-    ++ " px-3.5 py-1.5 font-mono text-2xs font-semibold text-on-fur"
-    ++ " transition-colors hover:bg-fur/85 focus-visible:outline-2"
-    ++ " focus-visible:outline-bao focus-visible:outline-offset-2"
-)
-
-export let StatusLabel = tw.span(
-  "font-bold",
-  {
-    variants: { $state: { ok: "text-ok", err: "text-fur-deep" } },
-    defaultVariants: { $state: "ok" }
-  }
+  "inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-fur px-4 font-bold"
+    ++ " text-sm text-on-fur transition-colors hover:bg-fur/85"
+    ++ " focus-visible:outline-2 focus-visible:outline-ink"
+    ++ " focus-visible:outline-offset-2"
 )
 
 export let EditorMirror = tw.pre(
@@ -66,11 +51,3 @@ export let EditorInput = tw.textarea(
     ++ " selection:text-transparent focus:outline-none"
     ++ " [-webkit-text-fill-color:transparent]"
 )
-
-export let DiagBox = tw.div(
-  "max-h-87.5 overflow-auto whitespace-pre-wrap rounded-panel border-2"
-    ++ " border-fur bg-fur-tint p-4 font-mono text-fur-deep text-xs"
-)
-
-// Hover-token chrome. The host merges a `className` prop into the base classes,
-// so a token's own colour rides along without a `cn(...)` call site.

@@ -13,11 +13,9 @@ export let PlaygroundRight : PlaygroundRightProps -> VNode = props =>
     className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper"
     ariaLabel="Playground results"
   >
-    <div className="shrink-0 border-b border-line bg-peach px-4 py-3">
-      {props.examples}
-    </div>
+    <div className="shrink-0 px-4 pt-3 pb-2 lg:pt-0">{props.examples}</div>
     <div
-      className="flex shrink-0 border-b border-line bg-paper px-2"
+      className="flex shrink-0 gap-6 px-4"
       role="tablist"
       ariaLabel="Result views"
     >
@@ -50,7 +48,7 @@ export let PlaygroundExamples : PlaygroundExamplesProps -> VNode = props =>
       id="playground-preset"
       value={props.presetKey}
       onChange={props.onPreset}
-      className="min-w-0 flex-1 rounded-lg border border-line bg-foam px-3 py-2 text-base text-ink focus-visible:outline-2 focus-visible:outline-fur sm:text-sm"
+      className="min-w-0 flex-1 rounded-lg border-2 border-line bg-paper px-3 py-2 text-base text-ink focus-visible:outline-2 focus-visible:outline-fur sm:text-sm"
     >
       <option value="" disabled={props.presetKey != "" && !props.hasDraft}>
         {"Your code"}
