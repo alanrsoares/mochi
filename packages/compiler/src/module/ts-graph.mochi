@@ -175,7 +175,7 @@ let externBindingsInto = (stmts, path, env, acc) =>
   stmts
     |> Array.reduce(
       (a, s) => switch s {
-        | Ast.SExtern(name, _, _, typeExpr, hostModule, imported, curried, _, _, _) => Str.startsWith(
+        | Ast.SExtern(name, _, _, typeExpr, hostModule, imported, words, _, _, _) => Str.startsWith(
             "mochi:",
             hostModule
           )
@@ -190,7 +190,7 @@ let externBindingsInto = (stmts, path, env, acc) =>
                         {
                           imported,
                           scheme: sc,
-                          curried,
+                          words,
                           arity: hostArity(hostModule, typeExpr)
                         },
                         Map.getOr([], dp, a)

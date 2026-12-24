@@ -149,6 +149,7 @@ See [Task](task).
 Task.of A task that succeeds with a value.
 Task.fail A task that fails with an error.
 Task.fromResult A task that ends with a result that you have.
+Task.fromPromise Takes a function that gives a JavaScript promise, and fails when the promise does.
 Task.delay Waits for a number of milliseconds, then succeeds with a value.
 Task.map Changes the value.
 Task.mapErr Changes the error.

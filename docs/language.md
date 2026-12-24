@@ -392,6 +392,7 @@ Combinators are data-last under `Task.*` and compose with `|>`
 | `Task.recover` | `(E -> Task<A, F>) -> Task<A, E> -> Task<A, F>` | error-track bind |
 | `Task.fromResult` | `Result<A, E> -> Task<A, E>` | lift a settled `Result` |
 | `Task.match` | `(A -> C) -> (E -> C) -> Task<A, E> -> Task<C, F>` | fold both tracks, stays a `Task` |
+| `Task.fromPromise` | `(() -> Promise<A>) -> Task<A, HostError>` | a host promise; a rejection or an exception is the error (ADR 0278) |
 | `Task.delay` | `number -> A -> Task<A, E>` | sleep then yield (`_curry`-safe) |
 | `Task.run` | `Task<A, E> -> Promise<Result<A, E>>` | kick-off at the JS edge |
 | `Task.runWith` | `AbortSignal -> Task<A, E> -> Promise<Result<A, E>>` | kick-off with a cancellation signal (ADR 0155) |
@@ -495,6 +496,25 @@ extern startTick : (() -> ()) -> number -> () -> () = "./fx" "startTick"  // hos
 ```
 
 `startTick(f, 100)` calls the host, and calling its result stops the timer.
+
+Two words before the host say what it returns
+([ADR 0278](adr/0278-an-extern-says-how-its-host-fails.md)). `nullable` reads `null` and
+`undefined` as `None`. `try` turns an exception into a `HostError`, the prelude's
+`{ name: string, message: string }`. The signature must have the type that they give:
+
+```mochi
+extern byId : Document -> string -> Option<Element> = nullable send "getElementById"
+extern parseUrl : string -> Result<Url, HostError> = try new "URL"
+extern read : Storage -> string -> Result<Option<string>, HostError> = try nullable send "getItem"
+```
+
+`meta` reads a value of `import.meta`, and `lazy` is an `import()` that starts when its task
+runs:
+
+```mochi
+extern baseUrl : string = meta "env" "BASE_URL"
+extern pretty : Task<string -> string, HostError> = lazy "./pretty.js" "pretty"
+```
 
 For a host class, declare an opaque foreign type and use the two-string `new`
 form. It imports the constructor from the package while keeping the host value

@@ -355,6 +355,17 @@ let typeExprListToType = (tes, vars, st: Types.St, aliases: Map<string, AliasInf
 
 /// `unit` is an ordinary primitive name (ADR 0054), so `()` in TypeExpr — which the
 /// parser lowers to `TyName("unit")` — needs no special case here.
+/// What a host threw or rejected with (ADR 0278). An alias of the prelude, so it
+/// expands as one of the module's own.
+let hostErrorTy = Types.TyRecord(
+  Types.RowExtend(
+    "name",
+    tPrim("string"),
+    false,
+    Types.RowExtend("message", tPrim("string"), false, Types.RowEmpty)
+  )
+)
+
 let typeExprName = (name, vars, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
   Array.contains(name, primTypeNames)
     ? (primType(name), vars, st)
@@ -370,7 +381,9 @@ let typeExprName = (name, vars, st: Types.St, aliases: Map<string, AliasInfo>, e
               expanding
             ) in
               (t, vars, st1)
-          | None => isUpperStart(name)
+          | None => name == "HostError"
+              ? (hostErrorTy, vars, st)
+              : isUpperStart(name)
               ? (tPrim(name), vars, st)
               : let (v, st1) = freshVar(st) in (v, Map.set(name, v, vars), st1)
         }

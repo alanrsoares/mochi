@@ -6,6 +6,7 @@ import { letterAt, plainEnv, tsOf } from "../dts/ts-types.mochi"
 import {
   isUnit,
   RowExtend,
+  tCon,
   takeArrows,
   TyCon,
   TyFn,
@@ -120,14 +121,29 @@ let curriedHostType = (t, arity) =>
 let hostValueType = t =>
   tsOf(t, plainEnv(Map.fromEntries(freeVars(t, []) |> map(id => (id, "any")))))
 
+/// The type of the host itself, before `try` and `nullable` change what it
+/// returns (ADR 0278).
+let rawType = (words, t, arity) => switch (t, arity) {
+  | (TyFn(from, to), n) when n > 0 => TyFn(from, rawType(words, to, n - 1))
+  | (TyCon("Result", [ok, _]), _) when Array.contains("try", words) => rawType(
+      words |> filter(w => w != "try"),
+      ok,
+      0
+    )
+  | (TyCon("Option", [value]), _) when Array.contains("nullable", words) => TyOneOf(
+      [value, tCon("null", []), tCon("undefined", [])]
+    )
+  | _ => t
+}
+
 /// `imported` is the name that the JS module exports, not the Mochi one, and
 /// `arity` the number of arguments that the host takes.
 let externDecl = e =>
-  let t = e.scheme.ty in
   let arity = e.arity in
+  let t = rawType(e.words, e.scheme.ty, arity) in
   let ts = arity == 0
     ? hostValueType(t)
-    : e.curried
+    : Array.contains("curried", e.words)
     ? curriedHostType(t, arity)
     : flatHostType(t, arity) in
     "export declare const ${e.imported}: ${ts};"

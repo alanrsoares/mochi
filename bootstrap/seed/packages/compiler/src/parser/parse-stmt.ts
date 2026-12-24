@@ -16,6 +16,7 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_contains,
   _Array_prepend,
   _Option_isSome,
   _Option_match,
@@ -24,7 +25,7 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  eq,
+  filter,
   length,
   lt,
   map,
@@ -32,7 +33,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { arrowArity, conventionModule, isConvention } from "../ast/externs";
+import { arrowArity, conventionModule, hostWords, isConvention, wordsErr } from "../ast/externs";
 import {
   tokAt,
   spanOf,
@@ -340,9 +341,10 @@ const conventionErr = (word: string, te: TypeExpr): Option<string> =>
           : (None as Option<string>))(word);
 /**
  * What follows `=` in an `extern`: the host module and the name in it.
- * A JS convention names a property or a global, and `global`, `new` and
- * `variadic` may name a second one.
+ * A JS convention names a property, a global or a module. The ones in
+ * `twoNames` may name a second one.
  */
+const twoNames: string[] = ["global", "new", "variadic", "meta", "lazy"];
 const parseConvention = (toks: LocTok[], pos: number): Result<[string, string, number], PErr> =>
   _Result_flatMap(
     ([word, p]) =>
@@ -360,10 +362,9 @@ const parseConvention = (toks: LocTok[], pos: number): Result<[string, string, n
                   ? expectStr(toks, p1)
                   : (Ok(_tuple("", p1)) as Result<[string, number], PErr>),
               ))(
-              ((_v) =>
-                _v._tag === "TStr"
-                  ? word.name === "global" || word.name === "new" || word.name === "variadic"
-                  : false)(tokAt(toks, p1).tok),
+              ((_v) => (_v._tag === "TStr" ? _Array_contains(word.name, twoNames) : false))(
+                tokAt(toks, p1).tok,
+              ),
             ),
           isIndex ? (Ok(_tuple("", p)) as Result<[string, number], PErr>) : expectStr(toks, p),
         ))(word.name === "get_index" || word.name === "set_index"),
@@ -373,22 +374,15 @@ const parseHost = (
   toks: LocTok[],
   pos: number,
   te: TypeExpr,
-  isCurried: boolean,
 ): Result<[string, string, number], PErr> =>
   ((_v) =>
     _v._tag === "TId" && (({ value: word }) => isConvention(word))(_v)
       ? (({ value: word }) =>
-          isCurried
-            ? (errAt(
-                "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
-                tokAt(toks, pos),
-              ) as Result<[string, string, number], PErr>)
-            : _Option_match(
-                conventionErr(word, te),
-                () => parseConvention(toks, pos),
-                (message) =>
-                  errAt(message, tokAt(toks, pos)) as Result<[string, string, number], PErr>,
-              ))(_v)
+          _Option_match(
+            conventionErr(word, te),
+            () => parseConvention(toks, pos),
+            (message) => errAt(message, tokAt(toks, pos)) as Result<[string, string, number], PErr>,
+          ))(_v)
       : _Result_flatMap(
           ([moduleName, p]) =>
             _Result_flatMap(
@@ -398,6 +392,50 @@ const parseHost = (
             ),
           expectStr(toks, pos),
         ))(tokAt(toks, pos).tok);
+/**
+ * The words before the host, in any order, each one once.
+ */
+const parseHostWords = (
+  toks: LocTok[],
+  pos: number,
+  found: string[],
+): Result<[string[], number], PErr> => {
+  let $toks = toks;
+  let $pos = pos;
+  const $found = found;
+  while (true) {
+    const toks = $toks,
+      pos = $pos,
+      found = $found;
+    {
+      const $loopMatch = tokAt(toks, pos).tok;
+      if ($loopMatch._tag === "TId") {
+        const { value: word } = $loopMatch;
+        if (_Array_contains(word, hostWords)) {
+          if (_Array_contains(word, found)) {
+            return errAt(`'${word}' is written twice`, tokAt(toks, pos)) as Result<
+              [string[], number],
+              PErr
+            >;
+          } else {
+            const $recur0 = toks;
+            const $recur1 = pos + 1;
+            $found.push(word);
+            $toks = $recur0;
+            $pos = $recur1;
+            continue;
+          }
+        }
+      }
+      return Ok(
+        _tuple(
+          filter((w: string) => _Array_contains(w, found), hostWords),
+          pos,
+        ),
+      ) as Result<[string[], number], PErr>;
+    }
+  }
+};
 const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, number], PErr> =>
   _Result_flatMap(
     (p) =>
@@ -432,30 +470,42 @@ const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt,
                         ([te, p4]) =>
                           _Result_flatMap(
                             (p5) =>
-                              ((isCurried: boolean) =>
-                                ((hostPos: number) =>
+                              _Result_flatMap(
+                                ([words, hostPos]) =>
                                   _Result_flatMap(
                                     ([host, imported, p6]) =>
-                                      Ok(
-                                        _tuple(
-                                          Ast.SExtern(
-                                            nm.name,
-                                            nm.span,
-                                            params,
-                                            te,
-                                            host,
-                                            imported,
-                                            isCurried,
-                                            head.exported,
-                                            head.doc,
-                                            toEnd(head.start, toks, p6),
-                                          ),
-                                          p6,
+                                      _Result_flatMap(
+                                        (_ok) =>
+                                          Ok(
+                                            _tuple(
+                                              Ast.SExtern(
+                                                nm.name,
+                                                nm.span,
+                                                params,
+                                                te,
+                                                host,
+                                                imported,
+                                                words,
+                                                head.exported,
+                                                head.doc,
+                                                toEnd(head.start, toks, p6),
+                                              ),
+                                              p6,
+                                            ),
+                                          ) as Result<[Stmt, number], PErr>,
+                                        _Option_match(
+                                          wordsErr(words, host, te),
+                                          () => Ok(undefined) as Result<undefined, PErr>,
+                                          (message) =>
+                                            errAt(message, tokAt(toks, p5)) as Result<
+                                              undefined,
+                                              PErr
+                                            >,
                                         ),
-                                      ) as Result<[Stmt, number], PErr>,
-                                    parseHost(toks, hostPos, te, isCurried),
-                                  ))(isCurried ? p5 + 1 : p5))(
-                                eq(tokAt(toks, p5).tok, TId("curried")),
+                                      ),
+                                    parseHost(toks, hostPos, te),
+                                  ),
+                                parseHostWords(toks, p5, [] as string[]),
                               ),
                             expectTok(TEq as Tok, toks, p4),
                           ),

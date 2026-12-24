@@ -157,12 +157,16 @@ const externText$ = (
   typeExpr: TypeExpr,
   module: string,
   imported: string,
-  curried: boolean,
+  words: string[],
 ): string => {
-  const head: string = `extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = `;
+  const before: string = _Str_join(
+    "",
+    map((w: string) => `${w} `, words),
+  );
+  const head: string = `extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = ${before}`;
   return ((_v) =>
     _v._tag === "None"
-      ? `${head}${curried ? "curried " : ""}${strLit(module)} ${strLit(imported)}`
+      ? `${head}${strLit(module)} ${strLit(imported)}`
       : _v._tag === "Some" && _v.value.word === "get_index"
         ? `${head}get_index`
         : _v._tag === "Some" && _v.value.word === "set_index"
@@ -187,7 +191,7 @@ export const externText: _Curry<
     typeExpr: TypeExpr,
     module: string,
     imported: string,
-    curried: boolean,
+    words: string[],
   ],
   string
 > = _curry(6, externText$);

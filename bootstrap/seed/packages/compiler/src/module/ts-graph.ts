@@ -389,26 +389,26 @@ const externBindingsInto: <A>(
   stmts: Stmt[],
   path: string,
   env: Map<string, A>,
-  acc: Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]>,
-) => Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]> = _curry(
+  acc: Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]>,
+) => Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]> = _curry(
   4,
   <A>(
     stmts: Stmt[],
     path: string,
     env: Map<string, A>,
-    acc: Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]>,
+    acc: Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]>,
   ) =>
     reduce(
       _curry(
         2,
         (
-          a: Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]>,
+          a: Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]>,
           s: Stmt,
         ) => {
           const $match = s;
           switch ($match._tag) {
             case "SExtern": {
-              const { name, typeExpr, module: hostModule, imported, curried } = $match;
+              const { name, typeExpr, module: hostModule, imported, hostWords: words } = $match;
               return _Str_startsWith("mochi:", hostModule)
                 ? a
                 : _Option_match(
@@ -422,16 +422,11 @@ const externBindingsInto: <A>(
                           {
                             imported: imported,
                             scheme: sc,
-                            curried: curried,
+                            words: words,
                             arity: hostArity(hostModule, typeExpr),
                           },
                           _Map_getOr(
-                            [] as {
-                              imported: string;
-                              scheme: A;
-                              curried: boolean;
-                              arity: number;
-                            }[],
+                            [] as { imported: string; scheme: A; words: string[]; arity: number }[],
                             dp,
                             a,
                           ),
@@ -539,7 +534,7 @@ const builtinNames: Set<string> = _Set_fromArray(
 const externOutputs: <A, B>(
   externs: Map<
     string,
-    ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[]
+    ({ scheme: { ty: Ty } & A; imported: string; arity: number; words: string[] } & B)[]
   >,
   typeOwner: Map<string, string>,
 ) => { path: string; js: string }[] = _curry(
@@ -547,7 +542,7 @@ const externOutputs: <A, B>(
   <A, B>(
     externs: Map<
       string,
-      ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[]
+      ({ scheme: { ty: Ty } & A; imported: string; arity: number; words: string[] } & B)[]
     >,
     typeOwner: Map<string, string>,
   ) =>
@@ -558,7 +553,7 @@ const externOutputs: <A, B>(
             scheme: { ty: Ty } & A;
             imported: string;
             arity: number;
-            curried: boolean;
+            words: string[];
           } & B)[],
           dp,
           externs,
@@ -625,7 +620,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
     const done: {
       aliases: Map<string, AliasInfo>;
       outputs: { path: string; js: string }[];
-      externs: Map<string, { imported: string; scheme: Scheme; curried: boolean; arity: number }[]>;
+      externs: Map<string, { imported: string; scheme: Scheme; words: string[]; arity: number }[]>;
     } = mods.reduce(
       (
         st: {
@@ -633,7 +628,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
           outputs: { path: string; js: string }[];
           externs: Map<
             string,
-            { imported: string; scheme: Scheme; curried: boolean; arity: number }[]
+            { imported: string; scheme: Scheme; words: string[]; arity: number }[]
           >;
         },
         m: {
@@ -666,7 +661,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         aliases: new Map<string, AliasInfo>(),
         externs: new Map<
           string,
-          { imported: string; scheme: Scheme; curried: boolean; arity: number }[]
+          { imported: string; scheme: Scheme; words: string[]; arity: number }[]
         >(),
         outputs: [] as { path: string; js: string }[],
       },

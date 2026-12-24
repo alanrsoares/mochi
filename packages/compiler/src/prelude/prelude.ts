@@ -3,7 +3,19 @@
  * runtime that backs them.
  */
 import type { Ctor, TypeExpr } from "../ast/dto";
-import { type Type, tArrow, tBool, tCon, tNumber, tString, tUnit, tVar } from "../ast/types";
+import {
+  rEmpty,
+  rExtend,
+  type Type,
+  tArrow,
+  tBool,
+  tCon,
+  tNumber,
+  tRecord,
+  tString,
+  tUnit,
+  tVar,
+} from "../ast/types";
 // Imported as well as re-exported below: `preludeJs` and `runtimeArity` are
 // derived from the same generated table.
 import { preludeJsDefs } from "./js-defs.gen";
@@ -31,6 +43,8 @@ const res = (t: Type, e: Type): Type => tCon("Result", [t, e]);
 const task = (t: Type, e: Type): Type => tCon("Task", [t, e]);
 const promise = (t: Type): Type => tCon("Promise", [t]);
 const abortSignal: Type = tCon("AbortSignal", []);
+/** What a host threw or rejected with. A signature writes it `HostError` (ADR 0278). */
+const hostError: Type = tRecord(rExtend("name", tString, rExtend("message", tString, rEmpty)));
 
 /**
  * Builtin variant types — seeded when a program doesn't declare the same name.
@@ -267,6 +281,7 @@ export const preludeNamespaces: Record<string, Record<string, Type>> = {
     recover: tArrow(tArrow(c, task(a, b)), tArrow(task(a, c), task(a, b))), // (e -> Task a f) -> Task a e -> Task a f
     fromResult: tArrow(res(a, c), task(a, c)), // Result a e -> Task a e
     match: tArrow(tArrow(a, b), tArrow(tArrow(c, b), tArrow(task(a, c), task(b, d)))), // (a -> f) -> (e -> f) -> Task a e -> Task f g  (terminal fold, stays a Task per ADR 0006)
+    fromPromise: tArrow(tArrow(tUnit, promise(a)), task(a, hostError)), // (() -> Promise a) -> Task a HostError  (ADR 0278)
     delay: tArrow(tNumber, tArrow(a, task(a, c))), // number -> a -> Task a e  (_curry; ADR 0005)
     run: tArrow(task(a, c), promise(res(a, c))), // Task a e -> Promise (Result a e)  (only kick-off)
     runWith: tArrow(abortSignal, tArrow(task(a, c), promise(res(a, c)))), // AbortSignal -> Task a e -> Promise (Result a e)  (ADR 0155)
@@ -403,6 +418,7 @@ export const namespaceRuntime: Record<string, Record<string, string>> = {
     recover: "_Task_recover",
     fromResult: "_Task_fromResult",
     match: "_Task_match",
+    fromPromise: "_Task_fromPromise",
     delay: "_Task_delay",
     run: "_Task_run",
     runWith: "_Task_runWith",

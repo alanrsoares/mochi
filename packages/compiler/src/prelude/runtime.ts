@@ -123,6 +123,20 @@ export const None: Option<never> = { _tag: "None" };
 // An escaping optional read `u.f`: one member read, nullish -> None (ADR 0139).
 export const _opt = <A>(v: A | null | undefined): Option<A> =>
   v != null ? { _tag: "Some", value: v } : { _tag: "None" };
+/** What a host threw or rejected with, as a value (ADR 0278). */
+export type HostError = { name: string; message: string };
+// A host can throw anything, and an `Error` of another realm is no `instanceof`.
+export const _hostError = (e: any): HostError =>
+  typeof e?.message === "string"
+    ? { name: String(e.name ?? "Error"), message: e.message }
+    : { name: "Error", message: String(e) };
+export const _try = <A>(f: () => A): Result<A, HostError> => {
+  try {
+    return Ok(f());
+  } catch (e) {
+    return Err(_hostError(e));
+  }
+};
 export const Ok: <A, B>(value: A) => Result<A, B> = (value: any) => ({ _tag: "Ok", value });
 export const Err: <A, B>(error: B) => Result<A, B> = (error: any) => ({ _tag: "Err", error });
 export const add: { (a: number): (b: number) => number; (a: number, b: number): number } = _curry(
@@ -1424,6 +1438,11 @@ export const _Task_recover: {
 export const _Task_fromResult: <A, B>(a: Result<A, B>) => () => Promise<Result<A, B>> =
   (r: any) => () =>
     Promise.resolve(r);
+// The host starts inside the promise, so what it throws is an error too.
+export const _Task_fromPromise: <A>(
+  a: () => Promise<A>,
+) => () => Promise<Result<A, { name: string; message: string }>> = (f: any) => () =>
+  new Promise((res: any) => res(f())).then(Ok as any, (e: any) => Err(_hostError(e))) as any;
 export const _Task_match: {
   <A, B, C, D>(
     a: (a: A) => B,

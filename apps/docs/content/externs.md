@@ -85,47 +85,93 @@ let a = largest([3, 9, 4]) // => 9
 
 ## `null` and `undefined`
 
-Mochi does not convert them. If JavaScript can give you `null`, do not write `Option` in the type: a `null` is not a `None`. Convert it in a small JavaScript file and import that:
-
-```js
-// storage.js
-export const read = (key) => {
-  const value = localStorage.getItem(key);
-  return value === null ? { _tag: "None" } : { _tag: "Some", value };
-};
-```
+If JavaScript can give you `null` or `undefined`, write `nullable` and an `Option` type:
 
 ```mochi
-extern read : string -> Option<string> = "./storage.js" "read"
+extern type Document
+extern type Element
 
-let theme = read("theme") |> Option.unwrapOr("light")
+extern document : Document = global "document"
+extern byId : Document -> string -> Option<Element> = nullable send "getElementById"
+
+let hasMenu = document->byId("menu") |> Option.isSome
+```
+
+`null` and `undefined` become `None`, and each other value becomes `Some`. Without the word, Mochi does not look at the value, and a `null` is not a `None`.
+
+## Exceptions
+
+`try` catches what the JavaScript throws. The type is then a `Result` with a `HostError`, a record with the `name` and the `message` of the error:
+
+```mochi
+extern type Url
+
+extern parseUrl : string -> Result<Url, HostError> = try new "URL"
+extern host : Url -> string = get "host"
+
+let hostOf = text => switch parseUrl(text) {
+  | Ok(url) => host(url)
+  | Err(error) => "not a URL: ${error.message}"
+}
+```
+
+Mochi has no `catch`. Without `try`, an exception stops the program.
+
+The two words go together. A browser that blocks storage throws when you read it, and a key that is not there gives `null`:
+
+```mochi
+extern type Storage
+
+extern storage : Result<Storage, HostError> = try global "localStorage"
+extern read : Storage -> string -> Result<Option<string>, HostError> = try nullable send "getItem"
+
+let theme = switch storage |> Result.flatMap(s => s->read("theme")) {
+  | Ok(Some(name)) => name
+  | _ => "light"
+}
 ```
 
 ## Promises
 
-A [Task](task) is a function that returns a promise of a `Result`. Write that function in JavaScript, and give it a `Task` type in Mochi:
-
-```js
-// api.js
-export const fetchName = (id) => async () => {
-  try {
-    const response = await fetch(`/users/${id}`);
-    if (!response.ok) return { _tag: "Err", error: `status ${response.status}` };
-    const user = await response.json();
-    return typeof user?.name === "string"
-      ? { _tag: "Ok", value: user.name }
-      : { _tag: "Err", error: "the user has no name" };
-  } catch (error) {
-    return { _tag: "Err", error: String(error) };
-  }
-};
-```
+Give a function that returns a promise its honest type, and make a [Task](task) of it with `Task.fromPromise`:
 
 ```mochi
-extern fetchName : number -> Task<string, string> = "./api.js" "fetchName"
+extern type Response
+
+extern fetch : string -> Promise<Response> = global "fetch"
+extern status : Response -> number = get "status"
+extern text : Response -> Promise<string> = send "text"
+
+let load = url =>
+  let! response = Task.fromPromise(() => fetch(url)) in
+  status(response) == 200
+    ? Task.fromPromise(() => text(response))
+    : Task.fail({ name: "Status", message: show(status(response)) })
 ```
 
-Check the answer and catch the errors in the JavaScript. `fetch` does not fail for a status such as 404. Mochi has no `catch`, so an exception that crosses the border stops the program.
+A promise that is rejected gives a task that fails with a `HostError`. `fetch` does not fail for a status such as 404, so the program looks at the status.
+
+## Load a module later
+
+`lazy` imports a module when the task runs, not when the page loads. A bundler puts that module in a file of its own:
+
+```mochi
+extern prettyPrint : Task<string -> string, HostError> = lazy "./pretty.js" "prettyPrint"
+
+let pretty = code => prettyPrint |> Task.map(print => print(code))
+```
+
+The second string is the name that the module exports. Without it, you get the whole module.
+
+## `import.meta`
+
+`meta` reads a value of `import.meta`. This is the address of the site in a Vite project:
+
+```mochi
+extern baseUrl : string = meta "env" "BASE_URL"
+
+let logo = "${baseUrl}logo.svg"
+```
 
 ## React and Preact
 

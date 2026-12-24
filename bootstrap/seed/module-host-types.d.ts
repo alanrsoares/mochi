@@ -281,7 +281,7 @@ export type Stmt =
       typeExpr: TypeExpr;
       module: string;
       imported: string;
-      curried: boolean;
+      hostWords: string[];
       exported: boolean;
       doc: Option<string>;
       span: Span;

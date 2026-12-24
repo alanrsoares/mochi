@@ -3849,6 +3849,63 @@ const _namespaces = {
         }
       }
     },
+    "fromPromise": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "unit",
+          "args": []
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Promise",
+          "args": [
+            {
+              "_tag": "TyVar",
+              "id": 0
+            }
+          ]
+        }
+      },
+      "to": {
+        "_tag": "TyCon",
+        "name": "Task",
+        "args": [
+          {
+            "_tag": "TyVar",
+            "id": 0
+          },
+          {
+            "_tag": "TyRecord",
+            "row": {
+              "_tag": "RowExtend",
+              "label": "name",
+              "fieldType": {
+                "_tag": "TyCon",
+                "name": "string",
+                "args": []
+              },
+              "optional": false,
+              "rest": {
+                "_tag": "RowExtend",
+                "label": "message",
+                "fieldType": {
+                  "_tag": "TyCon",
+                  "name": "string",
+                  "args": []
+                },
+                "optional": false,
+                "rest": {
+                  "_tag": "RowEmpty"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
     "delay": {
       "_tag": "TyFn",
       "from": {
@@ -4558,6 +4615,7 @@ const _namespaceRuntime = {
     "recover": "_Task_recover",
     "fromResult": "_Task_fromResult",
     "match": "_Task_match",
+    "fromPromise": "_Task_fromPromise",
     "delay": "_Task_delay",
     "run": "_Task_run",
     "runWith": "_Task_runWith",
@@ -4596,6 +4654,8 @@ const _preludeJsDefs = {
   "Some": "const Some = (value) => ({ _tag: \"Some\", value });",
   "None": "const None = { _tag: \"None\" };",
   "_opt": "const _opt = (v) => v != null ? { _tag: \"Some\", value: v } : { _tag: \"None\" };",
+  "_hostError": "const _hostError = (e) => typeof e?.message === \"string\" ? { name: String(e.name ?? \"Error\"), message: e.message } : { name: \"Error\", message: String(e) };",
+  "_try": "const _try = (f) => {\n  try {\n    return Ok(f());\n  } catch (e) {\n    return Err(_hostError(e));\n  }\n};",
   "Ok": "const Ok = (value) => ({ _tag: \"Ok\", value });",
   "Err": "const Err = (error) => ({ _tag: \"Err\", error });",
   "add$": "const add$ = (a, b) => a + b;",
@@ -4870,6 +4930,7 @@ const _preludeJsDefs = {
   "_Task_recover$": "const _Task_recover$ = (f, t) => (signal) => t(signal).then((r) => r._tag === \"Err\" ? f(r.error)(signal) : r);",
   "_Task_recover": "const _Task_recover = _curry(2, _Task_recover$);",
   "_Task_fromResult": "const _Task_fromResult = (r) => () => Promise.resolve(r);",
+  "_Task_fromPromise": "const _Task_fromPromise = (f) => () => new Promise((res) => res(f())).then(Ok, (e) => Err(_hostError(e)));",
   "_Task_match$": "const _Task_match$ = (onOk, onErr, t) => (signal) => t(signal).then((r) => Ok(r._tag === \"Ok\" ? onOk(r.value) : onErr(r.error)));",
   "_Task_match": "const _Task_match = _curry(3, _Task_match$);",
   "_Task_delay$": "const _Task_delay$ = (ms, x) => (signal) => new Promise((res) => {\n  if (signal?.aborted)\n    return;\n  const stop = () => clearTimeout(id);\n  const id = setTimeout(() => {\n    signal?.removeEventListener(\"abort\", stop);\n    res(Ok(x));\n  }, ms);\n  signal?.addEventListener(\"abort\", stop, { once: true });\n});",
@@ -4891,6 +4952,14 @@ const _runtimeDeps = {
   ],
   "_list": [
     "Symbol"
+  ],
+  "_hostError": [
+    "String"
+  ],
+  "_try": [
+    "_hostError",
+    "Ok",
+    "Err"
   ],
   "add": [
     "_curry",
@@ -5708,6 +5777,12 @@ const _runtimeDeps = {
     "_Task_recover$"
   ],
   "_Task_fromResult": [
+    "Promise"
+  ],
+  "_Task_fromPromise": [
+    "_hostError",
+    "Ok",
+    "Err",
     "Promise"
   ],
   "_Task_match$": [

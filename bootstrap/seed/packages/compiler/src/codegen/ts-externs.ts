@@ -7,7 +7,7 @@ import type { TsEnv } from "../dts/ts-types";
  */
 export type HostParam = { text: string; alone: string };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
@@ -61,6 +61,7 @@ import {
   _tuple,
   compare,
   concat,
+  filter,
   length,
   map,
   reduce,
@@ -70,6 +71,7 @@ import { letterAt, plainEnv, tsOf } from "../dts/ts-types";
 import {
   isUnit,
   RowExtend,
+  tCon,
   takeArrows,
   TyCon,
   TyFn,
@@ -246,18 +248,73 @@ const hostValueType: (t: Ty) => string = (t: Ty) =>
     plainEnv(_Map_fromEntries(map((id: number) => _tuple(id, "any"), freeVars(t, [] as number[])))),
   );
 /**
+ * The type of the host itself, before `try` and `nullable` change what it
+ * returns (ADR 0278).
+ */
+const rawType = (words: string[], t: Ty, arity: number): Ty =>
+  ((_v) =>
+    _v[0]._tag === "TyFn" &&
+    (([{ from, to }, n]) => n > 0)(
+      _v as [Extract<[Ty, number][0], { _tag: "TyFn" }>, [Ty, number][1]],
+    )
+      ? (([{ from, to }, n]) => TyFn(from, rawType(words, to, n - 1)))(
+          _v as [Extract<[Ty, number][0], { _tag: "TyFn" }>, [Ty, number][1]],
+        )
+      : _v[0]._tag === "TyCon" &&
+          _v[0].name === "Result" &&
+          _v[0].args.length === 2 &&
+          (([
+            {
+              args: [ok],
+            },
+          ]) => _Array_contains("try", words))(
+            _v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]],
+          )
+        ? (([
+            {
+              args: [ok],
+            },
+          ]) =>
+            rawType(
+              filter((w: string) => w !== "try", words),
+              ok,
+              0,
+            ))(_v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]])
+        : _v[0]._tag === "TyCon" &&
+            _v[0].name === "Option" &&
+            _v[0].args.length === 1 &&
+            (([
+              {
+                args: [value],
+              },
+            ]) => _Array_contains("nullable", words))(
+              _v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]],
+            )
+          ? (([
+              {
+                args: [value],
+              },
+            ]) => TyOneOf([value, tCon("null", [] as Ty[]), tCon("undefined", [] as Ty[])]))(
+              _v as [Extract<[Ty, number][0], { _tag: "TyCon" }>, [Ty, number][1]],
+            )
+          : t)(_tuple(t, arity));
+/**
  * `imported` is the name that the JS module exports, not the Mochi one, and
  * `arity` the number of arguments that the host takes.
  */
 const externDecl: <A, B>(
-  e: { scheme: { ty: Ty } & A; arity: number; curried: boolean; imported: string } & B,
+  e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B,
 ) => string = <A, B>(
-  e: { scheme: { ty: Ty } & A; arity: number; curried: boolean; imported: string } & B,
+  e: { arity: number; words: string[]; scheme: { ty: Ty } & A; imported: string } & B,
 ) => {
-  const t: Ty = e.scheme.ty;
   const arity: number = e.arity;
+  const t: Ty = rawType(e.words, e.scheme.ty, arity);
   const ts: string =
-    arity === 0 ? hostValueType(t) : e.curried ? curriedHostType(t, arity) : flatHostType(t, arity);
+    arity === 0
+      ? hostValueType(t)
+      : _Array_contains("curried", e.words)
+        ? curriedHostType(t, arity)
+        : flatHostType(t, arity);
   return `export declare const ${e.imported}: ${ts};`;
 };
 /**
@@ -265,13 +322,13 @@ const externDecl: <A, B>(
  * Mochi names can bind one export; a second declaration would be a TS2323.
  */
 export const externModuleDts: <A, B>(
-  externs: ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[],
+  externs: ({ scheme: { ty: Ty } & A; imported: string; arity: number; words: string[] } & B)[],
 ) => string = <A, B>(
-  externs: ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[],
+  externs: ({ scheme: { ty: Ty } & A; imported: string; arity: number; words: string[] } & B)[],
 ) => {
   const names: Set<string> = typeNamesIn(
     map(
-      (e: { scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B) =>
+      (e: { scheme: { ty: Ty } & A; imported: string; arity: number; words: string[] } & B) =>
         e.scheme.ty,
       externs,
     ),
@@ -279,7 +336,7 @@ export const externModuleDts: <A, B>(
   const decls: string[] = map(
     externDecl,
     _Array_dedupeBy(
-      (e: { imported: string; scheme: { ty: Ty } & A; arity: number; curried: boolean } & B) =>
+      (e: { imported: string; scheme: { ty: Ty } & A; arity: number; words: string[] } & B) =>
         e.imported,
       externs,
     ),

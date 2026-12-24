@@ -4,7 +4,9 @@ import * as Ast from "../ast/ast.mochi"
 import {
   arrowArity,
   conventionModule,
-  isConvention
+  hostWords,
+  isConvention,
+  wordsErr
 } from "../ast/externs.mochi"
 import {
   tokAt,
@@ -186,32 +188,40 @@ let conventionErr = (word, te) => switch word {
 }
 
 /// What follows `=` in an `extern`: the host module and the name in it.
-/// A JS convention names a property or a global, and `global`, `new` and
-/// `variadic` may name a second one.
+/// A JS convention names a property, a global or a module. The ones in
+/// `twoNames` may name a second one.
+let twoNames = ["global", "new", "variadic", "meta", "lazy"]
+
 let parseConvention = (toks, pos) =>
   let? (word, p) = expectId(toks, pos) in
   let isIndex = word.name == "get_index" || word.name == "set_index" in
   let? (first, p1) = isIndex ? Ok(("", p)) : expectStr(toks, p) in
   let hasSecond = switch tokAt(toks, p1).tok {
-    | TStr(_) => word.name == "global" || word.name == "new" || word.name == "variadic"
+    | TStr(_) => Array.contains(word.name, twoNames)
     | _ => false
   } in
   let? (second, p2) = hasSecond ? expectStr(toks, p1) : Ok(("", p1)) in
     Ok((conventionModule(word.name, first), second, p2))
 
-let parseHost = (toks, pos, te, isCurried) => switch tokAt(toks, pos).tok {
-  | TId(word) when isConvention(word) => isCurried
-      ? errAt(
-        "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
-        tokAt(toks, pos)
-      )
-      : switch conventionErr(word, te) {
-        | Some(message) => errAt(message, tokAt(toks, pos))
-        | None => parseConvention(toks, pos)
-      }
+let parseHost = (toks, pos, te) => switch tokAt(toks, pos).tok {
+  | TId(word) when isConvention(word) => switch conventionErr(word, te) {
+      | Some(message) => errAt(message, tokAt(toks, pos))
+      | None => parseConvention(toks, pos)
+    }
   | _ => let? (moduleName, p) = expectStr(toks, pos) in
     let? (importedName, p1) = expectStr(toks, p) in
       Ok((moduleName, importedName, p1))
+}
+
+/// The words before the host, in any order, each one once.
+let parseHostWords = (toks, pos, found) => switch tokAt(toks, pos).tok {
+  | TId(word) when Array.contains(word, hostWords) => Array.contains(
+      word,
+      found
+    )
+      ? errAt("'${word}' is written twice", tokAt(toks, pos))
+      : parseHostWords(toks, pos + 1, Array.append(word, found))
+  | _ => Ok((hostWords |> filter(w => Array.contains(w, found)), pos))
 }
 
 // extern type Name
@@ -240,12 +250,12 @@ let parseExtern = (toks, pos, head: DeclHead) =>
       let? p3 = expectTok(TColon, toks, p2) in
       let? (te, p4) = parseTypeExpr(toks, p3) in
       let? p5 = expectTok(TEq, toks, p4) in
-      // `curried` marks a host written `a => b => c` rather than `(a, b) => c`
-      // (ADR 0064). It describes the artifact, so it precedes the module spec and
-      // leaves the signature — which always describes mochi-side usage — alone.
-      let isCurried = tokAt(toks, p5).tok == TId("curried") in
-      let hostPos = isCurried ? p5 + 1 : p5 in
-      let? (host, imported, p6) = parseHost(toks, hostPos, te, isCurried) in
+      let? (words, hostPos) = parseHostWords(toks, p5, []) in
+      let? (host, imported, p6) = parseHost(toks, hostPos, te) in
+      let? _ok = switch wordsErr(words, host, te) {
+        | Some(message) => errAt(message, tokAt(toks, p5))
+        | None => Ok(())
+      } in
         Ok((
           Ast.SExtern(
             nm.name,
@@ -254,7 +264,7 @@ let parseExtern = (toks, pos, head: DeclHead) =>
             te,
             host,
             imported,
-            isCurried,
+            words,
             head.exported,
             head.doc,
             toEnd(head.start, toks, p6)

@@ -493,7 +493,7 @@ const shiftStmt$ = (s: Stmt, d: number): Stmt => {
         typeExpr: te,
         module: mod,
         imported: imp,
-        curried: cur,
+        hostWords: cur,
         exported: ex,
         doc,
         span: sp,

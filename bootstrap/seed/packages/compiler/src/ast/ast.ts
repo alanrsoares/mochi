@@ -136,7 +136,7 @@ export type Stmt =
       typeExpr: TypeExpr;
       module: string;
       imported: string;
-      curried: boolean;
+      hostWords: string[];
       exported: boolean;
       doc: Option<string>;
       span: Span;
@@ -454,7 +454,7 @@ export const SType = _curry(
 ) => Stmt;
 export const SExtern = _curry(
   10,
-  (name, nameSpan, params, typeExpr, module, imported, curried, exported, doc, span) => ({
+  (name, nameSpan, params, typeExpr, module, imported, hostWords, exported, doc, span) => ({
     _tag: "SExtern",
     name,
     nameSpan,
@@ -462,7 +462,7 @@ export const SExtern = _curry(
     typeExpr,
     module,
     imported,
-    curried,
+    hostWords,
     exported,
     doc,
     span,
@@ -474,7 +474,7 @@ export const SExtern = _curry(
   typeExpr: TypeExpr,
   module: string,
   imported: string,
-  curried: boolean,
+  hostWords: string[],
   exported: boolean,
   doc: Option<string>,
   span: Span,

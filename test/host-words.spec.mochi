@@ -1,0 +1,139 @@
+// The words before a host: `nullable`, `try`, `meta` and `lazy` (ADR 0278).
+import { assertEq, test, testEach, testTask } from "@mochi/test"
+import { errorOf, formatted, has, js, ts, typeOf } from "./support.mochi"
+
+extern type Url
+extern type Store
+
+extern parseUrl : string -> Result<Url, HostError> = try new "URL"
+extern urlHost : Url -> string = get "host"
+extern parseJson : string -> Result<{ a: number }, HostError> = try global "JSON" "parse"
+extern store : () -> Store = new "Map"
+extern put : Store -> string -> number -> Store = send "set"
+extern find : Store -> string -> Option<number> = nullable send "get"
+extern sizeOf : Store -> Option<number> = nullable get "size"
+extern missing : Store -> Option<number> = nullable get "missing"
+extern absent : Option<string> = nullable global "noSuchGlobal"
+extern deep : Result<Option<string>, HostError> = try nullable global "noSuchGlobal" "x"
+extern exec : string -> string -> Result<Option<number>, HostError> = try nullable "./fixtures/host-words.ts" "find"
+extern nested : number -> number -> Option<number> = nullable curried "./fixtures/host-words.ts" "over"
+extern cwd : () -> Option<string> = nullable "./fixtures/host-words.ts" "nothing"
+extern settled : number -> Promise<number> = global "Promise" "resolve"
+extern refused : string -> Promise<number> = "./fixtures/host-words.ts" "refused"
+extern lazyAdd : Task<number -> number -> number, HostError> = lazy "./fixtures/host-words.ts" "add"
+extern lazyGone : Task<number, HostError> = lazy "./fixtures/no-such-file.ts" "x"
+
+test("nullable gives an Option", () => {
+  let s = store()->put("a", 1);
+  assertEq(Some(1), find(s, "a"));
+  assertEq(None, find(s, "b"));
+  assertEq(None, s->find("b"));
+  assertEq([Some(1), None], ["a", "b"] |> map(find(s)));
+  assertEq(Some(1), sizeOf(s));
+  assertEq(None, missing(s));
+  assertEq(None, absent);
+  assertEq(None, cwd());
+  assertEq((Some(3), None), (nested(1, 3), nested(3, 1)))
+})
+
+test("try gives a Result", () => {
+  assertEq(
+    Ok("mochi.dev"),
+    parseUrl("https://mochi.dev/x") |> Result.map(urlHost)
+  );
+  assertEq(
+    Err("TypeError"),
+    parseUrl("no url") |> Result.map(urlHost) |> Result.mapErr(e => e.name)
+  );
+  assertEq(Ok({ a: 1 }), parseJson("{\"a\": 1}"));
+  assertEq(true, Result.isErr(parseJson("{")));
+  assertEq(true, Result.isErr(deep))
+})
+
+test("try nullable catches first, then reads null", () => {
+  assertEq(Ok(Some(1)), exec("b", "abc"));
+  assertEq(Ok(None), exec("z", "abc"));
+  // The host throws a string, which is not an `Error`.
+  assertEq(Err({ name: "Error", message: "empty" }), exec("", "abc"))
+})
+
+let nameOf = t => t |> Task.match(show, (e: HostError) => e.message)
+
+testTask(
+  "Task.fromPromise",
+  let! ok = nameOf(Task.fromPromise(() => settled(7))) in
+  let! no = nameOf(Task.fromPromise(() => refused("later"))) in
+  let! now = nameOf(Task.fromPromise(() => refused("now"))) in
+    Task.of(assertEq(("7", "later", "now"), (ok, no, now)))
+)
+
+testTask(
+  "lazy loads a module when the task runs",
+  let! add = lazyAdd in
+  let! gone = lazyGone |> Task.match(_ => false, _ => true) in
+    Task.of(assertEq((3, 3, true), (add(1, 2), add(1)(2), gone)))
+)
+
+testEach("the emitted host", [
+  (
+    "extern a : D -> string -> Option<E> = nullable send \"q\"",
+    "const a = _curry(2, ($receiver, $a0) => _opt($receiver[\"q\"]($a0)));"
+  ),
+  (
+    "extern a : Result<S, HostError> = try global \"localStorage\"",
+    "const a = _try(() => globalThis[\"localStorage\"]);"
+  ),
+  (
+    "extern a : string = meta \"env\" \"BASE_URL\"",
+    "const a = import.meta.env.BASE_URL;"
+  ),
+  (
+    "extern a : Option<string> = nullable meta \"env\" \"a-b\"",
+    "const a = _opt(import.meta.env[\"a-b\"]);"
+  ),
+  (
+    "extern a : Task<M, HostError> = lazy \"three\"",
+    "const a = _Task_fromPromise(() => import(\"three\"));"
+  ),
+  (
+    "extern a : string -> Option<E> = nullable \"./x\" \"b\"",
+    "import { b as $a } from \"./x\";\nconst a = _curry(1, ($a0) => _opt($a($a0)));"
+  )
+], ((src, out)) => {
+  has(out, js(src));
+  has(out, ts(src));
+  assertEq("${src}\n", formatted(src))
+})
+
+test("fmt puts the words in one order", () =>
+  assertEq(
+    "extern a : N -> Result<Option<N>, HostError> = try nullable curried \"./x\" \"a\"\n",
+    formatted(
+      "extern a : N -> Result<Option<N>, HostError> = curried nullable try \"./x\" \"a\""
+    )
+  ))
+
+testEach("a signature that does not have the type of the words", [
+  ("extern a : N -> E = nullable send \"q\"", "'nullable' needs"),
+  ("extern a : N -> E = try send \"q\"", "'try' needs"),
+  ("extern a : N -> Result<E, string> = try send \"q\"", "'try' needs"),
+  (
+    "extern a : N -> Result<E, HostError> = try nullable send \"q\"",
+    "'try nullable' needs"
+  ),
+  (
+    "extern a : N -> () -> Option<E> = nullable \"./x\" \"a\"",
+    "'nullable' needs"
+  ),
+  ("extern a : N = lazy \"./x\"", "'lazy' needs"),
+  ("extern a : Task<N, HostError> = try lazy \"./x\"", "'lazy' takes no other"),
+  ("extern a : N -> N = meta \"resolve\"", "'meta' reads a value"),
+  ("extern a : Option<N> = nullable nullable get \"q\"", "written twice"),
+  ("type HostError = { code: number }", "'HostError' is a type of the prelude")
+], ((src, message)) => has(message, errorOf(src)))
+
+test("HostError is a record of two strings", () =>
+  assertEq(
+    "{ name: string, message: string } -> string",
+    typeOf("f", "let f = (e: HostError) => e.message")
+  ))

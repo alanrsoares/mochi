@@ -47,11 +47,20 @@ extern tag : string -> string -> string = "./host.js" "tag"
 extern prefix : string -> string -> string = curried "./host.js" "prefix"
 export let twice = s => grow(grow(s))
 let base = twice(unit)
+extern find : string -> Option<string> = nullable "./host.js" "find"
+extern read : string -> Result<Option<number>, HostError> = try nullable "./host.js" "read"
+extern here : string = meta "url"
+extern later : Task<string -> string -> string, HostError> = lazy "./host.js" "tag"
+extern fetchText : string -> Promise<string> = "./host.js" "fetchText"
 let noise = log("built")
+export let found = find("a") |> Option.unwrapOr(here)
+export let size = switch read("a") { | Ok(n) => Option.unwrapOr(0, n) | Err({ name, message }) => Str.length(name ++ message) }
+export let text = (url: string) => Task.fromPromise(() => fetchText(url)) |> Task.mapErr(e => e.message)
+export let tagged = later |> Task.map(f => f("a", "b"))
 let flat = tag("a", "b")
 let curried = prefix("a")("b")
 export let board = make()
-let size = width(board)
+let across = width(board)
 let other = make(())`,
   // Types imported by name (ADR 0274). `User` is a type and its constructor, and
   // `shapes` has another `Point`.
@@ -140,6 +149,12 @@ test("a `curried` host is declared in its own nested shape (ADR 0064)", () => {
   expect(dts?.js).toContain("export declare const prefix: (a: string) => (b: string) => string;");
   const mainTs = readFileSync(join(DIR, "main.ts"), "utf8");
   expect(mainTs).toContain("($a0, $a1) => $prefix($a0)($a1)");
+});
+
+test("a host's `.d.ts` has what it returns before `try` and `nullable` (ADR 0278)", () => {
+  const dts = outputs.find((o) => basename(o.path) === "host.d.ts");
+  expect(dts?.js).toContain("export declare const find: (a: string) => string | null | undefined;");
+  expect(dts?.js).toContain("export declare const read: (a: string) => number | null | undefined;");
 });
 
 test("an extern module's `.d.ts` imports the opaque types that it names", () => {

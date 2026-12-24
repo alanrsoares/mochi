@@ -1,6 +1,6 @@
 import type { TypeExpr } from "./ast";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
@@ -9,6 +9,8 @@ import {
   _Array_find,
   _Array_get,
   _Option_map,
+  _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Str_contains,
   _Str_endsWith,
@@ -19,6 +21,7 @@ import {
   _curry,
   _keyOf,
   _tuple,
+  eq,
   length,
 } from "@mochi/compiler/runtime";
 
@@ -32,7 +35,20 @@ const words: string[] = [
   "variadic",
   "get_index",
   "set_index",
+  "meta",
+  "lazy",
 ];
+/**
+ * The words that can stand before a host, in the order that `fmt` prints them:
+ * `try` catches what the host throws, `nullable` reads `null` as `None`, and
+ * `curried` is a host written `a => b => c` (ADR 0064, 0278).
+ */
+export const hostWords = ["try", "nullable", "curried"];
+/**
+ * Whether the words change what the host returns.
+ */
+export const wrapsResult: (words: string[]) => boolean = (words: string[]) =>
+  _Array_contains("try", words) || _Array_contains("nullable", words);
 /**
  * Whether a word after `=` in an `extern` names a JS convention.
  */
@@ -135,3 +151,111 @@ const hostArity$ = (modName: string, te: TypeExpr): number =>
  * `arrowArity` when the host returns a function.
  */
 export const hostArity: _Curry<[modName: string, te: TypeExpr], number> = _curry(2, hostArity$);
+/**
+ * What a signature gives after `n` parameters.
+ */
+const resultAfter = (n: number, te: TypeExpr): TypeExpr => {
+  while (true) {
+    {
+      const $loopMatch = te;
+      if ($loopMatch._tag === "TyArrow") {
+        const { to } = $loopMatch;
+        if (n > 0) {
+          const $recur0 = n - 1;
+          const $recur1 = to;
+          n = $recur0;
+          te = $recur1;
+          continue;
+        }
+      }
+      return te;
+    }
+  }
+};
+/**
+ * The type in a written `Result<T, HostError>`.
+ */
+const okOf: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) =>
+  ((_v) =>
+    _v._tag === "TyApp" &&
+    _v.ctor === "Result" &&
+    _v.args.length === 2 &&
+    _v.args[1]._tag === "TyName" &&
+    _v.args[1].name === "HostError"
+      ? (({ args: [ok] }) => Some(ok) as Option<TypeExpr>)(
+          _v as Extract<TypeExpr, { _tag: "TyApp" }> & {
+            args: [
+              Extract<TypeExpr, { _tag: "TyApp" }>["args"][number],
+              Extract<Extract<TypeExpr, { _tag: "TyApp" }>["args"][number], { _tag: "TyName" }>,
+            ];
+          },
+        )
+      : (None as Option<TypeExpr>))(te);
+const isOption: (te: TypeExpr) => boolean = (te: TypeExpr) =>
+  ((_v) => (_v._tag === "TyApp" && _v.ctor === "Option" && _v.args.length === 1 ? true : false))(
+    te,
+  );
+/**
+ * The type `T` that a `lazy` extern of type `Task<T, HostError>` loads.
+ */
+export const lazyType: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) =>
+  ((_v) =>
+    _v._tag === "TyApp" &&
+    _v.ctor === "Task" &&
+    _v.args.length === 2 &&
+    _v.args[1]._tag === "TyName" &&
+    _v.args[1].name === "HostError"
+      ? (({ args: [loaded] }) => Some(loaded) as Option<TypeExpr>)(
+          _v as Extract<TypeExpr, { _tag: "TyApp" }> & {
+            args: [
+              Extract<TypeExpr, { _tag: "TyApp" }>["args"][number],
+              Extract<Extract<TypeExpr, { _tag: "TyApp" }>["args"][number], { _tag: "TyName" }>,
+            ];
+          },
+        )
+      : (None as Option<TypeExpr>))(te);
+const wordsErr$ = (words: string[], modName: string, te: TypeExpr): Option<string> => {
+  const kind: string = _Option_mapOr(
+    "",
+    (c: { word: string; target: string }) => c.word,
+    conventionOf(modName),
+  );
+  const result: TypeExpr = resultAfter(hostArity$(modName, te), te);
+  const tried: boolean = _Array_contains("try", words);
+  const value: Option<TypeExpr> = tried ? okOf(result) : (Some(result) as Option<TypeExpr>);
+  return kind === "lazy" && !eq(words, [] as string[])
+    ? (Some("'lazy' takes no other word: its Task holds the error of the import") as Option<string>)
+    : kind === "lazy" && lazyType(te)._tag === "None"
+      ? (Some(
+          "'lazy' needs the type Task<T, HostError>, where T is what it loads",
+        ) as Option<string>)
+      : kind === "meta" && arrowArity(te) > 0
+        ? (Some("'meta' reads a value, so its type cannot be a function") as Option<string>)
+        : _Array_contains("curried", words) && kind !== ""
+          ? (Some(
+              "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
+            ) as Option<string>)
+          : _Option_match(
+              value,
+              () =>
+                Some(
+                  "'try' needs a signature that returns Result<T, HostError>, where T is what the host returns",
+                ) as Option<string>,
+              (te1) =>
+                _Array_contains("nullable", words) && !isOption(te1)
+                  ? (Some(
+                      tried
+                        ? "'try nullable' needs a signature that returns Result<Option<T>, HostError>"
+                        : "'nullable' needs a signature that returns Option<T>",
+                    ) as Option<string>)
+                  : (None as Option<string>),
+            );
+};
+/**
+ * Why an extern with these words and this host cannot have the signature `te`,
+ * if it cannot. The words promise a type, and only the signature can name it.
+ */
+export const wordsErr: _Curry<
+  [words: string[], modName: string, te: TypeExpr],
+  Option<string>
+> = _curry(3, wordsErr$);
