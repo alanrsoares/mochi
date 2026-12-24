@@ -1,0 +1,149 @@
+"use open"
+
+// Markdown to HTML for the manual. The code blocks come back as `fences`, for the caller to
+// show.
+
+export type Heading = { id: string, text: string, level: number }
+export type Fence = { language: string, code: string }
+/// `links` has the links to other manual pages, as written: `slug`, `slug#heading` or
+/// `#heading`.
+export type Rendered = {
+  html: string,
+  headings: [Heading],
+  fences: [Fence],
+  links: [string]
+}
+
+extern type Markdown
+extern type Meta
+extern markdown : Markdown = global "Bun" "markdown"
+extern render<A> : Markdown -> string -> A -> string = send "render"
+extern escapeHtml : string -> string = global "Bun" "escapeHTML"
+extern levelOf : Meta -> number = get "level"
+extern hrefIn : Meta -> string = get "href"
+extern isOrdered : Meta -> bool = get "ordered"
+extern languageIn : Meta -> string = get "language"
+/// The renderer calls back for each part, so the lists grow in place.
+extern push<A> : [A] -> A -> number = send "push"
+
+/// Where the block at `index` goes in `Rendered.html`.
+export let fenceSlot = index => "<!--fence-" ++ show(index) ++ "-->"
+
+let entity = Regex.make("&(?:amp|lt|gt|quot|#x27);", "g")
+let tag = Regex.make("<[^>]*>", "g")
+let notSlug = Regex.make("[^a-z0-9]+", "g")
+let edgeDash = Regex.make("^-|-$", "g")
+let lastBreak = Regex.make("\\n$", "")
+let fencedBlock = Regex.make("^```.*\\n[\\s\\S]*?^```$", "gm")
+let scheme = Regex.make("^[a-z]+:", "i")
+
+let unescapeHtml = html =>
+  Regex.replaceWith(
+    entity,
+    found => switch found.text {
+      | "&amp;" => "&"
+      | "&lt;" => "<"
+      | "&gt;" => ">"
+      | "&quot;" => "\""
+      | _ => "'"
+    },
+    html
+  )
+
+/// Bun gives a block with no language to a callback as one argument, and a Mochi function of
+/// two parameters then waits for the second. So each fence gets a language.
+/// shortcut: a block that is indented, with no fence, does not show.
+let withLanguages = source =>
+  Regex.replaceWith(
+    fencedBlock,
+    found =>
+      Str.startsWith("```\n", found.text)
+        ? "```text" ++ Str.slice(3, Str.length(found.text), found.text)
+        : found.text,
+    source
+  )
+
+let textOf = html => Regex.replace(tag, "", html) |> unescapeHtml
+
+export let slugOf = text =>
+  Str.toLower(text)
+    |> Regex.replace(notSlug, "-")
+    |> Regex.replace(edgeDash, "")
+
+let wrap = (name, children) =>
+  "<" ++ name ++ ">" ++ children ++ "</" ++ name ++ ">"
+
+export let renderMarkdown : string -> (string -> string) -> Rendered = (source, hrefOf) =>
+  let headings : [Heading] = [] in
+  let fences : [Fence] = [] in
+  let links : [string] = [] in
+  let heading = (children, meta) =>
+    let level = levelOf(meta) in
+    let text = textOf(children) in
+    let slug = slugOf(text) in
+    let same = headings
+      |> filter(h => slugOf(h.text) == slug)
+      |> Array.length in
+    let id = same == 0 ? slug : slug ++ "-" ++ show(same + 1) in
+      do {
+        ignore(push(headings, { id, text, level }));
+        "<h"
+          ++ show(level)
+          ++ " id=\""
+          ++ id
+          ++ "\"><a href=\"#"
+          ++ id
+          ++ "\">"
+          ++ children
+          ++ "</a></h"
+          ++ show(level)
+          ++ ">"
+      } in
+  let code = (children, meta) => {
+    ignore(
+      push(
+        fences,
+        {
+          language: languageIn(meta),
+          code: unescapeHtml(children) |> Regex.replace(lastBreak, "")
+        }
+      )
+    );
+    fenceSlot(Array.length(fences) - 1)
+  } in
+  let link = (children, meta) =>
+    let href = hrefIn(meta) in
+    let isExternal = Regex.test(scheme, href) in
+    let isPage = !isExternal && !Str.startsWith("#", href) in
+      do {
+        isExternal ? () : ignore(push(links, href));
+        "<a href=\""
+          ++ escapeHtml(isPage ? hrefOf(href) : href)
+          ++ "\">"
+          ++ children
+          ++ "</a>"
+      } in
+  let html = markdown->render(
+    withLanguages(source),
+    {
+      text: escapeHtml,
+      heading,
+      code,
+      link,
+      codespan: wrap("code"),
+      paragraph: wrap("p"),
+      strong: wrap("strong"),
+      emphasis: wrap("em"),
+      blockquote: wrap("blockquote"),
+      list: (children, meta) => wrap(isOrdered(meta) ? "ol" : "ul", children),
+      listItem: children => wrap("li", children),
+      table: children =>
+        "<div class=\"manual-table\"><table>" ++ children ++ "</table></div>",
+      thead: wrap("thead"),
+      tbody: wrap("tbody"),
+      tr: wrap("tr"),
+      th: children => wrap("th", children),
+      td: children => wrap("td", children)
+    }
+  ) in
+    { html, headings, fences, links }

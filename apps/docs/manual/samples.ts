@@ -14,7 +14,7 @@ import { isErr } from "@onrails/result";
 import * as prettier from "prettier";
 import { highlightJsCode, highlightMochiCode, type SpanTok } from "../src/lib/highlight.mochi";
 import { encodeSharedCode } from "../src/lib/shared-code.mochi";
-import type { Fence } from "./markdown";
+import type { Fence } from "./markdown.mochi";
 
 export type Sample = {
   readonly label: string;

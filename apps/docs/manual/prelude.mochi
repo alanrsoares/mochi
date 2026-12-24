@@ -1,0 +1,103 @@
+"use open"
+
+// The prelude reference. A `prelude` fence has one name and its description on each line. The
+// type comes from the compiler, and a name that no fence has is a problem.
+import { slugOf } from "./markdown"
+
+type Fence = { language: string, code: string }
+/// Text, or code when it was between backticks.
+export type NotePart = { text: string, code: bool }
+export type PreludeRow = {
+  id: string,
+  name: string,
+  signature: string,
+  note: [NotePart]
+}
+
+extern type Env
+extern preludeEnv : Env = "@mochi/compiler/prelude" "preludeEnv"
+extern preludeNamespaces : Env = "@mochi/compiler/prelude" "preludeNamespaces"
+extern namesIn : Env -> [string] = global "Object" "keys"
+extern spaces : Env -> [(string, Env)] = global "Object" "entries"
+extern hoverAt : string -> number -> Option<{ code: string }> = nullable "@mochi/dx" "hoverAt"
+
+let NAMES = [
+  ...namesIn(preludeEnv),
+  ...Array.flatMap(
+    ((space, members)) =>
+      map(member => space ++ "." ++ member, namesIn(members)),
+    spaces(preludeNamespaces)
+  )
+]
+
+let variable = Regex.make("'t\\d+", "g")
+let blanks = Regex.make("\\s+", "g")
+
+/// `'t1007 -> ['t1007]` as `a -> [a]`.
+export let plainVariables = shown =>
+  let seen = Regex.findAll(variable, shown)
+    |> map(found => found.text)
+    |> Array.dedupe in
+    Regex.replaceWith(
+      variable,
+      found =>
+        Array.findIndex(name => name == found.text, seen)
+          |> Option.mapOr("", i => Str.fromCode(97 + i)),
+      shown
+    )
+
+/// The type that the editor shows for a binding with this value.
+let signatureOf = name =>
+  hoverAt("let it = " ++ name, 4)
+    |> Option.mapOr("", hover =>
+      hover.code
+        |> Str.replace("let it: ", "")
+        |> Regex.replace(blanks, " ")
+        |> plainVariables)
+
+let entriesOf = code =>
+  Str.split("\n", code)
+    |> map(line => switch Str.split(" ", line) {
+      | [name, ...note] => (name, Str.trim(Str.join(" ", note)))
+      | [] => ("", "")
+    })
+
+let rowOf = ((name, note)) =>
+  {
+    id: "fn-" ++ slugOf(name),
+    name,
+    signature: signatureOf(name),
+    note: Str.split("`", note)
+      |> Array.mapIndexed((text, i) => { text, code: i % 2 == 1 })
+  }
+
+let rowProblems = ((name, note)) =>
+  [
+    ...Array.contains(name, NAMES)
+      ? []
+      : ["the prelude has no \"" ++ name ++ "\""],
+    ...note == "" ? ["\"" ++ name ++ "\" has no description"] : []
+  ]
+
+export let preludeRows = code =>
+  let entries = entriesOf(code) in
+    { rows: map(rowOf, entries), problems: Array.flatMap(rowProblems, entries) }
+
+/// The prelude names that the `prelude` fences of the page do not describe, or describe
+/// twice.
+export let nameProblems : [Fence] -> [string] = fences =>
+  let names = fences
+    |> filter(fence => fence.language == "prelude")
+    |> Array.flatMap(fence =>
+      map(((name, _)) => name, entriesOf(fence.code))) in
+  let isSecond = (name, i) =>
+    Array.findIndex(n => n == name, names) != Some(i) in
+    [
+      ...NAMES
+        |> filter(name => !Array.contains(name, names))
+        |> map(name => "no entry for \"" ++ name ++ "\""),
+      ...names
+        |> Array.mapIndexed((name, i) =>
+          isSecond(name, i) ? ["a second entry for \"" ++ name ++ "\""] : [])
+        |> Array.flatMap(found => found)
+    ]
