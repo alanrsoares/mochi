@@ -406,7 +406,7 @@ const ${name} = ${value};`)(
                     : `${raw}(${args})`,
                 ))(_Str_concat("$", name))
             : _v._tag === "None"
-              ? imported === "default" && !_Array_contains("curried", words)
+              ? imported === "default" && !(_Array_contains("curried", words) && arity > 1)
                 ? `import ${name} from ${jsStringLit(modName)};`
                 : arrowArity(typeExpr) <= 1
                   ? ((spec: string) => `import { ${spec} } from ${jsStringLit(modName)};`)(
