@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { h, raw, toHtml } from "./html";
-import { fenceSlot, renderMarkdown } from "./markdown";
+import { fenceSlot, renderMarkdown } from "./markdown.mochi";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
-import { nameProblems, preludeRows } from "./prelude";
+import { nameProblems, preludeRows } from "./prelude.mochi";
 import { claimsOf, fileProblems, sampleOf } from "./samples";
 
 const mochi = (code: string, language = "mochi") => sampleOf("/", { language, code });
@@ -20,7 +20,7 @@ test("h escapes text and attributes, and maps DOM names", () => {
 test("Markdown gives headings, page links and one slot for each code block", () => {
   const page = renderMarkdown(
     "## A `b` & c\n\n[x](pipes#why) [y](#z) [e](https://e.dev) <i>\n\n```mochi,fail\nlet a = 1 < 2\n```\n",
-    (link) => `/docs/${link}`,
+    (link: string) => `/docs/${link}`,
   );
   expect(page.headings).toEqual([{ id: "a-b-c", text: "A b & c", level: 2 }]);
   expect(page.links).toEqual(["pipes#why", "#z"]);
@@ -30,8 +30,16 @@ test("Markdown gives headings, page links and one slot for each code block", () 
   expect(page.html).toContain(fenceSlot(0));
 });
 
+test("a code block with no language is text", () => {
+  const { fences } = renderMarkdown("```js\n1\n```\n\n```\nls\n```\n", (link: string) => link);
+  expect(fences).toEqual([
+    { language: "js", code: "1" },
+    { language: "text", code: "ls" },
+  ]);
+});
+
 test("two headings with one text have different ids", () => {
-  const { headings } = renderMarkdown("## Example\n\n## Example\n", (link) => link);
+  const { headings } = renderMarkdown("## Example\n\n## Example\n", (link: string) => link);
   expect(headings.map(({ id }) => id)).toEqual(["example", "example-2"]);
 });
 

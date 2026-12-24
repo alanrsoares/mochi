@@ -11,17 +11,17 @@ import "@mochi/bun/preload";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { repoPath } from "../../../scripts/lib";
-import type { Fence } from "./markdown";
+import type { Fence } from "./markdown.mochi";
 
 // The preload must be in place before the first `.mochi` import.
 const { allPages, groups, neighbours, pagePath } = await import("./pages.mochi");
 const { Example, ManualPage, PreludeList, Sample } = await import("./layout.mochi");
 const { forLayout, fromLayout, raw, toHtml } = await import("./html");
-const { fenceSlot, renderMarkdown } = await import("./markdown");
+const { fenceSlot, renderMarkdown } = await import("./markdown.mochi");
 const { fileProblems, sampleOf, targetsOf } = await import("./samples");
 const { Landing } = await import("./landing.mochi");
 const { exampleTitles } = await import("./examples");
-const { nameProblems, preludeRows } = await import("./prelude");
+const { nameProblems, preludeRows } = await import("./prelude.mochi");
 const { highlightMochiCode } = await import("../src/lib/highlight.mochi");
 
 const BASE = "/mochi/";
