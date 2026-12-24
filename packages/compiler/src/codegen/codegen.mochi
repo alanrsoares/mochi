@@ -259,18 +259,22 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     "${header}${helpers}${body}\n"
 
 /// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi/runtime"` line. `prim` is the `primOperand` that the
-/// module is emitted with: the two must rewrite the same folds.
-export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, prim) =>
+/// `import { … } from "@mochi/runtime"` line. `opts` are the options that the module
+/// is emitted with: the two must rewrite the same folds, and give each match the
+/// same form.
+export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts) =>
   // The helpers of the code that codegen emits, after its rewrites.
-  let stmts = rewriteLoops({ ns, prim }, lowerStmtVectors(stmts0)) in
+  let stmts = rewriteLoops(
+    { ns, prim: opts.primOperand },
+    lowerStmtVectors(stmts0)
+  ) in
     moduleCtx(
       stmts,
       imported,
       ns,
       jsDefs,
       runtimeDeps,
-      jsGenOpts,
+      { ...jsGenOpts, guardBaseType: opts.guardBaseType },
       false
     )->runtimeImports(stmts, jsDefs, runtimeDeps)
 

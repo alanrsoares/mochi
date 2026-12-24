@@ -74,7 +74,7 @@ const infixHelpers: Set<string> = _Set_fromArray([
 const helpersUsed = (
   stmts: Stmt[],
   ctorKeys: Map<string, string[]>,
-  prim: Option<(a: Expr) => boolean>,
+  opts: GenOpts,
   body: string,
 ): string[] => {
   const found: string[] = runtimeDepNames(
@@ -83,7 +83,7 @@ const helpersUsed = (
     namespaceRuntime,
     preludeJsDefs,
     runtimeDeps,
-    prim,
+    opts,
   );
   return filter(
     (name: string) => {
@@ -160,7 +160,7 @@ export const emitTsModule: <A, B, C>(
       anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
       header,
       importLine("import type", types, runtimeImport),
-      importLine("import", helpersUsed(stmts, ctorKeys, opts.primOperand, body), runtimeImport),
+      importLine("import", helpersUsed(stmts, ctorKeys, opts, body), runtimeImport),
       body,
     ];
     return `${_Str_join(

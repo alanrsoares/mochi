@@ -611,9 +611,42 @@ let genOptional = (ctx: Gen.GCtx, fused: Forms.FusedMatch, leave: Gen.GCtx -> As
   let absent = leave(nested, fused.absent, []) in
     "const ${value} = ${ctx->genMember(fused.target)}.${fused.field}; if (${value} !== undefined && ${value} !== null) { ${bindTo(fused.binding, value)}${present} } else { ${absent} }"
 
+/// The value of the temporary that the arms test. TypeScript gives a `const` the
+/// narrow type that it knows for the value: `false` for `let debug = false`. A test
+/// for another literal is then an error, so a cast to the full type goes around it.
+let genMatched = (ctx: Gen.GCtx, scrutinee, arms) =>
+  let value = ctx->genExpr(scrutinee) in
+  let literals = someOf(a => testsLiteral(a.pattern), arms) in
+    switch ctx->baseType(scrutinee) {
+      | Some(t) when mayNarrow(scrutinee, t, literals) => "(${value} as ${t})"
+      | _ => value
+    }
+
+let testsLiteral = p => switch p {
+  | Ast.PLit(_, _, _) => true
+  | Ast.PBool(_, _) => true
+  | Ast.PStr(_, _) => true
+  | Ast.PAs(pat, _, _, _) => testsLiteral(pat)
+  | Ast.POr(alts, _) => someOf(testsLiteral, alts)
+  | _ => false
+}
+
+/// Can TypeScript know less than all values of `t` for `e`? It narrows a name or a
+/// field only when `t` is a union.
+let mayNarrow = (e, t, literals) => switch e {
+  | Ast.ERef(_, _) => literals && t != "number" && t != "string"
+  | Ast.EField(_, _, _, _) => literals && t != "number" && t != "string"
+  | Ast.ENum(_, _, _) => literals
+  | Ast.EStr(_, _) => literals
+  | Ast.EBool(_, _) => literals
+  | Ast.ETernary(_, _, _, _) => literals
+  | Ast.EArr([], _) => true
+  | _ => false
+}
+
 let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) =>
   let root = ctx->tempName("$loopMatch") in
-  let read = "const ${root} = ${ctx->genExpr(scrutinee)};" in
+  let read = "const ${root} = ${ctx->genMatched(scrutinee, arms)};" in
   let leave = (a: Ast.MatchArm) => ctx->genLoopTail(a.body, params) in
     switch (ctx->fusedMatch(scrutinee, arms), sharedScan(scrutinee)) {
       | (Some(fused), _) => "{ ${ctx->genOptional(fused, (c, e, _) => c->genLoopTail(e, params))} }"
@@ -1025,7 +1058,7 @@ let genIfs = (ctx: Gen.GCtx, scrutinee, arms) =>
   let leave = (a: Ast.MatchArm) =>
     nested->genFunctionTail(a.body, armNames(a)) in
   let end = ctx->throwError("non-exhaustive match") in
-    "const ${root} = ${ctx->genExpr(scrutinee)}; ${nested->genArms(arms, 0, root, ctx->baseType(scrutinee), leave, end)}"
+    "const ${root} = ${ctx->genMatched(scrutinee, arms)}; ${nested->genArms(arms, 0, root, ctx->baseType(scrutinee), leave, end)}"
 
 /// A match at the end of a block, as a constructor `switch`.
 let genSwitch = (ctx: Gen.GCtx, scrutinee, arms) =>

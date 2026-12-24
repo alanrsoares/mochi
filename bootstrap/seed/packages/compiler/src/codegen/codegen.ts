@@ -430,8 +430,9 @@ export const codegenWith: _Curry<
 > = _curry(7, codegenWith$);
 /**
  * The runtime helpers a program references, for the TS backend's
- * `import { … } from "@mochi/runtime"` line. `prim` is the `primOperand` that the
- * module is emitted with: the two must rewrite the same folds.
+ * `import { … } from "@mochi/runtime"` line. `opts` are the options that the module
+ * is emitted with: the two must rewrite the same folds, and give each match the
+ * same form.
  */
 export const runtimeDepNames: <A>(
   stmts0: Stmt[],
@@ -439,7 +440,7 @@ export const runtimeDepNames: <A>(
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
   runtimeDeps: Map<string, string[]>,
-  prim: Option<(a: Expr) => boolean>,
+  opts: GenOpts,
 ) => string[] = _curry(
   6,
   <A>(
@@ -448,11 +449,22 @@ export const runtimeDepNames: <A>(
     ns: Map<string, Map<string, string>>,
     jsDefs: Map<string, A>,
     runtimeDeps: Map<string, string[]>,
-    prim: Option<(a: Expr) => boolean>,
+    opts: GenOpts,
   ) => {
-    const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: prim }, lowerStmtVectors(stmts0));
+    const stmts: Stmt[] = rewriteLoops(
+      { ns: ns, prim: opts.primOperand },
+      lowerStmtVectors(stmts0),
+    );
     return runtimeImports(
-      moduleCtx(stmts, imported, ns, jsDefs, runtimeDeps, jsGenOpts, false),
+      moduleCtx(
+        stmts,
+        imported,
+        ns,
+        jsDefs,
+        runtimeDeps,
+        { ...jsGenOpts, guardBaseType: opts.guardBaseType },
+        false,
+      ),
       stmts,
       jsDefs,
       runtimeDeps,

@@ -42,6 +42,11 @@ may bind the name of the matched value. A match inside an arm takes another temp
 A match inside an expression keeps its form. A lazy `List` keeps its function, and so does an
 arm that TypeScript can type only through `match()`.
 
+**Types.** TypeScript gives a `const` the narrow type that it knows for the value: `false`
+for `let debug = false`. A test for `true` is then an error. So the temporary of a match on
+literals has a cast to the full type when the matched value is a literal, a ternary, or a name
+or field of a union type.
+
 ## Consequences
 
 Microseconds, median of 6 fresh processes, Bun 1.5.0 and Node 26.15.0, on an Apple M5:

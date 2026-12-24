@@ -1147,6 +1147,78 @@ const genOptional = (
     const absent: string = leave(nested, fused.absent, [] as string[]);
     return `const ${value} = ${genMember(ctx, fused.target)}.${fused.field}; if (${value} !== undefined && ${value} !== null) { ${bindTo(fused.binding, value)}${present} } else { ${absent} }`;
   })(withTemp(ctx, "$optional"));
+/**
+ * The value of the temporary that the arms test. TypeScript gives a `const` the
+ * narrow type that it knows for the value: `false` for `let debug = false`. A test
+ * for another literal is then an error, so a cast to the full type goes around it.
+ */
+const genMatched = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
+  const value: string = genExpr$(ctx, scrutinee);
+  const literals: boolean = someOf((a: MatchArm) => testsLiteral(a.pattern), arms);
+  const $match = baseType(ctx, scrutinee);
+  if ($match._tag === "Some") {
+    const { value: t } = $match;
+    if (mayNarrow(scrutinee, t, literals)) {
+      return `(${value} as ${t})`;
+    }
+  }
+  return value;
+};
+const testsLiteral: (p: Pattern) => boolean = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PLit") {
+        return true;
+      }
+      if ($loopMatch._tag === "PBool") {
+        return true;
+      }
+      if ($loopMatch._tag === "PStr") {
+        return true;
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return someOf(testsLiteral, alts);
+      }
+      return false;
+    }
+  }
+};
+/**
+ * Can TypeScript know less than all values of `t` for `e`? It narrows a name or a
+ * field only when `t` is a union.
+ */
+const mayNarrow = (e: Expr, t: string, literals: boolean): boolean => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    return literals && t !== "number" && t !== "string";
+  }
+  if ($match._tag === "EField") {
+    return literals && t !== "number" && t !== "string";
+  }
+  if ($match._tag === "ENum") {
+    return literals;
+  }
+  if ($match._tag === "EStr") {
+    return literals;
+  }
+  if ($match._tag === "EBool") {
+    return literals;
+  }
+  if ($match._tag === "ETernary") {
+    return literals;
+  }
+  if ($match._tag === "EArr" && $match.elements.length === 0) {
+    return true;
+  }
+  return false;
+};
 const genLoopMatch = (
   ctx: GCtx,
   scrutinee: Expr,
@@ -1154,7 +1226,7 @@ const genLoopMatch = (
   params: LoopParam[],
 ): string => {
   const root: string = tempName(ctx, "$loopMatch");
-  const read: string = `const ${root} = ${genExpr$(ctx, scrutinee)};`;
+  const read: string = `const ${root} = ${genMatched(ctx, scrutinee, arms)};`;
   const leave: (a: MatchArm) => string = (a: MatchArm) => genLoopTail(ctx, a.body, params);
   const $match = _tuple(fusedMatch(ctx, scrutinee, arms), sharedScan(scrutinee));
   if ($match[0]._tag === "Some") {
@@ -1860,7 +1932,7 @@ const genIfs = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string =>
     const leave: (a: MatchArm) => string = (a: MatchArm) =>
       genFunctionTail(nested, a.body, armNames(a));
     const end: string = throwError(ctx, "non-exhaustive match");
-    return `const ${root} = ${genExpr$(ctx, scrutinee)}; ${genArms(nested, arms, 0, root, baseType(ctx, scrutinee), leave, end)}`;
+    return `const ${root} = ${genMatched(ctx, scrutinee, arms)}; ${genArms(nested, arms, 0, root, baseType(ctx, scrutinee), leave, end)}`;
   })(withTemp(ctx, "$match"));
 /**
  * A match at the end of a block, as a constructor `switch`.
