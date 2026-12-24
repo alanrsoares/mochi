@@ -9,7 +9,6 @@ import {
   preventDefault
 } from "@mochi/web/dom"
 import { PaneTab } from "../ui/primitives"
-import { Icon, IconName } from "./Icon"
 
 export type Props = {
   active: string,
@@ -17,12 +16,12 @@ export type Props = {
   onSelect: string -> ()
 }
 
-type View = { id: string, label: string, icon: IconName }
+type View = { id: string, label: string }
 
 let views : [View] = [
-  { id: "preview", label: "Preview", icon: "play" },
-  { id: "code", label: "Generated code", icon: "code" },
-  { id: "problems", label: "Problems", icon: "circle-alert" }
+  { id: "preview", label: "Preview" },
+  { id: "code", label: "Generated code" },
+  { id: "problems", label: "Problems" }
 ]
 let last = Array.length(views) - 1
 
@@ -57,12 +56,13 @@ export let ResultTabs : Props -> VNode = props =>
         onClick={_ => props.onSelect(view.id)}
         onKeyDown={event => onKeyDown(index, event)}
         $active={isActive ? "on" : "off"}
-        className="px-2.5 focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-[-2px] sm:px-3"
+        className="focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-[-2px]"
       >
-        <Icon name={view.icon} className="hidden size-3.5 shrink-0 sm:block" />
         {view.label}
         {view.id == "problems" && props.problemCount > 0
-          ? <span className="rounded bg-fur/15 px-1.5 text-fur-deep">
+          ? <span
+            className="rounded-md bg-fur px-1.5 font-semibold text-on-fur"
+          >
             {props.problemCount}
           </span>
           : ""}

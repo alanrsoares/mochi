@@ -5,15 +5,14 @@
 // ScrollTrigger choreography (plate swaps, beat reveals, reduced-motion
 // split) lives in `lib/about-scrolly-fx.mochi`. This file is layout only.
 import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
-import { SectionEyebrow } from "../ui/primitives"
 
 import { aboutChapters, SPARK_TALK_URL } from "../lib/about-chapters"
 import { startAboutScrollFx } from "../lib/about-scrolly-fx"
 
 /// Quiet credit under the spark chapter — inspired by, not a retelling of.
 let SparkCredit = props =>
-  <p className="about-beat font-mono text-2xs text-mute">
-    {"sparked by Cheng Lou's "}
+  <p className="about-beat text-mute text-sm">
+    {"Sparked by Cheng Lou's "}
     <a
       href={props.href}
       target="_blank"
@@ -26,10 +25,7 @@ let SparkCredit = props =>
 
 let ChapterBody = props =>
   <div className="about-beat space-y-3">
-    {map(
-      text => <p className="text-copy text-mute leading-relaxed">{text}</p>,
-      props.body
-    )}
+    {map(text => <p className="text-lg leading-relaxed">{text}</p>, props.body)}
   </div>
 
 /// One text beat. The mobile plate sits inline (no sticky theatrics); on md+
@@ -44,12 +40,11 @@ let ChapterSection = props =>
       alt={props.chapter.alt}
       loading="lazy"
       decoding="async"
-      className="about-beat w-full rounded-frame border-2 border-line-strong object-cover shadow-soft md:hidden"
+      className="about-beat w-full rounded-frame object-cover md:hidden"
     />
     <div className="about-beat">
-      <SectionEyebrow>{props.chapter.kicker}</SectionEyebrow>
       <h2
-        className="mt-2 font-display font-extrabold text-2xl text-ink tracking-tight"
+        className="font-bold text-3xl text-ink leading-tight tracking-tight sm:text-4xl"
       >
         {props.chapter.title}
       </h2>
@@ -65,7 +60,7 @@ let ChapterSection = props =>
 /// mount, so there is no stacked-image flash).
 let PlateStack = _ =>
   <div
-    className="sticky top-24 hidden aspect-video overflow-hidden rounded-frame border-2 border-line-strong bg-foam shadow-soft md:block"
+    className="sticky top-24 hidden aspect-video overflow-hidden rounded-frame bg-slab md:block"
   >
     {map(
       chapter =>

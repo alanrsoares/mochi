@@ -11,7 +11,6 @@ import {
 
 export type AboutChapter = {
   id: string,
-  kicker: string,
   title: string,
   body: [string],
   src: string,
@@ -23,7 +22,6 @@ export let SPARK_TALK_URL = "https://www.youtube.com/watch?v=24S5u_4gx7w"
 export let aboutChapters : [AboutChapter] = [
   {
     id: "spark",
-    kicker: "origin",
     title: "The question that started it",
     body: [
       "I wanted to know what a language really consists of: not syntax, but the constraints that make correct code easier to write and mistakes easier to catch. How much could the compiler and its tools guarantee, instead of leaving it to documentation and discipline?",
@@ -34,7 +32,6 @@ export let aboutChapters : [AboutChapter] = [
   },
   {
     id: "core",
-    kicker: "compiler",
     title: "Keep the compiler small",
     body: [
       "The first version was small enough to hold in my head: a lexer, a parser, Hindley–Milner inference, and a code generator for readable JavaScript.",
@@ -45,7 +42,6 @@ export let aboutChapters : [AboutChapter] = [
   },
   {
     id: "selfhost",
-    kicker: "self-hosting",
     title: "Make it prove itself",
     body: [
       "Eventually, I rewrote the compiler in Mochi, compiled it to TypeScript, and let tsc --strict judge the result.",
@@ -56,7 +52,6 @@ export let aboutChapters : [AboutChapter] = [
   },
   {
     id: "editor",
-    kicker: "tooling",
     title: "Make tooling part of the language",
     body: [
       "Hover, diagnostics, and navigation draw on the compiler's own model of the program. There is no separate language-server model waiting to drift away.",
@@ -67,7 +62,6 @@ export let aboutChapters : [AboutChapter] = [
   },
   {
     id: "friends",
-    kicker: "interop",
     title: "Work with the code you already have",
     body: [
       "Mochi is not here to replace a codebase. It is designed to join one: JSX targets any h()-shaped host, typed externs call npm packages directly, and generated .d.ts files let TypeScript consume Mochi code with its types intact.",
@@ -78,7 +72,6 @@ export let aboutChapters : [AboutChapter] = [
   },
   {
     id: "name",
-    kicker: "coda",
     title: "Named after the real Mochi",
     body: [
       "The easiest decision was the name. Mochi is my corgi. She has no opinion on type systems, which is probably healthy."

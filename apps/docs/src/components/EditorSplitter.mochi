@@ -54,7 +54,7 @@ export let EditorSplitter : Props -> VNode = props =>
       aria-valuemax={SPLIT_MAX}
       aria-valuenow={round(props.percent)}
       tabIndex={0}
-      className="m-0 hidden h-auto w-2 shrink-0 cursor-col-resize touch-none items-center justify-center border-0 bg-peach before:h-8 before:w-1 before:rounded-full before:bg-line-strong hover:bg-fur/20 focus-visible:bg-fur lg:flex"
+      className="m-0 hidden h-auto w-2 shrink-0 cursor-col-resize touch-none items-center justify-center border-0 bg-paper before:h-8 before:w-1 before:rounded-full before:bg-line-strong hover:bg-fur/20 focus-visible:bg-fur lg:flex"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onKeyDown={onKeyDown}

@@ -10,19 +10,16 @@ export type Props = {}
 export let AboutPage : Props -> VNode = _ =>
   <div className="site-grain flex min-h-screen flex-col bg-paper text-ink">
     <SiteHeader current="about" wide={false} />
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-14 lg:py-20">
-      <div className="max-w-xl">
-        <div
-          className="font-bold font-mono text-2xs text-fur-deep uppercase tracking-eyebrow"
-        >
-          {"about"}
-        </div>
+    <main
+      className="mx-auto w-full max-w-6xl flex-1 px-4 pt-8 pb-20 sm:px-6 lg:pt-12 lg:pb-28"
+    >
+      <div>
         <h1
-          className="mt-2 font-display font-extrabold text-4xl text-ink tracking-tight"
+          className="font-extrabold text-[clamp(2.75rem,8vw,6rem)] text-ink leading-none tracking-tighter"
         >
           {"How Mochi got here"}
         </h1>
-        <p className="mt-3 text-copy text-mute leading-relaxed">
+        <p className="mt-6 max-w-[34em] text-xl leading-normal">
           {"Mochi began with a question: what belongs in a language, and what belongs in its tools? I followed it far enough to build a compiler. This is what I learned along the way."}
         </p>
       </div>
@@ -30,6 +27,6 @@ export let AboutPage : Props -> VNode = _ =>
     </main>
     <SiteFooter
       linkHref={githubUrl ++ "/blob/main/docs/adr"}
-      linkLabel="decisions live in docs/adr"
+      linkLabel="Read the decisions"
     />
   </div>

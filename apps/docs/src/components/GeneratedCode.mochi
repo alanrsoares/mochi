@@ -97,7 +97,7 @@ export let GeneratedCode : Props -> VNode = props =>
         hookDeps1(code)
       );
       <div>
-        <div className="space-y-2 border-line border-b px-4 py-4">
+        <div className="space-y-2 px-4 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-sm">
               <span className="sr-only">Generated code format</span>
@@ -106,7 +106,7 @@ export let GeneratedCode : Props -> VNode = props =>
                 value={format.id}
                 onChange={event =>
                   props.onFormat(inputValue(eventElement(event)))}
-                className="rounded-lg border border-line bg-foam px-2 py-1.5 text-base text-ink focus-visible:outline-2 focus-visible:outline-fur sm:text-sm"
+                className="rounded-lg border-2 border-line bg-paper px-2 py-1.5 text-base text-ink focus-visible:outline-2 focus-visible:outline-fur sm:text-sm"
               >
                 {map(
                   (f: Format) =>
@@ -114,13 +114,13 @@ export let GeneratedCode : Props -> VNode = props =>
                   formats
                 )}
               </select>
-              <span className="font-mono text-mute text-xs">{format.file}</span>
+              <span className="text-mute">{format.file}</span>
             </label>
             <button
               type="button"
               disabled={code == ""}
               onClick={_ => copy()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm hover:bg-peach focus-visible:outline-2 focus-visible:outline-fur disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-peach focus-visible:outline-2 focus-visible:outline-fur disabled:opacity-40"
               ariaLabel="Copy generated code"
             >
               <Icon
@@ -130,17 +130,17 @@ export let GeneratedCode : Props -> VNode = props =>
               {notice == "Copied" ? "Copied" : "Copy"}
             </button>
           </div>
-          <p className="text-mute text-xs">{format.detail}</p>
+          <p className="text-mute text-sm">{format.detail}</p>
           {notice == ""
             ? ""
-            : <p role="status" className="text-mute text-xs">{notice}</p>}
+            : <p role="status" className="text-mute text-sm">{notice}</p>}
         </div>
         {code == ""
           ? <p role="status" className="px-4 py-6 text-mute text-sm">
             {props.note}
           </p>
           : <pre
-            className="m-0 overflow-auto whitespace-pre bg-foam p-4 font-mono text-xs leading-5 [&>code]:min-w-max"
+            className="mx-4 mb-4 overflow-auto whitespace-pre rounded-panel bg-slab p-4 font-mono text-xs leading-5 [&>code]:min-w-max"
           >
             <HighlightedCode
               code={code}

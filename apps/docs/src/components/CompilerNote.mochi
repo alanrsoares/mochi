@@ -1,0 +1,50 @@
+"use open"
+
+// What the compiler says about the source, below the editor. A problem that has a place in
+// the source goes there.
+import { Problem } from "../lib/playground/problem.mochi"
+
+/// `text` shows when there is no problem, and `time` is "" before the first run.
+export type Props = {
+  problems: [Problem],
+  isOk: bool,
+  text: string,
+  time: string,
+  onSelect: Problem -> ()
+}
+
+let bar = "flex min-h-11 w-full shrink-0 items-baseline gap-4 px-4 py-2.5 text-left font-mono font-semibold text-sm "
+
+let moreThan = count => count > 1 ? show(count - 1) ++ " more" : ""
+
+let Message = props =>
+  <>
+    <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap">
+      {props.text}
+    </span>
+    <span className="shrink-0 font-normal">{props.aside}</span>
+  </>
+
+export let CompilerNote : Props -> VNode = props => switch props.problems {
+  | [] => <p
+      className={bar
+        ++ (props.isOk ? "bg-ok-soft text-ok" : "bg-peach text-mute")}
+    >
+      <Message text={props.text} aside={props.time} />
+    </p>
+  | [first, ..._] => let message = <Message
+      text={first.message}
+      aside={moreThan(Array.length(props.problems))}
+    /> in
+      first.where == ""
+        ? <p className={bar ++ "bg-fur text-on-fur"}>{message}</p>
+        : <button
+          type="button"
+          onClick={_ => props.onSelect(first)}
+          title="Go to the problem"
+          className={bar
+            ++ "bg-fur text-on-fur transition-colors hover:bg-fur/85 focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-[-4px]"}
+        >
+          {message}
+        </button>
+}
