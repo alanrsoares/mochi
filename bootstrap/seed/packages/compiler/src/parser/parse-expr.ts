@@ -45,6 +45,7 @@ import {
   _Option_map,
   _Option_mapOr,
   _Result_flatMap,
+  _Result_isOk,
   _Result_map,
   _curry,
   _keyOf,
@@ -1219,6 +1220,49 @@ const parseAtomOrCall = (
       )
     : _Result_flatMap(([e, p]) => postfixLoop(toks, e, p, hooks), parseAtom(toks, pos, hooks));
 };
+const pastMembers = (toks: LocTok[], pos: number): number => {
+  while (true) {
+    if (tokAt(toks, pos).tok._tag === "TDot") {
+      const $recur0 = toks;
+      const $recur1 = pos + 2;
+      toks = $recur0;
+      pos = $recur1;
+      continue;
+    } else {
+      return pos;
+    }
+  }
+};
+const tagAt = (toks: LocTok[], pos: number): boolean => {
+  const lt = tokAt(toks, pos);
+  const name = tokAt(toks, pos + 1);
+  return (
+    lt.tok._tag === "TLt" &&
+    name.start === lt.end &&
+    ((_v) =>
+      _v._tag === "TGt"
+        ? true
+        : _v._tag === "TId"
+          ? ((next: number) => {
+              const $match = tokAt(toks, next).tok;
+              switch ($match._tag) {
+                case "TGt": {
+                  return true;
+                }
+                case "TLbrace": {
+                  return true;
+                }
+                case "TSlash": {
+                  return tokAt(toks, next + 1).tok._tag === "TGt";
+                }
+                default: {
+                  return _Result_isOk(expectLabel(toks, next));
+                }
+              }
+            })(pastMembers(toks, pos + 2))
+          : false)(name.tok)
+  );
+};
 const parseParen = (
   toks: LocTok[],
   pos: number,
@@ -1235,7 +1279,7 @@ const parseParen = (
     : ((_v) =>
         _v._tag === "Some" &&
         _v.value[0]._tag === "IxOp" &&
-        (({ value: [{ op }] }) => nxt._tag !== "TMinus")(
+        (({ value: [{ op }] }) => nxt._tag !== "TMinus" && !tagAt(toks, pos + 1))(
           _v as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
             value: [
               Extract<

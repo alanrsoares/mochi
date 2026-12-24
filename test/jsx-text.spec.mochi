@@ -60,11 +60,24 @@ testEach("a `<` after an expression is an operator", [
   ("let f = r => r.in<r.x && r.x>0", "(r.in < r.x) && (r.x > 0)"),
   ("let f = r => r.switch<r.x", "r.switch < r.x"),
   ("let g = b => (<b)", "$s < b"),
+  ("let g = b => (<b.x / 2)", "$s < (b.x / 2)"),
+  ("let g = b => (<b + 1)", "$s < (b + 1)"),
+  ("let g = b => (<b(1))", "$s < b(1)"),
+  ("let g = b => (<switch b { | true => 1 | _ => 2 })", "$s < "),
   ("let f = (g, b) => g(1) <b", "g(1) < b")
 ], ((src, want)) => has(want, js(src)))
 
 testEach("a `<` where an expression starts is a tag", [
   "let f = g => g(<p>a b</p>)",
+  "let el = (<p>a b</p>)",
+  "let el = (<p id=\"x\">a b</p>)",
+  "let el = (<input type=\"text\" />, <p>a b</p>)",
+  "let el = (<br/>, <p>a b</p>)",
+  "let f = p => (<p {...p}>a b</p>)",
+  "let el = (<Ui.Box>a b</Ui.Box>)",
+  "let el = (<Ui.Box\n  id=\"x\"\n>a b</Ui.Box>)",
+  "let el = (<>a b</>)",
+  "let el = (\n  <p>a b</p>\n)",
   "let f = c => c ? <p>a b</p> : <></>",
   "let f = c => let x = c in <p>a b</p>",
   "let f = c => [c, <p>a b</p>]",
@@ -86,6 +99,12 @@ testEach("the formatter leaves text as it is", [
   "let el = <p>\n  {\n    // why\n    <b />\n  }\n</p>\n",
   "let el = <p>\n  {\n    name // why\n  }\n  text\n</p>\n"
 ], src => assertEq(src, formatted(src)))
+
+testEach("the formatter removes the parentheses of one element", [
+  ("let el = (<p>a b</p>)\n", "let el = <p>a b</p>\n"),
+  ("let el = (<p>a</p>, <br />)\n", "let el = (<p>a</p>, <br />)\n"),
+  ("let f = b => (<b)\n", "let f = b => (< b)\n")
+], ((src, want)) => assertEq(want, formatted(src)))
 
 test("a long text wraps between two words", () =>
   assertEq(

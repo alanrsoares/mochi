@@ -793,10 +793,36 @@ const endsExpr: (t: Tok) => boolean = (t: Tok) => {
 };
 const opensTag = (src: string, i: number): boolean =>
   _Option_exists((c: string) => c === ">" || isIdStart(c), _Str_get(i + 1, src));
+const tagInParens = (src: string, i: number): boolean => {
+  const nameEnd: number = scanWhile((c: string) => isIdChar(c) || c === ".", src, i + 1);
+  const next: number = scanWhile(isSpace, src, nameEnd);
+  const $match = keywordTok(_Str_slice(i + 1, nameEnd, src));
+  switch ($match._tag) {
+    case "Some": {
+      return false;
+    }
+    case "None": {
+      return ((_v) =>
+        _v._tag === "Some" && _v.value === "/"
+          ? eq(_Str_get(next + 1, src), Some(">") as Option<string>)
+          : _v._tag === "Some"
+            ? (({ value: c }) => c === ">" || c === "{" || isIdStart(c))(_v)
+            : _v._tag === "None"
+              ? false
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(_Str_get(next, src));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const startsJsx = (src: string, i: number, toks: LocTok[][]): boolean => {
   const ends: (a: number) => boolean = (back: number) =>
     endsExpr(recentTok(back, toks)) || isDot(recentTok(back + 1, toks));
-  return opensTag(src, i) && !ends(0) && (!isLparen(recentTok(0, toks)) || ends(1));
+  const inParens: boolean = isLparen(recentTok(0, toks)) && !ends(1);
+  return opensTag(src, i) && !ends(0) && (!inParens || tagInParens(src, i));
 };
 const modeAfter = (tok: Tok, src: string, i: number, toks: LocTok[][], mode: Mode): Mode => {
   const $match = tok;

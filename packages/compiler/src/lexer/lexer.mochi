@@ -412,13 +412,30 @@ let endsExpr = t => switch t {
 let opensTag = (src, i) =>
   Str.get(i + 1, src) |> Option.exists(c => c == ">" || isIdStart(c))
 
+// Is the `<` at `i`, just after a `(`, a tag, and not a section, `(<x)`? After
+// the name of a tag comes its end, an attribute or a spread. After the operand
+// of a section comes a `)` or an operator. The parser's `tagAt` makes the same
+// choice from the tokens.
+let tagInParens = (src, i) =>
+  let nameEnd = scanWhile(c => isIdChar(c) || c == ".", src, i + 1) in
+  let next = scanWhile(isSpace, src, nameEnd) in
+    switch keywordTok(Str.slice(i + 1, nameEnd, src)) {
+      | Some(_) => false
+      | None => switch Str.get(next, src) {
+          | Some("/") => Str.get(next + 1, src) == Some(">")
+          | Some(c) => c == ">" || c == "{" || isIdStart(c)
+          | None => false
+        }
+    }
+
 // Is the `<` at `i` a tag? After an expression it is an operator, and so it is
 // in a section, `(<x)`. The `(` of a call is not a section. A label ends an
 // expression whatever its name is: `x.in`, `x.switch`.
 let startsJsx = (src, i, toks) =>
   let ends = back =>
     endsExpr(recentTok(back, toks)) || isDot(recentTok(back + 1, toks)) in
-    opensTag(src, i) && !ends(0) && (!isLparen(recentTok(0, toks)) || ends(1))
+  let inParens = isLparen(recentTok(0, toks)) && !ends(1) in
+    opensTag(src, i) && !ends(0) && (!inParens || tagInParens(src, i))
 
 // The mode after the token `tok` at `i`; `toks` holds the tokens before it.
 let modeAfter = (tok, src, i, toks, mode) => switch tok {

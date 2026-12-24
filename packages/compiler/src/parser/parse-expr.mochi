@@ -649,6 +649,27 @@ let parseAtomOrCall = (toks, pos, hooks) =>
       : let? (e, p) = toks->parseAtom(pos, hooks) in
         toks->postfixLoop(e, p, hooks)
 
+// The position after the `.b.c` of a dotted tag name.
+let pastMembers = (toks, pos) =>
+  tokAt(toks, pos).tok == TDot ? pastMembers(toks, pos + 2) : pos
+
+// Is the `<` at `pos`, just after a `(`, a tag, and not a section, `(<x)`? The
+// lexer's `tagInParens` makes the same choice from the source.
+let tagAt = (toks, pos) =>
+  let lt = tokAt(toks, pos) in
+  let name = tokAt(toks, pos + 1) in
+    lt.tok == TLt && name.start == lt.end && switch name.tok {
+      | TGt => true
+      | TId(_) => let next = pastMembers(toks, pos + 2) in
+          switch tokAt(toks, next).tok {
+            | TGt => true
+            | TLbrace => true
+            | TSlash => tokAt(toks, next + 1).tok == TGt
+            | _ => Result.isOk(expectLabel(toks, next))
+          }
+      | _ => false
+    }
+
 // `()` is the unit value (ADR 0054), `(+ x)` a right section, `(a, b)` a tuple
 // and a lone `(a)` grouping. `() => e` and `f()` never reach here.
 let parseParen = (toks, pos, hooks) =>
@@ -657,7 +678,7 @@ let parseParen = (toks, pos, hooks) =>
     nxt == TRparen
       ? Ok((Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2))
       : switch infixAt(toks, pos + 1) {
-        | Some((IxOp(op), _)) when nxt != TMinus =>
+        | Some((IxOp(op), _)) when nxt != TMinus && !tagAt(toks, pos + 1) =>
           // `(- x)` stays unary negation, so `-` has no right section.
           toks->parseRightSection(op, sp, pos + 1, hooks)
         | _ => let? (first, p) = parseExpr(toks, pos + 1, hooks) in
