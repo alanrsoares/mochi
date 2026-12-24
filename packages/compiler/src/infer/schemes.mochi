@@ -47,12 +47,15 @@ export type Scheme = {
   eq: [number],
   ord: [number],
   eqRows: [number],
-  ordRows: [number]
+  ordRows: [number],
+  gpu: bool
 }
+/// `gpu`: a function of `mochi:gpu`, which also takes vectors (ADR 0283). A `let`
+/// that gives it another name has its type only.
 /// Quantified type-var ids that carry an `Eq` obligation (ADR 0138).
 /// Quantified type-var ids that carry an `Ord` obligation.
 let bareScheme = (vars, rvars, ty) =>
-  { vars, rvars, ty, eq: [], ord: [], eqRows: [], ordRows: [] }
+  { vars, rvars, ty, eq: [], ord: [], eqRows: [], ordRows: [], gpu: false }
 
 export let mono = t => bareScheme([], [], t)
 
@@ -202,7 +205,8 @@ let generalizeAgainst = (envFree, t, st: Types.St, widen) =>
       eq: keepFlagged(vars, st.eqVars),
       ord: keepFlagged(vars, st.ordVars),
       eqRows: keepFlagged(rvars, st.eqRows),
-      ordRows: keepFlagged(rvars, st.ordRows)
+      ordRows: keepFlagged(rvars, st.ordRows),
+      gpu: false
     }
 
 /// A type with no free variables generalizes to itself, whatever the env

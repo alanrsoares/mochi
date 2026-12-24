@@ -361,6 +361,7 @@ export type Scheme = {
   ord: number[];
   eqRows: number[];
   ordRows: number[];
+  gpu: boolean;
 };
 export type SymIndex = {
   occurrences: SymOccurrence[];

@@ -16,6 +16,7 @@ const BINARIES: readonly BinarySpec[] = [
 const SEED_LOADER_PATH = resolve(REPO_ROOT, "packages/compiler/src/seed/loader.ts");
 const MODULE_SEED_PATH = resolve(REPO_ROOT, "bootstrap/seed/module.bundle.cjs");
 const MANIFEST_PATH = resolve(REPO_ROOT, "bootstrap/seed/manifest.json");
+const GPU_PATH = resolve(REPO_ROOT, "packages/compiler/src/gpu/gpu.mochi");
 
 const PORTABLE_SOURCE_PATH = resolve(REPO_ROOT, "packages/compiler/src/wasm/portable-source.ts");
 const PORTABLE_HOST_PATH = resolve(REPO_ROOT, "packages/compiler/src/wasm/portable-host.mochi");
@@ -52,9 +53,12 @@ const embedSeedPlugin: BunPlugin = {
         contents: `
 import * as moduleSeed from ${JSON.stringify(MODULE_SEED_PATH)};
 import manifestPath from ${JSON.stringify(MANIFEST_PATH)} with { type: "file" };
+// \`host.mjs\` finds this file beside the entry (ADR 0283).
+import gpuPath from ${JSON.stringify(GPU_PATH)} with { type: "file" };
 
 export const seedPath = (name: string): string => {
   if (name === "manifest.json") return manifestPath;
+  if (name === "gpu.mochi") return gpuPath;
   throw new Error(\`embedded mochi seed path not bundled: \${name}\`);
 };
 
@@ -99,6 +103,8 @@ const main = async (): Promise<void> => {
       entrypoints: [bin.entry],
       compile: { outfile, ...(target ? { target } : {}), aot },
       plugins: [embedSeedPlugin, embedPortableHostPlugin],
+      // `host.mjs` looks for `gpu.mochi` by its name, so the name has no hash.
+      naming: { asset: "[name].[ext]" },
       minify: false,
       sourcemap: "none",
     });

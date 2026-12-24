@@ -12,6 +12,7 @@ import {
   hostArity,
   isHostFile,
   lazyType,
+  packageSpec,
   takesUnit,
   wrapsResult
 } from "../ast/externs.mochi"
@@ -236,7 +237,7 @@ let rewriteImportPath = (from, ext) =>
   let bare = stripAlExt(from) in
     Str.startsWith("./", bare) || Str.startsWith("../", bare)
       ? "${bare}${ext}"
-      : bare
+      : packageSpec(bare)
 
 // import { a, b } from "./mod"  ->  compiled sibling `./mod.js`. Source paths
 // name an `.mochi` module (with or without extension); output targets `.js`.

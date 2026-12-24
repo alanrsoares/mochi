@@ -314,6 +314,7 @@ What else was on the table and why not.
 | [0280](0280-a-cell-keeps-state-between-browser-events.md) | A cell keeps state between browser events | Accepted |
 | [0281](0281-operators-on-vectors.md) | `+`, `-` and `*` work on vectors | Accepted |
 | [0282](0282-a-subset-of-mochi-gives-a-shader.md) | A subset of Mochi gives a shader | Accepted |
+| [0283](0283-the-compiler-supplies-mochi-gpu.md) | The compiler supplies the module `mochi:gpu` | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

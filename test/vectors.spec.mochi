@@ -51,7 +51,7 @@ testEach("what is not a vector", [
   {
     label: "vectors of two sizes",
     src: "${vecs}) => v + w",
-    want: "type: an operator needs two vectors with the same fields, got { x: number, y: number } and { x: number, y: number, z: number }"
+    want: "type: the two vectors must have the same fields, got { x: number, y: number } and { x: number, y: number, z: number }"
   },
   {
     label: "other fields",

@@ -18,6 +18,7 @@ export type Scheme = {
   ord: number[];
   eqRows: number[];
   ordRows: number[];
+  gpu: boolean;
 };
 export type Ty =
   | { _tag: "TyVar"; id: number }

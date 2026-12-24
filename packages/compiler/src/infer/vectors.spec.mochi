@@ -6,6 +6,7 @@ import { typedProgram } from "../compile/compile.mochi"
 import { showType, TyRecord } from "./types.mochi"
 import {
   lowerStmtVectors,
+  padMark,
   swizzleTy,
   vectorFields,
   vectorMark,
@@ -30,7 +31,15 @@ test("other fields are no vector", () =>
   ))
 
 test("a mark tells the fields and the kind of each operand", () =>
-  assertEq("op xyz vn", vectorMark("xyz", [true, false])))
+  assertEq(
+    ["op xyz vn", "fn xy vvn", "pad xyz v", "pad xy n"],
+    [
+      vectorMark("op", "xyz", [true, false]),
+      vectorMark("fn", "xy", [true, true, false]),
+      padMark("xyz", true),
+      padMark("xy", false)
+    ]
+  ))
 
 testEach("the type of a swizzle", [
   { name: "xz", want: Some("{ x: number, y: number }") },

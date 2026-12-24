@@ -3,9 +3,10 @@
 // these are plain Node/Bun calls. Synchronous by design — the compiler is a
 // batch tool, and sync results keep the mochi surface a plain `Result` (no
 // `Promise<Result>`, per the railway conventions).
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // mochi Result runtime shape: { _tag: "Ok", value } | { _tag: "Err", error }.
 const Ok = (value) => ({ _tag: "Ok", value });
@@ -33,11 +34,28 @@ export const writeFile = (path, contents) => {
   }
 };
 
+// The source of `mochi:gpu` (ADR 0283). This file runs from the compiler's package, from
+// the seed and from a seed bundle, and each one is below the root of the repository. A
+// compiled binary has the source in `root`, the directory of its embedded files.
+const gpuPath = () => {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  while (true) {
+    for (const rel of ["packages/compiler/src/gpu/gpu.mochi", "root/gpu.mochi"]) {
+      const path = join(dir, rel);
+      if (existsSync(path)) return path;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return "mochi:gpu";
+    dir = parent;
+  }
+};
+
 // resolveImport : string -> string -> string  — an importer's path and an
 // import spec to the dep's absolute `.mochi` path (a trailing `.mochi` is optional).
 // Relative/absolute specs append `.mochi`; bare package specs use Node `exports`
 // (mirrors src/module.ts — LSP/module graph must resolve kit seams).
 export const resolveImport = (importer, spec) => {
+  if (spec === "mochi:gpu") return gpuPath();
   const isPath =
     spec.startsWith("./") ||
     spec.startsWith("../") ||
@@ -54,6 +72,7 @@ export const resolveImport = (importer, spec) => {
 // imported from `from`, extension stripped and `./`-prefixed. The emitted TS
 // graph's cross-module `import type` lines are written with it (ADR 0090).
 export const relSpec = (from, to) => {
+  if (to === gpuPath()) return "@mochi/compiler/gpu";
   // Windows gives backslashes, which an import specifier reads as escapes.
   const rel = relative(dirname(from), to)
     .replaceAll(sep, "/")

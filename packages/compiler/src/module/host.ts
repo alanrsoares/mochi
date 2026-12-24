@@ -24,10 +24,10 @@ import type {
   CompilerRecoveryGraphState,
   CompilerSymbolIndex,
 } from "./graph.ts";
-import { readFile, resolveImport } from "./host.mjs";
+import { readFile, relSpec } from "./host.mjs";
 
 export type { CompilerOptions };
-export { defaultOptions, editorOptions, resolveImport };
+export { defaultOptions, editorOptions, relSpec };
 
 /** The paths of the Mochi modules that a module's statements import, in source order. */
 export const importedModules = (path: string, stmts: Stmt[]): string[] =>
@@ -37,6 +37,10 @@ export const importedModules = (path: string, stmts: Stmt[]): string[] =>
 export type CompilerGraphModule = { path: string; src: string; stmts: Stmt[] };
 
 const seed = loadSeed<SeedModule>("module.bundle.cjs");
+
+/** The absolute path of the module that `spec` names in the module at `importer`. */
+export const resolveImport = (importer: string, spec: string): string =>
+  seed.resolveImport(importer, spec);
 
 /**
  * Identifies the frozen seed: a hash of its manifest, which already hashes every

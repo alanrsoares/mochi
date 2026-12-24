@@ -40,7 +40,8 @@ expect "JS output runs" 0 "15" node run.js
 "$mochi" build --emit=wasm main.mochi
 cat > run-wasm.js <<'J'
 import { readFileSync } from "node:fs";
-const { instance } = await WebAssembly.instantiate(readFileSync("main.wasm"));
+const imports = { "mochi:global:Math": Math };
+const { instance } = await WebAssembly.instantiate(readFileSync("main.wasm"), imports);
 console.log(instance.exports.total(3));
 J
 expect "wasm output runs" 0 "15" node run-wasm.js
@@ -59,6 +60,19 @@ export let sides = (n: number) => [one]' > app/sides.mochi
 "$mochi" build --emit=ts app/sides.mochi
 expect "TS type import" 0 'import type { Side } from "../shapes/side";' grep "import type" app/sides.ts
 
+# The binary has the source of `mochi:gpu` inside (ADR 0283).
+echo 'import { Vec2, dot, v2 } from "mochi:gpu"
+let square = (p: Vec2) => dot(p, p)
+export let total = (n: number) => square(v2(n, 1))' > main.mochi
+"$mochi" build main.mochi
+expect "mochi:gpu JS output runs" 0 "10" node run.js
+"$mochi" build --emit=ts main.mochi
+expect "mochi:gpu type import" 0 'import type { Vec2 } from "./mochi-gpu";' grep "import type { Vec2" main.ts
+"$mochi" build --emit=wasm main.mochi
+expect "mochi:gpu wasm output runs" 0 "10" node run-wasm.js
+
 echo 'let x: number = "s"' > bad.mochi
 type_error() { "$mochi" bad.mochi 2>&1; }
-expect "type error" 1 'bad.mochi:1:8: cannot unify "s" with number' type_error
+expect "type error" 1 'bad.mochi:1:8: cannot unify "s" with number
+1 | let x: number = "s"
+  |        ^^^^^^' type_error

@@ -1,11 +1,14 @@
-// Operators on vectors (ADR 0281) and swizzles (ADR 0282). A vector is a closed
-// record of numbers with the fields `x, y`, `x, y, z` or `x, y, z, w`.
+// Operators on vectors (ADR 0281), swizzles (ADR 0282) and the functions of
+// `mochi:gpu` (ADR 0283). A vector is a closed record of numbers with the fields
+// `x, y`, `x, y, z` or `x, y, z, w`.
 //
 // Inference finds the nodes and marks them. `lowerVectors` then writes a marked
 // node as a record of numbers, so a backend needs to know nothing about vectors.
 // A backend with its own vectors can read the mark instead:
 //
 // - an operator is a call with the origin `op xyz vn`;
+// - `mix(a, b, 0.5)` has the origin `fn xyz vvn`: it runs once for each field;
+// - `length(v)` has the origin `pad xyz n`: it runs once, on a `Vec4`;
 // - `q.xz` is the call `xz(q)` with the origin `swizzle`;
 // - `{ ...q, xz: v }` is a call with the origin `update` and the record as its argument.
 
@@ -83,16 +86,34 @@ export let swizzleCall = (target, name, sp) =>
 export let updateCall = (record, sp) =>
   Ast.ECall(Ast.ERef("update", sp), [record], Some("update"), sp)
 
-// The mark is the `origin` of the call: `op`, the fields, and for each operand `v`
-// (a vector) or `n` (a number), as in `op xyz vn`.
-export let vectorMark = (fields, operands: [bool]) =>
-  "op ${fields} ${operands |> map(v => v ? "v" : "n") |> Str.join("")}"
+// The mark is the `origin` of the call: `op` or `fn`, the fields, and for each operand
+// `v` (a vector) or `n` (a number), as in `op xyz vn`.
+export let vectorMark = (word, fields, operands: [bool]) =>
+  "${word} ${fields} ${operands |> map(v => v ? "v" : "n") |> Str.join("")}"
 
-type Mark = { fields: [string], operands: [string] }
+/// The mark of a call that takes each vector as a `Vec4`. `toVector` says that it
+/// gives a vector, and not a number.
+export let padMark = (fields, toVector) => vectorMark("pad", fields, [toVector])
+
+// `origin` is the one of the call for each field.
+type Mark = { origin: Option<string>, fields: [string], operands: [string] }
 
 let readMark = origin => switch origin |> Option.map(Str.split(" ")) {
-  | Some(["op", fields, operands]) => Some(
-      { fields: Str.split("", fields), operands: Str.split("", operands) }
+  | Some([word, fields, operands]) when word == "op" || word == "fn" => Some(
+      {
+        origin: word == "op" ? Some("op") : None,
+        fields: Str.split("", fields),
+        operands: Str.split("", operands)
+      }
+    )
+  | _ => None
+}
+
+type Pad = { fields: [string], toVector: bool }
+
+let readPad = origin => switch origin |> Option.map(Str.split(" ")) {
+  | Some(["pad", fields, result]) => Some(
+      { fields: Str.split("", fields), toVector: result == "v" }
     )
   | _ => None
 }
@@ -106,7 +127,7 @@ let isAtom = e => switch e {
   | _ => false
 }
 
-// An operator or a swizzle: field `i` of it needs no record.
+// An operator, a swizzle or a function on numbers: field `i` of it needs no record.
 let isMarked = e => switch e {
   | Ast.ECall(_, _, Some("swizzle"), _) => true
   | Ast.ECall(_, _, origin, _) => Option.isSome(readMark(origin))
@@ -123,11 +144,24 @@ let boundOperands = e => switch e {
 
 let tempOf = e => "$v${show(exprSpan(e).start)}"
 
-// The new nodes for field `i` have numbered spans at the operator's own token. No
-// other node starts there.
-let callSpan = (at, i) => synSpan(at, 4 * i)
-let calleeSpan = (at, i) => synSpan(at, 4 * i + 1)
-let operandSpan = (at, i, k) => synSpan(at, 4 * i + 2 + k)
+// The new nodes for field `i` have numbered spans at the last character of the operator
+// or of the function's name. No other node starts there.
+let tokenOf = fn => let sp = exprSpan(fn) in { start: sp.end - 1, end: sp.end }
+let callSpan = (at, i) => synSpan(at, 5 * i)
+let calleeSpan = (at, i) => synSpan(at, 5 * i + 1)
+let operandSpan = (at, i, k) => synSpan(at, 5 * i + 2 + k)
+
+// The callee `fn`, a name or `Alias.name`, at another span.
+let calleeAt = (fn, sp) => switch fn {
+  | Ast.ERef(name, _) => Ast.ERef(name, sp)
+  | Ast.EField(target, name, optional, _) => Ast.EField(
+      target,
+      name,
+      optional,
+      sp
+    )
+  | _ => fn
+}
 
 // Field `i` of a swizzle is numbered at the token of its name, and of a value in an
 // update at the token of the field.
@@ -145,15 +179,16 @@ let component = (e, i, field) => switch e {
       false,
       letterSpan(name, sp, i)
     )
-  | Ast.ECall(Ast.ERef(name, at), args, origin, _) => switch readMark(origin) {
-      | Some(mark) => Ast.ECall(
-          Ast.ERef(name, calleeSpan(at, i)),
-          componentArgs(mark.operands, args, i, field, at, 0),
-          Some("op"),
-          callSpan(at, i)
-        )
-      | None => e
-    }
+  | Ast.ECall(fn, args, origin, _) => let at = tokenOf(fn) in
+      switch readMark(origin) {
+        | Some(mark) => Ast.ECall(
+            calleeAt(fn, calleeSpan(at, i)),
+            componentArgs(mark.operands, args, i, field, at, 0),
+            mark.origin,
+            callSpan(at, i)
+          )
+        | None => e
+      }
   | _ => e
 }
 
@@ -201,6 +236,70 @@ let lowerTree = (e, fields, sp) =>
     ),
     sp
   )
+
+// The nodes that `lowerPad` makes have numbered spans too: the call and its callee as
+// above, then for each argument its record and its fields, and last the result's.
+let padSpan = (at, k) => synSpan(at, 2 + 5 * k)
+let padFieldSpan = (at, k, i) => synSpan(at, 3 + 5 * k + i)
+let resultSpan = (at, args, i) => padFieldSpan(at, Array.length(args), i)
+
+// Argument `k` as a `Vec4`. The fields that it does not have are 0.
+let padded = (arg, fields, at, k, sp) =>
+  Ast.ERecord(
+    Str.split("", "xyzw")
+      |> Array.mapIndexed((name, i) =>
+        {
+          name,
+          nameSpan: sp,
+          value: i < Array.length(fields)
+            ? componentArg("v", arg, i, name, padFieldSpan(at, k, i))
+            : Ast.ENum(0, "0", padFieldSpan(at, k, i))
+        }),
+    None,
+    padSpan(at, k)
+  )
+
+// `normalize(v)` as `let $v = normalize({ x: v.x, y: v.y, z: 0, w: 0 }) in
+// { x: $v.x, y: $v.y }`, and `length(v)` as the call alone.
+let lowerPad = (fn, args, pad: Pad, sp) =>
+  let at = tokenOf(fn) in
+  let callAt = pad.toVector ? callSpan(at, 0) : sp in
+  let call = Ast.ECall(
+    calleeAt(fn, calleeSpan(at, 0)),
+    args |> Array.mapIndexed((arg, k) => padded(arg, pad.fields, at, k, sp)),
+    None,
+    callAt
+  ) in
+  let temp = "$v${show(at.start)}" in
+    bound(
+      args |> Array.flatMap(boundOperands),
+      pad.toVector
+        ? Ast.ELetIn(
+          temp,
+          callAt,
+          None,
+          call,
+          Ast.ERecord(
+            pad.fields
+              |> Array.mapIndexed((name, i) =>
+                {
+                  name,
+                  nameSpan: sp,
+                  value: Ast.EField(
+                    Ast.ERef(temp, callAt),
+                    name,
+                    false,
+                    resultSpan(at, args, i)
+                  )
+                }),
+            None,
+            sp
+          ),
+          sp
+        )
+        : call,
+      sp
+    )
 
 // The fields that `f` of an update writes, with `value` for its value.
 let writes = (f: Ast.Field, value) =>
@@ -255,9 +354,10 @@ export let lowerVectors = e => switch e {
       Str.split("", Str.slice(0, Str.length(name), "xyzw")),
       sp
     )
-  | Ast.ECall(_, _, origin, sp) => switch readMark(origin) {
-      | None => mapChildren(e, lowerVectors)
-      | Some(mark) => lowerTree(e, mark.fields, sp)
+  | Ast.ECall(fn, args, origin, sp) => switch (readMark(origin), readPad(origin)) {
+      | (Some(mark), _) => lowerTree(e, mark.fields, sp)
+      | (_, Some(pad)) => lowerPad(fn, args, pad, sp)
+      | _ => mapChildren(e, lowerVectors)
     }
   | _ => mapChildren(e, lowerVectors)
 }
@@ -277,13 +377,15 @@ export let vectorTys = e =>
           |> Array.flatMap((f: Ast.Field) =>
             letterTys(f.name, i => synSpan(f.nameSpan, i))))
           ++ inner
-      | Ast.ECall(Ast.ERef(_, at), args, origin, _) => switch readMark(origin) {
-          | Some(mark) => mark.fields
-              |> Array.mapIndexed((_, i) => nodeTys(at, i, args))
-              |> Array.flatMap(tys => tys)
-              |> Array.concat(inner)
-          | None => inner
-        }
+      | Ast.ECall(fn, args, origin, _) => let at = tokenOf(fn) in
+          switch (readMark(origin), readPad(origin)) {
+            | (Some(mark), _) => mark.fields
+                |> Array.mapIndexed((_, i) => nodeTys(at, i, args))
+                |> Array.flatMap(tys => tys)
+                |> Array.concat(inner)
+            | (_, Some(pad)) => padTys(at, args, pad) ++ inner
+            | _ => inner
+          }
       | _ => inner
     }
 
@@ -292,13 +394,30 @@ let typeAt = (span, ty) => { span, ty, sym: None }
 let letterTys = (name, spanAt) =>
   Str.split("", name) |> Array.mapIndexed((_, i) => typeAt(spanAt(i), tNumber))
 
+// The type of a function that takes each of `args` as an `argT`.
+let calleeTy = (args, argT, resultT) =>
+  args |> Array.reduce((t, _) => tArrow(argT, t), resultT)
+
 let nodeTys = (at, i, args) =>
   [
     typeAt(callSpan(at, i), tNumber),
-    typeAt(
-      calleeSpan(at, i),
-      args |> Array.reduce((t, _) => tArrow(tNumber, t), tNumber)
-    ),
-    typeAt(operandSpan(at, i, 0), tNumber),
-    typeAt(operandSpan(at, i, 1), tNumber)
+    typeAt(calleeSpan(at, i), calleeTy(args, tNumber, tNumber)),
+    ...args
+      |> Array.mapIndexed((_, k) => typeAt(operandSpan(at, i, k), tNumber))
   ]
+
+let fourTimes = (spanAt: number -> Ast.Span) =>
+  [0, 1, 2, 3] |> map(i => typeAt(spanAt(i), tNumber))
+
+let padTys = (at, args, pad: Pad) =>
+  let vec4 = vectorTy("xyzw") in
+  let resultT = pad.toVector ? vec4 : tNumber in
+    [
+      typeAt(callSpan(at, 0), resultT),
+      typeAt(calleeSpan(at, 0), calleeTy(args, vec4, resultT)),
+      ...args |> Array.mapIndexed((_, k) => typeAt(padSpan(at, k), vec4)),
+      ...args
+        |> Array.mapIndexed((_, k) => fourTimes(i => padFieldSpan(at, k, i)))
+        |> Array.flatMap(tys => tys),
+      ...fourTimes(i => resultSpan(at, args, i))
+    ]

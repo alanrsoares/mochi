@@ -15,6 +15,7 @@ import {
   buildWasmCached,
   emptyWasmCache,
   graphFiles,
+  resolveImport,
 } from "@mochi/compiler/module";
 import {
   capability,
@@ -163,6 +164,11 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       await replaceRuntimePlugins();
       ctx.server.ws.send({ type: "full-reload" });
       return [];
+    },
+
+    // An app need not depend on the compiler's package to use `mochi:gpu` (ADR 0283).
+    resolveId(id: string) {
+      return id === "@mochi/compiler/gpu" ? resolveImport("", "mochi:gpu") : null;
     },
 
     load(id: string) {

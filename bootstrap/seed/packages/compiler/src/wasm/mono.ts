@@ -841,6 +841,7 @@ const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   ord: [] as number[],
   eqRows: [] as number[],
   ordRows: [] as number[],
+  gpu: false,
 });
 const addInst: <H, I, J>(
   st: { env: Map<string, Scheme>; queue: MonoInst[]; made: Map<H, I[]>; insts: Map<I, string> } & J,
@@ -2293,6 +2294,7 @@ const hoistLocals = (
                     ord: [] as number[],
                     eqRows: [] as number[],
                     ordRows: [] as number[],
+                    gpu: false,
                   },
                   m,
                 );

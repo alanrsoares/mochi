@@ -1,0 +1,63 @@
+// `mochi:gpu` (ADR 0283): vectors and the functions that a shader has. The names, the
+// arguments and their order are those of GLSL.
+//
+// Each function here runs on the CPU, so `mochi test` can test a shape. A function on
+// numbers also takes vectors, one field at a time. A function on `Vec4` also takes a
+// smaller vector: the other fields are 0. Inference does both (`infer/vectors.mochi`).
+
+export type Vec2 = { x: number, y: number }
+export type Vec3 = { x: number, y: number, z: number }
+export type Vec4 = { x: number, y: number, z: number, w: number }
+
+export let v2 = (x: number, y: number) => { x, y }
+export let v3 = (x: number, y: number, z: number) => { x, y, z }
+export let v4 = (x: number, y: number, z: number, w: number) => { x, y, z, w }
+
+export extern abs : number -> number = global "Math" "abs"
+/// 1, 0 or -1.
+export extern sign : number -> number = global "Math" "sign"
+export extern floor : number -> number = global "Math" "floor"
+export extern sqrt : number -> number = global "Math" "sqrt"
+export extern exp : number -> number = global "Math" "exp"
+export extern pow : number -> number -> number = global "Math" "pow"
+export extern sin : number -> number = global "Math" "sin"
+export extern cos : number -> number = global "Math" "cos"
+export extern asin : number -> number = global "Math" "asin"
+/// The angle of the point `x, y`: `atan(y, x)`.
+export extern atan : number -> number -> number = global "Math" "atan2"
+export extern min : number -> number -> number = global "Math" "min"
+export extern max : number -> number -> number = global "Math" "max"
+
+/// The part of `x` after the point. It is never negative: `fract(-0.25)` is 0.75.
+export let fract = (x: number) => x - floor(x)
+
+/// The rest of `x / y`, with the sign of `y`.
+export let mod = (x: number, y: number) => x - y * floor(x / y)
+
+/// `x`, but not less than `low` and not more than `high`.
+export let clamp = (x: number, low: number, high: number) =>
+  min(max(x, low), high)
+
+/// From `a` at `t = 0` to `b` at `t = 1`.
+export let mix = (a: number, b: number, t: number) => a * (1 - t) + b * t
+
+/// 0 when `x` is less than `edge`, and 1 from there.
+export let step = (edge: number, x: number) => x < edge ? 0 : 1
+
+/// 0 up to `low`, 1 from `high`, and a smooth curve between them.
+export let smoothstep = (low: number, high: number, x: number) =>
+  let t = clamp((x - low) / (high - low), 0, 1) in t * t * (3 - 2 * t)
+
+export let dot = (a: Vec4, b: Vec4) =>
+  a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+
+export let length = (v: Vec4) => sqrt(dot(v, v))
+
+/// `v` with the length 1.
+export let normalize = (v: Vec4) => v / length(v)
+
+/// The direction of a ray `i` after it hits a surface with the normal `n`.
+export let reflect = (i: Vec4, n: Vec4) => i - n * (2 * dot(n, i))
+
+/// The vector at a right angle to `a` and to `b`.
+export let cross = (a: Vec3, b: Vec3) => a.yzx * b.zxy - a.zxy * b.yzx

@@ -42,13 +42,17 @@ const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) =>
   ((_v) =>
     _v._tag === "Some" && _v.value === "op"
       ? true
-      : _v._tag === "Some"
-        ? (({ value: o }) => _Str_startsWith("op ", o))(_v)
-        : _v._tag === "None"
-          ? false
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(origin);
+      : _v._tag === "Some" && _v.value === "swizzle"
+        ? true
+        : _v._tag === "Some" && _v.value === "update"
+          ? true
+          : _v._tag === "Some"
+            ? (({ value: o }) => _Str_startsWith("op ", o))(_v)
+            : _v._tag === "None"
+              ? false
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(origin);
 /**
  * The expression of a sequence literal's element or spread.
  */

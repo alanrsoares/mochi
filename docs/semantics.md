@@ -32,6 +32,8 @@ Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
   operand runs once ([ADR 0281](adr/0281-operators-on-vectors.md)).
 - In `{ ...q, xz: v }` on a vector, `q` and the values run once, in the order of the source
   ([ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)).
+- A call of a `mochi:gpu` function on numbers with vectors is one call for each field, and each
+  argument runs once ([ADR 0283](adr/0283-the-compiler-supplies-mochi-gpu.md)).
 - `<`, `<=`, `>`, `>=` are the IEEE comparisons: any comparison with `NaN` is
   `false`.
 - `==` on numbers is `===`: `0 == -0` is `true`, and `NaN == NaN` is `false`.

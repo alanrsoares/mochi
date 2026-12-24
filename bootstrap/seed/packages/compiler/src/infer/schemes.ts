@@ -15,6 +15,7 @@ export type Scheme = {
   ord: number[];
   eqRows: number[];
   ordRows: number[];
+  gpu: boolean;
 };
 export type VarSets = { tv: Set<number>; rv: Set<number> };
 /**
@@ -117,6 +118,8 @@ import * as Types from "./types";
 import { primTypeNames } from "../ast/ctors";
 
 /**
+ * `gpu`: a function of `mochi:gpu`, which also takes vectors (ADR 0283). A `let`
+ * that gives it another name has its type only.
  * Quantified type-var ids that carry an `Eq` obligation (ADR 0138).
  * Quantified type-var ids that carry an `Ord` obligation.
  */
@@ -128,6 +131,7 @@ const bareScheme = (vars: number[], rvars: number[], ty: Ty): Scheme => ({
   ord: [] as number[],
   eqRows: [] as number[],
   ordRows: [] as number[],
+  gpu: false,
 });
 export const mono: (t: Ty) => Scheme = (t: Ty) => bareScheme([] as number[], [] as number[], t);
 export const tNumber: Ty = tPrim("number");
@@ -516,6 +520,7 @@ const generalizeAgainst: <A>(
       ord: keepFlagged(vars, st.ordVars),
       eqRows: keepFlagged(rvars, st.eqRows),
       ordRows: keepFlagged(rvars, st.ordRows),
+      gpu: false,
     };
   },
 );

@@ -50,7 +50,8 @@ test("instantiate makes each quantified variable fresh", () =>
       eq: [],
       ord: [],
       eqRows: [],
-      ordRows: []
+      ordRows: [],
+      gpu: false
     },
     mkSt(5)
   ) in
