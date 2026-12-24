@@ -318,6 +318,7 @@ What else was on the table and why not.
 | [0284](0284-the-compiler-puts-the-text-of-a-shader-in-place-of-the-call.md) | The compiler puts the text of a shader in the place of the call | Accepted |
 | [0285](0285-a-tail-match-prints-as-statements.md) | A tail match prints as statements | Accepted |
 | [0286](0286-a-loop-writes-to-its-own-map-or-set-in-place.md) | A loop writes to its own `Map` or `Set` in place | Accepted |
+| [0287](0287-a-lambda-that-gets-all-its-arguments-is-not-curried.md) | A lambda that gets all its arguments is not curried | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

@@ -1257,9 +1257,13 @@ let ownPaths = init => switch init {
 
 let pathsIn = (name, e) => ownPaths(e) |> map(p => [name, ...p])
 
+/// Can a fold read its array before its start value, as the native `reduce` does?
+/// One of the two has to be still.
+export let foldsNative = (own: Own, init, xs) =>
+  isStill(init) || isStill(xs) || isEmptyColl(own, init)
+
 // `Array.reduce` whose callback writes in place to each collection that the start
-// value owns. The native form reads the array before the start value, so one of
-// the two has to be still.
+// value owns.
 let ownFold = (own, e) => switch flatPipe(e) {
   | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], origin, sp) when helperOf(own, fn) == "reduce" => let paths = isEmptyColl(
       own,
@@ -1281,9 +1285,7 @@ let ownFold = (own, e) => switch flatPipe(e) {
       ) in
       owned
         ? Ast.ECall(
-          isStill(init) || isStill(xs) || isEmptyColl(own, init)
-            ? Ast.ERef(foldMark, sp)
-            : fn,
+          foldsNative(own, init, xs) ? Ast.ERef(foldMark, sp) : fn,
           [Ast.ELambda([p, q], next, lsp), init, xs],
           origin,
           sp

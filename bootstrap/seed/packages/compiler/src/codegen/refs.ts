@@ -68,7 +68,7 @@ import {
   bindTwin,
   calleeTwin,
   callForm,
-  CfFold,
+  CfWalk,
   CfHelper,
   CfPlain,
   CfRecord,
@@ -261,12 +261,12 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
       return refsOf(
         ctx,
         ((_v) =>
-          _v._tag === "CfFold" ? (({ _1: body, _3: init, _4: xs }) => [body, init, xs])(_v) : args)(
-          form,
-        ),
+          _v._tag === "CfWalk"
+            ? (({ _2: body, _4: rest, _5: xs }) => [body, ...rest, xs])(_v)
+            : args)(form),
         ((_v) =>
-          _v._tag === "CfFold"
-            ? (({ _5: built }) => withHelper(built, acc))(_v)
+          _v._tag === "CfWalk"
+            ? (({ _6: built }) => withHelper(built, acc))(_v)
             : _v._tag === "CfHelper"
               ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
               : _v._tag === "CfRecord"

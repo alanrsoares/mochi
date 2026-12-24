@@ -2336,6 +2336,16 @@ const ownPaths: (init: Expr) => string[][] = (init: Expr) => {
 };
 const pathsIn = (name: string, e: Expr): string[][] =>
   map((p: string[]) => [name, ...p], ownPaths(e));
+const foldsNative$ = (own: Own, init: Expr, xs: Expr): boolean =>
+  isStill(init) || isStill(xs) || isEmptyColl(own, init);
+/**
+ * Can a fold read its array before its start value, as the native `reduce` does?
+ * One of the two has to be still.
+ */
+export const foldsNative: _Curry<[own: Own, init: Expr, xs: Expr], boolean> = _curry(
+  3,
+  foldsNative$,
+);
 const ownFold = (own: Own, e: Expr): Expr => {
   const $match = flatPipe(e);
   if (
@@ -2369,7 +2379,7 @@ const ownFold = (own: Own, e: Expr): Expr => {
       return (([next, owned]: [Expr, boolean]) =>
         owned
           ? Ast.ECall(
-              isStill(init) || isStill(xs) || isEmptyColl(own, init) ? Ast.ERef(foldMark, sp) : fn,
+              foldsNative$(own, init, xs) ? Ast.ERef(foldMark, sp) : fn,
               [Ast.ELambda([p, q], next, lsp), init, xs],
               origin,
               sp,

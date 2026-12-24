@@ -173,6 +173,31 @@ let group = (f: a -> string, xs: [a], i: number, m: Map<string, [a]>) => switch 
 export let groupBy = (f: a -> string, xs: [a]) => group(f, xs, 0, Map.empty)
 let walk = (next: number -> [number], todo: [number], seen: Set<number>) => switch todo { | [] => Set.toArray(seen) | [n, ...rest] => Set.has(n, seen) ? walk(next, rest, seen) : walk(next, rest ++ next(n), Set.add(n, seen)) }
 export let reach = (next: number -> [number], start: number) => walk(next, [start], Set.empty)`,
+  // ADR 0287: a lambda goes to the helper, whose type accepts it. The native method
+  // rejects `lastKind`, where the item has the type `string`.
+  arrayCallbacks: `
+type Kind = "a" | "b"
+type Shape = Sq(number) | Dot
+type Row = { id: number, note?: string }
+let tables = #{ "x": #{ "k": 1 } }
+export let found = (key: string) => Map.keys(tables) |> Array.reduce((acc, t) => Array.contains(key, Map.keys(tables)) ? Option.flatMap(Map.get(key), Map.get(t, tables)) : acc, None)
+export let lastKind = (xs: [Kind]) => xs |> Array.reduce((acc: Kind, x) => x == "a" ? acc : x, "a")
+export let any = (xs: [bool]) => xs |> Array.reduce((acc, x) => x || acc, false)
+export let shape = (xs: [number]) => xs |> Array.reduce((acc, x) => x > 1 ? Sq(x) : acc, Dot)
+export let row = (xs: [number], first: Row) => xs |> Array.reduce((acc: Row, x) => x > 1 ? { ...acc, id: x } : acc, first)
+export let checked = (xs: [number]) => xs |> Array.reduce((acc, x) => x < 0 ? Err("low") : acc |> Result.map(n => n + x), Ok(0))
+export let words = (xs: [number]) => xs |> Array.reduce((acc, x) => acc ++ show(x), "")
+export let lengths = (xs: [string]) => xs |> Array.reduce((acc, x) => acc + Str.length(x), 0)
+export let fold = (f: b -> a -> b, first: b, xs: [a]) => xs |> Array.reduce((acc, x) => f(acc, x), first)
+export let last = (xs: [a]) => xs |> Array.reduce((acc, x) => Some(x), None)
+export let every = (fs: [number -> number]) => fs |> Array.reduce((acc, f) => (n: number) => acc(f(n)), n => n)
+export let nested = (xss: [[number]]) => xss |> Array.reduce((sum, xs) => Array.reduce((acc, x) => acc + x, sum, xs), 0)
+export let merged = (ms: [Map<string, a>]) => ms |> Array.reduce((acc, m) => Array.reduce((into, k) => Map.has(k, into) ? into : acc, m, Map.keys(m)), Map.empty)
+export let empties = [] |> Array.reduce((acc, x: number) => acc + x, 0)
+export let ranked = (rows: [Row]) => rows |> Array.mapIndexed(({ id }, i) => { id, note: show(i) })
+export let kinds = (xs: [a]) => xs |> Array.mapIndexed((x, i) => i > 0 ? Some((i, x)) : None)
+export let adders = (xs: [number]) => xs |> Array.mapIndexed((x, i) => (n: number) => n + x + i)
+export let shapes = (xs: [number]) => xs |> Array.mapIndexed((x, i) => x > i ? Sq(x) : Dot)`,
   // ADR 0261: a guarded arm falls through, and a step narrows the element.
   guardedScan: `
 type Size = { w: number, h: number }

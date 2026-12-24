@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Amends:** [ADR 0149](0149-saturated-direct-calls.md) (raw twins cover prelude helpers and pipes)
+- **Extended by:** [ADR 0287](0287-a-lambda-that-gets-all-its-arguments-is-not-curried.md) (a lambda in `Array.reduce` and `Array.mapIndexed`)
 - **Refs:** [ADR 0075](0075-runtime-source-of-truth.md), [ADR 0242](0242-codegen-asks-for-a-form-once.md), [ADR 0251](0251-benchmarks-compare-with-handwritten-js.md)
 
 ## Context

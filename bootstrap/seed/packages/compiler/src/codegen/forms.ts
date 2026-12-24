@@ -14,13 +14,14 @@ export type CallForm =
   | { _tag: "CfRecord"; _0: string; _1: Expr; _2: Expr; _3: EqField[]; _4: [string, string] }
   | { _tag: "CfNot"; _0: Expr }
   | {
-      _tag: "CfFold";
-      _0: LamParam[];
-      _1: Expr;
-      _2: SpanAt;
-      _3: Expr;
-      _4: Expr;
-      _5: Option<[string, string]>;
+      _tag: "CfWalk";
+      _0: string;
+      _1: LamParam[];
+      _2: Expr;
+      _3: SpanAt;
+      _4: Expr[];
+      _5: Expr;
+      _6: Option<[string, string]>;
     }
   | { _tag: "CfChar"; _0: string; _1: string; _2: Expr; _3: Expr }
   | { _tag: "CfHas"; _0: Expr; _1: Expr }
@@ -93,6 +94,7 @@ import {
   _Map_get,
   _Map_has,
   _Option_exists,
+  _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
   _Option_map,
@@ -140,6 +142,8 @@ import { hasPipeHole, pipeAsCall } from "../ast/pipe";
 import { unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
+import { collapseLambda } from "./lam-params";
+import { foldsNative } from "./loops";
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern";
 import { hook1 } from "./gen-ctx";
 /**
@@ -329,21 +333,23 @@ export const CfRecord = _curry(5, (_0, _1, _2, _3, _4) => ({
   _4,
 })) as (_0: string, _1: Expr, _2: Expr, _3: EqField[], _4: [string, string]) => CallForm;
 export const CfNot = (_0: Expr): CallForm => ({ _tag: "CfNot", _0 });
-export const CfFold = _curry(6, (_0, _1, _2, _3, _4, _5) => ({
-  _tag: "CfFold",
+export const CfWalk = _curry(7, (_0, _1, _2, _3, _4, _5, _6) => ({
+  _tag: "CfWalk",
   _0,
   _1,
   _2,
   _3,
   _4,
   _5,
+  _6,
 })) as (
-  _0: LamParam[],
-  _1: Expr,
-  _2: SpanAt,
-  _3: Expr,
-  _4: Expr,
-  _5: Option<[string, string]>,
+  _0: string,
+  _1: LamParam[],
+  _2: Expr,
+  _3: SpanAt,
+  _4: Expr[],
+  _5: Expr,
+  _6: Option<[string, string]>,
 ) => CallForm;
 export const CfChar = _curry(4, (_0, _1, _2, _3) => ({ _tag: "CfChar", _0, _1, _2, _3 })) as (
   _0: string,
@@ -446,11 +452,12 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
           [Expr, Expr[]][1][number],
         ],
       ];
-      return CfFold(
+      return CfWalk(
+        "reduce",
         ps,
         body,
         sp,
-        init,
+        [init],
         xs,
         ((_v) =>
           _v._tag === "EArr"
@@ -577,7 +584,7 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         }
       }
     }
-    return helper;
+    return _Option_unwrapOr(helper, walkForm(ctx, fn, args));
   }
 };
 export const callForm: _Curry<
@@ -585,38 +592,90 @@ export const callForm: _Curry<
   CallForm
 > = _curry(4, callForm$);
 /**
+ * The prelude helper that `fn` names, when the output carries its own helpers.
+ */
+const ownHelper = (ctx: GCtx, fn: Expr): Option<string> =>
+  ((name: Option<string>) => {
+    const $match = name;
+    if ($match._tag === "Some") {
+      const { value: n } = $match;
+      if (_Map_has(n, ctx.helperDefs)) {
+        return Some(n) as Option<string>;
+      }
+    }
+    return None as Option<string>;
+  })(
+    ((_v) =>
+      _v._tag === "ERef"
+        ? (({ name }) =>
+            _Set_has(name, ctx.userNames)
+              ? (None as Option<string>)
+              : (Some(name) as Option<string>))(_v)
+        : _v._tag === "EField"
+          ? (({ target, name }) =>
+              ((_v) =>
+                _v._tag === "FfRuntime"
+                  ? (({ _0: rt }) => Some(rt) as Option<string>)(_v)
+                  : (None as Option<string>))(fieldForm$(ctx, target, name)))(_v)
+          : (None as Option<string>))(fn),
+  );
+/**
  * The raw twin of the prelude helper that `fn` names.
  */
 export const calleeTwin: <A>(ctx: GCtx, fn: Expr, argc: A) => Option<string> = _curry(
   3,
-  <A>(ctx: GCtx, fn: Expr, argc: A) => {
-    const $match = fn;
-    switch ($match._tag) {
-      case "ERef": {
-        const { name } = $match;
-        return _Set_has(name, ctx.userNames)
-          ? (None as Option<string>)
-          : helperTwin(ctx, name, argc);
-      }
-      case "EField": {
-        const { target, name } = $match;
-        const $match$ = fieldForm$(ctx, target, name);
-        switch ($match$._tag) {
-          case "FfRuntime": {
-            const { _0: rt } = $match$;
-            return helperTwin(ctx, rt, argc);
-          }
-          default: {
-            return None as Option<string>;
-          }
-        }
-      }
-      default: {
-        return None as Option<string>;
+  <A>(ctx: GCtx, fn: Expr, argc: A) =>
+    _Option_flatMap((name: string) => helperTwin(ctx, name, argc), ownHelper(ctx, fn)),
+);
+/**
+ * Does the lambda take exactly two arguments? `collapseLambda` joins `a => x => …`.
+ */
+const takesTwo = (params: LamParam[], body: Expr): boolean =>
+  (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+    length(cparams) === 2 && length(fills) === 0)(collapseLambda(params, body));
+/**
+ * `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters, as the
+ * native method. The helper calls `f(acc)(x)`, so it needs `_curry`, and the native
+ * method does not. TypeScript output calls the helper (ADR 0287).
+ */
+const walkForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
+  const $match = args;
+  if ($match.length >= 1 && $match[0]._tag === "ELambda") {
+    const [{ params: ps, body, span: sp }, ...rest] = $match as [
+      Extract<Expr[][number], { _tag: "ELambda" }>,
+      ...Expr[],
+    ];
+    const $match$ = _tuple(ownHelper(ctx, fn), rest);
+    if ($match$[0]._tag === "Some" && $match$[0].value === "reduce" && $match$[1].length === 2) {
+      const [, [init, xs]] = $match$ as [
+        Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
+        [Option<string>, Expr[]][1],
+      ];
+      if (foldsNative({ ns: ctx.ns, prim: ctx.primOperand }, init, xs) && takesTwo(ps, body)) {
+        return Some(
+          CfWalk("reduce", ps, body, sp, [init], xs, None as Option<[string, string]>),
+        ) as Option<CallForm>;
       }
     }
-  },
-);
+    if (
+      $match$[0]._tag === "Some" &&
+      $match$[0].value === "_Array_mapIndexed" &&
+      $match$[1].length === 1
+    ) {
+      const [, [xs]] = $match$ as [
+        Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
+        [Option<string>, Expr[]][1],
+      ];
+      if (takesTwo(ps, body)) {
+        return Some(
+          CfWalk("map", ps, body, sp, [] as Expr[], xs, None as Option<[string, string]>),
+        ) as Option<CallForm>;
+      }
+    }
+    return None as Option<CallForm>;
+  }
+  return None as Option<CallForm>;
+};
 const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> => {
   const $match = fn;
   if ($match._tag === "ERef") {
@@ -659,10 +718,13 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
     switch ($match._tag) {
       case "ECall": {
         const { fn, args, origin } = $match;
-        return ctx.flattenPipe ||
-          (origin._tag === "None" && _Option_isSome(twinName$(ctx, fn, length(args) + 1)))
-          ? PfFlat(fn, _Array_append(left, args))
-          : (PfApply as PipeForm);
+        const all: Expr[] = _Array_append(left, args);
+        return _Option_isSome(walkForm(ctx, fn, all))
+          ? PfCall(Ast.ECall(fn, all, origin, sp))
+          : ctx.flattenPipe ||
+              (origin._tag === "None" && _Option_isSome(twinName$(ctx, fn, length(all))))
+            ? PfFlat(fn, all)
+            : (PfApply as PipeForm);
       }
       default: {
         return PfApply as PipeForm;

@@ -11,7 +11,7 @@ import {
   bindTwin,
   calleeTwin,
   callForm,
-  CfFold,
+  CfWalk,
   CfHelper,
   CfPlain,
   CfRecord,
@@ -121,11 +121,11 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
     ) in
       ctx->refsOf(
         switch form {
-          | CfFold(_, body, _, init, xs, _) => [body, init, xs]
+          | CfWalk(_, _, body, _, rest, xs, _) => [body, ...rest, xs]
           | _ => args
         },
         switch form {
-          | CfFold(_, _, _, _, _, built) => withHelper(built, acc)
+          | CfWalk(_, _, _, _, _, _, built) => withHelper(built, acc)
           | CfHelper(_, ref) => Set.add(ref, acc)
           | CfRecord(_, _, _, fields, (_, ref)) => someOf(f => !f.prim, fields)
               ? Set.add(ref, acc)

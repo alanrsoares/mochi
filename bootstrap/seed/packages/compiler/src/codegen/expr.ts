@@ -111,7 +111,6 @@ import {
   callForm,
   CfAt,
   CfChar,
-  CfFold,
   CfHas,
   CfHelper,
   CfInfix,
@@ -119,6 +118,7 @@ import {
   CfPlain,
   CfRecord,
   CfTagTest,
+  CfWalk,
   curries,
   endsInMatch,
   FfEmpty,
@@ -402,13 +402,14 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
     const { _0: operand } = $match;
     return `!(${genExpr$(ctx, operand)})`;
   }
-  if ($match._tag === "CfFold") {
-    const { _0: ps, _1: body, _2: sp, _3: init, _4: xs, _5: built } = $match;
+  if ($match._tag === "CfWalk") {
+    const { _0: method, _1: ps, _2: body, _3: sp, _4: rest, _5: xs, _6: built } = $match;
     return (([arrow, ,]: [string, number]) => {
-      const fold: string = `${genMember(ctx, xs)}.reduce(${arrow}, ${genExpr$(ctx, init)})`;
+      const given: string[] = [arrow, ...map((a: Expr) => genExpr$(ctx, a), rest)];
+      const walk: string = `${genMember(ctx, xs)}.${method}(${_Str_join(", ", given)})`;
       return _Option_mapOr(
-        fold,
-        (b: [string, string]) => (([name, ,]: [string, string]) => `${name}(${fold})`)(b),
+        walk,
+        (b: [string, string]) => (([name, ,]: [string, string]) => `${name}(${walk})`)(b),
         built,
       );
     })(genArrow$(ctx, ps, body, sp, ""));
