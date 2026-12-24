@@ -91,6 +91,7 @@ export let Playground = _ =>
         setIsShared(true);
         after(2000, () => setIsShared(false)) |> ignore
       })
+      |> Task.mapErr(_ => setIsShared(false))
       |> Task.run
       |> ignore in
   let run = () => {
