@@ -2,11 +2,12 @@
 ///
 /// A quad has no vertices in memory. The vertex shader makes its four corners from
 /// `gl_VertexID`.
+import { Shader } from "mochi:gpu"
 
 extern type CanvasElement
 extern type Gl
 extern type GlProgram
-extern type Shader
+extern type GlShader
 extern type Info
 extern type Place
 extern type Texture
@@ -25,13 +26,13 @@ extern fragmentKind : Gl -> number = get "FRAGMENT_SHADER"
 extern compileStatus : Gl -> number = get "COMPILE_STATUS"
 extern linkStatus : Gl -> number = get "LINK_STATUS"
 extern activeUniforms : Gl -> number = get "ACTIVE_UNIFORMS"
-extern createShader : Gl -> number -> Option<Shader> = nullable send "createShader"
-extern shaderSource : Gl -> Shader -> string -> () = send "shaderSource"
-extern compileShader : Gl -> Shader -> () = send "compileShader"
-extern isCompiled : Gl -> Shader -> number -> bool = send "getShaderParameter"
-extern shaderLog : Gl -> Shader -> Option<string> = nullable send "getShaderInfoLog"
+extern createShader : Gl -> number -> Option<GlShader> = nullable send "createShader"
+extern shaderSource : Gl -> GlShader -> string -> () = send "shaderSource"
+extern compileShader : Gl -> GlShader -> () = send "compileShader"
+extern isCompiled : Gl -> GlShader -> number -> bool = send "getShaderParameter"
+extern shaderLog : Gl -> GlShader -> Option<string> = nullable send "getShaderInfoLog"
 extern createProgram : Gl -> Option<GlProgram> = nullable send "createProgram"
-extern attachShader : Gl -> GlProgram -> Shader -> () = send "attachShader"
+extern attachShader : Gl -> GlProgram -> GlShader -> () = send "attachShader"
 extern linkProgram : Gl -> GlProgram -> () = send "linkProgram"
 extern isLinked : Gl -> GlProgram -> number -> bool = send "getProgramParameter"
 extern programNumber : Gl -> GlProgram -> number -> number = send "getProgramParameter"
@@ -45,7 +46,7 @@ export type Program = { program: GlProgram, places: Dict<Place> }
 
 let noGpu = "the GPU is not available"
 
-let shaderOf : Gl -> number -> string -> Result<Shader, string> = (gl, kind, source) => switch createShader(gl, kind) {
+let shaderOf : Gl -> number -> string -> Result<GlShader, string> = (gl, kind, source) => switch createShader(gl, kind) {
   | None => Err(noGpu)
   | Some(shader) => do {
       shaderSource(gl, shader, source);
@@ -70,7 +71,7 @@ let placesOf : Gl -> GlProgram -> Dict<Place> = (gl, program) =>
     })
     |> Dict.fromEntries
 
-let link : Gl -> Shader -> Shader -> Result<Program, string> = (gl, vertex, fragment) => switch createProgram(gl) {
+let link : Gl -> GlShader -> GlShader -> Result<Program, string> = (gl, vertex, fragment) => switch createProgram(gl) {
   | None => Err(noGpu)
   | Some(program) => do {
       attachShader(gl, program, vertex);
@@ -119,6 +120,110 @@ export let setUniform : Gl -> Program -> string -> Uniform -> () = (gl, p, name,
       | Vec3s(xs) => uniform3fv(gl, place, xs)
     }
 }
+
+/// A program for a `Shader` of `mochi:gpu`. `setUniforms` puts the program in use and sets
+/// every uniform of that shader. A shorter array than the shader has gets zeros at its end.
+export type ShaderProgram<uniforms> = {
+  program: Program,
+  setUniforms: uniforms -> ()
+}
+
+extern type Value
+extern field<record> : record -> string -> Option<Value> = nullable global "Reflect" "get"
+extern toNumber : Value -> number = global "Number"
+extern sizeOf : Info -> number = get "size"
+extern kindOf : Info -> number = get "type"
+extern vec2Kind : Gl -> number = get "FLOAT_VEC2"
+extern vec3Kind : Gl -> number = get "FLOAT_VEC3"
+extern vec4Kind : Gl -> number = get "FLOAT_VEC4"
+extern uniform2fv : Gl -> Place -> [number] -> () = send "uniform2fv"
+extern uniform4fv : Gl -> Place -> [number] -> () = send "uniform4fv"
+extern shaderText<uniforms> : Shader<uniforms> -> string = global "String"
+
+// A uniform of a program. The value of `uLights[0].pos` is at the path `uLights`, `0`, `pos`.
+type Slot = {
+  place: Place,
+  path: [string],
+  size: number,
+  isArray: bool,
+  width: number
+}
+
+let widthOf : Gl -> number -> number = (gl, kind) =>
+  kind == vec2Kind(gl)
+    ? 2
+    : kind == vec3Kind(gl)
+    ? 3
+    : kind == vec4Kind(gl)
+    ? 4
+    : 1
+
+let slotsOf : Gl -> GlProgram -> [Slot] = (gl, program) =>
+  Array.range(0, programNumber(gl, program, activeUniforms(gl)))
+    |> Array.flatMap(i => switch activeUniform(gl, program, i) {
+      | None => []
+      | Some(info) => let name = nameOf(info) in
+        let isArray = Str.endsWith("[0]", name) in
+        let root = isArray ? Str.slice(0, Str.length(name) - 3, name) : name in
+          switch placeOf(gl, program, name) {
+            | None => []
+            | Some(place) => [
+                {
+                  place,
+                  path: root
+                    |> Str.replace("[", ".")
+                    |> Str.replace("]", "")
+                    |> Str.split("."),
+                  size: sizeOf(info),
+                  isArray,
+                  width: widthOf(gl, kindOf(info))
+                }
+              ]
+          }
+    })
+
+let step : Option<Value> -> string -> Option<Value> = (at, name) =>
+  at |> Option.flatMap(value => field(value, name))
+
+let letters = ["x", "y", "z", "w"]
+
+let numbersAt : number -> Option<Value> -> [number] = (width, value) =>
+  let parts = width == 1
+    ? [value]
+    : Array.take(width, letters) |> map(letter => step(value, letter)) in
+    parts |> map(Option.mapOr(0, toNumber))
+
+let setSlot : Gl -> Slot -> Value -> () = (gl, slot, first) =>
+  let value = Array.drop(1, slot.path) |> Array.reduce(step, Some(first)) in
+  let numbers = slot.isArray
+    ? Array.range(0, slot.size)
+      |> Array.flatMap(i => numbersAt(slot.width, step(value, show(i))))
+    : numbersAt(slot.width, value) in
+    switch slot.width {
+      | 2 => uniform2fv(gl, slot.place, numbers)
+      | 3 => uniform3fv(gl, slot.place, numbers)
+      | 4 => uniform4fv(gl, slot.place, numbers)
+      | _ => uniform1fv(gl, slot.place, numbers)
+    }
+
+/// Makes a program from a vertex shader and a `Shader`. A uniform that only the vertex
+/// shader has needs `setUniform`.
+export let shaderProgram : Gl -> string -> Shader<uniforms> -> Result<ShaderProgram<uniforms>, string> = (gl, vertex, fragment) =>
+  let? program = compileProgram(gl, vertex, shaderText(fragment)) in
+  let slots = slotsOf(gl, program.program) in
+    Ok(
+      {
+        program,
+        setUniforms: uniforms => {
+          useProgram(gl, program);
+          slots
+            |> Array.forEach(slot => switch Array.head(slot.path) |> Option.flatMap(field(uniforms)) {
+              | None => ()
+              | Some(value) => setSlot(gl, slot, value)
+            })
+        }
+      }
+    )
 
 extern createVertexArray : Gl -> VertexArray = send "createVertexArray"
 extern bindVertexArray : Gl -> VertexArray -> () = send "bindVertexArray"

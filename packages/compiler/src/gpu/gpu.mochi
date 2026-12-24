@@ -61,3 +61,10 @@ export let reflect = (i: Vec4, n: Vec4) => i - n * (2 * dot(n, i))
 
 /// The vector at a right angle to `a` and to `b`.
 export let cross = (a: Vec3, b: Vec3) => a.yzx * b.zxy - a.zxy * b.yzx
+
+/// The GLSL text of a fragment shader. `uniforms` is the record that a page must give it.
+export extern type Shader<uniforms>
+
+/// The text of the shader that `fragment` is. The compiler puts the text in the place of
+/// the call, so `fragment` must be the name of a top-level function (ADR 0282).
+export extern shader<uniforms, varyings> : (uniforms -> varyings -> Option<Vec4>) -> Shader<uniforms> = global "String"

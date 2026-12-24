@@ -111,6 +111,7 @@ export type ModuleDiagnosticsOptions = {
 };
 
 type Span = { start: number; end: number };
+type ReadFile = (path: string) => Promise<string>;
 
 /** A seed diagnostic as a compiler `Diagnostic` located in `path`. */
 const from = (
@@ -156,7 +157,8 @@ export async function moduleDiagnostics(
 ): Promise<PublishDiagnostic[]> {
   const errors = await checkGraphRecovering(path, src, readFile, opts.cache, opts.plugins);
   const out: PublishDiagnostic[] = [];
-  for (const error of errors) out.push(toPublish(src, await locate(error, path, src), path));
+  for (const error of errors)
+    out.push(toPublish(src, await locate(error, path, src, readFile), path));
   return out;
 }
 
@@ -166,23 +168,46 @@ const lineAround = (src: string, start: number, end: number): Span => {
   return { start: lineStart, end: nextLine === -1 ? src.length : nextLine };
 };
 
+const importsIn = (src: string): RegExpStringIterator<RegExpExecArray> =>
+  src.matchAll(/\b(?:from|import)\s+["']([^"']+)["']/g);
+
+/** Whether the module at `path` is `target` or imports it, also through other modules. */
+const reaches = async (
+  path: string,
+  target: string,
+  readFile: ReadFile,
+  seen: Set<string>,
+): Promise<boolean> => {
+  if (path === target) return true;
+  if (seen.has(path)) return false;
+  seen.add(path);
+  const src = await readFile(path).catch(() => "");
+  for (const [, spec = ""] of importsIn(src))
+    if (await reaches(resolveImport(path, spec), target, readFile, seen)) return true;
+  return false;
+};
+
 /** Anchor a dependency's failure at the entry's import line that pulls it in. */
 const locate = async (
   error: CompilerDiagnostic,
   path: string,
   src: string,
+  readFile: ReadFile,
 ): Promise<Diagnostic> => {
   const { path: errorPath, message: messageBody } = decodeModulePath(error);
   if (errorPath !== undefined && resolve(errorPath) !== resolve(path)) {
     // Its suggestions are places in the dependency, so they are no edits for this file.
     const elsewhere = { ...error, suggestions: [] };
-    for (const candidate of src.matchAll(/\b(?:from|import)\s+["']([^"']+)["']/g)) {
-      if (resolveImport(path, candidate[1]!) !== resolve(errorPath)) continue;
+    const target = resolve(errorPath);
+    const seen = new Set<string>();
+    for (const candidate of importsIn(src)) {
+      const imported = resolveImport(path, candidate[1]!);
+      if (!(await reaches(imported, target, readFile, seen))) continue;
       return from(
         elsewhere,
         path,
         lineAround(src, candidate.index!, candidate.index!),
-        `module '${candidate[1]}' failed to compile: ${messageBody}`,
+        `module '${imported === target ? candidate[1] : errorPath}' failed to compile: ${messageBody}`,
       );
     }
     return from(

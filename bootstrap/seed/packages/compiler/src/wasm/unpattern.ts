@@ -320,130 +320,149 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                 _Option_isSome(_Array_find((p: LamParam) => _Option_isSome(labelOf(p)), params))
                   ? unpattern(labeledLambda(params, body, sp))
                   : plainLambda(params, unpattern(body), sp))(_v)
-            : _v._tag === "EPipe" &&
-                _v.right._tag === "ECall" &&
-                (({ left, right: { fn, args, origin }, span: sp }) =>
-                  _Array_some(isPipeHole, args))(
-                  _v as Extract<Expr, { _tag: "EPipe" }> & {
-                    right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
-                  },
-                )
-              ? (({ left, right: { fn, args, origin }, span: sp }) =>
-                  fillHole(left, fn, args, origin, sp))(
-                  _v as Extract<Expr, { _tag: "EPipe" }> & {
-                    right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
+            : _v._tag === "ECall" &&
+                _v.args.length === 1 &&
+                _v.origin._tag === "Some" &&
+                _v.origin.value === "glsl"
+              ? (({ args: [text] }) => text)(
+                  _v as Extract<Expr, { _tag: "ECall" }> & {
+                    origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
                   },
                 )
               : _v._tag === "EPipe" &&
                   _v.right._tag === "ECall" &&
-                  _v.right.args.length === 0 &&
-                  (({ left, right: { fn, origin, span: csp }, fast, span: sp }) => fast === true)(
+                  (({ left, right: { fn, args, origin }, span: sp }) =>
+                    _Array_some(isPipeHole, args))(
                     _v as Extract<Expr, { _tag: "EPipe" }> & {
                       right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
                     },
                   )
-                ? (({ left, right: { fn, origin, span: csp }, fast, span: sp }) =>
-                    Ast.EPipe(
-                      unpattern(left),
-                      Ast.ECall(unpattern(fn), [] as Expr[], origin, csp),
-                      fast,
-                      sp,
-                    ))(
+                ? (({ left, right: { fn, args, origin }, span: sp }) =>
+                    fillHole(left, fn, args, origin, sp))(
                     _v as Extract<Expr, { _tag: "EPipe" }> & {
                       right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
                     },
                   )
-                : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "labeled"
-                  ? (({ fn, args, span: sp }) =>
-                      unpattern(Ast.ECall(fn, args, None as Option<string>, sp)))(
-                      _v as Extract<Expr, { _tag: "ECall" }> & {
-                        origin: Extract<
-                          Extract<Expr, { _tag: "ECall" }>["origin"],
-                          { _tag: "Some" }
+                : _v._tag === "EPipe" &&
+                    _v.right._tag === "ECall" &&
+                    _v.right.args.length === 0 &&
+                    (({ left, right: { fn, origin, span: csp }, fast, span: sp }) => fast === true)(
+                      _v as Extract<Expr, { _tag: "EPipe" }> & {
+                        right: Extract<
+                          Extract<Expr, { _tag: "EPipe" }>["right"],
+                          { _tag: "ECall" }
+                        >;
+                      },
+                    )
+                  ? (({ left, right: { fn, origin, span: csp }, fast, span: sp }) =>
+                      Ast.EPipe(
+                        unpattern(left),
+                        Ast.ECall(unpattern(fn), [] as Expr[], origin, csp),
+                        fast,
+                        sp,
+                      ))(
+                      _v as Extract<Expr, { _tag: "EPipe" }> & {
+                        right: Extract<
+                          Extract<Expr, { _tag: "EPipe" }>["right"],
+                          { _tag: "ECall" }
                         >;
                       },
                     )
                   : _v._tag === "ECall" &&
-                      _v.args.length === 3 &&
-                      _v.args[2]._tag === "EArr" &&
                       _v.origin._tag === "Some" &&
-                      _v.origin.value === "jsx" &&
-                      (({ fn, args: [tag, props, { elements: kids, span: asp }], span: sp }) =>
-                        length(jsxKids(kids)) === length(kids))(
+                      _v.origin.value === "labeled"
+                    ? (({ fn, args, span: sp }) =>
+                        unpattern(Ast.ECall(fn, args, None as Option<string>, sp)))(
                         _v as Extract<Expr, { _tag: "ECall" }> & {
-                          args: [
-                            Extract<Expr, { _tag: "ECall" }>["args"][number],
-                            Extract<Expr, { _tag: "ECall" }>["args"][number],
-                            Extract<
-                              Extract<Expr, { _tag: "ECall" }>["args"][number],
-                              { _tag: "EArr" }
-                            >,
-                          ];
                           origin: Extract<
                             Extract<Expr, { _tag: "ECall" }>["origin"],
                             { _tag: "Some" }
                           >;
                         },
                       )
-                    ? (({ fn, args: [tag, props, { elements: kids, span: asp }], span: sp }) =>
-                        unpattern(
-                          Ast.ECall(
-                            fn,
-                            [
-                              tag,
-                              jsxProps(props, sp),
-                              Ast.ECall(
-                                Ast.ERef("$jsx", asp),
-                                jsxKids(kids),
-                                None as Option<string>,
-                                asp,
-                              ),
-                            ],
-                            None as Option<string>,
-                            sp,
-                          ),
-                        ))(
-                        _v as Extract<Expr, { _tag: "ECall" }> & {
-                          args: [
-                            Extract<Expr, { _tag: "ECall" }>["args"][number],
-                            Extract<Expr, { _tag: "ECall" }>["args"][number],
-                            Extract<
-                              Extract<Expr, { _tag: "ECall" }>["args"][number],
-                              { _tag: "EArr" }
-                            >,
-                          ];
-                          origin: Extract<
-                            Extract<Expr, { _tag: "ECall" }>["origin"],
-                            { _tag: "Some" }
-                          >;
-                        },
-                      )
-                    : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "jsx"
-                      ? (({ fn, args, span: sp }) =>
-                          unpattern(Ast.ECall(fn, args, None as Option<string>, sp)))(
+                    : _v._tag === "ECall" &&
+                        _v.args.length === 3 &&
+                        _v.args[2]._tag === "EArr" &&
+                        _v.origin._tag === "Some" &&
+                        _v.origin.value === "jsx" &&
+                        (({ fn, args: [tag, props, { elements: kids, span: asp }], span: sp }) =>
+                          length(jsxKids(kids)) === length(kids))(
                           _v as Extract<Expr, { _tag: "ECall" }> & {
+                            args: [
+                              Extract<Expr, { _tag: "ECall" }>["args"][number],
+                              Extract<Expr, { _tag: "ECall" }>["args"][number],
+                              Extract<
+                                Extract<Expr, { _tag: "ECall" }>["args"][number],
+                                { _tag: "EArr" }
+                              >,
+                            ];
                             origin: Extract<
                               Extract<Expr, { _tag: "ECall" }>["origin"],
                               { _tag: "Some" }
                             >;
                           },
                         )
-                      : _v._tag === "ECall" && _v.args.length === 0 && _v.origin._tag === "None"
-                        ? (({ fn, span: sp }) =>
+                      ? (({ fn, args: [tag, props, { elements: kids, span: asp }], span: sp }) =>
+                          unpattern(
                             Ast.ECall(
-                              unpattern(fn),
-                              [Ast.EUnit({ start: sp.end, end: sp.end })],
+                              fn,
+                              [
+                                tag,
+                                jsxProps(props, sp),
+                                Ast.ECall(
+                                  Ast.ERef("$jsx", asp),
+                                  jsxKids(kids),
+                                  None as Option<string>,
+                                  asp,
+                                ),
+                              ],
                               None as Option<string>,
                               sp,
-                            ))(
+                            ),
+                          ))(
+                          _v as Extract<Expr, { _tag: "ECall" }> & {
+                            args: [
+                              Extract<Expr, { _tag: "ECall" }>["args"][number],
+                              Extract<Expr, { _tag: "ECall" }>["args"][number],
+                              Extract<
+                                Extract<Expr, { _tag: "ECall" }>["args"][number],
+                                { _tag: "EArr" }
+                              >,
+                            ];
+                            origin: Extract<
+                              Extract<Expr, { _tag: "ECall" }>["origin"],
+                              { _tag: "Some" }
+                            >;
+                          },
+                        )
+                      : _v._tag === "ECall" &&
+                          _v.origin._tag === "Some" &&
+                          _v.origin.value === "jsx"
+                        ? (({ fn, args, span: sp }) =>
+                            unpattern(Ast.ECall(fn, args, None as Option<string>, sp)))(
                             _v as Extract<Expr, { _tag: "ECall" }> & {
                               origin: Extract<
                                 Extract<Expr, { _tag: "ECall" }>["origin"],
-                                { _tag: "None" }
+                                { _tag: "Some" }
                               >;
                             },
                           )
-                        : mapChildren(e, unpattern))(e);
+                        : _v._tag === "ECall" && _v.args.length === 0 && _v.origin._tag === "None"
+                          ? (({ fn, span: sp }) =>
+                              Ast.ECall(
+                                unpattern(fn),
+                                [Ast.EUnit({ start: sp.end, end: sp.end })],
+                                None as Option<string>,
+                                sp,
+                              ))(
+                              _v as Extract<Expr, { _tag: "ECall" }> & {
+                                origin: Extract<
+                                  Extract<Expr, { _tag: "ECall" }>["origin"],
+                                  { _tag: "None" }
+                                >;
+                              },
+                            )
+                          : mapChildren(e, unpattern))(e);
 const jsxPropsSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.end, end: sp.end });
 const jsxProps = (props: Expr, sp: SpanAt): Expr =>
   ((_v) =>

@@ -170,7 +170,7 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
   let opaque = Set.fromArray(
     (stmts
       |> Array.flatMap(s => switch s {
-        | Ast.SType(n, _, [], [], None, None, _, _, _) => [n]
+        | Ast.SType(n, _, _, [], None, None, _, _, _) => [n]
         | _ => []
       }))
       ++ (Array.contains("VNode", declared) ? [] : ["VNode"])

@@ -78,6 +78,9 @@ test("a transparent alias prints its target", () =>
 test("an opaque extern type has no body", () =>
   assertEq("extern type Handle\n", fmt("extern type Handle")))
 
+test("an opaque extern type keeps its parameters", () =>
+  assertEq("extern type Ref<a, b>\n", fmt("extern type Ref< a,b >")))
+
 test("a variant prints one arm per line, indented", () =>
   assertEq(
     "type Shape =\n  | Circle(r: number)\n  | Square(s: number)\n",

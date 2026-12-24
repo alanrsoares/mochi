@@ -9,6 +9,7 @@ import { typeExprToType } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { mkSt, showType, takeArrows, tArrow } from "../infer/types.mochi"
 import * as Types from "../infer/types.mochi"
+import { isShaderValue } from "../infer/sized-arrays.mochi"
 import { vectorFields } from "../infer/vectors.mochi"
 import { canon } from "../wasm/mono.mochi"
 import { pathCode, textOf } from "./glsl-code.mochi"
@@ -211,9 +212,25 @@ let withHost = (host: GlslHost, name, value, line, st) =>
     st
   }
 
+// The type of a uniform, or an error for one that the host cannot set, such as an `Option`.
+let uniformType = (name, t, path, sp, st: Glsl.GlslState) =>
+  let type_ = glslType(t, path, sp, st) in
+    isShaderValue(t) || type_.st.errs != st.errs
+      ? type_
+      : {
+        ...type_,
+        st: cannotUse(
+          "the uniform '${name}': a uniform is a number, a bool, a closed record of them, or an array of them with a size",
+          path,
+          sp,
+          type_.st
+        )
+      }
+
 // One uniform for each field, with the same name.
 let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
-  | Types.TyCon(con, [item]) when Option.isSome(sizeOf(con)) => let type_ = glslType(
+  | Types.TyCon(con, [item]) when Option.isSome(sizeOf(con)) => let type_ = uniformType(
+      name,
       item,
       path,
       sp,
@@ -235,7 +252,7 @@ let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
         host.st
       )
     }
-  | _ => let type_ = glslType(t, path, sp, host.st) in
+  | _ => let type_ = uniformType(name, t, path, sp, host.st) in
       host->withHost(
         name,
         pathCode(name, 1),

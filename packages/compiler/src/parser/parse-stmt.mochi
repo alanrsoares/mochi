@@ -225,25 +225,27 @@ let parseHostWords = (toks, pos, found) => switch tokAt(toks, pos).tok {
 }
 
 // extern type Name
+// extern type Name<a, b>
 // extern name : type = "module" "export"
 // extern name : type = global "Math" "PI" — or another JS convention
 let parseExtern = (toks, pos, head: DeclHead) =>
   let? p = expectTok(TExtern, toks, pos) in
     tokAt(toks, p).tok == TType
       ? let? (nm, p1) = toks->expectId(p + 1) in
+      let? (params, p2) = angleParams(toks, p1) in
         Ok((
           Ast.SType(
             nm.name,
             nm.span,
-            [],
+            params,
             [],
             None,
             None,
             head.exported,
             head.doc,
-            toEnd(head.start, toks, p1)
+            toEnd(head.start, toks, p2)
           ),
-          p1
+          p2
         ))
       : let? (nm, p1) = expectId(toks, p) in
       let? (params, p2) = angleParams(toks, p1) in

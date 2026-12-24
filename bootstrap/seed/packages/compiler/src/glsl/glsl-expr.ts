@@ -1404,52 +1404,54 @@ const evalCall = (
           ? (([{ name: op }]) => evalOp(op, args, cx, sp, st))(
               _v as [Extract<[Expr, string[]][0], { _tag: "ERef" }>, [Expr, string[]][1]],
             )
-          : _v[0]._tag === "ECall" && _v[0].origin._tag === "None" && _v[1].length === 0
-            ? (([{ fn: inner, args: first }]) =>
-                evalCall(inner, concat(first, args), None as Option<string>, cx, sp, st))(
-                _v as [
-                  Extract<[Expr, string[]][0], { _tag: "ECall" }> & {
-                    origin: Extract<
-                      Extract<[Expr, string[]][0], { _tag: "ECall" }>["origin"],
-                      { _tag: "None" }
-                    >;
-                  },
-                  [Expr, string[]][1],
-                ],
-              )
-            : (([, mark]) =>
-                ((callee: { v: GlslValue; st: GlslState }) => {
-                  const $match = callee.v;
-                  switch ($match._tag) {
-                    case "GlslFn": {
-                      const { fn: known } = $match;
-                      const r: { args: GlslArg[]; st: GlslState } = evalArgs(args, cx, callee.st);
-                      return callFn$(known, r.args, typeAt(cx, exprSpan(fn)), cx, sp, r.st);
+          : _v[1].length === 1 && _v[1][0] === "shader"
+            ? bad("another shader", cx, sp, st)
+            : _v[0]._tag === "ECall" && _v[0].origin._tag === "None" && _v[1].length === 0
+              ? (([{ fn: inner, args: first }]) =>
+                  evalCall(inner, concat(first, args), None as Option<string>, cx, sp, st))(
+                  _v as [
+                    Extract<[Expr, string[]][0], { _tag: "ECall" }> & {
+                      origin: Extract<
+                        Extract<[Expr, string[]][0], { _tag: "ECall" }>["origin"],
+                        { _tag: "None" }
+                      >;
+                    },
+                    [Expr, string[]][1],
+                  ],
+                )
+              : (([, mark]) =>
+                  ((callee: { v: GlslValue; st: GlslState }) => {
+                    const $match = callee.v;
+                    switch ($match._tag) {
+                      case "GlslFn": {
+                        const { fn: known } = $match;
+                        const r: { args: GlslArg[]; st: GlslState } = evalArgs(args, cx, callee.st);
+                        return callFn$(known, r.args, typeAt(cx, exprSpan(fn)), cx, sp, r.st);
+                      }
+                      case "GlslBuiltin": {
+                        const { name, gpu } = $match;
+                        return (([types, ,]: [Ty[], Ty]) =>
+                          length(args) < length(types)
+                            ? bad(
+                                "a function that gets only a part of its arguments",
+                                cx,
+                                sp,
+                                callee.st,
+                              )
+                            : gpu
+                              ? callGpu(name, args, mark, cx, callee.st)
+                              : callPrelude(name, args, cx, sp, callee.st))(
+                          takeArrows(typeAt(cx, exprSpan(fn)), 9),
+                        );
+                      }
+                      case "GlslBad": {
+                        return callee;
+                      }
+                      default: {
+                        return bad(atRuntime, cx, exprSpan(fn), callee.st);
+                      }
                     }
-                    case "GlslBuiltin": {
-                      const { name, gpu } = $match;
-                      return (([types, ,]: [Ty[], Ty]) =>
-                        length(args) < length(types)
-                          ? bad(
-                              "a function that gets only a part of its arguments",
-                              cx,
-                              sp,
-                              callee.st,
-                            )
-                          : gpu
-                            ? callGpu(name, args, mark, cx, callee.st)
-                            : callPrelude(name, args, cx, sp, callee.st))(
-                        takeArrows(typeAt(cx, exprSpan(fn)), 9),
-                      );
-                    }
-                    case "GlslBad": {
-                      return callee;
-                    }
-                    default: {
-                      return bad(atRuntime, cx, exprSpan(fn), callee.st);
-                    }
-                  }
-                })(evalExpr$(fn, cx, st)))(_v))(
+                  })(evalExpr$(fn, cx, st)))(_v))(
     _tuple(fn, _Option_mapOr([] as string[], _Str_split(" "), origin)),
   );
 const callGpu = (

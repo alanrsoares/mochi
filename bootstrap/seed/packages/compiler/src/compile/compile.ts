@@ -1,4 +1,4 @@
-import type { Stmt } from "../ast/ast";
+import type { Expr, Name, Stmt } from "../ast/ast";
 import type { BinderSym, SpanAt, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { IErr, Suggestion } from "../infer/infer-err";
@@ -50,7 +50,9 @@ import {
   Ok,
   Some,
   _Array_contains,
+  _Array_flatMap,
   _Array_get,
+  _List_concat,
   _Map_get,
   _Map_keys,
   _Option_flatMap,
@@ -60,11 +62,15 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
+  _Set_fromArray,
   _Str_join,
   _Str_length,
   _curry,
   _keyOf,
+  _list,
+  _setAdd,
   _tuple,
+  concat,
   eq,
   filter,
   map,
@@ -75,6 +81,9 @@ import { lex } from "../lexer/lexer";
 import { scanPrologue } from "../lexer/str-scan";
 import * as Ast from "../ast/ast";
 import { stmtSpan } from "../ast/ast";
+import { gpuModule } from "../ast/externs";
+import { freeRefs } from "../ast/names";
+import { stmtExprs } from "../ast/walk";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
 import { inferProgram } from "../infer/infer";
@@ -557,6 +566,62 @@ export const callerOpErrors: <A>(
           callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs, types),
         ),
 );
+const shaderErrors: (stmts: Stmt[]) => Stamped[] = (stmts: Stmt[]) => {
+  const aliases: string[] = _Array_flatMap(
+    (s: Stmt) =>
+      ((_v) =>
+        _v._tag === "SImportNs" && (({ alias, from }) => from === gpuModule)(_v)
+          ? (({ alias, from }) => [`${alias.name}.shader`])(_v)
+          : ([] as string[]))(s),
+    stmts,
+  );
+  const imported: SpanAt[] = _Array_flatMap(
+    (s: Stmt) =>
+      ((_v) =>
+        _v._tag === "SImport" && (({ names, from }) => from === gpuModule)(_v)
+          ? (({ names, from }) =>
+              map(
+                (n: Name) => n.span,
+                filter((n: Name) => n.name === "shader", names),
+              ))(_v)
+          : ([] as SpanAt[]))(s),
+    stmts,
+  );
+  const named: SpanAt[] = eq(aliases, [] as string[])
+    ? ([] as SpanAt[])
+    : map(
+        ([, sp]: [string, SpanAt]) => sp,
+        filter(
+          ([name, ,]: [string, SpanAt]) => _Array_contains(name, aliases),
+          _Array_flatMap(
+            (e: Expr) => freeRefs(e, _Set_fromArray([] as string[])),
+            stmtExprs(stmts),
+          ),
+        ),
+      );
+  return map(
+    (sp: SpanAt) =>
+      stampStage$("check", {
+        message:
+          "'shader' reads the code of other modules, and this command compiles one file: use 'mochi build'",
+        start: sp.start,
+        end: sp.end,
+      }),
+    concat(imported, named),
+  );
+};
+/**
+ * The errors of a file that compiles without its graph.
+ */
+export const singleFileErrors: <A>(
+  stmts: Stmt[],
+  types: ({ ty: Ty; span: SpanAt } & A)[],
+  opts: Opts,
+) => Stamped[] = _curry(
+  3,
+  <A>(stmts: Stmt[], types: ({ ty: Ty; span: SpanAt } & A)[], opts: Opts) =>
+    concat(shaderErrors(stmts), callerOpErrors(stmts, types, opts)),
+);
 const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
   _Result_flatMap(
     ([prog, r]) =>
@@ -567,7 +632,7 @@ const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
               Stamped[]
             >)
           : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(
-        callerOpErrors(prog, r.types, opts),
+        singleFileErrors(prog, r.types, opts),
       ),
     typedProgramWith$(src, opts),
   );
@@ -619,22 +684,15 @@ const compileTsWith$ = (
   opts: Opts,
 ): Result<string, Stamped[]> =>
   _Result_flatMap(
-    (stmts) =>
-      _Result_mapErr(
-        (es: IErr[]) => map(stampType, es),
-        _Result_map(
-          (r: {
-            stmts: Stmt[];
-            aliases: Map<string, AliasInfo>;
-            env: Map<string, Scheme>;
-            types: TypeAt[];
-            letParams: TypeAt[];
-            variants: Map<string, VariantInfo>;
-          }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
-          inferSource(src, stmts, opts),
-        ),
-      ),
-    frontend(src, opts.plugins),
+    ([stmts, r]) =>
+      ((_v) =>
+        _v.length === 0
+          ? (Ok(withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts)) as Result<
+              string,
+              Stamped[]
+            >)
+          : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(shaderErrors(stmts)),
+    typedProgramWith$(src, opts),
   );
 /**
  * compileTs : string -> Result string Err — the SAME railway, but the typed

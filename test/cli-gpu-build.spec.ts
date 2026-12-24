@@ -27,7 +27,7 @@ beforeAll(() => {
   );
   writeFileSync(
     join(dir, "main.mochi"),
-    'import { Vec2, dot, v2 } from "mochi:gpu"\nimport { size } from "./lib/size.mochi"\nexport let square = (p: Vec2) => dot(p, p)\nexport let total = square(v2(3, 1)) + size({ x: 3, y: 4, z: 0 })\n',
+    'import { Shader, Vec2, dot, shader, v2, v4 } from "mochi:gpu"\nimport { size } from "./lib/size.mochi"\ntype Uniforms = { uTime: number }\nlet fragment = (u: Uniforms, _io: {}) => Some(v4(u.uTime, 0, 0, 1))\nexport let red : Shader<Uniforms> = shader(fragment)\nexport let square = (p: Vec2) => dot(p, p)\nexport let total = square(v2(3, 1)) + size({ x: 3, y: 4, z: 0 })\n',
   );
 });
 
@@ -62,8 +62,11 @@ const typeErrors = (file: string): string => {
 
 test("JS output runs in Node", () => {
   expect(run(process.execPath, CLI, "build", "main.mochi")).toBe("");
-  writeFileSync(join(dir, "run.js"), 'import { total } from "./main.js"; console.log(total);');
-  expect(run("node", "run.js")).toBe("15");
+  writeFileSync(
+    join(dir, "run.js"),
+    'import { red, total } from "./main.js"; console.log(total, red.split("\\n")[0]);',
+  );
+  expect(run("node", "run.js")).toBe("15 #version 300 es");
 });
 
 test("TypeScript output has no strict error", () => {
@@ -81,6 +84,12 @@ test("a sidecar finds the types in the package", () => {
     'import { square } from "./main.mochi";\nexport const n: number = square({ x: 1 });\n',
   );
   expect(typeErrors("app.ts")).toContain("Property 'y' is missing");
+  // The declaration keeps the type of the uniforms.
+  writeFileSync(
+    join(dir, "app.ts"),
+    'import type { Shader } from "@mochi/compiler/gpu";\nimport { red } from "./main.mochi";\nexport const same: Shader<{ uTime: number }> = red;\nexport const other: Shader<{ uTime: string }> = red;\n',
+  );
+  expect(typeErrors("app.ts").match(/app.ts\(\d+/g)).toEqual(["app.ts(4"]);
 });
 
 test("the declarations of the package agree with the module", () => {

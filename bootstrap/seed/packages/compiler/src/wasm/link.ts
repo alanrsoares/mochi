@@ -20,9 +20,10 @@ export type LinkErr = { message: string; start: number; end: number };
  * The linked program: one module's statements, scheme env and span table.
  */
 export type Linked = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
+export type TypeDecl = { path: string; host: boolean };
 export type LinkState = {
   names: Map<string, Map<string, string>>;
-  decls: Map<string, string>;
+  decls: Map<string, TypeDecl>;
   stmts: Stmt[];
   env: Map<string, Scheme>;
   typed: TypeAt[];
@@ -77,6 +78,7 @@ import {
   _pSame,
   _tuple,
   concat,
+  eq,
   length,
   map,
   reduce,
@@ -290,30 +292,39 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
 };
 const declare = (m: LinkModule, st: LinkState): LinkState =>
   reduce(
-    _curry(2, (acc: LinkState, d: [string, SpanAt]) =>
-      (([n, sp]: [string, SpanAt]) =>
+    _curry(2, (acc: LinkState, d: [string, SpanAt, boolean]) =>
+      (([n, sp, host]: [string, SpanAt, boolean]) =>
         ((_v) =>
-          _v._tag === "Some" && (({ value: p }) => p !== m.path)(_v)
-            ? (({ value: p }) => ({
+          _v._tag === "Some" &&
+          (({ value: prior }) => prior.path !== m.path && !(prior.host && host))(_v)
+            ? (({ value: prior }) => ({
                 ...acc,
                 errs: concat(acc.errs, [
                   errAt(
-                    `wasm: '${n}' is declared in both '${p}' and '${m.path}' (variant types have one name across a program)`,
+                    `wasm: '${n}' is declared in both '${prior.path}' and '${m.path}' (variant types have one name across a program)`,
                     sp,
                   ),
                 ]),
               }))(_v)
-            : { ...acc, decls: _Map_set(n, m.path, acc.decls) })(_Map_get(n, acc.decls)))(d),
+            : { ...acc, decls: _Map_set(n, { path: m.path, host: host }, acc.decls) })(
+          _Map_get(n, acc.decls),
+        ))(d),
     ),
     st,
     _Array_flatMap(
       (s: Stmt) =>
         ((_v) =>
-          _v._tag === "SType" && _v.ctors.length >= 1
-            ? (({ name, nameSpan: nsp }) => [_tuple(name, nsp)])(
-                _v as Extract<Stmt, { _tag: "SType" }>,
+          _v._tag === "SType" && _v.alias._tag === "None" && _v.aliasType._tag === "None"
+            ? (({ name, nameSpan: nsp, ctors }) => [_tuple(name, nsp, eq(ctors, [] as Ctor[]))])(
+                _v as Extract<Stmt, { _tag: "SType" }> & {
+                  alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+                  aliasType: Extract<
+                    Extract<Stmt, { _tag: "SType" }>["aliasType"],
+                    { _tag: "None" }
+                  >;
+                },
               )
-            : ([] as [string, SpanAt][]))(s),
+            : ([] as [string, SpanAt, boolean][]))(s),
       m.stmts,
     ),
   );
@@ -495,7 +506,7 @@ export const linkModules: (mods: LinkModule[]) => Result<MonoLib, HookErr[]> = (
     ),
     {
       names: new Map<string, Map<string, string>>(),
-      decls: new Map<string, string>(),
+      decls: new Map<string, TypeDecl>(),
       stmts: [] as Stmt[],
       env: env0,
       typed: [] as TypeAt[],

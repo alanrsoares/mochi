@@ -471,6 +471,33 @@ let gpuScheme = (ctx: Env.Ctx, fn) => switch fn {
   | _ => None
 }
 
+// `shader` of `mochi:gpu` is only for the build, so it has no value to pass around.
+let isShader = (name, sc: Schemes.Scheme) => sc.gpu && name == "shader"
+
+let shaderNameErr = sp =>
+  typeErr(
+    "'shader' is not a value: call it with a top-level function, such as 'shader(fragment)'",
+    sp
+  )
+
+let calledName = fn => switch fn {
+  | Ast.ERef(name, _) => name
+  | Ast.EField(_, name, _, _) => name
+  | _ => ""
+}
+
+// The mark tells the build where to put the text of the shader (ADR 0282).
+let inferShaderCall = (ctx: Env.Ctx, e, fn, sc, args, st: Types.St) =>
+  let (fnT, st1) = instantiate(sc, st) in
+  let? (t, st2) = ctx->inferAppliedAt(
+    fn,
+    fnT,
+    args,
+    false,
+    recordNode(fn, fnT, st1)
+  ) in
+    Ok((t, mark(e, "shader", st2)))
+
 let inferGpuCall = (ctx: Env.Ctx, e, fn, fnT, args, st: Types.St) =>
   let (params, outT) = takeArrows(fnT, 9) in
     (params |> Array.every(isNumberTy)) && isNumberTy(outT) && args != []
@@ -504,6 +531,13 @@ let inferNormalCall = (ctx: Env.Ctx, e, fn, args, st: Types.St) => switch (fn, a
       ? ctx->inferTupleLet(param, body, lamSpan, value, st)
       : ctx->inferApplied(fn, args, st)
   | _ => switch ctx->gpuScheme(fn) {
+      | Some(sc) when isShader(calledName(fn), sc) => ctx->inferShaderCall(
+          e,
+          fn,
+          sc,
+          args,
+          st
+        )
       | Some(sc) => ctx->inferGpuCall(e, fn, sc.ty, args, st)
       | None => ctx->inferApplied(fn, args, st)
     }
@@ -823,6 +857,7 @@ let inferDuckField = (ctx: Env.Ctx, targetT, name, sp, st: Types.St) =>
     Ok((fieldT, st4))
 
 let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.get(name, Map.getOr(#{}, tname, ctx.ns)) {
+  | Some(sc) when isShader(name, sc) => Err(shaderNameErr(sp))
   | Some(sc) => let (t, st1) = instantiate(sc, st) in Ok((t, st1))
   | None => Err(typeErr("'${tname}' has no member '${name}'", sp))
 }
@@ -940,6 +975,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
   | Ast.EBool(_, _) => Ok((tBool, st))
   | Ast.EStr(value, _) => Ok((tLit(value), st))
   | Ast.ERef(name, sp) => switch Map.get(name, ctx.env) {
+      | Some(sc) when isShader(name, sc) => Err(shaderNameErr(sp))
       | Some(sc) => let (t, st1) = instantiate(sc, st) in
           Ok((
             t,

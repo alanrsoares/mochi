@@ -946,6 +946,41 @@ const gpuScheme = (ctx: Ctx, fn: Expr): Option<Scheme> =>
             },
           )
         : (None as Option<Scheme>))(fn);
+const isShader = (name: string, sc: Scheme): boolean => sc.gpu && name === "shader";
+const shaderNameErr: (sp: SpanAt) => IErr = (sp: SpanAt) =>
+  typeErr(
+    "'shader' is not a value: call it with a top-level function, such as 'shader(fragment)'",
+    sp,
+  );
+const calledName: (fn: Expr) => string = (fn: Expr) => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return name;
+    }
+    case "EField": {
+      const { name } = $match;
+      return name;
+    }
+    default: {
+      return "";
+    }
+  }
+};
+const inferShaderCall = (
+  ctx: Ctx,
+  e: Expr,
+  fn: Expr,
+  sc: Scheme,
+  args: Expr[],
+  st: St,
+): Result<[Ty, St], IErr> =>
+  (([fnT, st1]: [Ty, St]) =>
+    _Result_flatMap(
+      ([t, st2]) => Ok(_tuple(t, mark(e, "shader", st2))) as Result<[Ty, St], IErr>,
+      inferAppliedAt(ctx, fn, fnT, args, false, recordNode(fn, fnT, st1)),
+    ))(instantiate(sc, st));
 const inferGpuCall = (
   ctx: Ctx,
   e: Expr,
@@ -1012,11 +1047,16 @@ const inferNormalCall = (
             : inferApplied(ctx, fn, args, st))(
           _v as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]],
         )
-      : _Option_match(
-          gpuScheme(ctx, fn),
-          () => inferApplied(ctx, fn, args, st),
-          (sc) => inferGpuCall(ctx, e, fn, sc.ty, args, st),
-        ))(_tuple(fn, args));
+      : ((_v) =>
+          _v._tag === "Some" && (({ value: sc }) => isShader(calledName(fn), sc))(_v)
+            ? (({ value: sc }) => inferShaderCall(ctx, e, fn, sc, args, st))(_v)
+            : _v._tag === "Some"
+              ? (({ value: sc }) => inferGpuCall(ctx, e, fn, sc.ty, args, st))(_v)
+              : _v._tag === "None"
+                ? inferApplied(ctx, fn, args, st)
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(gpuScheme(ctx, fn)))(_tuple(fn, args));
 const inferCond = (ctx: Ctx, cond: Expr, st: St): Result<St, IErr> =>
   _Result_flatMap(
     ([condT, st1]) => unifyAt(ctx, condT, tBool, st1, exprSpan(cond)),
@@ -1590,23 +1630,20 @@ const inferNsField = (
   name: string,
   sp: SpanAt,
   st: St,
-): Result<[Ty, St], IErr> => {
-  const $match = _Map_get(name, _Map_getOr(new Map<string, Scheme>(), tname, ctx.ns));
-  switch ($match._tag) {
-    case "Some": {
-      const { value: sc } = $match;
-      return (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(
-        instantiate(sc, st),
-      );
-    }
-    case "None": {
-      return Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+): Result<[Ty, St], IErr> =>
+  ((_v) =>
+    _v._tag === "Some" && (({ value: sc }) => isShader(name, sc))(_v)
+      ? (({ value: sc }) => Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>)(_v)
+      : _v._tag === "Some"
+        ? (({ value: sc }) =>
+            (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(
+              instantiate(sc, st),
+            ))(_v)
+        : _v._tag === "None"
+          ? (Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_Map_get(name, _Map_getOr(new Map<string, Scheme>(), tname, ctx.ns)));
 const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IErr> =>
   ((_v) =>
     _v.length === 0
@@ -1844,58 +1881,58 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
     case "ERef": {
       const { name, span: sp } = $match;
-      const $match$ = _Map_get(name, ctx.env);
-      switch ($match$._tag) {
-        case "Some": {
-          const { value: sc } = $match$;
-          return (([t, st1]: [Ty, St]) =>
-            Ok(
-              _tuple(
-                t,
-                _Option_match(
-                  _Map_get(name, ctx.letOwner),
-                  () => st1,
-                  (vsp) => noteUse(vsp, t, st1),
-                ),
-              ),
-            ) as Result<[Ty, St], IErr>)(instantiate(sc, st));
-        }
-        case "None": {
-          return ctx.open
-            ? _Set_has(name, ctx.localNames)
-              ? (Err(
-                  typeErrHelp(
-                    `'${name}' is not in scope here`,
-                    sp,
-                    "it is bound elsewhere in this file, but not around this use — check the binder's extent",
-                  ),
-                ) as Result<[Ty, St], IErr>)
-              : (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(freshVar(st))
-            : _Option_match(
-                closestName(name, _Map_keys(ctx.env)),
-                () =>
-                  Err(
-                    typeErrHelp(
-                      `unbound variable '${name}'`,
-                      sp,
-                      "bind the name before using it, or check the spelling",
+      return ((_v) =>
+        _v._tag === "Some" && (({ value: sc }) => isShader(name, sc))(_v)
+          ? (({ value: sc }) => Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>)(_v)
+          : _v._tag === "Some"
+            ? (({ value: sc }) =>
+                (([t, st1]: [Ty, St]) =>
+                  Ok(
+                    _tuple(
+                      t,
+                      _Option_match(
+                        _Map_get(name, ctx.letOwner),
+                        () => st1,
+                        (vsp) => noteUse(vsp, t, st1),
+                      ),
                     ),
-                  ) as Result<[Ty, St], IErr>,
-                (hint) =>
-                  Err(
-                    typeErrSuggest(
-                      `unbound variable '${name}'`,
-                      sp,
-                      `did you mean '${hint}'?`,
-                      hint,
-                    ),
-                  ) as Result<[Ty, St], IErr>,
-              );
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
-      }
+                  ) as Result<[Ty, St], IErr>)(instantiate(sc, st)))(_v)
+            : _v._tag === "None"
+              ? ctx.open
+                ? _Set_has(name, ctx.localNames)
+                  ? (Err(
+                      typeErrHelp(
+                        `'${name}' is not in scope here`,
+                        sp,
+                        "it is bound elsewhere in this file, but not around this use — check the binder's extent",
+                      ),
+                    ) as Result<[Ty, St], IErr>)
+                  : (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(
+                      freshVar(st),
+                    )
+                : _Option_match(
+                    closestName(name, _Map_keys(ctx.env)),
+                    () =>
+                      Err(
+                        typeErrHelp(
+                          `unbound variable '${name}'`,
+                          sp,
+                          "bind the name before using it, or check the spelling",
+                        ),
+                      ) as Result<[Ty, St], IErr>,
+                    (hint) =>
+                      Err(
+                        typeErrSuggest(
+                          `unbound variable '${name}'`,
+                          sp,
+                          `did you mean '${hint}'?`,
+                          hint,
+                        ),
+                      ) as Result<[Ty, St], IErr>,
+                  )
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(_Map_get(name, ctx.env));
     }
     case "ELambda": {
       const { params, body } = $match;

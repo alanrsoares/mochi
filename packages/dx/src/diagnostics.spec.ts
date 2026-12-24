@@ -156,6 +156,19 @@ test("a dep that fails to compile surfaces at the import that pulls it in", asyn
   expect(diags.some((d) => d.message.includes("unbound variable 'x'"))).toBe(false);
 });
 
+test("a module that the entry does not import itself surfaces at the import that reaches it", async () => {
+  const entrySrc = 'import { ok } from "./other"\nimport { x } from "./dep"\nlet y = x + ok';
+  const read = memRead({
+    "/proj/other.mochi": "export let ok = 1",
+    [DEP]: 'import { z } from "./deep"\nexport let x = z',
+    "/proj/deep.mochi": "let pad = 1\nlet more = 2\nlet last = 3\nexport let z = nope",
+  });
+  const diags = await moduleDiagnostics(ENTRY, entrySrc, read);
+  const deep = diags.find((d) => d.message.includes("unbound variable 'nope'"));
+  expect(deep?.message).toContain("module '/proj/deep.mochi' failed to compile");
+  expect(deep?.range.start).toEqual({ line: 1, character: 0 });
+});
+
 test("the fallback still flags the entry's own local typos", async () => {
   const entrySrc = 'import { x } from "./dep"\nlet y = x\nlet z = nope';
   const diags = await moduleDiagnostics(ENTRY, entrySrc, memRead({ [DEP]: "let hidden = 1" }));

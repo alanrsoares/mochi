@@ -460,7 +460,9 @@ const recoverGraphSlices = (
     }
     slices.set(module.path, slice);
   }
-  return graph.flatMap((module) => slices.get(module.path)!.errors);
+  // Two modules with the same shader have the same errors (ADR 0284).
+  const errors = graph.flatMap((module) => slices.get(module.path)!.errors);
+  return [...new Map(errors.map((error) => [JSON.stringify(error), error])).values()];
 };
 
 /** Graph check seam that preserves every recoverable parse diagnostic in the entry buffer. */

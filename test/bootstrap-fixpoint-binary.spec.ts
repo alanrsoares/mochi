@@ -89,6 +89,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "module",
       "shift",
       "load",
+      "shaders",
       "type-module",
       "check-graph",
       "infer-graph",

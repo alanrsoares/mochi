@@ -85,6 +85,7 @@ import { typeExprToType } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
 import { mkSt, showType, takeArrows, tArrow } from "../infer/types";
 import * as Types from "../infer/types";
+import { isShaderValue } from "../infer/sized-arrays";
 import { vectorFields } from "../infer/vectors";
 import { canon } from "../wasm/mono";
 import { pathCode, textOf } from "./glsl-code";
@@ -374,6 +375,26 @@ const withHost = (
   lines: _Array_append(line, host.lines),
   st: st,
 });
+const uniformType = (
+  name: string,
+  t: Ty,
+  path: string,
+  sp: SpanAt,
+  st: GlslState,
+): { name: string; zero: string; st: GlslState } => {
+  const type_: { name: string; zero: string; st: GlslState } = glslType(t, path, sp, st);
+  return isShaderValue(t) || !eq(type_.st.errs, st.errs)
+    ? type_
+    : {
+        ...type_,
+        st: cannotUse(
+          `the uniform '${name}': a uniform is a number, a bool, a closed record of them, or an array of them with a size`,
+          path,
+          sp,
+          type_.st,
+        ),
+      };
+};
 const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanAt): GlslHost =>
   ((_v) =>
     _v._tag === "TyCon" &&
@@ -390,7 +411,7 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
                 GlslArray(name, size),
                 `uniform ${type_.name} ${name}[${show(size)}];`,
                 type_.st,
-              ))(_Option_unwrapOr(0, sizeOf(con))))(glslType(item, path, sp, host.st)))(
+              ))(_Option_unwrapOr(0, sizeOf(con))))(uniformType(name, item, path, sp, host.st)))(
           _v as Extract<Ty, { _tag: "TyCon" }>,
         )
       : _v._tag === "TyCon" && _v.name === "Array"
@@ -405,7 +426,7 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
           }
         : ((type_: { name: string; zero: string; st: GlslState }) =>
             withHost(host, name, pathCode(name, 1), `uniform ${type_.name} ${name};`, type_.st))(
-            glslType(t, path, sp, host.st),
+            uniformType(name, t, path, sp, host.st),
           ))(t);
 const addVarying = (
   host: GlslHost,

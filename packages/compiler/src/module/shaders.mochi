@@ -1,0 +1,194 @@
+// `shader(Lantern.fragment)` as the text of the shader (ADR 0282, 0284). It is a part of
+// typing a module, so each output, the editor and each cache have the same text and the
+// same errors.
+
+import * as Ast from "../ast/ast.mochi"
+import { gpuModule } from "../ast/externs.mochi"
+import { freeRefs } from "../ast/names.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import {
+  children,
+  mapChildren,
+  mapStmtExprs,
+  stmtExprs
+} from "../ast/walk.mochi"
+import { glslShader } from "../glsl/glsl.mochi"
+import * as Glsl from "../glsl/glsl.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as Types from "../infer/types.mochi"
+import { atPath, importPaths, resolveImport } from "./load.mochi"
+import * as Load from "./load.mochi"
+
+/// A typed module, as far as a shader reads it.
+export type ShaderCode = {
+  path: string,
+  stmts: [Ast.Stmt],
+  types: [Types.TypeAt],
+  aliases: Map<string, Schemes.AliasInfo>
+}
+
+/// A module as the printer takes it.
+export let sourceOf : ShaderCode -> Glsl.GlslSource = m =>
+  {
+    path: m.path,
+    gpu: m.path == resolveImport(m.path, gpuModule),
+    stmts: m.stmts,
+    types: m.types,
+    aliases: m.aliases,
+    imports: Map.fromEntries(importPaths(m.path, m.stmts))
+  }
+
+// The modules that a shader can need, each one after its imports.
+type ShaderDeps = { seen: Set<string>, sources: [Glsl.GlslSource], whole: bool }
+
+let depsFrom = (path, codeAt, acc: ShaderDeps) =>
+  Set.has(path, acc.seen)
+    ? acc
+    : switch codeAt(path) {
+      | None => { ...acc, whole: false }
+      | Some(code) => let source = sourceOf(code) in
+        let below = Map.values(source.imports)
+          |> Array.reduce(
+            (deps, dep) => depsFrom(dep, codeAt, deps),
+            { ...acc, seen: Set.add(path, acc.seen) }
+          ) in
+          { ...below, sources: Array.append(source, below.sources) }
+    }
+
+// The function that a call names: its module and its name there.
+type ShaderEntry = { path: string, name: string }
+
+let hasLet = (name, code: ShaderCode) =>
+  code.stmts
+    |> Array.some(s => switch s {
+      | Ast.SLet(own, _, _, _, _, _, _) => own == name
+      | _ => false
+    })
+
+// The specifier of the import that `has` accepts.
+let importOf = (has, code: ShaderCode) =>
+  code.stmts
+    |> Array.flatMap(s => has(s) |> Option.mapOr([], from => [from]))
+    |> Array.head
+    |> Option.map(from => resolveImport(code.path, from))
+
+// `free` has the names in the call's statement that no local binder hides.
+let entryOf = (arg, free: Set<string>, code: ShaderCode) =>
+  !Set.has(spanKey(exprSpan(arg)), free)
+    ? None
+    : switch arg {
+      | Ast.ERef(name, _) => hasLet(name, code)
+          ? Some({ path: code.path, name })
+          : importOf(
+            s => switch s {
+              | Ast.SImport(names, from, _) => names
+                  |> Array.some(n => n.name == name)
+                  ? Some(from)
+                  : None
+              | _ => None
+            },
+            code
+          )
+            |> Option.map(path => { path, name })
+      | Ast.EField(Ast.ERef(ns, _), name, _, _) => importOf(
+          s => switch s {
+            | Ast.SImportNs(alias, from, _) => alias.name == ns
+                ? Some(from)
+                : None
+            | _ => None
+          },
+          code
+        )
+          |> Option.map(path => { path, name })
+      | _ => None
+    }
+
+let shaderArgs = e => switch e {
+  | Ast.ECall(_, [arg], Some("shader"), _) => [arg, ...shaderArgs(arg)]
+  | _ => children(e) |> Array.flatMap(shaderArgs)
+}
+
+// The text for the call with the argument `arg`, or its errors. A module that did not
+// type has its own errors, so a shader that needs one adds no more.
+let textFor = (arg, free, code: ShaderCode, codeAt) =>
+  let sp = exprSpan(arg) in
+  let notKnown = atPath(
+    "check",
+    code.path,
+    {
+      message: "'shader' needs the name of a top-level function, such as 'fragment' or 'Lantern.fragment'",
+      start: sp.start,
+      end: sp.end
+    }
+  ) in
+    switch entryOf(arg, free, code) {
+      | None => Err([notKnown])
+      | Some(entry) => switch codeAt(entry.path) {
+          | None => Err([])
+          | Some(from) when !hasLet(entry.name, from) => Err([notKnown])
+          | Some(_) => let deps = depsFrom(
+              entry.path,
+              codeAt,
+              { seen: Set.fromArray([]), sources: [], whole: true }
+            ) in
+              deps.whole
+                ? glslShader(deps.sources, entry.path, entry.name)
+                  |> Result.mapErr(errs =>
+                    errs |> map(e => atPath("check", e.path, e)))
+                : Err([])
+        }
+    }
+
+// The call keeps its place and its type. A backend prints the text alone.
+let withTexts = (texts: Map<string, string>, e) => switch e {
+  | Ast.ECall(fn, [arg], Some("shader"), sp) => switch Map.get(spanKey(exprSpan(arg)), texts) {
+      | Some(text) => Ast.ECall(fn, [Ast.EStr(text, sp)], Some("glsl"), sp)
+      | None => e
+    }
+  | _ => mapChildren(e, x => withTexts(texts, x))
+}
+
+/// The statements of `code` with the text of each shader in the place of its call, and the
+/// errors. `codeAt` gives the other modules.
+export let withShaders = (code: ShaderCode, codeAt) =>
+  let calls = importOf(
+    s => switch s {
+      | Ast.SImport(_, from, _) => from == gpuModule ? Some(from) : None
+      | Ast.SImportNs(_, from, _) => from == gpuModule ? Some(from) : None
+      | _ => None
+    },
+    code
+  ) == None
+    ? []
+    : stmtExprs(code.stmts)
+      |> Array.flatMap(e => switch shaderArgs(e) {
+        | [] => []
+        | args => let free = freeRefs(e, Set.fromArray([]))
+            |> map(((_, sp)) => spanKey(sp))
+            |> Set.fromArray in
+            args |> map(arg => (arg, free))
+      }) in
+  let results = calls
+    |> map(((arg, free)) =>
+      (
+        spanKey(exprSpan(arg)),
+        textFor(arg, free, code, path =>
+          path == code.path ? Some(code) : codeAt(path))
+      )) in
+  let texts = results
+    |> Array.flatMap(((key, r)) => switch r {
+      | Ok(text) => [(key, text)]
+      | Err(_) => []
+    })
+    |> Map.fromEntries in
+  let errors : [Load.MErr] = results
+    |> Array.flatMap(((_, r)) => switch r {
+      | Ok(_) => []
+      | Err(errs) => errs
+    }) in
+    {
+      stmts: calls == []
+        ? code.stmts
+        : code.stmts |> mapStmtExprs(withTexts(texts)),
+      errors
+    }

@@ -251,10 +251,8 @@ export const aliasTys: (ty: Ty) => Ty = (ty: Ty) =>
                       : ((t) => t)(_v))(ty);
 const opaqueTys$ = (names: Set<string>, ty: Ty): Ty =>
   ((_v) =>
-    _v._tag === "TyCon" &&
-    _v.args.length === 0 &&
-    (({ name: n }) => _Set_has(n, names))(_v as Extract<Ty, { _tag: "TyCon" }>)
-      ? (({ name: n }) => hostTy)(_v as Extract<Ty, { _tag: "TyCon" }>)
+    _v._tag === "TyCon" && (({ name: n }) => _Set_has(n, names))(_v)
+      ? (({ name: n }) => hostTy)(_v)
       : _v._tag === "TyCon"
         ? (({ name: n, args }) =>
             Types.TyCon(

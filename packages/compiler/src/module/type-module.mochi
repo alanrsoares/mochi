@@ -25,17 +25,21 @@ import { tVar } from "../infer/types.mochi"
 import { builtins, namespaces } from "../prelude/prelude.gen.mochi"
 import * as Load from "./load.mochi"
 import { atPath, resolveImport, typeErrAt } from "./load.mochi"
+import * as Shaders from "./shaders.mochi"
+import { withShaders } from "./shaders.mochi"
 
 /// What a module gives its importers. `reg` holds its variant types, for
 /// exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
 /// `variants` holds every payload it saw, also of a variant it imported, so `==`
-/// finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name.
+/// finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name. `code` is what
+/// a shader of another module can use.
 export type Published = {
   values: Map<string, Schemes.Scheme>,
   reg: Ctors.Registry,
   variants: Map<string, Types.VariantInfo>,
   keys: Map<string, [string]>,
-  quals: TypeScope.QualScope
+  quals: TypeScope.QualScope,
+  code: Shaders.ShaderCode
 }
 
 // A name that an import does not find. `typeModule` tags it with the module.
@@ -276,28 +280,37 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
                     ++ (es |> map(e => typeErrAt(loaded.path, e))),
                   typed: None
                 }
-              | Ok(r) => {
-                  errors: missing,
-                  typed: Some(
-                    {
-                      loaded,
-                      imports: res.mod,
-                      keys: res.keys,
-                      program: r,
-                      published: {
-                        values: exportedSchemes(loaded.stmts, r.env),
-                        reg: exportedRegistry(loaded.stmts),
-                        variants: r.variants,
-                        keys: exportedCtorKeys(loaded.stmts),
-                        quals: typeScope(
-                          loaded.stmts,
-                          res.mod.quals,
-                          res.mod.named
-                        )
+              | Ok(r) => let code = {
+                  path: loaded.path,
+                  stmts: r.stmts,
+                  types: r.types,
+                  aliases: r.aliases
+                } in
+                let shaders = code->withShaders(path =>
+                  Map.get(path, scope) |> Option.map(d => d.code)) in
+                  {
+                    errors: missing ++ shaders.errors,
+                    typed: Some(
+                      {
+                        loaded,
+                        imports: res.mod,
+                        keys: res.keys,
+                        program: { ...r, stmts: shaders.stmts },
+                        published: {
+                          values: exportedSchemes(loaded.stmts, r.env),
+                          reg: exportedRegistry(loaded.stmts),
+                          variants: r.variants,
+                          keys: exportedCtorKeys(loaded.stmts),
+                          quals: typeScope(
+                            loaded.stmts,
+                            res.mod.quals,
+                            res.mod.named
+                          ),
+                          code
+                        }
                       }
-                    }
-                  )
-                }
+                    )
+                  }
             }
       }
 

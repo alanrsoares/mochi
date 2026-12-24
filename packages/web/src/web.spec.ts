@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { checkGraph } from "@mochi/compiler/graph";
 
 // This package has no generated declarations, so the types are written here.
 type Cleanup = () => void;
@@ -230,4 +232,109 @@ test("a uniform goes to its place, and the text of a shader error comes back", (
     ["uHalf", 1, 2],
     ["uRings[0]", [1, 2, 3]],
   ]);
+});
+
+type Glow = {
+  glow: (gl: object) => { value?: { setUniforms: (uniforms: object) => void } };
+};
+
+/** What WebGL tells about the uniforms of `glow.mochi`, and one of the vertex shader. */
+const active = [
+  ["uTime", 0x1406, 1],
+  ["uOn", 0x8b56, 1],
+  ["uSize", 0x8b50, 1],
+  ["uTint", 0x8b52, 1],
+  ["uLight.pos", 0x8b51, 1],
+  ["uLight.power", 0x1406, 1],
+  ["uRings[0]", 0x8b51, 3],
+  ["uPosts[0]", 0x1406, 3],
+  ["uLights[0].pos", 0x8b51, 1],
+  ["uLights[0].power", 0x1406, 1],
+  ["uLights[1].pos", 0x8b51, 1],
+  ["uLights[1].power", 0x1406, 1],
+  ["uOrigin", 0x8b50, 1],
+] as const;
+
+test("a program of a shader sets each uniform from its field, and fills the arrays", async () => {
+  const { glow }: Glow = await import(new URL("./fixtures/glow.mochi", import.meta.url).href);
+  const calls: unknown[][] = [];
+  const sources: string[] = [];
+  const setter =
+    (width: number) =>
+    (...args: unknown[]) =>
+      void calls.push([width, ...args]);
+  const program = {};
+  const made = glow({
+    ACTIVE_UNIFORMS: "count",
+    FLOAT_VEC2: 0x8b50,
+    FLOAT_VEC3: 0x8b51,
+    FLOAT_VEC4: 0x8b52,
+    createShader: () => ({}),
+    shaderSource: (_: unknown, source: string) => void sources.push(source),
+    compileShader: () => undefined,
+    getShaderParameter: () => true,
+    createProgram: () => program,
+    attachShader: () => undefined,
+    linkProgram: () => undefined,
+    getProgramParameter: (_: unknown, what: unknown) => (what === "count" ? active.length : true),
+    getActiveUniform: (_: unknown, i: number) => {
+      const [name, type, size] = active[i]!;
+      return { name, type, size };
+    },
+    getUniformLocation: (_: unknown, name: string) => name,
+    useProgram: (used: unknown) => void calls.push(["use", used === program]),
+    uniform1fv: setter(1),
+    uniform2fv: setter(2),
+    uniform3fv: setter(3),
+    uniform4fv: setter(4),
+  });
+  expect(sources[1]).toStartWith("#version 300 es\n");
+  expect(sources[1]).toContain("uniform vec3 uRings[3];");
+
+  made.value?.setUniforms({
+    uTime: 2,
+    uOn: true,
+    uSize: { x: 3, y: 4 },
+    uTint: { x: 0.1, y: 0.2, z: 0.3, w: 1 },
+    uLight: { pos: { x: 5, y: 6, z: 7 }, power: 8 },
+    uRings: [{ x: 1, y: 2, z: 3 }],
+    uPosts: [],
+    uLights: [{ pos: { x: 9, y: 9, z: 9 }, power: 4 }],
+  });
+  expect(calls).toEqual([
+    ["use", true],
+    [1, "uTime", [2]],
+    [1, "uOn", [1]],
+    [2, "uSize", [3, 4]],
+    [4, "uTint", [0.1, 0.2, 0.3, 1]],
+    [3, "uLight.pos", [5, 6, 7]],
+    [1, "uLight.power", [8]],
+    [3, "uRings[0]", [1, 2, 3, 0, 0, 0, 0, 0, 0]],
+    [1, "uPosts[0]", [0, 0, 0]],
+    [3, "uLights[0].pos", [9, 9, 9]],
+    [1, "uLights[0].power", [4]],
+    [3, "uLights[1].pos", [0, 0, 0]],
+    [1, "uLights[1].power", [0]],
+  ]);
+});
+
+const GLOW = "p.setUniforms({ uTime, uGlow: { x: 1, y: 2 } })";
+test.each([
+  [GLOW, "uTime: number", undefined],
+  [GLOW, "uTime: string", "cannot unify"],
+  ["p.setUniforms({ uTime, uGlo: { x: 1, y: 2 } })", "uTime: number", "uGlo"],
+  ["p.setUniforms({ uTime })", "uTime: number", "uGlow"],
+  ["p.setUniforms({ uTime, uGlow: { x: 1, y: 2 }, uMore: 1 })", "uTime: number", "uMore"],
+])("the type of the shader checks `%s` with `%s`", async (call, param, message) => {
+  const src = `import { shader, Vec2, v4 } from "mochi:gpu"
+import { ShaderProgram, shaderProgram } from "@mochi/web/webgl"
+type U = { uTime: number, uGlow: Vec2 }
+let fragment = (u: U, _io: {}) => Some(v4(u.uTime, u.uGlow.x, 0, 1))
+export let make = gl => shaderProgram(gl, "", shader(fragment))
+export let set = (gl, ${param}) => switch make(gl) { | Ok(p) => ${call} | Err(_) => () }
+`;
+  const entry = new URL("./typed.mochi", import.meta.url).pathname;
+  const checked = await checkGraph(entry, src, (path) => readFile(path, "utf8"));
+  if (message === undefined) expect(checked._tag).toBe("Ok");
+  else expect(checked._tag === "Err" && checked.error[0]?.message).toContain(message);
 });

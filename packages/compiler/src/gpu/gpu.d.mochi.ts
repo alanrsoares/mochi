@@ -1,7 +1,13 @@
 import type { _Curry } from "@mochi/runtime";
+export type Option<A> = { _tag: "Some"; value: A } | { _tag: "None" };
 export type Vec2 = { x: number; y: number };
 export type Vec3 = { x: number; y: number; z: number };
 export type Vec4 = { x: number; y: number; z: number; w: number };
+declare const Shader: unique symbol;
+/**
+ * The GLSL text of a fragment shader. `uniforms` is the record that a page must give it.
+ */
+export type Shader<A> = { readonly [Shader]: (_: [A]) => [A] };
 export declare const v2: _Curry<[x: number, y: number], Vec2>;
 export declare const v3: _Curry<[x: number, y: number, z: number], Vec3>;
 export declare const v4: _Curry<[x: number, y: number, z: number, w: number], Vec4>;
@@ -61,3 +67,8 @@ export declare const reflect: _Curry<[i: Vec4, n: Vec4], Vec4>;
  * The vector at a right angle to `a` and to `b`.
  */
 export declare const cross: _Curry<[a: Vec3, b: Vec3], Vec3>;
+/**
+ * The text of the shader that `fragment` is. The compiler puts the text in the place of
+ * the call, so `fragment` must be the name of a top-level function (ADR 0282).
+ */
+export declare const shader: <A, B>(a: (a: A, b: B) => Option<Vec4>) => Shader<A>;

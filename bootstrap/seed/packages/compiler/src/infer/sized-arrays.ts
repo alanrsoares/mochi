@@ -61,7 +61,10 @@ const isSized: (f: AliasField) => boolean = (f: AliasField) => {
     }
   }
 };
-const isShaderValue: (t: Ty) => boolean = (t: Ty) => {
+/**
+ * A number, a `bool`, or a closed record of them.
+ */
+export const isShaderValue: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
     case "TyCon": {

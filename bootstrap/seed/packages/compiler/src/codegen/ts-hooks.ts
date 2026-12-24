@@ -314,23 +314,25 @@ export const tsGenOpts: <A, B, C>(
       annotateLetin: Some(letTypeAt) as Option<(a: Expr) => Option<string>>,
       annotateCall: Some((e: Expr) =>
         ((_v) =>
-          _v._tag === "ECall" && _v.fn._tag === "ERef"
-            ? (({ fn: { name }, args }) =>
-                isUpperStart(name) ||
-                _Option_exists(
-                  (sc: Scheme) => hasPhantomResult(sc, length(args)),
-                  _Map_get(name, env),
+          _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "glsl"
+            ? typeTextAt(e)
+            : _v._tag === "ECall" && _v.fn._tag === "ERef"
+              ? (({ fn: { name }, args }) =>
+                  isUpperStart(name) ||
+                  _Option_exists(
+                    (sc: Scheme) => hasPhantomResult(sc, length(args)),
+                    _Map_get(name, env),
+                  )
+                    ? ((key: string) =>
+                        _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt)))(
+                        spanKey(exprSpan(e)),
+                      )
+                    : (None as Option<string>))(
+                  _v as Extract<Expr, { _tag: "ECall" }> & {
+                    fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                  },
                 )
-                  ? ((key: string) =>
-                      _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt)))(
-                      spanKey(exprSpan(e)),
-                    )
-                  : (None as Option<string>))(
-                _v as Extract<Expr, { _tag: "ECall" }> & {
-                  fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                },
-              )
-            : (None as Option<string>))(e),
+              : (None as Option<string>))(e),
       ) as Option<(a: Expr) => Option<string>>,
       guardBaseType: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
       flattenPipe: true,

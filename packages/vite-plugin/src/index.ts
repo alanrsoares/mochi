@@ -118,6 +118,8 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
   let runtimePluginsInstalled = false;
   let isBuild = false;
   let wasmCache = emptyWasmCache;
+  /** The files of each module that can hold the text of a shader (ADR 0284). */
+  const shaderFiles = new Map<string, readonly string[]>();
 
   const installRuntimePlugins = async (component: RuntimeComponent): Promise<void> => {
     if (runtimePluginsInstalled) return;
@@ -160,6 +162,12 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
     },
 
     async handleHotUpdate(ctx) {
+      // Vite keeps the code of a module when only an import of it changed, and then the text
+      // of its shader is old.
+      const graph = ctx.server.moduleGraph;
+      for (const [id, files] of shaderFiles)
+        if (files.includes(ctx.file))
+          for (const module of graph.getModulesByFile(id) ?? []) graph.invalidateModule(module);
       if (!runtimePlugins?.watch?.includes(ctx.file) || !runtimePlugins.reload) return;
       await replaceRuntimePlugins();
       ctx.server.ws.send({ type: "full-reload" });
@@ -214,6 +222,12 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       };
       let transformedCode: string;
       if (/^\s*import\b/m.test(code) && existsSync(id)) {
+        shaderFiles.delete(id);
+        if (/\bshader\b/.test(code)) {
+          const files = graphFiles(id).filter((file) => file !== resolve(id));
+          for (const file of files) this.addWatchFile(file);
+          shaderFiles.set(id, files);
+        }
         const graph = buildModulesWith(id, opts);
         if (graph._tag === "Err") throw compileFailure(id, graph.error);
         const output = graph.value.find((module) => resolve(module.path) === resolve(id));

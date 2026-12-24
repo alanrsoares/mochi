@@ -214,6 +214,7 @@ export let unpattern = e => switch e {
     )
       ? unpattern(labeledLambda(params, body, sp))
       : plainLambda(params, unpattern(body), sp)
+  | Ast.ECall(_, [text], Some("glsl"), _) => text
   | Ast.EPipe(left, Ast.ECall(fn, args, origin, _), _, sp) when Array.some(isPipeHole, args) => fillHole(
       left,
       fn,

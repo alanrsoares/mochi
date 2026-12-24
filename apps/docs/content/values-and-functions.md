@@ -75,6 +75,8 @@ let ground = home.xz // => { x: 1, y: 3 }
 let moved = { ...home, xz: ground * 10 } // => { x: 10, y: 2, z: 30 }
 ```
 
+The module `mochi:gpu` has the vector types, and functions such as `mix` and `length`. They are also what you write [shaders](shaders) with.
+
 ### Named arguments
 
 A `~` before a parameter lets the caller name it. A named argument can have a default value, and then the caller can leave it out.

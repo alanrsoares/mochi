@@ -1,5 +1,14 @@
-import type { Expr, LamParam, LoopParam, MatchArm, PatField, Pattern, Stmt, TypeExpr } from "./ast";
-import type { SpanAt } from "../infer/types";
+import type {
+  Expr,
+  LamParam,
+  LoopParam,
+  MatchArm,
+  PatField,
+  Pattern,
+  Span,
+  Stmt,
+  TypeExpr,
+} from "./ast";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -205,26 +214,26 @@ export const splitParams: (params: LamParam[]) => [LamParam[], LamParam[]] = (pa
 export const localGroup: (e: Expr) => [
   {
     name: string;
-    ns: SpanAt;
+    ns: Span;
     annot: Option<TypeExpr>;
-    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-    sp: SpanAt;
+    fn: { params: LamParam[]; body: Expr; sp: Span };
+    sp: Span;
   }[],
   Expr,
 ] = (e: Expr) => {
   let cur: Expr = e;
   let acc: {
     name: string;
-    ns: SpanAt;
+    ns: Span;
     annot: Option<TypeExpr>;
-    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-    sp: SpanAt;
+    fn: { params: LamParam[]; body: Expr; sp: Span };
+    sp: Span;
   }[] = [] as {
     name: string;
-    ns: SpanAt;
+    ns: Span;
     annot: Option<TypeExpr>;
-    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-    sp: SpanAt;
+    fn: { params: LamParam[]; body: Expr; sp: Span };
+    sp: Span;
   }[];
   while (true) {
     const _step = ((_v) =>
@@ -240,10 +249,10 @@ export const localGroup: (e: Expr) => [
             _Array_some(
               (g: {
                 name: string;
-                ns: SpanAt;
+                ns: Span;
                 annot: Option<TypeExpr>;
-                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                sp: SpanAt;
+                fn: { params: LamParam[]; body: Expr; sp: Span };
+                sp: Span;
               }) => g.name === name,
               acc,
             )
@@ -276,8 +285,8 @@ export const localGroup: (e: Expr) => [
  * A group member's lambda.
  */
 export const groupLambda: <A, B>(
-  g: { fn: { params: LamParam[]; body: Expr; sp: SpanAt } & A } & B,
-) => Expr = <A, B>(g: { fn: { params: LamParam[]; body: Expr; sp: SpanAt } & A } & B) =>
+  g: { fn: { params: LamParam[]; body: Expr; sp: Span } & A } & B,
+) => Expr = <A, B>(g: { fn: { params: LamParam[]; body: Expr; sp: Span } & A } & B) =>
   Ast.ELambda(g.fn.params, g.fn.body, g.fn.sp);
 /**
  * `set` with `names` added.
@@ -308,13 +317,13 @@ export const unbindAll: _Curry<
  * A `localGroup` with `values` in place of its lambdas, around `rest`.
  */
 export const withGroup: <A>(
-  group: ({ name: string; ns: SpanAt; annot: Option<TypeExpr>; sp: SpanAt } & A)[],
+  group: ({ name: string; ns: Span; annot: Option<TypeExpr>; sp: Span } & A)[],
   values: Expr[],
   rest: Expr,
 ) => Expr = _curry(
   3,
   <A>(
-    group: ({ name: string; ns: SpanAt; annot: Option<TypeExpr>; sp: SpanAt } & A)[],
+    group: ({ name: string; ns: Span; annot: Option<TypeExpr>; sp: Span } & A)[],
     values: Expr[],
     rest: Expr,
   ) =>
@@ -398,19 +407,19 @@ export const mapScoped: _Curry<[e: Expr, f: (a: Expr, b: string[]) => Expr], Exp
   2,
   mapScoped$,
 );
-const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
+const freeRefs$ = (e: Expr, bound: Set<string>): [string, Span][] =>
   ((_v) =>
     _v._tag === "ERef"
       ? (({ name, span: sp }) =>
-          _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)])(_v)
+          _Set_has(name, bound) ? ([] as [string, Span][]) : [_tuple(name, sp)])(_v)
       : _v._tag === "ELetIn" && _v.value._tag === "ELambda"
         ? (([group, rest]: [
             {
               name: string;
-              ns: SpanAt;
+              ns: Span;
               annot: Option<TypeExpr>;
-              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-              sp: SpanAt;
+              fn: { params: LamParam[]; body: Expr; sp: Span };
+              sp: Span;
             }[],
             Expr,
           ]) => {
@@ -418,10 +427,10 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
               map(
                 (g: {
                   name: string;
-                  ns: SpanAt;
+                  ns: Span;
                   annot: Option<TypeExpr>;
-                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                  sp: SpanAt;
+                  fn: { params: LamParam[]; body: Expr; sp: Span };
+                  sp: Span;
                 }) => g.name,
                 group,
               ),
@@ -430,11 +439,11 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
             return concat(
               _Array_flatMap(
                 (g: {
-                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  fn: { params: LamParam[]; body: Expr; sp: Span };
                   name: string;
-                  ns: SpanAt;
+                  ns: Span;
                   annot: Option<TypeExpr>;
-                  sp: SpanAt;
+                  sp: Span;
                 }) => freeRefs$(groupLambda(g), inner),
                 group,
               ),
@@ -444,7 +453,7 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
         : _v._tag === "EField" && _v.target._tag === "ERef"
           ? (({ target: { name: ns, span: nsp }, name, span: sp }) =>
               _Set_has(ns, bound)
-                ? ([] as [string, SpanAt][])
+                ? ([] as [string, Span][])
                 : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)])(
               _v as Extract<Expr, { _tag: "EField" }> & {
                 target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
@@ -459,7 +468,7 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
  * An operator's callee is the prelude's, never a local. `Ns.member` is also a
  * reference to the name `Ns.member`.
  */
-export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, SpanAt][]> = _curry(
+export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, Span][]> = _curry(
   2,
   freeRefs$,
 );
@@ -472,10 +481,10 @@ const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr =>
         ? (([group, rest]: [
             {
               name: string;
-              ns: SpanAt;
+              ns: Span;
               annot: Option<TypeExpr>;
-              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-              sp: SpanAt;
+              fn: { params: LamParam[]; body: Expr; sp: Span };
+              sp: Span;
             }[],
             Expr,
           ]) => {
@@ -486,10 +495,10 @@ const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr =>
                   m: Map<string, string>,
                   g: {
                     name: string;
-                    ns: SpanAt;
+                    ns: Span;
                     annot: Option<TypeExpr>;
-                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                    sp: SpanAt;
+                    fn: { params: LamParam[]; body: Expr; sp: Span };
+                    sp: Span;
                   },
                 ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
               ),
@@ -500,20 +509,20 @@ const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr =>
               map(
                 (g: {
                   name: string;
-                  ns: SpanAt;
+                  ns: Span;
                   annot: Option<TypeExpr>;
-                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                  sp: SpanAt;
+                  fn: { params: LamParam[]; body: Expr; sp: Span };
+                  sp: Span;
                 }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
                 group,
               ),
               map(
                 (g: {
-                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  fn: { params: LamParam[]; body: Expr; sp: Span };
                   name: string;
-                  ns: SpanAt;
+                  ns: Span;
                   annot: Option<TypeExpr>;
-                  sp: SpanAt;
+                  sp: Span;
                 }) => uniqueLocals$(groupLambda(g), inner),
                 group,
               ),
@@ -544,4 +553,4 @@ export const uniqueLocals: _Curry<[e: Expr, scope: Map<string, string>], Expr> =
   2,
   uniqueLocals$,
 );
-const uniqueName = (name: string, ns: SpanAt): string => concat(concat(name, "$"), show(ns.start));
+const uniqueName = (name: string, ns: Span): string => concat(concat(name, "$"), show(ns.start));

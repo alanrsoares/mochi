@@ -29,6 +29,7 @@ import {
   _Map_set,
   _Option_exists,
   _Option_isSome,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _PMap,
@@ -40,6 +41,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
+  _Set_union,
   _Str_contains,
   _Str_endsWith,
   _Str_join,
@@ -102,7 +104,7 @@ import * as Schemes from "../infer/schemes";
 import { importedTypes } from "../infer/type-scope";
 import * as TypeScope from "../infer/type-scope";
 import {
-  callerOpErrors,
+  singleFileErrors,
   defaultOpts,
   emitJsWith,
   emitTsWith,
@@ -1098,6 +1100,65 @@ export const qualifierMapOf: <A>(
     return qualsFromAliases(_Map_keys(quals), quals, local, _Map_fromEntries(imported), 0);
   },
 );
+/**
+ * `stmts`, where each `import { … }` also names the variants and opaque types of its
+ * module that the source cannot spell. An inferred type can have one, as `shader(fragment)`
+ * has a `Shader` (ADR 0284). `namedTypeImports` keeps only those that the body has.
+ */
+export const withInferredTypes: <A>(
+  stmts: Stmt[],
+  quals: Map<string, { types: Set<string> } & A>,
+  named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
+) => Stmt[] = _curry(
+  3,
+  <A>(
+    stmts: Stmt[],
+    quals: Map<string, { types: Set<string> } & A>,
+    named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
+  ) => {
+    const known: Set<string> = _Set_union(
+      declaredTypeNames(stmts),
+      _Set_fromArray(_Map_keys(qualifierMapOf(stmts, quals, named))),
+    );
+    return stmts.reduce(
+      (acc: { known: Set<string>; stmts: Stmt[] }, s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SImport": {
+            const { names, from, span: sp } = $match;
+            const extra: string[] = _Option_mapOr(
+              [] as string[],
+              (dep: { types: Set<string>; aliases: Map<string, AliasInfo> }) =>
+                filter(
+                  (n: string) => !_Map_has(n, dep.aliases) && !_Set_has(n, acc.known),
+                  _Set_toArray(dep.types),
+                ),
+              _Map_get(from, named),
+            );
+            return {
+              known: _Set_union(acc.known, _Set_fromArray(extra)),
+              stmts: _push(
+                acc.stmts,
+                Ast.SImport(
+                  concat(
+                    names,
+                    map((name: string) => ({ name: name, span: sp }), extra),
+                  ),
+                  from,
+                  sp,
+                ),
+              ),
+            };
+          }
+          default: {
+            return { ...acc, stmts: _push(acc.stmts, s) };
+          }
+        }
+      },
+      { known: known, stmts: [] as Stmt[] },
+    ).stmts;
+  },
+);
 const emitDtsTextWith$ = (
   src: string,
   runtimeImport: string,
@@ -1315,7 +1376,7 @@ const compileTargetsWith$ = (
                     },
                   ],
                   Stamped[]
-                >)(_v))(callerOpErrors(stmts, r.types, opts)),
+                >)(_v))(singleFileErrors(stmts, r.types, opts)),
       typedProgramWith(src, opts),
     ),
   );

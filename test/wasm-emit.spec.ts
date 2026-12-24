@@ -2782,6 +2782,18 @@ export let f = (n: number) => viaDefault(n) + floor(0)`,
       "wasm: 'T' is declared in both",
     );
   });
+
+  test("a variant may not have the name of an 'extern type', but two of those may be the same", () => {
+    const main = (decl: string) => ({
+      "a.mochi": "export extern type T\nexport let a = (x: number) => x",
+      "main.mochi": `import { a } from "./a.mochi"\n${decl}\nexport let f = x => a(x)`,
+    });
+    const variant = buildGraph(main("type T = | B(number)"), "main.mochi");
+    expect(variant._tag === "Err" ? variant.error[0]?.message : "").toContain(
+      "wasm: 'T' is declared in both",
+    );
+    expect(buildGraph(main("extern type T"), "main.mochi")._tag).toBe("Ok");
+  });
 });
 
 describe("hosts", () => {

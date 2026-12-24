@@ -248,6 +248,12 @@ module graph as a GLSL ES 3.00 fragment shader
 the printer can fail. Each error has the place of the code that a shader cannot use, and
 names the shader.
 
+A program gets the text with `shader(Lantern.fragment)`
+([ADR 0284](adr/0284-the-compiler-puts-the-text-of-a-shader-in-place-of-the-call.md)). Inference
+marks the call, and `module/shaders.mochi` puts the text in its place when `type-module` has typed
+the module. So every output and the editor have the same text and the same errors. The call keeps
+its type, and its mark `glsl` tells each backend to print only the text.
+
 `module/glsl-graph.mochi` types the graph once and gives it to `packages/compiler/src/glsl/`:
 
 | Module | Responsibility |
