@@ -1310,7 +1310,7 @@ export const preludeJsDefs = new Map([
   ["_opt", 'const _opt = (v) => v != null ? { _tag: "Some", value: v } : { _tag: "None" };'],
   [
     "_hostError",
-    'const _hostError = (e) => typeof e?.message === "string" ? { name: String(e.name ?? "Error"), message: e.message } : { name: "Error", message: String(e) };',
+    'const _hostError = (e) => {\n  try {\n    const message = e?.message;\n    return typeof message === "string" ? { name: String(e.name ?? "Error"), message } : { name: "Error", message: String(e) };\n  } catch {\n    return { name: "Error", message: "the host threw a value that has no text" };\n  }\n};',
   ],
   [
     "_try",

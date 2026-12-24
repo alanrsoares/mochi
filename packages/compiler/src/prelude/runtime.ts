@@ -125,11 +125,18 @@ export const _opt = <A>(v: A | null | undefined): Option<A> =>
   v != null ? { _tag: "Some", value: v } : { _tag: "None" };
 /** What a host threw or rejected with, as a value (ADR 0278). */
 export type HostError = { name: string; message: string };
-// A host can throw anything, and an `Error` of another realm is no `instanceof`.
-export const _hostError = (e: any): HostError =>
-  typeof e?.message === "string"
-    ? { name: String(e.name ?? "Error"), message: e.message }
-    : { name: "Error", message: String(e) };
+// A host can throw anything: an `Error` of another realm is no `instanceof`, and
+// a read or `String` of the value can throw too, as for `Object.create(null)`.
+export const _hostError = (e: any): HostError => {
+  try {
+    const message = e?.message;
+    return typeof message === "string"
+      ? { name: String(e.name ?? "Error"), message }
+      : { name: "Error", message: String(e) };
+  } catch {
+    return { name: "Error", message: "the host threw a value that has no text" };
+  }
+};
 export const _try = <A>(f: () => A): Result<A, HostError> => {
   try {
     return Ok(f());

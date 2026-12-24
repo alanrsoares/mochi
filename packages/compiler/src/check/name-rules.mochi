@@ -46,6 +46,9 @@ let stmtNamespaceErrs = s => switch s {
   | Ast.SType("HostError", nameSpan, _, _, _, _, _, _, _) => [
       hostErrorErr(nameSpan)
     ]
+  | Ast.SExtern(_, _, params, _, _, _, _, _, _, sp) when Array.contains("HostError", params) => [
+      hostErrorErr(sp)
+    ]
   | Ast.SType(name, _, _, _, _, _, _, _, sp) => Array.contains(
       name,
       redeclarableTypes

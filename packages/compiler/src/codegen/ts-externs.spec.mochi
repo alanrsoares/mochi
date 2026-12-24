@@ -68,6 +68,16 @@ testEach("a host binding is one declaration", [
     host("tick", tArrow(num, tArrow(str, tArrow(unit, unit))), [], 2),
     "export declare const tick: (a: number, b: string) => () => void;\n"
   ),
+  // A function in a union has parentheses.
+  (
+    host(
+      "find",
+      tArrow(str, tCon("Option", [tArrow(unit, num)])),
+      ["nullable"],
+      1
+    ),
+    "export type Option<A> =\n  | { _tag: \"Some\"; value: A }\n  | { _tag: \"None\" };\nexport declare const find: (a: string) => (() => number) | null | undefined;\n"
+  ),
   (
     host("mk", tArrow(unit, num), ["curried"], 1),
     "export declare const mk: (a?: undefined) => number;\n"

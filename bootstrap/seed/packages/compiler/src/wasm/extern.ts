@@ -593,7 +593,7 @@ export const externsOf: <A, B, C, D>(
           ((_v) =>
             _v._tag === "SExtern" &&
             (({ name, typeExpr: te, module: modName, imported, hostWords: words, span: sp }) =>
-              modName !== "wasm" && _Set_has(name, called))(_v)
+              (modName !== "wasm" || !eq(words, [] as string[])) && _Set_has(name, called))(_v)
               ? (({
                   name,
                   typeExpr: te,

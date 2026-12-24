@@ -203,7 +203,7 @@ export let genExtern = s => switch s {
           )
         | None when wrapsResult(words) => let raw = Str.concat("$", name) in
           let callOf = args =>
-            Array.contains("curried", words)
+            Array.contains("curried", words) && !takesUnit(typeExpr)
               ? "${raw}${externApplied(arity)}"
               : "${raw}(${args})" in
           let value = arity == 0

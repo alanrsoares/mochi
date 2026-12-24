@@ -103,21 +103,26 @@ const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) =>
   ((_v) =>
     _v._tag === "SType" && _v.name === "HostError"
       ? (({ nameSpan }) => [hostErrorErr(nameSpan)])(_v)
-      : _v._tag === "SType"
-        ? (({ name, span: sp }) =>
-            _Array_contains(name, redeclarableTypes)
-              ? ([] as PErr[])
-              : namespaceErrs(name, sp, "bound"))(_v)
-        : _v._tag === "SLet"
-          ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
-          : _v._tag === "SExtern"
+      : _v._tag === "SExtern" &&
+          (({ params, span: sp }) => _Array_contains("HostError", params))(_v)
+        ? (({ params, span: sp }) => [hostErrorErr(sp)])(_v)
+        : _v._tag === "SType"
+          ? (({ name, span: sp }) =>
+              _Array_contains(name, redeclarableTypes)
+                ? ([] as PErr[])
+                : namespaceErrs(name, sp, "bound"))(_v)
+          : _v._tag === "SLet"
             ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
-            : _v._tag === "SImport"
-              ? (({ names }) =>
-                  _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names))(_v)
-              : _v._tag === "SImportNs"
-                ? (({ alias }) => namespaceErrs(alias.name, alias.span, "imported"))(_v)
-                : ([] as PErr[]))(s);
+            : _v._tag === "SExtern"
+              ? (({ name, span: sp }) => namespaceErrs(name, sp, "bound"))(_v)
+              : _v._tag === "SImport"
+                ? (({ names }) =>
+                    _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names))(
+                    _v,
+                  )
+                : _v._tag === "SImportNs"
+                  ? (({ alias }) => namespaceErrs(alias.name, alias.span, "imported"))(_v)
+                  : ([] as PErr[]))(s);
 const jsReserved: string[] = [
   "break",
   "case",

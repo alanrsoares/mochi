@@ -233,7 +233,7 @@ export let externsOf = (stmts, low, tys) =>
     |> Array.flatMap(se =>
       let (st, e) = se in
         switch st {
-          | Ast.SExtern(name, _, _, te, modName, imported, words, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+          | Ast.SExtern(name, _, _, te, modName, imported, words, _, _, sp) when modName != "wasm" || words != [] && Set.has(name, called) => [
               (
                 name,
                 words != []
