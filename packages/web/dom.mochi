@@ -2,6 +2,7 @@
 
 extern type Document
 extern type Element
+extern type NodeList
 extern type Style
 extern type Event
 extern type Window
@@ -13,6 +14,22 @@ extern documentOf : Window -> Document = get "document"
 export let document = () => documentOf(self)
 
 export extern getElementById : Document -> string -> Option<Element> = nullable send "getElementById"
+extern arrayOf : NodeList -> [Element] = global "Array" "from"
+extern queryAll : Document -> string -> NodeList = send "querySelectorAll"
+extern queryAllIn : Element -> string -> NodeList = send "querySelectorAll"
+/// The elements that match a CSS selector, in the order of the page.
+export let selectAll = (doc, selector) => arrayOf(queryAll(doc, selector))
+/// The elements in `el` that match a CSS selector.
+export let selectAllIn = (el, selector) => arrayOf(queryAllIn(el, selector))
+/// The first element in `el` that matches a CSS selector.
+export extern selectIn : Element -> string -> Option<Element> = nullable send "querySelector"
+export extern createElement : Document -> string -> Element = send "createElement"
+export extern append : Element -> Element -> () = send "append"
+export extern elementId : Element -> string = get "id"
+export extern textContent : Element -> string = get "textContent"
+export extern setTextContent : Element -> string -> () = set "textContent"
+export extern attribute : Element -> string -> Option<string> = nullable send "getAttribute"
+
 /// The element in a hook ref. It is `None` while the element is not on the page.
 export extern refElement<R> : R -> Option<Element> = nullable get "current"
 export extern focus : Element -> () = send "focus"
@@ -46,6 +63,11 @@ export let hasCommand = event => hasControl(event) || hasMeta(event)
 
 extern listen : Document -> string -> (Event -> ()) -> () = send "addEventListener"
 extern unlisten : Document -> string -> (Event -> ()) -> () = send "removeEventListener"
+
+extern listenOn : Element -> string -> (() -> ()) -> () = send "addEventListener"
+/// Runs `run` at each click on `el`.
+export let onClick : Element -> (() -> ()) -> () = (el, run) =>
+  listenOn(el, "click", run)
 
 /// Runs `run` with the event of each key, until the cleanup runs.
 export let onKeyEvent : Document -> (Event -> ()) -> () -> () = (doc, run) => {

@@ -1,0 +1,15 @@
+"use open"
+
+// The start that each page entry shares: the global CSS, the color scheme, and the render.
+import "../index.css"
+import { document, getElementById } from "@mochi/web/dom"
+import { initColorScheme } from "./color-scheme"
+
+extern render<E> : VNode -> E -> () = "preact" "render"
+
+export let mountPage : VNode -> () = page => {
+  initColorScheme();
+  // Not "app": an element id is a global name, and the preview reads the global `app`.
+  getElementById(document(), "site")
+    |> Option.mapOr((), root => render(page, root))
+}

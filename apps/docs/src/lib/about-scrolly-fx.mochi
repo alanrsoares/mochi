@@ -1,0 +1,94 @@
+// The scroll effects of the about page. One plate shows for the chapter in view, and the parts
+// of a chapter come in one after the other. A person who asked for less motion gets the right
+// plate at once, and no effect on the text.
+import { document, elementId, selectAll, selectAllIn } from "@mochi/web/dom"
+
+extern type Gsap
+extern type ScrollTrigger
+extern type Media
+extern type Toggle
+extern gsap : Gsap = "gsap" "gsap"
+extern scrollTrigger : ScrollTrigger = "gsap/ScrollTrigger" "ScrollTrigger"
+extern registerPlugin : Gsap -> ScrollTrigger -> () = send "registerPlugin"
+extern matchMedia : Gsap -> Media = send "matchMedia"
+extern addMedia : Media -> string -> (() -> ()) -> () = send "add"
+extern revert : Media -> () = send "revert"
+extern jump<T, V> : Gsap -> T -> V -> () = send "set"
+extern moveTo<T, V> : Gsap -> T -> V -> () = send "to"
+extern moveFrom<T, V> : Gsap -> T -> V -> () = send "from"
+extern createTrigger<V> : ScrollTrigger -> V -> () = send "create"
+extern isActive : Toggle -> bool = get "isActive"
+
+let ease = "power2.out"
+
+let shown = { autoAlpha: 1, scale: 1 }
+let hidden = { autoAlpha: 0, scale: 1.06 }
+
+let showPlate = (plates, isInstant, id) => {
+  let isNext = plate => elementId(plate) == "plate-" ++ id;
+  let next = Array.filter(isNext, plates);
+  let others = Array.filter(plate => !isNext(plate), plates);
+  isInstant
+    ? do {
+      jump(gsap, others, hidden);
+      jump(gsap, next, shown)
+    }
+    : do {
+      moveTo(
+        gsap,
+        others,
+        { autoAlpha: 0, scale: 1.06, duration: 0.45, ease, overwrite: true }
+      );
+      moveTo(
+        gsap,
+        next,
+        { autoAlpha: 1, scale: 1, duration: 0.65, ease, overwrite: true }
+      )
+    }
+}
+
+let start = (sections, plates, isInstant) => {
+  jump(gsap, plates, hidden);
+  jump(gsap, Array.take(1, plates), shown);
+  sections
+    |> Array.forEach(section => {
+      createTrigger(
+        scrollTrigger,
+        {
+          trigger: section,
+          start: "top 55%",
+          end: "bottom 45%",
+          onToggle: toggle =>
+            isActive(toggle)
+              ? showPlate(plates, isInstant, elementId(section))
+              : ()
+        }
+      );
+      isInstant
+        ? ()
+        : moveFrom(
+          gsap,
+          selectAllIn(section, ".about-beat"),
+          {
+            y: 26,
+            autoAlpha: 0,
+            duration: 0.6,
+            ease,
+            stagger: 0.1,
+            scrollTrigger: { trigger: section, start: "top 78%", once: true }
+          }
+        )
+    })
+}
+
+/// Starts the effects. The result ends them.
+export let startAboutScrollFx : () -> () -> () = () => {
+  let sections = selectAll(document(), "section.about-chapter");
+  let plates = selectAll(document(), "img.about-plate");
+  let media = matchMedia(gsap);
+  let startAt = isInstant => () => start(sections, plates, isInstant);
+  registerPlugin(gsap, scrollTrigger);
+  addMedia(media, "(prefers-reduced-motion: reduce)", startAt(true));
+  addMedia(media, "(prefers-reduced-motion: no-preference)", startAt(false));
+  () => revert(media)
+}

@@ -1,0 +1,6 @@
+"use open"
+
+import { mountPage } from "./lib/site"
+import { PlaygroundPage } from "./pages/PlaygroundPage"
+
+mountPage(<PlaygroundPage />)

@@ -3,13 +3,12 @@
 // Scrollytelling body — chapter copy scrolls on the left, one sticky plate
 // crossfades on the right. Copy lives in `lib/about-chapters.mochi`; the GSAP
 // ScrollTrigger choreography (plate swaps, beat reveals, reduced-motion
-// split) lives in `lib/about-scrolly-fx.ts`. This file is layout only.
+// split) lives in `lib/about-scrolly-fx.mochi`. This file is layout only.
 import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
 import { SectionEyebrow } from "../ui/primitives"
 
 import { aboutChapters, SPARK_TALK_URL } from "../lib/about-chapters"
-/// Returns an effect cleanup.
-extern startAboutScrollFx : () -> () -> () = "../lib/about-scrolly-fx" "startAboutScrollFx"
+import { startAboutScrollFx } from "../lib/about-scrolly-fx"
 
 /// Quiet credit under the spark chapter — inspired by, not a retelling of.
 let SparkCredit = props =>
