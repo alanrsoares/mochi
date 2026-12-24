@@ -20,7 +20,8 @@ let reservedNames = [
   "Option",
   "Result",
   "Task",
-  "Str"
+  "Str",
+  "Regex"
 ]
 let redeclarableTypes = ["Option", "Result"]
 

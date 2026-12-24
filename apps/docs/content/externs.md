@@ -65,12 +65,12 @@ extern startTick : (() -> ()) -> number -> () -> () = "./fx" "startTick"
 ## A class
 
 ```mochi
-extern type Regex
+extern type Date
 
-extern regex : string -> string -> Regex = new "RegExp"
-extern matches : Regex -> string -> bool = send "test"
+extern date : number -> Date = new "Date"
+extern year : Date -> number = send "getUTCFullYear"
 
-let a = regex("^tea", "i")->matches("Tea time") // => true
+let a = date(0)->year() // => 1970
 ```
 
 ## Any number of arguments

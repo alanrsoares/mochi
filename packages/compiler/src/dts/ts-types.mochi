@@ -68,6 +68,7 @@ let primitiveTs = name => switch name {
   | "string" => "string"
   | "bool" => "boolean"
   | "unit" => "undefined"
+  | "Regex" => "RegExp"
   | _ => name
 }
 

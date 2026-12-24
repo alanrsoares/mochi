@@ -1396,6 +1396,82 @@ export const _Str_toNumber: (a: string) => Option<number> = (s: any) => {
   const n = Number(s);
   return Number.isNaN(n) ? None : Some(n);
 };
+// The two own fields are what `eq`, `compare` and `show` read: a `RegExp` has none.
+export const _Regex_make: {
+  (a: string): (b: string) => RegExp;
+  (a: string, b: string): RegExp;
+} = _curry(2, (pattern: any, flags: any) =>
+  Object.assign(new RegExp(pattern, flags), { pattern, options: flags }),
+);
+export const _Regex_parse: {
+  (a: string): (b: string) => Result<RegExp, { name: string; message: string }>;
+  (a: string, b: string): Result<RegExp, { name: string; message: string }>;
+} = _curry(2, (pattern: any, flags: any) => _try(() => _Regex_make(pattern, flags)));
+// `search` starts at 0, and `test` starts where the last call with `g` ended.
+export const _Regex_test: {
+  (a: RegExp): (b: string) => boolean;
+  (a: RegExp, b: string): boolean;
+} = _curry(2, (r: any, s: any) => s.search(r) >= 0);
+export const _regexMatch = (m: any): { text: string; index: number; groups: Option<string>[] } => ({
+  text: m[0],
+  index: m.index,
+  groups: m.slice(1).map(_opt),
+});
+// Without `g`, JavaScript stops at the first match.
+export const _regexAll = (r: any, s: any): any[] => [
+  ...s.matchAll(r.global ? r : new RegExp(r.source, `${r.flags}g`)),
+];
+export const _Regex_findAll: {
+  (a: RegExp): (b: string) => { text: string; index: number; groups: Option<string>[] }[];
+  (a: RegExp, b: string): { text: string; index: number; groups: Option<string>[] }[];
+} = _curry(2, (r: any, s: any) => _regexAll(r, s).map(_regexMatch));
+export const _Regex_find: {
+  (a: RegExp): (b: string) => Option<{ text: string; index: number; groups: Option<string>[] }>;
+  (a: RegExp, b: string): Option<{ text: string; index: number; groups: Option<string>[] }>;
+} = _curry(2, (r: any, s: any) => {
+  const at = s.search(r);
+  if (at < 0) return None;
+  // A sticky copy matches at `at` and still sees the text before it.
+  const y = new RegExp(r.source, `${r.flags.replace(/[gy]/g, "")}y`);
+  y.lastIndex = at;
+  return Some(_regexMatch(y.exec(s)));
+});
+export const _Regex_replaceWith: {
+  (
+    a: RegExp,
+  ): (
+    b: (a: { text: string; index: number; groups: Option<string>[] }) => string,
+  ) => (c: string) => string;
+  (
+    a: RegExp,
+  ): (
+    b: (a: { text: string; index: number; groups: Option<string>[] }) => string,
+    c: string,
+  ) => string;
+  (
+    a: RegExp,
+    b: (a: { text: string; index: number; groups: Option<string>[] }) => string,
+  ): (c: string) => string;
+  (
+    a: RegExp,
+    b: (a: { text: string; index: number; groups: Option<string>[] }) => string,
+    c: string,
+  ): string;
+} = _curry(3, (r: any, f: any, s: any) => {
+  let out = "";
+  let end = 0;
+  for (const m of _regexAll(r, s)) {
+    out += s.slice(end, m.index) + f(_regexMatch(m));
+    end = m.index + m[0].length;
+  }
+  return out + s.slice(end);
+});
+export const _Regex_replace: {
+  (a: RegExp): (b: string) => (c: string) => string;
+  (a: RegExp): (b: string, c: string) => string;
+  (a: RegExp, b: string): (c: string) => string;
+  (a: RegExp, b: string, c: string): string;
+} = _curry(3, (r: any, repl: any, s: any) => _Regex_replaceWith(r, () => repl, s));
 export const _Task_of: <A, B>(a: A) => () => Promise<Result<A, B>> = (x: any) => () =>
   Promise.resolve(Ok(x));
 export const _Task_fail: <A, B>(a: A) => () => Promise<Result<B, A>> = (e: any) => () =>

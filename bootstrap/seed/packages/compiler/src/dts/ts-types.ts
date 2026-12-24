@@ -170,7 +170,9 @@ const primitiveTs: (name: string) => string = (name: string) =>
               ? "boolean"
               : _v === "unit"
                 ? "undefined"
-                : name)(name);
+                : _v === "Regex"
+                  ? "RegExp"
+                  : name)(name);
 const namesOf = (ts: Ty[], env: TsEnv): string =>
   _Str_join(
     ", ",

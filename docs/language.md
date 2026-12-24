@@ -374,6 +374,22 @@ on it ([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
   (`() => Promise<Result<A, E>>` at runtime). Not a tagged variant; not
   switchable. See [Task](#task) below.
 
+## Regex
+
+`Regex` is a JavaScript regular expression, with its functions under `Regex.*`
+([ADR 0279](adr/0279-regular-expressions-in-the-prelude.md)). A match is
+`{ text: string, index: number, groups: [Option<string>] }`.
+
+| Member | Type | Role |
+|---|---|---|
+| `Regex.make` | `string -> string -> Regex` | pattern and flags; throws on a wrong pattern |
+| `Regex.parse` | `string -> string -> Result<Regex, HostError>` | the same, for a pattern that is input |
+| `Regex.test` | `Regex -> string -> bool` | has a match |
+| `Regex.find` | `Regex -> string -> Option<Match>` | the first match |
+| `Regex.findAll` | `Regex -> string -> [Match]` | each match, with or without `g` |
+| `Regex.replace` | `Regex -> string -> string -> string` | each match; `$` has no meaning in the text |
+| `Regex.replaceWith` | `Regex -> (Match -> string) -> string -> string` | each match, by a function |
+
 ## Task
 
 Async without `async`/`await`. A `Task<A, E>` is an ordinary value: building one runs
