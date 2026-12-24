@@ -11,7 +11,6 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 export default defineConfig({
   plugins: [
     mochiPlugin({
-      jsxPragmaHeader: 'import { h } from "preact";\n',
       plugins: snakeVendorPlugins,
     }),
     preact(),

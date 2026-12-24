@@ -1,4 +1,0 @@
-/// The Lucide icons, from the host. The path is relative to this file.
-export type IconProps = { name: string, className: string }
-
-export extern Icon : IconProps -> VNode = "../components/Icon" "Icon"

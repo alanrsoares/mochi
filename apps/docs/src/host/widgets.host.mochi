@@ -1,3 +1,0 @@
-/// The playground is still a TSX component, so a page takes it through this extern.
-/// It has no props. The path is relative to this file.
-export extern Playground<A> : A = "../components/Playground" "Playground"

@@ -1,17 +1,19 @@
 "use open"
 
+// This module imports `h` itself, so `<></>` would make a `<fragment>` element here.
+extern Nothing<P> : P -> VNode = "preact" "Fragment"
 extern h<A> : A = "preact" "h"
 
-/// Empty fragment sentinel for absent nodes.
-export let empty : VNode = <></>
+/// The node that shows nothing.
+export let empty : VNode = <Nothing />
 
-/// Render `node` when `cond` is true, otherwise empty fragment.
+/// Render `node` when `cond` is true, otherwise nothing.
 export let when = (cond, node) => cond ? node : empty
 
-/// Render `node` when `cond` is false, otherwise empty fragment.
+/// Render `node` when `cond` is false, otherwise nothing.
 export let unless = (cond, node) => cond ? empty : node
 
-/// Render an Option value with `renderFn`, otherwise empty fragment.
+/// Render an Option value with `renderFn`, otherwise nothing.
 export let renderOption = (opt, renderFn) => switch opt {
   | Some(val) => renderFn(val)
   | None => empty

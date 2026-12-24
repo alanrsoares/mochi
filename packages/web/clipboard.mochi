@@ -1,0 +1,15 @@
+/// The clipboard.
+
+extern type Navigator
+extern type Clipboard
+extern type Window
+extern self : Window = global "globalThis"
+
+extern navigatorOf : Window -> Navigator = get "navigator"
+extern clipboardOf : Navigator -> Clipboard = get "clipboard"
+extern writeText : Clipboard -> string -> Promise<()> = send "writeText"
+
+/// Copies `text`. It is an error when the browser refuses, or when the page has no https and
+/// so has no clipboard.
+export let copyText : string -> Task<(), HostError> = text =>
+  Task.fromPromise(() => clipboardOf(navigatorOf(self))->writeText(text))

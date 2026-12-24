@@ -1,8 +1,7 @@
 "use open"
 
 // Full-viewport playground shell — ReScript try IA, mochi chrome.
-// Playground stays TSX (compile / hooks / imperative preview host).
-import { Playground } from "../host/widgets.host"
+import { Playground } from "../components/Playground"
 import { SiteHeader } from "../components/SiteChrome"
 
 export type Props = {}

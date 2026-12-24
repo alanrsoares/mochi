@@ -1,0 +1,73 @@
+"use open"
+
+// The preview of the program. Its host element stays on the page, because the program draws
+// into it and not Preact.
+import { hookDeps2, useLayoutEffect, useRef } from "@mochi/plugin-preact/hooks"
+import { refElement } from "@mochi/web/dom"
+import { markedRun } from "../lib/playground/session"
+
+/// `js` is "" when there is nothing to show, and `note` tells why.
+export type Props = {
+  js: string,
+  isActive: bool,
+  problemCount: number,
+  note: string,
+  onProblems: () -> ()
+}
+
+extern renderPreview<E> : E -> string -> () = "../lib/playground/preview" "renderPreview"
+extern clearPreview<E> : E -> () = "../lib/playground/preview" "clearPreview"
+
+export let LivePreview : Props -> VNode = props =>
+  let hostRef = useRef(()) in
+  let count = props.problemCount in
+    do {
+      useLayoutEffect(
+        () => switch refElement(hostRef) {
+          | None => () => ()
+          | Some(el) => do {
+              props.isActive && props.js != ""
+                ? markedRun(() => renderPreview(el, props.js))
+                : clearPreview(el);
+              () => clearPreview(el)
+            }
+        },
+        hookDeps2(props.isActive, props.js)
+      );
+      <div className={props.isActive ? "block" : "hidden"}>
+        <div className="border-line border-b px-4 py-4 sm:px-6">
+          <h2 className="font-semibold text-sm">Live preview</h2>
+          <p className="mt-1 text-mute text-xs">
+            The UI bound to <code>app</code>, including Task results.
+          </p>
+        </div>
+        {count > 0
+          ? <div className="space-y-3 px-4 py-6 sm:px-6">
+            <p className="font-semibold text-sm">
+              Fix the source to see its result.
+            </p>
+            <button
+              type="button"
+              className="text-fur-deep text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-fur"
+              onClick={_ => props.onProblems()}
+            >
+              {"View "
+                ++ show(count)
+                ++ (count == 1 ? " problem" : " problems")}
+            </button>
+          </div>
+          : props.js == ""
+          ? <p className="px-4 py-6 text-mute text-sm" role="status">
+            {props.note}
+          </p>
+          : ""}
+        <section
+          ref={hostRef}
+          className={props.js == ""
+            ? "hidden"
+            : "min-h-48 overflow-auto bg-foam p-4 sm:p-6"}
+          ariaLabel="Live preview"
+          ariaLive="polite"
+        />
+      </div>
+    }

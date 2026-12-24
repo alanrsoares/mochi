@@ -1,7 +1,7 @@
 "use open"
 
 // The header and the footer that every page has.
-import { Icon } from "../host/icon.host"
+import { Icon } from "./Icon"
 import { logoUrl, siteHrefs } from "../lib/site-hrefs"
 import { NavLink } from "../ui/primitives"
 import { ColorSchemeToggle } from "./ColorSchemeToggle"

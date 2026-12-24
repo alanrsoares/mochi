@@ -1,10 +1,9 @@
-/// The document, its elements and the keyboard.
+/// The document, its elements and their events.
 
 extern type Document
 extern type Element
-extern type InputElement
 extern type Style
-extern type KeyEvent
+extern type Event
 extern type Window
 // `globalThis` is always there, and each function reads it at the call. So the import works
 // without a browser, and a spec can put a fake in place.
@@ -14,7 +13,20 @@ extern documentOf : Window -> Document = get "document"
 export let document = () => documentOf(self)
 
 export extern getElementById : Document -> string -> Option<Element> = nullable send "getElementById"
-export extern inputValue : InputElement -> string = get "value"
+/// The element in a hook ref. It is `None` while the element is not on the page.
+export extern refElement<R> : R -> Option<Element> = nullable get "current"
+export extern focus : Element -> () = send "focus"
+export extern scrollTop : Element -> number = get "scrollTop"
+export extern setScrollTop : Element -> number -> () = set "scrollTop"
+export extern scrollLeft : Element -> number = get "scrollLeft"
+export extern setScrollLeft : Element -> number -> () = set "scrollLeft"
+export extern clientHeight : Element -> number = get "clientHeight"
+
+/// The text of an `<input>`, a `<select>` or a `<textarea>`.
+export extern inputValue : Element -> string = get "value"
+export extern selectionStart : Element -> number = get "selectionStart"
+export extern selectionEnd : Element -> number = get "selectionEnd"
+export extern selectText : Element -> number -> number -> () = send "setSelectionRange"
 
 /// The `<html>` element.
 export extern rootElement : Document -> Element = get "documentElement"
@@ -22,14 +34,25 @@ export extern setAttribute : Element -> string -> string -> () = send "setAttrib
 export extern styleOf : Element -> Style = get "style"
 export extern setProperty : Style -> string -> string -> () = send "setProperty"
 
-extern onKey : Document -> string -> (KeyEvent -> ()) -> () = send "addEventListener"
-extern offKey : Document -> string -> (KeyEvent -> ()) -> () = send "removeEventListener"
-extern keyOf : KeyEvent -> string = get "key"
+/// The element that has the listener.
+export extern eventElement : Event -> Element = get "currentTarget"
+export extern preventDefault : Event -> () = send "preventDefault"
+export extern keyOf : Event -> string = get "key"
+export extern hasShift : Event -> bool = get "shiftKey"
+extern hasControl : Event -> bool = get "ctrlKey"
+extern hasMeta : Event -> bool = get "metaKey"
+/// Control, or Command on a Mac.
+export let hasCommand = event => hasControl(event) || hasMeta(event)
+
+extern listen : Document -> string -> (Event -> ()) -> () = send "addEventListener"
+extern unlisten : Document -> string -> (Event -> ()) -> () = send "removeEventListener"
+
+/// Runs `run` with the event of each key, until the cleanup runs.
+export let onKeyEvent : Document -> (Event -> ()) -> () -> () = (doc, run) => {
+  listen(doc, "keydown", run);
+  () => unlisten(doc, "keydown", run)
+}
 
 /// Runs `run` with the key in lower case, until the cleanup runs.
 export let onKeyDown : Document -> (string -> ()) -> () -> () = (doc, run) =>
-  let listener = event => run(Str.toLower(keyOf(event))) in
-    do {
-      onKey(doc, "keydown", listener);
-      () => offKey(doc, "keydown", listener)
-    }
+  onKeyEvent(doc, event => run(Str.toLower(keyOf(event))))

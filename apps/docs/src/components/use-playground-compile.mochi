@@ -1,0 +1,74 @@
+"use open"
+
+// The compile of the playground: it starts one after each edit when auto-run is on, and only
+// the result of the last one counts.
+import {
+  hookDeps,
+  hookDeps0,
+  setRef,
+  useEffect,
+  useLazyState,
+  useRef,
+  useState
+} from "@mochi/plugin-preact/hooks"
+import { after } from "@mochi/web/time"
+import { Emit } from "../lib/playground/compile.mochi"
+import { Failure, Problem } from "../lib/playground/problem.mochi"
+
+/// `emit` and `source` are of the last compile that worked, and only until one fails.
+export type Compile = {
+  emit: Option<Emit>,
+  source: Option<string>,
+  problems: [Problem],
+  ms: Option<number>,
+  isBusy: bool
+}
+
+extern type Compiler
+extern createPlaygroundCompiler : () -> Compiler = "../lib/playground/compiler" "createPlaygroundCompiler"
+extern compile : Compiler -> string -> Task<Emit, Failure> = send "compile"
+extern dispose : Compiler -> () = send "dispose"
+
+let COMPILE_DEBOUNCE_MS = 280
+
+let idle : Compile = {
+  emit: None,
+  source: None,
+  problems: [],
+  ms: None,
+  isBusy: false
+}
+
+let worked = (source, emit: Emit) =>
+  { ...idle, emit: Some(emit), source: Some(source), ms: Some(emit.ms) }
+
+let failed = (failure: Failure) =>
+  { ...idle, problems: failure.problems, ms: Some(failure.ms) }
+
+export let usePlaygroundCompile = (code, autoRun, bootstrapped) =>
+  let (compiler, _) = useLazyState(() => createPlaygroundCompiler()) in
+  let (state, setState) = useState(idle) in
+  let seq = useRef(0) in
+  let evaluate = source =>
+    let own = seq.current + 1 in
+      do {
+        setRef(seq, own);
+        setState(last => { ...last, isBusy: true });
+        compile(compiler, source)
+          |> Task.map(worked(source))
+          |> Task.recover(failure => Task.of(failed(failure)))
+          |> Task.map(next => seq.current == own ? setState(next) : ())
+          |> Task.run
+          |> ignore
+      } in
+    do {
+      useEffect(() => () => dispose(compiler), hookDeps0());
+      useEffect(
+        () =>
+          bootstrapped && autoRun
+            ? after(COMPILE_DEBOUNCE_MS, () => evaluate(code))
+            : () => (),
+        hookDeps(autoRun, bootstrapped, code)
+      );
+      { state, evaluate }
+    }

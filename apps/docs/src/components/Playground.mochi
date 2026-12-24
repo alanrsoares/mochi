@@ -1,0 +1,268 @@
+"use open"
+
+// The playground: the source on the left, and its result on the right. On a phone, one of the
+// two shows at a time.
+import {
+  hookDeps1,
+  useEffect,
+  useLazyState,
+  useState
+} from "@mochi/plugin-preact/hooks"
+import { copyText } from "@mochi/web/clipboard"
+import {
+  document,
+  eventElement,
+  hasCommand,
+  inputValue,
+  keyOf,
+  onKeyEvent,
+  preventDefault
+} from "@mochi/web/dom"
+import { pageUrl } from "@mochi/web/location"
+import { mediaMatches } from "@mochi/web/media"
+import { after, requestFrame } from "@mochi/web/time"
+import { Emit } from "../lib/playground/compile.mochi"
+import { presetEntries } from "../lib/playground/presets"
+import { Problem } from "../lib/playground/problem.mochi"
+import {
+  persistAutorun,
+  readAutorun,
+  takeUnfinishedRun
+} from "../lib/playground/session"
+import { formatStatus } from "../lib/playground/status"
+import { PaneTab } from "../ui/primitives"
+import { EditorSplitter } from "./EditorSplitter"
+import { GeneratedCode } from "./GeneratedCode"
+import { Icon } from "./Icon"
+import { LivePreview } from "./LivePreview"
+import { PlaygroundProblems } from "./PlaygroundProblems"
+import { PlaygroundExamples, PlaygroundRight } from "./PlaygroundRight"
+import { PlaygroundView } from "./PlaygroundView"
+import { ResultTabs, tabId } from "./ResultTabs"
+import { usePlaygroundCompile } from "./use-playground-compile"
+import { usePlaygroundEditor } from "./use-playground-editor"
+import { usePlaygroundSource } from "./use-playground-source"
+
+extern type Diagnostic
+extern format : Task<string -> Result<string, [Diagnostic]>, HostError> = lazy "@mochi/dx/format" "format"
+extern toFixed : number -> number -> string = send "toFixed"
+
+/// A message over the result.
+let Notice = props =>
+  <p role="status" className="border-line border-b bg-peach px-4 py-3 text-sm">
+    {props.text}
+  </p>
+
+export let Playground = _ =>
+  let source = usePlaygroundSource() in
+  let code = source.code in
+  let (unfinished, _) = useLazyState(takeUnfinishedRun) in
+  let (autoRun, setAutoRun) = useLazyState(() =>
+    !unfinished && readAutorun()) in
+  let compiler = usePlaygroundCompile(code, autoRun, source.bootstrapped) in
+  let state = compiler.state in
+  let (tab, setTab) = useState("preview") in
+  let (target, setTarget) = useState("js") in
+  let (isShared, setIsShared) = useState(false) in
+  let (isFormatted, setIsFormatted) = useState(false) in
+  let (percent, setPercent) = useState(50) in
+  let (pane, setPane) = useState("code") in
+  let problemCount = Array.length(state.problems) in
+  let errorSpans = state.problems
+    |> filter((p: Problem) => p.where != "")
+    |> map((p: Problem) => { start: p.start, end: p.end }) in
+  let editor = usePlaygroundEditor(code, source.setCode, errorSpans) in
+  let formatCode = () =>
+    format
+      |> Task.map(run => switch run(code) {
+        | Err(_) => ()
+        | Ok(text) => do {
+            source.setCode(text);
+            setIsFormatted(true);
+            after(1800, () => setIsFormatted(false)) |> ignore
+          }
+      })
+      |> Task.run
+      |> ignore in
+  let share = () =>
+    source.syncShareUrl(code)
+      |> Task.andThen(_ => copyText(pageUrl()) |> Task.mapErr(e => e.message))
+      |> Task.map(_ => {
+        setIsShared(true);
+        after(2000, () => setIsShared(false)) |> ignore
+      })
+      |> Task.run
+      |> ignore in
+  let run = () => {
+    compiler.evaluate(code);
+    mediaMatches("(min-width: 1024px)") ? () : setPane("result")
+  } in
+  let openPreset = event =>
+    let key = inputValue(eventElement(event)) in
+    let preset = Array.find(((id, _)) => id == key, presetEntries)
+      |> Option.map(((_, p)) => p.code) in
+      switch Option.isSome(preset) ? preset : source.draft {
+        | None => ()
+        | Some(next) => do {
+            source.replaceCode(next);
+            setTab("preview");
+            setPane("result")
+          }
+      } in
+  let goToProblem = (problem: Problem) => {
+    setPane("code");
+    // After the render that shows the editor on a phone.
+    requestFrame(_ => editor.goTo(problem.start, problem.end)) |> ignore
+  } in
+  let onKey = event =>
+    hasCommand(event)
+      ? switch Str.toLower(keyOf(event)) {
+        | "e" => do {
+            preventDefault(event);
+            compiler.evaluate(code)
+          }
+        | "enter" => do {
+            preventDefault(event);
+            compiler.evaluate(code)
+          }
+        | "s" => do {
+            preventDefault(event);
+            formatCode()
+          }
+        | _ => ()
+      }
+      : () in
+  let isOk = problemCount == 0 in
+  let status = switch state.ms {
+    | None => formatStatus(state.isBusy, { ok: isOk })
+    | Some(ms) => formatStatus(
+        state.isBusy,
+        { timing: toFixed(ms, 1), ok: isOk }
+      )
+  } in
+  let noteOr = text => state.isBusy ? "Compiling your source…" : text in
+  let isStale = Option.mapOr(
+    false,
+    compiled => compiled != code,
+    state.source
+  ) in
+  let paneTab = (id, icon, label) =>
+    <PaneTab
+      className="flex justify-center"
+      role="tab"
+      aria-selected={pane == id}
+      onClick={_ => setPane(id)}
+      $active={pane == id ? "on" : "off"}
+    >
+      {icon}
+      {label}
+    </PaneTab> in
+  let shown = id => pane == id ? "flex" : "hidden" in
+  let presetKey = Array.find(((_, p)) => p.code == code, presetEntries)
+    |> Option.mapOr("", ((key, _)) => key) in
+  let result = <>
+    {unfinished && Option.isNone(state.ms)
+      ? <Notice
+        text="This program did not finish the last time, so auto-run is off. Look for a loop that has no end, then select Run."
+      />
+      : ""}
+    {isStale
+      ? <Notice
+        text={autoRun
+          ? "Updating this result…"
+          : "Source changed. Run to update this result."}
+      />
+      : ""}
+    <LivePreview
+      js={Option.mapOr("", (emit: Emit) => emit.js, state.emit)}
+      isActive={tab == "preview"}
+      problemCount={problemCount}
+      note={noteOr("Run your source to see its result.")}
+      onProblems={() => setTab("problems")}
+    />
+    {tab == "code"
+      ? <GeneratedCode
+        emit={state.emit}
+        format={target}
+        onFormat={setTarget}
+        note={noteOr(
+          isOk
+            ? "Run your source to generate code."
+            : "Generated code is unavailable until the source compiles."
+        )}
+      />
+      : tab == "problems"
+      ? <PlaygroundProblems
+        problems={state.problems}
+        hasRun={Option.isSome(state.ms)}
+        onSelect={goToProblem}
+      />
+      : ""}
+  </> in
+    do {
+      useEffect(() => persistAutorun(autoRun), hookDeps1(autoRun));
+      useEffect(() => onKeyEvent(document(), onKey), hookDeps1(code));
+      <PlaygroundView
+        autoRun={autoRun}
+        formatNotice={isFormatted}
+        shareCopied={isShared}
+        compiling={state.isBusy}
+        statusState={status.state}
+        statusText={status.text}
+        onToggleAutoRun={() => setAutoRun(!autoRun)}
+        onRun={run}
+        onFormat={formatCode}
+        onShare={share}
+        body={<>
+          <div
+            className="grid shrink-0 grid-cols-2 border-line border-b-2 bg-peach lg:hidden"
+            role="tablist"
+            ariaLabel="Editor or result"
+          >
+            {paneTab(
+              "code",
+              <Icon name="code" className="size-3.5 shrink-0" />,
+              "Code"
+            )}
+            {paneTab(
+              "result",
+              <Icon name="panel-right" className="size-3.5 shrink-0" />,
+              "Result"
+            )}
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <div
+              className={shown("code")
+                ++ " min-h-0 min-w-0 flex-1 flex-col border-line lg:flex lg:w-(--split) lg:flex-none lg:border-r-2"}
+              style={"--split: " ++ show(percent) ++ "%"}
+            >
+              {editor.view}
+            </div>
+            <EditorSplitter percent={percent} onPercent={setPercent} />
+            <div
+              className={shown("result") ++ " min-h-0 min-w-0 flex-1 lg:flex"}
+            >
+              <PlaygroundRight
+                tabs={<ResultTabs
+                  active={tab}
+                  problemCount={problemCount}
+                  onSelect={setTab}
+                />}
+                labelledBy={tabId(tab)}
+                examples={<PlaygroundExamples
+                  hasDraft={Option.isSome(source.draft)}
+                  onPreset={openPreset}
+                  presetKey={presetKey}
+                  presetOptions={map(
+                    ((key, p)) =>
+                      <option key={key} value={key}>{p.name}</option>,
+                    presetEntries
+                  )}
+                />}
+                pane={result}
+              />
+            </div>
+          </div>
+        </>}
+      />
+    }

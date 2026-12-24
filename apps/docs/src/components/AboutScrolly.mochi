@@ -8,10 +8,8 @@ import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
 import { SectionEyebrow } from "../ui/primitives"
 
 import { aboutChapters, SPARK_TALK_URL } from "../lib/about-chapters"
-// The type of the cleanup is `A`, not `() -> ()`: the arity of an extern counts every
-// arrow, so an arrow here would make the call a partial application (issue #324).
 /// Returns an effect cleanup.
-extern startAboutScrollFx<A> : () -> A = "../lib/about-scrolly-fx" "startAboutScrollFx"
+extern startAboutScrollFx : () -> () -> () = "../lib/about-scrolly-fx" "startAboutScrollFx"
 
 /// Quiet credit under the spark chapter — inspired by, not a retelling of.
 let SparkCredit = props =>
