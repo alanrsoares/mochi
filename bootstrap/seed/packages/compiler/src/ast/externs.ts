@@ -254,25 +254,27 @@ const wordsErr$ = (words: string[], modName: string, te: TypeExpr): Option<strin
         ) as Option<string>)
       : kind === "meta" && arrowArity(te) > 0
         ? (Some("'meta' reads a value, so its type cannot be a function") as Option<string>)
-        : _Array_contains("curried", words) && kind !== ""
-          ? (Some(
-              "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
-            ) as Option<string>)
-          : _Option_match(
-              value,
-              () =>
-                Some(
-                  "'try' needs a signature that returns Result<T, HostError>, where T is what the host returns",
-                ) as Option<string>,
-              (te1) =>
-                _Array_contains("nullable", words) && !isOption(te1)
-                  ? (Some(
-                      tried
-                        ? "'try nullable' needs a signature that returns Result<Option<T>, HostError>"
-                        : "'nullable' needs a signature that returns Option<T>",
-                    ) as Option<string>)
-                  : (None as Option<string>),
-            );
+        : kind === "new" && arrowArity(te) === 0
+          ? (Some("'new' needs the type of a function, like () -> Date") as Option<string>)
+          : _Array_contains("curried", words) && kind !== ""
+            ? (Some(
+                "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
+              ) as Option<string>)
+            : _Option_match(
+                value,
+                () =>
+                  Some(
+                    "'try' needs a signature that returns Result<T, HostError>, where T is what the host returns",
+                  ) as Option<string>,
+                (te1) =>
+                  _Array_contains("nullable", words) && !isOption(te1)
+                    ? (Some(
+                        tried
+                          ? "'try nullable' needs a signature that returns Result<Option<T>, HostError>"
+                          : "'nullable' needs a signature that returns Option<T>",
+                      ) as Option<string>)
+                    : (None as Option<string>),
+              );
 };
 /**
  * Why an extern with these words and this host cannot have the signature `te`,

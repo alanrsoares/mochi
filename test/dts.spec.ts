@@ -128,6 +128,7 @@ test.each([
   ['abs : number -> number = global "Math" "abs"', "(a: number) => number"],
   ['pow : number -> number -> number = global "Math" "pow"', CURRY],
   ['join : number -> number -> number = curried "./host" "join"', CURRY],
+  ['part : number -> number -> number = curried "./host" "default"', CURRY],
   ['same<A> : A -> A -> bool = "./host" "same"', "<A>(a: A, b: A) => boolean"],
   // A `()` is a call of its own, and a `get` takes its receiver only (ADR 0267).
   ['timer : string -> () -> number = "./host" "timer"', "(a: string) => () => number"],
@@ -152,6 +153,28 @@ test.each([
 ])("an exported extern declares its calls: %s", (extern, type) => {
   const name = extern.split(/[ <]/)[0];
   expect(dts(`export extern ${extern}`)).toEndWith(`export declare const ${name}: ${type};`);
+});
+
+test("an alias of a function type does not hide a call", () => {
+  const src = `type Unary = (number -> number)
+export extern abs : number -> number = global "Math" "abs"
+export let add = (x: number, y: number) => x + y
+export let twice = (f: Unary) => (x: number) => f(f(x))
+export let pick = (b: bool) => b ? abs : abs`;
+  expect(dts(src).split("\n").slice(-4)).toEqual([
+    "export declare const abs: (a: number) => number;",
+    "export declare const add: _Curry<[x: number, y: number], number>;",
+    "export declare const twice: _Curry<[f: Unary, x: number], number>;",
+    "export declare const pick: (b: boolean) => Unary;",
+  ]);
+});
+
+test("the parameters of a long extern have legal names", () => {
+  const sig = `${"number -> ".repeat(28)}number`;
+  for (const name of ["big", "default"])
+    expect(dts(`export extern big : ${sig} = "./host" "${name}"`)).toContain(
+      "z: number, t26: number, t27: number",
+    );
 });
 
 test("an exported extern keeps its doc comment and its place", () => {

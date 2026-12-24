@@ -526,7 +526,8 @@ extern setTitle : Document -> string -> () = set "title"
 extern date : number -> Date = new "Date"
 ```
 
-`send`, `get`, and `set` take the JS receiver as their first argument. The existing
+`send`, `get`, and `set` take the JS receiver as their first argument. `new` needs the type of a
+function, so a class with no arguments is `() -> Date`. The existing
 `extern f : T = "module" "export"` form remains the module-import convention.
 
 A signature always describes **mochi-side usage**, so `a -> (b -> c)` and `a -> b -> c`

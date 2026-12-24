@@ -51,6 +51,9 @@ let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 /// `A`, `B`, … then `T26`, `T27`, … past the alphabet.
 export let letterAt = i => Option.unwrapOr("T${show(i)}", Str.get(i, letters))
 
+/// The name of a parameter that has none: `a`, `b`, … then `t26`, `t27`, ….
+export let paramLetter = i => Str.toLower(letterAt(i))
+
 /// Generic names for both type and row variables. The fresh supply is shared,
 /// so the two lists have no colliding ids.
 export let genericNames = sc =>
@@ -220,7 +223,7 @@ let tsArrow = (fromT, toT, env: TsEnv) =>
 
 let tsArrowParams = (fromT, toT, env: TsEnv, i, params) =>
   let params1 = Array.append(
-    "${Str.fromCode(97 + i)}: ${tsOfRaw(fromT, env)}",
+    "${paramLetter(i)}: ${tsOfRaw(fromT, env)}",
     params
   ) in
     switch toT {

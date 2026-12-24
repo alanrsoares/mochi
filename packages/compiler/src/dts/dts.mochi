@@ -14,8 +14,7 @@ import {
   conventionOf,
   firstCallArity,
   packageSpec,
-  takesUnit,
-  wrapsResult
+  takesUnit
 } from "../ast/externs.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
@@ -33,7 +32,7 @@ import {
 } from "../infer/types.mochi"
 import { jsDoc } from "../codegen/decls.mochi"
 import { foldAliasesAt } from "../infer/schemes.mochi"
-import { genericNames } from "./ts-types.mochi"
+import { genericNames, paramLetter } from "./ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { importedTypes } from "../infer/type-scope.mochi"
 import * as TypeScope from "../infer/type-scope.mochi"
@@ -249,7 +248,7 @@ let requiresComment = sc =>
 /// Whether an extern is a default import with no wrapper. Its host takes all of its
 /// arguments in one call (ADR 0009).
 let isRawDefault = (modName, imported, words) =>
-  imported == "default" && conventionOf(modName) == None && !wrapsResult(words)
+  imported == "default" && conventionOf(modName) == None && words == []
 
 /// An exported extern as a `let` with the same first call, so that both print one
 /// way. A host that takes `()` gives a lambda with no parameters, and a host value
@@ -261,7 +260,7 @@ let externAsLet = (s, env: Map<string, Schemes.Scheme>) => switch s {
       sp
     ) in
     let params = Array.range(0, firstCallArity(modName, te))
-      |> map(i => Ast.LPName(Str.fromCode(97 + i), None)) in
+      |> map(i => Ast.LPName(paramLetter(i), None)) in
     let concrete = Map.get(name, env) |> Option.exists(sc => sc.vars == []) in
     let flat = Array.length(
       params
@@ -271,6 +270,26 @@ let externAsLet = (s, env: Map<string, Schemes.Scheme>) => switch s {
       : Ast.ELambda(takesUnit(te) ? [] : params, host, sp) in
       Ast.SLet(name, nameSpan, None, value, true, doc, sp)
   | _ => s
+}
+
+/// `ty` with `fold` on each parameter and on the result. The arrows of the written
+/// lambdas stay, because an alias of a function type would hide a call.
+let foldCalls = (ty, value, fold) => switch value {
+  | Ast.ELambda(params, body, _) => foldParams(
+      ty,
+      params == [] ? 1 : Array.length(params),
+      body,
+      fold
+    )
+  | _ => fold(ty)
+}
+
+let foldParams = (ty, n, body, fold) => switch ty {
+  | TyFn(from, to) when n > 0 => TyFn(
+      fold(from),
+      foldParams(to, n - 1, body, fold)
+    )
+  | _ => foldCalls(ty, body, fold)
 }
 
 /// `export declare const` per top-level binding that has an inferred scheme.
@@ -307,7 +326,8 @@ let bindingDeclsFrom = (stmts, env, aliases: Map<string, Schemes.AliasInfo>, key
                         {
                           vars: sc.vars,
                           rvars: sc.rvars,
-                          ty: foldAliasesAt(ty, keys, aliases)
+                          ty: foldCalls(ty, value, t =>
+                            foldAliasesAt(t, keys, aliases))
                         },
                         value,
                         recs,
