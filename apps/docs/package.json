@@ -16,6 +16,7 @@
     "@onrails/pattern": "^0.3.5",
     "@onrails/result": "^0.4.2",
     "@mochi/dx": "workspace:*",
+    "@mochi/node": "workspace:*",
     "@mochi/plugin-preact": "workspace:*",
     "@mochi/plugin-re-reduced": "workspace:*",
     "@mochi/plugin-styled-cva": "workspace:*",

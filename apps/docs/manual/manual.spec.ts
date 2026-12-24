@@ -5,6 +5,7 @@ import { type Fence, fenceSlot, renderMarkdown } from "./markdown.mochi";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
 import { nameProblems, preludeRows } from "./prelude.mochi";
 import { claimsOf, fileProblems, sampleOf } from "./samples.mochi";
+import { problemsIn } from "./site.mochi";
 
 const mochi = (code: string, language = "mochi") => runTask(sampleOf("/", { language, code }));
 const problemsOf = (fences: Fence[]) => runTask(fileProblems(fences));
@@ -112,4 +113,19 @@ test("a prelude name with no entry, or with two, is a problem", () => {
   expect(nameProblems([{ language: "prelude", code: "map A.\nmap B." }])).toContain(
     'a second entry for "map"',
   );
+});
+
+test("a link to no page or heading is a problem, after the problems of the text", () => {
+  const page = { path: "", html: "", problems: [] };
+  expect(
+    problemsIn([
+      { ...page, name: "a", ids: ["x"], links: ["b", "b#y", "#x"] },
+      { ...page, name: "b", ids: ["y"], links: ["a#y", "#x", "c"], problems: ["bad"] },
+    ]),
+  ).toEqual([
+    "content/b.md: bad",
+    'content/b.md: no page "a#y"',
+    'content/b.md: no page "#x"',
+    'content/b.md: no page "c"',
+  ]);
 });
