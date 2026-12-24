@@ -31,7 +31,6 @@ import {
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
-  _Str_fromCode,
   _Str_join,
   _compare,
   _compareFieldNames,
@@ -67,7 +66,7 @@ import {
   reduce,
 } from "@mochi/compiler/runtime";
 
-import { letterAt, plainEnv, tsOf } from "../dts/ts-types";
+import { letterAt, paramLetter, plainEnv, tsOf } from "../dts/ts-types";
 import {
   isUnit,
   RowExtend,
@@ -165,7 +164,7 @@ const hostParts = (t: Ty, arity: number): { head: string; params: HostParam[]; r
   return (([args, ret]: [Ty[], Ty]) => ({
     head: _Map_size(names) === 0 ? "" : `<${_Str_join(", ", _Map_values(names))}>`,
     params: args.reduce((acc: HostParam[], a: Ty) => {
-      const name: string = _Str_fromCode(97 + length(acc));
+      const name: string = paramLetter(length(acc));
       const text: string = `${name}: ${tsOf(a, env)}`;
       return _push(acc, { text: text, alone: isUnit(a) ? `${name}?: undefined` : text });
     }, [] as HostParam[]),

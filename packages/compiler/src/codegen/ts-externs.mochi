@@ -2,7 +2,7 @@
 // with no types, so the emitted import is a TS2307 without a `.d.ts` beside that
 // module (ADR 0026, 0064).
 
-import { letterAt, plainEnv, tsOf } from "../dts/ts-types.mochi"
+import { letterAt, paramLetter, plainEnv, tsOf } from "../dts/ts-types.mochi"
 import {
   isUnit,
   RowExtend,
@@ -65,7 +65,7 @@ let hostParts = (t, arity) =>
       params: args
         |> Array.reduce(
           (acc, a) =>
-            let name = Str.fromCode(97 + Array.length(acc)) in
+            let name = paramLetter(Array.length(acc)) in
             let text = "${name}: ${tsOf(a, env)}" in
               Array.append(
                 { text, alone: isUnit(a) ? "${name}?: undefined" : text },

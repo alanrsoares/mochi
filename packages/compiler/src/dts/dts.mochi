@@ -2,15 +2,20 @@
 //
 // The `.d.ts` and typed-TS backends share one set of printers (`codegen/ts-*.mochi`),
 // so this module is only the driver: type declarations, one `export declare const`
-// per exported binding, the builtin variant decls a body references, and the
-// `import type` lines those need. Plugin `dtsBinding` hooks stay a TypeScript-host
-// seam — bootstrap has no dts hook protocol (ADR 0011 §6).
+// per binding and per exported extern, the builtin variant decls a body references,
+// and the `import type` lines those need. Plugin `dtsBinding` hooks stay a
+// TypeScript-host seam — bootstrap has no dts hook protocol (ADR 0011 §6).
 
 import * as Ast from "../ast/ast.mochi"
 import { localAliasNames } from "../codegen/ts-aliases.mochi"
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings.mochi"
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls.mochi"
-import { packageSpec } from "../ast/externs.mochi"
+import {
+  conventionOf,
+  firstCallArity,
+  packageSpec,
+  takesUnit
+} from "../ast/externs.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
@@ -27,7 +32,7 @@ import {
 } from "../infer/types.mochi"
 import { jsDoc } from "../codegen/decls.mochi"
 import { foldAliasesAt } from "../infer/schemes.mochi"
-import { genericNames } from "./ts-types.mochi"
+import { genericNames, paramLetter } from "./ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { importedTypes } from "../infer/type-scope.mochi"
 import * as TypeScope from "../infer/type-scope.mochi"
@@ -234,6 +239,53 @@ let requiresComment = sc =>
       ? ""
       : "/** @requires ${Str.join(", ", parts)} */\n"
 
+/// Whether an extern is a default import with no wrapper. Its host takes all of its
+/// arguments in one call (ADR 0009).
+let isRawDefault = (modName, imported, words) =>
+  imported == "default" && conventionOf(modName) == None && words == []
+
+/// An exported extern as a `let` with the same first call, so that both print one
+/// way. A host that takes `()` gives a lambda with no parameters, and a host value
+/// gives a name. A name also prints without `_Curry`, which a raw default import
+/// needs. A generic one has no `_Curry`, so it keeps the lambda that binds its types.
+let externAsLet = (s, env: Map<string, Schemes.Scheme>) => switch s {
+  | Ast.SExtern(name, nameSpan, _, te, modName, imported, words, true, doc, sp) => let host = Ast.ERef(
+      name,
+      sp
+    ) in
+    let params = Array.range(0, firstCallArity(modName, te))
+      |> map(i => Ast.LPName(paramLetter(i), None)) in
+    let concrete = Map.get(name, env) |> Option.exists(sc => sc.vars == []) in
+    let flat = Array.length(
+      params
+    ) > 1 && concrete && isRawDefault(modName, imported, words) in
+    let value = params == [] || flat
+      ? host
+      : Ast.ELambda(takesUnit(te) ? [] : params, host, sp) in
+      Ast.SLet(name, nameSpan, None, value, true, doc, sp)
+  | _ => s
+}
+
+/// `ty` with `fold` on each parameter and on the result. The arrows of the written
+/// lambdas stay, because an alias of a function type would hide a call.
+let foldCalls = (ty, value, fold) => switch value {
+  | Ast.ELambda(params, body, _) => foldParams(
+      ty,
+      params == [] ? 1 : Array.length(params),
+      body,
+      fold
+    )
+  | _ => fold(ty)
+}
+
+let foldParams = (ty, n, body, fold) => switch ty {
+  | TyFn(from, to) when n > 0 => TyFn(
+      fold(from),
+      foldParams(to, n - 1, body, fold)
+    )
+  | _ => foldCalls(ty, body, fold)
+}
+
 /// `export declare const` per top-level binding that has an inferred scheme.
 /// `$`-prefixed synthetic binders declare nothing.
 /// A plugin `dtsBinding` hook (ADR 0109) may supply the type text instead; it
@@ -268,7 +320,8 @@ let bindingDeclsFrom = (stmts, env, aliases: Map<string, Schemes.AliasInfo>, key
                         {
                           vars: sc.vars,
                           rvars: sc.rvars,
-                          ty: foldAliasesAt(ty, keys, aliases)
+                          ty: foldCalls(ty, value, t =>
+                            foldAliasesAt(t, keys, aliases))
                         },
                         value,
                         recs,
@@ -397,8 +450,9 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
     aliases,
     recs
   ) in
+  let lets = stmts |> map(s => externAsLet(s, env)) in
   let bindings = bindingDeclsFrom(
-    stmts,
+    lets,
     env,
     aliases,
     localAliasKeys(stmts, 0, []) ++ named,
@@ -412,7 +466,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
   let core = Str.join("\n", types ++ bindings) in
   // The `.ts` backend imports a builtin variant from the runtime (ADR 0093). A
   // `.d.ts` declares it.
-  let builtins = Set.fromArray(builtinTypesUsed(stmts, env, "", core)) in
+  let builtins = Set.fromArray(builtinTypesUsed(lets, env, "", core)) in
   let body = "${Str.join("\n", builtinDeclsTs(builtins) ++ types ++ bindings)}\n" in
   // `_Curry` is a runtime type (ADR 0093): a `.d.ts` naming it imports it rather
   // than redeclaring, for the same reason the emitted `.ts` does.

@@ -1,5 +1,5 @@
 import type { LocTok } from "../lexer/lexer";
-import type { AliasField, Ctor, CtorField, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, CtorField, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
@@ -19,6 +19,7 @@ import {
   _Array_concat,
   _Array_flatMap,
   _Array_prepend,
+  _Array_range,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -26,6 +27,7 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_exists,
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
@@ -78,7 +80,7 @@ import * as Ast from "../ast/ast";
 import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
-import { packageSpec } from "../ast/externs";
+import { conventionOf, firstCallArity, packageSpec, takesUnit } from "../ast/externs";
 import { declaredTypeNames } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
@@ -95,7 +97,7 @@ import {
 } from "../infer/types";
 import { jsDoc } from "../codegen/decls";
 import { foldAliasesAt } from "../infer/schemes";
-import { genericNames } from "./ts-types";
+import { genericNames, paramLetter } from "./ts-types";
 import * as Schemes from "../infer/schemes";
 import { importedTypes } from "../infer/type-scope";
 import * as TypeScope from "../infer/type-scope";
@@ -482,6 +484,73 @@ const requiresComment: <A, B>(
 `;
 };
 /**
+ * Whether an extern is a default import with no wrapper. Its host takes all of its
+ * arguments in one call (ADR 0009).
+ */
+const isRawDefault: <A>(modName: string, imported: string, words: A[]) => boolean = _curry(
+  3,
+  <A>(modName: string, imported: string, words: A[]) =>
+    imported === "default" && conventionOf(modName)._tag === "None" && eq(words, [] as A[]),
+);
+/**
+ * An exported extern as a `let` with the same first call, so that both print one
+ * way. A host that takes `()` gives a lambda with no parameters, and a host value
+ * gives a name. A name also prints without `_Curry`, which a raw default import
+ * needs. A generic one has no `_Curry`, so it keeps the lambda that binds its types.
+ */
+const externAsLet = (s: Stmt, env: Map<string, Scheme>): Stmt =>
+  ((_v) =>
+    _v._tag === "SExtern" && _v.exported === true
+      ? (({
+          name,
+          nameSpan,
+          typeExpr: te,
+          module: modName,
+          imported,
+          hostWords: words,
+          doc,
+          span: sp,
+        }) =>
+          ((host: Expr) =>
+            ((params: LamParam[]) =>
+              ((concrete: boolean) =>
+                ((flat: boolean) =>
+                  ((value: Expr) =>
+                    Ast.SLet(name, nameSpan, None as Option<TypeExpr>, value, true, doc, sp))(
+                    eq(params, [] as LamParam[]) || flat
+                      ? host
+                      : Ast.ELambda(takesUnit(te) ? ([] as LamParam[]) : params, host, sp),
+                  ))(length(params) > 1 && concrete && isRawDefault(modName, imported, words)))(
+                _Option_exists((sc: Scheme) => eq(sc.vars, [] as number[]), _Map_get(name, env)),
+              ))(
+              map(
+                (i: number) => Ast.LPName(paramLetter(i), None as Option<TypeExpr>),
+                _Array_range(0, firstCallArity(modName, te)),
+              ),
+            ))(Ast.ERef(name, sp)))(_v)
+      : s)(s);
+/**
+ * `ty` with `fold` on each parameter and on the result. The arrows of the written
+ * lambdas stay, because an alias of a function type would hide a call.
+ */
+const foldCalls = (ty: Ty, value: Expr, fold: (a: Ty) => Ty): Ty => {
+  const $match = value;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body } = $match;
+      return foldParams(ty, eq(params, [] as LamParam[]) ? 1 : length(params), body, fold);
+    }
+    default: {
+      return fold(ty);
+    }
+  }
+};
+const foldParams = (ty: Ty, n: number, body: Expr, fold: (a: Ty) => Ty): Ty =>
+  ((_v) =>
+    _v._tag === "TyFn" && (({ from, to }) => n > 0)(_v)
+      ? (({ from, to }) => TyFn(fold(from), foldParams(to, n - 1, body, fold)))(_v)
+      : foldCalls(ty, body, fold))(ty);
+/**
  * `export declare const` per top-level binding that has an inferred scheme.
  * `$`-prefixed synthetic binders declare nothing.
  * A plugin `dtsBinding` hook (ADR 0109) may supply the type text instead; it
@@ -577,7 +646,9 @@ const bindingDeclsFrom: <A>(
                                 {
                                   vars: sc.vars,
                                   rvars: sc.rvars,
-                                  ty: foldAliasesAt(ty, keys, aliases),
+                                  ty: foldCalls(ty, value, (t: Ty) =>
+                                    foldAliasesAt(t, keys, aliases),
+                                  ),
                                 },
                                 value,
                                 recs,
@@ -822,23 +893,9 @@ const hostTypeRecs: <A>(
     _Map_keys(names),
   ),
 );
-/**
- * Emit `.d.ts` text from an already-typed program.
- */
-export const emitDtsFromTypedWith: <A>(
+const emitDtsFromTypedWith$ = (
   stmts: Stmt[],
-  env: Map<
-    string,
-    {
-      ty: Ty;
-      rvars: number[];
-      vars: number[];
-      eqRows: number[];
-      ordRows: number[];
-      ord: number[];
-      eq: number[];
-    } & A
-  >,
+  env: Map<string, Scheme>,
   aliases: Map<string, AliasInfo>,
   qualify: Map<string, string>,
   runtimeImport: string,
@@ -846,22 +903,64 @@ export const emitDtsFromTypedWith: <A>(
   dtsHooks: ((a: string, b: Expr, c: Ty, d: TsApi) => Option<string>)[],
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
   dtsTypeNames: Map<string, string>,
-) => string = _curry(
-  9,
-  <A>(
+): string => {
+  const local: Set<string> = declaredTypeNames(stmts);
+  const quals: Map<string, string> = writtenQualsFrom(stmts, local, qualify, 0);
+  const named: string[] = filter(
+    (n: string) => eq(_Map_get(n, quals), Some(n) as Option<string>),
+    _Map_keys(quals),
+  );
+  const recs: Map<string, string> = hostTypeRecs(
+    dtsTypeNames,
+    local,
+    qualConRecs(_Map_keys(quals), quals, aliases, localAliasNames(stmts, aliases, named), 0),
+  );
+  const types: string[] = typeDeclsTs(
+    stmts,
+    (te: TypeExpr) => qualifyTe(te, quals),
+    docs,
+    aliases,
+    recs,
+  );
+  const lets: Stmt[] = map((s: Stmt) => externAsLet(s, env), stmts);
+  const bindings: string[] = bindingDeclsFrom(
+    lets,
+    env,
+    aliases,
+    concat(localAliasKeys(stmts, 0, [] as string[]), named),
+    recs,
+    quals,
+    docs,
+    dtsHooks,
+    bindingHooks,
+    0,
+  );
+  const core: string = _Str_join("\n", concat(types, bindings));
+  const builtins: Set<string> = _Set_fromArray(builtinTypesUsed(lets, env, "", core));
+  const body: string = `${_Str_join("\n", concat(concat(builtinDeclsTs(builtins), types), bindings))}
+`;
+  const curry: string[] = _Str_contains("_Curry<", body)
+    ? [`import type { _Curry } from "${runtimeImport}";`]
+    : ([] as string[]);
+  const imports: string[] = _Array_concat(
+    curry,
+    concat(
+      nsTypeImportsFrom(stmts, body, _Set_fromArray([] as string[]), 0),
+      namedTypeImports(stmts, body, quals),
+    ),
+  );
+  return length(imports) === 0
+    ? body
+    : `${_Str_join("\n", imports)}
+${body}`;
+};
+/**
+ * Emit `.d.ts` text from an already-typed program.
+ */
+export const emitDtsFromTypedWith: _Curry<
+  [
     stmts: Stmt[],
-    env: Map<
-      string,
-      {
-        ty: Ty;
-        rvars: number[];
-        vars: number[];
-        eqRows: number[];
-        ordRows: number[];
-        ord: number[];
-        eq: number[];
-      } & A
-    >,
+    env: Map<string, Scheme>,
     aliases: Map<string, AliasInfo>,
     qualify: Map<string, string>,
     runtimeImport: string,
@@ -869,57 +968,9 @@ export const emitDtsFromTypedWith: <A>(
     dtsHooks: ((a: string, b: Expr, c: Ty, d: TsApi) => Option<string>)[],
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
     dtsTypeNames: Map<string, string>,
-  ) => {
-    const local: Set<string> = declaredTypeNames(stmts);
-    const quals: Map<string, string> = writtenQualsFrom(stmts, local, qualify, 0);
-    const named: string[] = filter(
-      (n: string) => eq(_Map_get(n, quals), Some(n) as Option<string>),
-      _Map_keys(quals),
-    );
-    const recs: Map<string, string> = hostTypeRecs(
-      dtsTypeNames,
-      local,
-      qualConRecs(_Map_keys(quals), quals, aliases, localAliasNames(stmts, aliases, named), 0),
-    );
-    const types: string[] = typeDeclsTs(
-      stmts,
-      (te: TypeExpr) => qualifyTe(te, quals),
-      docs,
-      aliases,
-      recs,
-    );
-    const bindings: string[] = bindingDeclsFrom(
-      stmts,
-      env,
-      aliases,
-      concat(localAliasKeys(stmts, 0, [] as string[]), named),
-      recs,
-      quals,
-      docs,
-      dtsHooks,
-      bindingHooks,
-      0,
-    );
-    const core: string = _Str_join("\n", concat(types, bindings));
-    const builtins: Set<string> = _Set_fromArray(builtinTypesUsed(stmts, env, "", core));
-    const body: string = `${_Str_join("\n", concat(concat(builtinDeclsTs(builtins), types), bindings))}
-`;
-    const curry: string[] = _Str_contains("_Curry<", body)
-      ? [`import type { _Curry } from "${runtimeImport}";`]
-      : ([] as string[]);
-    const imports: string[] = _Array_concat(
-      curry,
-      concat(
-        nsTypeImportsFrom(stmts, body, _Set_fromArray([] as string[]), 0),
-        namedTypeImports(stmts, body, quals),
-      ),
-    );
-    return length(imports) === 0
-      ? body
-      : `${_Str_join("\n", imports)}
-${body}`;
-  },
-);
+  ],
+  string
+> = _curry(9, emitDtsFromTypedWith$);
 /**
  * `Shape` -> `D.Shape` for every type an `import * as D` brings into type
  * position (ADR 0046). A name the file declares itself wins — it is already
@@ -1092,7 +1143,7 @@ const emitDtsTextWith$ = (
         variants: Map<string, VariantInfo>;
       },
     ]) =>
-      emitDtsFromTypedWith(
+      emitDtsFromTypedWith$(
         stmts,
         r.env,
         r.aliases,
@@ -1206,7 +1257,7 @@ const compileTargetsWith$ = (
     ]) => ({
       js: withDirectives(emitJsWith(stmts, r.types, opts), src, stmts),
       ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts),
-      dts: emitDtsFromTypedWith(
+      dts: emitDtsFromTypedWith$(
         stmts,
         r.env,
         r.aliases,

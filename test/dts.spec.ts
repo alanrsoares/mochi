@@ -5,6 +5,8 @@ import { unwrapOk } from "@onrails/result";
 
 const dts = (src: string): string => unwrapOk(emitDts(src)).trim();
 
+const CURRY = "_Curry<[a: number, b: number], number>";
+
 const hostTypes = { VNode: 'import("preact").VNode' };
 
 test("host declaration spellings reach curried JSX returns and VNode props", () => {
@@ -116,8 +118,71 @@ test("a nullary variant emits tag-only members", () => {
   );
 });
 
-test("externs are omitted (they are imports, not our declarations)", () => {
+test("an extern that is not exported is omitted (it is an import)", () => {
   expect(dts(`extern sqrt : number -> number = "node:module" "sqrt"`)).toBe("");
+});
+
+test.each([
+  ['pi : number = global "Math" "PI"', "number"],
+  ['now : () -> number = global "Date" "now"', "() => number"],
+  ['abs : number -> number = global "Math" "abs"', "(a: number) => number"],
+  ['pow : number -> number -> number = global "Math" "pow"', CURRY],
+  ['join : number -> number -> number = curried "./host" "join"', CURRY],
+  ['part : number -> number -> number = curried "./host" "default"', CURRY],
+  ['same<A> : A -> A -> bool = "./host" "same"', "<A>(a: A, b: A) => boolean"],
+  // A `()` is a call of its own, and a `get` takes its receiver only (ADR 0267).
+  ['timer : string -> () -> number = "./host" "timer"', "(a: string) => () => number"],
+  ['size : string -> () -> number = send "size"', "(a: string) => () => number"],
+  ['at : string -> number -> number = get "at"', "(a: string) => (a: number) => number"],
+  ['find : string -> Option<number> = nullable global "find"', "(a: string) => Option<number>"],
+  [
+    'read : string -> Result<number, HostError> = try global "read"',
+    "(a: string) => Result<number, { name: string; message: string }>",
+  ],
+  [
+    'load : Task<number, HostError> = lazy "./host" "load"',
+    "() => Promise<Result<number, { name: string; message: string }>>",
+  ],
+  // A default import has no `_curry`, so a part of the arguments is not a call (ADR 0009).
+  ['sub : number -> number -> number = "./host" "default"', "(a: number, b: number) => number"],
+  ['eq<A> : A -> A -> bool = "./host" "default"', "<A>(a: A, b: A) => boolean"],
+  [
+    'div : number -> number -> Option<number> = nullable "./host" "default"',
+    "_Curry<[a: number, b: number], Option<number>>",
+  ],
+])("an exported extern declares its calls: %s", (extern, type) => {
+  const name = extern.split(/[ <]/)[0];
+  expect(dts(`export extern ${extern}`)).toEndWith(`export declare const ${name}: ${type};`);
+});
+
+test("an alias of a function type does not hide a call", () => {
+  const src = `type Unary = (number -> number)
+export extern abs : number -> number = global "Math" "abs"
+export let add = (x: number, y: number) => x + y
+export let twice = (f: Unary) => (x: number) => f(f(x))
+export let pick = (b: bool) => b ? abs : abs`;
+  expect(dts(src).split("\n").slice(-4)).toEqual([
+    "export declare const abs: (a: number) => number;",
+    "export declare const add: _Curry<[x: number, y: number], number>;",
+    "export declare const twice: _Curry<[f: Unary, x: number], number>;",
+    "export declare const pick: (b: boolean) => Unary;",
+  ]);
+});
+
+test("the parameters of a long extern have legal names", () => {
+  const sig = `${"number -> ".repeat(28)}number`;
+  for (const name of ["big", "default"])
+    expect(dts(`export extern big : ${sig} = "./host" "${name}"`)).toContain(
+      "z: number, t26: number, t27: number",
+    );
+});
+
+test("an exported extern keeps its doc comment and its place", () => {
+  const src =
+    'let a = 1\n/// The sine.\nexport extern sin : number -> number = global "Math" "sin"';
+  expect(dts(src)).toBe(
+    "export declare const a: number;\n/**\n * The sine.\n */\nexport declare const sin: (a: number) => number;",
+  );
 });
 
 test("destructuring temps are not declared", () => {

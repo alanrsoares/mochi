@@ -1,3 +1,4 @@
+export declare const defineContainer: unknown;
 export declare const config: { state: { profile: { name: string }; active: boolean }; actions: (a: (a: (a: { active: boolean }) => { active: boolean }) => unknown) => { toggle: unknown } };
 export declare const profile: unknown;
 export declare const counter: unknown;

@@ -5,6 +5,24 @@ export type Vec4 = { x: number; y: number; z: number; w: number };
 export declare const v2: _Curry<[x: number, y: number], Vec2>;
 export declare const v3: _Curry<[x: number, y: number, z: number], Vec3>;
 export declare const v4: _Curry<[x: number, y: number, z: number, w: number], Vec4>;
+export declare const abs: (a: number) => number;
+/**
+ * 1, 0 or -1.
+ */
+export declare const sign: (a: number) => number;
+export declare const floor: (a: number) => number;
+export declare const sqrt: (a: number) => number;
+export declare const exp: (a: number) => number;
+export declare const pow: _Curry<[a: number, b: number], number>;
+export declare const sin: (a: number) => number;
+export declare const cos: (a: number) => number;
+export declare const asin: (a: number) => number;
+/**
+ * The angle of the point `x, y`: `atan(y, x)`.
+ */
+export declare const atan: _Curry<[a: number, b: number], number>;
+export declare const min: _Curry<[a: number, b: number], number>;
+export declare const max: _Curry<[a: number, b: number], number>;
 /**
  * The part of `x` after the point. It is never negative: `fract(-0.25)` is 0.75.
  */
