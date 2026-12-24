@@ -18,6 +18,10 @@ extern deep : Result<Option<string>, HostError> = try nullable global "noSuchGlo
 extern exec : string -> string -> Result<Option<number>, HostError> = try nullable "./fixtures/host-words.ts" "find"
 extern nested : number -> number -> Option<number> = nullable curried "./fixtures/host-words.ts" "over"
 extern cwd : () -> Option<string> = nullable "./fixtures/host-words.ts" "nothing"
+extern curriedUnit : () -> Option<string> = nullable curried "./fixtures/host-words.ts" "curriedUnit"
+extern throwsBare : () -> Result<number, HostError> = try "./fixtures/host-words.ts" "throwsBare"
+extern throwsOnce : () -> Result<number, HostError> = try "./fixtures/host-words.ts" "throwsOnce"
+extern rejectsBare : () -> Promise<number> = "./fixtures/host-words.ts" "rejectsBare"
 extern settled : number -> Promise<number> = global "Promise" "resolve"
 extern refused : string -> Promise<number> = "./fixtures/host-words.ts" "refused"
 extern lazyAdd : Task<number -> number -> number, HostError> = lazy "./fixtures/host-words.ts" "add"
@@ -57,7 +61,23 @@ test("try nullable catches first, then reads null", () => {
   assertEq(Err({ name: "Error", message: "empty" }), exec("", "abc"))
 })
 
+test("a curried host that takes () gets no argument", () =>
+  assertEq(Some("called"), curriedUnit()))
+
+let noText = "the host threw a value that has no text"
+
+test("a thrown value is always two strings", () => {
+  assertEq(Err({ name: "Error", message: noText }), throwsBare());
+  assertEq(Err({ name: "Error", message: "first" }), throwsOnce())
+})
+
 let nameOf = t => t |> Task.match(show, (e: HostError) => e.message)
+
+testTask(
+  "a rejected value is always two strings",
+  let! message = nameOf(Task.fromPromise(() => rejectsBare())) in
+    Task.of(assertEq(noText, message))
+)
 
 testTask(
   "Task.fromPromise",
@@ -129,6 +149,10 @@ testEach("a signature that does not have the type of the words", [
   ("extern a : Task<N, HostError> = try lazy \"./x\"", "'lazy' takes no other"),
   ("extern a : N -> N = meta \"resolve\"", "'meta' reads a value"),
   ("extern a : Option<N> = nullable nullable get \"q\"", "written twice"),
+  (
+    "extern a<HostError> : N -> Result<E, HostError> = try send \"q\"",
+    "'HostError' is a type of the prelude"
+  ),
   ("type HostError = { code: number }", "'HostError' is a type of the prelude")
 ], ((src, message)) => has(message, errorOf(src)))
 

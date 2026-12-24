@@ -400,7 +400,7 @@ export const genExtern: (s: Stmt) => string = (s: Stmt) => {
 const ${name} = ${value};`)(
                     arity === 0 ? wrapped(words, raw) : wrappedHost(words, typeExpr, arity, callOf),
                   ))((args: string) =>
-                  _Array_contains("curried", words)
+                  _Array_contains("curried", words) && !takesUnit(typeExpr)
                     ? `${raw}${externApplied(arity)}`
                     : `${raw}(${args})`,
                 ))(_Str_concat("$", name))
