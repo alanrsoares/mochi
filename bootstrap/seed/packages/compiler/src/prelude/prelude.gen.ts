@@ -1689,7 +1689,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_built",
-    'const _built = (c) => c.size < _P_MIN ? c : Object.defineProperty(c, "_pTrie", { value: null, writable: true });',
+    'const _built = (c) => c.size < _P_MIN || "_pTrie" in c ? c : Object.defineProperty(c, "_pTrie", { value: null, writable: true });',
   ],
   [
     "_pOf",

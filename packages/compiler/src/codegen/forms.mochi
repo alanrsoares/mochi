@@ -208,6 +208,10 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
             "_pushAll"
           ) in
             CfHelper(callee, ref)
+        | (Ast.ERef("@built", _), _) => let (callee, ref) = ctx->helperUse(
+            "_built"
+          ) in
+            CfHelper(callee, ref)
         | (Ast.ERef("@codeAt", _), [i, s]) => CfChar("charCodeAt", "-1", i, s)
         | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
         | (Ast.ERef("@has", _), [i, xs]) => CfHas(i, xs)

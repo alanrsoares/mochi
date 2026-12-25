@@ -127,7 +127,8 @@ and so do a fold from an array literal and a private function whose callers each
 ([ADR 0262](adr/0262-a-tail-call-and-a-fold-append-in-place.md)). The array can also be in a
 record or tuple that the fold builds ([ADR 0264](adr/0264-a-fold-owns-the-arrays-in-its-record.md)).
 A loop also pushes in a branch of an argument
-([ADR 0265](adr/0265-an-append-in-a-branch-of-an-argument-is-in-place.md)).
+([ADR 0265](adr/0265-an-append-in-a-branch-of-an-argument-is-in-place.md)), and writes to its
+own new `Map` or `Set` ([ADR 0286](adr/0286-a-loop-writes-to-its-own-map-or-set-in-place.md)).
 A loop that switches on the characters of a string reads them without an `Option`
 ([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)), and one that switches on
 `Array.get` tests the bounds and reads the element

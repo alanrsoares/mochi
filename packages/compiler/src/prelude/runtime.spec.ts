@@ -568,6 +568,7 @@ test("a large built Map makes its trie once", () => {
   expect(trie).toBeInstanceOf(_PMap);
   _Map_delete(0, _Map_set("b", 2, base));
   expect(kept(base)).toBe(trie);
+  expect(kept(_built(base))).toBe(trie);
   expect(Object.keys(base)).toEqual([]);
   sameEntries(base, bigMap(600));
   expect(kept(_built(bigMap(8)))).toBeUndefined();

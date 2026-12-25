@@ -897,9 +897,12 @@ export const _pushAll = <A>(xs: A[], ys: Iterable<NoInfer<A>>): A[] => {
 };
 // A fold that owns its `Map` or `Set` builds it with native writes (ADR 0254).
 // A large result is marked: `_pOf` makes its trie once and keeps it, so each
-// later write to the same value copies a path and not the whole collection.
+// later write to the same value copies a path and not the whole collection. A
+// second mark keeps the trie: a closure may mark the same value many times (ADR 0286).
 export const _built = <C extends { readonly size: number }>(c: C): C =>
-  c.size < _P_MIN ? c : Object.defineProperty(c, "_pTrie", { value: null, writable: true });
+  c.size < _P_MIN || "_pTrie" in c
+    ? c
+    : Object.defineProperty(c, "_pTrie", { value: null, writable: true });
 export const _pOf = (make: any, c: any): any => {
   if (c._pTrie === undefined) return c;
   c._pTrie ??= _pFrom(make, c instanceof Map ? c : [...c].map((x: any) => [x, true]));

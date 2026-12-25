@@ -161,6 +161,18 @@ let joinFrom = (sep, parts, i, acc) => switch Array.get(i, parts) { | None => ac
 export let join = (sep: a, parts: [a]) => joinFrom(sep, parts, 0, [])
 let pick = (f: a -> Option<b>, xs: [a], i: number, acc: [b]) => i >= Array.length(xs) ? acc : pick(f, xs, i + 1, switch Array.get(i, xs) |> Option.flatMap(f) { | Some(y) => Array.append(y, acc) | None => acc })
 export let picked = (f: a -> Option<b>, xs: [a]) => pick(f, xs, 0, [])`,
+  // ADR 0286: a loop and a self tail call write to their own Map or Set.
+  ownColls: `
+type Kind = "a" | "b"
+type Shape = Sq(number) | Dot
+let kinds = (xs: [Kind]) => loop (i = 0, seen = Set.empty) { switch Array.get(i, xs) { | Some(x) => recur(i + 1, Set.add(x, seen)) | None => seen } }
+let shapes = (xs: [string]) => loop (i = 0, m = Map.empty) { switch Array.get(i, xs) { | Some(x) => recur(i + 1, i > 1 ? Map.set(x, Sq(i), m) : i == 1 ? Map.set(x, Dot, m) : m) | None => (m, Map.size(m), () => m) } }
+let resets = (n: number) => loop (i = 0, seen = #{ "a": 1 }) { i > n ? { seen, n } : recur(i + 1, i == 2 ? Map.empty : Map.set(show(i), i, seen)) }
+let single = loop (seen = Set.fromArray([1])) { Set.size(seen) > 5 ? seen : recur(Set.add(Set.size(seen) + 1, seen)) }
+let group = (f: a -> string, xs: [a], i: number, m: Map<string, [a]>) => switch Array.get(i, xs) { | Some(x) => group(f, xs, i + 1, Map.set(f(x), Array.append(x, Map.getOr([], f(x), m)), m)) | None => m }
+export let groupBy = (f: a -> string, xs: [a]) => group(f, xs, 0, Map.empty)
+let walk = (next: number -> [number], todo: [number], seen: Set<number>) => switch todo { | [] => Set.toArray(seen) | [n, ...rest] => Set.has(n, seen) ? walk(next, rest, seen) : walk(next, rest ++ next(n), Set.add(n, seen)) }
+export let reach = (next: number -> [number], start: number) => walk(next, [start], Set.empty)`,
   // ADR 0261: a guarded arm falls through, and a step narrows the element.
   guardedScan: `
 type Size = { w: number, h: number }
