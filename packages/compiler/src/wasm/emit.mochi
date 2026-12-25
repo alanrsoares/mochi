@@ -42,7 +42,15 @@ import {
   cmpFns
 } from "./compare.mochi"
 import { hostImports } from "./imports.mochi"
-import { crossings, crossText, crossSlots, crossFns } from "./boundary.mochi"
+import * as Boundary from "./boundary.mochi"
+import {
+  crossings,
+  crossText,
+  crossSlots,
+  crossFns,
+  jsArrowsOf,
+  jsCloType
+} from "./boundary.mochi"
 import { growths, withOrd, showText, showTypes, showFns } from "./show.mochi"
 import {
   externsOf,
@@ -81,7 +89,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigFor(s.ty, Array.length(names))) {
         | Some(sig) when exported && !Set.has(name, convertible) && Array.some(isRef, [sig.result] ++ sig.params) => unsupported(
-            "function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
+            "Set, Map, Task or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)",
             sp
           )
         | Some(sig) => Ok(
@@ -358,7 +366,6 @@ let helperCtx = shared =>
     shows: #{},
     tojs: #{},
     froms: #{},
-    cbs: #{},
     failed: Set.empty
   }
 
@@ -397,7 +404,10 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     low.dicts
   ) in
   let showIds = showTypes(low.items, laid) in
-  let tys = withOrd(laid, showIds, growths(low.items, laid)) in
+  let tys = {
+    ...withOrd(laid, showIds, growths(low.items, laid)),
+    jsArrows: jsArrowsOf(laid.arrows, laid.names, low.tasks)
+  } in
   let ext = externsOf(stmts, low, tys) in
   let cross = crossings(low, ext.ok, tys) in
   let strs = stringsOf(
@@ -413,7 +423,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       unions: cross.unions,
       shows: Array.length(showIds) > 0,
       tasks: ext.tasks,
-      callbacks: Array.length(cross.callbacks) > 0,
+      closures: Array.length(cross.clos) > 0,
       units: cross.units,
       order: cross.order
     }
@@ -463,7 +473,12 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let firstEq = startAt + (hasInit ? 1 : 0) in
   let firstCmp = firstEq + Array.length(eqIds) in
   let firstShow = firstCmp + Array.length(cmpIds) in
-  let slots = crossSlots(cross, user.fns, firstShow + Array.length(showIds)) in
+  let slots = crossSlots(
+    cross,
+    user.fns,
+    firstShow + Array.length(showIds),
+    Array.length(tys.types) + Array.length(made.stubs)
+  ) in
   let eqs = slotsOf(firstEq, eqIds) in
   let cmps = slotsOf(firstCmp, cmpIds) in
   let shows = slotsOf(firstShow, showIds) in
@@ -475,7 +490,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       indexed(strs.names) |> map(iv => let (i, v) = iv in (v, i))
     ),
     toJs: slots.toJs,
-    fromJs: slots.fromJs
+    fromJs: slots.fromJs,
+    clos: slots.clos
   } in
   let convertersOf = (ids: [number], m: Map<number, number>) =>
     Map.fromEntries(
@@ -506,8 +522,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     cmps,
     shows,
     tojs: convertersOf(cross.toJs, bnd.toJs),
-    froms: convertersOf(cross.fromJs, bnd.fromJs),
-    cbs: slots.callbacks
+    froms: convertersOf(cross.fromJs, bnd.fromJs)
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -546,7 +561,9 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | [] => Ok(
           encodeModule(
             {
-              types: tys.types ++ (made.stubs |> map(envType)),
+              types: tys.types
+                ++ (made.stubs |> map(envType))
+                ++ (cross.clos |> map(jsCloType)),
               imports,
               strs: strs.names,
               vals,
@@ -580,9 +597,9 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                 ++ slots.wraps,
               start: hasInit ? Some(startAt) : None,
               refs: (made.stubs |> map(st => st.index))
-                ++ (cross.callbacks
-                  |> Array.flatMap(i =>
-                    Map.get(i, slots.callbacks) |> Option.mapOr([], n => [n])))
+                ++ (Map.values(slots.clos)
+                  |> Array.flatMap((c: Boundary.WasmJsClo) =>
+                    [c.wrapper, c.stub]))
             }
           )
         )

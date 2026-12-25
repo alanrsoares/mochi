@@ -675,13 +675,6 @@ let externCall = (ctx: Context.WasmCtx, name, s: Context.WasmSeq, sp) => switch 
       | RRef(i) when Map.has(i, ctx.tojs) =>
         // A struct type through its converter (ADR 0228).
         Ok(c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0)))
-      | RRef(i) when Map.has(i, ctx.cbs) =>
-        // A closure as a JS function (ADR 0228): 0xFB 0x1B
-        // extern.convert_any, 0xD2 ref.func of its wrapper.
-        host(
-          "callback",
-          c ++ [251, 27, 210] ++ uleb(Map.get(i, ctx.cbs) |> Option.unwrapOr(0))
-        )
       | _ => unsupported(
           "extern '${name}' with a type variable at a struct type",
           sp
@@ -730,12 +723,6 @@ let genJsArr = (ctx: Context.WasmCtx, kids, extra: [Code.WasmRep], sp) =>
     | RRef(i) when Map.has(i, ctx.tojs) => Some(
         c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0))
       )
-    | RRef(i) when Map.has(i, ctx.cbs) => host("callback")
-        |> Option.map(h =>
-          c
-            ++ [251, 27, 210]
-            ++ uleb(Map.get(i, ctx.cbs) |> Option.unwrapOr(0))
-            ++ h)
     | _ => None
   } in
   let? s = genSeq(ctx, kids, extra) in
@@ -1952,7 +1939,6 @@ export let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, Conte
     shows: shared.shows,
     tojs: shared.tojs,
     froms: shared.froms,
-    cbs: shared.cbs,
     scope,
     base,
     depth: 0,

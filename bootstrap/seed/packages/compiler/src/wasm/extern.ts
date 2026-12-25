@@ -258,7 +258,7 @@ const writesCopy: <A>(words: A[], modName: string, ps: WasmXPos[]) => boolean = 
     return false;
   },
 );
-const externOf: <A>(
+const externOf: <A, B>(
   name: string,
   hostModule: string,
   words: string[],
@@ -266,11 +266,12 @@ const externOf: <A>(
   env: Map<string, Scheme>,
   tys: {
     bases: Map<string, number>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-  } & A,
+  } & B,
   sp: SpanAt,
 ) => Result<
   {
@@ -285,7 +286,7 @@ const externOf: <A>(
   HookErr[]
 > = _curry(
   7,
-  <A>(
+  <A, B>(
     name: string,
     hostModule: string,
     words: string[],
@@ -293,11 +294,12 @@ const externOf: <A>(
     env: Map<string, Scheme>,
     tys: {
       bases: Map<string, number>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-    } & A,
+    } & B,
     sp: SpanAt,
   ) => {
     const modName: string = wordedModule(words, hostModule);
@@ -490,7 +492,7 @@ const externOf: <A>(
           }
           if ($match$._tag === "None") {
             return unsupported(
-              `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
+              `type of extern '${name}' (a function whose records, variants, arrays and functions convert to JS values)`,
               sp,
             ) as Result<
               {
@@ -509,7 +511,7 @@ const externOf: <A>(
         }
       }
       return unsupported(
-        `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
+        `type of extern '${name}' (a function whose records, variants, arrays and functions convert to JS values)`,
         sp,
       ) as Result<
         {
@@ -554,7 +556,7 @@ const isJsOnly: (modName: string) => boolean = (modName: string) => {
  * names of the others with their diagnostics in `errs`, and `tasks` whether a
  * call awaits a JS promise (ADR 0215).
  */
-export const externsOf: <A, B, C, D>(
+export const externsOf: <A, B, C, D, E>(
   stmts: Stmt[],
   low: {
     items: ({ stmt: Stmt } & A)[];
@@ -563,11 +565,12 @@ export const externsOf: <A, B, C, D>(
   } & C,
   tys: {
     bases: Map<string, number>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & D>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-  } & D,
+  } & E,
 ) => {
   ok: {
     name: string;
@@ -583,7 +586,7 @@ export const externsOf: <A, B, C, D>(
   tasks: boolean;
 } = _curry(
   3,
-  <A, B, C, D>(
+  <A, B, C, D, E>(
     stmts: Stmt[],
     low: {
       items: ({ stmt: Stmt } & A)[];
@@ -592,11 +595,12 @@ export const externsOf: <A, B, C, D>(
     } & C,
     tys: {
       bases: Map<string, number>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & D>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-    } & D,
+    } & E,
   ) => {
     const called: Set<string> = _Set_fromArray(
       _Array_flatMap(

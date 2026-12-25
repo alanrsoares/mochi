@@ -270,6 +270,8 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
   ) in
   let dictName = Set.fromArray(["Dict"]) in
   let dicts = typedIn |> Array.some(t => mentions(dictName, t.ty)) in
+  let taskName = Set.fromArray(["Task"]) in
+  let tasks = typedIn |> Array.some(t => mentions(taskName, t.ty)) in
   let taskRefErrs = valuesOf(stmts)
     |> Array.flatMap(value =>
       bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts))) in
@@ -280,6 +282,7 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
       lib,
       types: allTys,
       dicts,
+      tasks,
       generic: mono.generic,
       errs: mono.errs,
       taskErrs: taskRefErrs

@@ -181,6 +181,8 @@ export let structGet = (idx, field) => [251, 2] ++ uleb(idx) ++ uleb(field)
 
 export let refCast = idx => [251, 22] ++ sleb(idx)
 
+export let refTest = idx => [251, 20] ++ sleb(idx)
+
 // Array instructions (0xFB prefix, ADR 0169): array.new_fixed, new_default,
 // get, set, len and copy. A ref element is stored nullable, so a load adds
 // 0xD4 ref.as_non_null. An index or length is an i32 from a number by

@@ -107,7 +107,6 @@ export type WasmCtx = {
   shows: Map<number, number>;
   tojs: Map<number, number>;
   froms: Map<number, number>;
-  cbs: Map<number, number>;
   scope: Map<string, WasmLocal>;
   base: number;
   depth: number;

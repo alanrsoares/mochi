@@ -78,6 +78,7 @@ flags are necessary on the versions that the project tested:
 | record | plain object, with its keys in label order |
 | variant | `{ _tag: "Rect", w: 2, h: 3 }`, as on the JS backend |
 | array, tuple | array |
+| function | function, with its arguments together: `f(1, 2)`. The same function each time it crosses ([ADR 0296](adr/0296-a-function-crosses-between-wasm-and-js.md)) |
 
 Each call converts, so a large value costs time at each crossing. Keep the hot
 loop inside the module.
@@ -87,9 +88,10 @@ loop inside the module.
 Each of these is a diagnostic with a source position. None is a silent
 difference:
 
-- An export cannot take or return a function, a `Set`, a `Map`, a `Dict`, a
-  `List` or a record with an optional field, and cannot be generic in a
-  parameter.
+- An export cannot take or return a `Set`, a `Map`, a `Dict`, a `List`, a `Task`
+  or a record with an optional field, and cannot be generic in a parameter.
+- In a program that uses `Task`, a function from `string` to a `Result` does not
+  cross to JS.
 - `==`, `compare` and `show` do not work on a function, or on a type that may
   hold one. `compare` and `show` do not work on a `Dict`,
   nor on a `Map` with string keys in a program that also uses `Dict`.
@@ -104,7 +106,7 @@ These programs run and differ from the JS backend:
   is empty.
 - The steps of a `Task` between two host promises run at once, so the host
   effects of two concurrent tasks can come in another order.
-- A closure inside a mixed union shows as `{}`.
+- A function inside a mixed union shows as the text of a function of the host.
 
 ## Speed and size
 

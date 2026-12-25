@@ -81,13 +81,17 @@ let taskImport = {
   ty: [96, 2, 112, 111, 1, 111]
 }
 
-// A wasm closure as a JS function (ADR 0228): the closure as an
-// `externref`, and its type's callback wrapper (0x70 funcref).
-let callbackImport = {
-  name: "callback",
-  module: "mochi:host",
-  ty: [96, 2, 111, 112, 1, 111]
-}
+// What a closure needs to cross (ADR 0296). `callback` makes the JS function of a
+// closure, an `externref`, from its type's callback wrapper (0x70 funcref). `closureOf`
+// gives the closure of a JS function, or null, and `linkClosure` records one.
+// `callJs` calls a JS function, and `partialJs` keeps its first argument.
+let closureImports = [
+  { name: "callback", module: "mochi:host", ty: [96, 2, 111, 112, 1, 111] },
+  { name: "closureOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+  { name: "linkClosure", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
+  { name: "callJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "partialJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] }
+]
 
 // Unit's JS value, `undefined` (ADR 0238).
 let unitImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] }
@@ -101,7 +105,7 @@ let orderImport = {
 }
 
 /// The imports for what a program does: use strings, pass values to JS, hold
-/// a mixed union, `show` a struct, await a `Task`, pass a callback, pass a unit
+/// a mixed union, `show` a struct, await a `Task`, pass a closure, pass a unit
 /// inside a value, and pass a record whose build order `show` prints.
 export let hostImports = need =>
   (need.strings ? strImports : [])
@@ -110,6 +114,6 @@ export let hostImports = need =>
     ++ (need.shows ? showImports : [])
     ++ (need.unions ? unionImports : [])
     ++ (need.tasks ? [taskImport] : [])
-    ++ (need.callbacks ? [callbackImport] : [])
+    ++ (need.closures ? closureImports : [])
     ++ (need.units ? [unitImport] : [])
     ++ (need.order ? [orderImport] : [])

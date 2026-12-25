@@ -478,8 +478,14 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   array argument converts to the JS value, and a bool argument is a JS
   boolean. A record, a variant or an array result converts back
   ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
-  `Map`, a closure or a record with an optional field, also one nested in a
-  parameter or result, that an extern takes or returns is a diagnostic.
+  `Map` or a record with an optional field, also one nested in a parameter or
+  result, that an extern takes or returns is a diagnostic.
+- A function crosses to JS and back, in a signature, a record, a variant or an
+  array ([ADR 0296](adr/0296-a-function-crosses-between-wasm-and-js.md)). JS gets the
+  same function for the same closure each time, and a function that JS gave goes back
+  as itself. `a -> b -> c` is one call with two arguments, and `a -> () -> b` is two
+  calls. Difference: on wasm, `let g = f(1)` on a JS function of two arguments waits
+  for the second. On JS, `f` must be curried for that.
 - The `get`, `set`, `send`, `new`, `variadic`, `get_index` and `set_index`
   conventions behave as on JS. The host makes each import from its module
   name; a `new` from a package needs the host to give `newImports` of the
@@ -490,8 +496,8 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   parameter passes no JS argument, and a unit
   result is unit. A type variable converts by the rep it has at each call
   ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)). A record, tuple or
-  variant there converts to a JS value, and a closure of one parameter to a
-  JS function ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).
+  variant there converts to a JS value, and a closure to a JS function
+  ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).
 - An extern with `try`, `nullable` or `curried` gives what it gives on JS
   ([ADR 0293](adr/0293-wasm-imports-carry-the-host-words.md)). A `set` with a word on
   a Mochi record is a diagnostic.
@@ -509,8 +515,8 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   `==`, `compare`, `show` and an interpolation hole on it run the runtime's,
   as on JS; another operator on it is a diagnostic
   ([ADR 0218](adr/0218-wasm-union-ops-run-the-runtime.md)).
-- Difference: `show` on a closure in a mixed union is `{}`; on JS it is
-  the function's text.
+- Difference: `show` on a function in a mixed union is the text of a function
+  of the host; on JS it is the text of the program's function.
 - A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
   as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
   makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).

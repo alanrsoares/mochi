@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
+- **Extended by:** [ADR 0296](0296-a-function-crosses-between-wasm-and-js.md) (a function crosses at any position, with any number of parameters)
 - **Refs:** [ADR 0216](0216-wasm-user-ffi-externs.md), [ADR 0215](0215-wasm-task-through-jspi.md), issue #214
 
 ## Context
