@@ -19,6 +19,7 @@ test("a concrete function binding gets a curry-compatible type", () =>
         rvars: [],
         ty: tArrow(tPrim("number"), tArrow(tPrim("number"), tPrim("number")))
       },
+      None,
       lam(["a", "b"], unitE),
       #{},
       []
@@ -30,6 +31,7 @@ test("a generic function binding keeps the nested arrow", () =>
     "<A>(value: A) => A",
     bindingTsType(
       { vars: [1], rvars: [], ty: tArrow(tVar(1), tVar(1)) },
+      None,
       lam(["value"], unitE),
       #{},
       []
@@ -41,6 +43,7 @@ test("a non-function binding renders its type directly", () =>
     "number[]",
     bindingTsType(
       { vars: [], rvars: [], ty: tCon("Array", [tPrim("number")]) },
+      None,
       unitE,
       #{},
       []
@@ -52,6 +55,7 @@ test("a zero-param lambda consumes the erased unit arrow", () =>
     "() => number",
     bindingTsType(
       { vars: [], rvars: [], ty: tArrow(tPrim("unit"), tPrim("number")) },
+      None,
       Ast.ELambda([], unitE, sp),
       #{},
       []
@@ -67,6 +71,7 @@ test("a nullary lambda stays a call level of its own", () =>
         rvars: [],
         ty: tArrow(tPrim("unit"), tArrow(tPrim("number"), tPrim("number")))
       },
+      None,
       Ast.ELambda([], lam(["x"], unitE), sp),
       #{},
       []
@@ -78,6 +83,7 @@ test("only a concrete function gets a raw twin (ADR 0149)", () => {
     Some(": number"),
     rawReturnTs(
       { vars: [], rvars: [], ty: tArrow(tPrim("number"), tPrim("number")) },
+      None,
       lam(["n"], unitE),
       #{}
     )
@@ -86,6 +92,7 @@ test("only a concrete function gets a raw twin (ADR 0149)", () => {
     None,
     rawReturnTs(
       { vars: [1], rvars: [], ty: tArrow(tVar(1), tVar(1)) },
+      None,
       lam(["x"], unitE),
       #{}
     )

@@ -1,7 +1,7 @@
 import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
+import type { Registry } from "../ast/ctors";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
-import type { Registry } from "../ast/ctors";
 import type { StrDomain } from "./usefulness";
 
 export type CErr = { message: string; start: number; end: number };

@@ -1582,6 +1582,24 @@ const headLetters: <A, B>(names: Map<A, string>, pins: Map<A, B>) => string = _c
   },
 );
 /**
+ * Render a scheme with no pins, for a binding whose type variables are written
+ * (ADR 0302).
+ */
+export const schemeLetters: <C, D, E>(
+  sc: { vars: number[]; rvars: number[] } & E,
+  recs: Map<string, string>,
+) => { env: TsEnv; head: string; pins: Map<C, D> } = _curry(
+  2,
+  <C, D, E>(sc: { vars: number[]; rvars: number[] } & E, recs: Map<string, string>) => {
+    const names = genericNames(sc);
+    return {
+      env: tsEnv$(names, recs),
+      head: headLetters(names, new Map([])),
+      pins: new Map<C, D>(),
+    };
+  },
+);
+/**
  * Render a scheme with record-alias pins applied (ADR 0106). The same
  * substitution covers every occurrence of a variable, so a parameter and the
  * return cannot disagree about it. `head` omits pinned letters — they are

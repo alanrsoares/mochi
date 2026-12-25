@@ -1,5 +1,5 @@
-import type { Expr, LamParam } from "../ast/ast";
-import type { Row, Ty } from "../infer/types";
+import type { Expr, LamParam, TypeExpr } from "../ast/ast";
+import type { Row, SpanAt, Ty } from "../infer/types";
 import type { TsApi } from "../extensions/plugin";
 import type { TsEnv } from "../dts/ts-types";
 
@@ -9,17 +9,22 @@ import {
   None,
   Some,
   _Array_append,
+  _Array_some,
+  _Option_exists,
   _Str_join,
   _curry,
+  _keyOf,
   _tuple,
+  eq,
   length,
   reduce,
   show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { annotOf, strayTypeVars } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
-import { recsEnv, rowAliasName, schemeRender, tsEnv, tsOf } from "../dts/ts-types";
+import { recsEnv, rowAliasName, schemeLetters, schemeRender, tsEnv, tsOf } from "../dts/ts-types";
 import { runBindingHooks } from "../extensions/extensions";
 import { isUnit, TyFn } from "../infer/types";
 /**
@@ -144,6 +149,46 @@ export const tsApiFor: (recs: Map<string, string>) => TsApi = (recs: Map<string,
   tsType: (t: Ty) => tsOf(t, recsEnv(recs)),
   aliasOf: (row: Row) => rowAliasName(row, recs),
 });
+const writesVar: (annot: Option<TypeExpr>) => boolean = (annot: Option<TypeExpr>) =>
+  _Option_exists(
+    (te: TypeExpr) => !eq(strayTypeVars([] as string[], te), [] as { name: string; sp: SpanAt }[]),
+    annot,
+  );
+/**
+ * Does a parameter of the lambda have a written type with a variable?
+ */
+const paramsWriteVar: (value: Expr) => boolean = (value: Expr) => {
+  const $match = value;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body } = $match;
+      return _Array_some((p: LamParam) => writesVar(annotOf(p)), params) || paramsWriteVar(body);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * The letters and the pins to print a binding with. A record alias can explain a
+ * variable that inference found (ADR 0106), but not one that the author wrote: the
+ * written type promises that each type is good (ADR 0302).
+ */
+export const bindingRender: <B>(
+  sc: { vars: number[]; rvars: number[]; ty: Ty } & B,
+  annot: Option<TypeExpr>,
+  value: Expr,
+  recs: Map<string, string>,
+) => { env: TsEnv; head: string; pins: Map<number, string> } = _curry(
+  4,
+  <B>(
+    sc: { vars: number[]; rvars: number[]; ty: Ty } & B,
+    annot: Option<TypeExpr>,
+    value: Expr,
+    recs: Map<string, string>,
+  ) =>
+    writesVar(annot) || paramsWriteVar(value) ? schemeLetters(sc, recs) : schemeRender(sc, recs),
+);
 /**
  * The type of a binding, without the `const name:`. A plugin's `bindingType`
  * hook can replace it (ADR 0055).
@@ -155,13 +200,15 @@ export const tsApiFor: (recs: Map<string, string>) => TsApi = (recs: Map<string,
  */
 export const bindingTsType: <A>(
   sc: { ty: Ty; vars: number[]; rvars: number[] } & A,
+  annot: Option<TypeExpr>,
   value: Expr,
   recs: Map<string, string>,
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => string = _curry(
-  4,
+  5,
   <A>(
     sc: { ty: Ty; vars: number[]; rvars: number[] } & A,
+    annot: Option<TypeExpr>,
     value: Expr,
     recs: Map<string, string>,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
@@ -173,8 +220,10 @@ export const bindingTsType: <A>(
         return ts;
       }
       case "None": {
-        const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = schemeRender(
+        const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = bindingRender(
           sc,
+          annot,
+          value,
           recs,
         );
         const $match$ = value;
@@ -205,17 +254,21 @@ export const bindingTsType: <A>(
  */
 export const rawReturnTs: <A>(
   sc: { vars: number[]; rvars: number[]; ty: Ty } & A,
+  annot: Option<TypeExpr>,
   value: Expr,
   recs: Map<string, string>,
 ) => Option<string> = _curry(
-  3,
+  4,
   <A>(
     sc: { vars: number[]; rvars: number[]; ty: Ty } & A,
+    annot: Option<TypeExpr>,
     value: Expr,
     recs: Map<string, string>,
   ) => {
-    const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = schemeRender(
+    const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = bindingRender(
       sc,
+      annot,
+      value,
       recs,
     );
     if (rendered.head === "") {

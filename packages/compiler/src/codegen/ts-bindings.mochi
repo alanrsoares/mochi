@@ -3,10 +3,12 @@
 // arguments as the lambda has parameters.
 
 import * as Ast from "../ast/ast.mochi"
+import { annotOf, strayTypeVars } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
 import {
   recsEnv,
   rowAliasName,
+  schemeLetters,
   schemeRender,
   tsEnv,
   tsOf
@@ -102,6 +104,24 @@ export let tsApiFor = recs =>
     aliasOf: row => rowAliasName(row, recs)
   }
 
+let writesVar = annot =>
+  annot |> Option.exists(te => strayTypeVars([], te) != [])
+
+/// Does a parameter of the lambda have a written type with a variable?
+let paramsWriteVar = value => switch value {
+  | Ast.ELambda(params, body, _) => (params
+      |> Array.some(p => writesVar(annotOf(p)))) || paramsWriteVar(body)
+  | _ => false
+}
+
+/// The letters and the pins to print a binding with. A record alias can explain a
+/// variable that inference found (ADR 0106), but not one that the author wrote: the
+/// written type promises that each type is good (ADR 0302).
+export let bindingRender = (sc, annot, value, recs) =>
+  writesVar(annot) || paramsWriteVar(value)
+    ? schemeLetters(sc, recs)
+    : schemeRender(sc, recs)
+
 /// The type of a binding, without the `const name:`. A plugin's `bindingType`
 /// hook can replace it (ADR 0055).
 ///
@@ -109,9 +129,9 @@ export let tsApiFor = recs =>
 /// overloads break the inference of callbacks and type arguments in `tsc`. The
 /// variables that one record alias explains print as that alias (ADR 0106). A
 /// value cannot bind the others, so they print as `unknown`.
-export let bindingTsType = (sc, value, recs, bindingHooks) => switch runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs)) {
+export let bindingTsType = (sc, annot, value, recs, bindingHooks) => switch runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs)) {
   | Some(ts) => ts
-  | None => let rendered = schemeRender(sc, recs) in
+  | None => let rendered = bindingRender(sc, annot, value, recs) in
       switch value {
         | Ast.ELambda(_, _, _) => rendered.head == ""
             ? let (params, ret) = flatFn(sc.ty, value, rendered.env) in
@@ -124,8 +144,8 @@ export let bindingTsType = (sc, value, recs, bindingHooks) => switch runBindingH
 /// The result annotation of a concrete function's raw twin (ADR 0149), or `None`
 /// for no twin. A recursive arrow needs it (TS7023). A generic one gets none: a
 /// written result shows `Result<unknown, E>` gaps that `_curry` hides.
-export let rawReturnTs = (sc, value, recs) =>
-  let rendered = schemeRender(sc, recs) in
+export let rawReturnTs = (sc, annot, value, recs) =>
+  let rendered = bindingRender(sc, annot, value, recs) in
     rendered.head == ""
       ? let (_params, ret) = flatFn(sc.ty, value, rendered.env) in
         Some(": ${ret}")

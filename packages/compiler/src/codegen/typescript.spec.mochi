@@ -262,6 +262,19 @@ test("a generalized record use folds back to the alias", () =>
       Str.contains("LocTok", out) && !Str.contains("Option<A>", out)
     ))
 
+testEach("a variable that the author wrote does not fold into an alias (ADR 0302)", [
+  ("let f = (at: { p: a, n: b }) => at.p", "<A, B>(at: { p: A; n: B }) => A"),
+  ("let f = ({ p }: { p: a, n: b }) => p", "=> A"),
+  (
+    "let f : { p: a, n: b } -> a = at => at.p",
+    "<A, B>(at: { p: A; n: B }) => A"
+  ),
+  ("let f = _ => (at: { p: a, n: b }) => at.p", "(at: { p: B; n: C }) => B"),
+  // An inferred variable still folds (ADR 0106), and so does a written alias.
+  ("let f = x => { p: x, n: x }", "(x: number) => P"),
+  ("let f = (at: P) => at.p", "(at: P) => number")
+], ((src, want)) => hasAll([want], "type P = { p: number, n: number }\n${src}"))
+
 test("a span built from two field reads folds the closed result", () =>
   let out = tsOf(
     "type Span = { start: number, end: number }\nlet spanOf = lt => { start: lt.start, end: lt.end }"

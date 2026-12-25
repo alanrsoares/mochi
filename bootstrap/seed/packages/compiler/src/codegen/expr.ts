@@ -718,8 +718,8 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     }
   }
   if ($match._tag === "ELetIn") {
-    const { name, value, body } = $match;
-    const param: string = suffixOr(name, hook1(ctx.annotateLetin, exprSpan(value)));
+    const { name, nameSpan, annot, value, body } = $match;
+    const param: string = suffixOr(name, letTypeText(ctx, nameSpan, annot, value));
     return `((${param}) => ${genLetBody(ctx, body)})(${genExpr$(ctx, value)})`;
   }
   if ($match._tag === "ELetBind") {
@@ -1392,9 +1392,15 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
         : genLeave(ctx, e);
     }
     case "ELetIn": {
-      const { name, value, body } = $match;
+      const { name, nameSpan, annot, value, body } = $match;
       return hasRecur(e)
-        ? genLetBlock(ctx, name, value, genLoopTail(ctx, body, params))
+        ? genLetBlock(
+            ctx,
+            name,
+            letTypeText(ctx, nameSpan, annot, value),
+            value,
+            genLoopTail(ctx, body, params),
+          )
         : genLeave(ctx, e);
     }
     case "EDo": {
@@ -1433,12 +1439,18 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
     }
   }
 };
-const genLetBlock = (ctx: GCtx, name: string, value: Expr, rest: string): string => {
+const genLetBlock = (
+  ctx: GCtx,
+  name: string,
+  ann: Option<string>,
+  value: Expr,
+  rest: string,
+): string => {
   const hides: boolean =
     !isLambdaExpr(value) && _Set_has(name, exprRefs(ctx, value, _Set_fromArray([] as string[])));
   const first: string = hides ? tempName(ctx, "$let") : name;
   const inner: string = hides ? `{ const ${name} = ${first}; ${rest} }` : rest;
-  return `{ const ${suffixOr(first, hook1(ctx.annotateLetin, exprSpan(value)))} = ${genExpr$(ctx, value)}; ${inner} }`;
+  return `{ const ${suffixOr(first, ann)} = ${genExpr$(ctx, value)}; ${inner} }`;
 };
 const genDoLoopTail = (ctx: GCtx, exprs: Expr[], params: LoopParam[]): string => {
   const $match = exprs;
@@ -1754,7 +1766,7 @@ const letBlockGo = (
   const $match = unblocked(e);
   switch ($match._tag) {
     case "ELetIn": {
-      const { name, value, body } = $match;
+      const { name, nameSpan, annot, value, body } = $match;
       const isLam: boolean = ((_v) => (_v._tag === "ELambda" ? true : false))(value);
       const joins: boolean = isLam && inGroup;
       const refs: Set<string> = exprRefs(ctx, value, _Set_fromArray([] as string[]));
@@ -1767,7 +1779,10 @@ const letBlockGo = (
             ctx,
             body,
             _Set_add(name, seen),
-            _Array_append(genConst(ctx, name, value), decls),
+            _Array_append(
+              genConst(ctx, name, letTypeText(ctx, nameSpan, annot, value), value),
+              decls,
+            ),
             joins
               ? outer
               : isLam
@@ -1800,7 +1815,10 @@ const letBlockGo = (
               ctx,
               body,
               _Set_union(seen, names),
-              _Array_append(genConst(ctx, genParam(param), value), decls),
+              _Array_append(
+                genConst(ctx, genParam(param), hook1(ctx.annotateLetin, exprSpan(value)), value),
+                decls,
+              ),
               before,
               _Set_fromArray([] as string[]),
               false,
@@ -1810,8 +1828,30 @@ const letBlockGo = (
     }
   }
 };
-const genConst = (ctx: GCtx, target: string, value: Expr): string =>
-  `const ${suffixOr(target, hook1(ctx.annotateLetin, exprSpan(value)))} = ${genExpr$(ctx, value)};`;
+const letTypeText: <A>(
+  ctx: GCtx,
+  nameSpan: SpanAt,
+  annot: Option<A>,
+  value: Expr,
+) => Option<string> = _curry(4, <A>(ctx: GCtx, nameSpan: SpanAt, annot: Option<A>, value: Expr) => {
+  const $match = hook1(ctx.annotateLetin, exprSpan(value));
+  switch ($match._tag) {
+    case "Some": {
+      const { value: ts } = $match;
+      return Some(ts) as Option<string>;
+    }
+    case "None": {
+      return _Option_isSome(annot) && !isLambdaExpr(value)
+        ? hook1(ctx.annotateBind, nameSpan)
+        : (None as Option<string>);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+});
+const genConst = (ctx: GCtx, target: string, ann: Option<string>, value: Expr): string =>
+  `const ${suffixOr(target, ann)} = ${genExpr$(ctx, value)};`;
 const genLambdaBodyIn = (ctx: GCtx, e: Expr, bound: Set<string>, prefix: string): string => {
   const [decls, rest, seen] = letBlockLoop(ctx, e, bound, [] as string[]);
   const block: string = `${prefix}${_Str_join(" ", decls)}${length(decls) === 0 ? "" : " "}`;

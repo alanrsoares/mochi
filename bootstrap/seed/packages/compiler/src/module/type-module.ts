@@ -1,6 +1,6 @@
 import type { Name, Stmt } from "../ast/ast";
-import type { SpanAt, TypeAt, VariantInfo } from "../infer/types";
 import type { CtorInfo, Registry } from "../ast/ctors";
+import type { SpanAt, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { IErr } from "../infer/infer-err";
 import type { ModuleImports } from "../infer/initial-env";

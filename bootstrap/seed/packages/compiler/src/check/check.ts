@@ -1,6 +1,6 @@
 import type { Stmt } from "../ast/ast";
-import type { PErr } from "../parser/cursor";
 import type { CtorInfo, Registry } from "../ast/ctors";
+import type { PErr } from "../parser/cursor";
 
 export type QualScope = { types: Set<string> };
 

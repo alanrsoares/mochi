@@ -1,4 +1,4 @@
-import type { Ctor, Expr, Stmt } from "../ast/ast";
+import type { Ctor, Expr, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { AliasInfo, Scheme, VarSets } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
@@ -49,13 +49,13 @@ import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
-import { recsEnv, schemeRender, tsOf } from "../dts/ts-types";
+import { recsEnv, tsOf } from "../dts/ts-types";
 import * as Schemes from "../infer/schemes";
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes";
 import * as Types from "../infer/types";
 import { takeArrows, TyCon, TyFn } from "../infer/types";
 import { isTsPrimTy, jsGenOpts, primOperandAt, recordOperandAt, typeAtTable } from "./gen-opts";
-import { bindingTsType, rawReturnTs } from "./ts-bindings";
+import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings";
 import { ctorFactoryTs } from "./ts-decls";
 /**
  * The text of a type, if each variable and row tail in it has a letter here.
@@ -130,7 +130,7 @@ const genericFns = (
     const $match = s;
     switch ($match._tag) {
       case "SLet": {
-        const { name, value } = $match;
+        const { name, annot, value } = $match;
         const $match$ = _tuple(value, _Map_get(name, env));
         if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "Some") {
           const [, { value: sc }] = $match$ as [
@@ -140,7 +140,7 @@ const genericFns = (
           if (_Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0) {
             return [] as GenericFn[];
           } else {
-            const rendered = schemeRender(sc, recs);
+            const rendered = bindingRender(sc, annot, value, recs);
             return [{ value: value, ty: sc.ty, head: rendered.head, env: rendered.env }];
           }
         }
@@ -164,7 +164,7 @@ const isRef: (e: Expr) => boolean = (e: Expr) => {
 };
 /**
  * The spans at this node where codegen can ask for a type: a lambda, a call, a
- * scrutinee, the binder of a `let?`, and an empty collection.
+ * scrutinee, the binder of a `let?` or a typed `let`, and an empty collection.
  */
 const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   const $match = e;
@@ -183,6 +183,12 @@ const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   if ($match._tag === "ELetBind") {
     const { paramSpan } = $match;
     return [paramSpan];
+  }
+  if ($match._tag === "ELetIn" && $match.annot._tag === "Some") {
+    const { nameSpan } = $match as Extract<Expr, { _tag: "ELetIn" }> & {
+      annot: Extract<Extract<Expr, { _tag: "ELetIn" }>["annot"], { _tag: "Some" }>;
+    };
+    return [nameSpan];
   }
   if ($match._tag === "EField" && $match.name === "empty") {
     const { target, span: sp } = $match;
@@ -242,6 +248,21 @@ export const tsGenOpts: <A, B, C>(
     const typeAt: Map<string, Ty> = typeAtTable(typed.types);
     const letParamAt: Map<string, Ty> = typeAtTable(typed.letParams);
     const concrete: TsEnv = recsEnv(recs);
+    const writtenAt: Map<string, TypeExpr> = _Map_fromEntries(
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        if ($match._tag === "SLet" && $match.annot._tag === "Some") {
+          const {
+            name,
+            annot: { value: te },
+          } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+            annot: Extract<Extract<Stmt, { _tag: "SLet" }>["annot"], { _tag: "Some" }>;
+          };
+          return [_tuple(name, te)];
+        }
+        return [] as [string, TypeExpr][];
+      }, stmts),
+    );
     const generics: GenericFn[] = genericFns(stmts, env, recs);
     const genericAt: Map<string, GenericFn> = _Map_fromEntries(
       map((g: GenericFn) => _tuple(spanKey(exprSpan(g.value)), g), generics),
@@ -271,7 +292,8 @@ export const tsGenOpts: <A, B, C>(
             switch ($match._tag) {
               case "ELambda": {
                 return _Option_map(
-                  (sc: Scheme) => `: ${bindingTsType(sc, value, recs, bindingHooks)}`,
+                  (sc: Scheme) =>
+                    `: ${bindingTsType(sc, _Map_get(name, writtenAt), value, recs, bindingHooks)}`,
                   _Map_get(name, env),
                 );
               }
@@ -291,7 +313,7 @@ export const tsGenOpts: <A, B, C>(
             switch ($match._tag) {
               case "ELambda": {
                 return _Option_flatMap(
-                  (sc: Scheme) => rawReturnTs(sc, value, recs),
+                  (sc: Scheme) => rawReturnTs(sc, _Map_get(name, writtenAt), value, recs),
                   _Map_get(name, env),
                 );
               }

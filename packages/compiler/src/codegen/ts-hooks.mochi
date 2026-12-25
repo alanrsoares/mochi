@@ -10,7 +10,7 @@ import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
-import { recsEnv, schemeRender, tsOf } from "../dts/ts-types.mochi"
+import { recsEnv, tsOf } from "../dts/ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
@@ -22,7 +22,7 @@ import {
   recordOperandAt,
   typeAtTable
 } from "./gen-opts.mochi"
-import { bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
+import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
 import { ctorFactoryTs } from "./ts-decls.mochi"
 
 /// The text of a type, if each variable and row tail in it has a letter here.
@@ -73,13 +73,13 @@ type GenericFn = {
 let genericFns = (stmts, env: Map<string, Schemes.Scheme>, recs) =>
   stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SLet(name, _, _, value, _, _, _) => switch (value, Map.get(name, env)) {
+      | Ast.SLet(name, _, annot, value, _, _, _) => switch (value, Map.get(name, env)) {
           | (Ast.ELambda(_, _, _), Some(sc)) => Str.startsWith(
               "$",
               name
             ) || Array.length(sc.vars) + Array.length(sc.rvars) == 0
               ? []
-              : let rendered = schemeRender(sc, recs) in
+              : let rendered = bindingRender(sc, annot, value, recs) in
                 [{ value, ty: sc.ty, head: rendered.head, env: rendered.env }]
           | _ => []
         }
@@ -89,12 +89,13 @@ let genericFns = (stmts, env: Map<string, Schemes.Scheme>, recs) =>
 let isRef = e => switch e { | Ast.ERef(_, _) => true | _ => false }
 
 /// The spans at this node where codegen can ask for a type: a lambda, a call, a
-/// scrutinee, the binder of a `let?`, and an empty collection.
+/// scrutinee, the binder of a `let?` or a typed `let`, and an empty collection.
 let askedSpans = e => switch e {
   | Ast.ELambda(_, _, sp) => [sp]
   | Ast.ECall(_, _, _, sp) => [sp]
   | Ast.EMatch(scrutinee, _, _) => [exprSpan(scrutinee)]
   | Ast.ELetBind(_, paramSpan, _, _, _, _) => [paramSpan]
+  | Ast.ELetIn(_, nameSpan, Some(_), _, _, _) => [nameSpan]
   | Ast.EField(target, "empty", _, sp) => isRef(target) ? [sp] : []
   | Ast.EArr([], sp) => [sp]
   | Ast.EList([], sp) => [sp]
@@ -114,6 +115,13 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
   let typeAt = typeAtTable(typed.types) in
   let letParamAt = typeAtTable(typed.letParams) in
   let concrete = recsEnv(recs) in
+  let writtenAt = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, Some(te), _, _, _, _) => [(name, te)]
+        | _ => []
+      })
+  ) in
   let generics = genericFns(stmts, env, recs) in
   let genericAt = Map.fromEntries(
     generics |> map((g: GenericFn) => (spanKey(exprSpan(g.value)), g))
@@ -140,7 +148,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
           : switch value {
             | Ast.ELambda(_, _, _) => Map.get(name, env)
                 |> Option.map(sc =>
-                  ": ${bindingTsType(sc, value, recs, bindingHooks)}")
+                  ": ${bindingTsType(sc, Map.get(name, writtenAt), value, recs, bindingHooks)}")
             | _ => letTypeAt(exprSpan(value)) |> Option.map(ts => ": ${ts}")
           }),
       annotateRaw: Some((name, value) =>
@@ -148,7 +156,8 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
           ? None
           : switch value {
             | Ast.ELambda(_, _, _) => Map.get(name, env)
-                |> Option.flatMap(sc => rawReturnTs(sc, value, recs))
+                |> Option.flatMap(sc =>
+                  rawReturnTs(sc, Map.get(name, writtenAt), value, recs))
             | _ => None
           }),
       annotateCtor: Some((s, c) => switch s {

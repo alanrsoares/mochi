@@ -7,7 +7,9 @@ import type {
   LoopParam,
   MapEntry,
   MatchArm,
+  Name,
   SeqElem,
+  Span,
   Stmt,
   TypeExpr,
 } from "./ast";
@@ -17,6 +19,7 @@ import type { Option, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_contains,
   _Array_drop,
   _Array_flatMap,
   _Array_get,
@@ -27,17 +30,21 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
+  _Str_codeAt,
   _Str_startsWith,
   _curry,
+  _keyOf,
   _list,
   _push,
   _tuple,
   concat,
+  eq,
   length,
   map,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
+import { primTypeNames } from "./ctors";
 const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) => {
   const $match = origin;
   if ($match._tag === "Some" && $match.value === "op") {
@@ -837,6 +844,43 @@ export const typeChildren: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
     }
   }
 };
+const isUpperStart: (s: string) => boolean = (s: string) => {
+  const $match = _Str_codeAt(0, s);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: c } = $match;
+      return c >= 65 && c <= 90;
+    }
+    case "None": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const strayTypeVars$ = (params: string[], te: TypeExpr): { name: string; sp: Span }[] => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyName": {
+      const { name, span: sp } = $match;
+      return isUpperStart(name) ||
+        _Array_contains(name, primTypeNames) ||
+        _Array_contains(name, params)
+        ? ([] as { name: string; sp: Span }[])
+        : [{ name: name, sp: sp }];
+    }
+    default: {
+      return _Array_flatMap((t: TypeExpr) => strayTypeVars$(params, t), typeChildren(te));
+    }
+  }
+};
+/**
+ * The type variables in `te` that are not in `params`. `Alias.Name` is always a
+ * constructor (ADR 0046), so only its arguments can hide one.
+ */
+export const strayTypeVars: _Curry<[params: string[], te: TypeExpr], { name: string; sp: Span }[]> =
+  _curry(2, strayTypeVars$);
 const mapStmtExprs$ = (f: (a: Expr) => Expr, stmts: Stmt[]): Stmt[] =>
   map((s: Stmt) => {
     const $match = s;

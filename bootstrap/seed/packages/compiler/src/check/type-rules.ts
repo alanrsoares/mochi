@@ -21,7 +21,6 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
-  _Str_codeAt,
   _Str_contains,
   _Str_get,
   _Str_join,
@@ -56,38 +55,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls, checkErr, primTypeNames, keysOf } from "../ast/ctors";
-import { children, typeChildren } from "../ast/walk";
-const isUpperStart: (s: string) => boolean = (s: string) => {
-  const $match = _Str_codeAt(0, s);
-  switch ($match._tag) {
-    case "Some": {
-      const { value: c } = $match;
-      return c >= 65 && c <= 90;
-    }
-    case "None": {
-      return false;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-const strayTypeVars = (params: string[], te: TypeExpr): { name: string; sp: SpanAt }[] => {
-  const $match = te;
-  switch ($match._tag) {
-    case "TyName": {
-      const { name, span: sp } = $match;
-      return isUpperStart(name) ||
-        _Array_contains(name, primTypeNames) ||
-        _Array_contains(name, params)
-        ? ([] as { name: string; sp: SpanAt }[])
-        : [{ name: name, sp: sp }];
-    }
-    default: {
-      return _Array_flatMap((t: TypeExpr) => strayTypeVars(params, t), typeChildren(te));
-    }
-  }
-};
+import { children, strayTypeVars, typeChildren } from "../ast/walk";
 const fieldVarErrs = (name: string, params: string[], ctor: Ctor): PErr[] =>
   _Array_flatMap((f: CtorField) => {
     const $match = _Array_head(strayTypeVars(params, f.fieldType));
