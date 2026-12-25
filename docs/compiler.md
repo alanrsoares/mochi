@@ -283,6 +283,9 @@ out, so the text has `a + b`, `q.xz` and `mix(a, b, t)`.
   the place of the call.
 - A `switch`, a `loop`, a `let?`, and a ternary with a `let` or with structs become
   statements that write one variable.
+- A `loop` that counts up to a constant is a `for` with an `int`, which the GPU compiler can
+  unroll. Each other loop is `while (true)`
+  ([ADR 0289](adr/0289-a-loop-with-a-constant-end-is-a-for-in-glsl.md)).
 - `Option<T>` is a struct with the fields `some` and `value`.
 - `Array.get(i, u.uRings)` is the only function of `Array`. It gives `None` outside the
   array, as on the CPU.

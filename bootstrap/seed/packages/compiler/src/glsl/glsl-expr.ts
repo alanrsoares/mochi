@@ -41,6 +41,7 @@ export type GlslCtx = {
 };
 export type GlslSink = { to: Option<string>; leave: boolean };
 export type GlslArg = { v: GlslValue; sp: SpanAt };
+export type GlslCounter = { name: string; start: number; end: number };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -67,6 +68,7 @@ import {
   _Map_keys,
   _Map_set,
   _Map_values,
+  _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
   _Option_mapOr,
@@ -105,18 +107,21 @@ import {
   concat,
   eq,
   filter,
+  floor,
   length,
   map,
   max,
   mod,
   reduce,
+  show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { freeRefs, groupLambda, localGroup, paramBinds, patBinds } from "../ast/names";
+import { binders, freeRefs, groupLambda, localGroup, paramBinds, patBinds } from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan, patSpan, spanKey } from "../ast/spans";
 import { children, unblocked } from "../ast/walk";
+import { hasRecur } from "../codegen/loops";
 import { showType, takeArrows } from "../infer/types";
 import * as Types from "../infer/types";
 import { applyTy, matchTy } from "../wasm/mono";
@@ -1827,6 +1832,221 @@ const evalInto = (e: Expr, sink: GlslSink, cx: GlslCtx, st: GlslState): GlslStat
     return finish(r.v, sink, r.st);
   }
 };
+
+const maxCount: number = 32766;
+const isCount: (n: number) => boolean = (n: number) => n === floor(n) && n >= 0 && n <= maxCount;
+const recursOf: (e: Expr) => Expr[][] = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERecur": {
+      const { args } = $match;
+      return [args];
+    }
+    case "ELoop": {
+      return [] as Expr[][];
+    }
+    default: {
+      return _Array_flatMap(recursOf, children(e));
+    }
+  }
+};
+const addsOne = (name: string, e: Expr): boolean => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "add" &&
+    $match.args.length === 2 &&
+    $match.args[0]._tag === "ERef" &&
+    $match.args[1]._tag === "ENum" &&
+    $match.args[1].value === 1 &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
+    const {
+      args: [{ name: n }],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      args: [
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ERef" }>,
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ENum" }>,
+      ];
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    return n === name;
+  }
+  return false;
+};
+const endIn = (name: string, cond: Expr): Option<number> => {
+  const $match = cond;
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "or" &&
+    $match.args.length === 2 &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
+    const {
+      args: [a, b],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    const $match$ = endIn(name, a);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: end_ } = $match$;
+        return Some(end_) as Option<number>;
+      }
+      case "None": {
+        return endIn(name, b);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.args.length === 2 &&
+    $match.args[0]._tag === "ERef" &&
+    $match.args[1]._tag === "ENum" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
+    const {
+      fn: { name: op },
+      args: [{ name: n }, { value: end_ }],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      args: [
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ERef" }>,
+        Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ENum" }>,
+      ];
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+    };
+    if (n === name && isCount(end_)) {
+      return op === "eq" || op === "gte"
+        ? (Some(end_) as Option<number>)
+        : op === "gt"
+          ? (Some(end_ + 1) as Option<number>)
+          : (None as Option<number>);
+    }
+  }
+  return None as Option<number>;
+};
+const endOf = (name: string, body: Expr, cx: GlslCtx, st: GlslState): Option<number> => {
+  const $match = unblocked(body);
+  if ($match._tag === "ETernary") {
+    const { cond, thenE: done } = $match;
+    if (!hasRecur(done)) {
+      return endIn(name, cond);
+    }
+  }
+  if (
+    $match._tag === "EMatch" &&
+    $match.scrutinee._tag === "ECall" &&
+    $match.scrutinee.args.length === 2 &&
+    $match.scrutinee.args[0]._tag === "ERef" &&
+    $match.scrutinee.origin._tag === "None"
+  ) {
+    const {
+      scrutinee: {
+        fn,
+        args: [{ name: n }, items],
+      },
+      arms,
+    } = $match as Extract<Expr, { _tag: "EMatch" }> & {
+      scrutinee: Extract<Extract<Expr, { _tag: "EMatch" }>["scrutinee"], { _tag: "ECall" }> & {
+        args: [
+          Extract<
+            Extract<
+              Extract<Expr, { _tag: "EMatch" }>["scrutinee"],
+              { _tag: "ECall" }
+            >["args"][number],
+            { _tag: "ERef" }
+          >,
+          Extract<
+            Extract<Expr, { _tag: "EMatch" }>["scrutinee"],
+            { _tag: "ECall" }
+          >["args"][number],
+        ];
+        origin: Extract<
+          Extract<Extract<Expr, { _tag: "EMatch" }>["scrutinee"], { _tag: "ECall" }>["origin"],
+          { _tag: "None" }
+        >;
+      };
+    };
+    if (n === name && _Array_every((a: MatchArm) => isSome(a.pattern) || !hasRecur(a.body), arms)) {
+      const $match$ = _tuple(evalExpr$(fn, cx, st).v, evalExpr$(items, cx, st).v);
+      if (
+        $match$[0]._tag === "GlslBuiltin" &&
+        $match$[0].name === "Array.get" &&
+        $match$[0].gpu === false &&
+        $match$[1]._tag === "GlslArray"
+      ) {
+        const [, { size }] = $match$ as [
+          Extract<[GlslValue, GlslValue][0], { _tag: "GlslBuiltin" }>,
+          Extract<[GlslValue, GlslValue][1], { _tag: "GlslArray" }>,
+        ];
+        return Some(size) as Option<number>;
+      }
+      return None as Option<number>;
+    }
+  }
+  return None as Option<number>;
+};
+const isSome: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  if ($match._tag === "PCtor" && $match.ctor === "Some") {
+    return true;
+  }
+  return false;
+};
+const counterOf = (
+  params: LoopParam[],
+  body: Expr,
+  cx: GlslCtx,
+  st: GlslState,
+): Option<GlslCounter> => {
+  const recurs: Expr[][] = recursOf(body);
+  const inner: string[] = binders(body);
+  return _Option_flatMap(
+    (c: Option<GlslCounter>) => c,
+    _Array_find(
+      _Option_isSome,
+      _Array_mapIndexed(
+        _curry(2, (p: LoopParam, i: number) => {
+          const $match = p.init;
+          if ($match._tag === "ENum") {
+            const { value: start } = $match;
+            if (
+              isCount(start) &&
+              !_Array_contains(p.name, inner) &&
+              _Array_every(
+                (args: Expr[]) =>
+                  _Option_mapOr(false, (e: Expr) => addsOne(p.name, e), _Array_get(i, args)),
+                recurs,
+              )
+            ) {
+              return _Option_flatMap(
+                (end_: number) =>
+                  start <= end_
+                    ? (Some({ name: p.name, start: start, end: end_ }) as Option<GlslCounter>)
+                    : (None as Option<GlslCounter>),
+                endOf(p.name, body, cx, st),
+              );
+            }
+          }
+          return None as Option<GlslCounter>;
+        }),
+        params,
+      ),
+    ),
+  );
+};
 const evalLoop = (
   params: LoopParam[],
   body: Expr,
@@ -1835,25 +2055,53 @@ const evalLoop = (
   sp: SpanAt,
   st: GlslState,
 ): GlslState => {
-  const start: { st: GlslState; names: string[]; cx: GlslCtx } = params.reduce(
-    (acc: { st: GlslState; names: string[]; cx: GlslCtx }, p: LoopParam) => {
-      const r: { st: GlslState; v: GlslValue } = evalCode(p.init, { ...cx, hint: p.name }, acc.st);
-      const local: { v: GlslValue; st: GlslState } = declare(
-        r.v,
-        p.name,
-        typeAt(cx, p.nameSpan),
-        p.nameSpan,
-        cx,
-        r.st,
-      );
-      return {
-        cx: bind(p.name, local.v, acc.cx),
-        names: _push(acc.names, textOf(local.v)),
-        st: local.st,
-      };
-    },
-    { cx: cx, names: [] as string[], st: st },
-  );
+  const counter: Option<GlslCounter> = counterOf(params, body, cx, st);
+  const start: { st: GlslState; names: string[]; cx: GlslCtx; head: string; own: string[] } =
+    params.reduce(
+      (
+        acc: { st: GlslState; names: string[]; cx: GlslCtx; head: string; own: string[] },
+        p: LoopParam,
+      ) => {
+        const $match = counter;
+        if ($match._tag === "Some") {
+          const { value: c } = $match;
+          if (c.name === p.name) {
+            const count: { name: string; st: GlslState } = newLocal("count", acc.st);
+            const local: { name: string; st: GlslState } = newLocal(p.name, count.st);
+            const v: GlslValue = pathCode(local.name, 2);
+            return {
+              cx: bind(p.name, v, acc.cx),
+              names: _push(acc.names, textOf(opCode("add", [v, numberCode(1)]))),
+              head: `for (int ${count.name} = ${show(c.start)}; ${count.name} <= ${show(c.end)}; ${count.name}++) {`,
+              own: [`float ${local.name} = float(${count.name});`],
+              st: local.st,
+            };
+          }
+        }
+        {
+          const r: { st: GlslState; v: GlslValue } = evalCode(
+            p.init,
+            { ...cx, hint: p.name },
+            acc.st,
+          );
+          const local: { v: GlslValue; st: GlslState } = declare(
+            r.v,
+            p.name,
+            typeAt(cx, p.nameSpan),
+            p.nameSpan,
+            cx,
+            r.st,
+          );
+          return {
+            ...acc,
+            cx: bind(p.name, local.v, acc.cx),
+            names: _push(acc.names, textOf(local.v)),
+            st: local.st,
+          };
+        }
+      },
+      { cx: cx, names: [] as string[], head: "while (true) {", own: [] as string[], st: st },
+    );
   const result: { name: string; st: GlslState } = _Option_match(
     sink.to,
     () => {
@@ -1877,7 +2125,10 @@ const evalLoop = (
   return finish(
     pathCode(result.name, 2),
     sink,
-    addLines(["while (true) {", ...indented(end_.lines), "}"], closeBlock(result.st, end_)),
+    addLines(
+      [start.head, ...indented(concat(start.own, end_.lines)), "}"],
+      closeBlock(result.st, end_),
+    ),
   );
 };
 const evalRecur = (args: Expr[], cx: GlslCtx, st: GlslState): GlslState => {

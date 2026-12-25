@@ -349,6 +349,29 @@ testEach("the constants and functions of a shader", [
     ]
   },
   {
+    label: "a loop that counts to a constant",
+    decls: "let f = (n: number) => loop (i = 1, a = 0, b = 1) { i == 4 || a > n ? a : recur(i + 1, b, a + b * i) }",
+    use: "f(9)",
+    lines: [
+      "float f(float n) {",
+      "  float a = 0.0;",
+      "  float b = 1.0;",
+      "  float result;",
+      "  for (int count = 1; count <= 4; count++) {",
+      "    float i = float(count);",
+      "    if (i == 4.0 || a > n) {",
+      "      result = a;",
+      "      break;",
+      "    }",
+      "    float next_a = b;",
+      "    b = a + b * i;",
+      "    a = next_a;",
+      "  }",
+      "  return result;",
+      "}"
+    ]
+  },
+  {
     label: "a loop in a loop",
     decls: "let f = (n: number) => loop (i = 0, sum = 0) { i >= n ? sum : (let row = loop (j = 0) { j > i ? j : recur(j + 1) } in recur(i + 1, sum + row)) }",
     use: "f(3)",
@@ -482,14 +505,13 @@ testEach("the constants and functions of a shader", [
       "const float tau = 6.28;",
       "const vec3 dir = normalize(vec3(tau / 4.0, 0.0, 1.0));",
       "float steps_2() {",
-      "  float i = 0.0;",
       "  float result;",
-      "  while (true) {",
+      "  for (int count = 0; count <= 4; count++) {",
+      "    float i = float(count);",
       "    if (i > 3.0) {",
       "      result = i;",
       "      break;",
       "    }",
-      "    i = i + 1.0;",
       "  }",
       "  return result;",
       "}",
@@ -528,6 +550,85 @@ let between = (first, last, lines: [string]) =>
     |> Option.unwrapOr(-1) in
   let to = Array.findIndex(line => line == last, lines) |> Option.unwrapOr(0) in
     lines |> Array.take(to) |> Array.drop(from + 1)
+
+// The first line of the loop in `f`.
+let loopHead = decls => switch shaderOf([("main", sourceOf("let f = (u: U, n: number) => ${decls}", "f(u, 2)"))]) {
+  | Err(es) => es |> map(e => e.message) |> Str.join("; ")
+  | Ok(text) => text
+      |> Str.split("\n")
+      |> map(Str.trim)
+      |> Array.find(l =>
+        Str.startsWith("for ", l) || Str.startsWith("while ", l))
+      |> Option.unwrapOr("no loop")
+}
+
+testEach("a loop is a `for` only when it always ends at a constant", [
+  {
+    label: "eq",
+    decls: "loop (i = 0) { i == 4 ? i : recur(i + 1) }",
+    head: "for (int count = 0; count <= 4; count++) {"
+  },
+  {
+    label: "gte",
+    decls: "loop (i = 2) { i >= 4 ? i : recur(i + 1) }",
+    head: "for (int count = 2; count <= 4; count++) {"
+  },
+  {
+    label: "the right side of ||",
+    decls: "loop (i = 0) { n > 3 || i == 4 ? i : recur(i + 1) }",
+    head: "for (int count = 0; count <= 4; count++) {"
+  },
+  {
+    label: "the items of an array",
+    decls: "loop (i = 0, sum = 0) { switch Array.get(i, u.uPosts) { | None => sum | Some(p) => recur(i + 1, sum + p) } }",
+    head: "for (int count = 0; count <= 3; count++) {"
+  },
+  {
+    label: "an end that is not a constant",
+    decls: "loop (i = 0) { i >= n ? i : recur(i + 1) }",
+    head: "while (true) {"
+  },
+  {
+    label: "an end that the count jumps over",
+    decls: "loop (i = 0) { i == 4.5 || n > i ? i : recur(i + 1) }",
+    head: "while (true) {"
+  },
+  {
+    label: "a start after the end",
+    decls: "loop (i = 5) { i == 4 || n > i ? i : recur(i + 1) }",
+    head: "while (true) {"
+  },
+  {
+    label: "a step of 2",
+    decls: "loop (i = 0) { i >= 4 ? i : recur(i + 2) }",
+    head: "while (true) {"
+  },
+  {
+    label: "one `recur` that does not count",
+    decls: "loop (i = 0, k = n) { i == 4 ? i : k > 9 ? recur(i, k - 1) : recur(i + 1, k) }",
+    head: "while (true) {"
+  },
+  {
+    label: "a pattern with the same name",
+    decls: "loop (i = 0, k = n) { i == 4 ? k : (switch Array.get(k, u.uPosts) { | None => k | Some(i) => recur(i + 1, k) }) }",
+    head: "while (true) {"
+  },
+  {
+    label: "a `recur` at the end value",
+    decls: "loop (i = 0, k = n) { i == 4 ? (k > 0 ? recur(i + 1, k) : i) : recur(i + 1, k) }",
+    head: "while (true) {"
+  },
+  {
+    label: "a `recur` for None",
+    decls: "loop (i = 0) { switch Array.get(i, u.uPosts) { | None => i > n ? i : recur(i + 1) | Some(p) => recur(i + 1) } }",
+    head: "while (true) {"
+  },
+  {
+    label: "more than 16 bits",
+    decls: "loop (i = 0) { i == 40000 ? i : recur(i + 1) }",
+    head: "while (true) {"
+  }
+], c => loopHead(c.decls) |> assertEq(c.head))
 
 testEach("what a shader cannot use is an error at its place", [
   {

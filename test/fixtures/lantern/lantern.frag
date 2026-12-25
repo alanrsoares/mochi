@@ -46,9 +46,9 @@ float noise(vec2 p) {
 
 vec3 rings(vec2 at) {
   vec3 sent;
-  float i = 0.0;
   vec3 sum = vec3(0.0, 0.0, 0.0);
-  while (true) {
+  for (int count = 0; count <= 10; count++) {
+    float i = float(count);
     Option_vec3 ring = Option_vec3(false, vec3(0.0));
     if (i >= 0.0 && i < 10.0 && i == floor(i)) {
       ring = Option_vec3(true, uRings[int(i)]);
@@ -58,7 +58,6 @@ vec3 rings(vec2 at) {
       break;
     }
     if (ring.some && ring.value.z <= 0.0) {
-      i = i + 1.0;
     } else {
       vec2 off = at - vec2(ring.value.x, 0.0);
       float far = max(length(off), 0.001);
@@ -66,15 +65,13 @@ vec3 rings(vec2 at) {
       float envelope = exp(-x * x / 700.0) * exp(-ring.value.y * 1.3) * smoothstep(0.0, 0.1, ring.value.y);
       float height = -cos(tau * x / (20.0 * (1.0 + 0.6 * ring.value.y))) * envelope * ring.value.z;
       vec2 slope = off * (1.0 / far) * height;
-      float next_i = i + 1.0;
       sum = sum + vec3(slope.x, slope.y, height);
-      i = next_i;
     }
   }
-  float i_2 = 0.0;
   vec3 sum_2 = sent;
   vec3 result;
-  while (true) {
+  for (int count_2 = 0; count_2 <= 3; count_2++) {
+    float i_2 = float(count_2);
     Option_float post = Option_float(false, 0.0);
     if (i_2 >= 0.0 && i_2 < 3.0 && i_2 == floor(i_2)) {
       post = Option_float(true, uPosts[int(i_2)]);
@@ -87,9 +84,7 @@ vec3 rings(vec2 at) {
     float far_2 = max(length(off_2), 0.001);
     float height_2 = cos(tau * (far_2 / 13.0 - uTime * 0.9)) * exp(-max(far_2 - 20.0, 0.0) / 24.0) * 0.4;
     vec2 slope_2 = off_2 * (1.0 / far_2) * height_2;
-    float next_i_2 = i_2 + 1.0;
     sum_2 = sum_2 + vec3(slope_2.x, slope_2.y, height_2);
-    i_2 = next_i_2;
   }
   return result;
 }
@@ -165,12 +160,12 @@ float distance_2(vec3 p) {
 }
 
 Record march(Ray ray, float from, float end) {
-  float i = 0.0;
   float t = from;
   float nearest = 1000000000.0;
   float at = from;
   Record result;
-  while (true) {
+  for (int count = 0; count <= 72; count++) {
+    float i = float(count);
     if (i == 72.0 || t >= end) {
       result = Record(nearest, at);
       break;
@@ -184,11 +179,9 @@ Record march(Ray ray, float from, float end) {
       result = Record(best, where);
       break;
     }
-    float next_i = i + 1.0;
     float next_t = t + d * 0.85;
     float next_nearest = best;
     at = where;
-    i = next_i;
     t = next_t;
     nearest = next_nearest;
   }
@@ -210,16 +203,14 @@ vec3 rgb(float r, float g, float b) {
 float caustic(vec2 p) {
   float t = uTime * 0.8;
   vec2 q;
-  float i = 1.0;
   vec2 q_2 = p * 0.055;
-  while (true) {
+  for (int count = 1; count <= 4; count++) {
+    float i = float(count);
     if (i == 4.0) {
       q = q_2;
       break;
     }
-    float next_i = i + 1.0;
     q_2 = q_2 + vec2(sin(q_2.y * 1.7 + t + i), cos(q_2.x * 1.5 - t * 0.9 + i * 2.0)) * 0.6;
-    i = next_i;
   }
   return pow(0.5 + 0.5 * sin(q.x + q.y), 6.0);
 }
