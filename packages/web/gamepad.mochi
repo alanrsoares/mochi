@@ -62,8 +62,9 @@ let stickOf : number -> [number] -> number -> Stick = (deadZone, axes, first) =>
   let x = Array.get(first, axes) |> Option.unwrapOr(0);
   let y = Array.get(first + 1, axes) |> Option.unwrapOr(0);
   let length = hypot(x, y);
-  let scale = min(1, (length - deadZone) / (1 - deadZone)) / length;
-  length > deadZone ? { x: x * scale, y: y * scale } : { x: 0, y: 0 }
+  let zone = max(0, deadZone);
+  let scale = min(1, (length - zone) / (1 - zone)) / length;
+  length > zone && zone < 1 ? { x: x * scale, y: y * scale } : { x: 0, y: 0 }
 }
 
 let read : number -> Pad -> Gamepad = (deadZone, pad) => {
@@ -85,7 +86,8 @@ let read : number -> Pad -> Gamepad = (deadZone, pad) => {
 /// buttons. It is an error when the browser refuses, as in a frame of another page.
 ///
 /// A stick that is nearer to its centre than `deadZone` gives 0. From there to its edge it
-/// gives 0 to 1, and never more than 1 in a diagonal. 0.2 is good for most pads.
+/// gives 0 to 1, and never more than 1 in a diagonal. 0.2 is good for most pads. A `deadZone`
+/// below 0 is 0, and with 1 or more each stick gives 0.
 ///
 /// A pad with a layout that the browser does not know has its buttons in other places.
 export let gamepads : number -> Result<[Gamepad], HostError> = deadZone =>

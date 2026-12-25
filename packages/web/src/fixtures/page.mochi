@@ -119,5 +119,6 @@ export let shoot = () =>
 
 /// The gamepads, and whether the first one fires.
 export let pads = () => gamepads(0.2)
+export let padsFrom = (deadZone: number) => gamepads(deadZone)
 export let fires = () =>
   pads() |> Result.unwrapOr([]) |> Array.some(pad => isDown(pad, "south"))
