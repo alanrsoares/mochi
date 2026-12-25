@@ -321,8 +321,8 @@ Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
   `Err` on the first failure, keeps input order, and aborts the other
   children's signal. `race` settles on the first task to settle.
 - `Regex` is a diagnostic on wasm ([ADR 0279](adr/0279-regular-expressions-in-the-prelude.md)).
-- `Task.fromPromise` and an extern with `try`, `nullable`, `curried`, `meta` or `lazy`
-  are diagnostics on wasm ([ADR 0278](adr/0278-an-extern-says-how-its-host-fails.md)).
+- `Task.fromPromise` and an extern with `meta` or `lazy` are diagnostics on wasm
+  ([ADR 0278](adr/0278-an-extern-says-how-its-host-fails.md)).
 - An extern that returns a `Task` gives the JS backend's thunk. The task
   calls it with the signal when it runs.
 - Difference: on JS each step settles in a later microtask. On wasm the steps
@@ -492,6 +492,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)). A record, tuple or
   variant there converts to a JS value, and a closure of one parameter to a
   JS function ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).
+- An extern with `try`, `nullable` or `curried` gives what it gives on JS
+  ([ADR 0293](adr/0293-wasm-imports-carry-the-host-words.md)). A `set` with a word on
+  a Mochi record is a diagnostic.
 - A JSX element calls `h` with its children as a JS array, each child
   converted by its type. `VNode` is a host value unless the program declares
   it ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).

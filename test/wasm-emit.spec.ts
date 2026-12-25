@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildWasmCached, buildWasmWith, emptyWasmCache } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { newImports, wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
 import { match } from "@onrails/pattern";
 import fc from "fast-check";
@@ -2112,13 +2112,18 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       37,
     ],
     [
-      'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
-      "curried extern 'add'",
+      'extern put : { a: number } -> number -> Result<number, HostError> = try set "a"\nexport let f = (n: number) => Result.isOk(put({ a: n }, 1))',
+      "extern 'put' that sets a field of a record",
       0,
     ],
     [
-      'extern abs : number -> Option<number> = nullable "wasm" "abs"\nexport let f = (n: number) => do { abs(n); n }',
-      "nullable extern 'abs'",
+      'extern put : { a: number } -> string -> number -> number = set_index\nexport let f = (n: number) => put({ a: n }, "a", 1)',
+      "extern 'put' that sets a field of a record",
+      0,
+    ],
+    [
+      "extern put : [number] -> number -> number -> Result<number, HostError> = try set_index\nexport let f = (n: number) => Result.isOk(put([n], 0, 1))",
+      "extern 'put' that sets a field of a record",
       0,
     ],
     [
@@ -2138,6 +2143,59 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       expect(result.error).toHaveLength(1);
       expect(result.error[0]?.message).toStartWith(`wasm: unsupported ${what}`);
       expect(result.error[0]?.start).toBe(start);
+    }
+  });
+});
+
+describe("the words before a host (ADR 0293)", () => {
+  const instance = (src: string, hosts?: WebAssembly.Imports) => {
+    const mod = new WebAssembly.Module(bytesOf(src));
+    return new WebAssembly.Instance(mod, wasmImports(mod, hosts)).exports as Record<string, AnyFn>;
+  };
+
+  test("a module or a name that the host does not give is a link error", () => {
+    const src =
+      'extern g : number -> Result<number, HostError> = try "app" "g"\nexport let f = (n: number) => Result.unwrapOr(-1, g(n))';
+    expect(instance(src, { app: { g: (n: number) => n + 1 } }).f?.(1)).toBe(2);
+    expect(() => instance(src)).toThrow();
+    expect(() => instance(src, { app: {} })).toThrow();
+  });
+
+  test("a function of a module has no receiver", () => {
+    const g = function (this: unknown, n: number) {
+      return this === undefined ? n : -1;
+    };
+    const src =
+      'extern g : number -> Result<number, HostError> = try "app" "g"\nexport let f = (n: number) => Result.unwrapOr(-2, g(n))';
+    expect(instance(src, { app: { g } }).f?.(1)).toBe(1);
+  });
+
+  test("try new takes its class from newImports", () => {
+    class C {
+      n = 7;
+    }
+    const src = `extern type Host
+extern make : () -> Result<Host, HostError> = try new "app" "C"
+extern n : Host -> number = get "n"
+export let f = (_: number) => switch make() { | Ok(c) => n(c) | Err(_) => -1 }`;
+    expect(instance(src, { "mochi:new:app": newImports({ C }) }).f?.(0)).toBe(7);
+  });
+
+  test("try holds the read of a global that throws", () => {
+    const src = `extern text : string -> Result<Option<string>, HostError> = try nullable global "mochiGuarded" "getItem"
+export let f = (k: string) => switch text(k) { | Ok(Some(v)) => v | Ok(None) => "none" | Err(e) => e.message }`;
+    const guard = (get: () => unknown) =>
+      Object.defineProperty(globalThis, "mochiGuarded", { configurable: true, get });
+    guard(() => {
+      throw new Error("denied");
+    });
+    try {
+      const { f } = instance(src);
+      expect(f?.("a")).toBe("denied");
+      guard(() => ({ getItem: (k: string) => (k === "a" ? "1" : null) }));
+      expect([f?.("a"), f?.("b")]).toEqual(["1", "none"]);
+    } finally {
+      Reflect.deleteProperty(globalThis, "mochiGuarded");
     }
   });
 });

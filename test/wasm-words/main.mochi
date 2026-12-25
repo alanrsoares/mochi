@@ -1,0 +1,61 @@
+// Externs with `try`, `nullable` and `curried` on wasm (ADR 0293), for the oracle.
+extern type Url
+extern type Store
+
+extern parseUrl : string -> Result<Url, HostError> = try new "URL"
+extern urlHost : Url -> string = get "host"
+extern decode : string -> Result<string, HostError> = try global "decodeURIComponent"
+extern parseJson : string -> Result<{ a: number }, HostError> = try global "JSON" "parse"
+extern store : () -> Store = new "Map"
+extern put : Store -> string -> number -> Store = send "set"
+extern find : Store -> string -> Option<number> = nullable send "get"
+extern sizeOf : Store -> Option<number> = nullable get "size"
+extern missing : Store -> Option<string> = nullable get "missing"
+extern itemAt : [string] -> number -> Option<string> = nullable get_index
+extern absent : Option<string> = nullable global "noSuchGlobal"
+extern epsilon : Option<number> = nullable global "Number" "EPSILON"
+extern deep : Result<Option<string>, HostError> = try nullable global "noSuchGlobal" "x"
+extern noMethod : string -> Result<string, HostError> = try global "noSuchGlobal" "run"
+extern exec : string -> string -> Result<Option<number>, HostError> = try nullable "./host.mjs" "find"
+extern over : number -> number -> Option<number> = nullable curried "./host.mjs" "over"
+extern add : number -> number -> number = curried "./host.mjs" "add"
+extern curriedUnit : () -> Option<string> = nullable curried "./host.mjs" "curriedUnit"
+extern nothing : Option<string> = nullable "./host.mjs" "nothing"
+extern flag : bool -> Option<bool> = nullable "./host.mjs" "flag"
+extern points : number -> Option<[{ x: number, y: number }]> = nullable "./host.mjs" "points"
+extern check : number -> Result<(), HostError> = try "./host.mjs" "check"
+
+let nameOf = r => switch r { | Ok(_) => "ok" | Err(e) => e.name }
+let s = store()->put("a", 1)
+
+export let news = [parseUrl("https://mochi.dev/x"), parseUrl("no url")]
+  |> map(r => switch r { | Ok(u) => urlHost(u) | Err(e) => e.name })
+export let globals = (
+  decode("%41"),
+  nameOf(decode("%")),
+  parseJson("{\"a\": 1}"),
+  nameOf(parseJson("{"))
+)
+export let members = (
+  find(s, "a"),
+  find(s, "b"),
+  sizeOf(s),
+  missing(s),
+  itemAt(["p"], 0),
+  itemAt(["p"], 1)
+)
+export let values = (
+  absent,
+  epsilon,
+  nothing,
+  nameOf(deep),
+  nameOf(noMethod("a"))
+)
+export let modules = (exec("b", "abc"), exec("z", "abc"), exec("", "abc"))
+export let curried = (over(1, 3), over(3, 1), add(1, 2), curriedUnit())
+export let converted = (flag(true), flag(false), points(2), points(-1))
+export let units = (
+  check(1) |> Result.map(_ => 1),
+  nameOf(check(1)),
+  check(-1) |> Result.map(_ => 1)
+)

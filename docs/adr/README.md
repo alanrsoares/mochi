@@ -323,8 +323,8 @@ What else was on the table and why not.
 | [0289](0289-a-loop-with-a-constant-end-is-a-for-in-glsl.md) | A loop with a constant end is a `for` in GLSL | Accepted |
 | [0290](0290-a-texture-is-a-uniform-that-the-build-knows.md) | A texture is a uniform that the build knows | Accepted |
 | [0291](0291-a-vertex-shader-is-a-function-to-a-record.md) | A vertex shader is a function to a record | Accepted |
-||||||| parent of 05440e38 (wip adr)
 | [0292](0292-a-record-spread-can-add-fields.md) | A record spread can add fields | Accepted |
+| [0293](0293-wasm-imports-carry-the-host-words.md) | A wasm import carries the words of its host | Accepted |
 | [0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) | A complete call of an extern goes to the host | Accepted |
 | [0295](0295-a-tail-let-prints-as-statements.md) | A tail `let` prints as statements in each branch | Accepted |
 

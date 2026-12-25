@@ -32,6 +32,11 @@ export let isConvention = word => Array.contains(word, words)
 /// The module field of a convention. `target` is the property or global it uses.
 export let conventionModule = (word, target) => "mochi:${word}:${target}"
 
+/// The module that a wasm import of a host with these words names (ADR 0293), such
+/// as `mochi:try nullable:./dom.js`. `wasm/host.ts` reads it.
+export let wordedModule = (words, modName) =>
+  words == [] ? modName : "mochi:${Str.join(" ", words)}:${modName}"
+
 /// The convention that a module field holds, or `None` for a real module.
 export let conventionOf = modName =>
   Str.startsWith("mochi:", modName)

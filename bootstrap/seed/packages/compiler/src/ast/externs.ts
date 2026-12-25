@@ -13,6 +13,7 @@ import {
   _Option_unwrapOr,
   _Str_contains,
   _Str_endsWith,
+  _Str_join,
   _Str_length,
   _Str_slice,
   _Str_split,
@@ -60,6 +61,16 @@ const conventionModule$ = (word: string, target: string): string => `mochi:${wor
 export const conventionModule: _Curry<[word: string, target: string], string> = _curry(
   2,
   conventionModule$,
+);
+const wordedModule$ = (words: string[], modName: string): string =>
+  eq(words, [] as string[]) ? modName : `mochi:${_Str_join(" ", words)}:${modName}`;
+/**
+ * The module that a wasm import of a host with these words names (ADR 0293), such
+ * as `mochi:try nullable:./dom.js`. `wasm/host.ts` reads it.
+ */
+export const wordedModule: _Curry<[words: string[], modName: string], string> = _curry(
+  2,
+  wordedModule$,
 );
 /**
  * The convention that a module field holds, or `None` for a real module.
