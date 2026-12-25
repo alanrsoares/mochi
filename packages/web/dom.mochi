@@ -12,6 +12,8 @@ extern self : Window = global "globalThis"
 
 extern documentOf : Window -> Document = get "document"
 export let document = () => documentOf(self)
+/// The window, for events such as `blur` and `resize`.
+export let window = () => self
 
 export extern getElementById : Document -> string -> Option<Element> = nullable send "getElementById"
 extern arrayOf : NodeList -> [Element] = global "Array" "from"
@@ -58,11 +60,31 @@ export extern setProperty : Style -> string -> string -> () = send "setProperty"
 export extern eventElement : Event -> Element = get "currentTarget"
 export extern preventDefault : Event -> () = send "preventDefault"
 export extern keyOf : Event -> string = get "key"
+/// The place of the key on the keyboard, such as `KeyW`. It is the same on each layout.
+export extern codeOf : Event -> string = get "code"
 export extern hasShift : Event -> bool = get "shiftKey"
 extern hasControl : Event -> bool = get "ctrlKey"
 extern hasMeta : Event -> bool = get "metaKey"
 /// Control, or Command on a Mac.
 export let hasCommand = event => hasControl(event) || hasMeta(event)
+
+extern pointerId : Event -> number = get "pointerId"
+extern pointerType : Event -> string = get "pointerType"
+extern clientX : Event -> number = get "clientX"
+extern clientY : Event -> number = get "clientY"
+
+/// A mouse, a finger or a pen in a pointer event. `x` and `y` are CSS pixels from the top left
+/// of the page. Each finger has its own `id`.
+export type Pointer = { id: number, isTouch: bool, x: number, y: number }
+
+/// The pointer of an event such as `pointerdown` or `pointermove`.
+export let pointerOf : Event -> Pointer = event =>
+  {
+    id: pointerId(event),
+    isTouch: pointerType(event) == "touch",
+    x: clientX(event),
+    y: clientY(event)
+  }
 
 /// Whether the event comes from a key that stays down.
 export extern isRepeat : Event -> bool = get "repeat"
