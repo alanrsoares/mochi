@@ -17,8 +17,9 @@ it as a `WebAssembly.Global` with `value`.
 ## Decision
 
 1. **An exported value is an exported global of its own.** The start function fills it after the last
-   top-level value, in the form of an export's result: a number, a string and a bool as they are, and
-   a record, a variant or an array as a JS value. A unit is `undefined`.
+   top-level value, in the form of an export's result: a number or a string as it is, a bool as `0` or
+   `1`, and a record, a variant or an array as a JS value, with a bool inside it as `true` or `false`.
+   A unit is `undefined`.
 2. **The global is a copy.** A program's global can hold a wasm struct, which JS cannot read. A
    write from JS to the copy does not change the program.
 3. **A value with a function type is an exported function.** The host calls `exports.inc(2)`, and does
