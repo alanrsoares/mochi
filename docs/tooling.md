@@ -110,6 +110,9 @@ bun run bootstrap:self-tsc  # count tsc --strict errors on the self-host (north-
 (`test/bootstrap-{fixpoint-binary,seed-alias,self-tsc,wasm}.spec.ts`);
 `test:north-star` runs only those, and `test:full` runs both.
 
+`test/glsl-compiler.spec.ts` needs Chrome or Chromium. It skips without one, except in CI. Set
+`CHROME_PATH` when the browser is not in a usual place.
+
 `qa` and `qa:north-star` run their tasks at the same time with
 [`belt-fanout`](https://github.com/alanrsoares/belt), and `fanout.json` lists the
 tasks ([ADR 0235](adr/0235-qa-gate-runs-on-belt-fanout.md)). Install it once:
