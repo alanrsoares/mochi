@@ -7,7 +7,7 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { unpattern, unpatternTys } from "./unpattern.mochi"
 import { collectionTys, lowerCollections } from "./collections.mochi"
-import { etaCtors, etaTys } from "./eta.mochi"
+import { etaCtors, etaTys, givenFnTys, holdSelves, selfTys } from "./eta.mochi"
 import { lowerStmtVectors, vectorTys } from "../infer/vectors.mochi"
 import { liftProgram } from "./lift.mochi"
 import { monomorphize } from "./mono.mochi"
@@ -218,16 +218,34 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
         | _ => []
       })
   ) in
-  let plain = stmts
+  // The function types that JS can get, so can compare: from an extern's parameters.
+  let given = distinctTys(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(name, _, _, _, modName, _, _, _, _, _) when modName != "wasm" => Map.get(
+            name,
+            env
+          )
+            |> Option.mapOr([], sc => givenFnTys(sc.ty))
+        | _ => []
+      })
+  ) in
+  let unique = stmts
     |> mapValues(value =>
       lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts))
-        |> (x => uniqueLocals(x, Map.empty))
+        |> (x => uniqueLocals(x, Map.empty))) in
+  let plain = unique
+    |> mapValues(value =>
+      (Array.length(given) == 0 ? value : holdSelves(value, tyAt, given))
         |> (x => lowerCollections(x, tyAt))
         |> unpattern
         |> (x => etaCtors(x, tyAt, lets))) in
   // Each pass above makes nodes that inference did not type.
   let typed = typed0
     ++ (valuesOf(plain) |> Array.flatMap(v => etaTys(v, tyAt)))
+    ++ (Array.length(given) == 0
+      ? []
+      : valuesOf(unique) |> Array.flatMap(v => selfTys(v, tyAt, given)))
     ++ (valuesOf(stmts)
       |> Array.flatMap(value =>
         collectionTys(value, tyAt)

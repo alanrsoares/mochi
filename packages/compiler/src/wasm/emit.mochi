@@ -61,7 +61,14 @@ import {
   externCalls
 } from "./extern.mochi"
 import { lowerProgram } from "./lower.mochi"
-import { envType, stubsOf, stubFns, papsOf } from "./closures.mochi"
+import {
+  envType,
+  stubsOf,
+  stubFns,
+  papsOf,
+  heldStubs,
+  heldGlobal
+} from "./closures.mochi"
 import { both, fitTo, gen, ctxOf } from "./gen.mochi"
 import { encodeModule } from "./binary.mochi"
 
@@ -500,6 +507,10 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     Map.fromEntries(
       ids |> map(i => (i, Map.get(i, m) |> Option.unwrapOr(0)))
     ) in
+  // JS reads an exported value from a global of its own, in the form of an
+  // export's result, so a write from JS does not change the program (ADR 0297).
+  let given = cross.given |> Array.filter(g => Array.length(g.calls) == 0) in
+  let firstGiven = firstGlobal + Array.length(globals) in
   let shared = {
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
@@ -510,7 +521,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     bases: tys.bases,
     arrows: tys.arrows,
     arrs: tys.arrs,
-    paps: papsOf(made.stubs, firstStub),
+    paps: papsOf(made.stubs, firstStub, firstGiven + Array.length(given)),
     failed: Set.fromArray(user.failed ++ low.generic ++ ext.failed),
     strs: bnd.strs,
     imports: bnd.imports,
@@ -533,10 +544,6 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let helperBodies = tys.capped
     ? []
     : helpers.fns |> map(f => fnBody(helperCtx(shared), f)) in
-  // JS reads an exported value from a global of its own, in the form of an
-  // export's result, so a write from JS does not change the program (ADR 0297).
-  let given = cross.given |> Array.filter(g => Array.length(g.calls) == 0) in
-  let firstGiven = firstGlobal + Array.length(globals) in
   let loadValue = name =>
     Map.get(name, shared.globals) |> Option.mapOr([], globalGet) in
   // The start function runs the first part and calls the later ones in order, then
@@ -613,6 +620,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                   f.exported && !Set.has(f.name, cross.wrapped))
                 |> map(f => (f.name, f.index)))
                 ++ slots.wraps,
+              consts: heldStubs(made.stubs) |> map(heldGlobal),
               values: indexed(given)
                 |> map(jg => let (j, g) = jg in (g.name, firstGiven + j)),
               start: hasInit ? Some(startAt) : None,

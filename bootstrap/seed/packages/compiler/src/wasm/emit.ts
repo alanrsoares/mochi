@@ -135,7 +135,7 @@ import {
 import { growths, withOrd, showText, showTypes, showFns } from "./show";
 import { externsOf, externImports, externVals, externCalls } from "./extern";
 import { lowerProgram } from "./lower";
-import { envType, stubsOf, stubFns, papsOf } from "./closures";
+import { envType, stubsOf, stubFns, papsOf, heldStubs, heldGlobal } from "./closures";
 import { both, fitTo, gen, ctxOf } from "./gen";
 import { encodeModule } from "./binary";
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
@@ -1344,6 +1344,8 @@ const emitWasm$ = (
     (ids: number[], m: Map<number, number>) =>
       _Map_fromEntries(map((i: number) => _tuple(i, _Option_unwrapOr(0, _Map_get(i, m))), ids)),
   );
+  const given: WasmGiven[] = filter((g: WasmGiven) => length(g.calls) === 0, cross.given);
+  const firstGiven: number = firstGlobal + length(globals);
   const shared: {
     fns: Map<string, WasmFn>;
     rt: Map<string, WasmFn>;
@@ -1375,7 +1377,7 @@ const emitWasm$ = (
     bases: tys.bases,
     arrows: tys.arrows,
     arrs: tys.arrs,
-    paps: papsOf(made.stubs, firstStub),
+    paps: papsOf(made.stubs, firstStub, firstGiven + length(given)),
     failed: _Set_fromArray(concat(concat(user.failed, low.generic), ext.failed)),
     strs: bnd.strs,
     imports: bnd.imports,
@@ -1393,8 +1395,6 @@ const emitWasm$ = (
   const helperBodies: Result<number[], HookErr[]>[] = tys.capped
     ? ([] as Result<number[], HookErr[]>[])
     : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
-  const given: WasmGiven[] = filter((g: WasmGiven) => length(g.calls) === 0, cross.given);
-  const firstGiven: number = firstGlobal + length(globals);
   const loadValue: (a: string) => number[] = (name: string) =>
     _Option_mapOr([] as number[], globalGet, _Map_get(name, shared.globals));
   const inits: Result<WasmGen[], HookErr[]> = hasInit
@@ -1517,6 +1517,7 @@ const emitWasm$ = (
           ),
           slots.wraps,
         ),
+        consts: map(heldGlobal, heldStubs(made.stubs)),
         values: map((jg: [number, WasmGiven]) => {
           const [j, g] = jg;
           return _tuple(g.name, firstGiven + j);

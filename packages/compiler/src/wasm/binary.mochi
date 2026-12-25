@@ -109,13 +109,14 @@ export let encodeModule = m =>
         3,
         vec(fns |> map(jf => let (j, f) = jf in uleb(typeOf(j, f))))
       )
-      ++ (Array.length(m.globals) == 0
+      ++ (Array.length(m.globals) + Array.length(m.consts) == 0
         ? []
         : section(
           6,
           vec(
-            m.globals
-              |> map(rep => globalType(rep) ++ [1] ++ globalInit(rep) ++ [11])
+            (m.globals
+              |> map(rep => globalType(rep) ++ [1] ++ globalInit(rep) ++ [11]))
+              ++ (m.consts |> map(c => c.ty ++ [0] ++ c.init ++ [11]))
           )
         ))
       ++ section(

@@ -65,7 +65,7 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { unpattern, unpatternTys } from "./unpattern";
 import { collectionTys, lowerCollections } from "./collections";
-import { etaCtors, etaTys } from "./eta";
+import { etaCtors, etaTys, givenFnTys, holdSelves, selfTys } from "./eta";
 import { lowerStmtVectors, vectorTys } from "../infer/vectors";
 import { liftProgram } from "./lift";
 import { monomorphize } from "./mono";
@@ -387,23 +387,45 @@ const lowerProgram$ = (
       }
     }, stmts),
   );
+  const given: Ty[] = distinctTys(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SExtern") {
+        const { name, module: modName } = $match;
+        if (modName !== "wasm") {
+          return _Option_mapOr([] as Ty[], (sc: Scheme) => givenFnTys(sc.ty), _Map_get(name, env));
+        }
+      }
+      return [] as Ty[];
+    }, stmts),
+  );
+  const unique: Stmt[] = mapValues(
+    (value: Expr) =>
+      ((x: Expr) => uniqueLocals(x, new Map<string, string>()))(
+        lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
+      ),
+    stmts,
+  );
   const plain: Stmt[] = mapValues(
     (value: Expr) =>
       ((x: Expr) => etaCtors(x, tyAt, lets))(
         unpattern(
           ((x: Expr) => lowerCollections(x, tyAt))(
-            ((x: Expr) => uniqueLocals(x, new Map<string, string>()))(
-              lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
-            ),
+            length(given) === 0 ? value : holdSelves(value, tyAt, given),
           ),
         ),
       ),
-    stmts,
+    unique,
   );
   const typed: TypeAt[] = concat(
     concat(
-      typed0,
-      _Array_flatMap((v: Expr) => etaTys(v, tyAt) as TypeAt[], valuesOf(plain)),
+      concat(
+        typed0,
+        _Array_flatMap((v: Expr) => etaTys(v, tyAt) as TypeAt[], valuesOf(plain)),
+      ),
+      length(given) === 0
+        ? ([] as TypeAt[])
+        : _Array_flatMap((v: Expr) => selfTys(v, tyAt, given) as TypeAt[], valuesOf(unique)),
     ),
     _Array_flatMap(
       (value: Expr) =>
