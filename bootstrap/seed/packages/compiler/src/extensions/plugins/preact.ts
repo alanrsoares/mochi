@@ -32,7 +32,7 @@ import {
   zonk,
   freshVar,
 } from "../../infer/types";
-import { widenLits } from "../../infer/schemes";
+import { settledType } from "../../infer/schemes";
 const arrOf: (elem: Ty) => Ty = (elem: Ty) => tCon("Array", [elem]);
 const setStateDomain: (state: Ty) => Ty = (state: Ty) => tUnion([state, tArrow(state, state)]);
 const isRef = (fn: Expr, name: string): boolean => {
@@ -91,7 +91,7 @@ const inferUseState: <A, B, C, D>(
           const { value: init } = $match;
           return _Result_map(
             ([state, st1]: [Ty, St]) => {
-              const value: Ty = widenLits(zonk(state, st1));
+              const value: Ty = settledType(state, st1);
               return Some(
                 _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st1),
               ) as Option<[Ty, St]>;
@@ -140,7 +140,7 @@ const inferUseLazyState: <A, B, C, D, E>(
             ([thunkT, st2]: [A, B]) =>
               _Result_map(
                 (st3: St) => {
-                  const value: Ty = widenLits(zonk(state, st3));
+                  const value: Ty = settledType(state, st3);
                   return Some(
                     _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st3),
                   ) as Option<[Ty, St]>;

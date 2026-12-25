@@ -67,6 +67,7 @@ describe("errors", () => {
     ["(v: Vec2, w: Vec3) => mix(v, w, 0)", "the two vectors must have the same fields"],
     ["v => length(v)", "the type here is not known"],
     ["length(1)", "this function takes a vector, got number"],
+    ['length("a")', 'this function takes a vector, got "a"'],
     ["(v: Vec2) => dot(v)", "this function takes 2 vectors"],
     ["(v: Vec2) => mix(v, v)", "with a vector, this function needs all its arguments"],
     ["(v: Vec2) => sin(v, 1)", "cannot unify"],

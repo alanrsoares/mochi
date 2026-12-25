@@ -14,7 +14,7 @@ import { closeScope, letGroups, openPlaceErrs } from "./let-groups.mochi"
 import { applyMarks } from "./marks.mochi"
 import { freeInType } from "./schemes.mochi"
 import { sizedArrayErrs } from "./sized-arrays.mochi"
-import { recordedTypes, showType, tUnit, zonk } from "./types.mochi"
+import { recordedTypes, settleLits, showType, tUnit, zonk } from "./types.mochi"
 import * as Types from "./types.mochi"
 
 // Top-level expression statements after every let is generalized (ADR 0087).
@@ -111,7 +111,8 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
     st,
     sizedArrayErrs(stmts, imports, ctx.aliasMap)
   ) in
-  let (st2, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
+  let (st1a, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
+  let st2 = settleLits(st1a) in
   let errs2 = Array.length(errs1) == 0
     ? after->literalErrs(stmts, imports.reg, st2)
       ++ openPlaceErrs(stmts, after.env, st2)
