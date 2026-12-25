@@ -50,6 +50,7 @@ import {
   GlslCode,
   GlslFn,
   GlslRecord,
+  GlslTexture,
   glslType,
   indented,
   isStruct,
@@ -116,6 +117,12 @@ let asCode = (v, cx, sp, st) => switch v {
     )
   | GlslArray(_, _) => bad(
       "an array as a value: read one item with 'Array.get'",
+      cx,
+      sp,
+      st
+    )
+  | GlslTexture(_) => bad(
+      "a texture as a value: read a color with 'texture'",
       cx,
       sp,
       st
@@ -308,6 +315,7 @@ let staticKey = v => switch v {
       |> map(k => "${k}:${Map.getOr(GlslBad, k, fields) |> staticKey}") in
       "{${Str.join(",", parts)}}"
   | GlslArray(name, _) => name
+  | GlslTexture(name) => name
   | GlslCode(text, _, _) => text
   | GlslBad => "?"
 }
@@ -877,7 +885,7 @@ let evalCall = (fn, args, origin, cx: GlslCtx, sp, st) => switch (fn, origin |> 
                 callee.st
               )
               : gpu
-              ? callGpu(name, args, mark, cx, callee.st)
+              ? callGpu(name, args, mark, cx, sp, callee.st)
               : callPrelude(name, args, cx, sp, callee.st)
         | GlslBad => callee
         | _ => bad(atRuntime, cx, exprSpan(fn), callee.st)
@@ -886,7 +894,33 @@ let evalCall = (fn, args, origin, cx: GlslCtx, sp, st) => switch (fn, origin |> 
 
 // A function of `mochi:gpu`. GLSL has each one under the same name, except those that
 // make a vector.
-let callGpu = (name, args, mark: [string], cx, st) =>
+let callGpu = (name, args, mark: [string], cx, sp, st) => switch (name, args) {
+  | ("texture", [image, at]) => evalTexture(image, at, cx, st)
+  | ("textureOf", _) => bad(
+      "'textureOf': it is only for a test on the CPU",
+      cx,
+      sp,
+      st
+    )
+  | _ => callVectors(name, args, mark, cx, st)
+}
+
+// A color of a texture. The build must know which uniform the texture is.
+let evalTexture = (image, at, cx, st) =>
+  let found = evalExpr(image, cx, st) in
+    switch found.v {
+      | GlslTexture(name) => let r = evalCodes([at], cx, found.st) in
+          { v: callCode("texture", [termCode(name, 1), ...r.vs], 0), st: r.st }
+      | GlslBad => found
+      | _ => bad(
+          "a texture that is known only when the program runs",
+          cx,
+          exprSpan(image),
+          found.st
+        )
+    }
+
+let callVectors = (name, args, mark: [string], cx, st) =>
   let r = evalCodes(args, cx, st) in
     {
       v: switch (name, mark) {

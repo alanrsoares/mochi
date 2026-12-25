@@ -15,6 +15,8 @@ import {
   sign,
   smoothstep,
   step,
+  texture,
+  textureOf,
   v2,
   v3,
   v4,
@@ -71,3 +73,7 @@ test("withZ and withW add the last field", () =>
     (v3(1, 2, 3), v4(1, 2, 3, 4)),
     (withZ(v2(1, 2), 3), v2(1, 2)->withZ(3)->withW(4))
   ))
+
+test("a function can be a texture", () =>
+  let ramp = textureOf(at => v4(at.x, at.y, 0, 1)) in
+    assertEq(v4(0.25, 0.5, 0, 1), texture(ramp, v2(0.25, 0.5))))

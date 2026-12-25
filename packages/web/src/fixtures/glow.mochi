@@ -1,5 +1,5 @@
 // A small shader for the tests of `shaderProgram`.
-import { shader, Vec2, Vec3, Vec4, v4 } from "mochi:gpu"
+import { shader, texture, Texture, v2, Vec2, Vec3, Vec4, v4 } from "mochi:gpu"
 import { shaderProgram } from "@mochi/web/webgl"
 
 export type Light = { pos: Vec3, power: number }
@@ -11,7 +11,9 @@ export type Uniforms = {
   uLight: Light,
   uRings: [Vec3; 3],
   uPosts: [number; 3],
-  uLights: [Light; 2]
+  uLights: [Light; 2],
+  uFront: Texture,
+  uBack: Texture
 }
 
 let sum = (v: Vec3) => v.x + v.y + v.z
@@ -34,7 +36,8 @@ let lightAt = (u: Uniforms, i: number) => switch Array.get(i, u.uLights) {
 }
 
 let fragment = (u: Uniforms, _io: {}) =>
+  let image = texture(u.uFront, v2(0, 0)) + texture(u.uBack, v2(1, 1)) in
   let light = v4(ringAt(u, 1), postAt(u, 1), lightAt(u, 1), u.uSize.x) in
-    Some(u.uTint * (u.uOn ? u.uTime : 0) + light)
+    Some(u.uTint * (u.uOn ? u.uTime : 0) + light + image)
 
 export let glow = gl => shaderProgram(gl, "vertex", shader(fragment))

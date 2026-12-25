@@ -35,6 +35,7 @@ export type GlslValue =
   // The uniforms, the varyings, or a record of functions.
   | GlslRecord(fields: Map<string, GlslValue>)
   | GlslArray(name: string, size: number)
+  | GlslTexture(name: string)
   // A value with an error, which is in the state.
   | GlslBad
 

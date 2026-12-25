@@ -321,6 +321,7 @@ What else was on the table and why not.
 | [0287](0287-a-lambda-that-gets-all-its-arguments-is-not-curried.md) | A lambda that gets all its arguments is not curried | Accepted |
 | [0288](0288-the-shape-of-an-alias-comes-from-its-own-module.md) | The shape of an alias comes from its own module | Accepted |
 | [0289](0289-a-loop-with-a-constant-end-is-a-for-in-glsl.md) | A loop with a constant end is a `for` in GLSL | Accepted |
+| [0290](0290-a-texture-is-a-uniform-that-the-build-knows.md) | A texture is a uniform that the build knows | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

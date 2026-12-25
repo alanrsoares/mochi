@@ -68,6 +68,18 @@ export let reflect = (i: Vec4, n: Vec4) => i - n * (2 * dot(n, i))
 /// The vector at a right angle to `a` and to `b`.
 export let cross = (a: Vec3, b: Vec3) => a.yzx * b.zxy - a.zxy * b.yzx
 
+/// An image that a shader reads. It is a uniform. A page gives it a texture of WebGL.
+export extern type Texture
+
+/// A texture for a test on the CPU: `color` gives the color at a point.
+export extern textureOf : (Vec2 -> Vec4) -> Texture = global "Object"
+
+extern colorOf : Texture -> Texture -> [Vec2] -> Vec4 = global "Reflect" "apply"
+
+/// The color of `image` at the point `at`. The corners of the image are at `0, 0` and `1, 1`.
+/// On the CPU it reads only a texture that `textureOf` made.
+export let texture = (image: Texture, at: Vec2) => colorOf(image, image, [at])
+
 /// The GLSL text of a fragment shader. `uniforms` is the record that a page must give it.
 export extern type Shader<uniforms>
 

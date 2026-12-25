@@ -1,5 +1,5 @@
-// The part of `world.mochi` that the shaders in GLSL need: the label, which reads a texture,
-// and the flakes, which have their own vertex shader. Change a value here and there.
+// The part of `world.mochi` that the flakes need: they are in GLSL, with their own vertex
+// shader. Change a value here and there.
 //
 // The world is right-handed: x to the right, y up from the water, z to the viewer.
 // The rules play in the plane z = 0, where one world unit is one unit of the stage.

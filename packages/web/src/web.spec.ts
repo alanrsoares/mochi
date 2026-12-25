@@ -252,10 +252,12 @@ const active = [
   ["uLights[0].power", 0x1406, 1],
   ["uLights[1].pos", 0x8b51, 1],
   ["uLights[1].power", 0x1406, 1],
+  ["uFront", 0x8b5e, 1],
+  ["uBack", 0x8b5e, 1],
   ["uOrigin", 0x8b50, 1],
 ] as const;
 
-test("a program of a shader sets each uniform from its field, and fills the arrays", async () => {
+test("a program of a shader sets each uniform from its field, fills the arrays and binds the textures", async () => {
   const { glow }: Glow = await import(new URL("./fixtures/glow.mochi", import.meta.url).href);
   const calls: unknown[][] = [];
   const sources: string[] = [];
@@ -264,8 +266,12 @@ test("a program of a shader sets each uniform from its field, and fills the arra
     (...args: unknown[]) =>
       void calls.push([width, ...args]);
   const program = {};
+  const [front, back] = [{ image: "front" }, { image: "back" }];
   const made = glow({
     ACTIVE_UNIFORMS: "count",
+    SAMPLER_2D: 0x8b5e,
+    TEXTURE_2D: "2d",
+    TEXTURE0: 100,
     FLOAT_VEC2: 0x8b50,
     FLOAT_VEC3: 0x8b51,
     FLOAT_VEC4: 0x8b52,
@@ -283,6 +289,9 @@ test("a program of a shader sets each uniform from its field, and fills the arra
     },
     getUniformLocation: (_: unknown, name: string) => name,
     useProgram: (used: unknown) => void calls.push(["use", used === program]),
+    activeTexture: (unit: number) => void calls.push(["unit", unit]),
+    bindTexture: (kind: string, texture: unknown) => void calls.push(["bind", kind, texture]),
+    uniform1i: (...args: unknown[]) => void calls.push(["uniform1i", ...args]),
     uniform1fv: setter(1),
     uniform2fv: setter(2),
     uniform3fv: setter(3),
@@ -300,6 +309,8 @@ test("a program of a shader sets each uniform from its field, and fills the arra
     uRings: [{ x: 1, y: 2, z: 3 }],
     uPosts: [],
     uLights: [{ pos: { x: 9, y: 9, z: 9 }, power: 4 }],
+    uFront: front,
+    uBack: back,
   });
   expect(calls).toEqual([
     ["use", true],
@@ -315,6 +326,12 @@ test("a program of a shader sets each uniform from its field, and fills the arra
     [1, "uLights[0].power", [4]],
     [3, "uLights[1].pos", [0, 0, 0]],
     [1, "uLights[1].power", [0]],
+    ["unit", 100],
+    ["bind", "2d", front],
+    ["uniform1i", "uFront", 0],
+    ["unit", 101],
+    ["bind", "2d", back],
+    ["uniform1i", "uBack", 1],
   ]);
 });
 

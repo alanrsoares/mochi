@@ -43,6 +43,11 @@ so they give an error for `shader`. `shaderProgram(gl, vertex, text)` in `@mochi
 program with `setUniforms`. It takes only a record of the type `Uniforms`, and fills the missing
 items of an array with zeros.
 
+A shader reads an image with `texture(u.uImage, at)`, where `uImage: Texture` is a uniform
+([ADR 0290](adr/0290-a-texture-is-a-uniform-that-the-build-knows.md)). The result is a `Vec4`. The page gives a
+texture of WebGL for that field, and `setUniforms` binds it. `textureOf(at => color)` makes a texture
+for a test on the CPU.
+
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.
 This doc summarizes it.

@@ -17,7 +17,7 @@ bun run example:flappy
 | `src/letters.mochi` | Draws a text as distances, for the label shader |
 | `src/main.mochi` | Loads the module, sends taps, runs the frame loop |
 | `src/shaders/*.mochi` | The look, in Mochi: each piece is a sculpted distance field, in one light. `world.mochi` holds the camera, the light, the sky and the water, and `solid.mochi` walks the ray. The compiler gives their GLSL |
-| `src/shaders/*.frag`, `*.vert`, `world.glsl` | What Mochi cannot write yet: vertex shaders, the label, which reads a texture, and the flakes, which need `fwidth` |
+| `src/shaders/*.frag`, `*.vert`, `world.glsl` | What Mochi cannot write yet: vertex shaders, and the flakes, which need `fwidth` |
 
 The browser must support WebAssembly garbage collection and WebGL 2. There are no pictures
 and no models: `shaders/mochi.mochi` is the sculpt of Mochi, after the sticker sheet in

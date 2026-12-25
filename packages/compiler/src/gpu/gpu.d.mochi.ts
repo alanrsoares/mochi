@@ -3,6 +3,11 @@ export type Option<A> = { _tag: "Some"; value: A } | { _tag: "None" };
 export type Vec2 = { x: number; y: number };
 export type Vec3 = { x: number; y: number; z: number };
 export type Vec4 = { x: number; y: number; z: number; w: number };
+declare const Texture: unique symbol;
+/**
+ * An image that a shader reads. It is a uniform. A page gives it a texture of WebGL.
+ */
+export type Texture = { readonly [Texture]: never };
 declare const Shader: unique symbol;
 /**
  * The GLSL text of a fragment shader. `uniforms` is the record that a page must give it.
@@ -75,6 +80,15 @@ export declare const reflect: _Curry<[i: Vec4, n: Vec4], Vec4>;
  * The vector at a right angle to `a` and to `b`.
  */
 export declare const cross: _Curry<[a: Vec3, b: Vec3], Vec3>;
+/**
+ * A texture for a test on the CPU: `color` gives the color at a point.
+ */
+export declare const textureOf: (a: (a: Vec2) => Vec4) => Texture;
+/**
+ * The color of `image` at the point `at`. The corners of the image are at `0, 0` and `1, 1`.
+ * On the CPU it reads only a texture that `textureOf` made.
+ */
+export declare const texture: _Curry<[image: Texture, at: Vec2], Vec4>;
 /**
  * The text of the shader that `fragment` is. The compiler puts the text in the place of
  * the call, so `fragment` must be the name of a top-level function (ADR 0282).

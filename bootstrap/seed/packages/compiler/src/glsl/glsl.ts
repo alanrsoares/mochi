@@ -98,6 +98,7 @@ import {
   GlslArray,
   GlslFn,
   GlslRecord,
+  GlslTexture,
   glslType,
   indented,
   newGlobal,
@@ -388,7 +389,7 @@ const uniformType = (
     : {
         ...type_,
         st: cannotUse(
-          `the uniform '${name}': a uniform is a number, a bool, a closed record of them, or an array of them with a size`,
+          `the uniform '${name}': a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size`,
           path,
           sp,
           type_.st,
@@ -430,6 +431,9 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
         host.st,
       ),
     };
+  }
+  if ($match._tag === "TyCon" && $match.name === "Texture" && $match.args.length === 0) {
+    return withHost(host, name, GlslTexture(name), `uniform highp sampler2D ${name};`, host.st);
   }
   {
     const type_: { name: string; zero: string; st: GlslState } = uniformType(

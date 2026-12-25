@@ -1,0 +1,75 @@
+/// Letters of rice dough. The texture holds the distance to the edge of a letter: 0.5 is the
+/// edge, more is inside.
+import {
+  clamp,
+  max,
+  mix,
+  normalize,
+  shader,
+  sin,
+  smoothstep,
+  sqrt,
+  texture,
+  Texture,
+  v2,
+  v3,
+  Vec2,
+  Vec3,
+  withW,
+  withZ
+} from "mochi:gpu"
+import { Varyings } from "./solid.mochi"
+import { display, eye, rgb, shade, World } from "./world.mochi"
+
+/// `uWave` is the height of the wave that runs through the letters, and `uReach` the units
+/// that the distance covers on each side.
+export type Uniforms = {
+  uWorld: World,
+  uText: Texture,
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uMirror: number,
+  uReach: number,
+  uWave: number
+}
+
+let edge = (u: Uniforms, q: Vec2) =>
+  let at = q / u.uHalf * v2(0.5, -0.5) + 0.5 in
+    (texture(u.uText, at).x - 0.5) * 2 * u.uReach
+
+let puff = (u: Uniforms, q: Vec2) =>
+  let h = clamp(edge(u, q) / u.uReach, 0, 1) in
+    sqrt(h * (2 - h)) * u.uReach * 0.9
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let flat = io.vPlane - u.uCenter.xy in
+  let q = v2(
+    flat.x,
+    flat.y - sin(flat.x * 0.035 - u.uWorld.time * 2.6) * u.uWave
+  ) in
+  let d = edge(u, q) in
+  let e = max(u.uReach * 0.09, u.uWorld.pixel) in
+  let n = normalize(
+    v3(
+      puff(u, q - v2(e, 0)) - puff(u, q + v2(e, 0)),
+      puff(u, q - v2(0, e)) - puff(u, q + v2(0, e)),
+      2 * e
+    )
+  ) in
+  let p = io.vPlane->withZ(0) in
+  let tint = 0.5 + 0.5 * q.y / u.uHalf.y in
+  let c = mix(
+    rgb(1, 0.76, 0.80),
+    rgb(1, 0.97, 0.92),
+    smoothstep(0.25, 0.7, tint)
+  ) in
+  let lit = shade(u, c, { p, n, rd: normalize(p - eye), open: 1 }, 0.55, 0.6) in
+  let pixel = u.uWorld.pixel in
+  let face = smoothstep(-pixel, pixel, d) in
+  let rim = smoothstep(-pixel, pixel, d + u.uReach * 0.42) in
+  let shadow = edge(u, q + v2(-0.12, 0.45) * u.uReach) in
+  let drop = smoothstep(-u.uReach, u.uReach * 0.3, shadow) * 0.45 in
+  let color = display(mix(rgb(0.24, 0.13, 0.30), lit, face)) in
+    Some(color->withW(1) * max(rim, drop))
+
+export let label = shader(fragment)

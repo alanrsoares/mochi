@@ -28,6 +28,7 @@ export type GlslValue =
   | { _tag: "GlslBuiltin"; name: string; gpu: boolean }
   | { _tag: "GlslRecord"; fields: Map<string, GlslValue> }
   | { _tag: "GlslArray"; name: string; size: number }
+  | { _tag: "GlslTexture"; name: string }
   | { _tag: "GlslBad" };
 export type GlslErr = { path: string; message: string; start: number; end: number };
 /**
@@ -126,6 +127,7 @@ export const GlslArray = _curry(2, (name, size) => ({ _tag: "GlslArray", name, s
   name: string,
   size: number,
 ) => GlslValue;
+export const GlslTexture = (name: string): GlslValue => ({ _tag: "GlslTexture", name });
 export const GlslBad: GlslValue = { _tag: "GlslBad" };
 
 const startState$ = (entry: string, typeNames: Map<string, string>): GlslState => ({

@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-24
 - **Extends:** [ADR 0281](0281-operators-on-vectors.md), [ADR 0168](0168-wasm-closures-and-monomorphization.md)
+- **Extended by:** [ADR 0290](0290-a-texture-is-a-uniform-that-the-build-knows.md) (textures)
 - **Refs:** #344 (phase 2, shaders in Mochi)
 
 ## Context
@@ -72,7 +73,7 @@ zero has no fixed result. A test on the CPU must compare with a tolerance.
 
 Not in the first version: textures, matrices, integers, derivatives (`fwidth`), storage
 buffers, compute shaders and generic entries. Vertex shaders come after the sculpted pieces.
-`label.frag` reads a texture, so it stays in GLSL. `flakes.frag` needs `fwidth`, so it stays too.
+`flakes.frag` needs `fwidth`, so it stays in GLSL. [ADR 0290](0290-a-texture-is-a-uniform-that-the-build-knows.md) adds textures.
 
 ## Consequences
 

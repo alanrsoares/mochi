@@ -2,7 +2,7 @@
 ///
 /// A quad has no vertices in memory. The vertex shader makes its four corners from
 /// `gl_VertexID`.
-import { Shader } from "mochi:gpu"
+import { Shader, Texture } from "mochi:gpu"
 
 extern type CanvasElement
 extern type Gl
@@ -10,7 +10,6 @@ extern type GlProgram
 extern type GlShader
 extern type Info
 extern type Place
-extern type Texture
 extern type VertexArray
 
 type Options = { alpha: bool, antialias: bool }
@@ -122,7 +121,8 @@ export let setUniform : Gl -> Program -> string -> Uniform -> () = (gl, p, name,
 }
 
 /// A program for a `Shader` of `mochi:gpu`. `setUniforms` puts the program in use and sets
-/// every uniform of that shader. A shorter array than the shader has gets zeros at its end.
+/// every uniform of that shader, also its textures. A shorter array than the shader has gets
+/// zeros at its end.
 export type ShaderProgram<uniforms> = {
   program: Program,
   setUniforms: uniforms -> ()
@@ -133,6 +133,7 @@ extern field<record> : record -> string -> Option<Value> = nullable global "Refl
 extern toNumber : Value -> number = global "Number"
 extern sizeOf : Info -> number = get "size"
 extern kindOf : Info -> number = get "type"
+extern samplerKind : Gl -> number = get "SAMPLER_2D"
 extern vec2Kind : Gl -> number = get "FLOAT_VEC2"
 extern vec3Kind : Gl -> number = get "FLOAT_VEC3"
 extern vec4Kind : Gl -> number = get "FLOAT_VEC4"
@@ -140,13 +141,24 @@ extern uniform2fv : Gl -> Place -> [number] -> () = send "uniform2fv"
 extern uniform4fv : Gl -> Place -> [number] -> () = send "uniform4fv"
 extern shaderText<uniforms> : Shader<uniforms> -> string = global "String"
 
+extern texture2d : Gl -> number = get "TEXTURE_2D"
+extern bindGlTexture : Gl -> number -> Texture -> () = send "bindTexture"
+extern firstUnit : Gl -> number = get "TEXTURE0"
+extern activeTexture : Gl -> number -> () = send "activeTexture"
+extern uniform1i : Gl -> Place -> number -> () = send "uniform1i"
+extern asTexture : Value -> Texture = global "Object"
+
+export let bindTexture : Gl -> Texture -> () = (gl, texture) =>
+  bindGlTexture(gl, texture2d(gl), texture)
+
 // A uniform of a program. The value of `uLights[0].pos` is at the path `uLights`, `0`, `pos`.
 type Slot = {
   place: Place,
   path: [string],
   size: number,
   isArray: bool,
-  width: number
+  width: number,
+  isTexture: bool
 }
 
 let widthOf : Gl -> number -> number = (gl, kind) =>
@@ -176,7 +188,8 @@ let slotsOf : Gl -> GlProgram -> [Slot] = (gl, program) =>
                     |> Str.split("."),
                   size: sizeOf(info),
                   isArray,
-                  width: widthOf(gl, kindOf(info))
+                  width: widthOf(gl, kindOf(info)),
+                  isTexture: kindOf(info) == samplerKind(gl)
                 }
               ]
           }
@@ -192,6 +205,13 @@ let numbersAt : number -> Option<Value> -> [number] = (width, value) =>
     ? [value]
     : Array.take(width, letters) |> map(letter => step(value, letter)) in
     parts |> map(Option.mapOr(0, toNumber))
+
+// `unit` is a place of the GPU for one texture.
+let setTexture : Gl -> Slot -> number -> Value -> () = (gl, slot, unit, value) => {
+  activeTexture(gl, firstUnit(gl) + unit);
+  bindTexture(gl, asTexture(value));
+  uniform1i(gl, slot.place, unit)
+}
 
 let setSlot : Gl -> Slot -> Value -> () = (gl, slot, first) =>
   let value = Array.drop(1, slot.path) |> Array.reduce(step, Some(first)) in
@@ -210,17 +230,24 @@ let setSlot : Gl -> Slot -> Value -> () = (gl, slot, first) =>
 /// shader has needs `setUniform`.
 export let shaderProgram : Gl -> string -> Shader<uniforms> -> Result<ShaderProgram<uniforms>, string> = (gl, vertex, fragment) =>
   let? program = compileProgram(gl, vertex, shaderText(fragment)) in
-  let slots = slotsOf(gl, program.program) in
+  let all = slotsOf(gl, program.program) in
+  let slots = Array.filter(slot => !slot.isTexture, all) in
+  let textures = Array.filter(slot => slot.isTexture, all) in
+  let valueOf = (slot: Slot, uniforms) =>
+    Array.head(slot.path) |> Option.flatMap(field(uniforms)) in
     Ok(
       {
         program,
         setUniforms: uniforms => {
           useProgram(gl, program);
           slots
-            |> Array.forEach(slot => switch Array.head(slot.path) |> Option.flatMap(field(uniforms)) {
-              | None => ()
-              | Some(value) => setSlot(gl, slot, value)
-            })
+            |> Array.forEach(slot =>
+              valueOf(slot, uniforms) |> Option.mapOr((), setSlot(gl, slot)));
+          textures
+            |> Array.mapIndexed((slot, unit) =>
+              valueOf(slot, uniforms)
+                |> Option.mapOr((), setTexture(gl, slot, unit)))
+            |> ignore
         }
       }
     )
@@ -249,7 +276,6 @@ export let drawQuad : Gl -> () = gl => drawArrays(gl, triangleStrip(gl), 0, 4)
 export let drawQuads : Gl -> number -> () = (gl, count) =>
   drawInstances(gl, triangleStrip(gl), 0, 4, count)
 
-extern texture2d : Gl -> number = get "TEXTURE_2D"
 extern red8 : Gl -> number = get "R8"
 extern red : Gl -> number = get "RED"
 extern bytes : Gl -> number = get "UNSIGNED_BYTE"
@@ -259,13 +285,9 @@ extern wrapS : Gl -> number = get "TEXTURE_WRAP_S"
 extern wrapT : Gl -> number = get "TEXTURE_WRAP_T"
 extern clampToEdge : Gl -> number = get "CLAMP_TO_EDGE"
 extern createTexture : Gl -> Texture = send "createTexture"
-extern bindGlTexture : Gl -> number -> Texture -> () = send "bindTexture"
 extern texImage : Gl -> number -> number -> number -> number -> number -> CanvasElement -> () = send "texImage2D"
 extern texNumber : Gl -> number -> number -> number -> () = send "texParameteri"
 export extern deleteTexture : Gl -> Texture -> () = send "deleteTexture"
-export let bindTexture : Gl -> Texture -> () = (gl, texture) =>
-  bindGlTexture(gl, texture2d(gl), texture)
-
 /// A texture with the red channel of a canvas. It has no copies for smaller sizes.
 export let redTexture : Gl -> CanvasElement -> Texture = (gl, canvas) => {
   let texture = createTexture(gl);
