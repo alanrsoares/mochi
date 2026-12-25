@@ -32,6 +32,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_range,
   _Array_reverse,
   _Array_some,
   _Array_take,
@@ -81,6 +82,7 @@ import {
   _tuple,
   concat,
   eq,
+  filter,
   gt,
   length,
   map,
@@ -2647,7 +2649,9 @@ const paramsOf = (ctx: WasmCtx, rep: WasmRep): WasmRep[] => {
     }
   }
 };
-const ordCode = (r: WasmRec, labels: string[]): number[] => {
+const ordCode = (r: WasmRec, labels: string[]): number[] =>
+  r.ord ? concat([68], f64Bytes(ordNumber(r, labels))) : ([] as number[]);
+const ordNumber = (r: WasmRec, labels: string[]): number => {
   const digit: (a: string) => number = (l: string) =>
     _Option_mapOr(
       0,
@@ -2657,18 +2661,86 @@ const ordCode = (r: WasmRec, labels: string[]): number[] => {
         indexed(r.labels),
       ),
     );
-  return r.ord
-    ? concat(
-        [68],
-        f64Bytes(
-          reduce(
-            _curry(2, (n: number, l: string) => n * 16 + digit(l)),
-            0,
-            _Array_reverse(labels),
+  return reduce(
+    _curry(2, (n: number, l: string) => n * 16 + digit(l)),
+    0,
+    _Array_reverse(labels),
+  );
+};
+const grows = (base: Option<WasmRec>, labels: string[]): boolean =>
+  _Option_mapOr(
+    false,
+    (r: WasmRec) => _Array_some((l: string) => !_Array_contains(l, r.labels), labels),
+    base,
+  );
+const grownOrd = (from: WasmRec, r: WasmRec, labels: string[], code: number[]): number[] => {
+  const added: string[] = filter((l: string) => !_Array_contains(l, from.labels), labels);
+  const count: number = length(from.labels);
+  const zeros: number = reduce(
+    _curry(2, (n: number, _: number) => n * 16),
+    1,
+    _Array_range(0, count),
+  );
+  const last: number = ordNumber(r, added) * zeros;
+  const before: number[] = map(
+    (a: string) =>
+      length(
+        filter(
+          (l: string) => _Array_contains(l, from.labels),
+          _Array_take(
+            _Option_mapOr(
+              0,
+              (jr: [number, WasmRep]) => (([j, ,]: [number, WasmRep]) => j)(jr),
+              fieldOf(r, a),
+            ),
+            r.labels,
           ),
         ),
-      )
-    : ([] as number[]);
+      ),
+    added,
+  );
+  return eq(added, [] as string[]) || !r.ord
+    ? ordGet(r, code)
+    : count < 2
+      ? concat([68], f64Bytes(ordNumber(r, from.labels) + last))
+      : (() => {
+          const long: (a: number) => number[] = (n: number) => concat([66], sleb(n));
+          const digit: (a: number) => number[] = (k: number) =>
+            concat(
+              concat(
+                concat(concat(concat(ordGet(from, code), [177]), long(4 * k)), [136]),
+                long(15),
+              ),
+              [131],
+            );
+          const moved: (a: number) => number[] = (k: number) =>
+            concat(
+              concat(
+                concat(
+                  digit(k),
+                  _Array_flatMap(
+                    (n: number) => concat(concat(digit(k), long(n)), [86, 173, 124]),
+                    before,
+                  ),
+                ),
+                long(4 * k),
+              ),
+              [134],
+            );
+          return concat(
+            concat(
+              concat(
+                _Array_flatMap(
+                  (k: number) => concat(moved(k), k === 0 ? ([] as number[]) : [124]),
+                  _Array_range(0, count),
+                ),
+                [186, 68],
+              ),
+              f64Bytes(last),
+            ),
+            [160],
+          );
+        })();
 };
 const genRecord = (
   ctx: WasmCtx,
@@ -2726,7 +2798,7 @@ const genRecord = (
           ),
           recOf(ctx, repAt(ctx, sp)),
         ),
-      (g) => recOf(ctx, g.rep),
+      (g) => (grows(recOf(ctx, g.rep), labels) ? recOf(ctx, repAt(ctx, sp)) : recOf(ctx, g.rep)),
     );
     const s: WasmSeq = _Option_mapOr(
       s0,
@@ -2746,6 +2818,10 @@ const genRecord = (
     }
     if ($match$._tag === "Some") {
       const { value: r } = $match$;
+      const from: WasmRec = _Option_unwrapOr(
+        r,
+        _Option_flatMap((g: WasmGen) => recOf(ctx, g.rep), b),
+      );
       const first: number = ctx.base + length(s.extra);
       const bslot: number = first + length(labels);
       const slots: number[] = map(
@@ -2768,8 +2844,9 @@ const genRecord = (
             concat([32], uleb(bslot)),
             _Option_mapOr(
               [] as number[],
-              (jr: [number, WasmRep]) => (([j, ,]: [number, WasmRep]) => structGet(r.idx, j))(jr),
-              fieldOf(r, l),
+              (jr: [number, WasmRep]) =>
+                (([j, ,]: [number, WasmRep]) => structGet(from.idx, j))(jr),
+              fieldOf(from, l),
             ),
           );
         }
@@ -2791,7 +2868,7 @@ const genRecord = (
               ),
               load,
             ),
-            _Option_isSome(b) ? ordGet(r, get(bslot)) : ordCode(r, labels),
+            _Option_isSome(b) ? grownOrd(from, r, labels, get(bslot)) : ordCode(r, labels),
           ),
           structNew(r.idx),
         ),

@@ -121,7 +121,7 @@ import { collRoots } from "./context";
 import { eqShape, eqParts, eqReach, eqTypes, cmpTypes, eqFns, cmpFns } from "./compare";
 import { hostImports } from "./imports";
 import { crossings, crossText, crossSlots, crossFns } from "./boundary";
-import { withOrd, showText, showTypes, showFns } from "./show";
+import { growths, withOrd, showText, showTypes, showFns } from "./show";
 import { externsOf, externImports, externVals, externCalls } from "./extern";
 import { lowerProgram } from "./lower";
 import { envType, stubsOf, stubFns, papsOf } from "./closures";
@@ -1203,7 +1203,7 @@ const emitWasm$ = (
     payloads: Ty[];
     roots: number[];
     dicts: boolean;
-  } = withOrd(laid, showIds);
+  } = withOrd(laid, showIds, growths(low.items, laid));
   const ext: {
     ok: {
       name: string;

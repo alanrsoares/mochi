@@ -153,6 +153,7 @@ import {
   GlslFn,
   GlslRecord,
   GlslTexture,
+  closedFields,
   glslType,
   indented,
   isStruct,
@@ -1366,6 +1367,21 @@ const evalRecord = (
     ? { v: GlslRecord(_Map_fromEntries(named)), st: r.st }
     : makeRecord(_Map_fromEntries(named), cx, sp, r.st);
 };
+const fieldLabels: (t: Ty) => string[] = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      return map(
+        (f: { label: string; ty: Ty }) => f.label,
+        _Option_unwrapOr([] as { label: string; ty: Ty }[], closedFields(row)),
+      );
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
 const makeRecord = (
   fields: Map<string, GlslValue>,
   cx: GlslCtx,
@@ -1429,11 +1445,19 @@ const evalUpdate = (
       const copy: { v: GlslValue; st: GlslState } = declare(
         old.v,
         cx.hint,
-        typeAt(cx, sp),
+        typeAt(cx, exprSpan(base)),
         sp,
         cx,
         values.st,
       );
+      const made: [string, GlslValue][] = _Array_mapIndexed(
+        _curry(2, (f: Field, i: number) =>
+          _tuple(f.name, _Option_unwrapOr(GlslBad as GlslValue, _Array_get(i, values.vs))),
+        ),
+        fields,
+      );
+      const labels: string[] = fieldLabels(typeAt(cx, exprSpan(base)));
+      const adds: boolean = length(fieldLabels(typeAt(cx, sp))) > length(labels);
       const writes: string[] = _Array_mapIndexed(
         _curry(2, (f: Field, i: number) => {
           const v: GlslValue = _Option_unwrapOr(GlslBad as GlslValue, _Array_get(i, values.vs));
@@ -1441,7 +1465,19 @@ const evalUpdate = (
         }),
         fields,
       );
-      return { v: copy.v, st: addLines(writes, copy.st) };
+      return adds
+        ? makeRecord(
+            _Map_fromEntries(
+              concat(
+                map((l: string) => _tuple(l, fieldCode(copy.v, fieldName(l))), labels),
+                made,
+              ),
+            ),
+            cx,
+            sp,
+            copy.st,
+          )
+        : { v: copy.v, st: addLines(writes, copy.st) };
     }
     default: {
       return asCode(old.v, cx, sp, old.st);

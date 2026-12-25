@@ -192,6 +192,11 @@ A record type can stand in a place that takes a type, without a name
 A record literal, a record type and a constructor name each field once: `{ a: 1, a: 2 }` is an
 error. A field that replaces one of a `...` spread is not.
 
+`{ ...p, x: 1 }` is a copy of `p` with another `x`, and a field keeps its type. When the type of `p`
+is a known closed record, a name that `p` does not have is a new field, so `{ ...p, z: 3 }` has the
+fields of `p` and `z` ([ADR 0292](adr/0292-a-record-spread-can-add-fields.md)). For a `p` of an unknown type,
+such as in `p => { ...p, z: 3 }`, `p` must have `z`.
+
 A record alias can build on another with `...`: `type B = { ...A, extra: string }` has every field of `A` plus `extra`, and a field written later with the same name replaces the spread one. `A` may be applied (`...P<T>`) or qualified (`...M.A`) ([ADR 0154](adr/0154-record-type-spread.md)).
 
 ```mochi

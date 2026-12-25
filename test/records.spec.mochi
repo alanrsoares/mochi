@@ -32,12 +32,31 @@ test("a pun reads the local of the same name", () => {
   has("...base", js("let base = { x: 1 }\nlet r = { ...base, x: 9 }"))
 })
 
-testEach("an update cannot change the shape", [
+test("a spread of a known record adds fields (ADR 0292)", () => {
+  let base = { x: 1, y: 2 } in
+    assertEq({ x: 9, y: 2, z: 3 }, { ...base, x: 9, z: 3 });
+  assertEq(
+    "{ x: number, y: string }",
+    typeOf(
+      "q",
+      "type P = { x: number }\nlet r = (p: P) => { ...p, y: \"a\" }\nlet q = r({ x: 1 })"
+    )
+  )
+})
+
+testEach("a spread cannot change the type of a field", [
   {
     label: "field type",
     src: "let base = { x: 1, y: \"hi\" }\nlet r = { ...base, x: \"no\" }"
   },
-  { label: "new field", src: "let base = { x: 1 }\nlet r = { ...base, z: 2 }" }
+  {
+    label: "field type beside a new field",
+    src: "let base = { x: 1 }\nlet r = { ...base, x: \"no\", z: 2 }"
+  },
+  {
+    label: "a field that an unknown base does not have",
+    src: "let f = r => { ...r, z: 2 }\nlet r = f({ x: 1 })"
+  }
 ], c => has("type: ", errorOf(c.src)))
 
 testEach("the formatter prints the short form", [

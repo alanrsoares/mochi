@@ -31,6 +31,7 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_contains,
   _Array_dedupe,
   _Array_dedupeBy,
   _Array_every,
@@ -1460,15 +1461,89 @@ const inferUpdate = (
     ([row, st1]) =>
       _Result_flatMap(
         ([baseT, st2]) =>
-          (([tailVar, st3]: [Row, St]) =>
-            _Result_flatMap(
-              (st4) => Ok(_tuple(baseT, st4)) as Result<[Ty, St], IErr>,
-              unifyAt(ctx, baseT, tRecord(rWithTail(row, tailVar)), st3, sp),
-            ))(freshRowVar(st2)),
+          (([tailVar, st3]: [Row, St]) => {
+            const added: string[] = newFields(zonk(baseT, st2), fields);
+            const kept: Row = rowWithout(row, added);
+            return _Result_flatMap(
+              (st4) =>
+                Ok(
+                  _tuple(
+                    ((_v) =>
+                      _v[0].length >= 1 && _v[1]._tag === "TyRecord"
+                        ? (([, { row: old }]) => tRecord(rWithTail(old, rowOnly(row, added))))(
+                            _v as [
+                              [string[], Ty][0],
+                              Extract<[string[], Ty][1], { _tag: "TyRecord" }>,
+                            ],
+                          )
+                        : baseT)(_tuple(added, zonk(baseT, st4))),
+                    st4,
+                  ),
+                ) as Result<[Ty, St], IErr>,
+              unifyAt(ctx, baseT, tRecord(rWithTail(kept, tailVar)), st3, sp),
+            );
+          })(freshRowVar(st2)),
         inferExpr$(ctx, base, st1),
       ),
     inferRecordRow(ctx, fields, st),
   );
+const newFields = (t: Ty, fields: Field[]): string[] => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row: old } = $match;
+      return rowEndsEmpty(old)
+        ? filter(
+            (name: string) => _Option_isNone(lookupField$(old, name)),
+            map((f: Field) => f.name, fields),
+          )
+        : ([] as string[]);
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
+const rowWithout = (row: Row, names: string[]): Row => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { label, fieldType: t, optional, rest } = $loopMatch;
+        if (_Array_contains(label, names)) {
+          const $recur0 = rest;
+          const $recur1 = names;
+          row = $recur0;
+          names = $recur1;
+          continue;
+        } else {
+          return rField(label, t, rowWithout(rest, names), optional);
+        }
+      }
+      return row;
+    }
+  }
+};
+const rowOnly = (row: Row, names: string[]): Row => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { label, fieldType: t, optional, rest } = $loopMatch;
+        if (_Array_contains(label, names)) {
+          return rField(label, t, rowOnly(rest, names), optional);
+        } else {
+          const $recur0 = rest;
+          const $recur1 = names;
+          row = $recur0;
+          names = $recur1;
+          continue;
+        }
+      }
+      return row;
+    }
+  }
+};
 const inferSwizzleUpdate = (
   ctx: Ctx,
   e: Expr,

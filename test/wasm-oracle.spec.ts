@@ -478,6 +478,16 @@ let p : O = { n: 5 }
 let out = (f(), f(~o=p), 2 |> g(_, ~n=3))`,
   ),
   inline(
+    "a record spread adds fields",
+    `type P = { m: number, b: string }
+let grow = (p: P) => { ...p, z: 3, a: true }
+let p : P = { m: 1, b: "x" }
+let q : P = { b: "y", m: 2 }
+let one = { ...{ k: 1 }, c: 2 }
+let twice = { ...grow(q), m: 7, n: p }
+let out = (grow(p), grow(q).a, twice.n.b, one.k + one.c, { ...p, m: 9 }, show(grow(p)), show(grow(q)), show(one), show(twice))`,
+  ),
+  inline(
     "Map and Set keys: records, NaN, -0, literals and empty",
     `type P = { x: number, y: string }
 let m = Map.empty |> Map.set({ x: 1, y: "a" }, 1) |> Map.set({ x: 1, y: "a" }, 2) |> Map.set({ x: 2, y: "a" }, 3)

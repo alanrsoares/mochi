@@ -771,16 +771,50 @@ let inferVectorWrites = (ctx: Env.Ctx, known, written, fields, st: Types.St) => 
       }
 }
 
-// `{ ...base, f: v }`: the base must already carry each listed field at its value's
-// type (extra base fields flow through the fresh tail). Result type = base type:
-// fields are replaced in-kind, so a wrong-typed value or a field absent from a
-// closed base fails to unify.
-let inferUpdate = (ctx: Env.Ctx, base, fields, sp, st: Types.St) =>
+// `{ ...base, f: v }`: a field that the base has takes a value of its type, so a
+// wrong-typed value fails to unify. When the type of the base is a closed record, each
+// other field is a new one at its end (ADR 0292). An open base must carry every listed
+// field (extra base fields flow through the fresh tail), and the result has its type.
+let inferUpdate = (ctx: Env.Ctx, base, fields: [Ast.Field], sp, st: Types.St) =>
   let? (row, st1) = ctx->inferRecordRow(fields, st) in
   let? (baseT, st2) = ctx->inferExpr(base, st1) in
   let (tailVar, st3) = freshRowVar(st2) in
-  let? st4 = ctx->unifyAt(baseT, tRecord(rWithTail(row, tailVar)), st3, sp) in
-    Ok((baseT, st4))
+  let added = newFields(zonk(baseT, st2), fields) in
+  let kept = rowWithout(row, added) in
+  let? st4 = ctx->unifyAt(baseT, tRecord(rWithTail(kept, tailVar)), st3, sp) in
+    Ok((
+      switch (added, zonk(baseT, st4)) {
+        | ([_, ..._], TyRecord(old)) => tRecord(
+            rWithTail(old, rowOnly(row, added))
+          )
+        | _ => baseT
+      },
+      st4
+    ))
+
+// The names in `fields` that a closed record `t` does not have.
+let newFields = (t, fields: [Ast.Field]) => switch t {
+  | TyRecord(old) => rowEndsEmpty(old)
+      ? fields
+        |> map(f => f.name)
+        |> filter(name => Option.isNone(lookupField(old, name)))
+      : []
+  | _ => []
+}
+
+let rowWithout = (row, names) => switch row {
+  | RowExtend(label, t, optional, rest) => Array.contains(label, names)
+      ? rowWithout(rest, names)
+      : rField(label, t, rowWithout(rest, names), optional)
+  | _ => row
+}
+
+let rowOnly = (row, names) => switch row {
+  | RowExtend(label, t, optional, rest) => Array.contains(label, names)
+      ? rField(label, t, rowOnly(rest, names), optional)
+      : rowOnly(rest, names)
+  | _ => row
+}
 
 // An update with a field such as `xz` writes a swizzle when the base is a vector.
 let inferSwizzleUpdate = (ctx: Env.Ctx, e, base, fields, sp, st: Types.St) =>

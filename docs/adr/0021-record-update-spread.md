@@ -1,6 +1,6 @@
 # 0021 — Record update via leading spread
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0292](0292-a-record-spread-can-add-fields.md) lets a spread of a known record add fields
 - **Source:** `src/ast.ts` (`{ kind: "record"; spread?: Expr }`), `src/parser.ts` (`parseRecord`), `bootstrap/parser.mochi`, `test/records.spec.mochi`
 
 ## Context

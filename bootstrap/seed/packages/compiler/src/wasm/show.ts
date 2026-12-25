@@ -1,5 +1,5 @@
 import type { Expr, Stmt } from "../ast/ast";
-import type { Ty } from "../infer/types";
+import type { SpanAt, Ty } from "../infer/types";
 import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
 import type { WasmEqShape } from "./compare";
@@ -21,11 +21,15 @@ import {
   _List_concat,
   _Map_fromEntries,
   _Map_get,
+  _Map_getOr,
   _Map_keys,
   _Option_flatMap,
   _Option_isNone,
   _Option_mapOr,
   _Option_unwrapOr,
+  _PSet,
+  _P_MIN,
+  _Set_add,
   _Set_fromArray,
   _Set_has,
   _Set_size,
@@ -37,12 +41,27 @@ import {
   _hashStr,
   _keyOf,
   _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
   _setAdd,
   _tuple,
+  add,
   concat,
   eq,
   length,
   map,
+  reduce,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -195,12 +214,116 @@ const showable: <A>(
     );
   },
 );
+const spreadsIn: <A>(
+  e: Expr,
+  tys: Map<string, Ty>,
+  all: { bases: Map<string, number> } & A,
+) => [number, number][] = _curry(
+  3,
+  <A>(e: Expr, tys: Map<string, Ty>, all: { bases: Map<string, number> } & A) => {
+    const idxOf: (a: SpanAt) => number[] = (sp: SpanAt) =>
+      _Option_mapOr(
+        [] as number[],
+        (r: WasmRep) => {
+          const $match = r;
+          switch ($match._tag) {
+            case "RRef": {
+              const { base: i } = $match;
+              return [i];
+            }
+            default: {
+              return [] as number[];
+            }
+          }
+        },
+        _Option_flatMap((t: Ty) => repOf(t, all.bases), _Map_get(spanKey(sp), tys)),
+      );
+    const own: [number, number][] = ((_v) =>
+      _v._tag === "ERecord" && _v.spread._tag === "Some"
+        ? (({ spread: { value: base }, span: sp }) =>
+            _Array_flatMap(
+              (from: number) =>
+                _Array_flatMap(
+                  (to: number) => (from === to ? ([] as [number, number][]) : [_tuple(from, to)]),
+                  idxOf(sp),
+                ),
+              idxOf(exprSpan(base)),
+            ))(
+            _v as Extract<Expr, { _tag: "ERecord" }> & {
+              spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
+            },
+          )
+        : ([] as [number, number][]))(e);
+    return concat(
+      own,
+      _Array_flatMap((c: Expr) => spreadsIn(c, tys, all), children(e)),
+    );
+  },
+);
+/**
+ * The base and the result of each spread in the program that adds fields (ADR 0292).
+ */
+export const growths: <A, B>(
+  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  tys: { bases: Map<string, number> } & B,
+) => [number, number][] = _curry(
+  2,
+  <A, B>(
+    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    tys: { bases: Map<string, number> } & B,
+  ) =>
+    _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & A) => {
+      const $match = it.stmt;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value } = $match;
+          return spreadsIn(value, it.tys, tys);
+        }
+        default: {
+          return [] as [number, number][];
+        }
+      }
+    }, items),
+);
+const withBases = (wanted: Set<string>, pairs: [string, string][]): Set<string> => {
+  let $wanted = wanted;
+  let $pairs = pairs;
+  while (true) {
+    const wanted = $wanted,
+      pairs = $pairs;
+    {
+      const more: string[] = _Array_flatMap(
+        ([from, to]: [string, string]) =>
+          _Set_has(to, wanted) && !_Set_has(from, wanted) ? [from] : ([] as string[]),
+        pairs,
+      );
+      if (eq(more, [] as string[])) {
+        return wanted;
+      } else {
+        const $recur0 = reduce(
+          _curry(2, (s: Set<string>, k: string) => _Set_add(k, s)),
+          wanted,
+          more,
+        );
+        const $recur1 = pairs;
+        $wanted = $recur0;
+        $pairs = $recur1;
+        continue;
+      }
+    }
+  }
+};
 export const withOrd: <A>(
   tys: { recs: Map<string, WasmRec>; types: number[][] } & A,
   shown: number[],
+  grown: [number, number][],
 ) => { recs: Map<string, WasmRec>; types: number[][] } & A = _curry(
-  2,
-  <A>(tys: { recs: Map<string, WasmRec>; types: number[][] } & A, shown: number[]) => {
+  3,
+  <A>(
+    tys: { recs: Map<string, WasmRec>; types: number[][] } & A,
+    shown: number[],
+    grown: [number, number][],
+  ) => {
     const recs: [string, WasmRec][] = _Array_flatMap(
       (k: string) =>
         _Option_mapOr(
@@ -216,13 +339,27 @@ export const withOrd: <A>(
       (k: string, r: WasmRec) =>
         length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && !_Str_contains("?:", k),
     );
-    const wanted: Set<string> = _Set_fromArray(
-      _Array_flatMap(
-        (kr: [string, WasmRec]) =>
-          (([k, r]: [string, WasmRec]) =>
-            plain(k, r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]))(kr),
+    const keyOf: Map<number, string> = _Map_fromEntries(
+      map(
+        (kr: [string, WasmRec]) => (([, r]: [string, WasmRec]) => _tuple(r.idx, sameKey(r)))(kr),
         recs,
       ),
+    );
+    const pairs: [string, string][] = map(
+      ([from, to]: [number, number]) =>
+        _tuple(_Map_getOr("", from, keyOf), _Map_getOr("", to, keyOf)),
+      grown,
+    );
+    const wanted: Set<string> = withBases(
+      _Set_fromArray(
+        _Array_flatMap(
+          (kr: [string, WasmRec]) =>
+            (([k, r]: [string, WasmRec]) =>
+              plain(k, r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]))(kr),
+          recs,
+        ),
+      ),
+      pairs,
     );
     return _Set_size(wanted) === 0
       ? tys

@@ -51,6 +51,7 @@ import {
   GlslFn,
   GlslRecord,
   GlslTexture,
+  closedFields,
   glslType,
   indented,
   isStruct,
@@ -792,6 +793,13 @@ let evalRecord = (fields: [Ast.Field], cx: GlslCtx, sp, st) =>
       ? { v: GlslRecord(Map.fromEntries(named)), st: r.st }
       : makeRecord(Map.fromEntries(named), cx, sp, r.st)
 
+let fieldLabels = t => switch t {
+  | Types.TyRecord(row) => closedFields(row)
+      |> Option.unwrapOr([])
+      |> map(f => f.label)
+  | _ => []
+}
+
 // A vector or a struct with these fields.
 let makeRecord = (fields: Map<string, Glsl.GlslValue>, cx: GlslCtx, sp, st) =>
   let t = typeAt(cx, sp) in
@@ -835,12 +843,37 @@ let evalUpdate = (fields: [Ast.Field], base, cx: GlslCtx, sp, st) =>
           cx,
           old.st
         ) in
-        let copy = declare(old.v, cx.hint, typeAt(cx, sp), sp, cx, values.st) in
+        let copy = declare(
+          old.v,
+          cx.hint,
+          typeAt(cx, exprSpan(base)),
+          sp,
+          cx,
+          values.st
+        ) in
+        let made = fields
+          |> Array.mapIndexed((f, i) =>
+            (f.name, Array.get(i, values.vs) |> Option.unwrapOr(GlslBad))) in
+        let labels = fieldLabels(typeAt(cx, exprSpan(base))) in
+        let adds = Array.length(
+          fieldLabels(typeAt(cx, sp))
+        ) > Array.length(labels) in
         let writes = fields
           |> Array.mapIndexed((f, i) =>
             let v = Array.get(i, values.vs) |> Option.unwrapOr(GlslBad) in
               "${textOf(copy.v)}.${fieldName(f.name)} = ${textOf(v)};") in
-          { v: copy.v, st: addLines(writes, copy.st) }
+          // A new field makes another struct (ADR 0292).
+          adds
+            ? makeRecord(
+              Map.fromEntries(
+                (labels |> map(l => (l, fieldCode(copy.v, fieldName(l)))))
+                  ++ made
+              ),
+              cx,
+              sp,
+              copy.st
+            )
+            : { v: copy.v, st: addLines(writes, copy.st) }
       | _ => asCode(old.v, cx, sp, old.st)
     }
 
