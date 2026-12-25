@@ -44,6 +44,7 @@ import {
   _PMap,
   _P_MIN,
   _Str_codeAt,
+  _Str_endsWith,
   _Str_get,
   _Str_length,
   _Str_slice,
@@ -380,9 +381,22 @@ const lineStartFrom = (src: string, from: number, to: number, known: number): nu
   }
 };
 /**
+ * Does `text` end in the arrow of a function or an arm, with or without the
+ * brace of a block after it?
+ */
+const endsInArrow: (text: string) => boolean = (text: string) => {
+  const code: string = _Str_trim(text);
+  const head: string = _Str_endsWith("{", code)
+    ? _Str_trim(_Str_slice(0, _Str_length(code) - 1, code))
+    : code;
+  return _Str_endsWith("=>", head) || _Str_endsWith("=> do", head);
+};
+/**
  * The node a trailing comment most tightly follows ON ITS OWN LINE: the
  * largest `end` at or before the comment's start, with no newline between.
- * Among marks sharing that end, the outermost wins.
+ * Among marks sharing that end, the outermost wins. No node when an arrow is
+ * between them: a parameter has no mark, so `f(n => // why` would give the comment
+ * to `f`, but it leads the body.
  */
 const trailedBy = (
   idx: MarkIndex,
@@ -394,7 +408,7 @@ const trailedBy = (
   const $match = _Array_get(past - 1, idx.byEnd);
   if ($match._tag === "Some") {
     const { value: last } = $match;
-    if (last.end >= lineStartOf(src, c.start)) {
+    if (last.end >= lineStartOf(src, c.start) && !endsInArrow(_Str_slice(last.end, c.start, src))) {
       return _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd);
     }
   }

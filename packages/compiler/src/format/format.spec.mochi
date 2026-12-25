@@ -298,3 +298,32 @@ testEach(
   ],
   sameText
 )
+
+testEach("a comment on the line of an arrow leads the body, in one pass", [
+  {
+    label: "a callback after its function",
+    src: "let a = map(n => // why\n  n + 1, xs)",
+    want: "let a = map(\n  n =>\n    // why\n    n + 1,\n  xs\n)\n"
+  },
+  {
+    label: "a callback after another argument",
+    src: "let a = f(1, (n, m) => // why\n  n + m)",
+    want: "let a = f(1, (n, m) =>\n  // why\n  n + m)\n"
+  },
+  {
+    label: "a block",
+    src: "let a = f(1, n => { // why\n  g(n);\n  n\n})",
+    want: "let a = f(1, n => {\n  // why\n  g(n);\n  n\n})\n"
+  },
+  {
+    label: "a switch arm on the line of its value",
+    src: "let a = switch x { | Some(n) => // why\n  n\n  | None => 0 }",
+    want: "let a = switch x {\n  | Some(n) =>\n    // why\n    n\n  | None => 0\n}\n"
+  }
+], row => {
+  assertEq(row.want, fmt(row.src));
+  assertEq(row.want, fmt(row.want))
+})
+
+test("a comment after a complete callback stays at the end of the line", () =>
+  sameText("let a = f(1, n => n + 1) // why"))
