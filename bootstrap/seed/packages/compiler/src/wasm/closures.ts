@@ -193,7 +193,10 @@ export const stubsOf: <A>(
   ) => {
     const fewest: Map<string, number> = _Map_fromEntries(
       _Array_sortBy(
-        (u: [string, number]) => (([, k]: [string, number]) => negate(k))(u),
+        (u: [string, number]) => {
+          const [, k] = u;
+          return negate(k);
+        },
         _Array_flatMap(
           uses,
           concat(
@@ -223,18 +226,17 @@ export const stubsOf: <A>(
               ...acc,
               stubs: _pushAll(
                 acc.stubs,
-                map(
-                  (ka: [number, WasmArrow]) =>
-                    (([k, arrow]: [number, WasmArrow]) => ({
-                      name: `${f.name}#pap${show(k)}`,
-                      index: stubBase + at + k,
-                      f: f,
-                      k: k,
-                      env: envBase + at + k,
-                      arrow: arrow,
-                    }))(ka),
-                  indexed(arrows),
-                ),
+                map((ka: [number, WasmArrow]) => {
+                  const [k, arrow] = ka;
+                  return {
+                    name: `${f.name}#pap${show(k)}`,
+                    index: stubBase + at + k,
+                    f: f,
+                    k: k,
+                    env: envBase + at + k,
+                    arrow: arrow,
+                  };
+                }, indexed(arrows)),
               ),
             };
           }
@@ -259,22 +261,21 @@ export const stubsOf: <A>(
 export const stubFns: (stubs: WasmStub[]) => { name: string; sig: WasmFnTy; body: number[] }[] = (
   stubs: WasmStub[],
 ) =>
-  map(
-    (is: [number, WasmStub]) =>
-      (([i, st]: [number, WasmStub]) => ({
-        name: st.name,
-        sig: TyIndex(st.arrow.code),
-        body: stubBody(
-          st,
-          _Option_flatMap(
-            (n: WasmStub) =>
-              n.f.name === st.f.name ? (Some(n) as Option<WasmStub>) : (None as Option<WasmStub>),
-            _Array_get(i + 1, stubs),
-          ),
+  map((is: [number, WasmStub]) => {
+    const [i, st] = is;
+    return {
+      name: st.name,
+      sig: TyIndex(st.arrow.code),
+      body: stubBody(
+        st,
+        _Option_flatMap(
+          (n: WasmStub) =>
+            n.f.name === st.f.name ? (Some(n) as Option<WasmStub>) : (None as Option<WasmStub>),
+          _Array_get(i + 1, stubs),
         ),
-      }))(is),
-    indexed(stubs),
-  );
+      ),
+    };
+  }, indexed(stubs));
 const papsOf$ = (stubs: WasmStub[], first: number): Map<string, WasmPap> =>
   _Map_fromEntries(
     map(

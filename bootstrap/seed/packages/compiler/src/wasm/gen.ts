@@ -233,26 +233,26 @@ const genSeq = (ctx: WasmCtx, es: Expr[], extra0: WasmRep[]): Result<WasmSeq, Ho
     return Err(errs) as Result<WasmSeq, HookErr[]>;
   })(
     es.reduce(
-      (acc: [WasmSeq, HookErr[]], e: Expr) =>
-        (([s, errs]: [WasmSeq, HookErr[]]) => {
-          const $match = gen$(inner, e, s.extra);
-          switch ($match._tag) {
-            case "Ok": {
-              const { value: g } = $match;
-              return _tuple(
-                { codes: _push(s.codes, g.code), reps: _push(s.reps, g.rep), extra: g.extra },
-                errs,
-              );
-            }
-            case "Err": {
-              const { error: more } = $match;
-              return _tuple(s, _pushAll(errs, more));
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
+      (acc: [WasmSeq, HookErr[]], e: Expr) => {
+        const [s, errs] = acc;
+        const $match = gen$(inner, e, s.extra);
+        switch ($match._tag) {
+          case "Ok": {
+            const { value: g } = $match;
+            return _tuple(
+              { codes: _push(s.codes, g.code), reps: _push(s.reps, g.rep), extra: g.extra },
+              errs,
+            );
           }
-        })(acc),
+          case "Err": {
+            const { error: more } = $match;
+            return _tuple(s, _pushAll(errs, more));
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      },
       _tuple({ codes: [] as number[][], reps: [] as WasmRep[], extra: extra0 }, [] as HookErr[]),
     ),
   );
@@ -1379,35 +1379,33 @@ const externCall = (
                         })())(x.result),
             ))(concat(flat(codes), x.call)),
         allOk(
-          map(
-            (jc: [number, number[]]) =>
-              (([j, c]: [number, number[]]) => {
-                const $match$ = _tuple(_Array_get(j, x.params), _Array_get(j, s.reps));
-                if ($match$[0]._tag === "Some" && $match$[0].value._tag === "XUnit") {
-                  return Ok(concat(c, [26])) as Result<number[], HookErr[]>;
-                }
-                if (
-                  $match$[0]._tag === "Some" &&
-                  $match$[0].value._tag === "XAny" &&
-                  $match$[1]._tag === "Some"
-                ) {
-                  const [, { value: r }] = $match$ as [
-                    Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }>["value"],
-                        { _tag: "XAny" }
-                      >;
-                    },
-                    Extract<[Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>,
-                  ];
-                  return toJs(r, c);
-                }
-                return Ok(
-                  concat(c, _Option_unwrapOr([] as number[], _Array_get(j, x.args))),
-                ) as Result<number[], HookErr[]>;
-              })(jc),
-            indexed(s.codes),
-          ),
+          map((jc: [number, number[]]) => {
+            const [j, c] = jc;
+            const $match$ = _tuple(_Array_get(j, x.params), _Array_get(j, s.reps));
+            if ($match$[0]._tag === "Some" && $match$[0].value._tag === "XUnit") {
+              return Ok(concat(c, [26])) as Result<number[], HookErr[]>;
+            }
+            if (
+              $match$[0]._tag === "Some" &&
+              $match$[0].value._tag === "XAny" &&
+              $match$[1]._tag === "Some"
+            ) {
+              const [, { value: r }] = $match$ as [
+                Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }> & {
+                  value: Extract<
+                    Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }>["value"],
+                    { _tag: "XAny" }
+                  >;
+                },
+                Extract<[Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>,
+              ];
+              return toJs(r, c);
+            }
+            return Ok(concat(c, _Option_unwrapOr([] as number[], _Array_get(j, x.args)))) as Result<
+              number[],
+              HookErr[]
+            >;
+          }, indexed(s.codes)),
         ),
       );
     }
@@ -1479,34 +1477,22 @@ const genJsArr = (
                 extra: concat(s.extra, [RStr as WasmRep]),
               }) as Result<WasmGen, HookErr[]>,
             allOk(
-              map(
-                (jc: [number, number[]]) =>
-                  (([j, c]: [number, number[]]) => {
-                    const $match$ = conv(
-                      _Option_unwrapOr(RNever as WasmRep, _Array_get(j, s.reps)),
-                      c,
-                    );
-                    switch ($match$._tag) {
-                      case "Some": {
-                        const { value: x } = $match$;
-                        return Ok(concat(concat(get(slot), x), push)) as Result<
-                          number[],
-                          HookErr[]
-                        >;
-                      }
-                      case "None": {
-                        return unsupported("JSX child of this type", sp) as Result<
-                          number[],
-                          HookErr[]
-                        >;
-                      }
-                      default: {
-                        throw new Error("non-exhaustive match");
-                      }
-                    }
-                  })(jc),
-                indexed(s.codes),
-              ),
+              map((jc: [number, number[]]) => {
+                const [j, c] = jc;
+                const $match$ = conv(_Option_unwrapOr(RNever as WasmRep, _Array_get(j, s.reps)), c);
+                switch ($match$._tag) {
+                  case "Some": {
+                    const { value: x } = $match$;
+                    return Ok(concat(concat(get(slot), x), push)) as Result<number[], HookErr[]>;
+                  }
+                  case "None": {
+                    return unsupported("JSX child of this type", sp) as Result<number[], HookErr[]>;
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              }, indexed(s.codes)),
             ),
           );
         }
@@ -1751,14 +1737,11 @@ const genMixed = (
               }
             }
           })(
-            map(
-              (ic: [number, number[]]) =>
-                (([i, c]: [number, number[]]) => {
-                  const r: WasmRep = _Option_unwrapOr(RStr as WasmRep, _Array_get(i, s.reps));
-                  return fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr as WasmRep).code;
-                })(ic),
-              indexed(s.codes),
-            ),
+            map((ic: [number, number[]]) => {
+              const [i, c] = ic;
+              const r: WasmRep = _Option_unwrapOr(RStr as WasmRep, _Array_get(i, s.reps));
+              return fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr as WasmRep).code;
+            }, indexed(s.codes)),
           ),
         genSeq(ctx, args, extra),
       ),
@@ -2199,12 +2182,17 @@ const applyAll: <A>(
     sp: SpanAt,
   ) => {
     const s: WasmSeq = fitSeq(ctx, s0, paramsOf(ctx, rep));
-    return length(s.codes) < 2
-      ? genApply(ctx, code, rep, s.codes, s.extra, sp)
-      : ((st: { code: number[]; gets: number[][]; extra: WasmRep[] }) =>
-          genApply(ctx, concat(code, st.code), rep, st.gets, st.extra, sp))(
-          stash(ctx, s.codes, s.reps, s.extra),
-        );
+    if (length(s.codes) < 2) {
+      return genApply(ctx, code, rep, s.codes, s.extra, sp);
+    } else {
+      const st: { code: number[]; gets: number[][]; extra: WasmRep[] } = stash(
+        ctx,
+        s.codes,
+        s.reps,
+        s.extra,
+      );
+      return genApply(ctx, concat(code, st.code), rep, st.gets, st.extra, sp);
+    }
   },
 );
 const genApply = (
@@ -2311,67 +2299,64 @@ const genLoop = (
     map((p: LoopParam) => p.init, params),
     extra,
   );
-  return (([ie, reps]: [WasmRep[], WasmRep[]]) => {
-    const first: number = ctx.base + length(ie);
-    return (([scope, slots]: [Map<string, WasmLocal>, number[]]) => {
-      const label: number = ctx.depth + 1;
-      const gb: Result<WasmGen, HookErr[]> = gen$(
-        {
-          ...ctx,
-          scope: scope,
-          depth: label,
-          loopAt: Some({ label: label, slots: slots }) as Option<WasmLoop>,
-        },
-        body,
-        concat(ie, reps),
-      );
-      return both(
-        inits,
-        gb,
-        _curry(2, (s: WasmSeq, b: WasmGen) => ({
-          code: concat(concat(flat(s.codes), setAll(slots)), block(3, b.rep, b.code)),
-          rep: b.rep,
-          extra: b.extra,
-        })),
-      );
-    })(
-      (() => {
-        let i: number = 0;
-        let scope: Map<string, WasmLocal> = ctx.scope;
-        let slots: number[] = [] as number[];
-        while (true) {
-          const _step = ((_v) =>
-            _v[0]._tag === "Some" && _v[1]._tag === "Some"
-              ? (([{ value: p }, { value: rep }]) =>
-                  _recur(
-                    i + 1,
-                    _Map_set(p.name, { slot: first + i, rep: rep }, scope),
-                    concat(slots, [first + i]),
-                  ))(
-                  _v as [
-                    Extract<[Option<LoopParam>, Option<WasmRep>][0], { _tag: "Some" }>,
-                    Extract<[Option<LoopParam>, Option<WasmRep>][1], { _tag: "Some" }>,
-                  ],
-                )
-              : _done(_tuple(scope, slots)))(_tuple(_Array_get(i, params), _Array_get(i, reps)));
-          if (_step._tag === "recur") {
-            [i, scope, slots] = _step.args;
-            continue;
-          }
-          return _step.value;
-        }
-      })(),
+  const [ie, reps] = _Result_match(
+    inits,
+    () =>
+      _tuple(
+        extra,
+        map((_: LoopParam) => RF64 as WasmRep, params),
+      ),
+    (s) => _tuple(s.extra, s.reps),
+  );
+  const first: number = ctx.base + length(ie);
+  return (([scope, slots]: [Map<string, WasmLocal>, number[]]) => {
+    const label: number = ctx.depth + 1;
+    const gb: Result<WasmGen, HookErr[]> = gen$(
+      {
+        ...ctx,
+        scope: scope,
+        depth: label,
+        loopAt: Some({ label: label, slots: slots }) as Option<WasmLoop>,
+      },
+      body,
+      concat(ie, reps),
+    );
+    return both(
+      inits,
+      gb,
+      _curry(2, (s: WasmSeq, b: WasmGen) => ({
+        code: concat(concat(flat(s.codes), setAll(slots)), block(3, b.rep, b.code)),
+        rep: b.rep,
+        extra: b.extra,
+      })),
     );
   })(
-    _Result_match(
-      inits,
-      () =>
-        _tuple(
-          extra,
-          map((_: LoopParam) => RF64 as WasmRep, params),
-        ),
-      (s) => _tuple(s.extra, s.reps),
-    ),
+    (() => {
+      let i: number = 0;
+      let scope: Map<string, WasmLocal> = ctx.scope;
+      let slots: number[] = [] as number[];
+      while (true) {
+        const _step = ((_v) =>
+          _v[0]._tag === "Some" && _v[1]._tag === "Some"
+            ? (([{ value: p }, { value: rep }]) =>
+                _recur(
+                  i + 1,
+                  _Map_set(p.name, { slot: first + i, rep: rep }, scope),
+                  concat(slots, [first + i]),
+                ))(
+                _v as [
+                  Extract<[Option<LoopParam>, Option<WasmRep>][0], { _tag: "Some" }>,
+                  Extract<[Option<LoopParam>, Option<WasmRep>][1], { _tag: "Some" }>,
+                ],
+              )
+            : _done(_tuple(scope, slots)))(_tuple(_Array_get(i, params), _Array_get(i, reps)));
+        if (_step._tag === "recur") {
+          [i, scope, slots] = _step.args;
+          continue;
+        }
+        return _step.value;
+      }
+    })(),
   );
 };
 const fitTo$ = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
@@ -2486,18 +2471,16 @@ const fitRec = (
       extra: extra,
     }),
     allSome(
-      map(
-        (jl: [number, string]) =>
-          (([j, l]: [number, string]) =>
-            fitField(
-              ctx,
-              a,
-              slot,
-              l,
-              _Option_unwrapOr(RNever as WasmRep, _Array_get(j, b.fields)),
-            ))(jl),
-        indexed(b.labels),
-      ),
+      map((jl: [number, string]) => {
+        const [j, l] = jl;
+        return fitField(
+          ctx,
+          a,
+          slot,
+          l,
+          _Option_unwrapOr(RNever as WasmRep, _Array_get(j, b.fields)),
+        );
+      }, indexed(b.labels)),
     ),
   );
 const fitField = (
@@ -2560,17 +2543,16 @@ const fitSeq: <A>(
     targets: WasmRep[],
   ) =>
     reduce(
-      _curry(2, (acc: WasmSeq, ic: [number, number[]]) =>
-        (([i, code]: [number, number[]]) => {
-          const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
-          const g: WasmGen = fitTo$(
-            ctx,
-            { code: code, rep: rep, extra: acc.extra },
-            _Option_unwrapOr(rep, _Array_get(i, targets)),
-          );
-          return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
-        })(ic),
-      ),
+      _curry(2, (acc: WasmSeq, ic: [number, number[]]) => {
+        const [i, code] = ic;
+        const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
+        const g: WasmGen = fitTo$(
+          ctx,
+          { code: code, rep: rep, extra: acc.extra },
+          _Option_unwrapOr(rep, _Array_get(i, targets)),
+        );
+        return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
+      }),
       { codes: [] as number[][], reps: [] as WasmRep[], extra: s.extra },
       indexed(s.codes),
     ),
@@ -2587,32 +2569,32 @@ const fitUnions: <B>(
     targets: WasmRep[],
   ) =>
     reduce(
-      _curry(2, (acc: WasmSeq, ic: [number, number[]]) =>
-        (([i, code]: [number, number[]]) => {
-          const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
-          const g = fitUnion(
-            ctx,
-            { code: code, rep: rep, extra: acc.extra },
-            _Option_unwrapOr(rep, _Array_get(i, targets)),
-          );
-          return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
-        })(ic),
-      ),
+      _curry(2, (acc: WasmSeq, ic: [number, number[]]) => {
+        const [i, code] = ic;
+        const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
+        const g = fitUnion(
+          ctx,
+          { code: code, rep: rep, extra: acc.extra },
+          _Option_unwrapOr(rep, _Array_get(i, targets)),
+        );
+        return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
+      }),
       { codes: [] as number[][], reps: [] as WasmRep[], extra: s.extra },
       indexed(s.codes),
     ),
 );
 const fieldReps = (r: WasmRec, labels: string[], reps: WasmRep[]): WasmRep[] =>
-  map(
-    (il: [number, string]) =>
-      (([i, l]: [number, string]) =>
-        _Option_mapOr(
-          _Option_unwrapOr(RNever as WasmRep, _Array_get(i, reps)),
-          (jr: [number, WasmRep]) => (([, rep]: [number, WasmRep]) => rep)(jr),
-          fieldOf(r, l),
-        ))(il),
-    indexed(labels),
-  );
+  map((il: [number, string]) => {
+    const [i, l] = il;
+    return _Option_mapOr(
+      _Option_unwrapOr(RNever as WasmRep, _Array_get(i, reps)),
+      (jr: [number, WasmRep]) => {
+        const [, rep] = jr;
+        return rep;
+      },
+      fieldOf(r, l),
+    );
+  }, indexed(labels));
 const fitPair = (ctx: WasmCtx, s: WasmSeq): WasmSeq => {
   const $match = s.reps;
   if ($match.length === 2) {
@@ -2655,11 +2637,14 @@ const ordNumber = (r: WasmRec, labels: string[]): number => {
   const digit: (a: string) => number = (l: string) =>
     _Option_mapOr(
       0,
-      (jl: [number, string]) => (([j, ,]: [number, string]) => j + 1)(jl),
-      _Array_find(
-        (jl: [number, string]) => (([, m]: [number, string]) => m === l)(jl),
-        indexed(r.labels),
-      ),
+      (jl: [number, string]) => {
+        const [j, ,] = jl;
+        return j + 1;
+      },
+      _Array_find((jl: [number, string]) => {
+        const [, m] = jl;
+        return m === l;
+      }, indexed(r.labels)),
     );
   return reduce(
     _curry(2, (n: number, l: string) => n * 16 + digit(l)),
@@ -2690,7 +2675,10 @@ const grownOrd = (from: WasmRec, r: WasmRec, labels: string[], code: number[]): 
           _Array_take(
             _Option_mapOr(
               0,
-              (jr: [number, WasmRep]) => (([j, ,]: [number, WasmRep]) => j)(jr),
+              (jr: [number, WasmRep]) => {
+                const [j, ,] = jr;
+                return j;
+              },
               fieldOf(r, a),
             ),
             r.labels,
@@ -2699,48 +2687,47 @@ const grownOrd = (from: WasmRec, r: WasmRec, labels: string[], code: number[]): 
       ),
     added,
   );
-  return eq(added, [] as string[]) || !r.ord
-    ? ordGet(r, code)
-    : count < 2
-      ? concat([68], f64Bytes(ordNumber(r, from.labels) + last))
-      : (() => {
-          const long: (a: number) => number[] = (n: number) => concat([66], sleb(n));
-          const digit: (a: number) => number[] = (k: number) =>
+  if (eq(added, [] as string[]) || !r.ord) {
+    return ordGet(r, code);
+  } else {
+    if (count < 2) {
+      return concat([68], f64Bytes(ordNumber(r, from.labels) + last));
+    } else {
+      const long: (a: number) => number[] = (n: number) => concat([66], sleb(n));
+      const digit: (a: number) => number[] = (k: number) =>
+        concat(
+          concat(concat(concat(concat(ordGet(from, code), [177]), long(4 * k)), [136]), long(15)),
+          [131],
+        );
+      const moved: (a: number) => number[] = (k: number) =>
+        concat(
+          concat(
             concat(
-              concat(
-                concat(concat(concat(ordGet(from, code), [177]), long(4 * k)), [136]),
-                long(15),
+              digit(k),
+              _Array_flatMap(
+                (n: number) => concat(concat(digit(k), long(n)), [86, 173, 124]),
+                before,
               ),
-              [131],
-            );
-          const moved: (a: number) => number[] = (k: number) =>
-            concat(
-              concat(
-                concat(
-                  digit(k),
-                  _Array_flatMap(
-                    (n: number) => concat(concat(digit(k), long(n)), [86, 173, 124]),
-                    before,
-                  ),
-                ),
-                long(4 * k),
-              ),
-              [134],
-            );
-          return concat(
-            concat(
-              concat(
-                _Array_flatMap(
-                  (k: number) => concat(moved(k), k === 0 ? ([] as number[]) : [124]),
-                  _Array_range(0, count),
-                ),
-                [186, 68],
-              ),
-              f64Bytes(last),
             ),
-            [160],
-          );
-        })();
+            long(4 * k),
+          ),
+          [134],
+        );
+      return concat(
+        concat(
+          concat(
+            _Array_flatMap(
+              (k: number) => concat(moved(k), k === 0 ? ([] as number[]) : [124]),
+              _Array_range(0, count),
+            ),
+            [186, 68],
+          ),
+          f64Bytes(last),
+        ),
+        [160],
+      );
+    }
+  }
 };
 const genRecord = (
   ctx: WasmCtx,
@@ -2785,15 +2772,13 @@ const genRecord = (
           _Option_flatMap(
             (k: string) => _Map_get(k, ctx.recs),
             recKey(
-              map(
-                (il: [number, string]) =>
-                  (([i, l]: [number, string]) =>
-                    _tuple(
-                      l,
-                      _Option_flatMap((r: WasmRep) => repKey(r, ctx.names), _Array_get(i, s0.reps)),
-                    ))(il),
-                indexed(labels),
-              ),
+              map((il: [number, string]) => {
+                const [i, l] = il;
+                return _tuple(
+                  l,
+                  _Option_flatMap((r: WasmRep) => repKey(r, ctx.names), _Array_get(i, s0.reps)),
+                );
+              }, indexed(labels)),
             ),
           ),
           recOf(ctx, repAt(ctx, sp)),
@@ -2824,15 +2809,15 @@ const genRecord = (
       );
       const first: number = ctx.base + length(s.extra);
       const bslot: number = first + length(labels);
-      const slots: number[] = map(
-        (il: [number, string]) => (([i, ,]: [number, string]) => first + i)(il),
-        indexed(labels),
-      );
+      const slots: number[] = map((il: [number, string]) => {
+        const [i, ,] = il;
+        return first + i;
+      }, indexed(labels));
       const load: number[] = _Array_flatMap((l: string) => {
-        const $match$$ = _Array_find(
-          (il: [number, string]) => (([, m]: [number, string]) => m === l)(il),
-          indexed(labels),
-        );
+        const $match$$ = _Array_find((il: [number, string]) => {
+          const [, m] = il;
+          return m === l;
+        }, indexed(labels));
         if ($match$$._tag === "Some") {
           const {
             value: [i],
@@ -2844,8 +2829,10 @@ const genRecord = (
             concat([32], uleb(bslot)),
             _Option_mapOr(
               [] as number[],
-              (jr: [number, WasmRep]) =>
-                (([j, ,]: [number, WasmRep]) => structGet(from.idx, j))(jr),
+              (jr: [number, WasmRep]) => {
+                const [j, ,] = jr;
+                return structGet(from.idx, j);
+              },
               fieldOf(from, l),
             ),
           );
@@ -2924,11 +2911,10 @@ const genArm = (
                             concat(
                               flat(map((c: number[]) => concat(c, [69, 13, 0]), plan.checks)),
                               flat(
-                                map(
-                                  (jb: [number, WasmBind]) =>
-                                    (([j, bd]: [number, WasmBind]) => bindCode(bd, first + j))(jb),
-                                  binds,
-                                ),
+                                map((jb: [number, WasmBind]) => {
+                                  const [j, bd] = jb;
+                                  return bindCode(bd, first + j);
+                                }, binds),
                               ),
                             ),
                             g.code,
@@ -2959,10 +2945,10 @@ const genArm = (
                 ),
               ))({ ...ctx, scope: scope, depth: ctx.depth + 1 + out }))(
             reduce(
-              _curry(2, (m: Map<string, WasmLocal>, jb: [number, WasmBind]) =>
-                (([j, b]: [number, WasmBind]) =>
-                  _Map_set(b.name, { slot: first + j, rep: b.rep }, m))(jb),
-              ),
+              _curry(2, (m: Map<string, WasmLocal>, jb: [number, WasmBind]) => {
+                const [j, b] = jb;
+                return _Map_set(b.name, { slot: first + j, rep: b.rep }, m);
+              }),
               ctx.scope,
               binds,
             ),
@@ -3043,12 +3029,12 @@ const genMatch = (
           extra: ex,
         }) as Result<WasmGen, HookErr[]>)(
         indexed(gens).reduce(
-          (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) =>
-            (([done, x]: [number[][], WasmRep[]]) =>
-              (([k, g]: [number, WasmGen]) => {
-                const f: WasmGen = fitTo$(ctx, { ...g, extra: x }, rep);
-                return _tuple(_push(done, concat(concat(f.code, [12]), uleb(n - k))), f.extra);
-              })(kg))(acc),
+          (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) => {
+            const [done, x] = acc;
+            const [k, g] = kg;
+            const f: WasmGen = fitTo$(ctx, { ...g, extra: x }, rep);
+            return _tuple(_push(done, concat(concat(f.code, [12]), uleb(n - k))), f.extra);
+          },
           _tuple([] as number[][], ex),
         ),
       );
@@ -3056,25 +3042,24 @@ const genMatch = (
     return Err(concat(errsOf(gs), errs)) as Result<WasmGen, HookErr[]>;
   })(
     reduce(
-      _curry(2, (acc: [WasmGen[], HookErr[], WasmRep[]], ka: [number, MatchArm]) =>
-        (([gens, errs, ex]: [WasmGen[], HookErr[], WasmRep[]]) =>
-          (([k, arm]: [number, MatchArm]) => {
-            const $match = genArm(ctx, arm, slot, srep, n - k, ex);
-            switch ($match._tag) {
-              case "Ok": {
-                const { value: g } = $match;
-                return _tuple(_push(gens, g), errs, g.extra);
-              }
-              case "Err": {
-                const { error: more } = $match;
-                return _tuple(gens, _pushAll(errs, more), ex);
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          })(ka))(acc),
-      ),
+      _curry(2, (acc: [WasmGen[], HookErr[], WasmRep[]], ka: [number, MatchArm]) => {
+        const [gens, errs, ex] = acc;
+        const [k, arm] = ka;
+        const $match = genArm(ctx, arm, slot, srep, n - k, ex);
+        switch ($match._tag) {
+          case "Ok": {
+            const { value: g } = $match;
+            return _tuple(_push(gens, g), errs, g.extra);
+          }
+          case "Err": {
+            const { error: more } = $match;
+            return _tuple(gens, _pushAll(errs, more), ex);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }),
       _tuple([] as WasmGen[], [] as HookErr[], concat(se, [srep])),
       indexed(arms),
     ),
@@ -3120,52 +3105,52 @@ const genInterp = (
           return unsupported("interpolation (import missing)", sp) as Result<WasmGen, HookErr[]>;
         }, allOk(pieces)))(
         parts.reduce(
-          (acc: [Result<number[], HookErr[]>[], number], p: InterpPart) =>
-            (([done, i]: [Result<number[], HookErr[]>[], number]) => {
-              const $match = p;
-              if ($match._tag === "IPLit" && $match.value === "") {
-                return acc;
-              }
-              if ($match._tag === "IPLit") {
-                const { value: v } = $match;
-                return _tuple(
-                  _push(
-                    done,
-                    _Option_mapOr(
-                      unsupported("interpolation (import missing)", sp) as Result<
-                        number[],
-                        HookErr[]
-                      >,
-                      (c: number[]) => Ok(c) as Result<number[], HookErr[]>,
-                      strConst(ctx, v),
+          (acc: [Result<number[], HookErr[]>[], number], p: InterpPart) => {
+            const [done, i] = acc;
+            const $match = p;
+            if ($match._tag === "IPLit" && $match.value === "") {
+              return acc;
+            }
+            if ($match._tag === "IPLit") {
+              const { value: v } = $match;
+              return _tuple(
+                _push(
+                  done,
+                  _Option_mapOr(
+                    unsupported("interpolation (import missing)", sp) as Result<
+                      number[],
+                      HookErr[]
+                    >,
+                    (c: number[]) => Ok(c) as Result<number[], HookErr[]>,
+                    strConst(ctx, v),
+                  ),
+                ),
+                i,
+              );
+            }
+            if ($match._tag === "IPExpr") {
+              const { expr: e } = $match;
+              return _tuple(
+                _push(
+                  done,
+                  Ok(
+                    concat(
+                      _Option_unwrapOr([] as number[], _Array_get(i, s.codes)),
+                      mixedAt(ctx, e)
+                        ? _Option_mapOr(
+                            [] as number[],
+                            (j: number) => concat([16], uleb(j)),
+                            _Map_get("jsString", ctx.imports),
+                          )
+                        : ([] as number[]),
                     ),
-                  ),
-                  i,
-                );
-              }
-              if ($match._tag === "IPExpr") {
-                const { expr: e } = $match;
-                return _tuple(
-                  _push(
-                    done,
-                    Ok(
-                      concat(
-                        _Option_unwrapOr([] as number[], _Array_get(i, s.codes)),
-                        mixedAt(ctx, e)
-                          ? _Option_mapOr(
-                              [] as number[],
-                              (j: number) => concat([16], uleb(j)),
-                              _Map_get("jsString", ctx.imports),
-                            )
-                          : ([] as number[]),
-                      ),
-                    ) as Result<number[], HookErr[]>,
-                  ),
-                  i + 1,
-                );
-              }
-              throw new Error("non-exhaustive match");
-            })(acc),
+                  ) as Result<number[], HookErr[]>,
+                ),
+                i + 1,
+              );
+            }
+            throw new Error("non-exhaustive match");
+          },
           _tuple([] as Result<number[], HookErr[]>[], 0),
         ),
       ),
@@ -3570,11 +3555,10 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
     const { elements: es, span: sp } = $match;
     return genRecord(
       ctx,
-      map(
-        (le: [string, Expr]) =>
-          (([l, e]: [string, Expr]) => ({ name: l, nameSpan: sp, value: e }))(le),
-        tupleFields(es),
-      ),
+      map((le: [string, Expr]) => {
+        const [l, e] = le;
+        return { name: l, nameSpan: sp, value: e };
+      }, tupleFields(es)),
       None as Option<Expr>,
       extra,
       sp,

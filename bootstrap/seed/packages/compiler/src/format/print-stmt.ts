@@ -331,75 +331,72 @@ const programDoc$ = (
     (u: StmtUnit) => unitMarks(ctx, comments, u),
     units,
   );
-  return (([notes, tail]: [
-    FmtNotes,
-    { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean }[],
-  ]) =>
-    (([parts, lastEnd]: [Doc[], Option<number>]) => {
-      const tailD: Doc[] = ((_v) =>
-        _v.length === 0
-          ? ([] as Doc[])
-          : _v.length >= 1
-            ? (([first]) => [
-                ...separator(ctx.src, lastEnd, first.start),
-                join(
-                  hardline,
-                  map(
-                    (c: {
-                      text: string;
-                      start: number;
-                      end: number;
-                      blankAfter: boolean;
-                      trailing: boolean;
-                    }) => txt(c.text),
-                    tail,
-                  ),
+  const [notes, tail] = attachComments(comments, marks, ctx.src);
+  return (([parts, lastEnd]: [Doc[], Option<number>]) => {
+    const tailD: Doc[] = ((_v) =>
+      _v.length === 0
+        ? ([] as Doc[])
+        : _v.length >= 1
+          ? (([first]) => [
+              ...separator(ctx.src, lastEnd, first.start),
+              join(
+                hardline,
+                map(
+                  (c: {
+                    text: string;
+                    start: number;
+                    end: number;
+                    blankAfter: boolean;
+                    trailing: boolean;
+                  }) => txt(c.text),
+                  tail,
                 ),
-              ])(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(tail);
-      return cat([...parts, ...tailD, hardline]);
-    })(
-      (() => {
-        let i: number = 0;
-        const parts: Doc[] = [] as Doc[];
-        let prevEnd: Option<number> = None as Option<number>;
-        while (true) {
-          if (Number.isInteger(i) && i >= 0 && i < units.length) {
+              ),
+            ])(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(tail);
+    return cat([...parts, ...tailD, hardline]);
+  })(
+    (() => {
+      let i: number = 0;
+      const parts: Doc[] = [] as Doc[];
+      let prevEnd: Option<number> = None as Option<number>;
+      while (true) {
+        if (Number.isInteger(i) && i >= 0 && i < units.length) {
+          {
+            const $loopMatch = units[i];
             {
-              const $loopMatch = units[i];
+              const unit = $loopMatch;
               {
-                const unit = $loopMatch;
+                const own: FmtNotes = hasCommentIn(comments, unit.span) ? notes : noNotes;
                 {
-                  const own: FmtNotes = hasCommentIn(comments, unit.span) ? notes : noNotes;
+                  const start: number = startWithLead(notes, STMT, unit.span);
                   {
-                    const start: number = startWithLead(notes, STMT, unit.span);
-                    {
-                      const doc: Doc = withComments(
-                        notes,
-                        STMT,
-                        unit.span,
-                        stmtD({ ...ctx, notes: own }, unit),
-                      );
-                      const $recur0: number = i + 1;
-                      for (const $item of [...separator(ctx.src, prevEnd, start), doc])
-                        parts.push($item);
-                      const $recur2: Option<number> = Some(unit.span.end) as Option<number>;
-                      i = $recur0;
-                      prevEnd = $recur2;
-                      continue;
-                    }
+                    const doc: Doc = withComments(
+                      notes,
+                      STMT,
+                      unit.span,
+                      stmtD({ ...ctx, notes: own }, unit),
+                    );
+                    const $recur0: number = i + 1;
+                    for (const $item of [...separator(ctx.src, prevEnd, start), doc])
+                      parts.push($item);
+                    const $recur2: Option<number> = Some(unit.span.end) as Option<number>;
+                    i = $recur0;
+                    prevEnd = $recur2;
+                    continue;
                   }
                 }
               }
             }
-          } else {
-            return _tuple(parts, prevEnd);
           }
+        } else {
+          return _tuple(parts, prevEnd);
         }
-      })(),
-    ))(attachComments(comments, marks, ctx.src));
+      }
+    })(),
+  );
 };
 /**
  * Every statement, with its comments and the blank lines that the source had.

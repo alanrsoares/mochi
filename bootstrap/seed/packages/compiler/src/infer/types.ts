@@ -454,9 +454,8 @@ const takeArrows$ = (t: Ty, n: number): [Ty[], Ty] => {
   if ($match._tag === "TyFn") {
     const { from: fromT, to: toT } = $match;
     if (n > 0) {
-      return (([args, ret]: [Ty[], Ty]) => _tuple(_Array_prepend(fromT, args), ret))(
-        takeArrows$(toT, n - 1),
-      );
+      const [args, ret] = takeArrows$(toT, n - 1);
+      return _tuple(_Array_prepend(fromT, args), ret);
     }
   }
   return _tuple([] as Ty[], t);
@@ -538,11 +537,11 @@ const showRowFields: (row: Row) => [string[], Option<number>] = (row: Row) => {
   switch ($match._tag) {
     case "RowExtend": {
       const { label, fieldType, optional, rest } = $match;
-      return (([fields, tailId]: [string[], Option<number>]) =>
-        _tuple(
-          _Array_prepend(`${label}${optional ? "?" : ""}: ${showType(fieldType)}`, fields),
-          tailId,
-        ))(showRowFields(rest));
+      const [fields, tailId] = showRowFields(rest);
+      return _tuple(
+        _Array_prepend(`${label}${optional ? "?" : ""}: ${showType(fieldType)}`, fields),
+        tailId,
+      );
     }
     case "RowVar": {
       const { id } = $match;
@@ -556,15 +555,15 @@ const showRowFields: (row: Row) => [string[], Option<number>] = (row: Row) => {
     }
   }
 };
-const showRow: (row: Row) => string = (row: Row) =>
-  (([fields, tailId]: [string[], Option<number>]) => {
-    const tail: string = _Option_match(
-      tailId,
-      () => "",
-      (id) => `${length(fields) === 0 ? "" : " "}| 'r${show(id)}`,
-    );
-    return length(fields) === 0 && tail === "" ? "{}" : `{ ${_Str_join(", ", fields)}${tail} }`;
-  })(showRowFields(row));
+const showRow: (row: Row) => string = (row: Row) => {
+  const [fields, tailId] = showRowFields(row);
+  const tail: string = _Option_match(
+    tailId,
+    () => "",
+    (id) => `${length(fields) === 0 ? "" : " "}| 'r${show(id)}`,
+  );
+  return length(fields) === 0 && tail === "" ? "{}" : `{ ${_Str_join(", ", fields)}${tail} }`;
+};
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
   <A>(f: (a: A) => boolean, xs: A[], i: number) => {
@@ -1154,34 +1153,38 @@ const tupleParenMsg = (a: Ty, b: Ty, shown: string): string =>
   !eq(isTupleT(a), isTupleT(b))
     ? `${shown} — ((a, b)) => takes one tuple; (a, b) => takes two arguments`
     : shown;
-const collectionUnifyMsg = (aname: string, bname: string, shown: string): string =>
-  aname === bname || !isCollection(aname) || !isCollection(bname)
-    ? shown
-    : ((other: string) =>
-        ((hint: string) => `${shown} — ${hint}`)(
-          other === "List"
-            ? "unqualified map/filter/length expect Array; use List.map"
-            : other === "Set"
-              ? "unqualified map/filter/length expect Array; convert with Set.toArray or use Set.*"
-              : other === "Map"
-                ? "unqualified map/filter/length expect Array; use Map.*"
-                : `${aname} and ${bname} are distinct collections`,
-        ))(aname === "Array" ? bname : bname === "Array" ? aname : "");
-const unifyMismatch: <A>(ra: Ty, rb: Ty) => Result<A, TypeErr> = _curry(2, <A>(ra: Ty, rb: Ty) =>
-  !eq(isArrowT(ra), isArrowT(rb))
-    ? (([fn, val]: [Ty, Ty]) =>
-        fail(
-          tupleParenMsg(
-            ra,
-            rb,
-            `cannot unify ${showType(ra)} with ${showType(rb)} — a function (${showType(fn)}) was used where a ${showType(val)} was expected; a call may be missing an argument`,
-          ),
-        ) as Result<A, TypeErr>)(isArrowT(ra) ? _tuple(ra, rb) : _tuple(rb, ra))
-    : (fail(tupleParenMsg(ra, rb, `cannot unify ${showType(ra)} with ${showType(rb)}`)) as Result<
-        A,
-        TypeErr
-      >),
-);
+const collectionUnifyMsg = (aname: string, bname: string, shown: string): string => {
+  if (aname === bname || !isCollection(aname) || !isCollection(bname)) {
+    return shown;
+  } else {
+    const other: string = aname === "Array" ? bname : bname === "Array" ? aname : "";
+    const hint: string =
+      other === "List"
+        ? "unqualified map/filter/length expect Array; use List.map"
+        : other === "Set"
+          ? "unqualified map/filter/length expect Array; convert with Set.toArray or use Set.*"
+          : other === "Map"
+            ? "unqualified map/filter/length expect Array; use Map.*"
+            : `${aname} and ${bname} are distinct collections`;
+    return `${shown} — ${hint}`;
+  }
+};
+const unifyMismatch: <A>(ra: Ty, rb: Ty) => Result<A, TypeErr> = _curry(2, <A>(ra: Ty, rb: Ty) => {
+  if (!eq(isArrowT(ra), isArrowT(rb))) {
+    const [fn, val] = isArrowT(ra) ? _tuple(ra, rb) : _tuple(rb, ra);
+    return fail(
+      tupleParenMsg(
+        ra,
+        rb,
+        `cannot unify ${showType(ra)} with ${showType(rb)} — a function (${showType(fn)}) was used where a ${showType(val)} was expected; a call may be missing an argument`,
+      ),
+    ) as Result<A, TypeErr>;
+  } else {
+    return fail(
+      tupleParenMsg(ra, rb, `cannot unify ${showType(ra)} with ${showType(rb)}`),
+    ) as Result<A, TypeErr>;
+  }
+});
 const unifyArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> => {
   const $match = _Array_get(i, as_);
   switch ($match._tag) {
@@ -2185,16 +2188,15 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
     }
     case "RowVar": {
       const { id: rid } = $match;
-      return (([freshT, st1]: [Ty, St]) =>
-        (([freshTail, st2]: [Row, St]) => {
-          const st3: St = carryRowFlags(rid, freshT, freshTail, st2);
-          return Ok(
-            _tuple(freshT, false, freshTail, {
-              ...st3,
-              rv: idSet(rid, rExtend$(label, freshT, freshTail), st3.rv),
-            }),
-          ) as Result<[Ty, boolean, Row, St], TypeErr>;
-        })(freshRowVar(st1)))(freshVar(st));
+      const [freshT, st1] = freshVar(st);
+      const [freshTail, st2] = freshRowVar(st1);
+      const st3: St = carryRowFlags(rid, freshT, freshTail, st2);
+      return Ok(
+        _tuple(freshT, false, freshTail, {
+          ...st3,
+          rv: idSet(rid, rExtend$(label, freshT, freshTail), st3.rv),
+        }),
+      ) as Result<[Ty, boolean, Row, St], TypeErr>;
     }
     default: {
       throw new Error("non-exhaustive match");

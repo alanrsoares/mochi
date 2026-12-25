@@ -159,17 +159,17 @@ export const inferStyledCvaCall: <A, B, E, F>(
             suggestions: [] as { end: number; replaceWith: string; start: number; title: string }[],
           }) as Result<Option<[Ty, { next: number } & E]>, IErr>)
         : _Result_map(
-            (st1: { next: number } & E) =>
-              (([open, st2]: [Row, { next: number } & E]) => {
-                const row: Row = reduce(
-                  _curry(2, (rest: Row, v: Field) => rExtend(v.name, variantType(v), rest)),
-                  open,
-                  variantsOf(args),
-                );
-                return Some(_tuple(tArrow(tRecord(row), tCon("VNode", [] as Ty[])), st2)) as Option<
-                  [Ty, { next: number } & E]
-                >;
-              })(freshRowVar(st1)),
+            (st1: { next: number } & E) => {
+              const [open, st2] = freshRowVar(st1);
+              const row: Row = reduce(
+                _curry(2, (rest: Row, v: Field) => rExtend(v.name, variantType(v), rest)),
+                open,
+                variantsOf(args),
+              );
+              return Some(_tuple(tArrow(tRecord(row), tCon("VNode", [] as Ty[])), st2)) as Option<
+                [Ty, { next: number } & E]
+              >;
+            },
             inferArgs(args, st, api.inferExpr),
           );
     }
@@ -198,17 +198,17 @@ export const styledCvaDts: <A, B, C>(_name: A, value: Expr, _ty: B, _api: C) => 
     switch ($match._tag) {
       case "ECall": {
         const { fn, args } = $match;
-        return isTwFactory(fn)
-          ? ((props: string[]) =>
-              Some(
-                `(props: { ${_Str_join("; ", props)} } & Record<string, unknown>) => any`,
-              ) as Option<string>)(
-              concat(_Array_flatMap(variantProp, variantsOf(args)), [
-                "children?: unknown",
-                "className?: string",
-              ]),
-            )
-          : (None as Option<string>);
+        if (isTwFactory(fn)) {
+          const props: string[] = concat(_Array_flatMap(variantProp, variantsOf(args)), [
+            "children?: unknown",
+            "className?: string",
+          ]);
+          return Some(
+            `(props: { ${_Str_join("; ", props)} } & Record<string, unknown>) => any`,
+          ) as Option<string>;
+        } else {
+          return None as Option<string>;
+        }
       }
       default: {
         return None as Option<string>;
@@ -363,12 +363,14 @@ export const reflowClassStrings: (e: Expr) => Option<Expr> = (e: Expr) => {
   switch ($match._tag) {
     case "ECall": {
       const { fn, args, origin, span } = $match;
-      return isTwFactory(fn)
-        ? ((filled: Expr[]) =>
-            eq(filled, args)
-              ? (None as Option<Expr>)
-              : (Some(Ast.ECall(fn, filled, origin, span)) as Option<Expr>))(reflowArgs(args))
-        : (None as Option<Expr>);
+      if (isTwFactory(fn)) {
+        const filled: Expr[] = reflowArgs(args);
+        return eq(filled, args)
+          ? (None as Option<Expr>)
+          : (Some(Ast.ECall(fn, filled, origin, span)) as Option<Expr>);
+      } else {
+        return None as Option<Expr>;
+      }
     }
     default: {
       return None as Option<Expr>;

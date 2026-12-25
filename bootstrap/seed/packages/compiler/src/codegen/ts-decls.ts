@@ -1,5 +1,5 @@
 import type { AliasField, Ctor, CtorField, Stmt, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty } from "../infer/types";
+import type { Row, Ty } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
 import type { CtorFactoryTs } from "./gen-opts";
 import type { TsEnv } from "../dts/ts-types";
@@ -107,16 +107,16 @@ const declScope = (
     env: tsEnv(names, recs),
   };
 };
-const fieldType = (te: TypeExpr, scope: DeclScope): Ty =>
-  (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) => t)(
-    typeExprToType(
-      te,
-      scope.vars,
-      mkSt(_Map_size(scope.vars)),
-      scope.aliases,
-      _Set_fromArray([] as string[]),
-    ),
+const fieldType = (te: TypeExpr, scope: DeclScope): Ty => {
+  const [t, _vars, _st] = typeExprToType(
+    te,
+    scope.vars,
+    mkSt(_Map_size(scope.vars)),
+    scope.aliases,
+    _Set_fromArray([] as string[]),
   );
+  return t;
+};
 /**
  * A written type goes through `tsOf`, so TypeScript syntax has one printer.
  */
@@ -188,36 +188,37 @@ const aliasParts = (fields: AliasField[], scope: DeclScope): AliasParts => {
   if ($match.length >= 1) {
     const [f, ...rest] = $match;
     const later: AliasParts = aliasParts(rest, scope);
-    return f.spread
-      ? ((labels: string[]) =>
-          ((hidden: string[]) =>
-            ((ts: string) => ({
-              spreads: _Array_prepend(
-                length(hidden) === 0
-                  ? ts
-                  : `Omit<${ts}, ${_Str_join(
-                      " | ",
-                      map((l: string) => `"${l}"`, hidden),
-                    )}>`,
-                later.spreads,
-              ),
-              own: later.own,
-              labels: concat(labels, later.labels),
-              spreadIn: concat(labels, later.spreadIn),
-            }))(fieldTs(f.fieldType, scope)))(
-            filter((l: string) => _Array_contains(l, later.labels), labels),
-          ))(spreadLabels(f.fieldType, scope))
-      : {
-          spreads: later.spreads,
-          own: _Array_contains(f.name, later.spreadIn)
-            ? later.own
-            : _Array_prepend(
-                `${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, scope)}`,
-                later.own,
-              ),
-          labels: _Array_prepend(f.name, later.labels),
-          spreadIn: later.spreadIn,
-        };
+    if (f.spread) {
+      const labels: string[] = spreadLabels(f.fieldType, scope);
+      const hidden: string[] = filter((l: string) => _Array_contains(l, later.labels), labels);
+      const ts: string = fieldTs(f.fieldType, scope);
+      return {
+        spreads: _Array_prepend(
+          length(hidden) === 0
+            ? ts
+            : `Omit<${ts}, ${_Str_join(
+                " | ",
+                map((l: string) => `"${l}"`, hidden),
+              )}>`,
+          later.spreads,
+        ),
+        own: later.own,
+        labels: concat(labels, later.labels),
+        spreadIn: concat(labels, later.spreadIn),
+      };
+    } else {
+      return {
+        spreads: later.spreads,
+        own: _Array_contains(f.name, later.spreadIn)
+          ? later.own
+          : _Array_prepend(
+              `${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, scope)}`,
+              later.own,
+            ),
+        labels: _Array_prepend(f.name, later.labels),
+        spreadIn: later.spreadIn,
+      };
+    }
   }
   throw new Error("non-exhaustive match");
 };
@@ -281,23 +282,21 @@ const typeDeclsTs$ = (
           return [`${decl} ${fieldTs(rename(te), scope)};`];
         }
         if ($match$[0]._tag === "None" && $match$[1]._tag === "None") {
-          return length(ctors) === 0
-            ? [
-                `declare const ${name}: unique symbol;
+          if (length(ctors) === 0) {
+            return [
+              `declare const ${name}: unique symbol;
 ${decl} { readonly [${name}]: ${brandTs(params)} };`,
-              ]
-            : ((renamed: Ctor[]) => [`${decl}${unionTs(renamed, scope)};`])(
-                map(
-                  (c: Ctor) => ({
-                    ...c,
-                    fields: map(
-                      (f: CtorField) => ({ ...f, fieldType: rename(f.fieldType) }),
-                      c.fields,
-                    ),
-                  }),
-                  ctors,
-                ),
-              );
+            ];
+          } else {
+            const renamed: Ctor[] = map(
+              (c: Ctor) => ({
+                ...c,
+                fields: map((f: CtorField) => ({ ...f, fieldType: rename(f.fieldType) }), c.fields),
+              }),
+              ctors,
+            );
+            return [`${decl}${unionTs(renamed, scope)};`];
+          }
         }
         throw new Error("non-exhaustive match");
       }

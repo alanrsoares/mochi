@@ -115,11 +115,10 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
  */
 const paramTypes: <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) => Option<A>[] = _curry(
   3,
-  <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) =>
-    (([args, _ret]: [Ty[], Ty]) =>
-      map((i: number) => _Option_flatMap(textOf, _Array_get(i, args)), _Array_range(0, arity)))(
-      takeArrows(t, arity),
-    ),
+  <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) => {
+    const [args, _ret] = takeArrows(t, arity);
+    return map((i: number) => _Option_flatMap(textOf, _Array_get(i, args)), _Array_range(0, arity));
+  },
 );
 
 const genericFns = (
@@ -138,11 +137,12 @@ const genericFns = (
             Extract<[Expr, Option<Scheme>][0], { _tag: "ELambda" }>,
             Extract<[Expr, Option<Scheme>][1], { _tag: "Some" }>,
           ];
-          return _Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0
-            ? ([] as GenericFn[])
-            : ((rendered) => [{ value: value, ty: sc.ty, head: rendered.head, env: rendered.env }])(
-                schemeRender(sc, recs),
-              );
+          if (_Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0) {
+            return [] as GenericFn[];
+          } else {
+            const rendered = schemeRender(sc, recs);
+            return [{ value: value, ty: sc.ty, head: rendered.head, env: rendered.env }];
+          }
         }
         return [] as GenericFn[];
       }
@@ -362,13 +362,15 @@ export const tsGenOpts: <A, B, C>(
           } = $match as Extract<Expr, { _tag: "ECall" }> & {
             fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
           };
-          return isUpperStart(name) ||
+          if (
+            isUpperStart(name) ||
             _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), _Map_get(name, env))
-            ? ((key: string) =>
-                _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt)))(
-                spanKey(exprSpan(e)),
-              )
-            : (None as Option<string>);
+          ) {
+            const key: string = spanKey(exprSpan(e));
+            return _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt));
+          } else {
+            return None as Option<string>;
+          }
         }
         return None as Option<string>;
       }) as Option<(a: Expr) => Option<string>>,

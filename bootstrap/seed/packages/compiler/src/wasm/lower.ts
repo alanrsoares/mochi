@@ -75,18 +75,17 @@ import { pipeCall } from "./context";
 const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) => LiftItem[] = _curry(
   2,
   <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) =>
-    map(
-      (is: [number, Stmt]) =>
-        (([i, st]: [number, Stmt]) => ({
-          stmt: st,
-          tys: _Option_mapOr(
-            new Map<string, Ty>(),
-            (it: { tys: Map<string, Ty> } & D) => it.tys,
-            _Array_get(i, items),
-          ),
-        }))(is),
-      indexed(stmts),
-    ),
+    map((is: [number, Stmt]) => {
+      const [i, st] = is;
+      return {
+        stmt: st,
+        tys: _Option_mapOr(
+          new Map<string, Ty>(),
+          (it: { tys: Map<string, Ty> } & D) => it.tys,
+          _Array_get(i, items),
+        ),
+      };
+    }, indexed(stmts)),
 );
 const taskArity: (ty: Ty) => Option<number> = (ty: Ty) => {
   let t: Ty = ty;
@@ -142,8 +141,10 @@ const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<string>): Opti
 const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<string> =>
   _Set_fromArray(
     _Array_flatMap(
-      (r: [string, SpanAt]) =>
-        (([n, sp]: [string, SpanAt]) => (_Map_has(n, exts) ? [spanKey(sp)] : ([] as string[])))(r),
+      (r: [string, SpanAt]) => {
+        const [n, sp] = r;
+        return _Map_has(n, exts) ? [spanKey(sp)] : ([] as string[]);
+      },
       freeRefs(e, new Set<string>()),
     ),
   );

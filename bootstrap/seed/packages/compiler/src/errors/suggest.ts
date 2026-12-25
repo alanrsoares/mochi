@@ -138,13 +138,16 @@ const consider = (
   best: Option<string>,
   bestDist: number,
   n: string,
-): [Option<string>, number] =>
-  skipName(want, n)
-    ? _tuple(best, bestDist)
-    : ((d: number) =>
-        d <= budget && d < bestDist
-          ? _tuple(Some(n) as Option<string>, d)
-          : _tuple(best, bestDist))(lev(want, n));
+): [Option<string>, number] => {
+  if (skipName(want, n)) {
+    return _tuple(best, bestDist);
+  } else {
+    const d: number = lev(want, n);
+    return d <= budget && d < bestDist
+      ? _tuple(Some(n) as Option<string>, d)
+      : _tuple(best, bestDist);
+  }
+};
 const closestFrom = (
   want: string,
   names: string[],
@@ -160,10 +163,8 @@ const closestFrom = (
     }
     case "Some": {
       const { value: n } = $match;
-      return (([next, dist]: [Option<string>, number]) =>
-        closestFrom(want, names, i + 1, budget, next, dist))(
-        consider(want, budget, best, bestDist, n),
-      );
+      const [next, dist] = consider(want, budget, best, bestDist, n);
+      return closestFrom(want, names, i + 1, budget, next, dist);
     }
     default: {
       throw new Error("non-exhaustive match");

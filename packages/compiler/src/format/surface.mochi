@@ -16,6 +16,7 @@ import {
   PIPE_PREC,
   prefixSymbolOf
 } from "../ast/operators.mochi"
+import { patternLet } from "../ast/names.mochi"
 import * as Operators from "../ast/operators.mochi"
 import { exprSpan, restOfBlock } from "../ast/spans.mochi"
 import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
@@ -245,18 +246,8 @@ let ternaryArms = (e, acc) => switch e {
   | _ => (acc, e)
 }
 
-/// The parser writes `let (a, b) = v in body` as a call of a lambda.
-let patternLet = (fn: Ast.Expr, args: [Ast.Expr]) => switch (fn, args) {
-  | (Ast.ELambda([p], body, _), [value]) => switch unspan(p) {
-      | Ast.LPTuple(_) => Some(SfLet(LhPattern(p), value, body))
-      | Ast.LPRecord(_) => Some(SfLet(LhPattern(p), value, body))
-      | _ => None
-    }
-  | _ => None
-}
-
-let callSurface = (names: Arity.FmtNames, fn, args, origin, sp) => switch patternLet(fn, args) {
-  | Some(form) => form
+let callSurface = (names: Arity.FmtNames, fn, args, origin, sp) => switch patternLet(Ast.ECall(fn, args, origin, sp)) {
+  | Some((param, value, body)) => SfLet(LhPattern(param), value, body)
   | None => switch names->infixOf(fn, args, origin) {
       | Some((op, l, r)) => let (first, rest) = op.symbol == "++"
           ? names->concatOperands(l, [r])

@@ -1,6 +1,6 @@
 import type { LocTok } from "../lexer/lexer";
 import type { AliasField, Span, Stmt } from "../ast/ast";
-import type { Row, St, Ty } from "../infer/types";
+import type { Row, Ty } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -70,22 +70,19 @@ const aliasRowOf = (fields: AliasField[], aliases: Map<string, AliasInfo>): Row 
   }
   if ($match.length >= 1) {
     const [f, ...later] = $match;
-    return (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) => {
-      const rest: Row = aliasRowOf(later, aliases);
-      return f.spread
-        ? spreadRowInto(t, rest)
-        : rowHasLabel(f.name, rest)
-          ? rest
-          : RowExtend(f.name, t, f.optional, rest);
-    })(
-      typeExprToType(
-        f.fieldType,
-        new Map<string, Ty>(),
-        mkSt(0),
-        aliases,
-        _Set_fromArray([] as string[]),
-      ),
+    const [t, _vars, _st] = typeExprToType(
+      f.fieldType,
+      new Map<string, Ty>(),
+      mkSt(0),
+      aliases,
+      _Set_fromArray([] as string[]),
     );
+    const rest: Row = aliasRowOf(later, aliases);
+    return f.spread
+      ? spreadRowInto(t, rest)
+      : rowHasLabel(f.name, rest)
+        ? rest
+        : RowExtend(f.name, t, f.optional, rest);
   }
   throw new Error("non-exhaustive match");
 };

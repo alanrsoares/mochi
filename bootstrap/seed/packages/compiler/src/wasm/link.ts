@@ -267,17 +267,17 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
   const renames: Map<string, string> = _Map_fromEntries(
     concat(
       _Array_flatMap(
-        (r: [string, SpanAt]) =>
-          (([g, sp]: [string, SpanAt]) => {
-            const $match = _Map_get(g, scope);
-            if ($match._tag === "Some") {
-              const { value: x } = $match;
-              if (x !== g) {
-                return [_tuple(refKey(g, sp), x)];
-              }
+        (r: [string, SpanAt]) => {
+          const [g, sp] = r;
+          const $match = _Map_get(g, scope);
+          if ($match._tag === "Some") {
+            const { value: x } = $match;
+            if (x !== g) {
+              return [_tuple(refKey(g, sp), x)];
             }
-            return [] as [string, string][];
-          })(r),
+          }
+          return [] as [string, string][];
+        },
         freeRefs(value, new Set<string>()),
       ),
       entry ? ([] as [string, string][]) : preludeRenames(value, (n: string) => _Map_has(n, scope)),
@@ -285,43 +285,42 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
   );
   const linked: Expr = _Map_size(renames) === 0 ? value : rename(value, renames);
   const left: HookErr[] = _Array_flatMap(
-    (r: [string, SpanAt]) =>
-      (([g, sp]: [string, SpanAt]) => {
-        const $match = _Map_get(g, scope);
-        if ($match._tag === "Some") {
-          const { value: x } = $match;
-          if (x !== g) {
-            return [errAt(`wasm: cannot link the reference to '${g}' here`, sp)];
-          }
+    (r: [string, SpanAt]) => {
+      const [g, sp] = r;
+      const $match = _Map_get(g, scope);
+      if ($match._tag === "Some") {
+        const { value: x } = $match;
+        if (x !== g) {
+          return [errAt(`wasm: cannot link the reference to '${g}' here`, sp)];
         }
-        return [] as HookErr[];
-      })(r),
+      }
+      return [] as HookErr[];
+    },
     freeRefs(linked, new Set<string>()),
   );
   return _tuple(unqual(linked, scope), left);
 };
 const declare = (m: LinkModule, st: LinkState): LinkState =>
   reduce(
-    _curry(2, (acc: LinkState, d: [string, SpanAt, boolean]) =>
-      (([n, sp, host]: [string, SpanAt, boolean]) => {
-        const $match = _Map_get(n, acc.decls);
-        if ($match._tag === "Some") {
-          const { value: prior } = $match;
-          if (prior.path !== m.path && !(prior.host && host)) {
-            return {
-              ...acc,
-              errs: concat(acc.errs, [
-                errAt(
-                  `wasm: '${n}' is declared in both '${prior.path}' and '${m.path}' (variant types have one name across a program)`,
-                  sp,
-                ),
-              ]),
-            };
-          }
+    _curry(2, (acc: LinkState, d: [string, SpanAt, boolean]) => {
+      const [n, sp, host] = d;
+      const $match = _Map_get(n, acc.decls);
+      if ($match._tag === "Some") {
+        const { value: prior } = $match;
+        if (prior.path !== m.path && !(prior.host && host)) {
+          return {
+            ...acc,
+            errs: concat(acc.errs, [
+              errAt(
+                `wasm: '${n}' is declared in both '${prior.path}' and '${m.path}' (variant types have one name across a program)`,
+                sp,
+              ),
+            ]),
+          };
         }
-        return { ...acc, decls: _Map_set(n, { path: m.path, host: host }, acc.decls) };
-      })(d),
-    ),
+      }
+      return { ...acc, decls: _Map_set(n, { path: m.path, host: host }, acc.decls) };
+    }),
     st,
     _Array_flatMap((s: Stmt) => {
       const $match = s;
@@ -374,7 +373,8 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
     const $match = s;
     if ($match._tag === "SLet") {
       const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
-      return (([v, errs]: [Expr, HookErr[]]) => [
+      const [v, errs] = linkValue(value, scope, entry);
+      return [
         _tuple(
           Ast.SLet(
             _Option_unwrapOr(n, _Map_get(n, own)),
@@ -387,7 +387,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
           ),
           errs,
         ),
-      ])(linkValue(value, scope, entry));
+      ];
     }
     if ($match._tag === "SExtern") {
       const {
@@ -473,29 +473,34 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
     names: _Map_set(m.path, own, declared.names),
     stmts: concat(
       declared.stmts,
-      map((se: [Stmt, HookErr[]]) => (([s, ,]: [Stmt, HookErr[]]) => s)(se), linked),
+      map((se: [Stmt, HookErr[]]) => {
+        const [s, ,] = se;
+        return s;
+      }, linked),
     ),
     env: reduce(
-      _curry(2, (env: Map<string, Scheme>, nx: [string, Option<string>]) =>
-        (([n, x]: [string, Option<string>]) => {
-          const $match = _tuple(x, _Map_get(n, m.env));
-          if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
-            const [{ value: name }, { value: sc }] = $match as [
-              Extract<[Option<string>, Option<Scheme>][0], { _tag: "Some" }>,
-              Extract<[Option<string>, Option<Scheme>][1], { _tag: "Some" }>,
-            ];
-            return _Map_set(name, sc, env);
-          }
-          return env;
-        })(nx),
-      ),
+      _curry(2, (env: Map<string, Scheme>, nx: [string, Option<string>]) => {
+        const [n, x] = nx;
+        const $match = _tuple(x, _Map_get(n, m.env));
+        if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+          const [{ value: name }, { value: sc }] = $match as [
+            Extract<[Option<string>, Option<Scheme>][0], { _tag: "Some" }>,
+            Extract<[Option<string>, Option<Scheme>][1], { _tag: "Some" }>,
+          ];
+          return _Map_set(name, sc, env);
+        }
+        return env;
+      }),
       declared.env,
       map((n: string) => _tuple(n, _Map_get(n, own)), _Map_keys(own)),
     ),
     typed: concat(declared.typed, m.typed),
     errs: concat(
       declared.errs,
-      _Array_flatMap((se: [Stmt, HookErr[]]) => (([, e]: [Stmt, HookErr[]]) => e)(se), linked),
+      _Array_flatMap((se: [Stmt, HookErr[]]) => {
+        const [, e] = se;
+        return e;
+      }, linked),
     ),
   };
 };

@@ -1,5 +1,5 @@
 import type { TypeExpr } from "../ast/ast";
-import type { Row, SpanAt, St, Ty } from "./types";
+import type { Row, SpanAt, Ty } from "./types";
 import type { AliasInfo } from "./schemes";
 
 export type Suggestion = { title: string; start: number; end: number; replaceWith: string };
@@ -90,16 +90,14 @@ const aliasRowFrom: <A>(
       }
       case "Some": {
         const { value: f } = $match;
-        return (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) =>
-          rField(f.name, t, aliasRowFrom(fields, aliases, i + 1), f.optional))(
-          typeExprToType(
-            f.fieldType,
-            new Map<string, Ty>(),
-            mkSt(0),
-            aliases,
-            _Set_fromArray([] as string[]),
-          ),
+        const [t, _vars, _st] = typeExprToType(
+          f.fieldType,
+          new Map<string, Ty>(),
+          mkSt(0),
+          aliases,
+          _Set_fromArray([] as string[]),
         );
+        return rField(f.name, t, aliasRowFrom(fields, aliases, i + 1), f.optional);
       }
       default: {
         throw new Error("non-exhaustive match");

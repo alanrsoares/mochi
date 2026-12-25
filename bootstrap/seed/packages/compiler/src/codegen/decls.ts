@@ -522,24 +522,27 @@ ${binding}`;
         }
       }
       if ($match$._tag === "None") {
-        return imported === "default" && !(_Array_contains("curried", words) && arity > 1)
-          ? `import ${name} from ${jsStringLit(modName)};`
-          : arrowArity(typeExpr) <= 1
-            ? importAs(imported, name, modName)
-            : _Array_contains("curried", words)
-              ? ((raw: string) =>
-                  ((flat: string) => `${importAs(imported, raw, modName)}
-${bindCurried(name, twin, arity, flat)}`)(
-                    `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`,
-                  ))(_Str_concat("$", name))
-              : ((raw: string) =>
-                  ((line: string) =>
-                    raw === name
-                      ? line
-                      : `${line}
-${bindCurried(name, None as Option<string>, arity, raw)}`)(importAs(imported, raw, modName)))(
-                  _Option_unwrapOr(_Str_concat("$", name), twin),
-                );
+        if (imported === "default" && !(_Array_contains("curried", words) && arity > 1)) {
+          return `import ${name} from ${jsStringLit(modName)};`;
+        } else {
+          if (arrowArity(typeExpr) <= 1) {
+            return importAs(imported, name, modName);
+          } else {
+            if (_Array_contains("curried", words)) {
+              const raw: string = _Str_concat("$", name);
+              const flat: string = `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`;
+              return `${importAs(imported, raw, modName)}
+${bindCurried(name, twin, arity, flat)}`;
+            } else {
+              const raw: string = _Option_unwrapOr(_Str_concat("$", name), twin);
+              const line: string = importAs(imported, raw, modName);
+              return raw === name
+                ? line
+                : `${line}
+${bindCurried(name, None as Option<string>, arity, raw)}`;
+            }
+          }
+        }
       }
       throw new Error("non-exhaustive match");
     }

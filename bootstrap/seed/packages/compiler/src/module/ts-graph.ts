@@ -349,15 +349,17 @@ const groupByOwner: <A>(
     _built(
       names.reduce((acc: Map<string, string[]>, name: string) => {
         const owner: string = _Map_getOr("", name, ctx.typeOwner);
-        return owner === ctx.importer ||
+        if (
+          owner === ctx.importer ||
           _Set_has(name, ctx.localTypes) ||
           _Set_has(name, ctx.bound) ||
           !occursAsWord(name, ctx.ts)
-          ? acc
-          : ((spec: string) =>
-              acc.set(spec, _Array_append(name, _Map_getOr([] as string[], spec, acc))))(
-              relSpec(ctx.importer, owner),
-            );
+        ) {
+          return acc;
+        } else {
+          const spec: string = relSpec(ctx.importer, owner);
+          return acc.set(spec, _Array_append(name, _Map_getOr([] as string[], spec, acc)));
+        }
       }, new Map<string, string[]>()),
     ),
 );

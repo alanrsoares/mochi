@@ -116,6 +116,52 @@ export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
   }
 };
 /**
+ * `let (a, b) = v in body` and `let { a, b } = v in body`: the parser writes them as a
+ * call of a lambda with one parameter. `(parameter, value, body)`.
+ */
+export const patternLet: (e: Expr) => Option<[LamParam, Expr, Expr]> = (e: Expr) => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ELambda" &&
+    $match.fn.params.length === 1 &&
+    $match.args.length === 1
+  ) {
+    const {
+      fn: {
+        params: [p],
+        body,
+      },
+      args: [value],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
+    };
+    return isPatternParam(p)
+      ? (Some(_tuple(p, value, body)) as Option<[LamParam, Expr, Expr]>)
+      : (None as Option<[LamParam, Expr, Expr]>);
+  }
+  return None as Option<[LamParam, Expr, Expr]>;
+};
+const isPatternParam: (p: LamParam) => boolean = (p: LamParam) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        return true;
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        return true;
+      }
+      return false;
+    }
+  }
+};
+/**
  * The names a pattern binds. An or-pattern's alternatives bind the same names.
  */
 export const patBinds: (p: Pattern) => string[] = (p: Pattern) => {
@@ -345,13 +391,12 @@ export const scopedChildren: (e: Expr) => { expr: Expr; names: string[] }[] = (e
   switch ($match._tag) {
     case "ELambda": {
       const { params, body } = $match;
-      return (([positional, ,]: [LamParam[], LamParam[]]) => {
-        const names: string[] = _Array_flatMap(paramBinds, positional);
-        return concat(
-          map((expr: Expr) => ({ expr: expr, names: names }), paramDefaults(params)),
-          [{ expr: body, names: _Array_flatMap(paramBinds, params) }],
-        );
-      })(splitParams(params));
+      const [positional, ,] = splitParams(params);
+      const names: string[] = _Array_flatMap(paramBinds, positional);
+      return concat(
+        map((expr: Expr) => ({ expr: expr, names: names }), paramDefaults(params)),
+        [{ expr: body, names: _Array_flatMap(paramBinds, params) }],
+      );
     }
     case "ELetIn": {
       const { name, value, body } = $match;
@@ -416,43 +461,33 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, Span][] => {
     return _Set_has(name, bound) ? ([] as [string, Span][]) : [_tuple(name, sp)];
   }
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
-    return (([group, rest]: [
-      {
-        name: string;
-        ns: Span;
-        annot: Option<TypeExpr>;
-        fn: { params: LamParam[]; body: Expr; sp: Span };
-        sp: Span;
-      }[],
-      Expr,
-    ]) => {
-      const inner: Set<string> = bindAll(
-        map(
-          (g: {
-            name: string;
-            ns: Span;
-            annot: Option<TypeExpr>;
-            fn: { params: LamParam[]; body: Expr; sp: Span };
-            sp: Span;
-          }) => g.name,
-          group,
-        ),
-        bound,
-      );
-      return concat(
-        _Array_flatMap(
-          (g: {
-            fn: { params: LamParam[]; body: Expr; sp: Span };
-            name: string;
-            ns: Span;
-            annot: Option<TypeExpr>;
-            sp: Span;
-          }) => freeRefs$(groupLambda(g), inner),
-          group,
-        ),
-        freeRefs$(rest, inner),
-      );
-    })(localGroup(e));
+    const [group, rest] = localGroup(e);
+    const inner: Set<string> = bindAll(
+      map(
+        (g: {
+          name: string;
+          ns: Span;
+          annot: Option<TypeExpr>;
+          fn: { params: LamParam[]; body: Expr; sp: Span };
+          sp: Span;
+        }) => g.name,
+        group,
+      ),
+      bound,
+    );
+    return concat(
+      _Array_flatMap(
+        (g: {
+          fn: { params: LamParam[]; body: Expr; sp: Span };
+          name: string;
+          ns: Span;
+          annot: Option<TypeExpr>;
+          sp: Span;
+        }) => freeRefs$(groupLambda(g), inner),
+        group,
+      ),
+      freeRefs$(rest, inner),
+    );
   }
   if ($match._tag === "EField" && $match.target._tag === "ERef") {
     const {
@@ -487,57 +522,47 @@ const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr => {
     return _Option_mapOr(e, (u: string) => Ast.ERef(u, sp), _Map_get(n, scope));
   }
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
-    return (([group, rest]: [
-      {
-        name: string;
-        ns: Span;
-        annot: Option<TypeExpr>;
-        fn: { params: LamParam[]; body: Expr; sp: Span };
-        sp: Span;
-      }[],
-      Expr,
-    ]) => {
-      const inner: Map<string, string> = reduce(
-        _curry(
-          2,
-          (
-            m: Map<string, string>,
-            g: {
-              name: string;
-              ns: Span;
-              annot: Option<TypeExpr>;
-              fn: { params: LamParam[]; body: Expr; sp: Span };
-              sp: Span;
-            },
-          ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
-        ),
-        scope,
+    const [group, rest] = localGroup(e);
+    const inner: Map<string, string> = reduce(
+      _curry(
+        2,
+        (
+          m: Map<string, string>,
+          g: {
+            name: string;
+            ns: Span;
+            annot: Option<TypeExpr>;
+            fn: { params: LamParam[]; body: Expr; sp: Span };
+            sp: Span;
+          },
+        ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
+      ),
+      scope,
+      group,
+    );
+    return withGroup(
+      map(
+        (g: {
+          name: string;
+          ns: Span;
+          annot: Option<TypeExpr>;
+          fn: { params: LamParam[]; body: Expr; sp: Span };
+          sp: Span;
+        }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
         group,
-      );
-      return withGroup(
-        map(
-          (g: {
-            name: string;
-            ns: Span;
-            annot: Option<TypeExpr>;
-            fn: { params: LamParam[]; body: Expr; sp: Span };
-            sp: Span;
-          }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
-          group,
-        ),
-        map(
-          (g: {
-            fn: { params: LamParam[]; body: Expr; sp: Span };
-            name: string;
-            ns: Span;
-            annot: Option<TypeExpr>;
-            sp: Span;
-          }) => uniqueLocals$(groupLambda(g), inner),
-          group,
-        ),
-        uniqueLocals$(rest, inner),
-      );
-    })(localGroup(e));
+      ),
+      map(
+        (g: {
+          fn: { params: LamParam[]; body: Expr; sp: Span };
+          name: string;
+          ns: Span;
+          annot: Option<TypeExpr>;
+          sp: Span;
+        }) => uniqueLocals$(groupLambda(g), inner),
+        group,
+      ),
+      uniqueLocals$(rest, inner),
+    );
   }
   if ($match._tag === "ELetIn") {
     const { name, nameSpan: ns, annot, value, body, span: sp } = $match;

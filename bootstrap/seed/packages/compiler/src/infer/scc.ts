@@ -142,15 +142,18 @@ const connect = (v: number, adj: number[][], st: TSt): TSt => {
     counter: st.counter + 1,
   };
   const st2: TSt = visitNeighbors(v, neighborsOf(v, adj), adj, st1);
-  return lowOfV(v, st2) === indexOfV(v, st2)
-    ? ((start: number) =>
-        ((comp: number[]) => ({
-          ...st2,
-          onStack: _Set_diff(st2.onStack, _Set_fromArray(comp)),
-          stack: _Array_take(start, st2.stack),
-          sccs: _Array_append(comp, st2.sccs),
-        }))(_Array_drop(start, st2.stack)))(indexOfFrom(v, st2.stack, 0))
-    : st2;
+  if (lowOfV(v, st2) === indexOfV(v, st2)) {
+    const start: number = indexOfFrom(v, st2.stack, 0);
+    const comp: number[] = _Array_drop(start, st2.stack);
+    return {
+      ...st2,
+      onStack: _Set_diff(st2.onStack, _Set_fromArray(comp)),
+      stack: _Array_take(start, st2.stack),
+      sccs: _Array_append(comp, st2.sccs),
+    };
+  } else {
+    return st2;
+  }
 };
 const connectAllFrom = (i: number, n: number, adj: number[][], st: TSt): TSt => {
   let j: number = i;

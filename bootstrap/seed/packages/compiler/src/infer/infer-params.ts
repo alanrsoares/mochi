@@ -71,11 +71,9 @@ const bindParamNamesFrom: <A>(
   }
   if ($match.length >= 1) {
     const [n, ...rest] = $match;
-    return (([t, st1]: [Ty, St]) =>
-      (([restTs, env2, st2]: [Ty[], Map<A, Scheme>, St]) =>
-        _tuple(_Array_prepend(t, restTs), env2, st2))(
-        bindParamNamesFrom(rest, _Map_set(n, mono(t), env), st1),
-      ))(freshVar(st));
+    const [t, st1] = freshVar(st);
+    const [restTs, env2, st2] = bindParamNamesFrom(rest, _Map_set(n, mono(t), env), st1);
+    return _tuple(_Array_prepend(t, restTs), env2, st2);
   }
   throw new Error("non-exhaustive match");
 });
@@ -91,10 +89,8 @@ const bindParamFieldsFrom = (
   }
   if ($match.length >= 1) {
     const [f, ...rest] = $match;
-    return (([ft, st1]: [Ty, St]) =>
-      bindParamFieldsFrom(rest, _Map_set(f, mono(ft), env), rExtend(f, ft, row), st1))(
-      freshVar(st),
-    );
+    const [ft, st1] = freshVar(st);
+    return bindParamFieldsFrom(rest, _Map_set(f, mono(ft), env), rExtend(f, ft, row), st1);
   }
   throw new Error("non-exhaustive match");
 };
@@ -150,48 +146,48 @@ const bindParam$ = (
   switch ($match._tag) {
     case "LPSpanned": {
       const { param: inner, nameSpans: spans } = $match;
-      return (([t, env1, st1]: [Ty, Map<string, Scheme>, St]) => {
-        const $match$ = inner;
-        switch ($match$._tag) {
-          case "LPTuple": {
-            const { names } = $match$;
-            const elems: Ty[] = ((_v) =>
-              _v._tag === "TyCon" ? (({ args: ts }) => ts)(_v) : ([] as Ty[]))(t);
-            return _tuple(t, env1, recordParamNamesFrom(names, spans, elems, 0, st1));
-          }
-          case "LPRecord": {
-            const { fields } = $match$;
-            return _tuple(
-              t,
-              env1,
-              recordParamNamesFrom(fields, spans, envTypesOf(fields, env1), 0, st1),
-            );
-          }
-          default: {
-            return _tuple(t, env1, st1);
-          }
+      const [t, env1, st1] = bindParam$(inner, env, st);
+      const $match$ = inner;
+      switch ($match$._tag) {
+        case "LPTuple": {
+          const { names } = $match$;
+          const elems: Ty[] = ((_v) =>
+            _v._tag === "TyCon" ? (({ args: ts }) => ts)(_v) : ([] as Ty[]))(t);
+          return _tuple(t, env1, recordParamNamesFrom(names, spans, elems, 0, st1));
         }
-      })(bindParam$(inner, env, st));
+        case "LPRecord": {
+          const { fields } = $match$;
+          return _tuple(
+            t,
+            env1,
+            recordParamNamesFrom(fields, spans, envTypesOf(fields, env1), 0, st1),
+          );
+        }
+        default: {
+          return _tuple(t, env1, st1);
+        }
+      }
     }
     case "LPName": {
       const { name } = $match;
-      return (([t, st1]: [Ty, St]) => _tuple(t, _Map_set(name, mono(t), env), st1))(freshVar(st));
+      const [t, st1] = freshVar(st);
+      return _tuple(t, _Map_set(name, mono(t), env), st1);
     }
     case "LPTuple": {
       const { names } = $match;
-      return (([elems, env1, st1]: [Ty[], Map<string, Scheme>, St]) =>
-        _tuple(tTuple(elems), env1, st1))(bindParamNamesFrom(names, env, st));
+      const [elems, env1, st1] = bindParamNamesFrom(names, env, st);
+      return _tuple(tTuple(elems), env1, st1);
     }
     case "LPRecord": {
       const { fields } = $match;
-      return (([rowBase, st1]: [Row, St]) =>
-        (([row, env1, st2]: [Row, Map<string, Scheme>, St]) => _tuple(tRecord(row), env1, st2))(
-          bindParamFieldsFrom(fields, env, rowBase, st1),
-        ))(freshRowVar(st));
+      const [rowBase, st1] = freshRowVar(st);
+      const [row, env1, st2] = bindParamFieldsFrom(fields, env, rowBase, st1);
+      return _tuple(tRecord(row), env1, st2);
     }
     case "LPLabeled": {
       const { name } = $match;
-      return (([t, st1]: [Ty, St]) => _tuple(t, _Map_set(name, mono(t), env), st1))(freshVar(st));
+      const [t, st1] = freshVar(st);
+      return _tuple(t, _Map_set(name, mono(t), env), st1);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -213,11 +209,9 @@ const bindParamsFrom = (
   }
   if ($match.length >= 1) {
     const [p, ...rest] = $match;
-    return (([t, env1, st1]: [Ty, Map<string, Scheme>, St]) =>
-      (([restTs, env2, st2]: [Ty[], Map<string, Scheme>, St]) =>
-        _tuple(_Array_prepend(t, restTs), env2, st2))(bindParamsFrom(rest, env1, st1)))(
-      bindParam$(p, env, st),
-    );
+    const [t, env1, st1] = bindParam$(p, env, st);
+    const [restTs, env2, st2] = bindParamsFrom(rest, env1, st1);
+    return _tuple(_Array_prepend(t, restTs), env2, st2);
   }
   throw new Error("non-exhaustive match");
 };
@@ -261,11 +255,11 @@ const constrainParamAnnotsFrom = (
             >;
           };
         };
-        return (([annotT, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
-          _Result_flatMap(
-            (st2) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
-            fitsAt(ctx, paramT, annotT, st1, typeSpan(te)),
-          ))(lowerAnnot(ctx, te, vars, st));
+        const [annotT, vars1, st1] = lowerAnnot(ctx, te, vars, st);
+        return _Result_flatMap(
+          (st2) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
+          fitsAt(ctx, paramT, annotT, st1, typeSpan(te)),
+        );
       }
       return constrainParamAnnotsFrom(ctx, rest, restTypes, vars, st);
     }
@@ -277,16 +271,17 @@ const bindParams$ = (
   ctx: Ctx,
   params: LamParam[],
   st: St,
-): Result<[Ty[], Map<string, Scheme>, Map<string, Ty>, St], IErr> =>
-  (([types, env, st1]: [Ty[], Map<string, Scheme>, St]) =>
-    _Result_flatMap(
-      ([vars, st2]) =>
-        Ok(_tuple(types, env, vars, st2)) as Result<
-          [Ty[], Map<string, Scheme>, Map<string, Ty>, St],
-          IErr
-        >,
-      constrainParamAnnotsFrom(ctx, params, types, new Map<string, Ty>(), st1),
-    ))(bindParamsFrom(params, ctx.env, st));
+): Result<[Ty[], Map<string, Scheme>, Map<string, Ty>, St], IErr> => {
+  const [types, env, st1] = bindParamsFrom(params, ctx.env, st);
+  return _Result_flatMap(
+    ([vars, st2]) =>
+      Ok(_tuple(types, env, vars, st2)) as Result<
+        [Ty[], Map<string, Scheme>, Map<string, Ty>, St],
+        IErr
+      >,
+    constrainParamAnnotsFrom(ctx, params, types, new Map<string, Ty>(), st1),
+  );
+};
 /**
  * A lambda's positional parameters: their types, the scope they make, the type
  * variables of their annotations, and the state.

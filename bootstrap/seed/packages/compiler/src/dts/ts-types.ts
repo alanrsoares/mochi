@@ -221,11 +221,11 @@ const tsRowFields = (row: Row, env: TsEnv): [string[], Option<number>] => {
     }
     case "RowExtend": {
       const { label, fieldType, optional, rest } = $match;
-      return (([fields, tail]: [string[], Option<number>]) =>
-        _tuple(
-          _Array_prepend(`${label}${optional ? "?" : ""}: ${tsOfRaw(fieldType, env)}`, fields),
-          tail,
-        ))(tsRowFields(rest, env));
+      const [fields, tail] = tsRowFields(rest, env);
+      return _tuple(
+        _Array_prepend(`${label}${optional ? "?" : ""}: ${tsOfRaw(fieldType, env)}`, fields),
+        tail,
+      );
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -429,34 +429,33 @@ const tsRow = (row: Row, env: TsEnv): string => {
       return alias;
     }
     case "None": {
-      return (([fields, tail]: [string[], Option<number>]) => {
-        const body: string = length(fields) === 0 ? "{}" : `{ ${_Str_join("; ", fields)} }`;
-        const $match$ = tail;
-        switch ($match$._tag) {
-          case "None": {
-            return body;
-          }
-          case "Some": {
-            const { value: id } = $match$;
-            const $match$$ = _Map_get(id, env.vars);
-            switch ($match$$._tag) {
-              case "None": {
-                return body;
-              }
-              case "Some": {
-                const { value: name } = $match$$;
-                return length(fields) === 0 ? name : `(${body} & ${name})`;
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
+      const [fields, tail] = tsRowFields(row, env);
+      const body: string = length(fields) === 0 ? "{}" : `{ ${_Str_join("; ", fields)} }`;
+      const $match$ = tail;
+      switch ($match$._tag) {
+        case "None": {
+          return body;
+        }
+        case "Some": {
+          const { value: id } = $match$;
+          const $match$$ = _Map_get(id, env.vars);
+          switch ($match$$._tag) {
+            case "None": {
+              return body;
+            }
+            case "Some": {
+              const { value: name } = $match$$;
+              return length(fields) === 0 ? name : `(${body} & ${name})`;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
             }
           }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
         }
-      })(tsRowFields(row, env));
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     default: {
       throw new Error("non-exhaustive match");

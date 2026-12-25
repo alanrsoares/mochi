@@ -129,7 +129,10 @@ const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =
 const etaCtors$ = (e: Expr, tyAt: Map<string, Ty>, lets: Set<string>): Expr => {
   const free: Set<string> = _Set_fromArray(
     map(
-      (r: [string, SpanAt]) => (([n, sp]: [string, SpanAt]) => refKey(n, sp))(r),
+      (r: [string, SpanAt]) => {
+        const [n, sp] = r;
+        return refKey(n, sp);
+      },
       freeRefs(e, new Set<string>()),
     ),
   );

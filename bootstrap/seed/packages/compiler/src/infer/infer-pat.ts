@@ -121,13 +121,14 @@ const inferPatRecord = (
   ctx: Ctx,
   fields: PatField[],
   st: St,
-): Result<[Ty, Map<string, Ty>, St], IErr> =>
-  (([rowBase, st1]: [Row, St]) =>
-    _Result_flatMap(
-      ([row, bindings, st2]) =>
-        Ok(_tuple(tRecord(row), bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
-      inferPatRecordFrom(ctx, fields, rowBase, new Map<string, Ty>(), st1),
-    ))(freshRowVar(st));
+): Result<[Ty, Map<string, Ty>, St], IErr> => {
+  const [rowBase, st1] = freshRowVar(st);
+  return _Result_flatMap(
+    ([row, bindings, st2]) =>
+      Ok(_tuple(tRecord(row), bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
+    inferPatRecordFrom(ctx, fields, rowBase, new Map<string, Ty>(), st1),
+  );
+};
 const inferPatCtorArgs = (
   ctx: Ctx,
   ctor: string,
@@ -250,39 +251,39 @@ const inferSeqPat = (
   elems: Pattern[],
   restPat: Option<Pattern>,
   st: St,
-): Result<[Ty, Map<string, Ty>, St], IErr> =>
-  (([elem, st1]: [Ty, St]) => {
-    const seqT: Ty = tCon(con, [elem]);
-    return _Result_flatMap(
-      ([bindings, st2]) => {
-        const $match = restPat;
-        switch ($match._tag) {
-          case "None": {
-            return Ok(_tuple(seqT, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>;
-          }
-          case "Some": {
-            const { value: r } = $match;
-            return _Result_flatMap(
-              ([subT, subBindings, st3]) =>
-                _Result_flatMap(
-                  (st4) =>
-                    Ok(_tuple(seqT, mergeBindingMaps(bindings, subBindings), st4)) as Result<
-                      [Ty, Map<string, Ty>, St],
-                      IErr
-                    >,
-                  unifyAt(ctx, subT, seqT, st3, patSpan(r)),
-                ),
-              inferPat$(ctx, r, st2),
-            );
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
+): Result<[Ty, Map<string, Ty>, St], IErr> => {
+  const [elem, st1] = freshVar(st);
+  const seqT: Ty = tCon(con, [elem]);
+  return _Result_flatMap(
+    ([bindings, st2]) => {
+      const $match = restPat;
+      switch ($match._tag) {
+        case "None": {
+          return Ok(_tuple(seqT, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>;
         }
-      },
-      inferSeqPatElems(ctx, elem, elems, st1),
-    );
-  })(freshVar(st));
+        case "Some": {
+          const { value: r } = $match;
+          return _Result_flatMap(
+            ([subT, subBindings, st3]) =>
+              _Result_flatMap(
+                (st4) =>
+                  Ok(_tuple(seqT, mergeBindingMaps(bindings, subBindings), st4)) as Result<
+                    [Ty, Map<string, Ty>, St],
+                    IErr
+                  >,
+                unifyAt(ctx, subT, seqT, st3, patSpan(r)),
+              ),
+            inferPat$(ctx, r, st2),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    },
+    inferSeqPatElems(ctx, elem, elems, st1),
+  );
+};
 const inferPat$ = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>, St], IErr> =>
   _Result_flatMap(
     ([t, bindings, st1]) =>
@@ -325,10 +326,8 @@ const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>,
       );
     }
     case "PWild": {
-      return (([t, st1]: [Ty, St]) =>
-        Ok(_tuple(t, new Map<string, Ty>(), st1)) as Result<[Ty, Map<string, Ty>, St], IErr>)(
-        freshVar(st),
-      );
+      const [t, st1] = freshVar(st);
+      return Ok(_tuple(t, new Map<string, Ty>(), st1)) as Result<[Ty, Map<string, Ty>, St], IErr>;
     }
     case "PUnit": {
       return Ok(_tuple(tUnit, new Map<string, Ty>(), st)) as Result<
@@ -357,11 +356,11 @@ const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>,
     }
     case "PBind": {
       const { name } = $match;
-      return (([t, st1]: [Ty, St]) =>
-        Ok(_tuple(t, _Map_set(name, t, new Map<string, Ty>()), st1)) as Result<
-          [Ty, Map<string, Ty>, St],
-          IErr
-        >)(freshVar(st));
+      const [t, st1] = freshVar(st);
+      return Ok(_tuple(t, _Map_set(name, t, new Map<string, Ty>()), st1)) as Result<
+        [Ty, Map<string, Ty>, St],
+        IErr
+      >;
     }
     case "PRecord": {
       const { fields } = $match;
@@ -383,10 +382,8 @@ const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>,
             }
             case "Some": {
               const { value: sc } = $match$$;
-              return (([curT, st1]: [Ty, St]) =>
-                inferPatCtorArgs(ctx, ctor, curT, args, st1, new Map<string, Ty>(), sp))(
-                instantiate(sc, st),
-              );
+              const [curT, st1] = instantiate(sc, st);
+              return inferPatCtorArgs(ctx, ctor, curT, args, st1, new Map<string, Ty>(), sp);
             }
             default: {
               throw new Error("non-exhaustive match");
@@ -404,10 +401,8 @@ const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>,
             }
             case "Some": {
               const { value: sc } = $match$$;
-              return (([curT, st1]: [Ty, St]) =>
-                inferPatCtorArgs(ctx, ctor, curT, args, st1, new Map<string, Ty>(), sp))(
-                instantiate(sc, st),
-              );
+              const [curT, st1] = instantiate(sc, st);
+              return inferPatCtorArgs(ctx, ctor, curT, args, st1, new Map<string, Ty>(), sp);
             }
             default: {
               throw new Error("non-exhaustive match");

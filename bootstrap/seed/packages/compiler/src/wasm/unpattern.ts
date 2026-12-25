@@ -49,15 +49,14 @@ const paramPat = (p: LamParam, spans: SpanAt[], at: SpanAt): Option<Pattern> => 
       const { fields } = $match;
       return Some(
         Ast.PRecord(
-          map(
-            (inm: [number, string]) =>
-              (([i, n]: [number, string]) => ({
-                label: n,
-                labelSpan: _Option_unwrapOr(at, _Array_get(i, spans)),
-                pat: bind(i, n),
-              }))(inm),
-            indexed(fields),
-          ),
+          map((inm: [number, string]) => {
+            const [i, n] = inm;
+            return {
+              label: n,
+              labelSpan: _Option_unwrapOr(at, _Array_get(i, spans)),
+              pat: bind(i, n),
+            };
+          }, indexed(fields)),
           at,
         ),
       ) as Option<Pattern>;
@@ -66,10 +65,10 @@ const paramPat = (p: LamParam, spans: SpanAt[], at: SpanAt): Option<Pattern> => 
       const { names } = $match;
       return Some(
         Ast.PTuple(
-          map(
-            (inm: [number, string]) => (([i, n]: [number, string]) => bind(i, n))(inm),
-            indexed(names),
-          ),
+          map((inm: [number, string]) => {
+            const [i, n] = inm;
+            return bind(i, n);
+          }, indexed(names)),
           at,
         ),
       ) as Option<Pattern>;
@@ -175,71 +174,66 @@ const labeledLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
   const lab: string = `$lab${show(sp.start)}`;
   const temp: (a: string) => string = (name: string) => `${lab}.${name}`;
-  return (([positional, ,]: [LamParam[], LamParam[]]) => {
-    const labels: [string, boolean, Option<Expr>][] = _Array_reverse(
-      _Array_flatMap(
-        (p: LamParam) =>
-          _Option_mapOr(
-            [] as [string, boolean, Option<Expr>][],
-            (l: [string, boolean, Option<Expr>]) => [l],
-            labelOf(p),
-          ),
-        params,
-      ),
-    );
-    const named: Expr = reduce(
-      _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) =>
-        (([name, , ,]: [string, boolean, Option<Expr>]) =>
-          Ast.ELetIn(name, at, None as Option<TypeExpr>, Ast.ERef(temp(name), at), acc, at))(l),
-      ),
-      body,
-      labels,
-    );
-    const bound: Expr = reduce(
-      _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) =>
-        (([name, optional, dflt]: [string, boolean, Option<Expr>]) => {
-          const field: Expr = Ast.EField(Ast.ERef(lab, at), name, optional, at);
-          return Ast.ELetIn(
-            temp(name),
-            at,
-            None as Option<TypeExpr>,
-            labelValue(field, dflt, sp),
-            acc,
-            at,
-          );
-        })(l),
-      ),
-      named,
-      labels,
-    );
-    return Ast.ELambda(concat(positional, [Ast.LPName(lab, None as Option<TypeExpr>)]), bound, sp);
-  })(splitParams(params));
+  const [positional, ,] = splitParams(params);
+  const labels: [string, boolean, Option<Expr>][] = _Array_reverse(
+    _Array_flatMap(
+      (p: LamParam) =>
+        _Option_mapOr(
+          [] as [string, boolean, Option<Expr>][],
+          (l: [string, boolean, Option<Expr>]) => [l],
+          labelOf(p),
+        ),
+      params,
+    ),
+  );
+  const named: Expr = reduce(
+    _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) => {
+      const [name, , ,] = l;
+      return Ast.ELetIn(name, at, None as Option<TypeExpr>, Ast.ERef(temp(name), at), acc, at);
+    }),
+    body,
+    labels,
+  );
+  const bound: Expr = reduce(
+    _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) => {
+      const [name, optional, dflt] = l;
+      const field: Expr = Ast.EField(Ast.ERef(lab, at), name, optional, at);
+      return Ast.ELetIn(
+        temp(name),
+        at,
+        None as Option<TypeExpr>,
+        labelValue(field, dflt, sp),
+        acc,
+        at,
+      );
+    }),
+    named,
+    labels,
+  );
+  return Ast.ELambda(concat(positional, [Ast.LPName(lab, None as Option<TypeExpr>)]), bound, sp);
 };
 const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
-  const parts: [LamParam, Option<[string, Pattern]>][] = map(
-    (ip: [number, LamParam]) =>
-      (([i, p]: [number, LamParam]) => {
-        const $match = spannedPat(p, at);
-        switch ($match._tag) {
-          case "Some": {
-            const { value: pat } = $match;
-            const n: string = `$p${show(sp.start)}_${show(i)}`;
-            return _tuple(
-              Ast.LPName(n, None as Option<TypeExpr>),
-              Some(_tuple(n, pat)) as Option<[string, Pattern]>,
-            );
-          }
-          case "None": {
-            return _tuple(p, None as Option<[string, Pattern]>);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      })(ip),
-    indexed(params),
-  );
+  const parts: [LamParam, Option<[string, Pattern]>][] = map((ip: [number, LamParam]) => {
+    const [i, p] = ip;
+    const $match = spannedPat(p, at);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: pat } = $match;
+        const n: string = `$p${show(sp.start)}_${show(i)}`;
+        return _tuple(
+          Ast.LPName(n, None as Option<TypeExpr>),
+          Some(_tuple(n, pat)) as Option<[string, Pattern]>,
+        );
+      }
+      case "None": {
+        return _tuple(p, None as Option<[string, Pattern]>);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, indexed(params));
   const body2: Expr = reduce(
     _curry(2, (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) => {
       const $match = part;
@@ -265,11 +259,10 @@ const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
     _Array_reverse(parts),
   );
   return Ast.ELambda(
-    map(
-      (part: [LamParam, Option<[string, Pattern]>]) =>
-        (([p, ,]: [LamParam, Option<[string, Pattern]>]) => p)(part),
-      parts,
-    ),
+    map((part: [LamParam, Option<[string, Pattern]>]) => {
+      const [p, ,] = part;
+      return p;
+    }, parts),
     body2,
     sp,
   );
