@@ -1,0 +1,104 @@
+/// The gamepads. A browser has no events for their sticks and buttons, so read them in each
+/// frame.
+
+extern type Navigator
+extern type Slots
+extern type Pad
+extern type PadButton
+extern type Window
+// `globalThis` is always there, and each function reads it at the call. So the import works
+// without a browser, and a spec can put a fake in place.
+extern self : Window = global "globalThis"
+
+extern navigatorOf : Window -> Navigator = get "navigator"
+extern slotsOf : Navigator -> Result<Slots, HostError> = try send "getGamepads"
+extern slotCount : Slots -> number = get "length"
+extern slotAt : Slots -> number -> Option<Pad> = nullable get_index
+extern isConnected : Pad -> bool = get "connected"
+extern indexOf : Pad -> number = get "index"
+extern axesOf : Pad -> [number] = get "axes"
+extern buttonsOf : Pad -> [PadButton] = get "buttons"
+extern isPressed : PadButton -> bool = get "pressed"
+
+/// A stick. `x` goes from -1 at the left to 1 at the right, and `y` from -1 at the top to 1
+/// at the bottom.
+export type Stick = { x: number, y: number }
+
+/// The buttons of the standard layout. `south` is A on an Xbox pad and the cross on a
+/// PlayStation pad.
+export type Button = "south" | "east" | "west" | "north" | "leftBumper" | "rightBumper" | "leftTrigger" | "rightTrigger" | "select" | "start" | "leftStick" | "rightStick" | "up" | "down" | "left" | "right"
+
+/// A gamepad in one frame. `index` stays the same while the pad is connected, and `down` has
+/// the buttons that are down.
+export type Gamepad = {
+  index: number,
+  left: Stick,
+  right: Stick,
+  down: [Button]
+}
+
+// The place of a name is the number of the button in the standard layout.
+let names : [Button] = [
+  "south",
+  "east",
+  "west",
+  "north",
+  "leftBumper",
+  "rightBumper",
+  "leftTrigger",
+  "rightTrigger",
+  "select",
+  "start",
+  "leftStick",
+  "rightStick",
+  "up",
+  "down",
+  "left",
+  "right"
+]
+
+/// The part of the way out of the dead zone, so a stick starts slowly at its edge.
+let stickOf : number -> [number] -> number -> Stick = (deadZone, axes, first) => {
+  let x = Array.get(first, axes) |> Option.unwrapOr(0);
+  let y = Array.get(first + 1, axes) |> Option.unwrapOr(0);
+  let length = hypot(x, y);
+  let zone = max(0, deadZone);
+  let scale = min(1, (length - zone) / (1 - zone)) / length;
+  length > zone && zone < 1 ? { x: x * scale, y: y * scale } : { x: 0, y: 0 }
+}
+
+let read : number -> Pad -> Gamepad = (deadZone, pad) => {
+  let axes = axesOf(pad);
+  let buttons = buttonsOf(pad);
+  {
+    index: indexOf(pad),
+    left: stickOf(deadZone, axes, 0),
+    right: stickOf(deadZone, axes, 2),
+    down: Array.range(0, Array.length(names))
+      |> Array.flatMap(i => switch (Array.get(i, buttons), Array.get(i, names)) {
+        | (Some(button), Some(name)) when isPressed(button) => [name]
+        | _ => []
+      })
+  }
+}
+
+/// The connected gamepads now. A browser shows a pad only after the user presses one of its
+/// buttons. It is an error when the browser refuses, as in a frame of another page.
+///
+/// A stick that is nearer to its centre than `deadZone` gives 0. From there to its edge it
+/// gives 0 to 1, and never more than 1 in a diagonal. 0.2 is good for most pads. A `deadZone`
+/// below 0 is 0, and with 1 or more each stick gives 0.
+///
+/// A pad with a layout that the browser does not know has its buttons in other places.
+export let gamepads : number -> Result<[Gamepad], HostError> = deadZone =>
+  slotsOf(navigatorOf(self))
+    |> Result.map(slots =>
+      Array.range(0, slotCount(slots))
+        |> Array.flatMap(i => switch slotAt(slots, i) {
+          | Some(pad) when isConnected(pad) => [read(deadZone, pad)]
+          | _ => []
+        }))
+
+/// Whether a button is down. To act once for each press, compare with the frame before.
+export let isDown : Gamepad -> Button -> bool = (pad, button) =>
+  Array.contains(button, pad.down)

@@ -8,6 +8,7 @@ import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 type Cleanup = () => void;
 type Cell<A> = { readonly value: A };
 type FakeShader = { source: string };
+type FakeNode = { name: string };
 type Web = {
   after: (ms: number, run: () => void) => Cleanup;
   every: (ms: number, run: () => void) => Cleanup;
@@ -53,6 +54,11 @@ type Page = {
   start: (button: object) => Cleanup;
   copy: (text: string) => Promise<{ _tag: string; value?: string }>;
   paint: (gl: object, fragment: string) => string;
+  shoot: () => { _tag: string; value?: () => Promise<{ _tag: string }> };
+  pads: () => { _tag: string; value?: unknown };
+  padsFrom: (deadZone: number) => { value: { left: unknown; right: unknown }[] };
+  // An export of the wasm module gives a bool as 0 or 1.
+  fires: () => boolean | number;
   glowing: (gl: object) => { value?: (uniforms: object) => void };
 };
 
@@ -411,6 +417,177 @@ test.each(backends)(
     ]);
   },
 );
+
+/** A fake `AudioContext` that writes down each call, with the kind of its node. */
+const fakeAudio = (resume: () => Promise<void>): { calls: unknown[][] } => {
+  const calls: unknown[][] = [];
+  const note =
+    (...head: unknown[]) =>
+    (...args: unknown[]) =>
+      void calls.push([...head, ...args]);
+  const param = (name: string) => ({
+    set value(value: number) {
+      calls.push([name, "value", value]);
+    },
+    setValueAtTime: note(name, "set"),
+    linearRampToValueAtTime: note(name, "line"),
+    exponentialRampToValueAtTime: note(name, "curve"),
+  });
+  const node = (name: string) => ({
+    name,
+    gain: param(`${name}.gain`),
+    frequency: param(`${name}.frequency`),
+    set type(type: string) {
+      calls.push([name, "type", type]);
+    },
+    connect: (to: FakeNode) => void calls.push([name, "to", to.name]),
+    start: note(name, "start"),
+    stop: note(name, "stop"),
+  });
+  let gains = 0;
+  put(
+    "AudioContext",
+    class {
+      currentTime = 10;
+      sampleRate = 4;
+      destination = { name: "speakers" };
+      resume = resume;
+      createGain = () => {
+        gains += 1;
+        return node(`gain${gains}`);
+      };
+      createOscillator = () => node("tone");
+      createBufferSource = () => node("noise");
+      createBuffer = (channels: number, length: number, rate: number) => ({
+        copyToChannel: (samples: Float32Array, channel: number) => {
+          expect([channels, length, rate, channel]).toEqual([1, 4, 4, 0]);
+          expect(samples).toHaveLength(4);
+          expect(samples.every((x) => x >= -1 && x < 1)).toBe(true);
+        },
+      });
+    },
+  );
+  return { calls };
+};
+
+test.each(backends)(
+  "an effect has a pitch and an envelope, and its cleanup stops it, on %s",
+  async (backend) => {
+    const { shoot } = await pages[backend]();
+    const { calls } = fakeAudio(async () => undefined);
+    const opened = shoot();
+    expect(calls).toEqual([
+      ["gain1", "to", "speakers"],
+      ["gain1.gain", "value", 0.5],
+      ["tone", "type", "square"],
+      ["tone.frequency", "set", 880, 10],
+      // A curve to 0 throws, so the lowest pitch is 1.
+      ["tone.frequency", "curve", 1, 10.75],
+      ["gain2.gain", "set", 0, 10],
+      ["gain2.gain", "line", 0.75, 10.25],
+      ["gain2.gain", "curve", 0.0001, 10.75],
+      ["tone", "to", "gain2"],
+      ["gain2", "to", "gain1"],
+      ["tone", "start", 10],
+      ["tone", "stop", 10.75],
+      ["gain3.gain", "set", 0, 12],
+      ["gain3.gain", "line", 1, 12],
+      ["gain3.gain", "curve", 0.0001, 13],
+      ["noise", "to", "gain3"],
+      ["gain3", "to", "gain1"],
+      ["noise", "start", 12],
+      ["noise", "stop", 13],
+      ["noise", "stop"],
+    ]);
+    expect((await opened.value?.())?._tag).toBe("Ok");
+  },
+);
+
+test.each(backends)("a browser that refuses the sound gives an error, on %s", async (backend) => {
+  const { shoot } = await pages[backend]();
+  fakeAudio(() => Promise.reject(new Error("refused")));
+  expect((await shoot().value?.())?._tag).toBe("Err");
+  put(
+    "AudioContext",
+    class {
+      constructor() {
+        throw new Error("no device");
+      }
+    },
+  );
+  expect(shoot()._tag).toBe("Err");
+  put("AudioContext", undefined);
+  expect(shoot()._tag).toBe("Err");
+});
+
+test.each(backends)(
+  "a gamepad has its sticks outside the dead zone and the buttons that are down, on %s",
+  async (backend) => {
+    const { pads, fires } = await pages[backend]();
+    const pad = (index: number, axes: number[], down: number[]) => ({
+      index,
+      connected: true,
+      axes,
+      buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i) })),
+    });
+    const left = { ...pad(1, [0, 0, 0, 0], [0]), connected: false };
+    const centre = { x: 0, y: 0 };
+    let slots: unknown[] = [null, left, pad(2, [0.1, -0.1, 0, -0.6], [1, 7, 15, 16])];
+    put("navigator", { getGamepads: () => slots });
+    expect(pads()).toEqual({
+      _tag: "Ok",
+      value: [
+        {
+          index: 2,
+          left: centre,
+          right: { x: 0, y: expect.closeTo(-0.5) },
+          down: ["east", "rightTrigger", "right"],
+        },
+      ],
+    });
+    expect(fires()).toBeFalsy();
+
+    // The corner of a square stick is not faster than its sides, and a pad can have no axes.
+    slots = [pad(0, [1, 1], [0]), { ...pad(3, [], []), buttons: [] }];
+    const edge = expect.closeTo(Math.SQRT1_2);
+    expect(pads().value).toEqual([
+      { index: 0, left: { x: edge, y: edge }, right: centre, down: ["south"] },
+      { index: 3, left: centre, right: centre, down: [] },
+    ]);
+    expect(fires()).toBeTruthy();
+  },
+);
+
+test.each(backends)(
+  "a dead zone out of its range keeps the sticks in theirs, on %s",
+  async (backend) => {
+    const { padsFrom } = await pages[backend]();
+    const slot = { index: 0, connected: true, axes: [0, 0, 1, 1], buttons: [] };
+    put("navigator", { getGamepads: () => [slot] });
+    const sticks = (deadZone: number) => {
+      const [pad] = padsFrom(deadZone).value;
+      return [pad?.left, pad?.right];
+    };
+    const centre = { x: 0, y: 0 };
+    const edge = expect.closeTo(Math.SQRT1_2);
+    expect(sticks(-0.1)).toEqual([centre, { x: edge, y: edge }]);
+    expect(sticks(1.1)).toEqual([centre, centre]);
+    expect(sticks(Number.NaN)).toEqual([centre, centre]);
+  },
+);
+
+test.each(backends)("a browser without gamepads gives an error, on %s", async (backend) => {
+  const { pads, fires } = await pages[backend]();
+  put("navigator", {
+    getGamepads: () => {
+      throw new Error("refused");
+    },
+  });
+  expect(pads()._tag).toBe("Err");
+  put("navigator", {});
+  expect(pads()._tag).toBe("Err");
+  expect(fires()).toBeFalsy();
+});
 
 const GLOW = "p.setUniforms({ uTime, uGlow: { x: 1, y: 2 } })";
 test.each([

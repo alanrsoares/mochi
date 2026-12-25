@@ -1,4 +1,12 @@
 // A small page for the test that runs the web modules on both backends.
+import {
+  Noise,
+  openAudio,
+  play,
+  resumeAudio,
+  setMasterVolume,
+  Tone
+} from "@mochi/web/audio"
 import { canvasById, context2d, setFillStyle } from "@mochi/web/canvas"
 import { Cell, cell, change, write } from "@mochi/web/cell"
 import { copyText } from "@mochi/web/clipboard"
@@ -11,6 +19,7 @@ import {
   setTextContent,
   textContent
 } from "@mochi/web/dom"
+import { gamepads, isDown } from "@mochi/web/gamepad"
 import { urlParam } from "@mochi/web/location"
 import { mediaMatches, onMediaChange } from "@mochi/web/media"
 import { storedText } from "@mochi/web/storage"
@@ -81,3 +90,35 @@ export let paint = (gl, fragment) => switch compileProgram(gl, "vertex", fragmen
 
 /// Sets the uniforms of the program of `glow.mochi`.
 export let glowing = gl => glow(gl) |> Result.map(p => p.setUniforms)
+
+/// Plays a tone now, and a noise in 2 seconds that stops before it starts.
+export let shoot = () =>
+  openAudio()
+    |> Result.map(audio => {
+      setMasterVolume(audio, 0.5);
+      ignore(
+        play(
+          audio,
+          0,
+          {
+            source: Tone({ wave: "square", from: 880, to: 0 }),
+            attack: 0.25,
+            decay: 0.5,
+            volume: 0.75
+          }
+        )
+      );
+      let stop = play(
+        audio,
+        2,
+        { source: Noise, attack: 0, decay: 1, volume: 1 }
+      );
+      stop();
+      () => resumeAudio(audio) |> Task.run
+    })
+
+/// The gamepads, and whether the first one fires.
+export let pads = () => gamepads(0.2)
+export let padsFrom = (deadZone: number) => gamepads(deadZone)
+export let fires = () =>
+  pads() |> Result.unwrapOr([]) |> Array.some(pad => isDown(pad, "south"))
