@@ -54,3 +54,19 @@ modules that Bun also has, waits for the first program that reads files or start
 `@mochi/node` has its first user now: the generator of the manual reads and writes files. Its
 one module is `files`, with `readText`, `writeText` and `removeFolder`. Each returns a `Task`,
 so a file that is not there is an error value.
+
+## Amended 2026-12-26: sound and gamepads
+
+Two modules join the package for a game that has effects and a pad. Both have only what a small
+shooter uses.
+
+- **`audio`** plays synthesized effects. An `Effect` is a record: a tone or a noise, the times of
+  its envelope and its volume. So the rules of a game can choose a sound without the browser.
+  `play` takes a delay and returns the cleanup that stops the sound. There are no audio files, no
+  filters and no music.
+- **`gamepad`** gives the connected pads as data: two sticks, and the names of the buttons that are
+  down. The caller reads them in each frame, because a browser has no events for them. The dead
+  zone is round, and the stick starts from 0 at its edge.
+
+The names of the buttons are those of the standard layout. For a pad with another layout they can be
+wrong, but the pad stays in the list, because its left stick is most often in the usual place.

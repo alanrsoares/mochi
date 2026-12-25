@@ -1,0 +1,132 @@
+/// Short synthesized sounds: a tone or a noise with a volume that rises and falls.
+///
+/// A browser keeps the sound off until the user presses a key or taps. So call
+/// `resumeAudio` in the listener of such an event.
+
+extern type AudioContext
+extern type AudioNode
+extern type AudioParam
+extern type AudioBuffer
+extern type Samples
+/// An oscillator or a buffer that plays.
+extern type Voice
+
+extern newContext : () -> Result<AudioContext, HostError> = try new "AudioContext"
+extern currentTime : AudioContext -> number = get "currentTime"
+extern sampleRate : AudioContext -> number = get "sampleRate"
+extern speakers : AudioContext -> AudioNode = get "destination"
+extern resume : AudioContext -> Promise<()> = send "resume"
+
+extern newGain : AudioContext -> AudioNode = send "createGain"
+extern gainOf : AudioNode -> AudioParam = get "gain"
+extern connect<A> : A -> AudioNode -> () = send "connect"
+extern setNow : AudioParam -> number -> () = set "value"
+extern setAt : AudioParam -> number -> number -> () = send "setValueAtTime"
+extern lineTo : AudioParam -> number -> number -> () = send "linearRampToValueAtTime"
+extern curveTo : AudioParam -> number -> number -> () = send "exponentialRampToValueAtTime"
+
+extern newBuffer : AudioContext -> number -> number -> number -> AudioBuffer = send "createBuffer"
+extern samples : [number] -> Samples = new "Float32Array"
+extern fillBuffer : AudioBuffer -> Samples -> number -> () = send "copyToChannel"
+extern random : () -> number = global "Math" "random"
+
+extern newOscillator : AudioContext -> Voice = send "createOscillator"
+extern setWave : Voice -> Wave -> () = set "type"
+extern frequencyOf : Voice -> AudioParam = get "frequency"
+extern newPlayer : AudioContext -> Voice = send "createBufferSource"
+extern setBuffer : Voice -> AudioBuffer -> () = set "buffer"
+extern setLoop : Voice -> bool -> () = set "loop"
+extern startAt : Voice -> number -> () = send "start"
+extern stopAt : Voice -> number -> () = send "stop"
+extern stopNow : Voice -> () = send "stop"
+
+/// The sound of a page. `output` has the master volume, and `noise` is one second of noise.
+export type Audio = {
+  context: AudioContext,
+  output: AudioNode,
+  noise: AudioBuffer
+}
+
+/// The shape of a tone. A `sine` is soft, and a `square` and a `sawtooth` are sharp.
+export type Wave = "sine" | "square" | "sawtooth" | "triangle"
+
+/// What a sound starts from. The pitch of a `Tone` goes from `from` to `to`, in hertz.
+export type Source =
+  | Tone({ wave: Wave, from: number, to: number })
+  | Noise
+
+/// A sound. Its volume rises from 0 to `volume` in `attack` seconds, then falls to 0 in
+/// `decay` seconds. A `volume` of 1 is the loudest that one sound can be.
+export type Effect = {
+  source: Source,
+  attack: number,
+  decay: number,
+  volume: number
+}
+
+let noiseOf : AudioContext -> AudioBuffer = context => {
+  let rate = sampleRate(context);
+  let buffer = newBuffer(context, 1, rate, rate);
+  let values = Array.range(0, rate) |> map(_ => random() * 2 - 1);
+  fillBuffer(buffer, samples(values), 0);
+  buffer
+}
+
+/// Opens the sound of the page. Call it once, at the start or at the first tap. It is an
+/// error when the browser has no sound to give.
+export let openAudio : () -> Result<Audio, HostError> = () =>
+  newContext()
+    |> Result.map(context => {
+      let output = newGain(context);
+      connect(output, speakers(context));
+      { context, output, noise: noiseOf(context) }
+    })
+
+/// Turns the sound on, in the listener of a key or a tap. The task waits until it is on. The
+/// browser can also turn it off later, as for a phone call, so a game can do this at each tap.
+export let resumeAudio : Audio -> Task<(), HostError> = audio =>
+  Task.fromPromise(() => resume(audio.context))
+
+/// Sets the volume of all sounds, from 0 to 1.
+export let setMasterVolume : Audio -> number -> () = (audio, volume) =>
+  setNow(gainOf(audio.output), volume)
+
+// A curve cannot start or end at 0, so the volume ends at a value that nobody hears.
+let silence = 0.0001
+let audible = max(1)
+
+let voiceOf : Audio -> Source -> number -> number -> Voice = (audio, source, start, end) => switch source {
+  | Tone({ wave, from, to }) => do {
+      let voice = newOscillator(audio.context);
+      let frequency = frequencyOf(voice);
+      setWave(voice, wave);
+      setAt(frequency, audible(from), start);
+      curveTo(frequency, audible(to), end);
+      voice
+    }
+  | Noise => do {
+      let voice = newPlayer(audio.context);
+      setBuffer(voice, audio.noise);
+      setLoop(voice, true);
+      voice
+    }
+}
+
+/// Plays an effect `delay` seconds from now. The cleanup stops it, or cancels it before its
+/// start. A sound that ended needs no cleanup.
+export let play : Audio -> number -> Effect -> () -> () = (audio, delay, effect) => {
+  let start = currentTime(audio.context) + max(0, delay);
+  let top = start + effect.attack;
+  let end = top + effect.decay;
+  let gain = newGain(audio.context);
+  let volume = gainOf(gain);
+  let voice = voiceOf(audio, effect.source, start, end);
+  setAt(volume, 0, start);
+  lineTo(volume, effect.volume, top);
+  curveTo(volume, silence, end);
+  connect(voice, gain);
+  connect(gain, audio.output);
+  startAt(voice, start);
+  stopAt(voice, end);
+  () => stopNow(voice)
+}

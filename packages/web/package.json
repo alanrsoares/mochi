@@ -5,9 +5,11 @@
   "type": "module",
   "exports": {
     "./dom": "./dom.mochi",
+    "./audio": "./audio.mochi",
     "./canvas": "./canvas.mochi",
     "./cell": "./cell.mochi",
     "./clipboard": "./clipboard.mochi",
+    "./gamepad": "./gamepad.mochi",
     "./location": "./location.mochi",
     "./media": "./media.mochi",
     "./storage": "./storage.mochi",
