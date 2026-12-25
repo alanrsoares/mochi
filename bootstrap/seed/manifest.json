@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "129db99ad8db5924318a5006f20fd8eca7ce0ab4",
+  "sourceRevision": "9ce9c27cc4caa3c405788c284c07bbdab3ba6c42",
   "emitted": {
     "compile-host-types.d.ts": "52fd210a1f6972ea515a29219dc5db387f385bbc573646ef4729028447c722aa",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -73,7 +73,7 @@
     "packages/compiler/src/infer/infer-params.ts": "58aebd9cf3aa35d940449311302893c7dac8fbe6980850f56d16d8eabd72bdfb",
     "packages/compiler/src/infer/infer-pat.ts": "0ae7bb4f3df7d3d63b5bb2f38cba31c93dfaeb7e9ea809cab1f3c33b8b8af6b7",
     "packages/compiler/src/infer/infer.ts": "95c4e31f320befcff2fa9234a22e761680edf4c154f8cc9039996d67cabba19b",
-    "packages/compiler/src/infer/initial-env.ts": "11b0148d687ac28dbaf41445cbb0efdd0cd250015058848dbcba252779af1df3",
+    "packages/compiler/src/infer/initial-env.ts": "7772d8a80ee53c5d3095e284105d0aeb619f0e4b2e840c4a16b1148ccbc719a7",
     "packages/compiler/src/infer/let-groups.ts": "73d6e6add27e0f1b63b9e681ad0b4cdba81531186cfa221dd60a5b52b1a50f1c",
     "packages/compiler/src/infer/literal-switches.ts": "3d555a03149ec407c29660e653fda1a9145ab68ab31f515a7b88acc5012fb225",
     "packages/compiler/src/infer/marks.ts": "be6f6b5a587a1533505968a9c0b24a0a496d605e5d8b90282460dcd5864d7271",
@@ -211,7 +211,7 @@
     "packages/compiler/src/infer/infer-params.ts": "0a53c333c4df0ea8c891c711600534b4e0366ddd8010f280d9b0ab708593f41e",
     "packages/compiler/src/infer/infer-pat.ts": "c43a3a15e1998849543e14a7c5ebab4179938ac05056f1424b1e5a1e86271796",
     "packages/compiler/src/infer/infer.ts": "0681cce777f2b029861cbafb2b1cece11aab44818cf4c211c0112aa8ebbe75d7",
-    "packages/compiler/src/infer/initial-env.ts": "22e5878899334df5e03744753132fc6e9d452b66e8b483dd37a95f39b2507e35",
+    "packages/compiler/src/infer/initial-env.ts": "c87984c868f4733e0c4f156bde3febd31fa990435d06c82c3ad410f997f75ac9",
     "packages/compiler/src/infer/let-groups.ts": "1006bb8d8af688bf0e3d7c9b28840811420fe3ecc9508b5c92c5a4319fcc668a",
     "packages/compiler/src/infer/literal-switches.ts": "6bfa5b16a360fd1db6deee461f9b08bdf0b7a06169be5d2b76bedff356812acb",
     "packages/compiler/src/infer/marks.ts": "647b61205e3da2d770ad6445daf5de08851b96011e17779fcb52039bfef18b1f",
