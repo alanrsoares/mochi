@@ -268,7 +268,7 @@ let externAsLet = (s, env: Map<string, Schemes.Scheme>) => switch s {
     let value = params == [] || flat
       ? host
       : Ast.ELambda(takesUnit(te) ? [] : params, host, sp) in
-      Ast.SLet(name, nameSpan, None, value, true, doc, sp)
+      Ast.SLet(name, nameSpan, Some(te), value, true, doc, sp)
   | _ => s
 }
 
@@ -299,7 +299,7 @@ let foldParams = (ty, n, body, fold) => switch ty {
 /// (`{ value: number }` -> `Box<number>`), parametric ones included.
 let bindingDeclsFrom = (stmts, env, aliases: Map<string, Schemes.AliasInfo>, keys, recs, qualify, docs, dtsHooks, bindingHooks, i) => switch Array.get(i, stmts) {
   | None => []
-  | Some(Ast.SLet(name, _, _, value, _, doc, _)) => let rest = bindingDeclsFrom(
+  | Some(Ast.SLet(name, _, annot, value, _, doc, _)) => let rest = bindingDeclsFrom(
       stmts,
       env,
       aliases,
@@ -329,6 +329,7 @@ let bindingDeclsFrom = (stmts, env, aliases: Map<string, Schemes.AliasInfo>, key
                           ty: foldCalls(ty, value, t =>
                             foldAliasesAt(t, keys, aliases))
                         },
+                        annot,
                         value,
                         recs,
                         bindingHooks

@@ -8,24 +8,7 @@ import {
   primTypeNames,
   keysOf
 } from "../ast/ctors.mochi"
-import { children, typeChildren } from "../ast/walk.mochi"
-
-let isUpperStart = s => switch Str.codeAt(0, s) {
-  | Some(c) => c >= 65 && c <= 90
-  | None => false
-}
-
-// Lowercase leaves that are neither a declared param nor a primitive: stray
-// type variables (they would be existential). `Alias.Name` is always a
-// constructor (ADR 0046), so only its arguments can hide one.
-let strayTypeVars = (params, te) => switch te {
-  | Ast.TyName(name, sp) => isUpperStart(
-      name
-    ) || Array.contains(name, primTypeNames) || Array.contains(name, params)
-      ? []
-      : [{ name, sp }]
-  | _ => Array.flatMap(t => strayTypeVars(params, t), typeChildren(te))
-}
+import { children, strayTypeVars, typeChildren } from "../ast/walk.mochi"
 
 let fieldVarErrs = (name, params, ctor: Ast.Ctor) =>
   Array.flatMap(

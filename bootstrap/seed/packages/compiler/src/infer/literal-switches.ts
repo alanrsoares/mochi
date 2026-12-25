@@ -1,6 +1,6 @@
 import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
-import type { SpanAt, St, Ty, TypeAt } from "./types";
 import type { Registry } from "../ast/ctors";
+import type { SpanAt, St, Ty, TypeAt } from "./types";
 import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { Ctx } from "./infer-ctx";

@@ -38,6 +38,22 @@ export let generic = (o: Option<{ x: a }>) =>
   let? at: { x: a, q?: string } = o in Some((at.x, at.q))
 export let same = ({ v }: { v: a, w: b }, (y, _): (a, b)) => [v, y]
 export let out : [string] = same({ v: "s", w: 1 }, ("t", 2))`,
+  // ADR 0302: `P` has the same field names, but a written variable stays a variable.
+  writtenVariables: `
+type P = { p: number, n: number }
+export let first = (at: { p: a, n: b }) => at.p
+export let one : [string] = [first({ p: "s", n: 1 })]
+export let apart = ({ p, n }: { p: a, n: b }) => (n, p)
+export let two : (bool, string) = apart({ p: "s", n: true })
+export let make = (x: a) => { p: x, n: x }
+export let three = make("s").p ++ "t"
+let whole : { p: a, n: b } -> b = at => at.n
+export let four : [string] = [whole({ p: 1, n: "s" })]
+export let local = (o: { x: a }) => let at: { x: a, q?: string } = o in (at.x, at.q)
+export let loops = (o: { x: a }, n: number) => loop (i = 0) {
+  let at: { x: a, q?: string } = o in i >= n ? (at.x, at.q) : recur(i + 1)
+}
+export let nested = (o: { x: a }) => [let at: { x: a, q?: string } = o in at.q]`,
   // A parameter that hides an outer one keeps its own arrow, and each `_` but the
   // last gets a name.
   hiddenParams: `

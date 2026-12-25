@@ -1,6 +1,4 @@
-import type { Ctor, CtorField, Stmt, TypeExpr } from "./ast";
-import type { SpanAt } from "../infer/types";
-import type { PErr } from "../parser/cursor";
+import type { Ctor, CtorField, Span, Stmt, TypeExpr } from "./ast";
 
 export type CtorInfo = { owner: string; arity: number };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
@@ -85,7 +83,7 @@ const keysOfFrom: <A>(fields: ({ name: Option<string> } & A)[], i: number) => st
 export const keysOf: <A>(fields: ({ name: Option<string> } & A)[]) => string[] = <A>(
   fields: ({ name: Option<string> } & A)[],
 ) => keysOfFrom(fields, 0);
-const builtinSpan: SpanAt = { start: 0, end: 0 };
+const builtinSpan: Span = { start: 0, end: 0 };
 const builtinCtor = (
   name: string,
   fields: { fieldType: TypeExpr; name: Option<string> }[],
@@ -319,38 +317,43 @@ const seedRegDeclsFrom: <C, D, E>(
 /**
  * A checker error at a span.
  */
-export const checkErr: <D>(message: string, sp: { end: number; start: number } & D) => PErr =
-  _curry(2, <D>(message: string, sp: { end: number; start: number } & D) => ({
+export const checkErr: <A, B, C, D>(
+  message: A,
+  sp: { end: B; start: C } & D,
+) => { message: A; start: C; end: B } = _curry(
+  2,
+  <A, B, C, D>(message: A, sp: { end: B; start: C } & D) => ({
     message: message,
     start: sp.start,
     end: sp.end,
-  }));
-const ctorsInto: <A, E, F>(
+  }),
+);
+const ctorsInto: <A, C, D, E, F>(
   ctors: ({ name: string; fields: A[] } & E)[],
   i: number,
   owner: string,
-  sp: { end: number; start: number } & F,
+  sp: { end: C; start: D } & F,
   acc: Map<string, CtorInfo>,
-) => Result<Map<string, CtorInfo>, PErr> = _curry(
+) => Result<Map<string, CtorInfo>, { message: string; start: D; end: C }> = _curry(
   5,
-  <A, E, F>(
+  <A, C, D, E, F>(
     ctors: ({ name: string; fields: A[] } & E)[],
     i: number,
     owner: string,
-    sp: { end: number; start: number } & F,
+    sp: { end: C; start: D } & F,
     acc: Map<string, CtorInfo>,
   ) => {
     const $match = _Array_get(i, ctors);
     switch ($match._tag) {
       case "None": {
-        return Ok(acc) as Result<Map<string, CtorInfo>, PErr>;
+        return Ok(acc) as Result<Map<string, CtorInfo>, { message: string; start: D; end: C }>;
       }
       case "Some": {
         const { value: c } = $match;
         return _Map_has(c.name, acc)
           ? (Err(checkErr(`duplicate constructor '${c.name}'`, sp)) as Result<
               Map<string, CtorInfo>,
-              PErr
+              { message: string; start: D; end: C }
             >)
           : ctorsInto(
               ctors,
@@ -366,10 +369,14 @@ const ctorsInto: <A, E, F>(
     }
   },
 );
-const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PErr> => {
+const buildLoop = (
+  stmts: Stmt[],
+  i: number,
+  reg: Registry,
+): Result<Registry, { message: string; start: number; end: number }> => {
   const $match = _Array_get(i, stmts);
   if ($match._tag === "None") {
-    return Ok(reg) as Result<Registry, PErr>;
+    return Ok(reg) as Result<Registry, { message: string; start: number; end: number }>;
   }
   if ($match._tag === "Some" && $match.value._tag === "SType") {
     const {
@@ -378,7 +385,10 @@ const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PE
       value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
     };
     return _Map_has(name, reg.types)
-      ? (Err(checkErr(`duplicate type '${name}'`, sp)) as Result<Registry, PErr>)
+      ? (Err(checkErr(`duplicate type '${name}'`, sp)) as Result<
+          Registry,
+          { message: string; start: number; end: number }
+        >)
       : _Result_flatMap(
           (cs: Map<string, CtorInfo>) =>
             buildLoop(stmts, i + 1, {
@@ -397,7 +407,9 @@ const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PE
   }
   throw new Error("non-exhaustive match");
 };
-const buildRegistry: (stmts: Stmt[]) => Result<Registry, PErr> = (stmts: Stmt[]) =>
+const buildRegistry: (
+  stmts: Stmt[],
+) => Result<Registry, { message: string; start: number; end: number }> = (stmts: Stmt[]) =>
   _Result_map(
     (reg: Registry) => seedRegDeclsFrom(builtinDeclsFor(stmts), 0, reg),
     buildLoop(stmts, 0, emptyRegistry),
@@ -432,7 +444,10 @@ const mergeRegistry = (own: Registry, imported: Registry): Registry => ({
   ctors: mergeMissing(_Map_keys(imported.ctors), imported.ctors, own.ctors),
   types: mergeMissing(_Map_keys(imported.types), imported.types, own.types),
 });
-const moduleRegistry$ = (stmts: Stmt[], imported: Registry): Result<Registry, PErr> =>
+const moduleRegistry$ = (
+  stmts: Stmt[],
+  imported: Registry,
+): Result<Registry, { message: string; start: number; end: number }> =>
   _Result_map((own: Registry) => mergeRegistry(own, imported), buildRegistry(stmts));
 /**
  * The constructors that a module's patterns can name: its own, the builtins, and
@@ -440,7 +455,7 @@ const moduleRegistry$ = (stmts: Stmt[], imported: Registry): Result<Registry, PE
  */
 export const moduleRegistry: _Curry<
   [stmts: Stmt[], imported: Registry],
-  Result<Registry, PErr>
+  Result<Registry, { message: string; start: number; end: number }>
 > = _curry(2, moduleRegistry$);
 const exportedRegLoop = (stmts: Stmt[], i0: number, reg0: Registry): Registry => {
   let i: number = i0;

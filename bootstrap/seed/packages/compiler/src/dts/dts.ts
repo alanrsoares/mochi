@@ -538,7 +538,7 @@ const externAsLet = (s: Stmt, env: Map<string, Scheme>): Stmt => {
       eq(params, [] as LamParam[]) || flat
         ? host
         : Ast.ELambda(takesUnit(te) ? ([] as LamParam[]) : params, host, sp);
-    return Ast.SLet(name, nameSpan, None as Option<TypeExpr>, value, true, doc, sp);
+    return Ast.SLet(name, nameSpan, Some(te) as Option<TypeExpr>, value, true, doc, sp);
   }
   return s;
 };
@@ -647,7 +647,7 @@ const bindingDeclsFrom: <A>(
         {
           const $loopMatch = stmts[i];
           if ($loopMatch._tag === "SLet") {
-            const { name, value, doc } = $loopMatch;
+            const { name, annot, value, doc } = $loopMatch;
             return ((rest: string[]) =>
               ((decl) => {
                 if (_Str_startsWith("$", name)) {
@@ -672,6 +672,7 @@ const bindingDeclsFrom: <A>(
                                   foldAliasesAt(t, keys, aliases),
                                 ),
                               },
+                              annot,
                               value,
                               recs,
                               bindingHooks,

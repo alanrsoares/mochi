@@ -1,6 +1,6 @@
 import type { PatField, Pattern } from "../ast/ast";
-import type { SpanAt } from "../infer/types";
 import type { CtorInfo, Registry } from "../ast/ctors";
+import type { SpanAt } from "../infer/types";
 
 export type MP =
   | { _tag: "MWild" }

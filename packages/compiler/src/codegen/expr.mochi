@@ -391,12 +391,12 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // IIFE parameter is not in scope in its argument, so such a group binds
     // as `const`s in a block, as under a lambda.
     "(() => ${ctx->genLambdaBodyIn(e, Set.fromArray([]), "")})()"
-  | Ast.ELetIn(name, _, _, value, body, _) =>
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _) =>
     // let x = v in b -> an IIFE binding x: `((x) => b)(v)`. Non-recursive, so
     // plain arg-application is enough; nested let-ins chain as curried IIFEs.
     // Annotating the param flows contextual types into `v`'s empty collections
     // through the IIFE, which arg-based inference alone cannot do (ADR 0035).
-    let param = suffixOr(name, hook1(ctx.annotateLetin, exprSpan(value))) in
+    let param = suffixOr(name, ctx->letTypeText(nameSpan, annot, value)) in
       "((${param}) => ${ctx->genLetBody(body)})(${ctx->genExpr(value)})"
   | Ast.ELetBind(param, paramSpan, monad, value, body, _) =>
     // let? / let! p = v in b -> `_Option_flatMap` / `_Result_flatMap` /
@@ -731,12 +731,17 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
   | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(e)
       ? "if (${ctx->genExpr(cond)}) { ${ctx->genLoopTail(thenE, params)} } else { ${ctx->genLoopTail(elseE, params)} }"
       : ctx->genLeave(e)
-  | Ast.ELetIn(name, _, _, value, body, _) => hasRecur(e)
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _) => hasRecur(e)
       ?
         // A let-in in loop-tail position stays a JS block rather than flattening
         // into the loop body: consecutive `let _ = … in` effects and shadowing
         // rebinds would otherwise redeclare the same `const`.
-        ctx->genLetBlock(name, value, ctx->genLoopTail(body, params))
+        ctx->genLetBlock(
+          name,
+          ctx->letTypeText(nameSpan, annot, value),
+          value,
+          ctx->genLoopTail(body, params)
+        )
       : ctx->genLeave(e)
   | Ast.EDo(exprs, _) => hasRecur(e)
       ? "{ ${ctx->genDoLoopTail(exprs, params)} }"
@@ -760,13 +765,13 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
 // A let-in as a block around the statements `rest`, with the ADR 0035 annotation
 // the IIFE form has. In `let b = b + 1` the value reads the outer `b`, so the
 // new `b` goes in an inner block.
-let genLetBlock = (ctx: Gen.GCtx, name, value, rest) =>
+let genLetBlock = (ctx: Gen.GCtx, name, ann, value, rest) =>
   let hides = !isLambdaExpr(
     value
   ) && Set.has(name, ctx->exprRefs(value, Set.fromArray([]))) in
   let first = hides ? ctx->tempName("$let") : name in
   let inner = hides ? "{ const ${name} = ${first}; ${rest} }" : rest in
-    "{ const ${suffixOr(first, hook1(ctx.annotateLetin, exprSpan(value)))} = ${ctx->genExpr(value)}; ${inner} }"
+    "{ const ${suffixOr(first, ann)} = ${ctx->genExpr(value)}; ${inner} }"
 
 let genDoLoopTail = (ctx: Gen.GCtx, exprs, params) => switch exprs {
   | [last] => ctx->genLoopTail(last, params)
@@ -940,7 +945,7 @@ let letBlockLoop = (ctx: Gen.GCtx, e, seen, decls) =>
 // `group`: names that the open lambda group mentions; `inGroup` whether a
 // group is open.
 let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switch unblocked(e) {
-  | Ast.ELetIn(name, _, _, value, body, _) => let isLam = switch value {
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _) => let isLam = switch value {
       | Ast.ELambda(_, _, _) => true
       | _ => false
     } in
@@ -957,7 +962,14 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
         : ctx->letBlockGo(
           body,
           Set.add(name, seen),
-          Array.append(ctx->genConst(name, value), decls),
+          Array.append(
+            ctx->genConst(
+              name,
+              ctx->letTypeText(nameSpan, annot, value),
+              value
+            ),
+            decls
+          ),
           joins
             ? outer
             : isLam
@@ -983,7 +995,14 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
             : ctx->letBlockGo(
               body,
               Set.union(seen, names),
-              Array.append(ctx->genConst(genParam(param), value), decls),
+              Array.append(
+                ctx->genConst(
+                  genParam(param),
+                  hook1(ctx.annotateLetin, exprSpan(value)),
+                  value
+                ),
+                decls
+              ),
               before,
               Set.fromArray([]),
               false
@@ -991,8 +1010,17 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
     }
 }
 
-let genConst = (ctx: Gen.GCtx, target, value) =>
-  "const ${suffixOr(target, hook1(ctx.annotateLetin, exprSpan(value)))} = ${ctx->genExpr(value)};"
+// The type of a local `let`: the one type of its uses (ADR 0035), or else the type
+// that the author wrote, which can have the letters of the function around it.
+let letTypeText = (ctx: Gen.GCtx, nameSpan, annot, value) => switch hook1(ctx.annotateLetin, exprSpan(value)) {
+  | Some(ts) => Some(ts)
+  | None => Option.isSome(annot) && !isLambdaExpr(value)
+      ? hook1(ctx.annotateBind, nameSpan)
+      : None
+}
+
+let genConst = (ctx: Gen.GCtx, target, ann, value) =>
+  "const ${suffixOr(target, ann)} = ${ctx->genExpr(value)};"
 
 // A let-chain directly under a lambda lowers to a block body of `const`s
 // rather than nested IIFEs, so the emitted JS reads like the source instead

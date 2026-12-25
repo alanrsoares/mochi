@@ -1,8 +1,8 @@
 import type { Tok } from "../lexer/lexer";
 import type { CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { Registry } from "../ast/ctors";
 import type { Row, St, Ty, VariantInfo } from "./types";
 import type { Doc } from "../doc/doc";
-import type { Registry } from "../ast/ctors";
 import type { AliasInfo, Scheme } from "./schemes";
 import type { Ctx } from "./infer-ctx";
 

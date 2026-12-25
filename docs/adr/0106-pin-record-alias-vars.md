@@ -4,6 +4,7 @@
 - **Date:** 2026-09-23
 - **Source:** `bootstrap/ts-types.mochi` (`schemeRender`), `bootstrap/codegen-ts.mochi` (`bindingTsType`, `genericLambdaParams`)
 - **Refines:** [0092](0092-record-alias-index.md)
+- **Refined by:** [0302](0302-a-written-type-variable-does-not-fold.md)
 
 ## Context
 
