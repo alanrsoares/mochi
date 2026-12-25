@@ -1,0 +1,37 @@
+// Property-based tests for the offset → line/col machinery.
+import { assertEq, check, nat, ok, pair, text, triple } from "@mochi/test"
+
+type Pos = { line: number, col: number }
+
+extern lineCol : string -> number -> Pos = "@mochi/compiler/span" "lineCol"
+
+check("line and col are always >= 1", pair(
+  text,
+  nat
+), ((src, offset)) =>
+  let at = lineCol(src, offset) in ok(at.line >= 1 && at.col >= 1))
+
+check("offset 0 is always 1:1", text, src =>
+  assertEq({ line: 1, col: 1 }, lineCol(src, 0)))
+
+check("line number is monotonic non-decreasing in offset", triple(
+  text,
+  nat,
+  nat
+), ((src, a, b)) =>
+  let first = lineCol(src, a < b ? a : b) in
+  let last = lineCol(src, a < b ? b : a) in ok(first.line <= last.line))
+
+check("line count equals number of newlines before the offset, plus one", triple(
+  text,
+  text,
+  nat
+), ((a, b, offset)) =>
+  let src = "${a}\n${b}" in
+  let before = Str.slice(0, offset, src) in
+    assertEq(Array.length(Str.split("\n", before)), lineCol(src, offset).line))
+
+check("advancing past a newline resets col to 1", pair(
+  text,
+  text
+), ((a, b)) => assertEq(1, lineCol("${a}\n${b}", Str.length(a) + 1).col))

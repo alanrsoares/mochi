@@ -151,7 +151,17 @@ export const result = <A, E>(
   );
 
 export const check = <A>(title: string, arb: fc.Arbitrary<A>, fn: (value: A) => void): void => {
-  runCheck(title, arb, fn, undefined);
+  runCheck(title, arb, fn, {});
+};
+
+/** `check` with its own number of runs, not fast-check's 100. */
+export const checkRuns = <A>(
+  numRuns: number,
+  title: string,
+  arb: fc.Arbitrary<A>,
+  fn: (value: A) => void,
+): void => {
+  runCheck(title, arb, fn, { numRuns });
 };
 
 export const checkTimeout = <A>(
@@ -160,19 +170,24 @@ export const checkTimeout = <A>(
   arb: fc.Arbitrary<A>,
   fn: (value: A) => void,
 ): void => {
-  runCheck(title, arb, fn, timeout);
+  runCheck(title, arb, fn, { timeout });
 };
+
+type CheckOptions = { readonly timeout?: number; readonly numRuns?: number };
 
 const runCheck = <A>(
   title: string,
   arb: fc.Arbitrary<A>,
   fn: (value: A) => void,
-  timeout: number | undefined,
+  { timeout, numRuns = 100 }: CheckOptions,
 ): void => {
   registerTest(
     title,
     () => {
-      fc.assert(fc.property(arb, (value) => fn(value)));
+      fc.assert(
+        fc.property(arb, (value) => fn(value)),
+        { numRuns },
+      );
     },
     timeout,
   );

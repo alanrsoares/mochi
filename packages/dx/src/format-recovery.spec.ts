@@ -6,7 +6,7 @@
 //   2. a regression corpus of real, already-formatted valid files proving
 //      the switch from `parse` to `parseRecovering` changes nothing for
 //      sources that already parse cleanly;
-//   3. the byte-range round-trip property lives in format-recovery.pbt.spec.ts.
+//   3. the byte-range round-trip property lives in test/fmt-laws.spec.mochi.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

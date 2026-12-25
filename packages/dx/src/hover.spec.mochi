@@ -1,0 +1,34 @@
+// Two laws of hover: any source at any offset gives an answer or nothing, and a
+// number literal is a `number` whatever its value and the space before it.
+import {
+  assertEq,
+  checkTimeout,
+  mapArb,
+  nat,
+  ok,
+  pair,
+  text
+} from "@mochi/test"
+
+type HoverInfo = { code: string }
+
+extern hoverAt : string -> number -> Option<HoverInfo> = nullable "@mochi/dx/hover" "hoverAt"
+
+checkTimeout(15000, "hover answers for any source and offset", pair(
+  text,
+  nat
+), ((src, offset)) => switch hoverAt(src, offset) {
+  | Some(info) => ok(Str.length(info.code) >= 0)
+  | None => ()
+})
+
+checkTimeout(10000, "a numeric literal always hovers as number", pair(
+  nat,
+  nat |> mapArb(n => n % 7)
+), ((n, pad)) =>
+  let before = "let v = ${Str.join("", Array.range(0, pad) |> map(_ => " "))}" in
+    assertEq(
+      Some("number"),
+      hoverAt("${before}${show(n)}", Str.length(before))
+        |> Option.map(info => info.code)
+    ))
