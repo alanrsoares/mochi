@@ -13,6 +13,12 @@ export let v2 = (x: number, y: number) => { x, y }
 export let v3 = (x: number, y: number, z: number) => { x, y, z }
 export let v4 = (x: number, y: number, z: number, w: number) => { x, y, z, w }
 
+/// `v` with `z` as its last field. GLSL has `vec3(v, z)`.
+export let withZ = (v: Vec2, z: number) => v3(v.x, v.y, z)
+
+/// `v` with `w` as its last field. GLSL has `vec4(v, w)`.
+export let withW = (v: Vec3, w: number) => v4(v.x, v.y, v.z, w)
+
 export extern abs : number -> number = global "Math" "abs"
 /// 1, 0 or -1.
 export extern sign : number -> number = global "Math" "sign"

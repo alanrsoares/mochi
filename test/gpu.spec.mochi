@@ -17,7 +17,9 @@ import {
   step,
   v2,
   v3,
-  v4
+  v4,
+  withW,
+  withZ
 } from "mochi:gpu"
 
 testEach("on numbers", [
@@ -62,4 +64,10 @@ test("a function that gives a vector keeps its fields", () =>
       reflect(v2(1, -1), v2(0, 1)),
       cross(v3(1, 0, 0), v3(0, 1, 0))
     )
+  ))
+
+test("withZ and withW add the last field", () =>
+  assertEq(
+    (v3(1, 2, 3), v4(1, 2, 3, 4)),
+    (withZ(v2(1, 2), 3), v2(1, 2)->withZ(3)->withW(4))
   ))

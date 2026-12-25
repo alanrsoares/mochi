@@ -13,10 +13,11 @@ import {
   pow,
   reflect,
   v3,
-  v4,
   Vec2,
   Vec3,
-  Vec4
+  Vec4,
+  withW,
+  withZ
 } from "mochi:gpu"
 import { display, eye, water, waterNormal } from "./world.mochi"
 
@@ -37,7 +38,7 @@ let normalAt = (piece, u, p: Vec3) =>
 
 /// The ray of this pixel, or `None` where the mirror image cannot show.
 let rayOf = (u, plane: Vec2) =>
-  let rd = normalize(v3(plane.x, plane.y, 0) - eye) in
+  let rd = normalize(plane->withZ(0) - eye) in
     u.uMirror < 0.5
       ? Some({ ro: eye, rd, gone: 0, strength: 1 })
       : rd.y > -0.0001
@@ -83,4 +84,4 @@ export let sculpt = (piece, u, io: Varyings) =>
       ) / 3 + piece.distance(u, p + n * 8) / 8 in
       let open = clamp(0.35 + 0.65 * room * 0.5, 0, 1) in
       let c = display(piece.paint(u, { p, n, rd: ray.rd, open })) in
-        Some(v4(c.x, c.y, c.z, 1) * cover * ray.strength)
+        Some(c->withW(1) * cover * ray.strength)

@@ -1538,7 +1538,11 @@ const callGpu = (
             ? callCode("vec3", r.vs, 0)
             : _v[0] === "v4"
               ? callCode("vec4", r.vs, 0)
-              : callCode(name, r.vs, 0))(_tuple(name, mark)),
+              : _v[0] === "withZ"
+                ? callCode("vec3", r.vs, 0)
+                : _v[0] === "withW"
+                  ? callCode("vec4", r.vs, 0)
+                  : callCode(name, r.vs, 0))(_tuple(name, mark)),
     st: r.st,
   };
 };
