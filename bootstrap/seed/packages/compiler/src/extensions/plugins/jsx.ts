@@ -93,6 +93,7 @@ import {
   RowEmpty,
   RowVar,
 } from "../../infer/types";
+import { settledType } from "../../infer/schemes";
 import { closestName } from "../../errors/suggest";
 import * as Fmt from "../../format/format-api";
 import * as Layout from "../../doc/doc";
@@ -1049,7 +1050,7 @@ const checkHandler: <A, B, C>(
   ) =>
     _Result_flatMap(
       ([valT, st1]) =>
-        isFnOrOpen(zonk(valT, st1))
+        isFnOrOpen(settledType(valT, st1))
           ? cont(st1)
           : (jxTypeErr(`Expected function for event handler '${name}'`, exprSpan(value)) as Result<
               B,

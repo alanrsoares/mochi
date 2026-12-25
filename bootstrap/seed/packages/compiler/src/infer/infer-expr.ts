@@ -121,7 +121,7 @@ import {
   tBool,
   tNumber,
   tString,
-  widenLits,
+  settledType,
 } from "./schemes";
 import * as Schemes from "./schemes";
 import {
@@ -139,11 +139,12 @@ import {
   RowExtend,
   RowVar,
   rVar,
-  showType,
+  isStrVar,
+  shownIn,
   takeArrows,
   tArrow,
   tCon,
-  tLit,
+  strVar,
   tRecord,
   tTuple,
   tUnion,
@@ -285,6 +286,12 @@ const hasOptionalField = (t: Ty, st: St): boolean => {
   }
 };
 /**
+ * Whether a value of another type may stand for a `t`: it can leave out an optional
+ * field, or have fewer strings than a union (ADR 0304).
+ */
+const acceptsLess = (t: Ty, st: St): boolean =>
+  hasOptionalField(t, st) || ((_v) => (_v._tag === "TyOneOf" ? true : false))(resolve(t, st));
+/**
  * True when every known field is optional. This is what makes `f()` legal:
  * the nullary call applies `{}`, which only `fits` an all-optional domain.
  */
@@ -395,7 +402,7 @@ const labFieldsFrom = (
                       );
                     }
                     case "None": {
-                      const widened: Ty = widenLits(zonk(dt, s2));
+                      const widened: Ty = settledType(dt, s2);
                       return _Result_flatMap(
                         (s3) => Ok(_tuple(widened, s3)) as Result<[Ty, St], IErr>,
                         unifyAt(ctx, fieldT, widened, s2, exprSpan(d)),
@@ -437,7 +444,7 @@ const inferCallArgs = (
         switch ($match$._tag) {
           case "TyFn": {
             const { from: fromT, to: toT } = $match$;
-            if (hasOptionalField(fromT, st1)) {
+            if (acceptsLess(fromT, st1)) {
               return _Result_flatMap(
                 (st2) => inferCallArgs(ctx, toT, rest, st2, callSpan),
                 fitsAt(ctx, argT, fromT, st1, exprSpan(arg)),
@@ -619,7 +626,7 @@ const operandOf = (
     sp: exprSpan(arg),
     fields: ((_v) =>
       _v._tag === "TyRecord" ? vectorFields(zonk(ty, st)) : (None as Option<string>))(ty),
-    known: ((_v) => (_v._tag === "TyVar" ? false : true))(ty),
+    known: ((_v) => (_v._tag === "TyVar" ? (({ id }) => isStrVar(id, st))(_v) : true))(ty),
   };
 };
 const inferOperands = (
@@ -666,7 +673,7 @@ const inferOperands = (
 const sizesErr: <A, B>(first: { ty: Ty } & A, other: { ty: Ty; sp: SpanAt } & B, st: St) => IErr =
   _curry(3, <A, B>(first: { ty: Ty } & A, other: { ty: Ty; sp: SpanAt } & B, st: St) =>
     typeErr(
-      `the two vectors must have the same fields, got ${showType(zonk(first.ty, st))} and ${showType(zonk(other.ty, st))}`,
+      `the two vectors must have the same fields, got ${shownIn(first.ty, st)} and ${shownIn(other.ty, st)}`,
       other.sp,
     ),
   );
@@ -857,7 +864,7 @@ const inferWhole = (
         ];
         return Err(
           o.known
-            ? typeErr(`this function takes a vector, got ${showType(zonk(o.ty, st1))}`, o.sp)
+            ? typeErr(`this function takes a vector, got ${shownIn(o.ty, st1)}`, o.sp)
             : typeErrHelp(
                 "this function takes a vector, and the type here is not known",
                 o.sp,
@@ -1084,8 +1091,7 @@ const inferTernary = (
       ),
     inferCond(ctx, cond, st),
   );
-const typeOfMix = (types: Ty[], st: St): Ty =>
-  tUnion(map((t: Ty) => widenLits(zonk(t, st)), types));
+const typeOfMix = (types: Ty[], st: St): Ty => tUnion(map((t: Ty) => settledType(t, st), types));
 const unifyAny = (ctx: Ctx, types: Ty[], t: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
   const $match = types;
   if ($match.length === 0) {
@@ -1120,7 +1126,7 @@ const addBranch = (
   st: St,
   sp: SpanAt,
 ): Result<[Ty[], St], IErr> => {
-  const mixes: boolean = _Array_every((b: Ty) => mayMix(widenLits(zonk(b, st))), [...types, t]);
+  const mixes: boolean = _Array_every((b: Ty) => mayMix(settledType(b, st)), [...types, t]);
   const isUnion: boolean = ((_v) => (_v._tag === "TyOneOf" ? true : false))(zonk(t, st));
   const $match = unifyAny(ctx, types, t, st, sp);
   switch ($match._tag) {
@@ -1366,16 +1372,13 @@ const inferQuestionBind = (
               mark(bind, "Result", st),
             )
           : (Err(
-              typeErr(
-                `let? requires Option or Result, got ${showType(zonk(valT, st))}`,
-                exprSpan(value),
-              ),
+              typeErr(`let? requires Option or Result, got ${shownIn(valT, st)}`, exprSpan(value)),
             ) as Result<[Ty, St], IErr>);
       }
     }
     default: {
       return Err(
-        typeErr(`let? requires Option or Result, got ${showType(zonk(valT, st))}`, exprSpan(value)),
+        typeErr(`let? requires Option or Result, got ${shownIn(valT, st)}`, exprSpan(value)),
       ) as Result<[Ty, St], IErr>;
     }
   }
@@ -1998,7 +2001,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
     case "EStr": {
       const { value } = $match;
-      return Ok(_tuple(tLit(value), st)) as Result<[Ty, St], IErr>;
+      return Ok(strVar(value, st)) as Result<[Ty, St], IErr>;
     }
     case "ERef": {
       const { name, span: sp } = $match;
@@ -2183,7 +2186,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
           unifyAt(ctx, left, right, st0, sp),
         ),
         passTo: _curry(4, (argT: Ty, paramT: Ty, st0: St, sp: SpanAt) =>
-          hasOptionalField(paramT, st0)
+          acceptsLess(paramT, st0)
             ? fitsAt(ctx, argT, paramT, st0, sp)
             : unifyAt(ctx, argT, paramT, st0, sp),
         ),
@@ -2349,13 +2352,13 @@ const lambdaArity: (params: LamParam[]) => number = (params: LamParam[]) => {
   const [posParams, labParams] = splitParams(params);
   return max(1, length(posParams) + (length(labParams) === 0 ? 0 : 1));
 };
-const returnsOptional = (value: Expr, expected: Ty, st: St): boolean => {
+const returnsLess = (value: Expr, expected: Ty, st: St): boolean => {
   const $match = value;
   switch ($match._tag) {
     case "ELambda": {
       const { params, body } = $match;
       const [, ret] = takeArrows(zonk(expected, st), lambdaArity(params));
-      return hasOptionalField(ret, st) || returnsOptional(body, ret, st);
+      return acceptsLess(ret, st) || returnsLess(body, ret, st);
     }
     default: {
       return false;
@@ -2373,7 +2376,7 @@ const fitsValue = (
   const $match = value;
   if ($match._tag === "ELambda") {
     const { params, body, span: lamSpan } = $match;
-    if (returnsOptional(value, expected, st)) {
+    if (returnsLess(value, expected, st)) {
       return _Result_map(
         (st1: St) => recordAt(lamSpan, expected, st1),
         fitsReturn(ctx, lambdaArity(params), body, actual, expected, st, sp),
@@ -2428,7 +2431,7 @@ const tieMember = (
     case "Some": {
       const { value: te } = $match;
       const [annotT, , st1] = lowerAnnot(ctx, te, new Map<string, Ty>(), st);
-      const bodyT: Ty = returnsOptional(value, annotT, st1) ? annotT : t;
+      const bodyT: Ty = returnsLess(value, annotT, st1) ? annotT : t;
       const $match$ = unifyAt(ctx, selfT, bodyT, st1, span);
       switch ($match$._tag) {
         case "Err": {

@@ -86,7 +86,8 @@ buffered pull, not to `@onrails/pattern`.
 ## Types & schemes (`packages/compiler/src/infer/types.mochi`, `packages/compiler/src/infer/schemes.mochi`)
 
 - **Type** — `var | con | arrow | record`. Constructors `tVar`, `tCon`, `tArrow`,
-  `tRecord`.
+  `tRecord`. A string literal starts as a variable that knows its strings (`strVar`), and
+  becomes `string` or a union that has them (ADR 0304).
 - **Row** — `empty | rvar | extend` (`extend` carries `optional: bool`, ADR 0098).
   Constructors `rEmpty`, `rVar`, `rExtend` (optionality defaults to required). Records
   are rows; **row polymorphism** is real (open tails), not faked subtyping.

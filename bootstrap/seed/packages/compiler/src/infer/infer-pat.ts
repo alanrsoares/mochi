@@ -55,7 +55,7 @@ import {
   resolve,
   rExtend,
   tCon,
-  tLit,
+  strVar,
   tRecord,
   tTuple,
   tUnit,
@@ -349,10 +349,8 @@ const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>,
     }
     case "PStr": {
       const { value } = $match;
-      return Ok(_tuple(tLit(value), new Map<string, Ty>(), st)) as Result<
-        [Ty, Map<string, Ty>, St],
-        IErr
-      >;
+      const [t, st1] = strVar(value, st);
+      return Ok(_tuple(t, new Map<string, Ty>(), st1)) as Result<[Ty, Map<string, Ty>, St], IErr>;
     }
     case "PBind": {
       const { name } = $match;

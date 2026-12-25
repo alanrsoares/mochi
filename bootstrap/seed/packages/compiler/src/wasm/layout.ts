@@ -250,7 +250,15 @@ const ownOf = (
   gens: Map<string, WasmGeneric>,
   bases: Map<string, number>,
 ): WasmOwn => {
-  const none = { stamp: 0, key: None, recs: [], arrows: [], arrs: [], insts: [], bareGen: false };
+  const none: WasmOwn = {
+    stamp: 0,
+    key: None,
+    recs: [],
+    arrows: [],
+    arrs: [],
+    insts: [],
+    bareGen: false,
+  };
   const kk: (a: number) => Option<string> = (i: number) =>
     _Option_flatMap((k: Option<string>) => k, _Array_get(i, kks));
   const $match = w;

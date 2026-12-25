@@ -1,9 +1,9 @@
 import type { LocTok } from "../lexer/lexer";
 import type { AliasField, Ctor, CtorField, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
+import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
-import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { IErr } from "../infer/infer-err";
 import type { InferApi, TsApi } from "../extensions/plugin";
 import type { StageErr, Stamped } from "../compile/compile";

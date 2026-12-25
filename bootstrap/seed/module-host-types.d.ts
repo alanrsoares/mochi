@@ -178,7 +178,7 @@ export type InterpPart = { _tag: "IPLit"; value: string } | { _tag: "IPExpr"; ex
 export type PErr = { message: string; start: number; end: number };
 export type St = {
   tv: Map<number, Map<number, Ty>>;
-  litVars: number[];
+  lits: Map<number, Map<number, Lits>>;
   rv: Map<number, Map<number, Row>>;
   next: number;
   recorded: Recorded;
@@ -202,6 +202,7 @@ export type Row =
   | { _tag: "RowEmpty" }
   | { _tag: "RowVar"; id: number }
   | { _tag: "RowExtend"; label: string; fieldType: Ty; optional: boolean; rest: Row };
+export type Lits = { _tag: "OneLit"; _0: string } | { _tag: "BothLits"; _0: Lits; _1: Lits };
 export type Recorded = { cur: TypeAt[]; full: TypeAt[][] };
 export type TypeAt = { span: SpanAt; ty: Ty; sym: Option<BinderSym> };
 export type SpanAt = { start: number; end: number };

@@ -86,7 +86,7 @@ const fitsAt$ = (ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt): Result
   }
 };
 /**
- * `actual` may be used as `expected` (ADR 0098 optional fields).
+ * `actual` may be used as `expected` (ADR 0098 optional fields, ADR 0304 unions).
  */
 export const fitsAt: _Curry<
   [ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt],

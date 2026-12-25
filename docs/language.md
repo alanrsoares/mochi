@@ -247,6 +247,17 @@ Union binds tighter than `->`, so `"a" | "b" -> T` is `("a" | "b") -> T`, and
 `a -> b | c` is `a -> (b | c)`. Parenthesize an arrow that is a union member:
 `(T -> T) | T`. A general `string` does not unify with a literal union.
 
+A literal takes its union from its use, also through a `switch`, a ternary or an array. A union with
+fewer strings fits a larger one as an argument, as the value of a `let` with a type, and as the result
+of a lambda ([ADR 0304](adr/0304-a-string-literal-takes-its-union-from-its-use.md)):
+
+```mochi
+type Level = "low" | "mid" | "high"
+type Two = "low" | "high"
+let level : number -> Level = n => switch n { | 0 => "low" | 1 => "mid" | _ => "high" }
+let wider : Two -> Level = t => t
+```
+
 **`unit`** is the one-inhabitant type, and `()` is its literal in every position — value,
 type, and pattern ([ADR 0054](adr/0054-unit-value-and-ignore.md)). It is also the domain
 of a nullary function, so `() -> T` and `unit -> T` are the same type and `f()` and `f(())`
