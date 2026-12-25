@@ -1543,17 +1543,42 @@ export const collectTypes: <A>(
               const {
                 value: { target },
               } = $match$ as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
-              return _Option_mapOr(
-                [] as string[],
-                (k: string) => [`${k}.${target}`],
-                _Option_flatMap(
-                  (t: Ty) => tyKey(t, bases),
-                  _Option_flatMap(
-                    _Array_head,
-                    _Option_flatMap((sc: Scheme) => paramTys$(sc.ty, 1), _Map_get(name, env)),
-                  ),
-                ),
+              const $match$$ = _Option_flatMap(
+                _Array_head,
+                _Option_flatMap((sc: Scheme) => paramTys$(sc.ty, 1), _Map_get(name, env)),
               );
+              switch ($match$$._tag) {
+                case "Some": {
+                  const { value: t } = $match$$;
+                  const $match$$$ = tyKey(t, bases);
+                  switch ($match$$$._tag) {
+                    case "Some": {
+                      const { value: k } = $match$$$;
+                      return [`${k}.${target}`];
+                    }
+                    case "None": {
+                      return _Array_flatMap((kf: [string, [string, Ty][]]) => {
+                        const [k, fs] = kf;
+                        return _Array_some((lt: [string, Ty]) => {
+                          const [l, ,] = lt;
+                          return l === target;
+                        }, fs)
+                          ? [`${k}.${target}`]
+                          : ([] as string[]);
+                      }, shapes);
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                }
+                case "None": {
+                  return [] as string[];
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
             }
             return [] as string[];
           }

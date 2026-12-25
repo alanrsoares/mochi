@@ -2082,11 +2082,6 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       "type of extern 'g'",
       0,
     ],
-    [
-      'extern g : number -> number -> number = "m" "g"\nexport let f = (n: number) => let h = g(n) in h(1)',
-      "partial application of extern 'g'",
-      86,
-    ],
     ["export let f = (n: number) => show((x: number) => x + n)", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
@@ -2760,6 +2755,21 @@ export let d = (n: number) => length([n]) + Str.length(show(n))`,
     const m = new WebAssembly.Module(r.value);
     const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
     expect([x.a?.(5), x.b?.(5), x.c?.(5), x.d?.(5)]).toEqual([10, 3, 1, 103]);
+  });
+
+  test("the hole of a pipe works in a dependency", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi":
+          "let sub = (a: number, b: number) => a - b\nexport let g = n => n |> sub(10, _)",
+        "main.mochi": 'import { g } from "./dep.mochi"\nexport let f = (n: number) => g(n)',
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(3)).toBe(7);
   });
 
   test("a dependency's identity is the prelude's, and prelude.mochi is a module", () => {
@@ -3979,5 +3989,117 @@ export let kept = { inc, all: [inc] }`;
     if (built._tag === "Err") throw new Error(JSON.stringify(built.error));
     expect(WebAssembly.Module.imports(new WebAssembly.Module(built.value))).toEqual([]);
     expect(read(instance(built.value))).toEqual({ limit: 21 });
+  });
+});
+
+describe("an extern is a function like any other (ADR 0298)", () => {
+  const onBoth = async (code: string, args: unknown[]): Promise<void> => {
+    const mod = new WebAssembly.Module(bytesOf(code));
+    const wasm = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const js = compileAndEval(code.replaceAll("export let", "let"), "{ f }") as typeof wasm;
+    const expected = await js.f?.(...args);
+    expect(expected).toBeDefined();
+    expect(await wasm.f?.(...args)).toEqual(expected);
+  };
+
+  const STR = `extern upper : string -> string = send "toUpperCase"
+extern at : string -> number -> string = send "at"
+extern slice : string -> number -> number -> string = send "slice"
+extern json<A> : A -> string = global "JSON" "stringify"
+`;
+  test.each([
+    ["as an argument", '(s: string) => [s, "x"] |> map(upper)'],
+    ["with a name", '(s: string) => let up = upper in up(s) ++ up("b")'],
+    ["with some of its arguments", "(s: string) => [0, 1] |> map(at(s))"],
+    [
+      "with one more in each call",
+      "(s: string) => let a = slice(s) in let b = a(1) in b(3) ++ a(0)(1)",
+    ],
+    ["in a pipe with some of its arguments", "(s: string) => let a = s |> slice(_, 1) in a(2)"],
+    ["at two types", "(s: string) => ([1] |> map(json), [s] |> map(json), [{ s }] |> map(json))"],
+    [
+      "behind a parameter of the same name",
+      "(s: string) => let g = upper => upper(s) in g(x => x ++ s)",
+    ],
+    ["in a record", "(s: string) => let r = { up: upper } in (r.up)(s)"],
+  ])("%s", (_, body) => onBoth(`${STR}export let f = ${body}`, ["abcd"]));
+
+  test("a partial call evaluates its arguments once", () =>
+    onBoth(
+      `${STR}type Log = { n: number }
+extern setN : Log -> number -> () = set "n"
+export let f = (s: string) => {
+  let log = { n: 0 };
+  let next = () => { setN(log, log.n + 1); log.n };
+  let g = slice(s, next());
+  (g(2), g(3), log.n)
+}`,
+      ["abcd"],
+    ));
+
+  test("the host gets one function for one extern", () => {
+    const code = `extern type Target
+extern add : Target -> (string -> string) -> () = send "add"
+extern upper : string -> string = send "toUpperCase"
+export let f = (t: Target) => { add(t, upper); add(t, upper) }`;
+    const mod = new WebAssembly.Module(bytesOf(code));
+    const wasm = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const got = new Set<AnyFn>();
+    wasm.f?.(got);
+    expect([...got].map((g) => g("a"))).toEqual(["A"]);
+  });
+
+  const CELL = `type Cell<A> = { value: A }
+let cell : a -> Cell<a> = value => { value }
+extern write<A> : Cell<A> -> A -> () = set "value"
+extern read<A> : Cell<A> -> A = get "value"
+let change : Cell<a> -> (a -> a) -> () = (at, next) => write(at, next(at.value))
+`;
+  test.each([
+    ["a number", "{ let c = cell(n); change(c, x => x + n); read(c) + c.value }"],
+    ["an option", "{ let c : Cell<Option<number>> = cell(None); write(c, Some(n)); read(c) }"],
+    ["a record", "{ let c = cell({ a: n, b: 2 }); write(c, { a: 3, b: n }); c.value }"],
+    ["a function", "{ let c = cell((x: number) => x); write(c, x => x + n); (c.value)(1) }"],
+    [
+      "two types",
+      '{ let c = cell(n); let d = cell("a"); write(c, 2); write(d, "b"); (read(c), read(d)) }',
+    ],
+    [
+      "a set that waits for its value",
+      "{ let c = cell(0); [1, n] |> Array.forEach(write(c)); c.value }",
+    ],
+    ["a get as a value", "[cell(n), cell(2)] |> map(read)"],
+    [
+      "one that a closure holds",
+      "{ let c = cell(0); let up = () => change(c, x => x + n); up(); up(); c.value }",
+    ],
+  ])("get and set of a generic record: %s", (_, body) =>
+    onBoth(`${CELL}export let f = (n: number) => ${body}`, [5]),
+  );
+
+  const LATER = `extern ok : number -> Promise<number> = global "testLater" "ok"
+extern no : string -> Promise<number> = global "testLater" "no"
+extern bad : string -> Promise<number> = global "testLater" "bad"
+extern rec : number -> Promise<{ a: number, b: [string] }> = global "testLater" "rec"
+`;
+  test.each([
+    ["resolves", "Task.fromPromise(() => ok(n)) |> Task.map(x => x + 1)"],
+    ["rejects", 'Task.fromPromise(() => no("late"))'],
+    ["throws", 'Task.fromPromise(() => bad("now")) |> Task.mapErr(e => e.message)'],
+    ["gives a record", "Task.fromPromise(() => rec(n)) |> Task.map(r => { ...r, a: r.a + 1 })"],
+    ["waits twice", "let! a = Task.fromPromise(() => ok(n)) in Task.fromPromise(() => ok(a + 1))"],
+  ])("a promise that %s", async (_, task) => {
+    Object.assign(globalThis, {
+      testLater: {
+        ok: (n: number) => Promise.resolve(n),
+        no: (message: string) => Promise.reject(new TypeError(message)),
+        bad: (message: string) => {
+          throw new Error(message);
+        },
+        rec: (a: number) => Promise.resolve({ a, b: ["x"] }),
+      },
+    });
+    await onBoth(`${LATER}export let f = (n: number) => Task.run(${task})`, [1]);
+    Reflect.deleteProperty(globalThis, "testLater");
   });
 });

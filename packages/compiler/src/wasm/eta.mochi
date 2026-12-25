@@ -1,4 +1,4 @@
-// packages/compiler/src/wasm/eta.mochi — constructors and a local function's own name as
+// packages/compiler/src/wasm/eta.mochi — constructors, externs and a local function's own name as
 // values, for the wasm backend. `gen.mochi` builds a variant only in a saturated call, so
 // `Array.map(Some, xs)` becomes `Array.map($c_0 => Some($c_0), xs)`.
 import * as Ast from "../ast/ast.mochi"
@@ -11,6 +11,8 @@ import {
 } from "../ast/names.mochi"
 import { children, mapChildren } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { indexed } from "./code.mochi"
 import { resultOf } from "./keys.mochi"
 import { refKey, unprelude } from "./mono.mochi"
 
@@ -292,3 +294,112 @@ export let selfTys = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
     | _ => []
   } in
     mine ++ Array.flatMap(c => selfTys(c, tyAt, given), children(e))
+
+// The function of an extern, with its scheme and the types of its nodes.
+type ExternFn = {
+  name: string,
+  scheme: Schemes.Scheme,
+  stmt: Ast.Stmt,
+  tys: [Types.TypeAt]
+}
+
+// The function that stands for extern `n` where the program uses it as a value.
+let externFn = n => "${n}$fn"
+
+// `e` with each extern in `arities` that is not called with all its arguments renamed
+// to its function. `free` holds the references that no local shadows.
+let renameExterns = (e, arities: Map<string, number>, free: Set<string>) =>
+  let go = x => renameExterns(x, arities, free) in
+  let at = (n, sp, count) =>
+    Map.get(n, arities)
+      |> Option.exists(k => k != count && Set.has(refKey(n, sp), free))
+      ? Ast.ERef(externFn(n), sp)
+      : Ast.ERef(n, sp) in
+    switch e {
+      | Ast.ERef(n, sp) => at(n, sp, 0)
+      | Ast.ECall(Ast.ERef(n, nsp), args, origin, sp) => Ast.ECall(
+          at(n, nsp, Array.length(args)),
+          args |> map(go),
+          origin,
+          sp
+        )
+      | Ast.EPipe(left, Ast.ERef(n, nsp), fast, sp) => Ast.EPipe(
+          go(left),
+          at(n, nsp, 1),
+          fast,
+          sp
+        )
+      | Ast.EPipe(left, Ast.ECall(Ast.ERef(n, nsp), args, origin, csp), fast, sp) => Ast.EPipe(
+          go(left),
+          Ast.ECall(
+            at(n, nsp, Array.length(args) + 1),
+            args |> map(go),
+            origin,
+            csp
+          ),
+          fast,
+          sp
+        )
+      | _ => mapChildren(e, go)
+    }
+
+/// `e` with a reference to a top-level function for each extern that it uses as a value or
+/// calls with too few arguments: an import has no closure. `arities` holds the externs
+/// that take arguments.
+export let externRefs = (e, arities: Map<string, number>) =>
+  let free = Set.fromArray(
+    freeRefs(e, Set.empty) |> map(r => let (n, sp) = r in refKey(n, sp))
+  ) in
+    renameExterns(e, arities, free)
+
+/// The function of each extern that `values`, results of `externRefs`, refer to:
+/// `(a, b) => extern(a, b)`, with its scheme and the types of its nodes.
+export let externFns = (stmts, values, arities: Map<string, number>, env: Map<string, Schemes.Scheme>) =>
+  let used = Set.fromArray(
+    values
+      |> Array.flatMap(v => freeRefs(v, Set.empty))
+      |> map(r => let (n, _) = r in n)
+  ) in
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(n, _, _, _, _, _, _, _, _, sp) when Map.has(n, arities) && Set.has(externFn(n), used) => switch Map.get(n, env) {
+            | Some(sc) => [externFnOf(n, sc, sp)]
+            | None => []
+          }
+        | _ => []
+      })
+
+let externFnOf : string -> Schemes.Scheme -> Ast.Span -> ExternFn = (n, sc, sp) =>
+  let params = indexed(paramsOfTy(sc.ty)) in
+  let name = i => "$a${show(i)}" in
+  let at = k => synSpan(sp, k) in
+    {
+      name: externFn(n),
+      scheme: sc,
+      stmt: Ast.SLet(
+        externFn(n),
+        sp,
+        None,
+        Ast.ELambda(
+          params |> map(ip => let (i, _) = ip in Ast.LPName(name(i), None)),
+          Ast.ECall(
+            Ast.ERef(n, at(1)),
+            params
+              |> map(ip => let (i, _) = ip in Ast.ERef(name(i), at(3 + i))),
+            None,
+            at(2)
+          ),
+          at(0)
+        ),
+        false,
+        None,
+        sp
+      ),
+      tys: [
+        { span: at(0), ty: sc.ty, sym: None },
+        { span: at(1), ty: sc.ty, sym: None },
+        { span: at(2), ty: resultOf(sc.ty), sym: None }
+      ]
+        ++ (params
+          |> map(ip => let (i, ty) = ip in { span: at(3 + i), ty, sym: None }))
+    }

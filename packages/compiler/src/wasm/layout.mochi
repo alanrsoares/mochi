@@ -787,11 +787,20 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
     stmts
       |> Array.flatMap(st => switch st {
         | Ast.SExtern(name, _, _, _, modName, _, _, _, _, _) => switch conventionOf(modName) {
-            | Some({ word: "set", target }) => Map.get(name, env)
-                |> Option.flatMap(sc => paramTys(sc.ty, 1))
-                |> Option.flatMap(Array.head)
-                |> Option.flatMap(t => tyKey(t, bases))
-                |> Option.mapOr([], k => ["${k}.${target}"])
+            | Some({ word: "set", target }) => switch Map.get(name, env) |> Option.flatMap(sc => paramTys(sc.ty, 1)) |> Option.flatMap(Array.head) {
+                | Some(t) => switch tyKey(t, bases) {
+                    | Some(k) => ["${k}.${target}"]
+                    | None =>
+                      // A record with a type variable: each record that has the field.
+                      shapes
+                        |> Array.flatMap(kf =>
+                          let (k, fs) = kf in
+                            Array.some(lt => let (l, _) = lt in l == target, fs)
+                              ? ["${k}.${target}"]
+                              : [])
+                  }
+                | None => []
+              }
             | _ => []
           }
         | _ => []

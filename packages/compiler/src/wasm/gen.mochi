@@ -659,10 +659,60 @@ let strCall = (ctx: Context.WasmCtx, name, code, after, rep, extra: [Code.WasmRe
   | None => unsupported("string operation '${name}' (import missing)", sp)
 }
 
+// A `get` or `set` of field `label` on a record of any type, as a struct op in place:
+// 0xFB 0x05 struct.set. The first argument's struct type has the field.
+let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, sp) =>
+  let found = switch Array.head(s.reps) {
+    | Some(RRef(i)) => Map.get(i, ctx.names)
+        |> Option.flatMap(k => Map.get(k, ctx.recs))
+        |> Option.flatMap(rec =>
+          indexed(rec.labels)
+            |> Array.find(jl => let (_, l) = jl in l == label)
+            |> Option.flatMap(jl =>
+              let (j, _) = jl in
+                Array.get(j, rec.fields) |> Option.map(rep => (i, j, rep))))
+    | _ => None
+  } in
+    switch (found, s.codes) {
+      | _ when Array.contains(RNever, s.reps) => Ok(
+          { code: flat(s.codes) ++ [0], rep: RNever, extra: s.extra }
+        )
+      | (Some((i, j, rep)), [rcv]) => Ok(
+          { code: rcv ++ structGet(i, j), rep, extra: s.extra }
+        )
+      | (Some((i, j, rep)), [_, _]) => let fit = fitSeq(
+          ctx,
+          s,
+          [RRef(i), rep]
+        ) in
+          Ok(
+            {
+              code: flat(fit.codes)
+                ++ [251, 5]
+                ++ uleb(i)
+                ++ uleb(j)
+                ++ [65, 0],
+              rep: RUnit,
+              extra: fit.extra
+            }
+          )
+      | _ => unsupported(
+          "extern '${name}' on a record without the field '${label}'",
+          sp
+        )
+    }
+
 // A saturated call to an extern, each value converted at the boundary
 // (ADR 0206). A unit argument is dropped and a unit result is 0; a type
 // variable converts by the rep its value has at the call (ADR 0216).
 let externCall = (ctx: Context.WasmCtx, name, s: Context.WasmSeq, sp) => switch Map.get(name, ctx.externs) {
+  | Some({ field: Some(label), params }) when Array.length(s.codes) == Array.length(params) => genericFieldCall(
+      ctx,
+      name,
+      label,
+      s,
+      sp
+    )
   | Some(x) when Array.length(s.codes) == Array.length(x.params) => let host = (n, code) => switch Map.get(n, ctx.imports) {
       | Some(i) => Ok(code ++ [16] ++ uleb(i))
       | None => unsupported("extern '${name}' (import '${n}' missing)", sp)

@@ -1,0 +1,83 @@
+// A small page for the test that runs the web modules on both backends.
+import { canvasById, context2d, setFillStyle } from "@mochi/web/canvas"
+import { Cell, cell, change, write } from "@mochi/web/cell"
+import { copyText } from "@mochi/web/clipboard"
+import {
+  document,
+  onClick,
+  onEvent,
+  onKeyDown,
+  selectAll,
+  setTextContent,
+  textContent
+} from "@mochi/web/dom"
+import { urlParam } from "@mochi/web/location"
+import { mediaMatches, onMediaChange } from "@mochi/web/media"
+import { storedText } from "@mochi/web/storage"
+import { after, every, everyFrame } from "@mochi/web/time"
+import {
+  compileProgram,
+  setUniform,
+  useProgram,
+  Vec2,
+  Vec3s
+} from "@mochi/web/webgl"
+import { glow } from "./glow.mochi"
+
+let log : Cell<[string]> = cell([])
+let note = (text: string) => change(log, xs => [...xs, text])
+
+/// What the page did, and an empty log.
+export let taken = () => {
+  let xs = log.value;
+  write(log, []);
+  xs
+}
+
+/// Starts the page and gives its cleanup.
+export let start = button => {
+  let doc = document();
+  note(selectAll(doc, "p") |> map(textContent) |> Str.join(" "));
+  note("dark ${show(mediaMatches("dark"))}");
+  note(urlParam("code") |> Option.unwrapOr("no code"));
+  note(
+    storedText("theme") |> Result.unwrapOr(None) |> Option.unwrapOr("no theme")
+  );
+  canvasById("stage")
+    |> Option.flatMap(context2d)
+    |> Option.mapOr((), ctx => setFillStyle(ctx, "red"));
+  onClick(button, () => setTextContent(button, "clicked"));
+  let stopKeys = onKeyDown(doc, key => note("key ${key}"));
+  let stopPaste = onEvent(doc, "paste", _ => note("paste"));
+  let stopScheme = onMediaChange("dark", () => note("scheme"));
+  let stopLate = after(5, () => note("late"));
+  let stopAgain = every(7, () => note("again"));
+  let stopFrames = everyFrame(time => note("frame ${show(time)}"));
+  () => {
+    stopKeys();
+    stopPaste();
+    stopScheme();
+    stopLate();
+    stopAgain();
+    stopFrames()
+  }
+}
+
+/// Copies a text and gives the message of the error, if there is one.
+export let copy = text =>
+  copyText(text) |> Task.match(_ => "copied", e => e.message) |> Task.run
+
+/// Sets two uniforms of a program from the text of its shaders.
+export let paint = (gl, fragment) => switch compileProgram(gl, "vertex", fragment) {
+  | Err(message) => message
+  | Ok(program) => do {
+      useProgram(gl, program);
+      setUniform(gl, program, "uHalf", Vec2(1, 2));
+      setUniform(gl, program, "uRings", Vec3s([1, 2, 3]));
+      setUniform(gl, program, "uNotUsed", Vec2(1, 2));
+      "painted"
+    }
+}
+
+/// Sets the uniforms of the program of `glow.mochi`.
+export let glowing = gl => glow(gl) |> Result.map(p => p.setUniforms)

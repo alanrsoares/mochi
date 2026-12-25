@@ -317,11 +317,11 @@ Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
   run starts it again, as on JS. `run` gives a JS `Promise` of the JS
   backend's `Result`.
 - `let!`, `of`, `fail`, `map`, `mapErr`, `andThen`, `recover`, `fromResult`,
-  `match`, `delay`, `all`, `race` and `traverse` behave as on JS. `all` settles
+  `match`, `delay`, `all`, `race`, `traverse` and `fromPromise` behave as on JS. `all` settles
   `Err` on the first failure, keeps input order, and aborts the other
   children's signal. `race` settles on the first task to settle.
 - `Regex` is a diagnostic on wasm ([ADR 0279](adr/0279-regular-expressions-in-the-prelude.md)).
-- `Task.fromPromise` and an extern with `meta` or `lazy` are diagnostics on wasm
+- An extern with `meta` or `lazy` is a diagnostic on wasm
   ([ADR 0278](adr/0278-an-extern-says-how-its-host-fails.md)).
 - An extern that returns a `Task` gives the JS backend's thunk. The task
   calls it with the signal when it runs.
@@ -498,6 +498,13 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)). A record, tuple or
   variant there converts to a JS value, and a closure to a JS function
   ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).
+- An extern is a function like any other: a value, an argument, or a call with some
+  of its arguments ([ADR 0298](adr/0298-a-wasm-extern-is-a-function-value.md)).
+  Difference: JS code that gets an extern as a value gets a function that calls the
+  host's function, and not that function itself.
+- A `get` or `set` whose record has a type variable, such as
+  `write<A> : Cell<A> -> A -> ()`, reads or writes the struct in place too, at the type
+  of each call (ADR 0298).
 - An extern with `try`, `nullable` or `curried` gives what it gives on JS
   ([ADR 0293](adr/0293-wasm-imports-carry-the-host-words.md)). A `set` with a word on
   a Mochi record is a diagnostic.

@@ -7,11 +7,19 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { unpattern, unpatternTys } from "./unpattern.mochi"
 import { collectionTys, lowerCollections } from "./collections.mochi"
-import { etaCtors, etaTys, givenFnTys, holdSelves, selfTys } from "./eta.mochi"
+import {
+  etaCtors,
+  etaTys,
+  externFns,
+  externRefs,
+  givenFnTys,
+  holdSelves,
+  selfTys
+} from "./eta.mochi"
 import { lowerStmtVectors, vectorTys } from "../infer/vectors.mochi"
 import { liftProgram } from "./lift.mochi"
 import { monomorphize } from "./mono.mochi"
-import { unsupportedAt, indexed } from "./code.mochi"
+import { arity, unsupportedAt, indexed } from "./code.mochi"
 import {
   distinctTys,
   aliasTys,
@@ -234,15 +242,31 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
     |> mapValues(value =>
       lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts))
         |> (x => uniqueLocals(x, Map.empty))) in
-  let plain = unique
+  let arities = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(name, _, _, _, modName, _, _, _, _, _) when modName != "wasm" && !Map.has(name, taskExts) => Map.get(
+            name,
+            env
+          )
+            |> Option.mapOr([], sc =>
+              arity(sc.ty) > 0 ? [(name, arity(sc.ty))] : [])
+        | _ => []
+      })
+  ) in
+  let lowered = unique
     |> mapValues(value =>
       (Array.length(given) == 0 ? value : holdSelves(value, tyAt, given))
         |> (x => lowerCollections(x, tyAt))
         |> unpattern
-        |> (x => etaCtors(x, tyAt, lets))) in
+        |> (x => etaCtors(x, tyAt, lets))
+        |> (x => externRefs(x, arities))) in
+  let wrappers = externFns(stmts, valuesOf(lowered), arities, env) in
+  let plain = lowered ++ (wrappers |> map(w => w.stmt)) in
   // Each pass above makes nodes that inference did not type.
   let typed = typed0
-    ++ (valuesOf(plain) |> Array.flatMap(v => etaTys(v, tyAt)))
+    ++ (valuesOf(lowered) |> Array.flatMap(v => etaTys(v, tyAt)))
+    ++ (wrappers |> Array.flatMap(w => w.tys))
     ++ (Array.length(given) == 0
       ? []
       : valuesOf(unique) |> Array.flatMap(v => selfTys(v, tyAt, given)))
@@ -257,7 +281,12 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
             env0,
             tyAt
           ))) in
-  let mono = monomorphize(plain, env, typed, lib) in
+  let mono = monomorphize(
+    plain,
+    wrappers |> Array.reduce((m, w) => Map.set(w.name, w.scheme, m), env),
+    typed,
+    lib
+  ) in
   let lifted = liftProgram(mono.items) in
   let progItems = zipItems(lifted.stmts, mono.items)
     ++ (lifted.lifted |> map(l => { stmt: l.stmt, tys: l.tys })) in

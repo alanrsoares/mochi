@@ -17,7 +17,17 @@
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
 import { preludeJsDefs, runtimeDeps } from "../prelude/js-defs.gen.ts";
-import { _compare, _opt, _Task_all, _Task_race, _try, eq, Ok, show } from "../prelude/runtime.ts";
+import {
+  _compare,
+  _opt,
+  _Task_all,
+  _Task_fromPromise,
+  _Task_race,
+  _try,
+  eq,
+  Ok,
+  show,
+} from "../prelude/runtime.ts";
 
 // JSPI (ADR 0215): TypeScript's lib does not declare it yet.
 type Jspi = {
@@ -266,6 +276,7 @@ export const wasmImports = (
       },
       taskAll: (ts: JsTask[]) => _Task_all(ts as never),
       taskRace: (ts: JsTask[]) => _Task_race(ts as never),
+      taskPromise: (f: () => Promise<unknown>) => _Task_fromPromise(f),
     },
     ...hosts,
   };
@@ -291,7 +302,7 @@ const runtimeDefs = (names: readonly string[]): string => {
  * definitions it uses bound inside it, for a host that runs elsewhere (a Worker) to embed.
  */
 export const wasmImportsSource = `(() => {
-  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_opt", "_try", "_Task_all", "_Task_race"])}
+  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_opt", "_try", "_Task_all", "_Task_race", "_Task_fromPromise"])}
   const externImport = ${externImport.toString()};
   const wordedImport = ${wordedImport.toString()};
   return ${wasmImports.toString()};
