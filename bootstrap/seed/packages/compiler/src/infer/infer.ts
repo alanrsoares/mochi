@@ -19,6 +19,7 @@ import {
   _Array_append,
   _Array_get,
   _Array_prepend,
+  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_keys,
@@ -30,6 +31,7 @@ import {
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -44,6 +46,7 @@ import {
   _pPut,
   _pSame,
   _tuple,
+  concat,
   filter,
   length,
   map,
@@ -59,7 +62,7 @@ import { inferExpr, inferGroups } from "./infer-expr";
 import { initialCtx } from "./initial-env";
 import * as Start from "./initial-env";
 import { literalErrs } from "./literal-switches";
-import { letGroups } from "./let-groups";
+import { closeScope, letGroups, openPlaceErrs } from "./let-groups";
 import { applyMarks } from "./marks";
 import { freeInType } from "./schemes";
 import { sizedArrayErrs } from "./sized-arrays";
@@ -284,11 +287,17 @@ const inferProgram$ = (
     sizedArrayErrs(stmts, imports, ctx.aliasMap),
   );
   const [st2, errs1] = inferExprStmtsFrom(after, stmts, st1, errs);
-  const errs2: IErr[] = length(errs1) === 0 ? literalErrs(after, stmts, imports.reg, st2) : errs1;
+  const errs2: IErr[] =
+    length(errs1) === 0
+      ? concat(literalErrs(after, stmts, imports.reg, st2), openPlaceErrs(stmts, after.env, st2))
+      : errs1;
   const $match = errs2;
   if ($match.length === 0) {
     return Ok({
-      env: after.env,
+      env:
+        length(after.scopeNames) === length(ctx.scopeNames)
+          ? after.env
+          : closeScope(stmts, after.env, st2),
       types: zonkRecorded(st2),
       stmts: applyMarks(stmts, st2.marks),
       aliases: after.aliasMap,

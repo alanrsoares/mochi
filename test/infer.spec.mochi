@@ -268,3 +268,63 @@ testEach("a program does not type", [
       has("type: ", error);
       has(c.want, error)
     })
+
+// ---- a place that a host can write (ADR 0303) ----
+
+let cell = "let id = x => x\ntype Cell<A> = { value: A }\nlet cell : a -> Cell<a> = value => { value }\nextern write<A> : Cell<A> -> A -> () = set \"value\"\n"
+
+testEach("all uses of a place have one type", [
+  (
+    "a write and a read",
+    "let at = cell(None)\nwrite(at, Some(1))\nlet text : Option<string> = at.value"
+  ),
+  (
+    "a pipe",
+    "let at = None |> cell\nwrite(at, Some(1))\nlet text : Option<string> = at.value"
+  ),
+  (
+    "a local let",
+    "let f = () => let at = cell(None) in let _ = write(at, Some(1)) in let text : Option<string> = at.value in text"
+  ),
+  (
+    "a function that writes",
+    "let at = cell(None)\nlet save = v => write(at, Some(v))\nsave(1)\nsave(\"s\")"
+  ),
+  (
+    "a function in the place",
+    "let on = cell(_ => ())\nwrite(on, (n: number) => ())\non.value(\"s\")"
+  )
+], ((_, src)) => has("cannot unify", errorOf(cell ++ src)))
+
+testEach("an export needs the type of a place", [
+  "export let at = cell(None)",
+  "let at = cell(None)\nexport let load = () => at.value"
+], src => has("the type of 'at' is not complete", errorOf(cell ++ src)))
+
+testEach("a let that calls a function still compiles", [
+  (
+    "a use gives the place its type",
+    "let at = cell(None)\nwrite(at, Some(1))\nexport let n = at.value"
+  ),
+  (
+    "a use before the place",
+    "let read = () => at.value\nlet at = cell(None)\nwrite(at, Some(1))\nexport let n : Option<number> = read()"
+  ),
+  ("a written type", "export let at : Cell<Option<number>> = cell(None)"),
+  (
+    "a generic function",
+    "let pairs = map(x => (x, x))\nlet a = pairs([1])\nlet b = pairs([\"s\"])"
+  ),
+  (
+    "a value that does not change",
+    "let none = Array.filter(_ => true, [])\nlet a : [number] = none\nlet b : [string] = none"
+  ),
+  (
+    "a tuple",
+    "let two = id((1, []))\nlet a : (number, [number]) = two\nlet b : (number, [string]) = two"
+  ),
+  (
+    "an export with a parameter that nothing uses",
+    "let on = x => { ...x, on: true }\nexport let s = on({ act: _ => 1, on: false })"
+  )
+], ((_, src)) => assertEq("", errorOf(cell ++ src)))

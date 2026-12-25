@@ -173,12 +173,12 @@ const connectAllFrom = (i: number, n: number, adj: number[][], st: TSt): TSt => 
 export const stronglyConnected: (adj: number[][]) => number[][] = (adj: number[][]) => {
   const n: number = length(adj);
   const initSt: TSt = {
-    index: new Map([]),
-    low: new Map([]),
-    onStack: _Set_fromArray([]),
-    stack: [],
+    index: new Map<number, number>(),
+    low: new Map<number, number>(),
+    onStack: _Set_fromArray([] as number[]),
+    stack: [] as number[],
     counter: 0,
-    sccs: [],
+    sccs: [] as number[][],
   };
   return connectAllFrom(0, n, adj, initSt).sccs;
 };

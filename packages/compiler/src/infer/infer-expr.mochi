@@ -36,10 +36,12 @@ import {
   recordNameParamsFrom
 } from "./infer-params.mochi"
 import { inferPat } from "./infer-pat.mochi"
-import { closeGroup, letGroups, openGroup } from "./let-groups.mochi"
+import { closeGroup, isValue, letGroups, openGroup } from "./let-groups.mochi"
 import { mark } from "./marks.mochi"
 import {
+  emptyVarSets,
   generalizeOver,
+  heldVars,
   instantiate,
   mono,
   tBool,
@@ -1112,7 +1114,17 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
           | None => Ok((valT, st1))
         } in
         let widen = switch annot { | Some(_) => false | None => true } in
-        let sc = generalizeOver(ctx.env, ctx.scopeNames, pinned, st2, widen) in
+        let held = isValue(value)
+          ? emptyVarSets
+          : heldVars(pinned, st2, emptyVarSets) in
+        let sc = generalizeOver(
+          ctx.env,
+          ctx.scopeNames,
+          held,
+          pinned,
+          st2,
+          widen
+        ) in
         let vsp = exprSpan(value) in
         let $ctx = ctx->withLets(
           Map.set(name, sc, ctx.env),

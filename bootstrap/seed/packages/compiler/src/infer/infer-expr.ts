@@ -11,7 +11,7 @@ import type {
   TypeExpr,
 } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "./types";
-import type { Scheme } from "./schemes";
+import type { Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { InferApi } from "../extensions/plugin";
 import type { Ctx } from "./infer-ctx";
@@ -110,9 +110,19 @@ import {
   recordNameParamsFrom,
 } from "./infer-params";
 import { inferPat } from "./infer-pat";
-import { closeGroup, letGroups, openGroup } from "./let-groups";
+import { closeGroup, isValue, letGroups, openGroup } from "./let-groups";
 import { mark } from "./marks";
-import { generalizeOver, instantiate, mono, tBool, tNumber, tString, widenLits } from "./schemes";
+import {
+  emptyVarSets,
+  generalizeOver,
+  heldVars,
+  instantiate,
+  mono,
+  tBool,
+  tNumber,
+  tString,
+  widenLits,
+} from "./schemes";
 import * as Schemes from "./schemes";
 import {
   freshRowVar,
@@ -2114,32 +2124,33 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
               _Result_flatMap(
                 ([pinned, st2]) =>
                   ((widen: boolean) =>
-                    ((sc: Scheme) =>
-                      ((vsp: SpanAt) =>
-                        (($ctx: Ctx) =>
-                          inferExpr$(
-                            $ctx,
-                            body,
-                            noteLet(
-                              vsp,
-                              recordBinder(
-                                nameSpan,
-                                pinned,
-                                "let",
-                                name,
-                                None as Option<string>,
-                                st2,
+                    ((held: VarSets) =>
+                      ((sc: Scheme) =>
+                        ((vsp: SpanAt) =>
+                          (($ctx: Ctx) =>
+                            inferExpr$(
+                              $ctx,
+                              body,
+                              noteLet(
+                                vsp,
+                                recordBinder(
+                                  nameSpan,
+                                  pinned,
+                                  "let",
+                                  name,
+                                  None as Option<string>,
+                                  st2,
+                                ),
                               ),
+                            ))(
+                            withLets(
+                              ctx,
+                              _Map_set(name, sc, ctx.env),
+                              _Map_set(name, vsp, ctx.letOwner),
                             ),
-                          ))(
-                          withLets(
-                            ctx,
-                            _Map_set(name, sc, ctx.env),
-                            _Map_set(name, vsp, ctx.letOwner),
-                          ),
-                        ))(exprSpan(value)))(
-                      generalizeOver(ctx.env, ctx.scopeNames, pinned, st2, widen),
-                    ))(
+                          ))(exprSpan(value)))(
+                        generalizeOver(ctx.env, ctx.scopeNames, held, pinned, st2, widen),
+                      ))(isValue(value) ? emptyVarSets : heldVars(pinned, st2, emptyVarSets)))(
                     _Option_match(
                       annot,
                       () => true,

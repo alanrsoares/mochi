@@ -1,6 +1,7 @@
-import type { Stmt } from "../ast/ast";
+import type { Expr, Stmt } from "../ast/ast";
 import type { SpanAt, St, Ty } from "./types";
-import type { Scheme } from "./schemes";
+import type { Scheme, VarSets } from "./schemes";
+import type { IErr } from "./infer-err";
 import type { Ctx } from "./infer-ctx";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -9,21 +10,28 @@ import {
   None,
   Some,
   _Array_concat,
+  _Array_every,
   _Array_flatMap,
   _Array_get,
+  _List_concat,
   _Map_delete,
   _Map_get,
   _Map_set,
+  _Option_mapOr,
   _Option_match,
   _PMap,
   _P_MIN,
   _Set_fromArray,
+  _Set_intersect,
+  _Set_size,
   _Set_toArray,
+  _Set_union,
   _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pDel,
   _pDrop,
@@ -41,17 +49,32 @@ import {
   _pSame,
   _setAdd,
   _tuple,
+  concat,
+  eq,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { freeRefs } from "../ast/names";
+import { pipeAsCall } from "../ast/pipe";
 import { exprSpan } from "../ast/spans";
+import { children } from "../ast/walk";
+import { isUpper } from "../parser/cursor";
 import * as Env from "./infer-ctx";
 import { withLets } from "./infer-ctx";
 import { stronglyConnected } from "./scc";
-import { generalizeOver, mono } from "./schemes";
-import { freshVar, noteLet } from "./types";
+import { typeErrHelp } from "./infer-err";
+import {
+  closedScheme,
+  emptyVarSets,
+  generalizeOver,
+  heldVars,
+  mono,
+  openVars,
+  readVars,
+} from "./schemes";
+import { freshVar, noteLet, showType, zonk } from "./types";
 import * as Types from "./types";
 const idxOfFrom = (lets: Stmt[], i0: number, acc0: Map<string, number>): Map<string, number> => {
   let i: number = i0;
@@ -212,12 +235,210 @@ const dropGroupFrom: <A>(group: Stmt[], env: Map<string, A>) => Map<string, A> =
     throw new Error("non-exhaustive match");
   },
 );
+const isCtor: (fn: Expr) => boolean = (fn: Expr) => {
+  const $match = fn;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    return isUpper(name);
+  }
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+    const { name } = $match as Extract<Expr, { _tag: "EField" }> & {
+      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+    };
+    return isUpper(name);
+  }
+  return false;
+};
+/**
+ * Whether `e` calls no function when it runs, except constructors and operators.
+ */
+export const isValue: (e: Expr) => boolean = (e: Expr) => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELambda") {
+        return true;
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args, origin } = $loopMatch;
+        return (
+          (eq(origin, Some("op") as Option<string>) || isCtor(fn)) && _Array_every(isValue, args)
+        );
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right, fast, span: sp } = $loopMatch;
+        e = pipeAsCall(left, right, fast, sp);
+        continue;
+      }
+      return _Array_every(isValue, children(e));
+    }
+  }
+};
+/**
+ * The variables that no member of the group quantifies: the value of a member is
+ * made once, so all uses of a place in it have one type (ADR 0303).
+ */
+const heldInGroup = (group: Stmt[], bodyTypes: Map<string, Ty>, st: St): VarSets =>
+  reduce(
+    _curry(2, (acc: VarSets, s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet") {
+        const { name, value } = $match;
+        if (!isValue(value)) {
+          const $match$ = _Map_get(name, bodyTypes);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: t } = $match$;
+              return heldVars(t, st, acc);
+            }
+            case "None": {
+              return acc;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+      }
+      return acc;
+    }),
+    emptyVarSets,
+    group,
+  );
+const openIn: <A, B>(
+  name: A,
+  env: Map<A, { ty: Ty; rvars: number[]; vars: number[] } & B>,
+  st: St,
+) => VarSets = _curry(
+  3,
+  <A, B>(name: A, env: Map<A, { ty: Ty; rvars: number[]; vars: number[] } & B>, st: St) =>
+    _Option_mapOr(
+      emptyVarSets,
+      (sc: { ty: Ty; rvars: number[]; vars: number[] } & B) => openVars(sc, st),
+      _Map_get(name, env),
+    ),
+);
+/**
+ * The members that have an open variable because of `heldInGroup`.
+ */
+const openPlaces: <A>(
+  stmts: Stmt[],
+  env: Map<string, { ty: Ty; rvars: number[]; vars: number[] } & A>,
+  st: St,
+) => { name: string; span: SpanAt; open: Set<number> }[] = _curry(
+  3,
+  <A>(stmts: Stmt[], env: Map<string, { ty: Ty; rvars: number[]; vars: number[] } & A>, st: St) =>
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet") {
+        const { name, nameSpan: span, value } = $match;
+        if (!isValue(value)) {
+          const open: VarSets = openIn(name, env, st);
+          return _Set_size(open.tv) + _Set_size(open.rv) > 0
+            ? [{ name: name, span: span, open: open.tv }]
+            : ([] as { name: string; span: SpanAt; open: Set<number> }[]);
+        }
+      }
+      return [] as { name: string; span: SpanAt; open: Set<number> }[];
+    }, stmts),
+);
+const closeScope$ = (stmts: Stmt[], env: Map<string, Scheme>, st: St): Map<string, Scheme> =>
+  reduce(
+    _curry(2, (acc: Map<string, Scheme>, s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name } = $match;
+          const $match$ = _Map_get(name, acc);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: sc } = $match$;
+              return _Map_set(name, closedScheme(sc.ty, st), acc);
+            }
+            case "None": {
+              return acc;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          return acc;
+        }
+      }
+    }),
+    env,
+    stmts,
+  );
+/**
+ * The scope that the module ends with: what the module solved is in each type, and
+ * what it did not solve is quantified, so no variable of this module gets out.
+ */
+export const closeScope: _Curry<
+  [stmts: Stmt[], env: Map<string, Scheme>, st: St],
+  Map<string, Scheme>
+> = _curry(3, closeScope$);
+/**
+ * An error for each place whose type the module does not solve and an export can
+ * read: two importers could give it two types.
+ */
+export const openPlaceErrs: <A>(
+  stmts: Stmt[],
+  env: Map<string, { ty: Ty; rvars: number[]; vars: number[] } & A>,
+  st: St,
+) => IErr[] = _curry(
+  3,
+  <A>(stmts: Stmt[], env: Map<string, { ty: Ty; rvars: number[]; vars: number[] } & A>, st: St) => {
+    const exported: Set<number> = reduce(
+      _curry(2, (acc: Set<number>, s: Stmt) => {
+        const $match = s;
+        if ($match._tag === "SLet" && $match.exported === true) {
+          const { name } = $match;
+          return _Set_union(openIn(name, env, st).tv, acc);
+        }
+        return acc;
+      }),
+      emptyVarSets.tv,
+      stmts,
+    );
+    return _Array_flatMap(
+      (p: { name: string; open: Set<number>; span: SpanAt }) => {
+        const $match = _Map_get(p.name, env);
+        switch ($match._tag) {
+          case "Some": {
+            const { value: sc } = $match;
+            const t: Ty = zonk(sc.ty, st);
+            const read: Set<number> = _Set_intersect(readVars(t, emptyVarSets.tv), p.open);
+            return _Set_size(_Set_intersect(read, exported)) > 0
+              ? [
+                  typeErrHelp(
+                    `the type of '${p.name}' is not complete: ${showType(t)}`,
+                    p.span,
+                    `an export uses it, so write its type: \`let ${p.name} : T = …\``,
+                  ),
+                ]
+              : ([] as IErr[]);
+          }
+          case "None": {
+            return [] as IErr[];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      },
+      openPlaces(stmts, env, st),
+    );
+  },
+);
 const generalizeGroupFrom = (
   group: Stmt[],
   bodyTypes: Map<string, Ty>,
   preEnv: Map<string, Scheme>,
   env: Map<string, Scheme>,
   names: string[],
+  held: VarSets,
   st: St,
 ): Map<string, Scheme> => {
   const $match = group;
@@ -243,8 +464,9 @@ const generalizeGroupFrom = (
               rest,
               bodyTypes,
               preEnv,
-              _Map_set(name, generalizeOver(env, names, t, st, widen), env),
+              _Map_set(name, generalizeOver(env, names, held, t, st, widen), env),
               names,
+              held,
               st,
             );
           }
@@ -259,6 +481,7 @@ const generalizeGroupFrom = (
                 (sc) => _Map_set(name, sc, env),
               ),
               names,
+              held,
               st,
             );
           }
@@ -268,7 +491,7 @@ const generalizeGroupFrom = (
         }
       }
       default: {
-        return generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, st);
+        return generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, held, st);
       }
     }
   }
@@ -310,10 +533,18 @@ const closeGroup$ = (
     inner.env,
     dropGroupFrom(group, inner.env),
     ctx.scopeNames,
+    heldInGroup(group, bodyTypes, st),
     st,
   );
   const [letOwner, st1] = noteGroupLets(group, ctx.letOwner, st);
-  return _tuple(withLets(ctx, env, letOwner), st1);
+  const scopeNames: string[] = concat(
+    map(
+      (p: { name: string; span: SpanAt; open: Set<number> }) => p.name,
+      openPlaces(group, env, st),
+    ),
+    ctx.scopeNames,
+  );
+  return _tuple({ ...ctx, env: env, letOwner: letOwner, scopeNames: scopeNames }, st1);
 };
 /**
  * The scope after a group: `ctx` with each member generalized. `inner` is the

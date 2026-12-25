@@ -2,8 +2,10 @@ import { assertEq, ok, test } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
 import {
   ctorScheme,
+  emptyVarSets,
   foldAliases,
   foldAliasesAt,
+  freeInType,
   generalize,
   generalizeOver,
   instantiate,
@@ -32,14 +34,15 @@ test("generalize quantifies variables not free in the environment", () =>
   let sc = generalize(env, tArrow(tVar(0), tVar(1)), mkSt(2), false) in
     sc.vars |> assertEq([1]))
 
-test("generalizeOver reads free variables only from the named entries", () =>
+test("generalizeOver skips held variables and those of the named entries", () =>
   let env = Map.set("fixed", mono(tVar(0)), #{}) in
   let t = tArrow(tVar(0), tVar(1)) in
     (
-      generalizeOver(env, ["fixed"], t, mkSt(2), false).vars,
-      generalizeOver(env, [], t, mkSt(2), false).vars
+      generalizeOver(env, ["fixed"], emptyVarSets, t, mkSt(2), false).vars,
+      generalizeOver(env, [], emptyVarSets, t, mkSt(2), false).vars,
+      generalizeOver(env, [], freeInType(tVar(1)), t, mkSt(2), false).vars
     )
-      |> assertEq(([1], [0, 1])))
+      |> assertEq(([1], [0, 1], [0])))
 
 test("instantiate makes each quantified variable fresh", () =>
   let (ty, st) = instantiate(
