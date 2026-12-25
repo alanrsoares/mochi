@@ -127,3 +127,28 @@ test("a write to the array in a step does as in the helper", () => {
   };
   expect(grow(folds.start)).toEqual(grow(folds.named));
 });
+
+test("a spread copies its array after the effects before it", () => {
+  type Sources = (xs: number[], effect: () => unknown) => unknown;
+  const copies = compileAndEval(
+    `let fold = (xs, init) => Array.reduce((acc, x) => acc + x, init(), [...xs])
+let start = (xs, source) => Array.reduce((acc, x) => [...acc, x], [...xs], source())
+let record = (r, source) => Array.reduce((acc, x) => { ...acc, last: x }, { ...r, last: 0 }, source())`,
+    "{ fold, start, record }",
+  ) as { fold: Sources; start: Sources; record: (r: object, effect: () => unknown) => unknown };
+  const grows = (run: Sources, result: unknown): unknown => {
+    const xs = [1];
+    return run(xs, () => {
+      xs.push(2);
+      return result;
+    });
+  };
+  expect(grows(copies.fold, 0)).toBe(3);
+  expect(grows(copies.start, [9])).toEqual([1, 9]);
+  const r = { size: 1 };
+  const changed = copies.record(r, () => {
+    r.size = 2;
+    return [9];
+  });
+  expect(changed).toEqual({ size: 1, last: 9 });
+});
