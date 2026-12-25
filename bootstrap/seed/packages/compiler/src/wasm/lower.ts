@@ -71,7 +71,7 @@ import { lowerStmtVectors, vectorTys } from "../infer/vectors";
 import { liftProgram } from "./lift";
 import { monomorphize } from "./mono";
 import { arity, unsupportedAt, indexed } from "./code";
-import { distinctTys, aliasTys, opaqueTys, mentions, aliasNames } from "./keys";
+import { distinctTys, aliasTys, hostNames, opaqueTys, mentions, aliasNames } from "./keys";
 import { pipeCall } from "./context";
 const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) => LiftItem[] = _curry(
   2,
@@ -310,23 +310,26 @@ const lowerProgram$ = (
   }, stmts);
   const opaque: Set<string> = _Set_fromArray(
     concat(
-      _Array_flatMap((s: Stmt) => {
-        const $match = s;
-        if (
-          $match._tag === "SType" &&
-          $match.ctors.length === 0 &&
-          $match.alias._tag === "None" &&
-          $match.aliasType._tag === "None"
-        ) {
-          const { name: n } = $match as Extract<Stmt, { _tag: "SType" }> & {
-            alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-            aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
-          };
-          return [n];
-        }
-        return [] as string[];
-      }, stmts),
-      _Array_contains("VNode", declared) ? ([] as string[]) : ["VNode"],
+      concat(
+        _Array_flatMap((s: Stmt) => {
+          const $match = s;
+          if (
+            $match._tag === "SType" &&
+            $match.ctors.length === 0 &&
+            $match.alias._tag === "None" &&
+            $match.aliasType._tag === "None"
+          ) {
+            const { name: n } = $match as Extract<Stmt, { _tag: "SType" }> & {
+              alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+              aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
+            };
+            return [n];
+          }
+          return [] as string[];
+        }, stmts),
+        _Array_contains("VNode", declared) ? ([] as string[]) : ["VNode"],
+      ),
+      hostNames,
     ),
   );
   const replaced: Set<string> = _Set_union(opaque, _Set_fromArray(aliasNames));

@@ -1266,6 +1266,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
             |> Option.map(m => "__wasm_Str_${m}")
         )
         |> Option.orElse(
+          memberOf("Regex", Strings.regexMembers, g)
+            |> Option.map(m => "__wasm_Regex_${m}")
+        )
+        |> Option.orElse(
           memberOf("Option", optionMembers, g)
             |> Option.flatMap(m =>
               m != "contains" || eqArg(ty) ? Some("__wasm_Option_${m}") : None)

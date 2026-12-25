@@ -1,3 +1,5 @@
+import type { Option, Result } from "@mochi/compiler/runtime";
+
 import { _Str_join, _curry } from "@mochi/compiler/runtime";
 
 /**
@@ -17,6 +19,13 @@ export const stringsSrc = _Str_join("\n", [
   'extern __wasm_hostIndexOf : string -> string -> number -> number = "mochi:host" "indexOf"',
   'extern __wasm_hostReplace : string -> string -> string -> string = "mochi:host" "replaceAll"',
   'extern __wasm_hostToNumber : string -> number = "mochi:host" "toNumber"',
+  'extern __wasm_hostRegexMake : string -> string -> Regex = "mochi:host" "regexMake"',
+  'extern __wasm_hostRegexParse : string -> string -> Result<Regex, HostError> = "mochi:host" "regexParse"',
+  'extern __wasm_hostRegexTest : Regex -> string -> bool = "mochi:host" "regexTest"',
+  'extern __wasm_hostRegexFind : Regex -> string -> Option<{ text: string, index: number, groups: [Option<string>] }> = "mochi:host" "regexFind"',
+  'extern __wasm_hostRegexFindAll : Regex -> string -> [{ text: string, index: number, groups: [Option<string>] }] = "mochi:host" "regexFindAll"',
+  'extern __wasm_hostRegexReplace : Regex -> string -> string -> string = "mochi:host" "regexReplace"',
+  'extern __wasm_hostRegexReplaceWith : Regex -> ({ text: string, index: number, groups: [Option<string>] } -> string) -> string -> string = "mochi:host" "regexReplaceWith"',
   "let __wasm_Str_length = s => __wasm_strLen(s)",
   "let __wasm_Str_codeAt = (i, s) => i >= 0 && i < __wasm_strLen(s) && floor(i) == i ? Some(__wasm_strCode(s, i)) : None",
   "let __wasm_Str_get = (i, s) => i >= 0 && i < __wasm_strLen(s) && floor(i) == i ? Some(__wasm_strSub(s, i, i + 1)) : None",
@@ -62,6 +71,13 @@ export const stringsSrc = _Str_join("\n", [
   "    loop (i = 0, j = 0, out = __wasm_new(count)) {",
   "      i >= n ? out : let e = __wasm_cpEnd(s, i, n) in recur(e, j + 1, __wasm_set(out, j, __wasm_strSub(s, i, e)))",
   "    }",
+  "let __wasm_Regex_make = (p, f) => __wasm_hostRegexMake(p, f)",
+  "let __wasm_Regex_parse = (p, f) => __wasm_hostRegexParse(p, f)",
+  "let __wasm_Regex_test = (r, s) => __wasm_hostRegexTest(r, s)",
+  "let __wasm_Regex_find = (r, s) => __wasm_hostRegexFind(r, s)",
+  "let __wasm_Regex_findAll = (r, s) => __wasm_hostRegexFindAll(r, s)",
+  "let __wasm_Regex_replace = (r, t, s) => __wasm_hostRegexReplace(r, t, s)",
+  "let __wasm_Regex_replaceWith = (r, f, s) => __wasm_hostRegexReplaceWith(r, f, s)",
   "let __wasm_capitalize = (s: string) => let n = __wasm_strLen(s) in n == 0 ? s : __wasm_hostToUpper(__wasm_strSub(s, 0, 1)) ++ __wasm_strSub(s, 1, n)",
   "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
   "let __wasm_show_string = s => __wasm_hostShowString(s)",
@@ -91,6 +107,11 @@ export const members = [
   "split",
   "chars",
 ];
+/**
+ * The `Regex.x` names that resolve to helper `__wasm_Regex_x`: all of `Regex`. Each
+ * runs the runtime's function on the host, where a `Regex` is a `RegExp`.
+ */
+export const regexMembers = ["make", "parse", "test", "find", "findAll", "replace", "replaceWith"];
 /**
  * The types `show` takes, each with helper `__wasm_show_<type>`.
  */
