@@ -8,9 +8,11 @@ import { mediaMatches } from "@mochi/web/media"
 import { performanceNow } from "@mochi/web/time"
 import * as Webgl from "@mochi/web/webgl"
 import { Float, ShaderProgram, Uniform, Vec2, Vec3 } from "@mochi/web/webgl"
+import { Texture } from "mochi:gpu"
 import { drawLetters, letterSize, reach } from "./letters.mochi"
 import * as Flame from "./shaders/flame.mochi"
 import * as Gate from "./shaders/gate.mochi"
+import * as Label from "./shaders/label.mochi"
 import * as Lantern from "./shaders/lantern.mochi"
 import * as Mochi from "./shaders/mochi.mochi"
 import * as Scene from "./shaders/scene.mochi"
@@ -20,11 +22,9 @@ import { World } from "./shaders/world.mochi"
 
 extern type CanvasElement
 extern type Gl
-extern type Texture
 
 extern flakesFrag : string = "./shaders/flakes.frag?raw" "default"
 extern flakesVert : string = "./shaders/flakes.vert?raw" "default"
-extern labelFrag : string = "./shaders/label.frag?raw" "default"
 extern quadVert : string = "./shaders/quad.vert?raw" "default"
 extern worldGlsl : string = "./shaders/world.glsl?raw" "default"
 
@@ -55,10 +55,9 @@ type Pieces = {
   lantern: ShaderProgram<Lantern.Uniforms>,
   star: ShaderProgram<Star.Uniforms>,
   flame: ShaderProgram<Flame.Uniforms>,
-  label: Webgl.Program,
+  label: ShaderProgram<Label.Uniforms>,
   flakes: Webgl.Program
 }
-// These two are in GLSL: a shader in Mochi has no textures, and is no vertex shader.
 type Letters = { text: string, texture: Texture, width: number, height: number }
 
 /// What the stage knows between two calls. `nextRings` and `nextPosts` wait for the next
@@ -87,7 +86,7 @@ let compileAll : Gl -> Result<Pieces, string> = gl =>
   let? lantern = Webgl.shaderProgram(gl, quadVert, Lantern.lantern) in
   let? star = Webgl.shaderProgram(gl, quadVert, Star.star) in
   let? flame = Webgl.shaderProgram(gl, quadVert, Flame.flame) in
-  let? label = Webgl.compileProgram(gl, quadVert, glsl(labelFrag)) in
+  let? label = Webgl.shaderProgram(gl, quadVert, Label.label) in
   let? flakes = Webgl.compileProgram(
     gl,
     Str.replace("WORLD", worldGlsl, flakesVert),
@@ -356,18 +355,18 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       lettersOf(text)
         |> Option.mapOr((), (l: Letters) => {
           let unit = size / letterSize;
-          Webgl.bindTexture(gl, l.texture);
-          use(
+          draw(
             pieces.label,
-            [
-              ("uMirror", Float(0)),
-              ("uCenter", Vec3(x, water - y, 0)),
-              ("uHalf", Vec2(l.width * unit / 2, l.height * unit / 2)),
-              ("uReach", Float(reach * unit)),
-              ("uWave", Float(wave))
-            ]
-          );
-          Webgl.drawQuad(gl)
+            {
+              uWorld: at.value.world,
+              uText: l.texture,
+              uCenter: { x, y: water - y, z: 0 },
+              uHalf: { x: l.width * unit / 2, y: l.height * unit / 2 },
+              uMirror: 0,
+              uReach: reach * unit,
+              uWave: wave
+            }
+          )
         })
   }
 }

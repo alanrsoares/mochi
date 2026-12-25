@@ -22,6 +22,7 @@ import {
   GlslArray,
   GlslFn,
   GlslRecord,
+  GlslTexture,
   glslType,
   indented,
   newGlobal,
@@ -220,7 +221,7 @@ let uniformType = (name, t, path, sp, st: Glsl.GlslState) =>
       : {
         ...type_,
         st: cannotUse(
-          "the uniform '${name}': a uniform is a number, a bool, a closed record of them, or an array of them with a size",
+          "the uniform '${name}': a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size",
           path,
           sp,
           type_.st
@@ -252,6 +253,14 @@ let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
         host.st
       )
     }
+  | Types.TyCon("Texture", []) =>
+    // The default precision of a texture is low.
+    host->withHost(
+      name,
+      GlslTexture(name),
+      "uniform highp sampler2D ${name};",
+      host.st
+    )
   | _ => let type_ = uniformType(name, t, path, sp, host.st) in
       host->withHost(
         name,

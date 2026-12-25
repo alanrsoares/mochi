@@ -152,6 +152,7 @@ import {
   GlslCode,
   GlslFn,
   GlslRecord,
+  GlslTexture,
   glslType,
   indented,
   isStruct,
@@ -224,6 +225,9 @@ const asCode = (
     }
     case "GlslArray": {
       return bad("an array as a value: read one item with 'Array.get'", cx, sp, st);
+    }
+    case "GlslTexture": {
+      return bad("a texture as a value: read a color with 'texture'", cx, sp, st);
     }
     default: {
       return { v: v, st: st };
@@ -526,6 +530,10 @@ const staticKey: (v: GlslValue) => string = (v: GlslValue) => {
       return `{${_Str_join(",", parts)}}`;
     }
     case "GlslArray": {
+      const { name } = $match;
+      return name;
+    }
+    case "GlslTexture": {
       const { name } = $match;
       return name;
     }
@@ -1511,7 +1519,7 @@ const evalCall = (
           length(args) < length(types)
             ? bad("a function that gets only a part of its arguments", cx, sp, callee.st)
             : gpu
-              ? callGpu(name, args, mark, cx, callee.st)
+              ? callGpu(name, args, mark, cx, sp, callee.st)
               : callPrelude(name, args, cx, sp, callee.st))(
           takeArrows(typeAt(cx, exprSpan(fn)), 9),
         );
@@ -1526,6 +1534,51 @@ const evalCall = (
   }
 };
 const callGpu = (
+  name: string,
+  args: Expr[],
+  mark: string[],
+  cx: GlslCtx,
+  sp: SpanAt,
+  st: GlslState,
+): { v: GlslValue; st: GlslState } => {
+  const $match = _tuple(name, args);
+  if ($match[0] === "texture" && $match[1].length === 2) {
+    const [, [image, at]] = $match;
+    return evalTexture(image, at, cx, st);
+  }
+  if ($match[0] === "textureOf") {
+    return bad("'textureOf': it is only for a test on the CPU", cx, sp, st);
+  }
+  return callVectors(name, args, mark, cx, st);
+};
+const evalTexture = (
+  image: Expr,
+  at: Expr,
+  cx: GlslCtx,
+  st: GlslState,
+): { v: GlslValue; st: GlslState } => {
+  const found: { v: GlslValue; st: GlslState } = evalExpr$(image, cx, st);
+  const $match = found.v;
+  switch ($match._tag) {
+    case "GlslTexture": {
+      const { name } = $match;
+      const r: { st: GlslState; vs: GlslValue[] } = evalCodes([at], cx, found.st);
+      return { v: callCode("texture", [termCode(name, 1), ...r.vs], 0), st: r.st };
+    }
+    case "GlslBad": {
+      return found;
+    }
+    default: {
+      return bad(
+        "a texture that is known only when the program runs",
+        cx,
+        exprSpan(image),
+        found.st,
+      );
+    }
+  }
+};
+const callVectors = (
   name: string,
   args: Expr[],
   mark: string[],

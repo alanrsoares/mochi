@@ -99,6 +99,9 @@ const isUniform: (t: Ty) => boolean = (t: Ty) => {
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return isShaderValue(item);
   }
+  if ($match._tag === "TyCon" && $match.name === "Texture" && $match.args.length === 0) {
+    return true;
+  }
   return isShaderValue(t);
 };
 const badField: (row: Row) => Option<string> = (row: Row) => {
@@ -176,7 +179,7 @@ const recordErrs = (fields: AliasField[], aliases: Map<string, AliasInfo>): IErr
               typeErrHelp(
                 `'${showTypeExpr(sized.fieldType)}' needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform`,
                 sp,
-                "a uniform is a number, a bool, a closed record of them, or an array of them with a size",
+                "a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size",
               ),
             ];
           }

@@ -17,7 +17,7 @@ const BROWSER = [
 const withBrowser = test.skipIf(BROWSER === undefined && !process.env.CI);
 
 const SHADERS = `${import.meta.dir}/../examples/flappy-mochi/src/shaders`;
-const PIECES = ["scene", "mochi", "skewer", "gate", "lantern", "star", "flame"];
+const PIECES = ["scene", "mochi", "skewer", "gate", "lantern", "star", "flame", "label"];
 
 const dir = mkdtempSync(join(tmpdir(), "mochi-glsl-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));

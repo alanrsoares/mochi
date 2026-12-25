@@ -770,7 +770,7 @@ testEach("the uniforms and the varyings must fit GLSL", [
   {
     label: "an Option as a uniform",
     decls: "type W = { p: Option<number> }\nexport let fragment = (u: W, io: V) => Some(v4(0, 0, 0, 1))",
-    error: "cannot use the uniform 'p': a uniform is a number, a bool, a closed record of them, or an array of them with a size"
+    error: "cannot use the uniform 'p': a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size"
   },
   {
     label: "a name that GLSL keeps",
@@ -848,6 +848,72 @@ test("fragCoord is the position of the pixel, and not a varying", () =>
     |> assertEq(
       ["in vec2 vAt;", "  return Option_vec4(true, gl_FragCoord.xyxy * vAt.x);"]
     ))
+
+// A shader with the uniform `uText` whose pixel is `use`.
+let textured = (decls, use) =>
+  "import { texture, textureOf, Texture } from \"mochi:gpu\"\ntype T = { uText: Texture, uOther: Texture, uOn: bool }\n${decls}\nexport let fragment = (u: T, io: V) => Some(${use})"
+
+test("a texture is a uniform, and a function that takes one is a copy for it", () =>
+  linesOf(
+    ["uniform", "vec4 ", "  return"],
+    textured(
+      "let far = (image: Texture, at: Vec2) => texture(image, at * 2)",
+      "far(u.uText, io.vAt) + far(u.uOther, io.vAt)"
+    )
+  )
+    |> assertEq(
+      [
+        "uniform highp sampler2D uText;",
+        "uniform highp sampler2D uOther;",
+        "uniform bool uOn;",
+        "vec4 far(vec2 at) {",
+        "  return texture(uText, at * 2.0);",
+        "vec4 far_2(vec2 at) {",
+        "  return texture(uOther, at * 2.0);",
+        "  return Option_vec4(true, far(vAt) + far_2(vAt));"
+      ]
+    ))
+
+test("a local name can stand for a texture", () =>
+  linesOf(
+    ["  return"],
+    textured("", "let image = u.uText in texture(image, io.vAt)")
+  )
+    |> assertEq(["  return Option_vec4(true, texture(uText, vAt));"]))
+
+testEach("the build must know each texture", [
+  {
+    label: "a choice between two",
+    use: "texture(u.uOn ? u.uText : u.uOther, io.vAt)",
+    errors: [
+      ("u.uOn ? u.uText : u.uOther", "cannot use a value of the type Texture"),
+      (
+        "u.uText",
+        "cannot use a texture as a value: read a color with 'texture'"
+      ),
+      (
+        "u.uOther",
+        "cannot use a texture as a value: read a color with 'texture'"
+      )
+    ]
+  },
+  {
+    label: "a texture of the CPU",
+    use: "texture(textureOf((at: Vec2) => at.xyxy), io.vAt)",
+    errors: [
+      (
+        "textureOf((at: Vec2) => at.xyxy)",
+        "cannot use 'textureOf': it is only for a test on the CPU"
+      )
+    ]
+  }
+], c =>
+  let src = "${head}${textured("", c.use)}" in
+    errorsIn(src, [("main", src)])
+      |> assertEq(
+        c.errors
+          |> map(((at, message)) => (at, "the shader 'fragment' ${message}"))
+      ))
 
 test("the entry can be another name for a function", () =>
   linesOf(

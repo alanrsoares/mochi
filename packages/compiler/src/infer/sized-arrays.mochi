@@ -31,6 +31,7 @@ let isShaderRow = row => switch row {
 
 let isUniform = t => switch t {
   | TyCon("[;]", [item]) => isShaderValue(item)
+  | TyCon("Texture", []) => true
   | _ => isShaderValue(t)
 }
 
@@ -85,7 +86,7 @@ let recordErrs = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasIn
             typeErrHelp(
               "'${showTypeExpr(sized.fieldType)}' needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform",
               sp,
-              "a uniform is a number, a bool, a closed record of them, or an array of them with a size"
+              "a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size"
             )
           ]
       }
