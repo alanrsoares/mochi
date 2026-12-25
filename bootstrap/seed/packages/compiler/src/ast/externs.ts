@@ -151,6 +151,25 @@ const callArity: (te: TypeExpr) => number = (te: TypeExpr) => {
     }
   }
 };
+const callbackArities$ = (te: TypeExpr, n: number): number[] => {
+  const $match = te;
+  if ($match._tag === "TyArrow") {
+    const { from, to } = $match;
+    if (n > 0) {
+      const given: number = callArity(from);
+      return [given >= 2 ? given : 0, ...callbackArities$(to, n - 1)];
+    }
+  }
+  return [] as number[];
+};
+/**
+ * The arguments that a host gives to each callback of a signature, for the first `n`
+ * parameters: 2 or more for a callback that Mochi would curry, else 0 (ADR 0305).
+ */
+export const callbackArities: _Curry<[te: TypeExpr, n: number], number[]> = _curry(
+  2,
+  callbackArities$,
+);
 const hostArity$ = (modName: string, te: TypeExpr): number => {
   const $match = _tuple(conventionOf(modName), te);
   if ($match[0]._tag === "Some" && $match[0].value.word === "get") {

@@ -1,0 +1,75 @@
+// A host calls a callback of an extern with all its arguments (ADR 0305).
+
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, ts } from "./support.mochi"
+
+let reg = "extern reg : (string -> number -> ()) -> () = \"./m\" \"reg\"\n"
+
+testEach("a lambda for a host is a plain function", [
+  "reg((s, n) => ())",
+  "reg(s => n => ())"
+], call =>
+  let out = js("${reg}let r = ${call}") in
+    do {
+      has("reg((s, n) => undefined)", out);
+      lacks("_curry(2", out)
+    })
+
+testEach("another callback goes through `_host`", [
+  {
+    label: "a name",
+    src: "let f = (s: string, n: number) => ()\nlet r = reg(f)"
+  },
+  {
+    label: "a partial call",
+    src: "let f = (a: string, s: string, n: number) => ()\nlet r = reg(f(\"a\"))"
+  },
+  { label: "the extern as a value", src: "let r = [(s, n) => ()] |> map(reg)" }
+], c => {
+  has("$reg(_host(2, $a0))", js("${reg}${c.src}"));
+  has("$reg(_host(2, $a0))", ts("${reg}${c.src}"))
+})
+
+testEach("other signatures stay as they were", [
+  "extern reg : (string -> ()) -> () = \"./m\" \"reg\"",
+  "extern reg : (() -> string -> ()) -> () = \"./m\" \"reg\"",
+  "extern reg : (string -> () -> ()) -> () = \"./m\" \"reg\"",
+  "extern reg<a> : a -> () = \"./m\" \"reg\"",
+  "extern reg : (string -> number -> ()) -> () = curried \"./m\" \"reg\""
+], src => lacks("_host", js("${src}\nlet r = reg")))
+
+testEach("each convention passes a plain function", [
+  {
+    src: "extern on : {} -> (string -> number -> ()) -> () = send \"on\"",
+    want: "$receiver[\"on\"](_host(2, $a0))"
+  },
+  {
+    src: "extern on : {} -> (string -> number -> ()) -> () = set \"on\"",
+    want: "($receiver[\"on\"] = _host(2, $value))"
+  },
+  {
+    src: "extern on : {} -> string -> (string -> number -> ()) -> () = set_index",
+    want: "($receiver[$key] = _host(2, $value))"
+  },
+  {
+    src: "extern on : (string -> number -> ()) -> {} = new \"Observer\"",
+    want: "(_host(2, $a0))"
+  },
+  {
+    src: "extern on : (string -> number -> ()) -> () = global \"on\"",
+    want: "(_host(2, $a0))"
+  }
+], c => has(c.want, js("${c.src}\nlet r = on")))
+
+extern replaceWith : string -> string -> (string -> number -> string) -> string = send "replace"
+extern apply : (a -> b -> c) -> {} -> [a] -> c = global "Reflect" "apply"
+extern lengthOf : (a -> b -> c) -> number = get "length"
+
+test("a host gives more arguments, or fewer", () => {
+  // `replace` calls with the match, the place and the whole text.
+  assertEq(replaceWith("a-b", "-", (m, at) => "${m}${show(at)}"), "a-1b");
+  assertEq(apply((a, _) => a, {}, ["only"]), "only")
+})
+
+test("the callback has the number of parameters that the type has", () =>
+  assertEq(lengthOf((a, _) => a), 2))

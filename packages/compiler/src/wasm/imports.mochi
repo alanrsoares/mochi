@@ -85,12 +85,14 @@ let taskImport = {
 // closure, an `externref`, from its type's callback wrapper (0x70 funcref). `closureOf`
 // gives the closure of a JS function, or null, and `linkClosure` records one.
 // `callJs` calls a JS function, and `partialJs` keeps its first argument.
+// `hostFn` makes a JS function that takes all its arguments in one call (ADR 0305).
 let closureImports = [
   { name: "callback", module: "mochi:host", ty: [96, 2, 111, 112, 1, 111] },
   { name: "closureOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
   { name: "linkClosure", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
   { name: "callJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
-  { name: "partialJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] }
+  { name: "partialJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "hostFn", module: "mochi:host", ty: [96, 2, 111, 124, 1, 111] }
 ]
 
 // Unit's JS value, `undefined` (ADR 0238).

@@ -58,6 +58,7 @@ const closureImports: WasmImport[] = [
   { name: "linkClosure", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
   { name: "callJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
   { name: "partialJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "hostFn", module: "mochi:host", ty: [96, 2, 111, 124, 1, 111] },
 ];
 const unitImport: WasmImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] };
 const orderImport: WasmImport = {

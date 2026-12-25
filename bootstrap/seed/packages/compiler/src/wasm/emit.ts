@@ -1219,6 +1219,7 @@ const emitWasm$ = (
       op: number[];
       val: Option<WasmImport>;
       field: Option<string>;
+      callbacks: number[];
     }[];
     errs: HookErr[];
     failed: string[];

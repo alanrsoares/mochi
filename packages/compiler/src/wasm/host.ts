@@ -19,6 +19,7 @@
 import { preludeJsDefs, runtimeDeps } from "../prelude/js-defs.gen.ts";
 import {
   _compare,
+  _host,
   _opt,
   _Regex_find,
   _Regex_findAll,
@@ -252,6 +253,7 @@ export const wasmImports = (
         (f: AnyFn, x: unknown): AnyFn =>
         (...rest) =>
           f(x, ...rest),
+      hostFn: (f: AnyFn, n: number): AnyFn => _host(n, f),
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.
@@ -316,7 +318,7 @@ const runtimeDefs = (names: readonly string[]): string => {
  * definitions it uses bound inside it, for a host that runs elsewhere (a Worker) to embed.
  */
 export const wasmImportsSource = `(() => {
-  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_opt", "_try", "_Task_all", "_Task_race", "_Task_fromPromise", "_Regex_make", "_Regex_parse", "_Regex_test", "_Regex_find", "_Regex_findAll", "_Regex_replace", "_Regex_replaceWith"])}
+  ${runtimeDefs(["show", "eq", "_compare", "_host", "Ok", "_opt", "_try", "_Task_all", "_Task_race", "_Task_fromPromise", "_Regex_make", "_Regex_parse", "_Regex_test", "_Regex_find", "_Regex_findAll", "_Regex_replace", "_Regex_replaceWith"])}
   const externImport = ${externImport.toString()};
   const wordedImport = ${wordedImport.toString()};
   return ${wasmImports.toString()};

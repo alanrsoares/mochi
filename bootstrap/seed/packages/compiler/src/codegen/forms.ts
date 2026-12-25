@@ -111,7 +111,9 @@ import {
   _Array_contains,
   _Array_flatMap,
   _Array_get,
+  _Array_mapIndexed,
   _Map_delete,
+  _Map_fromEntries,
   _Map_get,
   _Map_has,
   _Map_set,
@@ -169,7 +171,8 @@ import * as Ast from "../ast/ast";
 import { groupLambda, localGroup, patternLet, scopedChildren } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
 import { spanKey } from "../ast/spans";
-import { children, unblocked } from "../ast/walk";
+import { callbackArities, hostArity } from "../ast/externs";
+import { children, stmtExprs, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
@@ -959,6 +962,92 @@ export const bareLocals: (stmts: Stmt[]) => [Set<string>, Set<string>] = (stmts:
     { bound: new Set<string>(), curried: new Set<string>(), calls: new Set<string>() },
   );
   return _tuple(_Set_diff(uses.bound, uses.curried), uses.calls);
+};
+const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
+  const hosts: Map<string, number[]> = _Map_fromEntries(
+    filter(
+      ([, arities]: [string, number[]]) => someOf((n: number) => n > 0, arities),
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        if ($match._tag === "SExtern") {
+          const { name, typeExpr: te, module: modName, hostWords: words } = $match;
+          if (!_Set_has(name, locals) && !_Array_contains("curried", words)) {
+            return [_tuple(name, callbackArities(te, hostArity(modName, te)))];
+          }
+        }
+        return [] as [string, number[]][];
+      }, stmts),
+    ),
+  );
+  return _Map_size(hosts) === 0
+    ? new Set<string>()
+    : reduce(
+        _curry(2, (acc: Set<string>, e: Expr) => lambdasTo(hosts, e, acc)),
+        new Set<string>(),
+        stmtExprs(stmts),
+      );
+};
+/**
+ * The lambdas that a call gives to a host, by span. The host gives each one all its
+ * arguments, so it needs no `_curry` (ADR 0305). `locals`: names that a local binding
+ * can take from an extern.
+ */
+export const hostLambdas: _Curry<[stmts: Stmt[], locals: Set<string>], Set<string>> = _curry(
+  2,
+  hostLambdas$,
+);
+const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<string>): Set<string> => {
+  const found: string[] = ((_v) =>
+    _v._tag === "EPipe" && (({ left, right, fast, span: sp }) => fast || hasPipeHole(right))(_v)
+      ? (({ left, right, fast, span: sp }) =>
+          hostArgSpans(hosts, pipeAsCall(left, right, fast, sp)))(_v)
+      : hostArgSpans(hosts, e))(e);
+  return reduce(
+    _curry(2, (a: Set<string>, c: Expr) => lambdasTo(hosts, c, a)),
+    reduce(
+      _curry(2, (a: Set<string>, key: string) => _Set_add(key, a)),
+      acc,
+      found,
+    ),
+    children(e),
+  );
+};
+const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+    const {
+      fn: { name },
+      args,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    return _Option_mapOr(
+      [] as string[],
+      (arities: number[]) =>
+        _Array_flatMap(
+          (x: string[]) => x,
+          _Array_mapIndexed(
+            _curry(2, (arg: Expr, i: number) => {
+              const $match$ = _tuple(arg, _Array_get(i, arities));
+              if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "Some") {
+                const [{ params, body, span: sp }, { value: n }] = $match$ as [
+                  Extract<[Expr, Option<number>][0], { _tag: "ELambda" }>,
+                  Extract<[Expr, Option<number>][1], { _tag: "Some" }>,
+                ];
+                if (n > 0 && localFn(params, body, sp).arity === n) {
+                  return [spanKey(sp)];
+                }
+              }
+              return [] as string[];
+            }),
+            args,
+          ),
+        ),
+      _Map_get(name, hosts),
+    );
+  }
+  return [] as string[];
 };
 export const PfCall = (_0: Expr): PipeForm => ({ _tag: "PfCall", _0 });
 export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
