@@ -6,6 +6,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { builtinTypeDecls } from "../ast/ctors.mochi"
 import { hostArity } from "../ast/externs.mochi"
+import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases.mochi"
 import { externModuleDts } from "../codegen/ts-externs.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
@@ -203,22 +204,25 @@ let externBindingsInto = (stmts, path, env, acc) =>
     )
 
 // One module's TypeScript, with the `import type` lines its text turned out to
-// need. `aliases` holds the dependencies' too: inference expands record aliases to
-// rows, so without them an imported type prints inline.
-let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
+// need. `names` holds the aliases and the shapes of the modules before it too:
+// inference expands record aliases to rows, so without them an imported type prints
+// inline. The declarations of the module read only its own scope.
+let emitTs = (m, names, owners, runtimeImport, opts: Compile.Opts) =>
   let stmts = m.loaded.stmts in
   let body = emitTsModule(
     withoutTypeImports(m),
+    m.program,
     // A bare name declared twice stays only for the module whose own alias is the
     // nullary record (ADR 0106).
-    {
-      ...m.program,
-      aliases: aliasesForTs(
-        aliases,
+    aliasNamesFrom(
+      m.program.stmts,
+      aliasesForTs(
+        names.aliases,
         scopeAliases(stmts, noQuals, m.imports.named),
         owners.dupNames
-      )
-    },
+      ),
+      names.shapes
+    ),
     m.keys,
     runtimeImport,
     opts.docs,
@@ -263,14 +267,20 @@ let externOutputs = (externs, typeOwner) =>
 /// emitTsGraph : [Typed] -> string -> Opts -> [ModuleOutput]
 /// Each module's TypeScript at its `.mochi` path (the writer swaps the extension),
 /// then the extern sidecars, which already carry their own.
+///
+/// The names that a module can print grow with the graph, but the shape of an alias
+/// does not change after its own module, so each module adds only its own shapes
+/// (ADR 0288).
 export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
   let owners = typeOwnerOf(mods) in
   let done = mods
     |> Array.reduce(
       (st, m) =>
         let aliases = mergeMap(m.program.aliases, st.aliases) in
+        let shapes = mergeMap(aliasShapes(m.program.aliases), st.shapes) in
           {
             aliases,
+            shapes,
             externs: externBindingsInto(
               m.loaded.stmts,
               m.loaded.path,
@@ -280,11 +290,11 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
             outputs: Array.append(
               {
                 path: m.loaded.path,
-                js: emitTs(m, aliases, owners, runtimeImport, opts)
+                js: emitTs(m, { aliases, shapes }, owners, runtimeImport, opts)
               },
               st.outputs
             )
           },
-      { aliases: #{}, externs: #{}, outputs: [] }
+      { aliases: #{}, shapes: #{}, externs: #{}, outputs: [] }
     ) in
     done.outputs ++ externOutputs(done.externs, owners.owner)

@@ -38,7 +38,6 @@ import * as Ast from "../ast/ast";
 import { children, stmtExprs } from "../ast/walk";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { codegenWith, runtimeDepNames } from "./codegen";
-import { aliasNames } from "./ts-aliases";
 import { typeDeclsTs } from "./ts-decls";
 import { tsGenOpts } from "./ts-hooks";
 import { builtinTypesUsed } from "./ts-names";
@@ -103,8 +102,9 @@ const importLine = (keyword: string, names: string[], from: string): string =>
     : `${keyword} { ${_Str_join(", ", _Array_sort(names))} } from "${from}";`;
 /**
  * One module as TypeScript. `typed` is what inference returns for it: `env`,
- * `types`, `letParams` and the record `aliases` in scope. `ctorKeys` has the
- * field keys of the constructors that it imports.
+ * `types`, `letParams` and the record `aliases` in scope. `recs` is the index of
+ * the record names that can print (`aliasNames`). `ctorKeys` has the field keys of
+ * the constructors that it imports.
  *
  * The builtin variants and `_Curry` are types in the runtime, so they have their
  * own `import type` line (ADR 0093).
@@ -117,12 +117,13 @@ export const emitTsModule: <A, B, C>(
     types: ({ span: SpanAt; ty: Ty } & A)[];
     letParams: ({ span: SpanAt; ty: Ty } & B)[];
   } & C,
+  recs: Map<string, string>,
   ctorKeys: Map<string, string[]>,
   runtimeImport: string,
   docs: boolean,
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => string = _curry(
-  6,
+  7,
   <A, B, C>(
     stmts: Stmt[],
     typed: {
@@ -131,12 +132,12 @@ export const emitTsModule: <A, B, C>(
       types: ({ span: SpanAt; ty: Ty } & A)[];
       letParams: ({ span: SpanAt; ty: Ty } & B)[];
     } & C,
+    recs: Map<string, string>,
     ctorKeys: Map<string, string[]>,
     runtimeImport: string,
     docs: boolean,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
   ) => {
-    const recs: Map<string, string> = aliasNames(stmts, typed.aliases);
     const header: string = _Str_join(
       "\n",
       typeDeclsTs(stmts, (te: TypeExpr) => te, docs, typed.aliases, recs),

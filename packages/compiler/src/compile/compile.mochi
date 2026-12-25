@@ -21,6 +21,7 @@ import { callerOpCollisions, codegenWith } from "../codegen/codegen.mochi"
 import * as Plugins from "../extensions/plugin.mochi"
 import * as Errors from "../infer/infer-err.mochi"
 import { helperType } from "../codegen/ts-externs.mochi"
+import { aliasNames } from "../codegen/ts-aliases.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
 import { showType } from "../infer/types.mochi"
@@ -326,6 +327,7 @@ let noImportedKeys : Map<string, [string]> = #{}
 export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
   stmts->emitTsModule(
     r,
+    aliasNames(stmts, r.aliases),
     noImportedKeys,
     runtimeImport,
     opts.docs,

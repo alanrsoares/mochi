@@ -42,16 +42,31 @@ let bareName = name =>
   let parts = Str.split(".", name) in
     Option.unwrapOr(name, Array.get(Array.length(parts) - 1, parts))
 
-/// `(shape, bare name)` of each nullary record alias in scope, by sorted key. An
-/// alias with parameters matches a row only up to substitution, which
-/// `schemeRender` does (ADR 0106).
-let namedShapes = (aliases: Map<string, Schemes.AliasInfo>) =>
-  Array.sort(Map.keys(aliases))
-    |> Array.flatMap(key => switch Map.get(key, aliases) {
-      | Some({ params: [], fields, expr: None }) when Array.length(fields) > 0 => switch shapeOf(fields, aliases) {
-          | Some(shape) => [(shape, bareName(key))]
-          | None => []
-        }
+/// The shape of each alias in one module's scope, or `None` for an alias that is
+/// not a nullary record. An alias with parameters matches a row only up to
+/// substitution, which `schemeRender` does (ADR 0106). A `None` stays in the map:
+/// when a graph merges the scopes, it must replace the shape of an earlier module.
+export let aliasShapes = (aliases: Map<string, Schemes.AliasInfo>) =>
+  Map.fromEntries(
+    Map.keys(aliases)
+      |> map(key =>
+        (
+          key,
+          switch Map.get(key, aliases) {
+            | Some({ params: [], fields, expr: None }) when Array.length(fields) > 0 => shapeOf(
+                fields,
+                aliases
+              )
+            | _ => None
+          }
+        ))
+  )
+
+/// `(shape, bare name)` of each alias that has a shape, by sorted key.
+let namedShapes = (shapes: Map<string, Option<string>>) =>
+  Array.sort(Map.keys(shapes))
+    |> Array.flatMap(key => switch Map.get(key, shapes) {
+      | Some(Some(shape)) => [(shape, bareName(key))]
       | _ => []
     })
 
@@ -85,7 +100,11 @@ let localRecordNames = stmts =>
 /// Where the name also belongs to an alias with parameters, another alias of the
 /// same shape prints, or else the row prints.
 export let aliasNames = (stmts, aliases: Map<string, Schemes.AliasInfo>) =>
-  let shapes = namedShapes(aliases) in
+  aliasNamesFrom(stmts, aliases, aliasShapes(aliases))
+
+/// `aliasNames` for a caller that has the `aliasShapes` of the aliases already.
+export let aliasNamesFrom = (stmts, aliases: Map<string, Schemes.AliasInfo>, aliasShape: Map<string, Option<string>>) =>
+  let shapes = namedShapes(aliasShape) in
   let ambiguous = parameterizedNames(aliases) in
   let local = localRecordNames(stmts) in
   let safe = Map.fromEntries(
