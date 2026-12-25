@@ -1,0 +1,44 @@
+/// Directions, distances and chance. A direction is a vector of length 1, and a turn is one
+/// too, so the rules need no sine: only `+`, `*`, `/` and `sqrt`, which give the same bits in
+/// each engine. So a seed and the inputs give the same game everywhere.
+import { Vec2, v2 } from "mochi:gpu"
+
+export let width = 1280
+export let height = 720
+export let middle : Vec2 = { x: width / 2, y: height / 2 }
+/// Enemies come in from this far outside the field, and no object is farther out.
+export let margin = 48
+
+export let inside = (more: number, at: Vec2) =>
+  at.x >= -more && at.x <= width + more && at.y >= -more && at.y <= height + more
+
+let between = (low: number, high: number, n: number) => max(low, min(high, n))
+
+/// The nearest point of the field, or of the field with an edge of `more`.
+export let hold = (more: number, at: Vec2) =>
+  v2(between(-more, width + more, at.x), between(-more, height + more, at.y))
+
+export let size = (v: Vec2) => sqrt(v.x * v.x + v.y * v.y)
+
+/// The direction of `v`, or `other` when `v` has none.
+export let directionOr = (other: Vec2, v: Vec2) =>
+  let long = size(v) in long < 0.0001 ? other : v2(v.x / long, v.y / long)
+
+export let toward = (from: Vec2, to: Vec2) => directionOr(v2(1, 0), to - from)
+
+/// `v` turned by the direction `by`: `v2(0, 1)` is a quarter turn.
+export let turn = (by: Vec2, v: Vec2) =>
+  v2(v.x * by.x - v.y * by.y, v.x * by.y + v.y * by.x)
+
+/// Are the middles of two circles nearer than `reach`?
+export let isNear = (reach: number, a: Vec2, b: Vec2) =>
+  let dx = a.x - b.x in let dy = a.y - b.y in dx * dx + dy * dy < reach * reach
+
+/// The number after `seed` in a row that looks random (MINSTD).
+export let roll = (seed: number) => seed * 48271 % 2147483647
+
+/// A number of the row as a chance: from 0 to 1.
+export let chance = (seed: number) => seed / 2147483647
+
+/// Any whole number as the start of a row.
+export let seedOf = (n: number) => roll(roll(abs(floor(n)) % 2147483646 + 1))

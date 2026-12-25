@@ -63,6 +63,7 @@
     "packages": [
       "apps/*",
       "packages/*",
+      "examples/dango-swarm",
       "examples/flappy-mochi",
       "examples/snake"
     ],

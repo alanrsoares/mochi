@@ -1,0 +1,15 @@
+{
+  "name": "@mochi/example-dango-swarm",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "bench": "bun ../../scripts/bench-swarm.ts"
+  },
+  "dependencies": {
+    "@mochi/web": "workspace:*"
+  },
+  "devDependencies": {
+    "@mochi/test": "workspace:*"
+  }
+}
