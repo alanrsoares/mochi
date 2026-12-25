@@ -23,6 +23,8 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_flatMap,
+  _Map_fromEntries,
   _Map_get,
   _Map_has,
   _Map_keys,
@@ -100,147 +102,49 @@ const obligateBuiltin: <A, B, C>(
         ? { ...sc, ord: sc.vars, ordRows: sc.rvars }
         : sc,
 );
-const seedBuiltinsFrom = (
-  keys: string[],
-  builtins: Map<string, Ty>,
-  env: Map<string, Scheme>,
-  st: St,
-): Map<string, Scheme> => {
-  const $match = keys;
-  if ($match.length === 0) {
-    return env;
-  }
-  if ($match.length >= 1) {
-    const [n, ...rest] = $match;
-    const $match$ = _Map_get(n, builtins);
-    switch ($match$._tag) {
-      case "Some": {
-        const { value: t } = $match$;
-        return seedBuiltinsFrom(
-          rest,
-          builtins,
-          _Map_set(n, obligateBuiltin(n, generalize(env, t, st, true)), env),
-          st,
-        );
-      }
-      case "None": {
-        return seedBuiltinsFrom(rest, builtins, env, st);
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
-    }
-  }
-  throw new Error("non-exhaustive match");
-};
-const seedBuiltins = (
-  builtins: Map<string, Ty>,
-  env: Map<string, Scheme>,
-  st: St,
-): Map<string, Scheme> => seedBuiltinsFrom(_Map_keys(builtins), builtins, env, st);
-const seedNsMembersFrom: <A, B, C>(
-  keys: A[],
-  members: Map<A, Ty>,
-  env: Map<B, { ty: Ty; rvars: number[]; vars: number[] } & C>,
-  st: St,
-  acc: Map<A, Scheme>,
-) => Map<A, Scheme> = _curry(
-  5,
-  <A, B, C>(
-    keys: A[],
-    members: Map<A, Ty>,
-    env: Map<B, { ty: Ty; rvars: number[]; vars: number[] } & C>,
-    st: St,
-    acc: Map<A, Scheme>,
-  ) => {
-    const $match = keys;
-    if ($match.length === 0) {
-      return acc;
-    }
-    if ($match.length >= 1) {
-      const [m, ...rest] = $match;
-      const $match$ = _Map_get(m, members);
-      switch ($match$._tag) {
-        case "Some": {
-          const { value: t } = $match$;
-          return seedNsMembersFrom(
-            rest,
-            members,
-            env,
-            st,
-            _Map_set(m, generalize(env, t, st, true), acc),
-          );
+/**
+ * The scope for a type of the prelude or an extern. Each entry that is there is closed, so
+ * `generalize` gets none: a walk of them for each type is slow.
+ */
+const closedScope: Map<string, Scheme> = new Map<string, Scheme>();
+const mapEntries: <A, B, C>(f: (a: A, b: B) => C, m: Map<A, B>) => Map<A, C> = _curry(
+  2,
+  <A, B, C>(f: (a: A, b: B) => C, m: Map<A, B>) =>
+    _Map_fromEntries(
+      _Array_flatMap((k: A) => {
+        const $match = _Map_get(k, m);
+        switch ($match._tag) {
+          case "Some": {
+            const { value: v } = $match;
+            return [_tuple(k, f(k, v))];
+          }
+          case "None": {
+            return [] as [A, C][];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
         }
-        case "None": {
-          return seedNsMembersFrom(rest, members, env, st, acc);
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
-      }
-    }
-    throw new Error("non-exhaustive match");
-  },
+      }, _Map_keys(m)),
+    ),
 );
-const seedNsFrom: <A, B, C, D>(
-  nsNames: A[],
-  namespaces: Map<A, Map<B, Ty>>,
-  env: Map<C, { ty: Ty; rvars: number[]; vars: number[] } & D>,
-  st: St,
-  acc: Map<A, Map<B, Scheme>>,
-) => Map<A, Map<B, Scheme>> = _curry(
-  5,
-  <A, B, C, D>(
-    nsNames: A[],
-    namespaces: Map<A, Map<B, Ty>>,
-    env: Map<C, { ty: Ty; rvars: number[]; vars: number[] } & D>,
-    st: St,
-    acc: Map<A, Map<B, Scheme>>,
-  ) => {
-    const $match = nsNames;
-    if ($match.length === 0) {
-      return acc;
-    }
-    if ($match.length >= 1) {
-      const [nsName, ...rest] = $match;
-      const $match$ = _Map_get(nsName, namespaces);
-      switch ($match$._tag) {
-        case "Some": {
-          const { value: members } = $match$;
-          return seedNsFrom(
-            rest,
-            namespaces,
-            env,
-            st,
-            _Map_set(
-              nsName,
-              seedNsMembersFrom(_Map_keys(members), members, env, st, new Map<B, Scheme>()),
-              acc,
-            ),
-          );
-        }
-        case "None": {
-          return seedNsFrom(rest, namespaces, env, st, acc);
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
-      }
-    }
-    throw new Error("non-exhaustive match");
-  },
-);
-const seedNs: <A, B, C, D>(
-  namespaces: Map<A, Map<B, Ty>>,
-  env: Map<C, { ty: Ty; rvars: number[]; vars: number[] } & D>,
-  st: St,
-) => Map<A, Map<B, Scheme>> = _curry(
-  3,
-  <A, B, C, D>(
-    namespaces: Map<A, Map<B, Ty>>,
-    env: Map<C, { ty: Ty; rvars: number[]; vars: number[] } & D>,
-    st: St,
-  ) => seedNsFrom(_Map_keys(namespaces), namespaces, env, st, new Map<A, Map<B, Scheme>>()),
+const seedBuiltins = (builtins: Map<string, Ty>, st: St): Map<string, Scheme> =>
+  mapEntries(
+    _curry(2, (name: string, t: Ty) => obligateBuiltin(name, generalize(closedScope, t, st, true))),
+    builtins,
+  );
+const seedNs: <A, B>(namespaces: Map<A, Map<B, Ty>>, st: St) => Map<A, Map<B, Scheme>> = _curry(
+  2,
+  <A, B>(namespaces: Map<A, Map<B, Ty>>, st: St) =>
+    mapEntries(
+      _curry(2, (_: A, members: Map<B, Ty>) =>
+        mapEntries(
+          _curry(2, (_: B, t: Ty) => generalize(closedScope, t, st, true)),
+          members,
+        ),
+      ),
+      namespaces,
+    ),
 );
 const seedNsImportsFrom: <A, B>(aliases: A[], nsImports: Map<A, B>, ns: Map<A, B>) => Map<A, B> =
   _curry(3, <A, B>(aliases: A[], nsImports: Map<A, B>, ns: Map<A, B>) => {
@@ -484,7 +388,7 @@ const registerExternsFrom = (
         const { name, nameSpan, params, typeExpr, doc } = $match$;
         return (([vars, st0]: [Map<string, Ty>, St]) =>
           (([t, , st1]: [Ty, Map<string, Ty>, St]) => {
-            const sc: Scheme = generalize(env, t, st1, false);
+            const sc: Scheme = generalize(closedScope, t, st1, false);
             return registerExternsFrom(
               rest,
               aliasMap,
@@ -921,7 +825,7 @@ const initialCtx$ = (
   }[],
 ): [Ctx, St] => {
   const st0: St = mkSt(1000);
-  const ops: Map<string, Scheme> = seedBuiltins(builtins, new Map<string, Scheme>(), st0);
+  const ops: Map<string, Scheme> = seedBuiltins(builtins, st0);
   const aliasMap: Map<string, AliasInfo> = scopeAliases(stmts, imports.quals, imports.named);
   return (([env1, st1]: [Map<string, Scheme>, St]) =>
     (([env2, st2]: [Map<string, Scheme>, St]) =>
@@ -931,7 +835,7 @@ const initialCtx$ = (
           {
             env: seedImportsFrom(_Map_keys(imports.values), imports.values, env3),
             open: open,
-            ns: seedNsImports(imports.namespaces, seedNs(namespaces, ops, st0)),
+            ns: seedNsImports(imports.namespaces, seedNs(namespaces, st0)),
             aliasMap: aliasMap,
             plugins: plugins,
             ops: ops,

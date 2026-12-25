@@ -53,63 +53,32 @@ let obligateBuiltin = (name, sc) =>
     ? { ...sc, ord: sc.vars, ordRows: sc.rvars }
     : sc
 
-let seedBuiltinsFrom = (keys, builtins, env, st: Types.St) => switch keys {
-  | [] => env
-  | [n, ...rest] => switch Map.get(n, builtins) {
-      | Some(t) => seedBuiltinsFrom(
-          rest,
-          builtins,
-          Map.set(n, obligateBuiltin(n, generalize(env, t, st, true)), env),
-          st
-        )
-      | None => seedBuiltinsFrom(rest, builtins, env, st)
-    }
-}
+/// The scope for a type of the prelude or an extern. Each entry that is there is closed, so
+/// `generalize` gets none: a walk of them for each type is slow.
+let closedScope : Map<string, Schemes.Scheme> = #{}
 
-// Builtins are generalized, not monomorphic: a prelude type carrying type
-// vars (`map : (a -> b) -> [a] -> [b]`) becomes a scheme that instantiates
-// fresh at each use site. Monomorphic builtins (`add : number -> ...`) have
-// no free vars, so generalizing them is a no-op.
-let seedBuiltins = (builtins, env, st: Types.St) =>
-  seedBuiltinsFrom(Map.keys(builtins), builtins, env, st)
+let mapEntries = (f, m) =>
+  Map.keys(m)
+    |> Array.flatMap(k => switch Map.get(k, m) {
+      | Some(v) => [(k, f(k, v))]
+      | None => []
+    })
+    |> Map.fromEntries
 
-let seedNsMembersFrom = (keys, members, env, st: Types.St, acc) => switch keys {
-  | [] => acc
-  | [m, ...rest] => switch Map.get(m, members) {
-      | Some(t) => seedNsMembersFrom(
-          rest,
-          members,
-          env,
-          st,
-          Map.set(m, generalize(env, t, st, true), acc)
-        )
-      | None => seedNsMembersFrom(rest, members, env, st, acc)
-    }
-}
+// The prelude's types become schemes, so each use site instantiates them fresh.
+let seedBuiltins = (builtins, st: Types.St) =>
+  mapEntries(
+    (name, t) => obligateBuiltin(name, generalize(closedScope, t, st, true)),
+    builtins
+  )
 
-let seedNsFrom = (nsNames, namespaces, env, st: Types.St, acc) => switch nsNames {
-  | [] => acc
-  | [nsName, ...rest] => switch Map.get(nsName, namespaces) {
-      | Some(members) => seedNsFrom(
-          rest,
-          namespaces,
-          env,
-          st,
-          Map.set(
-            nsName,
-            seedNsMembersFrom(Map.keys(members), members, env, st, #{}),
-            acc
-          )
-        )
-      | None => seedNsFrom(rest, namespaces, env, st, acc)
-    }
-}
-
-// qualified-namespace members (`List.map`, ...): generalize each like a
-// builtin, so a use site instantiates it fresh. Generalized against the env that
-// holds only the builtins.
-let seedNs = (namespaces, env, st: Types.St) =>
-  seedNsFrom(Map.keys(namespaces), namespaces, env, st, #{})
+// The members of the qualified namespaces (`List.map`, ...).
+let seedNs = (namespaces, st: Types.St) =>
+  mapEntries(
+    (_, members) =>
+      mapEntries((_, t) => generalize(closedScope, t, st, true), members),
+    namespaces
+  )
 
 // `import * as Alias` namespaces (ADR 0002): each alias's members are
 // already-generalized Schemes (published by the dep module), so they overlay
@@ -236,7 +205,7 @@ let registerExternsFrom = (stmts, aliasMap: Map<string, Schemes.AliasInfo>, env,
           aliasMap,
           Set.fromArray([])
         ) in
-        let sc = generalize(env, t, st1, false) in
+        let sc = generalize(closedScope, t, st1, false) in
           registerExternsFrom(
             rest,
             aliasMap,
@@ -262,7 +231,7 @@ let seedImportsFrom = (keys, imports, env) => switch keys {
 /// The context and the state in which the module's `let`s are inferred.
 export let initialCtx = (stmts, builtins, namespaces, open, imports: ModuleImports, plugins) =>
   let st0 = mkSt(1000) in
-  let ops = seedBuiltins(builtins, #{}, st0) in
+  let ops = seedBuiltins(builtins, st0) in
   let aliasMap = scopeAliases(stmts, imports.quals, imports.named) in
   let (env1, st1) = registerUserCtorsFrom(stmts, aliasMap, ops, st0) in
   let (env2, st2) = registerBuiltinCtorsFrom(
@@ -277,7 +246,7 @@ export let initialCtx = (stmts, builtins, namespaces, open, imports: ModuleImpor
       {
         env: seedImportsFrom(Map.keys(imports.values), imports.values, env3),
         open,
-        ns: seedNsImports(imports.namespaces, seedNs(namespaces, ops, st0)),
+        ns: seedNsImports(imports.namespaces, seedNs(namespaces, st0)),
         aliasMap,
         plugins,
         ops,
