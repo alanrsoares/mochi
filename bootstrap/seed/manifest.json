@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "9895f77363293b71d8a6b17d11506bc4622c6c74",
+  "sourceRevision": "0767f4eea6588c4349e187d6602432778a416e2d",
   "emitted": {
     "compile-host-types.d.ts": "52fd210a1f6972ea515a29219dc5db387f385bbc573646ef4729028447c722aa",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -23,8 +23,8 @@
     "packages/compiler/src/check/symbols.ts": "dfd0b129c53e61778bba5ac2c7f9a3dbb38d9a964b1c7df2c1c2647a267bb308",
     "packages/compiler/src/check/type-rules.ts": "1baf414108ccd6ae09e95e5c7e1e60aa4fe484801d9c78aa69957192e8e53b4b",
     "packages/compiler/src/check/usefulness.ts": "ac86ea88ad811b08809323ef6e4f481a864c0f3f3a82705322e9e44b7144f80d",
-    "packages/compiler/src/codegen/codegen.ts": "5fa1f72b382b1dc3a72cec79b70e6d60724d9372b180237f7d9c856d1fedf08d",
-    "packages/compiler/src/codegen/decls.ts": "c29068373f169cbe7b05a385cb881c2e8f8f87de28d6a3a9b588a1e0ab8ab92e",
+    "packages/compiler/src/codegen/codegen.ts": "4cd0afae49f1e95624350b0ef5ee025140eb8ba3939b838ea70695339ba16d8c",
+    "packages/compiler/src/codegen/decls.ts": "3aab9daf5e7706d5e2531d380ffbfb11ff9b7e3601844f59ad7d0e9639a9297e",
     "packages/compiler/src/codegen/expr.ts": "9561f94660f4cadd06c8ff13cf8731db4ed30d21d587f1ac36025f5c3bf78ebf",
     "packages/compiler/src/codegen/forms.ts": "4bab1a7be3487541b984c980a332f3e5f7671d11146d7e8a8c802e8657420693",
     "packages/compiler/src/codegen/gen-ctx.ts": "7a68b94e774468c817cfa94f8f5682c349e1c808ebe635a3a2de62986130b9cf",
@@ -161,8 +161,8 @@
     "packages/compiler/src/check/symbols.ts": "d082ca7b1b1bc6ab84f8e444985a923d3f622f5dabf8b0df2f662bcbfcc3ebc6",
     "packages/compiler/src/check/type-rules.ts": "588daec0d1528f3992abceb7299b18063e201a548f8a14ed4cfd88633848a121",
     "packages/compiler/src/check/usefulness.ts": "a3658357778aa63bd06c02dcc4b540398961f0004aff87184858e542c205e2a0",
-    "packages/compiler/src/codegen/codegen.ts": "6d8dda516aa1d1f3195c80f9c2a33f012f6a5bc0690f4e3c66cd5187e974d99d",
-    "packages/compiler/src/codegen/decls.ts": "365593e98450b4e3f8e4afe05323abcffe6149cbf192ffa70c4cb67c8783cac2",
+    "packages/compiler/src/codegen/codegen.ts": "0449cf04e8c3c0e2f9d4a7d5cc9a6b0a50707c6fda7f5456ce5539df5a48870f",
+    "packages/compiler/src/codegen/decls.ts": "08e8aec47f74fce967fe6ecc7d7d1b73f2bf5845f897ae81af02e20bedc3e045",
     "packages/compiler/src/codegen/expr.ts": "9e2a0f97bc2d8013c1ce9a9b4c1a2bf9c3857e162e8d5398790802572a4da25a",
     "packages/compiler/src/codegen/forms.ts": "4e9d1817a252b12da961afef7a67729c5ab1501ec8c07f6f5bc6c884f0c8b8a3",
     "packages/compiler/src/codegen/gen-ctx.ts": "696e72242c1c25dccbaf6dfa461b37284c5c3fab849627fe9e2d3c0f5e8cdca1",

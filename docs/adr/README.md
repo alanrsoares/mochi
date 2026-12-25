@@ -325,6 +325,7 @@ What else was on the table and why not.
 | [0291](0291-a-vertex-shader-is-a-function-to-a-record.md) | A vertex shader is a function to a record | Accepted |
 ||||||| parent of 05440e38 (wip adr)
 | [0292](0292-a-record-spread-can-add-fields.md) | A record spread can add fields | Accepted |
+| [0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) | A complete call of an extern goes to the host | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

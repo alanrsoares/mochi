@@ -3101,7 +3101,7 @@ describe("JSX and callbacks cross to JS (ADR 0228)", () => {
     const ex = new WebAssembly.Instance(mod, imports).exports as Record<string, AnyFn>;
     const js = compileAndEval(src.replaceAll("export let", "let"), name, {
       $h: h,
-      $twice: imports["app:host"].twice,
+      twice: imports["app:host"].twice,
     }) as AnyFn;
     return [ex[name]?.(...args), js(...args)];
   };

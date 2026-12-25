@@ -27,9 +27,7 @@ extern Date : number -> a = new "Date"`;
   const out = js(src);
   expect(out).toContain('const random = globalThis["Math"]["random"]?.bind(globalThis["Math"]);');
   expect(out).toContain('const getName = ($receiver) => $receiver["name"];');
-  expect(out).toContain(
-    'const setName = _curry(2, ($receiver, $value) => ($receiver["name"] = $value));',
-  );
+  expect(out).toContain('const setName = ($receiver, $value) => ($receiver["name"] = $value);');
   expect(out).toContain('const trim = ($receiver) => $receiver["trim"]();');
   expect(out).toContain('const Date = _curry(1, ($a0) => new globalThis["Date"]($a0));');
   expect(unwrapOk(format(src))).toBe(`${src}\n`);
@@ -40,16 +38,16 @@ const TICK = `extern tick : (() -> ()) -> number -> (() -> ()) = "./fx" "tick"\n
 
 test("a host that returns a function runs at its last real argument", () => {
   const log: string[] = [];
-  const $tick = (f: () => void, ms: number) => {
+  const tick = (f: () => void, ms: number) => {
     log.push(`start ${ms}`);
     f();
     return () => log.push("stop");
   };
-  expect(js(TICK)).toContain("const tick = _curry(2, $tick);");
-  compileAndEval(`${TICK}let r = tick(() => (), 100)`, "r", { $tick });
+  expect(js(`export ${TICK}`)).toContain("const tick = _curry(2, $tick);");
+  compileAndEval(`${TICK}let r = tick(() => (), 100)`, "r", { tick });
   expect(log).toEqual(["start 100"]);
-  compileAndEval(`${TICK}let r = tick(() => ())(100)()`, "r", { $tick });
-  compileAndEval(`${TICK}let r = tick(() => (), 100, ())`, "r", { $tick });
+  compileAndEval(`${TICK}let r = tick(() => ())(100)()`, "r", { $tick: tick });
+  compileAndEval(`${TICK}let r = tick(() => (), 100, ())`, "r", { $tick: tick });
   expect(log.slice(1)).toEqual(["start 100", "stop", "start 100", "stop"]);
 });
 
@@ -118,9 +116,7 @@ let point = vector3(1, 2, 3)
 let moved = setVector3(point, 4, 5, 6)`;
   const out = js(src);
   expect(out).toContain('import { Vector3 as $vector3 } from "three";');
-  expect(out).toContain(
-    "const vector3 = _curry(3, ($a0, $a1, $a2) => new $vector3($a0, $a1, $a2));",
-  );
+  expect(out).toContain("const vector3 = ($a0, $a1, $a2) => new $vector3($a0, $a1, $a2);");
   expect(isErr(compile(`${src}\nlet wrong = setVector3(quaternion(), 1, 2, 3)`))).toBe(true);
   expect(unwrapOk(format(src))).toBe(`${src}\n`);
   const targets = unwrapOk(compileTargets(src));
@@ -148,10 +144,8 @@ test("get_index and set_index emit bracket access", () => {
 extern put : [number] -> number -> number -> number = set_index
 let xs = [1, 2, 3]
 let r = [at(xs, 1), put(xs, 0, 9), at(xs, 0)]`;
-  expect(js(src)).toContain("const at = _curry(2, ($receiver, $key) => $receiver[$key]);");
-  expect(js(src)).toContain(
-    "const put = _curry(3, ($receiver, $key, $value) => ($receiver[$key] = $value));",
-  );
+  expect(js(src)).toContain("const at = ($receiver, $key) => $receiver[$key];");
+  expect(js(src)).toContain("const put = ($receiver, $key, $value) => ($receiver[$key] = $value);");
   expect(compileAndEval(src, "r")).toEqual([2, 9, 9]);
   expect(unwrapOk(format(src))).toBe(`${src}\n`);
   expect(unwrapOk(compileTargets(src)).ts).toContain("$receiver[$key]");
@@ -268,14 +262,14 @@ test("a differently-named export emits an aliased import", () => {
 });
 
 test("multi-arg extern import is _curry-wrapped", () => {
-  const out = js(`extern draw : string -> string -> number = "./u.js" "draw"`);
+  const out = js(`extern draw : string -> string -> number = "./u.js" "draw"\nlet r = draw("a")`);
   expect(out).toContain('import { draw as $draw } from "./u.js";');
   expect(out).toContain("const draw = _curry(2, $draw);");
   expect(out).toContain("const _curry =");
 });
 
 test("aliased multi-arg extern still wraps under the surface name", () => {
-  const out = js(`extern paint : string -> string -> number = "./u.js" "draw"`);
+  const out = js(`extern paint : string -> string -> number = "./u.js" "draw"\nlet r = paint("a")`);
   expect(out).toContain('import { draw as $paint } from "./u.js";');
   expect(out).toContain("const paint = _curry(2, $paint);");
 });
