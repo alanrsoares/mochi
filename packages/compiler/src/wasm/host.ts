@@ -8,14 +8,16 @@
 // conventions (ADR 0216) import from `mochi:<kind>:<target>`, and
 // `wasmImports` makes each from its module name, as the JS backend's
 // `genExtern` does. A `new "pkg" "C"` imports `C` from `mochi:new:pkg`: the
-// host loads `pkg` and gives `newImports` of it.
+// host loads `pkg` and gives `newImports` of it. An extern with `try`, `nullable`
+// or `curried` (ADR 0293) imports from `mochi:<words>:<module>`, and
+// `wasmImports` applies the words to the host that `<module>` names.
 // Bun and Node compile it with `wasmCompileOptions`, so the engine supplies the
 // builtins and the literals. A host that cannot pass compile options, such as
 // a Cloudflare Worker that imports a precompiled module, gets the same values
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
 import { preludeJsDefs, runtimeDeps } from "../prelude/js-defs.gen.ts";
-import { _compare, _Task_all, _Task_race, eq, Ok, show } from "../prelude/runtime.ts";
+import { _compare, _opt, _Task_all, _Task_race, _try, eq, Ok, show } from "../prelude/runtime.ts";
 
 // JSPI (ADR 0215): TypeScript's lib does not declare it yet.
 type Jspi = {
@@ -81,6 +83,38 @@ const externImport = (module: string, name: string): AnyFn | undefined => {
   }
 };
 
+/**
+ * The import `mochi:<words>:<base>`, or `undefined` when its module is not in
+ * `hosts` or has no such name. A `try` holds the read of a global too, because a
+ * read of `localStorage` can throw.
+ */
+const wordedImport = (
+  { module, name, kind }: WebAssembly.ModuleImportDescriptor,
+  hosts: WebAssembly.Imports,
+): unknown => {
+  const [, list = "", base = ""] = /^mochi:([a-z ]+):(.*)$/s.exec(module) ?? [];
+  const words = list.split(" ");
+  if (!words.some((w) => w === "try" || w === "nullable" || w === "curried")) return undefined;
+  const made = externImport(base, name);
+  const target = base.startsWith("mochi:global:") ? base.slice(13) : undefined;
+  if (made === undefined && target === undefined && !(name in (hosts[base] ?? {})))
+    return undefined;
+  const call = (args: unknown[]): unknown => {
+    const scope = (target === undefined ? hosts[base] : globalThis) as Obj;
+    const owner = target === undefined || name === "" ? scope : (scope[target] as Obj);
+    const host = made ?? owner[name === "" && target !== undefined ? target : name];
+    if (kind !== "function") return host;
+    return words.includes("curried") && args.length > 0
+      ? args.reduce((f, a) => (f as AnyFn)(a), host)
+      : (host as AnyFn).apply(owner, args);
+  };
+  const run = (...args: unknown[]): unknown => {
+    const value = () => (words.includes("nullable") ? _opt(call(args)) : call(args));
+    return words.includes("try") ? _try(value) : value();
+  };
+  return kind === "function" ? run : run();
+};
+
 /** The imports of `mochi:new:<pkg>` from `pkg`'s namespace: each class constructed. */
 export const newImports = (ns: object): WebAssembly.ModuleImports =>
   Object.fromEntries(
@@ -90,16 +124,21 @@ export const newImports = (ns: object): WebAssembly.ModuleImports =>
 /**
  * The import object for `mod`. Its one free reference is the runtime's
  * `show`, so a host that runs elsewhere (a Worker) embeds `wasmImportsSource`.
- * A program's externs from other modules are the host's to add.
+ * `hosts` has the modules of a program's other externs, by the name that each
+ * extern gives.
  */
-export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
+export const wasmImports = (
+  mod: WebAssembly.Module,
+  hosts: WebAssembly.Imports = {},
+): WebAssembly.Imports => {
   const literals: WebAssembly.ModuleImports = Object.create(null);
   const globals: WebAssembly.Imports = Object.create(null);
   for (const imp of WebAssembly.Module.imports(mod)) {
-    const made = externImport(imp.module, imp.name);
+    const made = externImport(imp.module, imp.name) ?? wordedImport(imp, hosts);
     if (made !== undefined) {
       globals[imp.module] ??= Object.create(null);
-      (globals[imp.module] as WebAssembly.ModuleImports)[imp.name] = made;
+      (globals[imp.module] as WebAssembly.ModuleImports)[imp.name] =
+        made as WebAssembly.ImportValue;
     }
     if (imp.module === "'")
       literals[imp.name] = new WebAssembly.Global({ value: "externref" }, imp.name);
@@ -207,6 +246,7 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       taskAll: (ts: JsTask[]) => _Task_all(ts as never),
       taskRace: (ts: JsTask[]) => _Task_race(ts as never),
     },
+    ...hosts,
   };
 };
 
@@ -230,7 +270,8 @@ const runtimeDefs = (names: readonly string[]): string => {
  * definitions it uses bound inside it, for a host that runs elsewhere (a Worker) to embed.
  */
 export const wasmImportsSource = `(() => {
-  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_Task_all", "_Task_race"])}
+  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_opt", "_try", "_Task_all", "_Task_race"])}
   const externImport = ${externImport.toString()};
+  const wordedImport = ${wordedImport.toString()};
   return ${wasmImports.toString()};
 })()`;

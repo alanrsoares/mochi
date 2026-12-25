@@ -98,7 +98,7 @@ export default async (imports) => {
   const response = await fetch(${url});
   if (!response.ok) throw new Error(\`cannot load \${response.url}: \${response.status}\`);
   const module = await WebAssembly.compile(await response.arrayBuffer(), wasmCompileOptions);
-  return WebAssembly.instantiate(module, { ...wasmImports(module), ...imports });
+  return WebAssembly.instantiate(module, wasmImports(module, imports));
 };
 `;
 

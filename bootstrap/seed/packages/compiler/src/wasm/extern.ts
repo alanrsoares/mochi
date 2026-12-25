@@ -46,7 +46,7 @@ import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
 import * as Context from "./context";
 import * as Boundary from "./boundary";
-import { arrowArity, conventionOf, hostArity } from "../ast/externs";
+import { arrowArity, conventionOf, hostArity, wordedModule } from "../ast/externs";
 import { freeRefs, paramBinds } from "../ast/names";
 import {
   RI32,
@@ -228,9 +228,26 @@ const inlineOp: <A, B, C>(
     return None as Option<number[]>;
   },
 );
+const writesCopy: <A>(words: A[], modName: string, ps: WasmXPos[]) => boolean = _curry(
+  3,
+  <A>(words: A[], modName: string, ps: WasmXPos[]) => {
+    const $match = _tuple(conventionOf(modName), ps);
+    if (
+      $match[0]._tag === "Some" &&
+      $match[0].value.word === "set" &&
+      $match[1].length >= 1 &&
+      $match[1][0]._tag === "XRep" &&
+      $match[1][0].rep._tag === "RRef"
+    ) {
+      return !eq(words, [] as A[]);
+    }
+    return false;
+  },
+);
 const externOf: <A>(
   name: string,
-  modName: string,
+  hostModule: string,
+  words: string[],
   imported: string,
   env: Map<string, Scheme>,
   tys: {
@@ -253,10 +270,11 @@ const externOf: <A>(
   },
   HookErr[]
 > = _curry(
-  6,
+  7,
   <A>(
     name: string,
-    modName: string,
+    hostModule: string,
+    words: string[],
     imported: string,
     env: Map<string, Scheme>,
     tys: {
@@ -268,6 +286,7 @@ const externOf: <A>(
     } & A,
     sp: SpanAt,
   ) => {
+    const modName: string = wordedModule(words, hostModule);
     const n: number = _Option_mapOr(0, (sc: Scheme) => arity(sc.ty), _Map_get(name, env));
     const pos: Option<[WasmXPos[], WasmXPos]> = _Option_flatMap(
       (sc: Scheme) =>
@@ -373,6 +392,25 @@ const externOf: <A>(
               },
               HookErr[]
             >;
+          }
+          if ($match$._tag === "None") {
+            if (writesCopy(words, hostModule, ps)) {
+              return unsupported(
+                `${_Str_join(" ", words)} extern '${name}' that sets a field of a record`,
+                sp,
+              ) as Result<
+                {
+                  name: string;
+                  params: WasmXPos[];
+                  result: WasmXPos;
+                  sig: WasmSig;
+                  imp: Option<WasmImport>;
+                  op: number[];
+                  val: Option<WasmImport>;
+                },
+                HookErr[]
+              >;
+            }
           }
           if ($match$._tag === "None") {
             if (converts(xSig(ps, r))) {
@@ -621,8 +659,8 @@ export const externsOf: <A, B, C, D>(
               return [
                 _tuple(
                   name,
-                  !eq(words, [] as string[])
-                    ? (unsupported(`${_Str_join(" ", words)} extern '${name}'`, sp) as Result<
+                  isJsOnly(modName)
+                    ? (unsupported(`meta or lazy extern '${name}'`, sp) as Result<
                         {
                           name: string;
                           params: WasmXPos[];
@@ -634,8 +672,11 @@ export const externsOf: <A, B, C, D>(
                         },
                         HookErr[]
                       >)
-                    : isJsOnly(modName)
-                      ? (unsupported(`meta or lazy extern '${name}'`, sp) as Result<
+                    : hostArity(modName, te) < arrowArity(te)
+                      ? (unsupported(
+                          `extern '${name}' whose host returns a function`,
+                          sp,
+                        ) as Result<
                           {
                             name: string;
                             params: WasmXPos[];
@@ -647,23 +688,7 @@ export const externsOf: <A, B, C, D>(
                           },
                           HookErr[]
                         >)
-                      : hostArity(modName, te) < arrowArity(te)
-                        ? (unsupported(
-                            `extern '${name}' whose host returns a function`,
-                            sp,
-                          ) as Result<
-                            {
-                              name: string;
-                              params: WasmXPos[];
-                              result: WasmXPos;
-                              sig: WasmSig;
-                              imp: Option<WasmImport>;
-                              op: number[];
-                              val: Option<WasmImport>;
-                            },
-                            HookErr[]
-                          >)
-                        : externOf(name, modName, imported, e, tys, sp),
+                      : externOf(name, modName, words, imported, e, tys, sp),
                 ),
               ];
             }

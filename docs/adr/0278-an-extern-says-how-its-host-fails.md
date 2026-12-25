@@ -54,7 +54,8 @@ module.
 
 - An extern without these words has the same emit as before.
 - The `.d.ts` of a host shows what the host itself returns, such as `string | null | undefined`.
-- WebAssembly reports these externs and `Task.fromPromise` as unsupported.
+- WebAssembly reports these externs and `Task.fromPromise` as unsupported. Since
+  [ADR 0293](0293-wasm-imports-carry-the-host-words.md) it compiles `try` and `nullable`.
 - `Task.fromPromise` does not give the signal of `Task.runWith` to its function. A host that
   can stop still needs a JavaScript function with a `Task` type.
 - TypeScript output has no `.d.ts` for a host that only a `lazy` extern names.

@@ -2112,13 +2112,8 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       37,
     ],
     [
-      'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
-      "curried extern 'add'",
-      0,
-    ],
-    [
-      'extern abs : number -> Option<number> = nullable "wasm" "abs"\nexport let f = (n: number) => do { abs(n); n }',
-      "nullable extern 'abs'",
+      'extern put : { a: number } -> number -> Result<number, HostError> = try set "a"\nexport let f = (n: number) => Result.isOk(put({ a: n }, 1))',
+      "try extern 'put' that sets a field of a record",
       0,
     ],
     [
@@ -2138,6 +2133,39 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       expect(result.error).toHaveLength(1);
       expect(result.error[0]?.message).toStartWith(`wasm: unsupported ${what}`);
       expect(result.error[0]?.start).toBe(start);
+    }
+  });
+});
+
+describe("the words before a host (ADR 0293)", () => {
+  const instance = (src: string, hosts?: WebAssembly.Imports) => {
+    const mod = new WebAssembly.Module(bytesOf(src));
+    return new WebAssembly.Instance(mod, wasmImports(mod, hosts)).exports as Record<string, AnyFn>;
+  };
+
+  test("a module or a name that the host does not give is a link error", () => {
+    const src =
+      'extern g : number -> Result<number, HostError> = try "app" "g"\nexport let f = (n: number) => Result.unwrapOr(-1, g(n))';
+    expect(instance(src, { app: { g: (n: number) => n + 1 } }).f?.(1)).toBe(2);
+    expect(() => instance(src)).toThrow();
+    expect(() => instance(src, { app: {} })).toThrow();
+  });
+
+  test("try holds the read of a global that throws", () => {
+    const src = `extern text : string -> Result<Option<string>, HostError> = try nullable global "mochiGuarded" "getItem"
+export let f = (k: string) => switch text(k) { | Ok(Some(v)) => v | Ok(None) => "none" | Err(e) => e.message }`;
+    const guard = (get: () => unknown) =>
+      Object.defineProperty(globalThis, "mochiGuarded", { configurable: true, get });
+    guard(() => {
+      throw new Error("denied");
+    });
+    try {
+      const { f } = instance(src);
+      expect(f?.("a")).toBe("denied");
+      guard(() => ({ getItem: (k: string) => (k === "a" ? "1" : null) }));
+      expect([f?.("a"), f?.("b")]).toEqual(["1", "none"]);
+    } finally {
+      Reflect.deleteProperty(globalThis, "mochiGuarded");
     }
   });
 });

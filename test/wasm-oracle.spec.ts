@@ -123,6 +123,12 @@ const exampleCases: Case[] = [
     entry: "main.mochi",
     names: ["circleArea", "rectArea", "unbox", "cornerSum"],
   },
+  {
+    id: "test/wasm-words",
+    dir: "test/wasm-words",
+    entry: "main.mochi",
+    names: ["news", "globals", "members", "values", "modules", "curried", "converted", "units"],
+  },
 ];
 
 const inline = (id: string, source: string, names: readonly string[] = ["out"]): Case => ({
@@ -940,15 +946,19 @@ const compare = async (
   let wasm: Observed;
   try {
     const mod = wasmModule(bytes);
-    const imports: WebAssembly.Imports = { ...wasmImports(mod) };
-    for (const imp of WebAssembly.Module.imports(mod))
-      if (dir !== undefined && imp.module.startsWith("."))
-        imports[imp.module] ??= (await import(join(dir, imp.module))) as WebAssembly.ModuleImports;
-      else if (dir !== undefined && imp.module.startsWith("mochi:new:") && imp.name !== "")
-        imports[imp.module] ??= newImports(
-          await import(Bun.resolveSync(imp.module.slice(10), dir)),
-        );
-    const exports = new WebAssembly.Instance(mod, imports).exports as Record<string, () => unknown>;
+    const hosts: WebAssembly.Imports = {};
+    for (const imp of WebAssembly.Module.imports(mod)) {
+      // The words before a host are in the module name (ADR 0293).
+      const from = imp.module.replace(/^mochi:(?:(?:try|nullable|curried) ?)+:/, "");
+      if (dir !== undefined && from.startsWith("."))
+        hosts[from] ??= (await import(join(dir, from))) as WebAssembly.ModuleImports;
+      else if (dir !== undefined && from.startsWith("mochi:new:") && imp.name !== "")
+        hosts[from] ??= newImports(await import(Bun.resolveSync(from.slice(10), dir)));
+    }
+    const exports = new WebAssembly.Instance(mod, wasmImports(mod, hosts)).exports as Record<
+      string,
+      () => unknown
+    >;
     wasm = await settle(Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()])));
   } catch (e) {
     return { class: "mismatch", detail: `wasm crashed: ${String(e)}` };

@@ -1,12 +1,17 @@
 // packages/compiler/src/wasm/extern.mochi — an `extern` as an import or an inline instruction
-// (ADR 0175, 0208, 0216).
+// (ADR 0175, 0208, 0216, 0293).
 import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
 import * as Boundary from "./boundary.mochi"
-import { arrowArity, conventionOf, hostArity } from "../ast/externs.mochi"
+import {
+  arrowArity,
+  conventionOf,
+  hostArity,
+  wordedModule
+} from "../ast/externs.mochi"
 import { freeRefs, paramBinds } from "../ast/names.mochi"
 import {
   RI32,
@@ -95,13 +100,21 @@ let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) => sw
   | _ => None
 }
 
+// Whether an extern with `try` or `nullable` sets a field of a record. The import
+// would write to the copy that crosses, so the program would not see it.
+let writesCopy = (words, modName, ps: [Context.WasmXPos]) => switch (conventionOf(modName), ps) {
+  | (Some({ word: "set" }), [XRep(RRef(_)), ..._]) => words != []
+  | _ => false
+}
+
 // An extern as an imported function, an imported global or a struct op,
 // or why it cannot be one. A value extern (`extern pi : number`) is an
 // immutable global: `f64` for a number, else an `externref` that converts
 // at each read as a result does (ADR 0216). A struct parameter or result converts at the boundary when every
 // struct type it reaches converts (ADR 0180, ADR 0206). The host makes the
 // `get`, `set`, `send` and `new` imports from their module names.
-let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
+let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
+  let modName = wordedModule(words, hostModule) in
   let n = Map.get(name, env) |> Option.mapOr(0, sc => arity(sc.ty)) in
   let pos = Map.get(name, env)
     |> Option.flatMap(sc =>
@@ -145,6 +158,10 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, 
                   op,
                   val: None
                 }
+              )
+            | None when writesCopy(words, hostModule, ps) => unsupported(
+                "${Str.join(" ", words)} extern '${name}' that sets a field of a record",
+                sp
               )
             | None when converts(xSig(ps, r)) => Ok(
                 {
@@ -236,9 +253,7 @@ export let externsOf = (stmts, low, tys) =>
           | Ast.SExtern(name, _, _, te, modName, imported, words, _, _, sp) when modName != "wasm" || words != [] && Set.has(name, called) => [
               (
                 name,
-                words != []
-                  ? unsupported("${Str.join(" ", words)} extern '${name}'", sp)
-                  : isJsOnly(modName)
+                isJsOnly(modName)
                   ? unsupported("meta or lazy extern '${name}'", sp)
                   :
                     // A JS function is not a wasm closure.
@@ -247,7 +262,7 @@ export let externsOf = (stmts, low, tys) =>
                     "extern '${name}' whose host returns a function",
                     sp
                   )
-                  : externOf(name, modName, imported, e, tys, sp)
+                  : externOf(name, modName, words, imported, e, tys, sp)
               )
             ]
           | _ => []
