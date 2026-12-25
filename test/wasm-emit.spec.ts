@@ -1203,15 +1203,15 @@ export let h = (n: number) => Array.length(Array.append(n, pair.rest)) + Str.len
   test("a generic value that reaches an extern has one instance (ADR 0187)", () => {
     const src = `extern note : number -> number = "app:log" "note"
 let mk = (n: number) => note(n)
-let p = { a: mk(1), xs: [] }
-export let f = (n: number) => Array.length(Array.append(n, p.xs))
-export let g = (s: string) => Array.length(Array.append(s, p.xs))`;
+let p = (mk(1), [])
+export let f = (n: number) => let (_, xs) = p in Array.length(Array.append(n, xs))
+export let g = (s: string) => let (_, xs) = p in Array.length(Array.append(s, xs))`;
     expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
       "generic value 'p' at a second type (it reaches an extern)",
     );
     expect(compileWasmSyncWith(src.replace(/\nexport let g.*/, ""), opts)._tag).toBe("Ok");
     // A value that holds a function calls what its initializer names.
-    const viaAlias = src.replace("let p = { a: mk(1)", "let alias = mk\nlet p = { a: alias(1)");
+    const viaAlias = src.replace("let p = (mk(1)", "let alias = mk\nlet p = (alias(1)");
     expect(JSON.stringify(compileWasmSyncWith(viaAlias, opts))).toContain(
       "generic value 'p' at a second type (it reaches an extern)",
     );

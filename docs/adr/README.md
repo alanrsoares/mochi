@@ -334,6 +334,7 @@ What else was on the table and why not.
 | [0300](0300-a-local-function-with-complete-calls-has-no-wrapper.md) | A local function with only complete calls has no wrapper | Accepted |
 | [0301](0301-a-parameter-pattern-can-have-a-type.md) | A parameter pattern can have a type | Accepted |
 | [0302](0302-a-written-type-variable-does-not-fold.md) | A written type variable does not fold into a record alias | Accepted |
+| [0303](0303-a-place-has-one-type.md) | A place that a host can write has one type | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

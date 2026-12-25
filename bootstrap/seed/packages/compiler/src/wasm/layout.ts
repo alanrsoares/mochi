@@ -475,9 +475,9 @@ const scanAll$ = (
   bareGen: boolean;
 } => {
   const st0: WasmIntern = {
-    seen: _Map_fromEntries([]),
-    ids: _Map_fromEntries([]),
-    owns: _Map_fromEntries([]),
+    seen: _Map_fromEntries([] as [string, number][]),
+    ids: _Map_fromEntries([] as [string, number][]),
+    owns: _Map_fromEntries([] as [number, WasmOwn][]),
     stamp: 0,
   };
   return (([roots, st]: [Map<number, number>, WasmIntern]) => {

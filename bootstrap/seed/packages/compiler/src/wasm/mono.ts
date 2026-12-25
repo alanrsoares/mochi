@@ -2469,11 +2469,29 @@ const monomorphize$ = (
     queue: MonoInst[];
     env: Map<string, Scheme>;
   } = reduce(
-    _curry(2, (st, r: [string, SpanAt]) => {
-      const [n, rsp] = r;
-      return fail(st, `wasm: the name '${n}' is reserved (prefix '__wasm_')`, rsp);
-    }),
-    { insts: new Map([]), made: new Map([]), queue: [], env: env, errs: [] as HookErr[] },
+    _curry(
+      2,
+      (
+        st: {
+          errs: HookErr[];
+          insts: Map<string, string>;
+          made: Map<string, string[]>;
+          queue: MonoInst[];
+          env: Map<string, Scheme>;
+        },
+        r: [string, SpanAt],
+      ) => {
+        const [n, rsp] = r;
+        return fail(st, `wasm: the name '${n}' is reserved (prefix '__wasm_')`, rsp);
+      },
+    ),
+    {
+      insts: new Map<string, string>(),
+      made: new Map<string, string[]>(),
+      queue: [] as MonoInst[],
+      env: env,
+      errs: [] as HookErr[],
+    },
     filter(
       (r: [string, SpanAt]) => {
         const [n, ,] = r;

@@ -1358,8 +1358,8 @@ const mergeSubst: <A, B, C>(
   },
 );
 const emptyPins: { pins: Map<number, string>; bad: Set<number> } = {
-  pins: new Map([]),
-  bad: _Set_fromArray([]),
+  pins: new Map<number, string>(),
+  bad: _Set_fromArray([] as number[]),
 };
 const considerClosed: <A, B>(
   row: Row,

@@ -5,12 +5,25 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { freeRefs } from "../ast/names.mochi"
+import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
+import { isUpper } from "../parser/cursor.mochi"
 import * as Env from "./infer-ctx.mochi"
 import { withLets } from "./infer-ctx.mochi"
 import { stronglyConnected } from "./scc.mochi"
-import { generalizeOver, mono } from "./schemes.mochi"
-import { freshVar, noteLet } from "./types.mochi"
+import { typeErrHelp } from "./infer-err.mochi"
+import {
+  closedScheme,
+  emptyVarSets,
+  generalizeOver,
+  givenVars,
+  heldVars,
+  mono,
+  openVars,
+  readVars
+} from "./schemes.mochi"
+import { freshVar, noteLet, showType, zonk } from "./types.mochi"
 import * as Types from "./types.mochi"
 
 let idxOfFrom = (lets, i0, acc0) =>
@@ -85,13 +98,113 @@ let dropGroupFrom = (group, env) => switch group {
     }
 }
 
+let isCtor = fn => switch fn {
+  | Ast.ERef(name, _) => isUpper(name)
+  | Ast.EField(Ast.ERef(_, _), name, _, _) => isUpper(name)
+  | _ => false
+}
+
+/// Whether `e` calls no function when it runs, except constructors and operators.
+export let isValue = e => switch e {
+  | Ast.ELambda(_, _, _) => true
+  | Ast.ECall(fn, args, origin, _) => origin == Some(
+      "op"
+    ) || isCtor(fn) && Array.every(isValue, args)
+  | Ast.EPipe(left, right, fast, sp) => isValue(
+      pipeAsCall(left, right, fast, sp)
+    )
+  | _ => children(e) |> Array.every(isValue)
+}
+
+/// The variables that no member of the group quantifies: the value of a member is
+/// made once, so all uses of a place in it have one type (ADR 0303).
+let heldInGroup = (group, bodyTypes, st: Types.St) =>
+  group
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, value, _, _, _) when !isValue(value) => switch Map.get(name, bodyTypes) {
+            | Some(t) => heldVars(t, st, acc)
+            | None => acc
+          }
+        | _ => acc
+      },
+      emptyVarSets
+    )
+
+let openIn = (name, env, st: Types.St) =>
+  Map.get(name, env) |> Option.mapOr(emptyVarSets, sc => openVars(sc, st))
+
+/// The members that have an open variable because of `heldInGroup`.
+let openPlaces = (stmts, env, st: Types.St) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, span, _, value, _, _, _) when !isValue(value) => let open = openIn(
+          name,
+          env,
+          st
+        ) in
+          Set.size(open.tv) + Set.size(open.rv) > 0
+            ? [{ name, span, open: open.tv }]
+            : []
+      | _ => []
+    })
+
+/// The scope that the module ends with: what the module solved is in each type, and
+/// what it did not solve is quantified, so no variable of this module gets out.
+export let closeScope = (stmts, env, st: Types.St) =>
+  stmts
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, _, _, _, _) => switch Map.get(name, acc) {
+            | Some(sc) => Map.set(name, closedScheme(sc.ty, st), acc)
+            | None => acc
+          }
+        | _ => acc
+      },
+      env
+    )
+
+/// An error for each place whose type the module does not solve and an export can
+/// give out: two importers could give it two types.
+export let openPlaceErrs = (stmts, env, st: Types.St) =>
+  let exported = stmts
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, _, true, _, _) => switch Map.get(name, env) {
+            | Some(sc) => Set.intersect(
+                givenVars(zonk(sc.ty, st), emptyVarSets.tv),
+                openVars(sc, st).tv
+              )
+                |> Set.union(acc)
+            | None => acc
+          }
+        | _ => acc
+      },
+      emptyVarSets.tv
+    ) in
+    openPlaces(stmts, env, st)
+      |> Array.flatMap(p => switch Map.get(p.name, env) {
+        | Some(sc) => let t = zonk(sc.ty, st) in
+          let read = Set.intersect(readVars(t, emptyVarSets.tv), p.open) in
+            Set.size(Set.intersect(read, exported)) > 0
+              ? [
+                typeErrHelp(
+                  "the type of '${p.name}' is not complete: ${showType(t)}",
+                  p.span,
+                  "an export uses it, so write its type: `let ${p.name} : T = …`"
+                )
+              ]
+              : []
+        | None => []
+      })
+
 // generalize against the OUTER env — drop the mono self-bindings first, else
 // the group's own type vars look env-bound and stay ungeneralized.
 // Monomorphic recursion within the group, polymorphic use afterwards. A member
 // that failed to type (no body type) keeps its pre-bound mono var from
 // `preEnv`, ungeneralized, so a later group referencing it sees an
 // unconstrained var rather than an unbound name (ADR 0004 §5).
-let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, st: Types.St) => switch group {
+let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, held, st: Types.St) => switch group {
   | [] => env
   | [s, ...rest] => switch s {
       | Ast.SLet(name, _, annot, _, _, _, _) => switch Map.get(name, bodyTypes) {
@@ -103,8 +216,13 @@ let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, st: Types.St) =
                 rest,
                 bodyTypes,
                 preEnv,
-                Map.set(name, generalizeOver(env, names, t, st, widen), env),
+                Map.set(
+                  name,
+                  generalizeOver(env, names, held, t, st, widen),
+                  env
+                ),
                 names,
+                held,
                 st
               )
           | None => generalizeGroupFrom(
@@ -116,10 +234,11 @@ let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, st: Types.St) =
                 | None => env
               },
               names,
+              held,
               st
             )
         }
-      | _ => generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, st)
+      | _ => generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, held, st)
     }
 }
 
@@ -148,7 +267,10 @@ export let closeGroup = (ctx: Env.Ctx, inner: Env.Ctx, group, bodyTypes, st: Typ
     inner.env,
     dropGroupFrom(group, inner.env),
     ctx.scopeNames,
+    heldInGroup(group, bodyTypes, st),
     st
   ) in
   let (letOwner, st1) = noteGroupLets(group, ctx.letOwner, st) in
-    (ctx->withLets(env, letOwner), st1)
+  let scopeNames = (openPlaces(group, env, st) |> map(p => p.name))
+    ++ ctx.scopeNames in
+    ({ ...ctx, env, letOwner, scopeNames }, st1)

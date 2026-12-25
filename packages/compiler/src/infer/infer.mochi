@@ -10,7 +10,7 @@ import { inferExpr, inferGroups } from "./infer-expr.mochi"
 import { initialCtx } from "./initial-env.mochi"
 import * as Start from "./initial-env.mochi"
 import { literalErrs } from "./literal-switches.mochi"
-import { letGroups } from "./let-groups.mochi"
+import { closeScope, letGroups, openPlaceErrs } from "./let-groups.mochi"
 import { applyMarks } from "./marks.mochi"
 import { freeInType } from "./schemes.mochi"
 import { sizedArrayErrs } from "./sized-arrays.mochi"
@@ -114,11 +114,15 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
   let (st2, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
   let errs2 = Array.length(errs1) == 0
     ? after->literalErrs(stmts, imports.reg, st2)
+      ++ openPlaceErrs(stmts, after.env, st2)
     : errs1 in
     switch errs2 {
       | [] => Ok(
           {
-            env: after.env,
+            // Only an open place adds a name to the scope of a module.
+            env: Array.length(after.scopeNames) == Array.length(ctx.scopeNames)
+              ? after.env
+              : closeScope(stmts, after.env, st2),
             types: zonkRecorded(st2),
             stmts: applyMarks(stmts, st2.marks),
             aliases: after.aliasMap,

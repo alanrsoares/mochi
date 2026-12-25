@@ -1,8 +1,8 @@
 /// A place for a value that changes between two events of the browser. A value in Mochi does
 /// not change, so a listener and a frame need one place where both find the newest one.
 ///
-/// Write the type of a cell that starts empty: `let at : Cell<Option<Frame>> = cell(None)`.
-/// Without it, each use of `at` can have another type, and no error tells about it (#324).
+/// All uses of a cell have one type. An export of a cell that starts empty needs that type:
+/// `export let at : Cell<Option<Frame>> = cell(None)`.
 
 export type Cell<A> = { value: A }
 

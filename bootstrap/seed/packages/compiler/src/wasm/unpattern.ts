@@ -532,9 +532,9 @@ const unpatternTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
                     Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
                   ],
                 )
-              : [])(_tuple(_Map_get(spanKey(exprSpan(value)), tyAt), _Map_get(spanKey(sp), tyAt))))(
-          _v,
-        )
+              : ([] as TypeAt[]))(
+            _tuple(_Map_get(spanKey(exprSpan(value)), tyAt), _Map_get(spanKey(sp), tyAt)),
+          ))(_v)
       : _v._tag === "ECall" &&
           _v.args.length === 3 &&
           _v.args[1]._tag === "ERecord" &&
@@ -543,7 +543,7 @@ const unpatternTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
           _v.origin.value === "jsx"
         ? (({ args: [, { fields }], span: sp }) =>
             _Option_mapOr(
-              [],
+              [] as TypeAt[],
               (ty: Ty) => [{ span: jsxPropsSpan(sp), ty: ty, sym: None }],
               propsTy(fields, tyAt),
             ))(
@@ -564,7 +564,7 @@ const unpatternTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
               origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
             },
           )
-        : [])(e);
+        : ([] as TypeAt[]))(e);
   return concat(
     mine,
     _Array_flatMap((c: Expr) => unpatternTys$(c, tyAt) as TypeAt[], children(e)),

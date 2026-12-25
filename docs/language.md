@@ -150,6 +150,15 @@ let norm = (a, b) =>
   sqrt(a2 + b2)
 ```
 
+A `let` whose value calls a function makes one value, and a host can write to a field of it.
+So a type variable in a record, or in a type that is not in the prelude, gets one type from all
+its uses ([ADR 0303](adr/0303-a-place-has-one-type.md)). An export needs that type:
+
+```mochi
+let at = cell(None)                                    // the first use gives the type
+export let last : Cell<Option<number>> = cell(None)    // an export needs it written
+```
+
 ## Types
 
 **Variants (sum types)**, optionally parametric; constructors may carry named fields:

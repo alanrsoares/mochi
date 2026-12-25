@@ -211,7 +211,7 @@ const taskCallTys = (
                     Extract<[Option<Ty>, Option<Scheme>][1], { _tag: "Some" }>,
                   ],
                 )
-              : [])(_tuple(_Map_get(spanKey(csp), tyAt), _Map_get(n, env0))))(
+              : ([] as TypeAt[]))(_tuple(_Map_get(spanKey(csp), tyAt), _Map_get(n, env0))))(
           _v as Extract<Option<Expr>, { _tag: "Some" }> & {
             value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }> & {
               fn: Extract<
@@ -221,7 +221,7 @@ const taskCallTys = (
             };
           },
         )
-      : [])(asTaskCall(e, exts, free));
+      : ([] as TypeAt[]))(asTaskCall(e, exts, free));
   return concat(
     mine,
     _Array_flatMap((c: Expr) => taskCallTys(c, exts, free, env0, tyAt) as TypeAt[], children(e)),

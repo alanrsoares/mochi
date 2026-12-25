@@ -348,18 +348,18 @@ const withShaders$ = (
             return map(([stage, arg]: [GlslStage, Expr]) => _tuple(stage, arg, free), args);
           }
         }, stmtExprs(code.stmts));
-  const results = map(
+  const results: [string, Result<string, Stamped[]>][] = map(
     ([stage, arg, free]: [GlslStage, Expr, Set<string>]) =>
       _tuple(
         spanKey(exprSpan(arg)),
         textFor(stage, arg, free, code, (path: string) =>
           path === code.path ? (Some(code) as Option<ShaderCode>) : codeAt(path),
-        ),
+        ) as Result<string, Stamped[]>,
       ),
     calls,
   );
   const texts: Map<string, string> = _Map_fromEntries(
-    _Array_flatMap(([key, r]) => {
+    _Array_flatMap(([key, r]: [string, Result<string, Stamped[]>]) => {
       const $match = r;
       switch ($match._tag) {
         case "Ok": {

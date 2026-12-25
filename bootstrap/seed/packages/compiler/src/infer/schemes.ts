@@ -59,6 +59,7 @@ import {
   _Set_has,
   _Set_size,
   _Set_toArray,
+  _Set_union,
   _Str_codeAt,
   _Str_split,
   _curry,
@@ -86,6 +87,7 @@ import {
   filter,
   length,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -104,6 +106,7 @@ import {
   tRecord,
   tPrim,
   tTuple,
+  TUPLE,
   tLit,
   tUnion,
   rField,
@@ -158,7 +161,10 @@ const primType: (name: string) => Ty = (name: string) => {
   return tPrim(name);
 };
 
-export const emptyVarSets: VarSets = { tv: _Set_fromArray([]), rv: _Set_fromArray([]) };
+export const emptyVarSets: VarSets = {
+  tv: _Set_fromArray([] as number[]),
+  rv: _Set_fromArray([] as number[]),
+};
 const diffVarSets: <C, D>(
   a: { rv: Set<number>; tv: Set<number> } & C,
   b: { rv: Set<number>; tv: Set<number> } & D,
@@ -505,14 +511,21 @@ const keepFlagged: <A>(ids: A[], flags: Set<A>) => A[] = _curry(2, <A>(ids: A[],
 );
 const generalizeAgainst: <A>(
   envFree: () => { rv: Set<number>; tv: Set<number> } & A,
+  held: VarSets,
   t: Ty,
   st: St,
   widen: boolean,
 ) => Scheme = _curry(
-  4,
-  <A>(envFree: () => { rv: Set<number>; tv: Set<number> } & A, t: Ty, st: St, widen: boolean) => {
+  5,
+  <A>(
+    envFree: () => { rv: Set<number>; tv: Set<number> } & A,
+    held: VarSets,
+    t: Ty,
+    st: St,
+    widen: boolean,
+  ) => {
     const zt: Ty = widen ? widenLits(zonk(t, st)) : zonk(t, st);
-    const own: VarSets = freeInType(zt);
+    const own: VarSets = diffVarSets(freeInType(zt), held);
     const free: VarSets =
       _Set_size(own.tv) === 0 && _Set_size(own.rv) === 0 ? own : diffVarSets(own, envFree());
     const vars: number[] = _Set_toArray(free.tv);
@@ -545,7 +558,7 @@ export const generalize: <A, B>(
     t: Ty,
     st: St,
     widen: boolean,
-  ) => generalizeAgainst(() => freeInEnv(env, st), t, st, widen),
+  ) => generalizeAgainst(() => freeInEnv(env, st), emptyVarSets, t, st, widen),
 );
 /**
  * `generalize`, reading free variables only from the env entries named in
@@ -558,19 +571,211 @@ export const generalize: <A, B>(
 export const generalizeOver: <A, B>(
   env: Map<A, { ty: Ty; rvars: number[]; vars: number[] } & B>,
   names: A[],
+  held: VarSets,
   t: Ty,
   st: St,
   widen: boolean,
 ) => Scheme = _curry(
-  5,
+  6,
   <A, B>(
     env: Map<A, { ty: Ty; rvars: number[]; vars: number[] } & B>,
     names: A[],
+    held: VarSets,
     t: Ty,
     st: St,
     widen: boolean,
-  ) => generalizeAgainst(() => freeInNamedFrom(names, 0, env, st, emptyVarSets), t, st, widen),
+  ) =>
+    generalizeAgainst(() => freeInNamedFrom(names, 0, env, st, emptyVarSets), held, t, st, widen),
 );
+const fixedTypes: Set<string> = _Set_fromArray([
+  "Array",
+  "List",
+  "Set",
+  "Map",
+  "Dict",
+  TUPLE,
+  "Option",
+  "Result",
+  "Task",
+  "Promise",
+]);
+/**
+ * The variables of `t` in a place that a host can write: a field of a record, or an
+ * argument of a type that is not in the prelude.
+ */
+const placeVars = (t: Ty, acc: VarSets): VarSets => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      return collect$(t, acc);
+    }
+    case "TyCon": {
+      const { name, args } = $match;
+      return _Set_has(name, fixedTypes)
+        ? reduce(
+            _curry(2, (a: VarSets, arg: Ty) => placeVars(arg, a)),
+            acc,
+            args,
+          )
+        : collect$(t, acc);
+    }
+    default: {
+      return acc;
+    }
+  }
+};
+const heldVars$ = (t: Ty, st: St, acc: VarSets): VarSets => placeVars(zonk(t, st), acc);
+/**
+ * The variables that a `let` of type `t` keeps open when its value calls a function.
+ */
+export const heldVars: _Curry<[t: Ty, st: St, acc: VarSets], VarSets> = _curry(3, heldVars$);
+/**
+ * The variables that a scheme does not quantify.
+ */
+export const openVars: <A>(sc: { ty: Ty; rvars: number[]; vars: number[] } & A, st: St) => VarSets =
+  _curry(2, <A>(sc: { ty: Ty; rvars: number[]; vars: number[] } & A, st: St) =>
+    freeInScheme(sc, st, emptyVarSets),
+  );
+const readVars$ = (t: Ty, acc: Set<number>): Set<number> => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      const { id } = $match;
+      return _Set_add(id, acc);
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return reduce(
+        _curry(2, (a: Set<number>, arg: Ty) => readVars$(arg, a)),
+        acc,
+        args,
+      );
+    }
+    case "TyFn": {
+      const { from: fromT, to: toT } = $match;
+      return _Set_union(acc, _Set_diff(readVars$(toT, emptyVarSets.tv), freeInType(fromT).tv));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return readRowVars(row, acc);
+    }
+    case "TySingleton": {
+      return acc;
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return reduce(
+        _curry(2, (a: Set<number>, m: Ty) => readVars$(m, a)),
+        acc,
+        members,
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * The type variables that a reader of a value of type `t` can get. A variable in a
+ * parameter is not one of them: the reader gives its type.
+ */
+export const readVars: _Curry<[t: Ty, acc: Set<number>], Set<number>> = _curry(2, readVars$);
+const readRowVars = (row: Row, acc: Set<number>): Set<number> => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = readVars$(fieldType, acc);
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      return acc;
+    }
+  }
+};
+const givenVars$ = (t: Ty, acc: Set<number>): Set<number> => givenAt(t, true, acc);
+/**
+ * The type variables that a value of type `t` can give to an importer. It gives the
+ * result of a function, and what the function passes to a callback. A function can also
+ * write to a record that it takes.
+ */
+export const givenVars: _Curry<[t: Ty, acc: Set<number>], Set<number>> = _curry(2, givenVars$);
+const givenAt = (t: Ty, gives: boolean, acc: Set<number>): Set<number> => {
+  let $t = t;
+  let $gives = gives;
+  let $acc = acc;
+  while (true) {
+    const t = $t,
+      gives = $gives,
+      acc = $acc;
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyVar") {
+        const { id } = $loopMatch;
+        return gives ? _Set_add(id, acc) : acc;
+      }
+      if ($loopMatch._tag === "TyCon") {
+        const { name, args } = $loopMatch;
+        if (_Set_has(name, fixedTypes)) {
+          return reduce(
+            _curry(2, (a: Set<number>, arg: Ty) => givenAt(arg, gives, a)),
+            acc,
+            args,
+          );
+        }
+      }
+      if ($loopMatch._tag === "TyFn") {
+        const { from: fromT, to: toT } = $loopMatch;
+        const $recur0 = toT;
+        const $recur1 = gives;
+        const $recur2 = givenAt(fromT, !gives, acc);
+        $t = $recur0;
+        $gives = $recur1;
+        $acc = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "TyRecord") {
+        const { row } = $loopMatch;
+        return gives ? givenInRow(row, acc) : _Set_union(freeInType(t).tv, acc);
+      }
+      if ($loopMatch._tag === "TyOneOf") {
+        const { members } = $loopMatch;
+        return reduce(
+          _curry(2, (a: Set<number>, m: Ty) => givenAt(m, gives, a)),
+          acc,
+          members,
+        );
+      }
+      return _Set_union(freeInType(t).tv, acc);
+    }
+  }
+};
+const givenInRow = (row: Row, acc: Set<number>): Set<number> => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = givenAt(fieldType, true, acc);
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      return acc;
+    }
+  }
+};
+const closedScheme$ = (t: Ty, st: St): Scheme =>
+  generalizeAgainst(() => emptyVarSets, emptyVarSets, t, st, false);
+/**
+ * A scheme for `t` that quantifies each variable that is still open. Only for the
+ * scope that a module ends with.
+ */
+export const closedScheme: _Curry<[t: Ty, st: St], Scheme> = _curry(2, closedScheme$);
 /**
  * Bare string/number singletons widen to their base prim at generalization
  * of an unannotated binding (TypeScript `let`). Written types skip this

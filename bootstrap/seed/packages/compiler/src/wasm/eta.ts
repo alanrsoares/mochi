@@ -578,14 +578,14 @@ const selfTys$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): TypeAt[] => {
                         { span: synSpan(sp, 1), ty: Types.TyFn(arr, ty), sym: None },
                         { span: synSpan(sp, 2), ty: arr, sym: None },
                       ]
-                    : [];
+                    : ([] as TypeAt[]);
                 }, refs),
               );
             },
             own,
           );
         })(localGroup(e))
-      : [])(e);
+      : ([] as TypeAt[]))(e);
   return concat(
     mine,
     _Array_flatMap((c: Expr) => selfTys$(c, tyAt, given) as TypeAt[], children(e)),

@@ -93,6 +93,8 @@ buffered pull, not to `@onrails/pattern`.
 - **Scheme** — a generalized (∀-quantified) type: host `{ vars, rvars, type }`,
   core `{ vars, rvars, ty }` in `packages/compiler/src/infer/schemes.mochi`. **Env** —
   `Map<string, Scheme>`; `mono`, `generalize`, and `instantiate` manage schemes.
+  A **place** is a `let` made by a call whose type a host can write to: its variables are
+  not quantified (ADR 0303).
 - **Fresh supply** — `St.next` in the core; fresh-variable allocation threads
   immutable inference state alongside the new type.
 - **Aliases** — host `AliasDef` / core `AliasInfo`. `foldAliases(t, aliases)` folds a

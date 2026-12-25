@@ -350,7 +350,7 @@ const lazyArm: <A>(
           _Option_map((_: Pattern) => Ast.PWild(sp), rest),
           synSpan(sp, b + 6),
         ),
-        guard: None,
+        guard: None as Option<Expr>,
         body: bound,
       };
       return Ast.ELetIn(
@@ -455,17 +455,17 @@ const collectionTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
     _v._tag === "EList"
       ? (({ elements: elems, span: sp }) =>
           _Option_mapOr(
-            [],
-            (a: Ty) => listLitTys(elems, Types.TyCon(listTy, [a]), a, sp),
+            [] as TypeAt[],
+            (a: Ty) => listLitTys(elems, Types.TyCon(listTy, [a]), a, sp) as TypeAt[],
             elemTyAt(tyAt, sp),
           ))(_v)
       : _v._tag === "EMatch" && (({ scrutinee: scrut, arms, span: sp }) => lazySwitch(arms))(_v)
         ? (({ scrutinee: scrut, arms, span: sp }) =>
             _Option_mapOr(
-              [],
+              [] as TypeAt[],
               (a: Ty) =>
                 _Array_flatMap(
-                  (i: number) => lazyArmTys(i, Types.TyCon(listTy, [a]), a, sp),
+                  (i: number) => lazyArmTys(i, Types.TyCon(listTy, [a]), a, sp) as TypeAt[],
                   _Array_range(0, length(arms)),
                 ),
               elemTyAt(tyAt, exprSpan(scrut)),
@@ -474,7 +474,7 @@ const collectionTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
           ? (({ entries, span: sp }) =>
               _Option_match(
                 mapAt(tyAt, sp),
-                () => [],
+                () => [] as TypeAt[],
                 (mk) => {
                   const arr: Ty = Types.TyCon("Array", [mk.entry]);
                   return concat(
@@ -510,8 +510,8 @@ const collectionTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
                           >;
                         },
                       )
-                    : [])(_Map_get(spanKey(sp), tyAt)))(_v)
-            : [])(e);
+                    : ([] as TypeAt[]))(_Map_get(spanKey(sp), tyAt)))(_v)
+            : ([] as TypeAt[]))(e);
   return concat(
     mine,
     _Array_flatMap((c: Expr) => collectionTys$(c, tyAt) as TypeAt[], children(e)),

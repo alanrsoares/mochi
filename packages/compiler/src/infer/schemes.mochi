@@ -21,6 +21,7 @@ import {
   tRecord,
   tPrim,
   tTuple,
+  TUPLE,
   tLit,
   tUnion,
   rField,
@@ -190,9 +191,9 @@ let freeInNamedFrom = (names, i, env, st: Types.St, acc) => switch Array.get(i, 
 
 let keepFlagged = (ids, flags) => Array.filter(id => Set.has(id, flags), ids)
 
-let generalizeAgainst = (envFree, t, st: Types.St, widen) =>
+let generalizeAgainst = (envFree, held: VarSets, t, st: Types.St, widen) =>
   let zt = widen ? widenLits(zonk(t, st)) : zonk(t, st) in
-  let own = freeInType(zt) in
+  let own = diffVarSets(freeInType(zt), held) in
   let free = Set.size(own.tv) == 0 && Set.size(own.rv) == 0
     ? own
     : diffVarSets(own, envFree()) in
@@ -212,7 +213,7 @@ let generalizeAgainst = (envFree, t, st: Types.St, widen) =>
 /// A type with no free variables generalizes to itself, whatever the env
 /// holds, so the env walk is skipped.
 export let generalize = (env, t, st: Types.St, widen) =>
-  generalizeAgainst(() => freeInEnv(env, st), t, st, widen)
+  generalizeAgainst(() => freeInEnv(env, st), emptyVarSets, t, st, widen)
 
 /// `generalize`, reading free variables only from the env entries named in
 /// `names`. The caller promises every other entry is closed — a builtin, an
@@ -220,13 +221,97 @@ export let generalize = (env, t, st: Types.St, widen) =>
 /// skipping it changes nothing. Inference passes the module's local binder
 /// names plus the enclosing top-level group: the only bindings that can be
 /// monomorphic, or generalized under a lambda whose parameters they capture.
-export let generalizeOver = (env, names, t, st: Types.St, widen) =>
+export let generalizeOver = (env, names, held: VarSets, t, st: Types.St, widen) =>
   generalizeAgainst(
     () => freeInNamedFrom(names, 0, env, st, emptyVarSets),
+    held,
     t,
     st,
     widen
   )
+
+// The types of the prelude whose values do not change.
+let fixedTypes = Set.fromArray(
+  [
+    "Array",
+    "List",
+    "Set",
+    "Map",
+    "Dict",
+    TUPLE,
+    "Option",
+    "Result",
+    "Task",
+    "Promise"
+  ]
+)
+
+/// The variables of `t` in a place that a host can write: a field of a record, or an
+/// argument of a type that is not in the prelude.
+let placeVars = (t, acc) => switch t {
+  | TyRecord(_) => collect(t, acc)
+  | TyCon(name, args) => Set.has(name, fixedTypes)
+      ? args |> Array.reduce((a, arg) => placeVars(arg, a), acc)
+      : collect(t, acc)
+  | _ => acc
+}
+
+/// The variables that a `let` of type `t` keeps open when its value calls a function.
+export let heldVars = (t, st: Types.St, acc) => placeVars(zonk(t, st), acc)
+
+/// The variables that a scheme does not quantify.
+export let openVars = (sc, st: Types.St) => freeInScheme(sc, st, emptyVarSets)
+
+/// The type variables that a reader of a value of type `t` can get. A variable in a
+/// parameter is not one of them: the reader gives its type.
+export let readVars = (t, acc) => switch t {
+  | TyVar(id) => Set.add(id, acc)
+  | TyCon(_, args) => args |> Array.reduce((a, arg) => readVars(arg, a), acc)
+  | TyFn(fromT, toT) => Set.union(
+      acc,
+      Set.diff(readVars(toT, emptyVarSets.tv), freeInType(fromT).tv)
+    )
+  | TyRecord(row) => readRowVars(row, acc)
+  | TySingleton(_, _) => acc
+  | TyOneOf(members) => members |> Array.reduce((a, m) => readVars(m, a), acc)
+}
+let readRowVars = (row, acc) => switch row {
+  | RowExtend(_, fieldType, _, rest) => readRowVars(
+      rest,
+      readVars(fieldType, acc)
+    )
+  | _ => acc
+}
+
+/// The type variables that a value of type `t` can give to an importer. It gives the
+/// result of a function, and what the function passes to a callback. A function can also
+/// write to a record that it takes.
+export let givenVars = (t, acc) => givenAt(t, true, acc)
+
+let givenAt = (t, gives, acc) => switch t {
+  | TyVar(id) => gives ? Set.add(id, acc) : acc
+  | TyCon(name, args) when Set.has(name, fixedTypes) => args
+      |> Array.reduce((a, arg) => givenAt(arg, gives, a), acc)
+  | TyFn(fromT, toT) => givenAt(toT, gives, givenAt(fromT, !gives, acc))
+  | TyRecord(row) => gives
+      ? givenInRow(row, acc)
+      : Set.union(freeInType(t).tv, acc)
+  | TyOneOf(members) => members
+      |> Array.reduce((a, m) => givenAt(m, gives, a), acc)
+  | _ => Set.union(freeInType(t).tv, acc)
+}
+let givenInRow = (row, acc) => switch row {
+  | RowExtend(_, fieldType, _, rest) => givenInRow(
+      rest,
+      givenAt(fieldType, true, acc)
+    )
+  | _ => acc
+}
+
+/// A scheme for `t` that quantifies each variable that is still open. Only for the
+/// scope that a module ends with.
+export let closedScheme = (t, st: Types.St) =>
+  generalizeAgainst(() => emptyVarSets, emptyVarSets, t, st, false)
 
 /// Bare string/number singletons widen to their base prim at generalization
 /// of an unannotated binding (TypeScript `let`). Written types skip this
