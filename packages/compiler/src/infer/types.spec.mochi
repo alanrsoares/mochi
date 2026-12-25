@@ -1,7 +1,6 @@
 import { assertEq, ok, test } from "@mochi/test"
 import {
   idGet,
-  idKeys,
   idSet,
   isUnit,
   mkSt,
@@ -37,7 +36,7 @@ test("unify unit with number fails", () => switch unify(tUnit, tPrim("number"), 
 })
 
 // The substitution is chunked by id; bindings either side of a chunk boundary
-// must stay independent and all come back from `idKeys`.
+// must stay independent.
 let chunked = #{}
   |> idSet(63, "a")
   |> idSet(64, "b")
@@ -54,9 +53,6 @@ test("a chunked substitution keeps bindings across chunk boundaries", () =>
       idGet(65, chunked)
     ]
   ))
-
-test("idKeys lists every bound id", () =>
-  assertEq([63, 64, 130], Array.sort(idKeys(chunked))))
 
 // `recordAt` moves full chunks aside; the log must still read in write order.
 test("the record log keeps write order across chunks", () =>

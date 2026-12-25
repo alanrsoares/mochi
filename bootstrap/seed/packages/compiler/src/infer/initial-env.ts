@@ -577,6 +577,7 @@ const initialCtx$ = (
         c: Option<string>,
         d: {
           tv: Map<number, Map<number, Ty>>;
+          litVars: number[];
           rv: Map<number, Map<number, Row>>;
           next: number;
           recorded: {
@@ -605,6 +606,7 @@ const initialCtx$ = (
             a: Expr,
             b: {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -633,6 +635,7 @@ const initialCtx$ = (
               Ty,
               {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -670,6 +673,7 @@ const initialCtx$ = (
             b: (a: Ty) => boolean,
             c: {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -698,6 +702,7 @@ const initialCtx$ = (
               Ty,
               {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -735,6 +740,7 @@ const initialCtx$ = (
             b: Ty,
             c: {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -762,6 +768,7 @@ const initialCtx$ = (
           ) => Result<
             {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -798,6 +805,7 @@ const initialCtx$ = (
             b: Ty,
             c: {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -825,6 +833,7 @@ const initialCtx$ = (
           ) => Result<
             {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -863,6 +872,7 @@ const initialCtx$ = (
             Ty,
             {
               tv: Map<number, Map<number, Ty>>;
+              litVars: number[];
               rv: Map<number, Map<number, Row>>;
               next: number;
               recorded: {
@@ -986,6 +996,7 @@ export const initialCtx: _Curry<
           c: Option<string>,
           d: {
             tv: Map<number, Map<number, Ty>>;
+            litVars: number[];
             rv: Map<number, Map<number, Row>>;
             next: number;
             recorded: {
@@ -1014,6 +1025,7 @@ export const initialCtx: _Curry<
               a: Expr,
               b: {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -1042,6 +1054,7 @@ export const initialCtx: _Curry<
                 Ty,
                 {
                   tv: Map<number, Map<number, Ty>>;
+                  litVars: number[];
                   rv: Map<number, Map<number, Row>>;
                   next: number;
                   recorded: {
@@ -1079,6 +1092,7 @@ export const initialCtx: _Curry<
               b: (a: Ty) => boolean,
               c: {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -1107,6 +1121,7 @@ export const initialCtx: _Curry<
                 Ty,
                 {
                   tv: Map<number, Map<number, Ty>>;
+                  litVars: number[];
                   rv: Map<number, Map<number, Row>>;
                   next: number;
                   recorded: {
@@ -1144,6 +1159,7 @@ export const initialCtx: _Curry<
               b: Ty,
               c: {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -1171,6 +1187,7 @@ export const initialCtx: _Curry<
             ) => Result<
               {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -1207,6 +1224,7 @@ export const initialCtx: _Curry<
               b: Ty,
               c: {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -1234,6 +1252,7 @@ export const initialCtx: _Curry<
             ) => Result<
               {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
@@ -1272,6 +1291,7 @@ export const initialCtx: _Curry<
               Ty,
               {
                 tv: Map<number, Map<number, Ty>>;
+                litVars: number[];
                 rv: Map<number, Map<number, Row>>;
                 next: number;
                 recorded: {
