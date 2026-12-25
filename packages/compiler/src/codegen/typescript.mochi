@@ -12,7 +12,6 @@ import {
   runtimeDeps
 } from "../prelude/prelude.gen.mochi"
 import { codegenWith, runtimeDepNames } from "./codegen.mochi"
-import { aliasNames } from "./ts-aliases.mochi"
 import { typeDeclsTs } from "./ts-decls.mochi"
 import { tsGenOpts } from "./ts-hooks.mochi"
 import { builtinTypesUsed } from "./ts-names.mochi"
@@ -54,13 +53,13 @@ let importLine = (keyword, names, from) =>
     : "${keyword} { ${Str.join(", ", Array.sort(names))} } from \"${from}\";"
 
 /// One module as TypeScript. `typed` is what inference returns for it: `env`,
-/// `types`, `letParams` and the record `aliases` in scope. `ctorKeys` has the
-/// field keys of the constructors that it imports.
+/// `types`, `letParams` and the record `aliases` in scope. `recs` is the index of
+/// the record names that can print (`aliasNames`). `ctorKeys` has the field keys of
+/// the constructors that it imports.
 ///
 /// The builtin variants and `_Curry` are types in the runtime, so they have their
 /// own `import type` line (ADR 0093).
-export let emitTsModule = (stmts, typed, ctorKeys, runtimeImport, docs, bindingHooks) =>
-  let recs = aliasNames(stmts, typed.aliases) in
+export let emitTsModule = (stmts, typed, recs, ctorKeys, runtimeImport, docs, bindingHooks) =>
   let header = Str.join(
     "\n",
     typeDeclsTs(stmts, te => te, docs, typed.aliases, recs)
