@@ -287,6 +287,7 @@ const lowerProgram$ = (
   lib: MonoLib;
   types: Ty[];
   dicts: boolean;
+  tasks: boolean;
   generic: string[];
   errs: HookErr[];
   taskErrs: HookErr[];
@@ -456,6 +457,8 @@ const lowerProgram$ = (
   );
   const dictName: Set<string> = _Set_fromArray(["Dict"]);
   const dicts: boolean = _Array_some((t: TypeAt) => mentions(dictName, t.ty), typedIn);
+  const taskName: Set<string> = _Set_fromArray(["Task"]);
+  const tasks: boolean = _Array_some((t: TypeAt) => mentions(taskName, t.ty), typedIn);
   const taskRefErrs: HookErr[] = _Array_flatMap(
     (value: Expr) => bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts)),
     valuesOf(stmts),
@@ -467,6 +470,7 @@ const lowerProgram$ = (
     lib: lib,
     types: allTys,
     dicts: dicts,
+    tasks: tasks,
     generic: mono.generic,
     errs: mono.errs,
     taskErrs: taskRefErrs,
@@ -488,6 +492,7 @@ export const lowerProgram: _Curry<
     lib: MonoLib;
     types: Ty[];
     dicts: boolean;
+    tasks: boolean;
     generic: string[];
     errs: HookErr[];
     taskErrs: HookErr[];

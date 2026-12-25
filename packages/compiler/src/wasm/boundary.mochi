@@ -23,6 +23,7 @@ import {
   structNew,
   structGet,
   refCast,
+  refTest,
   arrNewDefault,
   arrGet,
   arrSet,
@@ -31,6 +32,7 @@ import {
   set,
   entry,
   OwnTy,
+  TyIndex,
   slotsOf
 } from "./code.mochi"
 import { mixedMembers, isTupleRec, repOf } from "./keys.mochi"
@@ -46,10 +48,10 @@ import {
   EqOpaque,
   eqShape,
   eqParts,
-  eqReach
+  reachBy
 } from "./compare.mochi"
 
-// The callback wrapper of closure type `a` (ADR 0228): `(clo, x) -> y` on JS
+// The callback wrapper of closure type `a` (ADR 0228, 0296): `(clo, x) -> y` on JS
 // values. It casts the closure back (0xFB 0x1A any.convert_extern, ref.cast)
 // into local 2, converts `x`, calls the closure's code (0x14 call_ref) and
 // converts the result.
@@ -68,6 +70,91 @@ let callbackBody = (a: Layout.WasmArrow, b: WasmBnd) =>
         get(2) ++ structGet(a.clo, 0) ++ [20] ++ uleb(a.code)
       )
   )
+
+// The converter of a closure to its JS function: 0xFB 0x1B extern.convert_any,
+// 0xD2 ref.func of its callback wrapper. The host gives the same function for the
+// same closure, which `removeEventListener` needs.
+let cloToJs = (c: WasmJsClo, b: WasmBnd) =>
+  entry(
+    [],
+    get(0) ++ [251, 27, 210] ++ uleb(c.wrapper) ++ hostCall(b, "callback")
+  )
+
+// The converter of a JS function to a closure: the one that the function was made
+// from, when the host knows it, else a struct that holds the function. The host then
+// links the two, so that the closure goes back to JS as the same function.
+let cloFromJs = (c: WasmJsClo, b: WasmBnd) =>
+  let clo = c.arrow.clo in
+    entry(
+      [RStr, RRef(clo)],
+      get(0)
+        ++ hostCall(b, "closureOf")
+        ++ set(1)
+        ++ get(1)
+        ++ [251, 26]
+        ++ refTest(clo)
+        ++ [4]
+        ++ valType(RRef(clo))
+        ++ get(1)
+        ++ [251, 26]
+        ++ refCast(clo)
+        ++ [5, 210]
+        ++ uleb(c.stub)
+        ++ get(0)
+        ++ structNew(c.env)
+        ++ set(2)
+        ++ get(2)
+        ++ [251, 27]
+        ++ get(0)
+        ++ hostCall(b, "linkClosure")
+        ++ get(2)
+        ++ [11]
+    )
+
+/// The struct type of a closure that holds a JS function: 0x4F sub final of the
+/// closure struct, with the code and the function.
+export let jsCloType = (a: Layout.WasmArrow) =>
+  [79, 1]
+    ++ uleb(a.clo)
+    ++ [95]
+    ++ vec([valType(RRef(a.code)) ++ [0], valType(RStr) ++ [0]])
+
+// The code of such a closure. A JS function takes `a -> b -> c` as one call with two
+// arguments, so the first argument only waits (`partialJs`). A unit is a call of its
+// own, as in the JS backend: `a -> () -> b` is `f(a)()`.
+let cloStub = (c: WasmJsClo, arrows: Map<number, Layout.WasmArrow>, b: WasmBnd) =>
+  let next = switch c.arrow.result {
+    | RRef(j) => Map.get(j, arrows)
+    | _ => None
+  } in
+  let waits = c.arrow.param != RUnit && Option.exists(
+    (n: Layout.WasmArrow) => n.param != RUnit,
+    next
+  ) in
+    entry(
+      [],
+      fromJsVal(
+        b,
+        c.arrow.result,
+        get(0)
+          ++ refCast(c.env)
+          ++ structGet(c.env, 1)
+          ++ toJsVal(b, c.arrow.param, get(1))
+          ++ hostCall(b, waits ? "partialJs" : "callJs")
+      )
+    )
+
+/// The arrow types whose closures cross, by closure struct type. A `Task` is a closure
+/// `string -> Result` (ADR 0215), but a JS `Task` is not its function: in a program
+/// with a `Task`, no closure of such a type crosses.
+export let jsArrowsOf = (arrows: Map<number, Layout.WasmArrow>, names: Map<number, string>, tasks) =>
+  let isTask = i =>
+    Map.get(i, names) |> Option.exists(Str.startsWith("(string->Result<")) in
+    Map.fromEntries(
+      Map.values(arrows)
+        |> Array.flatMap((a: Layout.WasmArrow) =>
+          tasks && isTask(a.clo) ? [] : [(a.clo, a)])
+    )
 
 // The `Result` types of the `Task`s a type holds: each `string -> Result`.
 let taskResults = ty => switch ty {
@@ -118,13 +205,6 @@ let anyTys = (e, tys: Map<string, Types.Ty>, xs: Map<string, [bool]>) => switch 
   | _ => Array.flatMap(c => anyTys(c, tys, xs), children(e))
 }
 
-// The struct types a value of type `t` at a type-variable position converts
-// through: a function's parameter and result, as a callback (ADR 0228).
-let anyReachOf = (all, t) => switch t {
-  | Types.TyFn(a, b) => valueReach(all, a) ++ valueReach(all, b)
-  | _ => valueReach(all, t)
-}
-
 // The intrinsic that a JSX element's children become: a JS array.
 export let jsArrName = "$jsx"
 
@@ -136,13 +216,23 @@ let bndKeys = shape => switch shape {
   | _ => []
 }
 
+/// A closure type that crosses: the function that JS calls with the closure, the struct
+/// type of a closure that holds a JS function, and the code of such a closure.
+export type WasmJsClo = {
+  arrow: Layout.WasmArrow,
+  wrapper: number,
+  stub: number,
+  env: number
+}
+
 /// What a converter calls: the imports by name, the literals' globals, and
 /// the converter functions of each struct type, to JS and from JS.
 export type WasmBnd = {
   imports: Map<string, number>,
   strs: Map<string, number>,
   toJs: Map<number, number>,
-  fromJs: Map<number, number>
+  fromJs: Map<number, number>,
+  clos: Map<number, WasmJsClo>
 }
 
 export let hostCall = (b: WasmBnd, name) =>
@@ -335,20 +425,29 @@ let valueReach = (tys, t) => switch repOf(t, tys.bases) {
 }
 
 // The struct types that the values of an export's signature reach, when
-// there is one and each converts: a closure, a `Set` or a `Map` does not.
+// there is one and each converts: a `Set` or a `Map` does not.
 export let bndReach = (tys, sig: Layout.WasmSig) =>
   let reach = [sig.result] ++ sig.params
     |> Array.flatMap(r => switch r {
-      | RRef(i) => eqReach(tys, i)
+      | RRef(i) => reachBy(
+          j => switch Map.get(j, tys.jsArrows) {
+            | Some(a) => [a.param, a.result]
+            | None => eqParts(eqShape(tys, j))
+          },
+          i
+        )
       | _ => []
     }) in
   // shortcut: an optional field (`?:` in its key) does not convert yet; JS
   // leaves it out when absent, so it needs a skip in both converters.
   let opaque = Array.find(
     i =>
-      !converts(
+      !(Map.has(
+        i,
+        tys.jsArrows
+      ) || converts(
         eqShape(tys, i)
-      ) || (Map.get(i, tys.names) |> Option.mapOr(false, Str.contains("?:"))),
+      )) || (Map.get(i, tys.names) |> Option.mapOr(false, Str.contains("?:"))),
     reach
   ) in
     Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
@@ -387,7 +486,7 @@ let wrapBody = (f: Context.WasmFn, b: WasmBnd) =>
 
 /// What crosses between wasm and JS. `ids` are the struct types that need a
 /// converter to JS and one from JS, `wrapped` the exports called through a
-/// wrapper (ADR 0180), `callbacks` the closure types JS can call (ADR 0228),
+/// wrapper (ADR 0180), `clos` the closure types among `ids` (ADR 0296),
 /// and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
 /// result (ADR 0215), a mixed union's member (ADR 0217) and a value at an
 /// extern's type variable. The rest say which imports the values need.
@@ -442,19 +541,7 @@ export let crossings = (low, externs, tys) =>
       | _ => []
     }) in
   let anyIds = anyAt
-    |> Array.flatMap(t => anyReachOf(tys, t))
-    |> Array.dedupe in
-  // A callback has one parameter and a result that both convert.
-  let callbacks = anyAt
-    |> Array.flatMap(t => switch (t, repOf(t, tys.bases)) {
-      | (Types.TyFn(a, b), Some(RRef(i))) when Map.has(i, tys.arrows) => let ok = u => switch repOf(u, tys.bases) {
-          | Some(RRef(_)) => Array.length(valueReach(tys, u)) > 0
-          | Some(_) => true
-          | None => false
-        } in
-          ok(a) && ok(b) ? [i] : []
-      | _ => []
-    })
+    |> Array.flatMap(t => valueReach(tys, t))
     |> Array.dedupe in
   let ids = (exportReach |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
@@ -462,11 +549,14 @@ export let crossings = (low, externs, tys) =>
     ++ tasks
     ++ memberIds
     |> Array.dedupe in
+  let clos = ids
+    |> Array.flatMap(i =>
+      Map.get(i, tys.jsArrows) |> Option.mapOr([], a => [a])) in
   let some = f => ids |> Array.some(i => f(eqShape(tys, i))) in
     {
       ids,
       wrapped: Set.fromArray(exportReach |> map(nr => let (n, _) = nr in n)),
-      callbacks,
+      clos,
       toJs: tasks ++ memberIds ++ anyIds,
       fromJs: tasks,
       values: Array.length(ids) > 0 || externBool || unions,
@@ -476,11 +566,10 @@ export let crossings = (low, externs, tys) =>
         Array.contains(
           RUnit,
           eqParts(s)
-        )) || (anyAt ++ members
-        |> Array.some(t => switch t {
-          | Types.TyFn(_, u) => repOf(u, tys.bases) == Some(RUnit)
-          | u => repOf(u, tys.bases) == Some(RUnit)
-        })),
+        )) || (clos
+        |> Array.some((a: Layout.WasmArrow) =>
+          a.param == RUnit || a.result == RUnit)) || (anyAt ++ members
+        |> Array.some(t => repOf(t, tys.bases) == Some(RUnit))),
       order: some(s => switch s { | EqRecord(r) => r.ord | _ => false })
     }
 
@@ -489,14 +578,16 @@ export let crossText = (ids: [number], tys) =>
   ids |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
 
 /// The function indices of what `crossFns` makes, from `first` on: `wraps` is
-/// each wrapped export with its wrapper.
-export let crossSlots = (cross, fns: [Context.WasmFn], first) =>
+/// each wrapped export with its wrapper, and `clos` each closure type that crosses.
+/// `firstTy` is the struct type of the first closure that holds a JS function.
+export let crossSlots = (cross, fns: [Context.WasmFn], first, firstTy) =>
   let wrapFirst = first + 2 * Array.length(cross.ids) in
   let wraps = indexed(
     fns |> Array.filter(f => f.exported && Set.has(f.name, cross.wrapped))
   )
     |> map(jf => let (j, f) = jf in (f.name, wrapFirst + j)) in
   let pairs = indexed(cross.ids) in
+  let cloFirst = wrapFirst + Array.length(wraps) in
     {
       toJs: Map.fromEntries(
         pairs |> map(ji => let (j, i) = ji in (i, first + 2 * j))
@@ -505,30 +596,47 @@ export let crossSlots = (cross, fns: [Context.WasmFn], first) =>
         pairs |> map(ji => let (j, i) = ji in (i, first + 2 * j + 1))
       ),
       wraps,
-      callbacks: slotsOf(wrapFirst + Array.length(wraps), cross.callbacks),
-      next: wrapFirst + Array.length(wraps) + Array.length(cross.callbacks)
+      clos: Map.fromEntries(
+        indexed(cross.clos)
+          |> map(ja =>
+            let (j, a) = ja in
+              (
+                a.clo,
+                {
+                  arrow: a,
+                  wrapper: cloFirst + 2 * j,
+                  stub: cloFirst + 2 * j + 1,
+                  env: firstTy + j
+                }
+              ))
+      ),
+      next: cloFirst + 2 * Array.length(cross.clos)
     }
 
 /// Two converters per struct type, then the export wrappers, then the callback
-/// wrappers. `crossSlots` counts on this order.
+/// wrapper and the stub of each closure type. `crossSlots` counts on this order.
 export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd) =>
   (cross.ids
     |> Array.flatMap(i =>
       let shape = eqShape(tys, i) in
+      let (to, from) = switch Map.get(i, bnd.clos) {
+        | Some(c) => (cloToJs(c, bnd), cloFromJs(c, bnd))
+        | None => (toJsBody(shape, bnd), fromJsBody(shape, bnd))
+      } in
         [
           structFn(
             "__toJs",
             tys,
             i,
             [96, 1] ++ valType(RRef(i)) ++ [1, 111],
-            toJsBody(shape, bnd)
+            to
           ),
           structFn(
             "__fromJs",
             tys,
             i,
             [96, 1, 111, 1] ++ valType(RRef(i)),
-            fromJsBody(shape, bnd)
+            from
           )
         ]))
     ++ (fns
@@ -545,16 +653,26 @@ export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd) =>
           ),
           body: wrapBody(f, bnd)
         }))
-    ++ (cross.callbacks
-      |> Array.flatMap(i => switch Map.get(i, tys.arrows) {
-        | Some(a) => [
+    ++ (cross.clos
+      |> Array.flatMap((a: Layout.WasmArrow) => switch Map.get(a.clo, bnd.clos) {
+        | Some(c) => [
             structFn(
               "__callback",
               tys,
-              i,
+              a.clo,
               [96, 2, 111, 111, 1, 111],
               callbackBody(a, bnd)
-            )
+            ),
+            {
+              ...structFn(
+                "__jsClosure",
+                tys,
+                a.clo,
+                [],
+                cloStub(c, tys.jsArrows, bnd)
+              ),
+              sig: TyIndex(a.code)
+            }
           ]
         | None => []
       }))

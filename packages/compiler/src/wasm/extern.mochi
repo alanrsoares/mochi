@@ -195,12 +195,12 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
                 }
               )
             | None => unsupported(
-                "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+                "type of extern '${name}' (a function whose records, variants, arrays and functions convert to JS values)",
                 sp
               )
           }
         | _ => unsupported(
-            "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+            "type of extern '${name}' (a function whose records, variants, arrays and functions convert to JS values)",
             sp
           )
       }

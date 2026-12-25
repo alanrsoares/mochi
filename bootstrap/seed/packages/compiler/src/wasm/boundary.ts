@@ -6,6 +6,11 @@ import type { WasmFn, WasmXPos } from "./context";
 import type { WasmEqShape } from "./compare";
 
 /**
+ * A closure type that crosses: the function that JS calls with the closure, the struct
+ * type of a closure that holds a JS function, and the code of such a closure.
+ */
+export type WasmJsClo = { arrow: WasmArrow; wrapper: number; stub: number; env: number };
+/**
  * What a converter calls: the imports by name, the literals' globals, and
  * the converter functions of each struct type, to JS and from JS.
  */
@@ -14,6 +19,7 @@ export type WasmBnd = {
   strs: Map<string, number>;
   toJs: Map<number, number>;
   fromJs: Map<number, number>;
+  clos: Map<number, WasmJsClo>;
 };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -32,14 +38,18 @@ import {
   _Map_fromEntries,
   _Map_get,
   _Map_has,
+  _Map_values,
+  _Option_exists,
   _Option_flatMap,
   _Option_isSome,
   _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
   _Str_contains,
   _Str_join,
+  _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -79,6 +89,7 @@ import {
   structNew,
   structGet,
   refCast,
+  refTest,
   arrNewDefault,
   arrGet,
   arrSet,
@@ -87,6 +98,7 @@ import {
   set,
   entry,
   OwnTy,
+  TyIndex,
   slotsOf,
 } from "./code";
 import { mixedMembers, isTupleRec, repOf } from "./keys";
@@ -102,7 +114,7 @@ import {
   EqOpaque,
   eqShape,
   eqParts,
-  eqReach,
+  reachBy,
 } from "./compare";
 const callbackBody = (a: WasmArrow, b: WasmBnd): number[] =>
   entry(
@@ -119,6 +131,131 @@ const callbackBody = (a: WasmArrow, b: WasmBnd): number[] =>
       ),
     ),
   );
+const cloToJs = (c: WasmJsClo, b: WasmBnd): number[] =>
+  entry(
+    [] as WasmRep[],
+    concat(concat(concat(get(0), [251, 27, 210]), uleb(c.wrapper)), hostCall$(b, "callback")),
+  );
+const cloFromJs = (c: WasmJsClo, b: WasmBnd): number[] => {
+  const clo: number = c.arrow.clo;
+  return entry(
+    [RStr as WasmRep, RRef(clo)],
+    concat(
+      concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(
+                  concat(
+                    concat(
+                      concat(
+                        concat(
+                          concat(
+                            concat(
+                              concat(
+                                concat(
+                                  concat(
+                                    concat(
+                                      concat(
+                                        concat(
+                                          concat(concat(get(0), hostCall$(b, "closureOf")), set(1)),
+                                          get(1),
+                                        ),
+                                        [251, 26],
+                                      ),
+                                      refTest(clo),
+                                    ),
+                                    [4],
+                                  ),
+                                  valType(RRef(clo)),
+                                ),
+                                get(1),
+                              ),
+                              [251, 26],
+                            ),
+                            refCast(clo),
+                          ),
+                          [5, 210],
+                        ),
+                        uleb(c.stub),
+                      ),
+                      get(0),
+                    ),
+                    structNew(c.env),
+                  ),
+                  set(2),
+                ),
+                get(2),
+              ),
+              [251, 27],
+            ),
+            get(0),
+          ),
+          hostCall$(b, "linkClosure"),
+        ),
+        get(2),
+      ),
+      [11],
+    ),
+  );
+};
+/**
+ * The struct type of a closure that holds a JS function: 0x4F sub final of the
+ * closure struct, with the code and the function.
+ */
+export const jsCloType: (a: WasmArrow) => number[] = (a: WasmArrow) =>
+  concat(
+    concat(concat([79, 1], uleb(a.clo)), [95]),
+    vec([concat(valType(RRef(a.code)), [0]), concat(valType(RStr as WasmRep), [0])]),
+  );
+const cloStub = (c: WasmJsClo, arrows: Map<number, WasmArrow>, b: WasmBnd): number[] => {
+  const next: Option<WasmArrow> = ((_v) =>
+    _v._tag === "RRef" ? (({ base: j }) => _Map_get(j, arrows))(_v) : (None as Option<WasmArrow>))(
+    c.arrow.result,
+  );
+  const waits: boolean =
+    c.arrow.param._tag !== "RUnit" &&
+    _Option_exists((n: WasmArrow) => n.param._tag !== "RUnit", next);
+  return entry(
+    [] as WasmRep[],
+    fromJsVal$(
+      b,
+      c.arrow.result,
+      concat(
+        concat(
+          concat(concat(get(0), refCast(c.env)), structGet(c.env, 1)),
+          toJsVal$(b, c.arrow.param, get(1)),
+        ),
+        hostCall$(b, waits ? "partialJs" : "callJs"),
+      ),
+    ),
+  );
+};
+const jsArrowsOf$ = (
+  arrows: Map<number, WasmArrow>,
+  names: Map<number, string>,
+  tasks: boolean,
+): Map<number, WasmArrow> => {
+  const isTask: (a: number) => boolean = (i: number) =>
+    _Option_exists(_Str_startsWith("(string->Result<"), _Map_get(i, names));
+  return _Map_fromEntries(
+    _Array_flatMap(
+      (a: WasmArrow) =>
+        tasks && isTask(a.clo) ? ([] as [number, WasmArrow][]) : [_tuple(a.clo, a)],
+      _Map_values(arrows),
+    ),
+  );
+};
+/**
+ * The arrow types whose closures cross, by closure struct type. A `Task` is a closure
+ * `string -> Result` (ADR 0215), but a JS `Task` is not its function: in a program
+ * with a `Task`, no closure of such a type crosses.
+ */
+export const jsArrowsOf: _Curry<
+  [arrows: Map<number, WasmArrow>, names: Map<number, string>, tasks: boolean],
+  Map<number, WasmArrow>
+> = _curry(3, jsArrowsOf$);
 const taskResults: (ty: Ty) => Ty[] = (ty: Ty) => {
   const $match = ty;
   if (
@@ -206,39 +343,6 @@ const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[]
   }
   return _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e));
 };
-const anyReachOf: <A>(
-  all: {
-    bases: Map<string, number>;
-    arrs: Map<number, WasmArr>;
-    names: Map<number, string>;
-    recs: Map<string, WasmRec>;
-    byBase: Map<number, WasmCtor[]>;
-  } & A,
-  t: Ty,
-) => number[] = _curry(
-  2,
-  <A>(
-    all: {
-      bases: Map<string, number>;
-      arrs: Map<number, WasmArr>;
-      names: Map<number, string>;
-      recs: Map<string, WasmRec>;
-      byBase: Map<number, WasmCtor[]>;
-    } & A,
-    t: Ty,
-  ) => {
-    const $match = t;
-    switch ($match._tag) {
-      case "TyFn": {
-        const { from: a, to: b } = $match;
-        return concat(valueReach(all, a), valueReach(all, b));
-      }
-      default: {
-        return valueReach(all, t);
-      }
-    }
-  },
-);
 export const jsArrName: string = "$jsx";
 const bndKeys: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) => {
   const $match = shape;
@@ -585,25 +689,27 @@ const fromJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
     }
   }
 };
-const valueReach: <A>(
+const valueReach: <A, B>(
   tys: {
     bases: Map<string, number>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-  } & A,
+  } & B,
   t: Ty,
 ) => number[] = _curry(
   2,
-  <A>(
+  <A, B>(
     tys: {
       bases: Map<string, number>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-    } & A,
+    } & B,
     t: Ty,
   ) => {
     const $match = repOf(t, tys.bases);
@@ -621,23 +727,25 @@ const valueReach: <A>(
     return [] as number[];
   },
 );
-export const bndReach: <A>(
+export const bndReach: <A, B>(
   tys: {
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-  } & A,
+  } & B,
   sig: WasmSig,
 ) => Option<number[]> = _curry(
   2,
-  <A>(
+  <A, B>(
     tys: {
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-    } & A,
+    } & B,
     sig: WasmSig,
   ) => {
     const reach: number[] = _Array_flatMap(
@@ -646,7 +754,21 @@ export const bndReach: <A>(
         switch ($match._tag) {
           case "RRef": {
             const { base: i } = $match;
-            return eqReach(tys, i);
+            return reachBy((j: number) => {
+              const $match$ = _Map_get(j, tys.jsArrows);
+              switch ($match$._tag) {
+                case "Some": {
+                  const { value: a } = $match$;
+                  return [a.param, a.result];
+                }
+                case "None": {
+                  return eqParts(eqShape(tys, j));
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }, i);
           }
           default: {
             return [] as number[];
@@ -657,7 +779,7 @@ export const bndReach: <A>(
     );
     const opaque: Option<number> = _Array_find(
       (i: number) =>
-        !converts(eqShape(tys, i)) ||
+        !(_Map_has(i, tys.jsArrows) || converts(eqShape(tys, i))) ||
         _Option_mapOr(false, _Str_contains("?:"), _Map_get(i, tys.names)),
       reach,
     );
@@ -731,7 +853,7 @@ const wrapBody = (f: WasmFn, b: WasmBnd): number[] => {
 /**
  * What crosses between wasm and JS. `ids` are the struct types that need a
  * converter to JS and one from JS, `wrapped` the exports called through a
- * wrapper (ADR 0180), `callbacks` the closure types JS can call (ADR 0228),
+ * wrapper (ADR 0180), `clos` the closure types among `ids` (ADR 0296),
  * and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
  * result (ADR 0215), a mixed union's member (ADR 0217) and a value at an
  * extern's type variable. The rest say which imports the values need.
@@ -750,6 +872,7 @@ export const crossings: <A, B, C, D, E, F>(
     name: string;
   } & E)[],
   tys: {
+    jsArrows: Map<number, WasmArrow>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
@@ -761,7 +884,7 @@ export const crossings: <A, B, C, D, E, F>(
 ) => {
   ids: number[];
   wrapped: Set<string>;
-  callbacks: number[];
+  clos: WasmArrow[];
   toJs: number[];
   fromJs: number[];
   values: boolean;
@@ -784,6 +907,7 @@ export const crossings: <A, B, C, D, E, F>(
       name: string;
     } & E)[],
     tys: {
+      jsArrows: Map<number, WasmArrow>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
@@ -883,49 +1007,7 @@ export const crossings: <A, B, C, D, E, F>(
         }
       }
     }, low.items);
-    const anyIds: number[] = _Array_dedupe(_Array_flatMap((t: Ty) => anyReachOf(tys, t), anyAt));
-    const callbacks: number[] = _Array_dedupe(
-      _Array_flatMap((t: Ty) => {
-        const $match = _tuple(t, repOf(t, tys.bases));
-        if (
-          $match[0]._tag === "TyFn" &&
-          $match[1]._tag === "Some" &&
-          $match[1].value._tag === "RRef"
-        ) {
-          const [
-            { from: a, to: b },
-            {
-              value: { base: i },
-            },
-          ] = $match as [
-            Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
-            Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
-              value: Extract<
-                Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
-                { _tag: "RRef" }
-              >;
-            },
-          ];
-          if (_Map_has(i, tys.arrows)) {
-            const ok: (a: Ty) => boolean = (u: Ty) => {
-              const $match$ = repOf(u, tys.bases);
-              if ($match$._tag === "Some" && $match$.value._tag === "RRef") {
-                return length(valueReach(tys, u)) > 0;
-              }
-              if ($match$._tag === "Some") {
-                return true;
-              }
-              if ($match$._tag === "None") {
-                return false;
-              }
-              throw new Error("non-exhaustive match");
-            };
-            return ok(a) && ok(b) ? [i] : ([] as number[]);
-          }
-        }
-        return [] as number[];
-      }, anyAt),
-    );
+    const anyIds: number[] = _Array_dedupe(_Array_flatMap((t: Ty) => valueReach(tys, t), anyAt));
     const ids: number[] = _Array_dedupe(
       concat(
         concat(
@@ -944,6 +1026,11 @@ export const crossings: <A, B, C, D, E, F>(
         memberIds,
       ),
     );
+    const clos: WasmArrow[] = _Array_flatMap(
+      (i: number) =>
+        _Option_mapOr([] as WasmArrow[], (a: WasmArrow) => [a], _Map_get(i, tys.jsArrows)),
+      ids,
+    );
     const some: (a: (a: WasmEqShape) => boolean) => boolean = (f: (a: WasmEqShape) => boolean) =>
       _Array_some((i: number) => f(eqShape(tys, i)), ids);
     return {
@@ -954,7 +1041,7 @@ export const crossings: <A, B, C, D, E, F>(
           return n;
         }, exportReach),
       ),
-      callbacks: callbacks,
+      clos: clos,
       toJs: concat(concat(tasks, memberIds), anyIds),
       fromJs: tasks,
       values: length(ids) > 0 || externBool || unions,
@@ -962,19 +1049,11 @@ export const crossings: <A, B, C, D, E, F>(
       units:
         some((s: WasmEqShape) => _Array_contains(RUnit as WasmRep, eqParts(s))) ||
         _Array_some(
-          (t: Ty) => {
-            const $match = t;
-            switch ($match._tag) {
-              case "TyFn": {
-                const { to: u } = $match;
-                return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
-              }
-              default: {
-                const u = $match;
-                return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
-              }
-            }
-          },
+          (a: WasmArrow) => a.param._tag === "RUnit" || a.result._tag === "RUnit",
+          clos,
+        ) ||
+        _Array_some(
+          (t: Ty) => eq(repOf(t, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>),
           concat(anyAt, members),
         ),
       order: some((s: WasmEqShape) => {
@@ -1017,24 +1096,27 @@ export const crossText: <A>(
 );
 /**
  * The function indices of what `crossFns` makes, from `first` on: `wraps` is
- * each wrapped export with its wrapper.
+ * each wrapped export with its wrapper, and `clos` each closure type that crosses.
+ * `firstTy` is the struct type of the first closure that holds a JS function.
  */
-export const crossSlots: <A, B>(
-  cross: { ids: A[]; wrapped: Set<string>; callbacks: number[] } & B,
+export const crossSlots: <A, B, C, D>(
+  cross: { ids: A[]; wrapped: Set<string>; clos: ({ clo: B } & C)[] } & D,
   fns: WasmFn[],
   first: number,
+  firstTy: number,
 ) => {
   toJs: Map<A, number>;
   fromJs: Map<A, number>;
   wraps: [string, number][];
-  callbacks: Map<number, number>;
+  clos: Map<B, { arrow: { clo: B } & C; wrapper: number; stub: number; env: number }>;
   next: number;
 } = _curry(
-  3,
-  <A, B>(
-    cross: { ids: A[]; wrapped: Set<string>; callbacks: number[] } & B,
+  4,
+  <A, B, C, D>(
+    cross: { ids: A[]; wrapped: Set<string>; clos: ({ clo: B } & C)[] } & D,
     fns: WasmFn[],
     first: number,
+    firstTy: number,
   ) => {
     const wrapFirst: number = first + 2 * length(cross.ids);
     const wraps: [string, number][] = map(
@@ -1045,6 +1127,7 @@ export const crossSlots: <A, B>(
       indexed(filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns)),
     );
     const pairs = indexed(cross.ids);
+    const cloFirst: number = wrapFirst + length(wraps);
     return {
       toJs: _Map_fromEntries(
         map((ji: [number, A]) => {
@@ -1059,37 +1142,47 @@ export const crossSlots: <A, B>(
         }, pairs),
       ),
       wraps: wraps,
-      callbacks: slotsOf(wrapFirst + length(wraps), cross.callbacks),
-      next: wrapFirst + length(wraps) + length(cross.callbacks),
+      clos: _Map_fromEntries(
+        map((ja: [number, { clo: B } & C]) => {
+          const [j, a] = ja;
+          return _tuple(a.clo, {
+            arrow: a,
+            wrapper: cloFirst + 2 * j,
+            stub: cloFirst + 2 * j + 1,
+            env: firstTy + j,
+          });
+        }, indexed(cross.clos)),
+      ),
+      next: cloFirst + 2 * length(cross.clos),
     };
   },
 );
 /**
  * Two converters per struct type, then the export wrappers, then the callback
- * wrappers. `crossSlots` counts on this order.
+ * wrapper and the stub of each closure type. `crossSlots` counts on this order.
  */
 export const crossFns: <A, B>(
-  cross: { ids: number[]; wrapped: Set<string>; callbacks: number[] } & A,
+  cross: { ids: number[]; wrapped: Set<string>; clos: WasmArrow[] } & A,
   fns: WasmFn[],
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    arrows: Map<number, WasmArrow>;
+    jsArrows: Map<number, WasmArrow>;
   } & B,
   bnd: WasmBnd,
 ) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
   4,
   <A, B>(
-    cross: { ids: number[]; wrapped: Set<string>; callbacks: number[] } & A,
+    cross: { ids: number[]; wrapped: Set<string>; clos: WasmArrow[] } & A,
     fns: WasmFn[],
     tys: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      arrows: Map<number, WasmArrow>;
+      jsArrows: Map<number, WasmArrow>;
     } & B,
     bnd: WasmBnd,
   ) =>
@@ -1097,21 +1190,14 @@ export const crossFns: <A, B>(
       concat(
         _Array_flatMap((i: number) => {
           const shape: WasmEqShape = eqShape(tys, i);
+          const [to, from] = _Option_match(
+            _Map_get(i, bnd.clos),
+            () => _tuple(toJsBody(shape, bnd), fromJsBody(shape, bnd)),
+            (c) => _tuple(cloToJs(c, bnd), cloFromJs(c, bnd)),
+          );
           return [
-            structFn(
-              "__toJs",
-              tys,
-              i,
-              concat(concat([96, 1], valType(RRef(i))), [1, 111]),
-              toJsBody(shape, bnd),
-            ),
-            structFn(
-              "__fromJs",
-              tys,
-              i,
-              concat([96, 1, 111, 1], valType(RRef(i))),
-              fromJsBody(shape, bnd),
-            ),
+            structFn("__toJs", tys, i, concat(concat([96, 1], valType(RRef(i))), [1, 111]), to),
+            structFn("__fromJs", tys, i, concat([96, 1, 111, 1], valType(RRef(i))), from),
           ];
         }, cross.ids),
         map(
@@ -1128,13 +1214,23 @@ export const crossFns: <A, B>(
           filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns),
         ),
       ),
-      _Array_flatMap((i: number) => {
-        const $match = _Map_get(i, tys.arrows);
+      _Array_flatMap((a: WasmArrow) => {
+        const $match = _Map_get(a.clo, bnd.clos);
         switch ($match._tag) {
           case "Some": {
-            const { value: a } = $match;
+            const { value: c } = $match;
             return [
-              structFn("__callback", tys, i, [96, 2, 111, 111, 1, 111], callbackBody(a, bnd)),
+              structFn("__callback", tys, a.clo, [96, 2, 111, 111, 1, 111], callbackBody(a, bnd)),
+              {
+                ...structFn(
+                  "__jsClosure",
+                  tys,
+                  a.clo,
+                  [] as number[],
+                  cloStub(c, tys.jsArrows, bnd),
+                ),
+                sig: TyIndex(a.code),
+              },
             ];
           }
           case "None": {
@@ -1144,6 +1240,6 @@ export const crossFns: <A, B>(
             throw new Error("non-exhaustive match");
           }
         }
-      }, cross.callbacks),
+      }, cross.clos),
     ),
 );

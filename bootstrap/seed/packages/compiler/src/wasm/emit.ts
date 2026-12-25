@@ -16,7 +16,7 @@ import type {
   WasmXPos,
 } from "./context";
 import type { WasmImport } from "./imports";
-import type { WasmBnd } from "./boundary";
+import type { WasmBnd, WasmJsClo } from "./boundary";
 import type { LiftItem } from "./lift";
 import type { WasmStub } from "./closures";
 
@@ -40,6 +40,7 @@ import {
   _Map_fromEntries,
   _Map_get,
   _Map_set,
+  _Map_values,
   _Option_exists,
   _Option_flatMap,
   _Option_isSome,
@@ -120,7 +121,8 @@ import { sigOf, sigIn, collectTypes } from "./layout";
 import { collRoots } from "./context";
 import { eqShape, eqParts, eqReach, eqTypes, cmpTypes, eqFns, cmpFns } from "./compare";
 import { hostImports } from "./imports";
-import { crossings, crossText, crossSlots, crossFns } from "./boundary";
+import * as Boundary from "./boundary";
+import { crossings, crossText, crossSlots, crossFns, jsArrowsOf, jsCloType } from "./boundary";
 import { growths, withOrd, showText, showTypes, showFns } from "./show";
 import { externsOf, externImports, externVals, externCalls } from "./extern";
 import { lowerProgram } from "./lower";
@@ -253,7 +255,7 @@ const fnOf: <A, B, C>(
             _Array_some(isRef, concat([sig.result], sig.params))
           ) {
             return unsupported(
-              `function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
+              `Set, Map, Task or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`,
               sp,
             ) as Result<
               {
@@ -485,7 +487,6 @@ const collectFns: <A, B>(
 );
 const fnBody: <A>(
   shared: {
-    cbs: Map<number, number>;
     froms: Map<number, number>;
     tojs: Map<number, number>;
     shows: Map<number, number>;
@@ -512,7 +513,6 @@ const fnBody: <A>(
   2,
   <A>(
     shared: {
-      cbs: Map<number, number>;
       froms: Map<number, number>;
       tojs: Map<number, number>;
       shows: Map<number, number>;
@@ -574,7 +574,6 @@ const maxInitLocals: number = 10000;
 const maxLocals: number = 50000;
 const initParts: <A>(
   shared: {
-    cbs: Map<number, number>;
     froms: Map<number, number>;
     tojs: Map<number, number>;
     shows: Map<number, number>;
@@ -601,7 +600,6 @@ const initParts: <A>(
   2,
   <A>(
     shared: {
-      cbs: Map<number, number>;
       froms: Map<number, number>;
       tojs: Map<number, number>;
       shows: Map<number, number>;
@@ -1002,8 +1000,6 @@ const helperCtx: <
   T28,
   T29,
   T30,
-  T31,
-  T32,
 >(
   shared: {
     rt: A;
@@ -1022,9 +1018,8 @@ const helperCtx: <
     shows: Map<X, Y>;
     tojs: Map<Z, T26>;
     froms: Map<T27, T28>;
-    cbs: Map<T29, T30>;
-    failed: Set<T31>;
-  } & T32,
+    failed: Set<T29>;
+  } & T30,
 ) => {
   rt: A;
   fns: A;
@@ -1042,9 +1037,8 @@ const helperCtx: <
   shows: Map<X, Y>;
   tojs: Map<Z, T26>;
   froms: Map<T27, T28>;
-  cbs: Map<T29, T30>;
-  failed: Set<T31>;
-} & T32 = <
+  failed: Set<T29>;
+} & T30 = <
   A,
   B,
   C,
@@ -1076,8 +1070,6 @@ const helperCtx: <
   T28,
   T29,
   T30,
-  T31,
-  T32,
 >(
   shared: {
     rt: A;
@@ -1096,9 +1088,8 @@ const helperCtx: <
     shows: Map<X, Y>;
     tojs: Map<Z, T26>;
     froms: Map<T27, T28>;
-    cbs: Map<T29, T30>;
-    failed: Set<T31>;
-  } & T32,
+    failed: Set<T29>;
+  } & T30,
 ) => ({
   ...shared,
   fns: shared.rt,
@@ -1116,8 +1107,7 @@ const helperCtx: <
   shows: new Map<X, Y>(),
   tojs: new Map<Z, T26>(),
   froms: new Map<T27, T28>(),
-  cbs: new Map<T29, T30>(),
-  failed: new Set<T31>(),
+  failed: new Set<T29>(),
 });
 const fnDefs: <A, B>(
   fns: WasmFn[],
@@ -1165,6 +1155,7 @@ const emitWasm$ = (
     lib: MonoLib;
     types: Ty[];
     dicts: boolean;
+    tasks: boolean;
     generic: string[];
     errs: HookErr[];
     taskErrs: HookErr[];
@@ -1201,7 +1192,11 @@ const emitWasm$ = (
     payloads: Ty[];
     roots: number[];
     dicts: boolean;
-  } = withOrd(laid, showIds, growths(low.items, laid));
+    jsArrows: Map<number, WasmArrow>;
+  } = {
+    ...withOrd(laid, showIds, growths(low.items, laid)),
+    jsArrows: jsArrowsOf(laid.arrows, laid.names, low.tasks),
+  };
   const ext: {
     ok: {
       name: string;
@@ -1219,7 +1214,7 @@ const emitWasm$ = (
   const cross: {
     ids: number[];
     wrapped: Set<string>;
-    callbacks: number[];
+    clos: WasmArrow[];
     toJs: number[];
     fromJs: number[];
     values: boolean;
@@ -1241,7 +1236,7 @@ const emitWasm$ = (
     unions: cross.unions,
     shows: length(showIds) > 0,
     tasks: ext.tasks,
-    callbacks: length(cross.callbacks) > 0,
+    closures: length(cross.clos) > 0,
     units: cross.units,
     order: cross.order,
   });
@@ -1303,9 +1298,14 @@ const emitWasm$ = (
     toJs: Map<number, number>;
     fromJs: Map<number, number>;
     wraps: [string, number][];
-    callbacks: Map<number, number>;
+    clos: Map<number, WasmJsClo>;
     next: number;
-  } = crossSlots(cross, user.fns, firstShow + length(showIds));
+  } = crossSlots(
+    cross,
+    user.fns,
+    firstShow + length(showIds),
+    length(tys.types) + length(made.stubs),
+  );
   const eqs: Map<number, number> = slotsOf(firstEq, eqIds);
   const cmps: Map<number, number> = slotsOf(firstCmp, cmpIds);
   const shows: Map<number, number> = slotsOf(firstShow, showIds);
@@ -1324,6 +1324,7 @@ const emitWasm$ = (
     ),
     toJs: slots.toJs,
     fromJs: slots.fromJs,
+    clos: slots.clos,
   };
   const convertersOf: (a: number[], b: Map<number, number>) => Map<number, number> = _curry(
     2,
@@ -1351,7 +1352,6 @@ const emitWasm$ = (
     shows: Map<number, number>;
     tojs: Map<number, number>;
     froms: Map<number, number>;
-    cbs: Map<number, number>;
   } = {
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
@@ -1373,7 +1373,6 @@ const emitWasm$ = (
     shows: shows,
     tojs: convertersOf(cross.toJs, bnd.toJs),
     froms: convertersOf(cross.fromJs, bnd.fromJs),
-    cbs: slots.callbacks,
   };
   const userBodies: Result<number[], HookErr[]>[] = tys.capped
     ? ([] as Result<number[], HookErr[]>[])
@@ -1446,7 +1445,7 @@ const emitWasm$ = (
   if ($match.length === 0) {
     return Ok(
       encodeModule({
-        types: concat(tys.types, map(envType, made.stubs)),
+        types: concat(concat(tys.types, map(envType, made.stubs)), map(jsCloType, cross.clos)),
         imports: imports,
         strs: strs.names,
         vals: vals,
@@ -1490,11 +1489,7 @@ const emitWasm$ = (
         start: hasInit ? (Some(startAt) as Option<number>) : (None as Option<number>),
         refs: concat(
           map((st: WasmStub) => st.index, made.stubs),
-          _Array_flatMap(
-            (i: number) =>
-              _Option_mapOr([] as number[], (n: number) => [n], _Map_get(i, slots.callbacks)),
-            cross.callbacks,
-          ),
+          _Array_flatMap((c: WasmJsClo) => [c.wrapper, c.stub], _Map_values(slots.clos)),
         ),
       }),
     ) as Result<number[], HookErr[]>;

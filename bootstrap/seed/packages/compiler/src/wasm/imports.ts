@@ -52,11 +52,13 @@ const taskImport: WasmImport = {
   module: "mochi:host",
   ty: [96, 2, 112, 111, 1, 111],
 };
-const callbackImport: WasmImport = {
-  name: "callback",
-  module: "mochi:host",
-  ty: [96, 2, 111, 112, 1, 111],
-};
+const closureImports: WasmImport[] = [
+  { name: "callback", module: "mochi:host", ty: [96, 2, 111, 112, 1, 111] },
+  { name: "closureOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+  { name: "linkClosure", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
+  { name: "callJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "partialJs", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+];
 const unitImport: WasmImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] };
 const orderImport: WasmImport = {
   name: "keyOrder",
@@ -65,7 +67,7 @@ const orderImport: WasmImport = {
 };
 /**
  * The imports for what a program does: use strings, pass values to JS, hold
- * a mixed union, `show` a struct, await a `Task`, pass a callback, pass a unit
+ * a mixed union, `show` a struct, await a `Task`, pass a closure, pass a unit
  * inside a value, and pass a record whose build order `show` prints.
  */
 export const hostImports: <A>(
@@ -75,7 +77,7 @@ export const hostImports: <A>(
     unions: boolean;
     shows: boolean;
     tasks: boolean;
-    callbacks: boolean;
+    closures: boolean;
     units: boolean;
     order: boolean;
   } & A,
@@ -86,7 +88,7 @@ export const hostImports: <A>(
     unions: boolean;
     shows: boolean;
     tasks: boolean;
-    callbacks: boolean;
+    closures: boolean;
     units: boolean;
     order: boolean;
   } & A,
@@ -110,7 +112,7 @@ export const hostImports: <A>(
           ),
           need.tasks ? [taskImport] : ([] as WasmImport[]),
         ),
-        need.callbacks ? [callbackImport] : ([] as WasmImport[]),
+        need.closures ? closureImports : ([] as WasmImport[]),
       ),
       need.units ? [unitImport] : ([] as WasmImport[]),
     ),

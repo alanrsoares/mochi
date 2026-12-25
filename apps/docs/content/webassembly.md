@@ -68,4 +68,4 @@ The engine must have WebAssembly garbage collection. The project tests Bun 1.5, 
 
 ## Limits
 
-An export cannot take or return a function, a `Set`, a `Map`, a `Dict` or a `List`. The compiler tells you where. The [full list](https://github.com/alanrsoares/mochi/blob/main/docs/wasm.md#known-limits) is in the repository.
+An export can take and return functions. It cannot take or return a `Set`, a `Map`, a `Dict`, a `List` or a `Task`. The compiler tells you where. The [full list](https://github.com/alanrsoares/mochi/blob/main/docs/wasm.md#known-limits) is in the repository.

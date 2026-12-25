@@ -303,48 +303,53 @@ export const eqReach: <A>(
       byBase: Map<number, WasmCtor[]>;
     } & A,
     root: number,
-  ) => {
-    let todo: number[] = [root];
-    let seen: number[] = [] as number[];
-    while (true) {
-      const _step = ((_v) =>
-        _v.length === 0
-          ? _done(seen)
-          : _v.length >= 1 && (([i, ...rest]) => _Array_contains(i, seen))(_v)
-            ? (([i, ...rest]) => _recur(rest, seen))(_v)
-            : _v.length >= 1
-              ? (([i, ...rest]) =>
-                  _recur(
-                    concat(
-                      rest,
-                      _Array_flatMap(
-                        (r: WasmRep) => {
-                          const $match = r;
-                          switch ($match._tag) {
-                            case "RRef": {
-                              const { base: j } = $match;
-                              return [j];
-                            }
-                            default: {
-                              return [] as number[];
-                            }
-                          }
-                        },
-                        eqParts(eqShape(tys, i)),
-                      ),
-                    ),
-                    concat(seen, [i]),
-                  ))(_v)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(todo);
-      if (_step._tag === "recur") {
-        [todo, seen] = _step.args;
-        continue;
-      }
-      return _step.value;
+  ) => reachBy$((i: number) => eqParts(eqShape(tys, i)), root),
+);
+const reachBy$ = (parts: (a: number) => WasmRep[], root: number): number[] => {
+  let todo: number[] = [root];
+  let seen: number[] = [] as number[];
+  while (true) {
+    const _step = ((_v) =>
+      _v.length === 0
+        ? _done(seen)
+        : _v.length >= 1 && (([i, ...rest]) => _Array_contains(i, seen))(_v)
+          ? (([i, ...rest]) => _recur(rest, seen))(_v)
+          : _v.length >= 1
+            ? (([i, ...rest]) =>
+                _recur(
+                  concat(
+                    rest,
+                    _Array_flatMap((r: WasmRep) => {
+                      const $match = r;
+                      switch ($match._tag) {
+                        case "RRef": {
+                          const { base: j } = $match;
+                          return [j];
+                        }
+                        default: {
+                          return [] as number[];
+                        }
+                      }
+                    }, parts(i)),
+                  ),
+                  concat(seen, [i]),
+                ))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(todo);
+    if (_step._tag === "recur") {
+      [todo, seen] = _step.args;
+      continue;
     }
-  },
+    return _step.value;
+  }
+};
+/**
+ * Every struct type that `root` reaches through `parts`, `root` first.
+ */
+export const reachBy: _Curry<[parts: (a: number) => WasmRep[], root: number], number[]> = _curry(
+  2,
+  reachBy$,
 );
 const tyRoots = (ty: Ty, bases: Map<string, number>): number[] =>
   concat(

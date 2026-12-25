@@ -132,6 +132,13 @@ export const wasmImports = (
   hosts: WebAssembly.Imports = {},
 ): WebAssembly.Imports => {
   const literals: WebAssembly.ModuleImports = Object.create(null);
+  // Each closure that crossed, with its one JS function, and the reverse.
+  const fnOf = new WeakMap<object, AnyFn>();
+  const cloOf = new WeakMap<AnyFn, object>();
+  const linkClosure = (clo: object, f: AnyFn): void => {
+    fnOf.set(clo, f);
+    cloOf.set(f, clo);
+  };
   const globals: WebAssembly.Imports = Object.create(null);
   for (const imp of WebAssembly.Module.imports(mod)) {
     const made = externImport(imp.module, imp.name) ?? wordedImport(imp, hosts);
@@ -203,10 +210,24 @@ export const wasmImports = (
       eqAny: (a: unknown, b: unknown) => (eq(a, b) ? 1 : 0),
       compareAny: (a: unknown, b: unknown) => _compare(a, b),
       jsString: (v: unknown) => `${v}`,
-      // A wasm closure as a JS function (ADR 0228): its type's wrapper takes
-      // the closure and one JS value.
-      callback: (clo: unknown, code: (clo: unknown, x: unknown) => unknown) => (x: unknown) =>
-        code(clo, x),
+      // A wasm closure as a JS function (ADR 0296): its type's wrapper takes
+      // the closure and one JS value. The function of `a -> b -> c` takes both
+      // arguments in one call or in two, as the JS backend's `_curry`.
+      callback: (clo: object, code: (clo: object, x: unknown) => unknown): AnyFn => {
+        const made = fnOf.get(clo);
+        if (made) return made;
+        const f: AnyFn = (x, ...rest) =>
+          rest.reduce((g, y) => (cloOf.has(g as AnyFn) ? (g as AnyFn)(y) : g), code(clo, x));
+        linkClosure(clo, f);
+        return f;
+      },
+      closureOf: (f: AnyFn) => cloOf.get(f) ?? null,
+      linkClosure,
+      callJs: (f: AnyFn, x: unknown) => (x === undefined ? f() : f(x)),
+      partialJs:
+        (f: AnyFn, x: unknown): AnyFn =>
+        (...rest) =>
+          f(x, ...rest),
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.

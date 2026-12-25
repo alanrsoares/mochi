@@ -327,6 +327,7 @@ What else was on the table and why not.
 | [0293](0293-wasm-imports-carry-the-host-words.md) | A wasm import carries the words of its host | Accepted |
 | [0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) | A complete call of an extern goes to the host | Accepted |
 | [0295](0295-a-tail-let-prints-as-statements.md) | A tail `let` prints as statements in each branch | Accepted |
+| [0296](0296-a-function-crosses-between-wasm-and-js.md) | A function crosses between wasm and JS | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

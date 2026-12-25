@@ -2363,7 +2363,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = (x: number) => Map.has(() => x, #{}) ? x : 0", "call to 'Map.has'", 30],
     [
       "export let f = (m: Map<string, number>) => Map.size(m)",
-      "function, Set, Map or optional record field in the signature of exported 'f'",
+      "Set, Map, Task or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2378,7 +2378,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     [
       "type O = { n?: number }\nexport let f = (n: number) => let o : O = {} in o",
-      "function, Set, Map or optional record field in the signature of exported 'f'",
+      "Set, Map, Task or optional record field in the signature of exported 'f'",
       24,
     ],
     [
@@ -2409,8 +2409,14 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     ["export let id = x => x", "type of 'id'", 0],
     [
-      "export let f = (n: number) => (x: number) => x + n",
-      "function, Set, Map or optional record field in the signature of exported 'f'",
+      "export let f = (n: number) => (x: number) => Set.fromArray([x + n])",
+      "Set, Map, Task or optional record field in the signature of exported 'f'",
+      0,
+    ],
+    // A `Task` is a closure on wasm, but a JS `Task` is not its function (ADR 0215).
+    [
+      "export let f = (n: number) => Task.of(n)",
+      "Set, Map, Task or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2425,7 +2431,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
-      "function, Set, Map or optional record field in the signature of exported 'f'",
+      "Set, Map, Task or optional record field in the signature of exported 'f'",
       0,
     ],
   ] as const)("%p", (code, message, start) => {
@@ -3139,6 +3145,167 @@ describe("Task externs and conversions (PR #259 review)", () => {
     const messages = result._tag === "Err" ? result.error.map((d) => d.message) : [];
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("wasm: unsupported show of this type");
+  });
+});
+
+describe("functions cross to JS and back (ADR 0296)", () => {
+  // One source on both backends. `drive` calls the exports as a JS program does.
+  type Exports = Record<string, AnyFn>;
+  type Fns = Record<string, AnyFn>;
+  const fnsOf = (v: unknown) => v as Fns;
+  const both = (code: string, names: string, drive: (x: Exports) => unknown): void => {
+    const mod = new WebAssembly.Module(bytesOf(code));
+    const wasm = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Exports;
+    const onJs = compileAndEval(code.replaceAll("export let", "let"), `{ ${names} }`) as Exports;
+    const want = drive(onJs);
+    expect(want).toBeDefined();
+    expect(drive(wasm)).toEqual(want);
+  };
+
+  test("an export takes a function, called as on JS", () => {
+    both(
+      `export let two = (f: number -> string -> string) => f(1, "a") ++ f(2, "b")
+export let none = (f: () -> number) => f() + 1
+export let steps = (f: number -> () -> bool) => f(1)() ? 1 : 0
+export let late = (f: () -> number -> number) => f()(2)
+export let each = (xs: [number], f: number -> ()) => xs |> map(f) |> Array.length`,
+      "two, none, steps, late, each",
+      (x) => {
+        const seen: unknown[] = [];
+        const note = (...args: unknown[]) => seen.push(args);
+        const out = [
+          x.two?.((n: number, s: string) => `${n}${s};`),
+          x.none?.((...args: unknown[]) => args.length + 40),
+          x.steps?.((n: number) => () => n === 1),
+          x.late?.(() => (n: number) => n * 10),
+          x.each?.([1, 2, 3], note),
+        ];
+        return [out, seen];
+      },
+    );
+  });
+
+  // The JS backend calls `f(7)` and needs a curried `f`; wasm waits for the rest.
+  test("a function that gets its arguments one at a time gets them together", () => {
+    const mod = new WebAssembly.Module(
+      bytesOf(
+        'export let part = (f: number -> string -> string) => let g = f(7) in g("x") ++ g("y")',
+      ),
+    );
+    const { part } = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Exports;
+    expect(part?.((n: number, s: string) => `${n}${s};`)).toBe("7x;7y;");
+  });
+
+  test("an export gives a function, called with its arguments together or apart", () => {
+    both(
+      `type Pt = { x: number, y: number }
+let sum3 = (a: number, b: number, c: number) => a * 100 + b * 10 + c
+export let adder = (n: number) => { run: (a: number, b: number) => sum3(n, a, b), tag: "t" }
+export let steps = (n: number) => [x => x + n, x => x * n]
+export let moved = (dx: number) => { move: (p: Pt) => { ...p, x: p.x + dx } }
+export let hit = (o: Option<number -> number>) => switch o { | Some(f) => f(4) | None => 0 }`,
+      "adder, steps, moved, hit",
+      (x) => {
+        const made = fnsOf(x.adder?.(1));
+        const fs = x.steps?.(3) as AnyFn[];
+        const moved = fnsOf(x.moved?.(5));
+        return [
+          made.run?.(2, 3),
+          fnsOf({ rest: made.run?.(2) }).rest?.(3),
+          made.tag,
+          fs.map((f) => f(7)),
+          [10, 20].map(fs[0] as (n: number) => unknown),
+          moved.move?.({ x: 1, y: 2 }),
+          x.hit?.({ _tag: "Some", value: (n: number) => n + 1 }),
+          x.hit?.({ _tag: "None" }),
+        ];
+      },
+    );
+  });
+
+  test("a listener that is added is the one that is removed", () => {
+    const code = `extern type Target
+extern add : Target -> string -> (number -> ()) -> () = send "add"
+extern drop : Target -> string -> (number -> ()) -> () = send "drop"
+extern log : Target -> number -> () = send "log"
+export let listen = (t: Target, k: number) =>
+  let run = (n: number) => log(t, n * k) in
+  let _ = add(t, "tick", run) in { stop: () => drop(t, "tick", run) }
+export let on = (t: Target, run: number -> ()) => add(t, "tick", run)
+export let off = (t: Target, run: number -> ()) => drop(t, "tick", run)`;
+    both(code, "listen, on, off", (x) => {
+      const runs = new Set<AnyFn>();
+      const seen: unknown[] = [];
+      const target = {
+        add: (_: string, f: AnyFn) => runs.add(f),
+        drop: (_: string, f: AnyFn) => runs.delete(f),
+        log: (n: number) => seen.push(n),
+      };
+      const own: AnyFn = (n) => seen.push(["own", n]);
+      const fire = (n: number) => {
+        for (const f of [...runs]) f(n, "more", "arguments");
+      };
+      const made = fnsOf(x.listen?.(target, 2));
+      x.on?.(target, own);
+      const same = runs.has(own);
+      fire(1);
+      made.stop?.();
+      fire(2);
+      x.off?.(target, own);
+      fire(3);
+      return [seen, same, runs.size];
+    });
+  });
+
+  test("a function goes through the module as itself", () => {
+    const code = `export let keep = (f: number -> number) => { f }
+export let same = (n: number) => { f: (x: number) => x + n }`;
+    both(code, "keep, same", (x) => {
+      const mine = (n: number) => n + 1;
+      const kept = (g: unknown) => fnsOf(x.keep?.(g)).f;
+      const own = fnsOf(x.same?.(1)).f;
+      return [kept(mine) === mine, kept(own) === own, own?.(4)];
+    });
+  });
+
+  test("an exception of the host goes through, and try holds it", () => {
+    const code = `extern call : (number -> number) -> number -> Result<number, HostError> = try global "Reflect" "zzCall"
+export let run = (f: number -> number) => f(1)
+export let safe = (f: number -> number) => switch call(f, 2) { | Ok(n) => n | Err(e) => Str.length(e.message) }`;
+    Reflect.set(Reflect, "zzCall", (f: AnyFn, n: number) => f(n));
+    try {
+      both(code, "run, safe", (x) => {
+        const boom = () => {
+          throw new Error("boom");
+        };
+        let thrown = "";
+        try {
+          x.run?.(boom);
+        } catch (e) {
+          thrown = (e as Error).message;
+        }
+        return [thrown, x.safe?.(boom), x.safe?.((n: number) => n * 3)];
+      });
+    } finally {
+      Reflect.deleteProperty(Reflect, "zzCall");
+    }
+  });
+
+  test.each(["location", "storage"])("packages/web/%s.mochi compiles", async (name) => {
+    const url = `packages/web/${name}.mochi`;
+    const built = await buildWasmWith(repoPath(import.meta.url, url), opts);
+    expect(built._tag).toBe("Ok");
+  });
+
+  test("a function of string to Result crosses when the program has no Task", () => {
+    both(
+      `export let read = (f: string -> Result<number, string>) => switch f("k") { | Ok(n) => n | Err(e) => Str.length(e) }`,
+      "read",
+      (x) => [
+        x.read?.(() => ({ _tag: "Ok", value: 3 })),
+        x.read?.((k: string) => ({ _tag: "Err", error: `${k}!!` })),
+      ],
+    );
   });
 });
 

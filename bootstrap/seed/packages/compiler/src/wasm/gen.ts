@@ -1313,15 +1313,6 @@ const externCall = (
               ) as Result<number[], HookErr[]>;
             }
           }
-          if ($match$._tag === "RRef") {
-            const { base: i } = $match$;
-            if (_Map_has(i, ctx.cbs)) {
-              return host(
-                "callback",
-                concat(concat(c, [251, 27, 210]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.cbs)))),
-              );
-            }
-          }
           return unsupported(
             `extern '${name}' with a type variable at a struct type`,
             sp,
@@ -1442,19 +1433,6 @@ const genJsArr = (
           return Some(
             concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
           ) as Option<number[]>;
-        }
-      }
-      if ($match._tag === "RRef") {
-        const { base: i } = $match;
-        if (_Map_has(i, ctx.cbs)) {
-          return _Option_map(
-            (h: number[]) =>
-              concat(
-                concat(concat(c, [251, 27, 210]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.cbs)))),
-                h,
-              ),
-            host("callback"),
-          );
         }
       }
       return None as Option<number[]>;
@@ -3642,9 +3620,8 @@ export const gen: _Curry<
   [ctx: WasmCtx, e: Expr, extra: WasmRep[]],
   Result<WasmGen, HookErr[]>
 > = _curry(3, gen$);
-export const ctxOf: <Y>(
+export const ctxOf: <X>(
   shared: {
-    cbs: Map<number, number>;
     froms: Map<number, number>;
     tojs: Map<number, number>;
     shows: Map<number, number>;
@@ -3724,16 +3701,15 @@ export const ctxOf: <Y>(
         tys: Map<string, Ty>;
       }
     >;
-  } & Y,
+  } & X,
   tys: Map<string, Ty>,
   scope: Map<string, WasmLocal>,
   base: number,
   tail: boolean,
 ) => WasmCtx = _curry(
   5,
-  <Y>(
+  <X>(
     shared: {
-      cbs: Map<number, number>;
       froms: Map<number, number>;
       tojs: Map<number, number>;
       shows: Map<number, number>;
@@ -3813,7 +3789,7 @@ export const ctxOf: <Y>(
           tys: Map<string, Ty>;
         }
       >;
-    } & Y,
+    } & X,
     tys: Map<string, Ty>,
     scope: Map<string, WasmLocal>,
     base: number,
@@ -3840,7 +3816,6 @@ export const ctxOf: <Y>(
     shows: shared.shows,
     tojs: shared.tojs,
     froms: shared.froms,
-    cbs: shared.cbs,
     scope: scope,
     base: base,
     depth: 0,

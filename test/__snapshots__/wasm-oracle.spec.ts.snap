@@ -4,7 +4,13 @@ exports[`wasm differential oracle (ADR 0192) conformance/runtime 1`] = `"747 byt
 
 exports[`wasm differential oracle (ADR 0192) conformance/runtime-variant 1`] = `"910 bytes, 5553e7bab5a7, imports: none"`;
 
-exports[`wasm differential oracle (ADR 0192) conformance/runtime-tuple-let-union 1`] = `"1721 bytes, ebd89ba2bf80, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.show mochi:host.eqAny mochi:host.compareAny mochi:host.jsString"`;
+exports[`wasm differential oracle (ADR 0192) conformance/runtime-tuple-let-union 1`] = `"2121 bytes, 942113b37128, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.show mochi:host.eqAny mochi:host.compareAny mochi:host.jsString mochi:host.callback mochi:host.closureOf mochi:host.linkClosure mochi:host.callJs mochi:host.partialJs"`;
+
+exports[`wasm differential oracle (ADR 0192) conformance/runtime-block-let 1`] = `"3317 bytes, 0f15e1098440, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber"`;
+
+exports[`wasm differential oracle (ADR 0192) conformance/runtime-record-type 1`] = `"3094 bytes, a620ede3438c, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
+
+exports[`wasm differential oracle (ADR 0192) conformance/runtime-vectors 1`] = `"7980 bytes, 033ce9fc05be, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
 exports[`wasm differential oracle (ADR 0192) examples/example.mochi 1`] = `"33673 bytes, 6b5700248fcb, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.toUpper mochi:host.toLower mochi:host.trim mochi:host.indexOf"`;
 
@@ -17,6 +23,8 @@ exports[`wasm differential oracle (ADR 0192) examples/async 1`] = `"15891 bytes,
 exports[`wasm differential oracle (ADR 0192) examples/modules 1`] = `"2018 bytes, 7b40834713e0, imports: ./runtime.mjs.sqrt ./runtime.mjs.log"`;
 
 exports[`wasm differential oracle (ADR 0192) examples/qualified-types 1`] = `"1380 bytes, 5b7c9de429e2, imports: none"`;
+
+exports[`wasm differential oracle (ADR 0192) test/wasm-words 1`] = `"11524 bytes, 56ee1d7f46d5, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.show mochi:host.eqAny mochi:host.compareAny mochi:host.jsString mochi:host.unit mochi:try:mochi:new:URL. mochi:get:host. mochi:try:mochi:global:decodeURIComponent. mochi:try:mochi:global:JSON.parse mochi:new:Map. mochi:send:set. mochi:nullable:mochi:send:get. mochi:nullable:mochi:get:size. mochi:nullable:mochi:get:missing. mochi:nullable:mochi:get_index:. mochi:try:mochi:global:noSuchGlobal.run mochi:try nullable:./host.mjs.find mochi:nullable curried:./host.mjs.over mochi:curried:./host.mjs.add mochi:nullable curried:./host.mjs.curriedUnit mochi:nullable:./host.mjs.flag mochi:nullable:./host.mjs.points mochi:try:./host.mjs.check"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/builtin Result and Option matches 1`] = `"2557 bytes, 56e3726a9555, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
@@ -45,6 +53,8 @@ exports[`wasm differential oracle (ADR 0192) examples.spec/tail switch step fall
 exports[`wasm differential oracle (ADR 0192) examples.spec/nested tail switches 1`] = `"1013 bytes, 092abb3361b3, imports: none"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/Array.range (ADR 0203) 1`] = `"2671 bytes, 3ff9ce78adfc, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
+
+exports[`wasm differential oracle (ADR 0192) examples.spec/Array.findIndex, some, every and mapIndexed (ADR 0276) 1`] = `"5832 bytes, 778f6061294b, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/deep self tail calls (ADR 0202) 1`] = `"2605 bytes, b73c7c60996a, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
@@ -96,6 +106,10 @@ exports[`wasm differential oracle (ADR 0192) examples.spec/an optional record fi
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/optional fields fit through closures, results, spreads and globals 1`] = `"2805 bytes, 22327c49cfc5, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
+exports[`wasm differential oracle (ADR 0192) examples.spec/a switch over every member of a string union 1`] = `"2374 bytes, 1ba600177451, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
+
+exports[`wasm differential oracle (ADR 0192) examples.spec/a lambda returns a record with an optional field 1`] = `"4037 bytes, 3aac58037b74, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber"`;
+
 exports[`wasm differential oracle (ADR 0192) examples.spec/labeled params with defaults 1`] = `"2280 bytes, 75945c71abad, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/labeled params after positionals, required and in closures 1`] = `"2607 bytes, 7eb287c60831, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
@@ -103,6 +117,8 @@ exports[`wasm differential oracle (ADR 0192) examples.spec/labeled params after 
 exports[`wasm differential oracle (ADR 0192) examples.spec/a labeled default reads the enclosing scope 1`] = `"2248 bytes, a3a49fadd197, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/labeled record default and a labeled pipe placeholder 1`] = `"1972 bytes, 61b65fde8236, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
+
+exports[`wasm differential oracle (ADR 0192) examples.spec/a record spread adds fields 1`] = `"4134 bytes, 7a11d50c5658, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber mochi:host.showString mochi:host.keyOrder"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/Map and Set keys: records, NaN, -0, literals and empty 1`] = `"32878 bytes, 0821d0a75c61, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
 
@@ -185,19 +201,3 @@ exports[`wasm differential oracle (ADR 0192) examples.spec/unit is one value in 
 exports[`wasm differential oracle (ADR 0192) examples.spec/compare and show read Set, Map and own-tag values 1`] = `"26118 bytes, 262b398c5884, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber mochi:host.showString"`;
 
 exports[`wasm differential oracle (ADR 0192) examples.spec/Task combinators run through JSPI (ADR 0215) 1`] = `"17131 bytes, e7d67cbb5b46, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.task mochi:host.unit mochi:global:AbortSignal.timeout mochi:host.taskAwait mochi:host.taskRun mochi:host.taskRunWith mochi:host.taskDelay mochi:host.tasksNew mochi:host.tasksPush mochi:host.taskAll mochi:host.taskRace mochi:host.showNumber"`;
-
-exports[`wasm differential oracle (ADR 0192) examples.spec/a switch over every member of a string union 1`] = `"2374 bytes, 1ba600177451, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
-
-exports[`wasm differential oracle (ADR 0192) examples.spec/a lambda returns a record with an optional field 1`] = `"4037 bytes, 3aac58037b74, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber"`;
-
-exports[`wasm differential oracle (ADR 0192) conformance/runtime-block-let 1`] = `"3317 bytes, 0f15e1098440, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber"`;
-
-exports[`wasm differential oracle (ADR 0192) conformance/runtime-record-type 1`] = `"3094 bytes, a620ede3438c, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
-
-exports[`wasm differential oracle (ADR 0192) examples.spec/Array.findIndex, some, every and mapIndexed (ADR 0276) 1`] = `"5832 bytes, 778f6061294b, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
-
-exports[`wasm differential oracle (ADR 0192) conformance/runtime-vectors 1`] = `"7980 bytes, 033ce9fc05be, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
-
-exports[`wasm differential oracle (ADR 0192) examples.spec/a record spread adds fields 1`] = `"4134 bytes, 7a11d50c5658, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber mochi:host.showString mochi:host.keyOrder"`;
-
-exports[`wasm differential oracle (ADR 0192) test/wasm-words 1`] = `"11524 bytes, 56ee1d7f46d5, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.show mochi:host.eqAny mochi:host.compareAny mochi:host.jsString mochi:host.unit mochi:try:mochi:new:URL. mochi:get:host. mochi:try:mochi:global:decodeURIComponent. mochi:try:mochi:global:JSON.parse mochi:new:Map. mochi:send:set. mochi:nullable:mochi:send:get. mochi:nullable:mochi:get:size. mochi:nullable:mochi:get:missing. mochi:nullable:mochi:get_index:. mochi:try:mochi:global:noSuchGlobal.run mochi:try nullable:./host.mjs.find mochi:nullable curried:./host.mjs.over mochi:curried:./host.mjs.add mochi:nullable curried:./host.mjs.curriedUnit mochi:nullable:./host.mjs.flag mochi:nullable:./host.mjs.points mochi:try:./host.mjs.check"`;

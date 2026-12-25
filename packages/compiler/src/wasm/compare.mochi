@@ -105,14 +105,17 @@ let eqLocal = (shape, strs) =>
   ))
 
 // Every struct type that `==` on struct type `root` compares, `root` first.
-export let eqReach = (tys, root) =>
+export let eqReach = (tys, root) => reachBy(i => eqParts(eqShape(tys, i)), root)
+
+/// Every struct type that `root` reaches through `parts`, `root` first.
+export let reachBy = (parts: number -> [Code.WasmRep], root) =>
   loop (todo = [root], seen = []) {
     switch todo {
       | [] => seen
       | [i, ...rest] when Array.contains(i, seen) => recur(rest, seen)
       | [i, ...rest] => recur(
           rest
-            ++ (eqParts(eqShape(tys, i))
+            ++ (parts(i)
               |> Array.flatMap(r => switch r { | RRef(j) => [j] | _ => [] })),
           seen ++ [i]
         )

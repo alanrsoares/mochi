@@ -300,6 +300,7 @@ const structGet$ = (idx: number, field: number): number[] =>
   concat(concat([251, 2], uleb(idx)), uleb(field));
 export const structGet: _Curry<[idx: number, field: number], number[]> = _curry(2, structGet$);
 export const refCast: (idx: number) => number[] = (idx: number) => concat([251, 22], sleb(idx));
+export const refTest: (idx: number) => number[] = (idx: number) => concat([251, 20], sleb(idx));
 const arrNewFixed$ = (idx: number, n: number): number[] =>
   concat(concat([251, 8], uleb(idx)), uleb(n));
 export const arrNewFixed: _Curry<[idx: number, n: number], number[]> = _curry(2, arrNewFixed$);
