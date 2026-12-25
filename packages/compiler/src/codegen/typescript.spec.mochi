@@ -4,6 +4,7 @@ import { inferProgram } from "../infer/infer.mochi"
 import { noImports } from "../infer/initial-env.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
+import { aliasNames } from "./ts-aliases.mochi"
 import { emitTsModule } from "./typescript.mochi"
 
 extern builtins : Map<string, a> = "../prelude/prelude.gen.mjs" "builtins"
@@ -28,7 +29,15 @@ let emitTs = src =>
       inferProgram(stmts, builtins, namespaces, false, noImports, None)
         |> Result.mapErr(firstSlim)
         |> Result.map(r =>
-          emitTsModule(stmts, r, noImportedKeys, "@mochi/runtime", true, [])))
+          emitTsModule(
+            stmts,
+            r,
+            aliasNames(stmts, r.aliases),
+            noImportedKeys,
+            "@mochi/runtime",
+            true,
+            []
+          )))
 
 let tsOf = src => emitTs(src) |> Result.unwrapOr("<error>")
 

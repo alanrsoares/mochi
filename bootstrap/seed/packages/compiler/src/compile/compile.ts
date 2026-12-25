@@ -93,6 +93,7 @@ import { callerOpCollisions, codegenWith } from "../codegen/codegen";
 import * as Plugins from "../extensions/plugin";
 import * as Errors from "../infer/infer-err";
 import { helperType } from "../codegen/ts-externs";
+import { aliasNames } from "../codegen/ts-aliases";
 import { emitTsModule } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
 import { showType } from "../infer/types";
@@ -688,7 +689,15 @@ export const emitTsWith: <A, B, C>(
     runtimeImport: string,
     opts: Opts,
   ) =>
-    emitTsModule(stmts, r, noImportedKeys, runtimeImport, opts.docs, bindingHooksFor(opts.plugins)),
+    emitTsModule(
+      stmts,
+      r,
+      aliasNames(stmts, r.aliases),
+      noImportedKeys,
+      runtimeImport,
+      opts.docs,
+      bindingHooksFor(opts.plugins),
+    ),
 );
 const compileTsWith$ = (
   src: string,

@@ -4,6 +4,8 @@ import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import {
   aliasNames,
+  aliasNamesFrom,
+  aliasShapes,
   localAliasNames,
   withoutOwnShape
 } from "./ts-aliases.mochi"
@@ -35,6 +37,22 @@ test("a nullary record alias is found by its sorted shape", () =>
 
 test("an alias with parameters is not indexed", () =>
   assertEq(#{}, aliasNames([], #{ "Box": generic })))
+
+test("an alias without a shape stays in the shapes as None", () =>
+  assertEq(
+    #{ "Span": Some(spanShape), "Box": None },
+    aliasShapes(#{ "Span": record(spanFields), "Box": generic })
+  ))
+
+test("the index takes the shapes that the caller gives", () =>
+  assertEq(
+    #{ "x: string": "Span" },
+    aliasNamesFrom(
+      [],
+      #{ "Span": record(spanFields) },
+      #{ "Span": Some("x: string"), "Gone": None }
+    )
+  ))
 
 let homonyms = #{ "Span": record(spanFields), "Other.Span": generic }
 

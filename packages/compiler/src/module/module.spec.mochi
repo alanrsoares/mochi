@@ -1,4 +1,4 @@
-import { assertEq, ok, test } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi/test"
 import * as Compile from "../compile/compile.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
@@ -217,6 +217,57 @@ test("the TypeScript of a module imports the types that its text names", () => s
       |> ok
   | _ => false |> ok
 })
+
+// The TypeScript of module `two`, which comes after module `one`.
+let secondTs = (one, two) => switch emitTsGraph(checkGraph(graphOf([("one", one), ("two", two)]), editor).mods, "rt", editor) {
+  | [_, second] => second.js
+  | _ => ""
+}
+
+let recordOne = "export type Foo = { n: number }\nexport type A = { x: Foo }\nexport let a = (n: number) => { x: { n } }"
+
+let variantOne = "export type Foo = | Dot | Box(n: number)\nexport type A = { x: Foo }\nexport let a = (n: number) => { x: Box(n) }"
+
+let importOne = "import { a } from \"./one\"\n"
+
+// ADR 0288: `A` keeps the `Foo` of its own module, so only the row of `a` is an `A`.
+testEach("an alias keeps its shape when a later module has the same type name", [
+  (
+    recordOne,
+    "export type Foo = { m: string }\nexport let b = (n: number) => { x: { m: \"s\" } }",
+    "const b: (n: number) => { x: Foo } ="
+  ),
+  (
+    recordOne,
+    "export type Foo = { m: string }\nexport let c = (n: number) => a(n)",
+    "const c: (n: number) => A ="
+  ),
+  (
+    variantOne,
+    "export type Foo = { m: string }\nexport let b = (n: number) => { x: { m: \"s\" } }",
+    "const b: (n: number) => { x: Foo } ="
+  ),
+  (
+    variantOne,
+    "export type Foo = { m: string }\nexport let c = (n: number) => a(n)",
+    "const c: (n: number) => A ="
+  ),
+  // A name that is a record before and a list here is not the name of the row.
+  (
+    recordOne,
+    "export type Foo = [number]\nexport let b = (n: number) => { n }",
+    "const b: (n: number) => { n: number } ="
+  )
+], ((one, two, line)) =>
+  secondTs(one, "${importOne}${two}") |> Str.contains(line) |> ok)
+
+test("a declaration reads the types of its own module", () =>
+  secondTs(
+    recordOne,
+    "${importOne}export type Foo = | Dot | Box(n: number)\nexport type C = { y: Foo }\nexport let c = n => a(n)"
+  )
+    |> Str.contains("export type C = { y: Foo };")
+    |> ok)
 
 test("buildModulesTs adds a sidecar for each extern host module", () => switch buildModulesTs(modulesEntry, "rt") {
   | Ok(outs) => outs
