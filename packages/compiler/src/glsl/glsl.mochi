@@ -261,6 +261,8 @@ let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
       )
 }
 
+// One varying for each field, with the same name. `fragCoord` does not come from the vertex
+// shader: GLSL has the position of the pixel as `gl_FragCoord`.
 let addVarying = (host: GlslHost, name, t, uniforms: GlslHost, path, sp) =>
   let isNumbers = Option.isSome(vectorFields(t)) || showType(t) == "number" in
     Map.has(name, uniforms.values)
@@ -273,6 +275,21 @@ let addVarying = (host: GlslHost, name, t, uniforms: GlslHost, path, sp) =>
           host.st
         )
       }
+      : name == "fragCoord"
+      ? vectorFields(t) == Some("xyzw")
+        ? {
+          ...host,
+          values: Map.set(name, pathCode("gl_FragCoord", 1), host.values)
+        }
+        : {
+          ...host,
+          st: cannotUse(
+            "'fragCoord' with another type: it is the position of the pixel, a Vec4",
+            path,
+            sp,
+            host.st
+          )
+        }
       : isNumbers
       ? let type_ = glslType(t, path, sp, host.st) in
         host->withHost(

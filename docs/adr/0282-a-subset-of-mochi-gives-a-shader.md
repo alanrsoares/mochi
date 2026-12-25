@@ -33,7 +33,9 @@ It reads the marks of ADR 0281 and prints `a + b`. WGSL can be a second printer.
 | a function | one function for each set of its function arguments |
 
 **An entry is a function `(uniforms, varyings) => Option<Vec4>`.** `None` discards the pixel.
-The uniforms are one closed record, and each field is one uniform with the same name.
+The uniforms are one closed record, and each field is one uniform with the same name. Each field
+of the varyings is one varying, except `fragCoord: Vec4`: this is `gl_FragCoord`, the position of
+the pixel. It is an input and not a function, so a test on the CPU can give it.
 
 **A function that takes a function is copied for each argument**, as the wasm backend copies a
 generic function for each type. The argument must be known at build time: a top-level function,

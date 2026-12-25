@@ -702,6 +702,11 @@ testEach("the uniforms and the varyings must fit GLSL", [
     error: "cannot use the varying 'on': a varying is a number or a vector"
   },
   {
+    label: "a position of the pixel with another type",
+    decls: "type W = { fragCoord: Vec2 }\nexport let fragment = (u: U, io: W) => Some(v4(0, 0, 0, 1))",
+    error: "cannot use 'fragCoord' with another type: it is the position of the pixel, a Vec4"
+  },
+  {
     label: "another type",
     decls: "export let fragment = (u: U) => Some(v4(0, 0, 0, 1))",
     error: "must be a function '(uniforms, varyings) => Option<Vec4>'"
@@ -732,6 +737,15 @@ test("a struct does not take the name of a uniform or a varying", () =>
         "uniform float P;",
         "in float Q;"
       ]
+    ))
+
+test("fragCoord is the position of the pixel, and not a varying", () =>
+  linesOf(
+    ["in ", "  return Option"],
+    "type W = { vAt: Vec2, fragCoord: Vec4 }\nexport let fragment = (u: U, io: W) => Some(io.fragCoord.xyxy * io.vAt.x)"
+  )
+    |> assertEq(
+      ["in vec2 vAt;", "  return Option_vec4(true, gl_FragCoord.xyxy * vAt.x);"]
     ))
 
 test("the entry can be another name for a function", () =>

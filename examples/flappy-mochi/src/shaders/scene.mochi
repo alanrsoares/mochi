@@ -22,9 +22,10 @@ import {
   v3,
   Vec2,
   Vec3,
-  withW
+  Vec4,
+  withW,
+  withZ
 } from "mochi:gpu"
-import { Varyings } from "./solid.mochi"
 import {
   backLight,
   caustic,
@@ -177,14 +178,17 @@ let lake = (u: Uniforms, rd: Vec3, q: Vec2) =>
     // Mist where the lake meets the hills.
     mix(lit, skyGlow(v2(q.x, 8)), 0.75 * exp(q.y / 9))
 
+type Varyings = { vPlane: Vec2, vLocal: Vec2, fragCoord: Vec4 }
+
 let fragment = (u: Uniforms, io: Varyings) =>
   let q = io.vPlane - eye.xy in
-  let rd = normalize(v3(io.vPlane.x, io.vPlane.y, 0) - eye) in
+  let rd = normalize(io.vPlane->withZ(0) - eye) in
   let color = q.y > 0 ? sky(u, q, u.uWorld.pixel) : lake(u, rd, q) in
   let dim = 1 - 0.22 * smoothstep(0.55, 1.5, dot(io.vLocal, io.vLocal)) in
   // A little grain hides the steps between two colours.
-  let pixel = floor((io.vPlane + v2(0, 80)) / u.uWorld.pixel) + 0.5 in
-  let grain = (hash(pixel + fract(u.uWorld.time) * 60) - 0.5) * 0.022 in
+  let grain = (hash(
+    io.fragCoord.xy + fract(u.uWorld.time) * 60
+  ) - 0.5) * 0.022 in
   let c = display(color * dim) + grain in Some(c->withW(1))
 
 export let scene = shader(fragment)
