@@ -47,7 +47,8 @@ const WARM_UP = 1800;
 
 const chromium = (): string => {
   if (process.env.CHROMIUM) return process.env.CHROMIUM;
-  const cache = join(homedir(), "Library/Caches/ms-playwright");
+  const caches = process.platform === "darwin" ? "Library/Caches" : ".cache";
+  const cache = join(homedir(), caches, "ms-playwright");
   const found = (existsSync(cache) ? readdirSync(cache) : [])
     .filter((d) => d.startsWith("chromium_headless_shell-"))
     .toSorted()
@@ -147,10 +148,12 @@ type Session = {
 
 /** Starts a browser with an empty profile and connects to its page through DevTools. */
 const openPage = async (): Promise<Session> => {
+  const program = chromium();
   const profile = mkdtempSync(join(tmpdir(), "bench-swarm-"));
   const browser = Bun.spawn(
     [
-      chromium(),
+      program,
+      "--headless",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--no-first-run",
@@ -158,6 +161,24 @@ const openPage = async (): Promise<Session> => {
     ],
     { stdout: "ignore", stderr: "ignore" },
   );
+  const end = async (): Promise<void> => {
+    browser.kill();
+    await browser.exited;
+    rmSync(profile, { recursive: true, force: true });
+  };
+  try {
+    return await connect(profile, browser, end);
+  } catch (error) {
+    await end();
+    throw error;
+  }
+};
+
+const connect = async (
+  profile: string,
+  browser: Bun.Subprocess,
+  end: () => Promise<void>,
+): Promise<Session> => {
   const portFile = join(profile, "DevToolsActivePort");
   while (!existsSync(portFile)) {
     if (browser.exitCode !== null) throw new Error(`the browser ended with ${browser.exitCode}`);
@@ -213,9 +234,7 @@ const openPage = async (): Promise<Session> => {
     },
     close: async () => {
       socket.close();
-      browser.kill();
-      await browser.exited;
-      rmSync(profile, { recursive: true, force: true });
+      await end();
     },
   };
 };

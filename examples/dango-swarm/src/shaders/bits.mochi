@@ -41,7 +41,7 @@ let over = (under: Vec4, color: Vec3, part: number) =>
 let riceShot = (p: Vec2, way: Vec2, soft: number) =>
   let q = along(way, p) in
   let far = length(v2(max(abs(q.x + 0.3) - 1.1, 0), q.y)) in
-  let light = exp(-far * 1.6) * 0.75 * smoothstep(2.4, 1.4, length(p)) in
+  let light = exp(-far * 1.6) * 0.75 * (1 - smoothstep(1.4, 2.4, length(p))) in
     v4(0.35, 0.80, 1, 0.25) * light
       |> over(_, rgb(0.55, 0.92, 1), cover(far - 0.75, soft))
       |> over(_, rgb(1, 1, 1), cover(far - 0.42, soft))

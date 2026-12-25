@@ -124,12 +124,12 @@ test("Space and Enter press the button for the sound when it has the focus", asy
 
 test("each new button of a gamepad is a gesture for the sound", async () => {
   const { did, wish } = await startPage();
-  const gestures = [[], [0], [0], [0, 7], [7], [], [0]].map((buttons) => {
+  const gestures = [[], [0], [0], [0, 7], [7], [], [0], [1]].map((buttons) => {
     did.buttons = buttons;
     wish();
     return did.gestures;
   });
-  expect(gestures).toEqual([0, 1, 1, 2, 2, 2, 3]);
+  expect(gestures).toEqual([0, 1, 1, 2, 2, 2, 3, 4]);
 });
 
 test("a sound that the browser keeps off is lost, and does not wait", async () => {
@@ -215,6 +215,14 @@ test("the title keeps the number of its wave while it fades away", async () => {
     ["2", "1"],
     ["2", "2"],
   ]);
+});
+
+test("a better score from another tab stays", async () => {
+  const { texts, stored, tell } = await startWords(true, "50");
+  stored["dango-swarm-best"] = "100";
+  tell("over", 90, 3, 0, 1, false);
+  expect(stored["dango-swarm-best"]).toBe("100");
+  expect(texts.best).toBe("100");
 });
 
 test("only the score of the player can be the best one", async () => {

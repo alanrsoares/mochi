@@ -108,8 +108,8 @@ export let listen = (canvas, sticks, onGesture, onKey) => {
   let hands = cell(empty);
   let page = Dom.document();
   let spotOf = (p: Pointer) => { x: p.x, y: p.y };
-  // The number of buttons of the gamepad that were down in the last tick.
-  let padDown = cell(0);
+  // The gamepad in the last tick, to find the buttons that are new.
+  let padBefore : Cell<Option<Gamepad>> = cell(None);
   let on = (target, name, run) => ignore(Dom.onEvent(target, name, run));
   let down = event => {
     let p = Dom.pointerOf(event);
@@ -199,9 +199,15 @@ export let listen = (canvas, sticks, onGesture, onKey) => {
   );
   () => {
     let pad = firstPad();
-    let count = pad |> Option.mapOr(0, p => length(p.down));
-    count > padDown.value ? onGesture() : ();
-    write(padDown, count);
+    let heldBefore = p =>
+      padBefore.value
+        |> Option.mapOr([], (b: Gamepad) => b.index == p.index ? b.down : []);
+    pad
+      |> Option.mapOr(true, (p: Gamepad) =>
+        Array.every(button => Array.contains(button, heldBefore(p)), p.down))
+      ? ()
+      : onGesture();
+    write(padBefore, pad);
     let wish = wishOf(
       hands.value,
       pad,

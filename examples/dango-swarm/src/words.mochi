@@ -51,11 +51,13 @@ export let teller = (isScored: bool) => {
         write("wave", show(max(1, wave)));
         // This title fades away in the wave, so its number stays then.
         phase == "rest" ? write("next", show(wave + 1)) : ();
-        isScored && phase == "over" && score > best.value
+        isScored && phase == "over"
           ? do {
-            change(best, _ => score);
-            ignore(storeText(bestKey, show(score)));
-            write("best", show(score))
+            // Another tab can have a better one by now.
+            let known = max(best.value, readBest());
+            score > known ? ignore(storeText(bestKey, show(score))) : ();
+            change(best, _ => max(known, score));
+            write("best", show(best.value))
           }
           : ()
       }
