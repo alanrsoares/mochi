@@ -1,0 +1,43 @@
+/// A gate that stands in the lake, far behind the course.
+import { abs, min, mix, shader, v2, v3, Vec2, Vec3 } from "mochi:gpu"
+import { sculpt, Varyings } from "./solid.mochi"
+import { block, capsule } from "./shapes.mochi"
+import { rgb, shade, skyGlow, Spot, World } from "./world.mochi"
+
+export type Uniforms = {
+  uWorld: World,
+  uRings: [Vec3; 10],
+  uPosts: [number; 3],
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uDepth: number,
+  uMirror: number
+}
+
+/// From the foot of the gate, at the water.
+let place = (u: Uniforms, p: Vec3) => p - v3(u.uCenter.x, 0, u.uCenter.z)
+
+/// The beams bend up at their ends.
+let lift = (x: number) => x * x * 0.0011
+
+let distance = (u: Uniforms, p: Vec3) =>
+  let q = place(u, p) in
+  let m = { ...q, x: abs(q.x) } in
+  let up = lift(q.x) in
+  let post = capsule(m, v3(60, -20, 0), v3(54, 150, 0), 7.5, 6.5) in
+  let foot = block(m - v3(60, 0, 0), v3(11, 12, 11), 3) in
+  let tie = block(q - v3(0, 118, 0), v3(76, 5, 4), 1) in
+  let sign = block(q - v3(0, 135, 0), v3(6, 13, 3), 1) in
+  let beam = block(q - v3(0, 151 + up, 0), v3(92, 6, 7), 1.5) * 0.9 in
+  let roof = block(q - v3(0, 160 + up, 0), v3(100, 4, 10), 1.5) * 0.9 in
+    min(min(min(post, foot), min(tie, sign)), min(beam, roof))
+
+let paint = (u: Uniforms, at: Spot) =>
+  let q = place(u, at.p) in
+  let isDark = q.y - lift(q.x) > 156.5 || q.y < 12 in
+  let c = isDark ? rgb(0.24, 0.17, 0.30) : rgb(0.90, 0.30, 0.24) in
+    mix(shade(u, c, at, 0.12, 0.2), skyGlow(v2(60, 60)), 0.18)
+
+let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
+
+export let gate = shader(fragment)

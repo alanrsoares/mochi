@@ -1,0 +1,59 @@
+/// A puffy gold star, for a point and for a hard landing.
+import {
+  abs,
+  clamp,
+  dot,
+  length,
+  max,
+  shader,
+  sign,
+  sqrt,
+  v2,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { sculpt, Varyings } from "./solid.mochi"
+import { rgb, shade, Spot, turn, World } from "./world.mochi"
+
+export type Uniforms = {
+  uWorld: World,
+  uRings: [Vec3; 10],
+  uPosts: [number; 3],
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uDepth: number,
+  uMirror: number,
+  uSpin: number,
+  uSize: number
+}
+
+let fold = (p: Vec2, line: Vec2) => p - line * (2 * max(dot(line, p), 0))
+
+/// Distance to a flat star with five points, folded into one half of one point.
+let flatStar = (p: Vec2, r: number, notch: number) =>
+  let a = v2(0.809016994, -0.587785252) in
+  let half = { ...p, x: abs(p.x) } in
+  let point = half |> fold(_, a) |> fold(_, v2(-a.x, a.y)) in
+  let q = v2(abs(point.x), point.y - r) in
+  let side = notch * v2(-a.y, a.x) - v2(0, 1) in
+  let h = clamp(dot(q, side) / dot(side, side), 0, r) in
+    length(q - side * h) * sign(q.y * side.x - q.x * side.y)
+
+let distance = (u: Uniforms, p: Vec3) =>
+  let q = (p - u.uCenter) / u.uSize in
+  let r = { ...q, xz: turn(u.uSpin, q.xz) } in
+  let z = sqrt(r.z * r.z + 0.004) in
+    (flatStar(r.xy, 0.84, 0.52) + z * 0.95 - 0.16) * 0.6 * u.uSize
+
+let paint = (u: Uniforms, at: Spot) =>
+  shade(
+    u,
+    rgb(1, 0.80, 0.36),
+    { ...at, open: 1 },
+    0.9,
+    0.5
+  ) + rgb(1, 0.7, 0.3) * 0.18
+
+let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
+
+export let star = shader(fragment)

@@ -1,0 +1,21 @@
+/// Distances to the basic shapes, and the soft joins between them.
+import { abs, clamp, dot, length, max, min, mix, Vec2, Vec3 } from "mochi:gpu"
+
+export let ellipsoid = (p: Vec3, r: Vec3) =>
+  let k = length(p / r) in k * (k - 1) / max(length(p / (r * r)), 0.0001)
+
+export let capsule = (p: Vec3, a: Vec3, b: Vec3, from: number, to: number) =>
+  let ab = b - a in
+  let h = clamp(dot(p - a, ab) / dot(ab, ab), 0, 1) in
+    length(p - a - ab * h) - mix(from, to, h)
+
+export let block = (p: Vec3, half: Vec3, round: number) =>
+  let q = abs(p) - half + round in
+    length(max(q, 0)) + min(max(q.x, max(q.y, q.z)), 0) - round
+
+/// The same in a plane, with `q` from the corner.
+export let corner = (q: Vec2) => length(max(q, 0)) + min(max(q.x, q.y), 0)
+
+export let join = (a: number, b: number, k: number) =>
+  let h = max(k - abs(a - b), 0) / k in min(a, b) - h * h * k * 0.25
+export let carve = (a: number, b: number, k: number) => -join(-a, b, k)
