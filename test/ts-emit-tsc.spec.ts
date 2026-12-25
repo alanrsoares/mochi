@@ -22,6 +22,15 @@ export let count = (x, n: number) => let go = (i, y) => i == 0 ? 0 : 1 + go(i - 
 export let both = (x, n: number) => let ev = (i, y) => i == 0 ? [y] : Array.append(y, od(i - 1, y)) in let od = (i, y) => i == 0 ? [y] : Array.append(y, ev(i - 1, y)) in ev(n, x)
 export let first = (x, n: number) => let pick = (a, b) => n > 0 ? a : b in pick(x, x)
 export let sum = (n: number) => let go = (i, acc) => i == 0 ? acc : 1 + go(i - 1, acc) in n |> go(n)`,
+  // ADR 0305: a host calls a callback with all its arguments.
+  hostCallbacks: `
+extern each : (string -> number -> ()) -> number = global "Number"
+extern on : { id: number } -> (string -> number -> ()) -> () = send "on"
+extern pick<A> : (A -> A -> number) -> [A] -> [A] = global "Array" "from"
+let named = (s: string, n: number) => ()
+export let a = () => { each((s, n) => ()); each(named); [each] |> map(f => f(named)) }
+export let b = (bus: { id: number }) => bus->on((s, n) => ())
+export let c = pick((x, y) => x - y, [2, 1])`,
   // ADR 0301: the type of a pattern, and a record pattern in a local `let`.
   patternTypes: `
 type P = { x: number, y: number }

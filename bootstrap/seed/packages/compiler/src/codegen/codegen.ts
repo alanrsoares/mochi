@@ -66,7 +66,7 @@ import { isPrimTy, jsGenOpts, primOperandAt, recordOperandAt } from "./gen-opts"
 import { hook2, tempName, throwError } from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { rewriteLoops } from "./loops";
-import { bareLocals, matchLib } from "./forms";
+import { bareLocals, hostLambdas, matchLib } from "./forms";
 import { externText, externTwin, genImport, genType, jsDoc } from "./decls";
 import { boundNames, sourceRefs } from "./refs";
 import { opUses, preamble, runtimeImports, withOpAliases } from "./helpers";
@@ -332,7 +332,7 @@ const moduleCtx: <A>(
       rawNames: new Map<string, string>(),
       rawArity: new Map<string, number>(),
       arity: arityTable(localBinders, stmts),
-      bareFns: bareFns,
+      bareFns: _Set_union(bareFns, hostLambdas(stmts, localBinders)),
       bareCallees: bareCallees,
       valueRefs: _Set_fromArray([] as string[]),
       publicRefs: _Set_fromArray([] as string[]),

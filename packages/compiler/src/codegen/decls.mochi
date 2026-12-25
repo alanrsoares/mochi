@@ -8,6 +8,7 @@ import { jsStringLit } from "./literals.mochi"
 import { keysOf } from "../ast/ctors.mochi"
 import {
   arrowArity,
+  callbackArities,
   conventionOf,
   firstCallArity,
   hostArity,
@@ -91,6 +92,15 @@ let externArgs = n =>
       : recur(i + 1, acc == "" ? "$a${show(i)}" : "${acc}, $a${show(i)}")
   }
 
+/// `arg`, which the host calls with `n` arguments if it is a callback (ADR 0305).
+let toHost = (n, arg) => n == 0 ? arg : "_host(${show(n)}, ${arg})"
+
+/// `externArgs` as the host gets them. `callbacks` is for these arguments.
+let hostArgs = callbacks =>
+  callbacks
+    |> Array.mapIndexed((n, i) => toHost(n, "$a${show(i)}"))
+    |> Str.join(", ")
+
 /// `($a0)($a1)…` — one argument per call, for a `curried` host (ADR 0064).
 let externApplied = n =>
   loop (i = 0, acc = "") { i >= n ? acc : recur(i + 1, "${acc}($a${show(i)})") }
@@ -133,8 +143,14 @@ let bindWrapped = (name, twin, words, typeExpr, arity, callOf) =>
         name,
         twin,
         arity,
-        "(${args}) => ${wrapped(words, callOf(args))}"
+        "(${args}) => ${wrapped(words, callOf(hostArgs(callbackArities(typeExpr, arity))))}"
       )
+
+let callbackAt = (typeExpr, i) =>
+  callbackArities(typeExpr, i + 1) |> Array.get(i) |> Option.unwrapOr(0)
+
+let hasCallback = (typeExpr, arity) =>
+  someOf(n => n > 0, callbackArities(typeExpr, arity))
 
 let identStart = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"
 
@@ -175,7 +191,7 @@ let genConvention = (name, twin, words, word, target, imported, arity, typeExpr)
           : "${global}?.bind(${base})" in
           arity == 0
             ? "const ${name} = ${wrapped(words, global)};"
-            : wrapsResult(words)
+            : wrapsResult(words) || hasCallback(typeExpr, arity)
             ? bindWrapped(name, twin, words, typeExpr, arity, args =>
               "${global}(${args})")
             : bindHost(name, twin, arity, total, fn)
@@ -186,7 +202,7 @@ let genConvention = (name, twin, words, word, target, imported, arity, typeExpr)
           name,
           twin,
           2,
-          "($receiver, $value) => ${wrapped(words, "($receiver[${key}] = $value)")}"
+          "($receiver, $value) => ${wrapped(words, "($receiver[${key}] = ${toHost(callbackAt(typeExpr, 1), "$value")})")}"
         )
       | "new" => let args = externArgs(arity) in
         let raw = Str.concat("$", name) in
@@ -196,7 +212,7 @@ let genConvention = (name, twin, words, word, target, imported, arity, typeExpr)
           : "import { ${imported} as ${raw} } from ${key};\n" in
           arity == 0 || takesUnit(typeExpr)
             ? "${importLine}const ${name} = () => ${wrapped(words, "${ctor}()")};"
-            : "${importLine}${bindCurried(name, twin, arity, "(${args}) => ${wrapped(words, "${ctor}(${args})")}")}"
+            : "${importLine}${bindCurried(name, twin, arity, "(${args}) => ${wrapped(words, "${ctor}(${hostArgs(callbackArities(typeExpr, arity))})")}")}"
       | "variadic" => "const ${name} = ($a0) => ${wrapped(words, "${global}(...$a0)")};"
       | "get_index" => bindCurried(
           name,
@@ -208,14 +224,14 @@ let genConvention = (name, twin, words, word, target, imported, arity, typeExpr)
           name,
           twin,
           3,
-          "($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = $value)")}"
+          "($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = ${toHost(callbackAt(typeExpr, 2), "$value")})")}"
         )
       | "send" => let args = methodTakesUnit(typeExpr)
           ? ""
           : externArgs(arity - 1) in
         let fn = args == ""
           ? "($receiver) => ${wrapped(words, "$receiver[${key}]()")}"
-          : "($receiver, ${args}) => ${wrapped(words, "$receiver[${key}](${args})")}" in
+          : "($receiver, ${args}) => ${wrapped(words, "$receiver[${key}](${hostArgs(Array.drop(1, callbackArities(typeExpr, arity)))})")}" in
           bindHost(name, twin, arity, total, fn)
       | _ => ""
     }
@@ -271,7 +287,10 @@ let genExtern = (s, twin) => switch s {
             arity,
             typeExpr
           )
-        | None when wrapsResult(words) => let raw = Str.concat("$", name) in
+        | None when wrapsResult(words) || (hasCallback(typeExpr, arity) && !Array.contains("curried", words)) => let raw = Str.concat(
+            "$",
+            name
+          ) in
           let callOf = args =>
             Array.contains("curried", words) && !takesUnit(typeExpr)
               ? "${raw}${externApplied(arity)}"
@@ -339,7 +358,7 @@ export let genImport = (s, ext) => switch s {
 }
 
 /// The helpers that the text of an extern can call.
-let externHelpers = ["_curry", "_opt", "_try", "_Task_fromPromise"]
+let externHelpers = ["_curry", "_host", "_opt", "_try", "_Task_fromPromise"]
 
 /// An extern as this module prints it, with its twin if it has one.
 export let externText = (ctx: Gen.GCtx, s) => switch s {

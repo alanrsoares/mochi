@@ -8,6 +8,7 @@ import * as Context from "./context.mochi"
 import * as Boundary from "./boundary.mochi"
 import {
   arrowArity,
+  callbackArities,
   conventionOf,
   hostArity,
   wordedModule
@@ -24,6 +25,7 @@ import {
   uleb,
   vec,
   utf8,
+  f64Bytes,
   indexed,
   errsOf,
   structGet,
@@ -130,7 +132,7 @@ let writesCopy = (words, modName, ps: [Context.WasmXPos]) => switch (conventionO
 // at each read as a result does (ADR 0216). A struct parameter or result converts at the boundary when every
 // struct type it reaches converts (ADR 0180, ADR 0206). The host makes the
 // `get`, `set`, `send` and `new` imports from their module names.
-let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
+let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Scheme>, tys, callbacks, sp) =>
   let modName = wordedModule(words, hostModule) in
   let n = Map.get(name, env) |> Option.mapOr(0, sc => arity(sc.ty)) in
   let pos = Map.get(name, env)
@@ -163,7 +165,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
           imp: None,
           op: [],
           val: None,
-          field
+          field,
+          callbacks
         }
       )
       : switch pos {
@@ -178,7 +181,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
               val: Some(
                 { name: imported, module: modName, ty: valType(jsParam(r)) }
               ),
-              field: None
+              field: None,
+              callbacks
             }
           )
         | Some((ps, r)) when n > 0 && r != XRep(RNever) => switch inlineOp(modName, ps, r, tys) {
@@ -191,7 +195,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
                   imp: None,
                   op,
                   val: None,
-                  field: None
+                  field: None,
+                  callbacks
                 }
               )
             | None when writesCopy(words, hostModule, ps) => unsupported(
@@ -226,7 +231,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
                   ),
                   op: [],
                   val: None,
-                  field: None
+                  field: None,
+                  callbacks
                 }
               )
             | None => unsupported(
@@ -298,7 +304,18 @@ export let externsOf = (stmts, low, tys) =>
                     "extern '${name}' whose host returns a function",
                     sp
                   )
-                  : externOf(name, modName, words, imported, e, tys, sp)
+                  : externOf(
+                    name,
+                    modName,
+                    words,
+                    imported,
+                    e,
+                    tys,
+                    Array.contains("curried", words)
+                      ? []
+                      : callbackArities(te, arrowArity(te)),
+                    sp
+                  )
               )
             ]
           | _ => []
@@ -327,6 +344,10 @@ let placeOf = (name, first, entries) =>
     |> Array.find(je => let (_, e) = je in let (n, _) = e in n == name)
     |> Option.map(je => let (j, _) = je in first + j)
 
+// A callback that the host calls with `given` arguments (ADR 0305).
+let hostFn = (given, bnd: Boundary.WasmBnd) =>
+  given == 0 ? [] : [68] ++ f64Bytes(given) ++ hostCall(bnd, "hostFn")
+
 /// How `gen` calls each extern, when its imported functions start at index
 /// `firstFn` and its imported values at global `firstGlobal`.
 export let externCalls = (xs, bnd: Boundary.WasmBnd, firstFn, firstGlobal) =>
@@ -349,12 +370,16 @@ export let externCalls = (xs, bnd: Boundary.WasmBnd, firstFn, firstGlobal) =>
                 result: x.result,
                 field: x.field,
                 args: x.params
-                  |> map(p => switch p {
+                  |> Array.mapIndexed((p, i) => switch p {
                     | XRep(r) when Option.isSome(at) && jsParam(r) != r => toJsVal(
                         bnd,
                         r,
                         []
                       )
+                        ++ hostFn(
+                          Array.get(i, x.callbacks) |> Option.unwrapOr(0),
+                          bnd
+                        )
                     | _ => []
                   }),
                 back: switch x.result {

@@ -3855,6 +3855,54 @@ export let sets = (seed: number, n: number, d: number) =>
 });
 
 // JS compares a listener by identity, so each use of a name must give the same function.
+test("a host calls a callback with all its arguments (ADR 0305)", () => {
+  const src = `extern reg : (string -> number -> ()) -> () = "app:host" "reg"
+extern cur : (string -> number -> ()) -> () = curried "app:host" "cur"
+extern sum : (number -> number -> number -> number) -> number = "app:host" "sum"
+extern note : string -> () = "app:host" "note"
+let named = (s: string, n: number) => note(s)
+export let out = (k: number) => {
+  reg((s, n) => note(s)); reg(named); reg(named);
+  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k)
+}`;
+  const run = (start: (host: Record<string, AnyFn>) => AnyFn): unknown => {
+    const log: unknown[] = [];
+    const seen = new Set<unknown>();
+    const out = start({
+      reg: (f: AnyFn) => {
+        seen.add(f);
+        log.push(f.length);
+        f("one");
+        f("two", 2);
+        f("three", 3, 4);
+      },
+      cur: (f: AnyFn) => (f("c") as AnyFn)(9),
+      sum: (f: AnyFn) => f(1, 2, 3, 4),
+      note: (s: unknown) => log.push(s),
+    } as unknown as Record<string, AnyFn>);
+    return [out(1000), log, seen.size];
+  };
+  const heard = [2, "one", "two", "three"];
+  // The two calls with `named` give the host one function.
+  const want = [1123, [...heard, ...heard, ...heard, "c 9"], 2];
+  const mod = wasmModule(bytesOf(src));
+  const onWasm = run((host) => {
+    const imports = wasmImports(mod, { "app:host": host as WebAssembly.ModuleImports });
+    return new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
+  });
+  const onJs = run(
+    ({ reg, cur, sum, note }) =>
+      compileAndEval(src.replace("export let", "let"), "out", {
+        $reg: reg,
+        cur,
+        $sum: sum,
+        note,
+      }) as AnyFn,
+  );
+  expect(onWasm).toEqual(want);
+  expect(onJs).toEqual(want);
+});
+
 describe("a name is one function for JS (ADR 0296)", () => {
   const HOST = `extern type Target
 extern add : Target -> (number -> ()) -> () = send "add"

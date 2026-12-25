@@ -583,6 +583,12 @@ all work either way. `curried` only changes how the host is reached: mochi calls
 `($a0, $a1) => $makeAdder($a0)($a1)` instead of directly. Without
 it, a curried host would receive both arguments at once and never invoke its callback.
 
+A parameter that is a function of two or more parameters gets to the host as a plain
+function, `(a, b) => …`. So the host calls it with all the arguments at once, and one that it
+leaves out is `undefined` ([ADR 0305](adr/0305-a-host-calls-a-callback-with-all-its-arguments.md)).
+A `curried` host gets the curried function. The signature itself must show the arrows: a type
+name for the function, or a function in a record, stays curried.
+
 A `()` in an extern's signature is a call of its own, because no JS host takes one
 ([ADR 0267](adr/0267-a-unit-parameter-ends-the-call-to-a-host.md)). So a host that returns a
 function, such as an effect that returns its cleanup, needs no convention:

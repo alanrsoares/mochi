@@ -4,7 +4,7 @@ exports[`wasm differential oracle (ADR 0192) conformance/runtime 1`] = `"747 byt
 
 exports[`wasm differential oracle (ADR 0192) conformance/runtime-variant 1`] = `"910 bytes, 5553e7bab5a7, imports: none"`;
 
-exports[`wasm differential oracle (ADR 0192) conformance/runtime-tuple-let-union 1`] = `"2127 bytes, fc0f75be7de8, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.show mochi:host.eqAny mochi:host.compareAny mochi:host.jsString mochi:host.callback mochi:host.closureOf mochi:host.linkClosure mochi:host.callJs mochi:host.partialJs"`;
+exports[`wasm differential oracle (ADR 0192) conformance/runtime-tuple-let-union 1`] = `"2153 bytes, 39898711d771, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.show mochi:host.eqAny mochi:host.compareAny mochi:host.jsString mochi:host.callback mochi:host.closureOf mochi:host.linkClosure mochi:host.callJs mochi:host.partialJs mochi:host.hostFn"`;
 
 exports[`wasm differential oracle (ADR 0192) conformance/runtime-block-let 1`] = `"3317 bytes, 0f15e1098440, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber"`;
 

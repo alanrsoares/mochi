@@ -19,7 +19,7 @@ import {
 import { hook2, tempName, throwError } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { rewriteLoops } from "./loops.mochi"
-import { bareLocals, matchLib } from "./forms.mochi"
+import { bareLocals, hostLambdas, matchLib } from "./forms.mochi"
 import {
   externText,
   externTwin,
@@ -203,7 +203,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     rawNames: #{},
     rawArity: #{},
     arity: arityTable(localBinders, stmts),
-    bareFns,
+    bareFns: Set.union(bareFns, hostLambdas(stmts, localBinders)),
     bareCallees,
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),

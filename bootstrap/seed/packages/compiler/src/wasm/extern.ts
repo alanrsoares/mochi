@@ -19,6 +19,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_mapIndexed,
   _Array_range,
   _List_concat,
   _Map_fromEntries,
@@ -47,7 +48,7 @@ import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
 import * as Context from "./context";
 import * as Boundary from "./boundary";
-import { arrowArity, conventionOf, hostArity, wordedModule } from "../ast/externs";
+import { arrowArity, callbackArities, conventionOf, hostArity, wordedModule } from "../ast/externs";
 import { freeRefs, paramBinds } from "../ast/names";
 import {
   RI32,
@@ -60,6 +61,7 @@ import {
   uleb,
   vec,
   utf8,
+  f64Bytes,
   indexed,
   errsOf,
   structGet,
@@ -317,7 +319,7 @@ const writesCopy: <A>(words: A[], modName: string, ps: WasmXPos[]) => boolean = 
     return false;
   },
 );
-const externOf: <A, B>(
+const externOf: <A, B, C>(
   name: string,
   hostModule: string,
   words: string[],
@@ -325,12 +327,13 @@ const externOf: <A, B>(
   env: Map<string, Scheme>,
   tys: {
     bases: Map<string, number>;
-    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & B>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-  } & B,
+  } & C,
+  callbacks: A,
   sp: SpanAt,
 ) => Result<
   {
@@ -342,11 +345,12 @@ const externOf: <A, B>(
     op: number[];
     val: Option<WasmImport>;
     field: Option<string>;
+    callbacks: A;
   },
   HookErr[]
 > = _curry(
-  7,
-  <A, B>(
+  8,
+  <A, B, C>(
     name: string,
     hostModule: string,
     words: string[],
@@ -354,12 +358,13 @@ const externOf: <A, B>(
     env: Map<string, Scheme>,
     tys: {
       bases: Map<string, number>;
-      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & B>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-    } & B,
+    } & C,
+    callbacks: A,
     sp: SpanAt,
   ) => {
     const modName: string = wordedModule(words, hostModule);
@@ -397,6 +402,7 @@ const externOf: <A, B>(
           op: number[];
           val: Option<WasmImport>;
           field: Option<string>;
+          callbacks: A;
         },
         HookErr[]
       >;
@@ -411,6 +417,7 @@ const externOf: <A, B>(
           op: [] as number[],
           val: None as Option<WasmImport>,
           field: field,
+          callbacks: callbacks,
         }) as Result<
           {
             name: string;
@@ -421,6 +428,7 @@ const externOf: <A, B>(
             op: number[];
             val: Option<WasmImport>;
             field: Option<string>;
+            callbacks: A;
           },
           HookErr[]
         >;
@@ -456,6 +464,7 @@ const externOf: <A, B>(
                 ty: valType(jsParam(r)),
               }) as Option<WasmImport>,
               field: None as Option<string>,
+              callbacks: callbacks,
             }) as Result<
               {
                 name: string;
@@ -466,6 +475,7 @@ const externOf: <A, B>(
                 op: number[];
                 val: Option<WasmImport>;
                 field: Option<string>;
+                callbacks: A;
               },
               HookErr[]
             >;
@@ -488,6 +498,7 @@ const externOf: <A, B>(
                 op: op,
                 val: None as Option<WasmImport>,
                 field: None as Option<string>,
+                callbacks: callbacks,
               }) as Result<
                 {
                   name: string;
@@ -498,6 +509,7 @@ const externOf: <A, B>(
                   op: number[];
                   val: Option<WasmImport>;
                   field: Option<string>;
+                  callbacks: A;
                 },
                 HookErr[]
               >;
@@ -517,6 +529,7 @@ const externOf: <A, B>(
                     op: number[];
                     val: Option<WasmImport>;
                     field: Option<string>;
+                    callbacks: A;
                   },
                   HookErr[]
                 >;
@@ -571,6 +584,7 @@ const externOf: <A, B>(
                   op: [] as number[],
                   val: None as Option<WasmImport>,
                   field: None as Option<string>,
+                  callbacks: callbacks,
                 }) as Result<
                   {
                     name: string;
@@ -581,6 +595,7 @@ const externOf: <A, B>(
                     op: number[];
                     val: Option<WasmImport>;
                     field: Option<string>;
+                    callbacks: A;
                   },
                   HookErr[]
                 >;
@@ -600,6 +615,7 @@ const externOf: <A, B>(
                   op: number[];
                   val: Option<WasmImport>;
                   field: Option<string>;
+                  callbacks: A;
                 },
                 HookErr[]
               >;
@@ -620,6 +636,7 @@ const externOf: <A, B>(
             op: number[];
             val: Option<WasmImport>;
             field: Option<string>;
+            callbacks: A;
           },
           HookErr[]
         >;
@@ -680,6 +697,7 @@ export const externsOf: <A, B, C, D, E>(
     op: number[];
     val: Option<WasmImport>;
     field: Option<string>;
+    callbacks: number[];
   }[];
   errs: HookErr[];
   failed: string[];
@@ -764,6 +782,7 @@ export const externsOf: <A, B, C, D, E>(
           op: number[];
           val: Option<WasmImport>;
           field: Option<string>;
+          callbacks: number[];
         },
         HookErr[]
       >,
@@ -795,6 +814,7 @@ export const externsOf: <A, B, C, D, E>(
                         op: number[];
                         val: Option<WasmImport>;
                         field: Option<string>;
+                        callbacks: number[];
                       },
                       HookErr[]
                     >)
@@ -809,10 +829,22 @@ export const externsOf: <A, B, C, D, E>(
                           op: number[];
                           val: Option<WasmImport>;
                           field: Option<string>;
+                          callbacks: number[];
                         },
                         HookErr[]
                       >)
-                    : externOf(name, modName, words, imported, e, tys, sp),
+                    : externOf(
+                        name,
+                        modName,
+                        words,
+                        imported,
+                        e,
+                        tys,
+                        _Array_contains("curried", words)
+                          ? ([] as number[])
+                          : callbackArities(te, arrowArity(te)),
+                        sp,
+                      ),
               ),
             ];
           }
@@ -829,6 +861,7 @@ export const externsOf: <A, B, C, D, E>(
               op: number[];
               val: Option<WasmImport>;
               field: Option<string>;
+              callbacks: number[];
             },
             HookErr[]
           >,
@@ -854,6 +887,7 @@ export const externsOf: <A, B, C, D, E>(
                 op: number[];
                 val: Option<WasmImport>;
                 field: Option<string>;
+                callbacks: number[];
               },
               HookErr[]
             >,
@@ -876,6 +910,7 @@ export const externsOf: <A, B, C, D, E>(
                 op: number[];
                 val: Option<WasmImport>;
                 field: Option<string>;
+                callbacks: number[];
               }[];
             }
             default: {
@@ -899,6 +934,7 @@ export const externsOf: <A, B, C, D, E>(
                 op: number[];
                 val: Option<WasmImport>;
                 field: Option<string>;
+                callbacks: number[];
               },
               HookErr[]
             >,
@@ -923,6 +959,7 @@ export const externsOf: <A, B, C, D, E>(
                 op: number[];
                 val: Option<WasmImport>;
                 field: Option<string>;
+                callbacks: number[];
               },
               HookErr[]
             >,
@@ -987,6 +1024,8 @@ const placeOf: <A, B>(name: A, first: number, entries: [A, B][]) => Option<numbe
       }, indexed(entries)),
     ),
 );
+const hostFn = (given: number, bnd: WasmBnd): number[] =>
+  given === 0 ? ([] as number[]) : concat(concat([68], f64Bytes(given)), hostCall(bnd, "hostFn"));
 /**
  * How `gen` calls each extern, when its imported functions start at index
  * `firstFn` and its imported values at global `firstGlobal`.
@@ -997,6 +1036,7 @@ export const externCalls: <A, B, C, E>(
     imp: Option<B>;
     val: Option<C>;
     result: WasmXPos;
+    callbacks: number[];
     params: WasmXPos[];
     field: Option<string>;
     op: number[];
@@ -1012,6 +1052,7 @@ export const externCalls: <A, B, C, E>(
       imp: Option<B>;
       val: Option<C>;
       result: WasmXPos;
+      callbacks: number[];
       params: WasmXPos[];
       field: Option<string>;
       op: number[];
@@ -1028,6 +1069,7 @@ export const externCalls: <A, B, C, E>(
           x: {
             name: A;
             result: WasmXPos;
+            callbacks: number[];
             params: WasmXPos[];
             field: Option<string>;
             op: number[];
@@ -1057,16 +1099,22 @@ export const externCalls: <A, B, C, E>(
             params: x.params,
             result: x.result,
             field: x.field,
-            args: map((p: WasmXPos) => {
-              const $match = p;
-              if ($match._tag === "XRep") {
-                const { rep: r } = $match;
-                if (_Option_isSome(at) && !eq(jsParam(r), r)) {
-                  return toJsVal(bnd, r, [] as number[]);
+            args: _Array_mapIndexed(
+              _curry(2, (p: WasmXPos, i: number) => {
+                const $match = p;
+                if ($match._tag === "XRep") {
+                  const { rep: r } = $match;
+                  if (_Option_isSome(at) && !eq(jsParam(r), r)) {
+                    return concat(
+                      toJsVal(bnd, r, [] as number[]),
+                      hostFn(_Option_unwrapOr(0, _Array_get(i, x.callbacks)), bnd),
+                    );
+                  }
                 }
-              }
-              return [] as number[];
-            }, x.params),
+                return [] as number[];
+              }),
+              x.params,
+            ),
             back: ((_v) =>
               _v._tag === "XRep" && _v.rep._tag === "RI32" && _Option_isSome(glob)
                 ? hostCall(bnd, "unboxBool")

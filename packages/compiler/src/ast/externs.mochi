@@ -90,6 +90,14 @@ let callArity = te => switch te {
   | _ => 0
 }
 
+/// The arguments that a host gives to each callback of a signature, for the first `n`
+/// parameters: 2 or more for a callback that Mochi would curry, else 0 (ADR 0305).
+export let callbackArities = (te, n) => switch te {
+  | Ast.TyArrow(from, to, _) when n > 0 => let given = callArity(from) in
+      [given >= 2 ? given : 0, ...callbackArities(to, n - 1)]
+  | _ => []
+}
+
 /// The number of arguments in the call that reaches the host. It is less than
 /// `arrowArity` when the host returns a function.
 export let hostArity = (modName, te) => switch (conventionOf(modName), te) {

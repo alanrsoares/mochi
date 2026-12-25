@@ -112,6 +112,23 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
     };
   return c;
 };
+/**
+ * `f` as the function of `n` arguments that a JS host calls: an argument that the host
+ * leaves out is `undefined`, and one too many is dropped (ADR 0305). The same `f` gives
+ * the same function, which `removeEventListener` needs.
+ */
+export const _host = (n: number, f: any): any => {
+  if (f.length === n) return f;
+  const key = `_host${n}`;
+  f[key] ??=
+    n === 2
+      ? (x: any, y: any) => f(x, y)
+      : (...a: any[]) => {
+          while (a.length < n) a.push(undefined);
+          return f(...a.slice(0, n));
+        };
+  return f[key];
+};
 export const _tuple = <T extends unknown[]>(...xs: T): T => xs;
 export const _recur = <A extends unknown[]>(...args: A): { _tag: "recur"; args: A } => ({
   _tag: "recur",

@@ -11,7 +11,8 @@ import {
 } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import { spanKey } from "../ast/spans.mochi"
-import { children, unblocked } from "../ast/walk.mochi"
+import { callbackArities, hostArity } from "../ast/externs.mochi"
+import { children, stmtExprs, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
@@ -442,6 +443,56 @@ export let bareLocals = stmts =>
     { bound: Set.empty, curried: Set.empty, calls: Set.empty }
   ) in
     (Set.diff(uses.bound, uses.curried), uses.calls)
+
+/// The lambdas that a call gives to a host, by span. The host gives each one all its
+/// arguments, so it needs no `_curry` (ADR 0305). `locals`: names that a local binding
+/// can take from an extern.
+export let hostLambdas = (stmts, locals) =>
+  let hosts = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(name, _, _, te, modName, _, words, _, _, _) when !Set.has(name, locals) && !Array.contains("curried", words) => [
+            (name, callbackArities(te, hostArity(modName, te)))
+          ]
+        | _ => []
+      })
+      |> filter(((_, arities)) => someOf(n => n > 0, arities))
+  ) in
+    Map.size(hosts) == 0
+      ? Set.empty
+      : Array.reduce(
+        (acc, e) => lambdasTo(hosts, e, acc),
+        Set.empty,
+        stmtExprs(stmts)
+      )
+
+let lambdasTo = (hosts: Map<string, [number]>, e, acc) =>
+  let found = switch e {
+    | Ast.EPipe(left, right, fast, sp) when fast || hasPipeHole(right) => hostArgSpans(
+        hosts,
+        pipeAsCall(left, right, fast, sp)
+      )
+    | _ => hostArgSpans(hosts, e)
+  } in
+    Array.reduce(
+      (a, c) => lambdasTo(hosts, c, a),
+      Array.reduce((a, key) => Set.add(key, a), acc, found),
+      children(e)
+    )
+
+let hostArgSpans = (hosts: Map<string, [number]>, e) => switch e {
+  | Ast.ECall(Ast.ERef(name, _), args, None, _) => Map.get(name, hosts)
+      |> Option.mapOr([], arities =>
+        args
+          |> Array.mapIndexed((arg, i) => switch (arg, Array.get(i, arities)) {
+            | (Ast.ELambda(params, body, sp), Some(n)) when n > 0 && localFn(params, body, sp).arity == n => [
+                spanKey(sp)
+              ]
+            | _ => []
+          })
+          |> Array.flatMap(x => x))
+  | _ => []
+}
 
 /// How a pipe prints.
 export type PipeForm =
