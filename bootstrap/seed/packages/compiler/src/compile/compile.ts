@@ -573,13 +573,14 @@ export const callerOpErrors: <A>(
           callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs, types),
         ),
 );
+const shaderCalls: string[] = ["shader", "vertexShader"];
 const shaderErrors: (stmts: Stmt[]) => Stamped[] = (stmts: Stmt[]) => {
   const aliases: string[] = _Array_flatMap((s: Stmt) => {
     const $match = s;
     if ($match._tag === "SImportNs") {
       const { alias, from } = $match;
       if (from === gpuModule) {
-        return [`${alias.name}.shader`];
+        return map((name: string) => `${alias.name}.${name}`, shaderCalls);
       }
     }
     return [] as string[];
@@ -591,7 +592,7 @@ const shaderErrors: (stmts: Stmt[]) => Stamped[] = (stmts: Stmt[]) => {
       if (from === gpuModule) {
         return map(
           (n: Name) => n.span,
-          filter((n: Name) => n.name === "shader", names),
+          filter((n: Name) => _Array_contains(n.name, shaderCalls), names),
         );
       }
     }

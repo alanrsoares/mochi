@@ -21,7 +21,8 @@
       "examples/snake/src/**/*.tsx",
       "examples/snake/*.ts",
       "bootstrap/seed/**/*.ts",
-      "!packages/compiler/src/prelude/js-defs.gen.ts"
+      "!packages/compiler/src/prelude/js-defs.gen.ts",
+      "!packages/compiler/src/gpu/gpu.d.mochi.ts"
     ]
   },
   "javascript": {

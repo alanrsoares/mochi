@@ -39,8 +39,13 @@ call needs all its arguments. A name such as `let m = mix` is a function on numb
 takes the uniforms and the varyings and gives an `Option<Vec4>`. The result has the type
 `Shader<Uniforms>`. The argument must be the name of a top-level function, from any module.
 `shader` alone is not a value. The commands `mochi <file>` and `mochi ts <file>` compile one file,
-so they give an error for `shader`. `shaderProgram(gl, vertex, text)` in `@mochi/web/webgl` makes a
-program with `setUniforms`. It takes only a record of the type `Uniforms`, and fills the missing
+so they give an error for `shader`.
+
+`vertexShader(corner)` is the text of a vertex shader
+([ADR 0291](adr/0291-a-vertex-shader-is-a-function-to-a-record.md)). The function takes the uniforms
+and a `VertexAt`, the numbers `vertex` and `instance`. It gives a record with `position: Vec4`, and
+each other field is a varying. `shaderProgram(gl, vertex, text)` in `@mochi/web/webgl` makes a
+program from the two shaders, which take the same uniforms. The program has `setUniforms`. It takes only a record of the type `Uniforms`, and fills the missing
 items of an array with zeros.
 
 A shader reads an image with `texture(u.uImage, at)`, where `uImage: Texture` is a uniform

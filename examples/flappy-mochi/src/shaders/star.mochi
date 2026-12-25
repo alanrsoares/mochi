@@ -6,13 +6,16 @@ import {
   length,
   max,
   shader,
+  vertexShader,
+  VertexAt,
   sign,
   sqrt,
   v2,
   Vec2,
   Vec3
 } from "mochi:gpu"
-import { sculpt, Varyings } from "./solid.mochi"
+import { quad, Varyings } from "./quad.mochi"
+import { sculpt } from "./solid.mochi"
 import { rgb, shade, Spot, turn, World } from "./world.mochi"
 
 export type Uniforms = {
@@ -56,4 +59,7 @@ let paint = (u: Uniforms, at: Spot) =>
 
 let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let star = shader(fragment)

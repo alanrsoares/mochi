@@ -471,12 +471,14 @@ let gpuScheme = (ctx: Env.Ctx, fn) => switch fn {
   | _ => None
 }
 
-// `shader` of `mochi:gpu` is only for the build, so it has no value to pass around.
-let isShader = (name, sc: Schemes.Scheme) => sc.gpu && name == "shader"
+// `shader` and `vertexShader` of `mochi:gpu` are only for the build, so they have no value to
+// pass around.
+let isShader = (name, sc: Schemes.Scheme) =>
+  sc.gpu && (name == "shader" || name == "vertexShader")
 
-let shaderNameErr = sp =>
+let shaderNameErr = (name, sp) =>
   typeErr(
-    "'shader' is not a value: call it with a top-level function, such as 'shader(fragment)'",
+    "'${name}' is not a value: call it with a top-level function, such as '${name}(${name == "shader" ? "fragment" : "corner"})'",
     sp
   )
 
@@ -857,7 +859,7 @@ let inferDuckField = (ctx: Env.Ctx, targetT, name, sp, st: Types.St) =>
     Ok((fieldT, st4))
 
 let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.get(name, Map.getOr(#{}, tname, ctx.ns)) {
-  | Some(sc) when isShader(name, sc) => Err(shaderNameErr(sp))
+  | Some(sc) when isShader(name, sc) => Err(shaderNameErr(name, sp))
   | Some(sc) => let (t, st1) = instantiate(sc, st) in Ok((t, st1))
   | None => Err(typeErr("'${tname}' has no member '${name}'", sp))
 }
@@ -975,7 +977,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
   | Ast.EBool(_, _) => Ok((tBool, st))
   | Ast.EStr(value, _) => Ok((tLit(value), st))
   | Ast.ERef(name, sp) => switch Map.get(name, ctx.env) {
-      | Some(sc) when isShader(name, sc) => Err(shaderNameErr(sp))
+      | Some(sc) when isShader(name, sc) => Err(shaderNameErr(name, sp))
       | Some(sc) => let (t, st1) = instantiate(sc, st) in
           Ok((
             t,

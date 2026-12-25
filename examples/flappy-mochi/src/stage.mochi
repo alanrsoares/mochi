@@ -7,9 +7,10 @@ import { reloadPage } from "@mochi/web/location"
 import { mediaMatches } from "@mochi/web/media"
 import { performanceNow } from "@mochi/web/time"
 import * as Webgl from "@mochi/web/webgl"
-import { Float, ShaderProgram, Uniform, Vec2, Vec3 } from "@mochi/web/webgl"
+import { ShaderProgram } from "@mochi/web/webgl"
 import { Texture } from "mochi:gpu"
 import { drawLetters, letterSize, reach } from "./letters.mochi"
+import * as Flakes from "./shaders/flakes.mochi"
 import * as Flame from "./shaders/flame.mochi"
 import * as Gate from "./shaders/gate.mochi"
 import * as Label from "./shaders/label.mochi"
@@ -22,11 +23,6 @@ import { World } from "./shaders/world.mochi"
 
 extern type CanvasElement
 extern type Gl
-
-extern flakesFrag : string = "./shaders/flakes.frag?raw" "default"
-extern flakesVert : string = "./shaders/flakes.vert?raw" "default"
-extern quadVert : string = "./shaders/quad.vert?raw" "default"
-extern worldGlsl : string = "./shaders/world.glsl?raw" "default"
 
 extern sin : number -> number = global "Math" "sin"
 extern cos : number -> number = global "Math" "cos"
@@ -45,7 +41,6 @@ let slowFrame = 24
 let rocketTilt = 0.25
 let maxLetters = 24
 
-type Values = [(string, Uniform)]
 type Point = { x: number, y: number, z: number }
 type Pieces = {
   scene: ShaderProgram<Scene.Uniforms>,
@@ -56,7 +51,7 @@ type Pieces = {
   star: ShaderProgram<Star.Uniforms>,
   flame: ShaderProgram<Flame.Uniforms>,
   label: ShaderProgram<Label.Uniforms>,
-  flakes: Webgl.Program
+  flakes: ShaderProgram<Flakes.Uniforms>
 }
 type Letters = { text: string, texture: Texture, width: number, height: number }
 
@@ -78,20 +73,15 @@ type Now = {
 }
 
 let compileAll : Gl -> Result<Pieces, string> = gl =>
-  let glsl = source => Str.join("\n", ["#version 300 es", worldGlsl, source]) in
-  let? scene = Webgl.shaderProgram(gl, quadVert, Scene.scene) in
-  let? mochi = Webgl.shaderProgram(gl, quadVert, Mochi.mochi) in
-  let? skewer = Webgl.shaderProgram(gl, quadVert, Skewer.skewer) in
-  let? gate = Webgl.shaderProgram(gl, quadVert, Gate.gate) in
-  let? lantern = Webgl.shaderProgram(gl, quadVert, Lantern.lantern) in
-  let? star = Webgl.shaderProgram(gl, quadVert, Star.star) in
-  let? flame = Webgl.shaderProgram(gl, quadVert, Flame.flame) in
-  let? label = Webgl.shaderProgram(gl, quadVert, Label.label) in
-  let? flakes = Webgl.compileProgram(
-    gl,
-    Str.replace("WORLD", worldGlsl, flakesVert),
-    glsl(flakesFrag)
-  ) in
+  let? scene = Webgl.shaderProgram(gl, Scene.vertex, Scene.scene) in
+  let? mochi = Webgl.shaderProgram(gl, Mochi.vertex, Mochi.mochi) in
+  let? skewer = Webgl.shaderProgram(gl, Skewer.vertex, Skewer.skewer) in
+  let? gate = Webgl.shaderProgram(gl, Gate.vertex, Gate.gate) in
+  let? lantern = Webgl.shaderProgram(gl, Lantern.vertex, Lantern.lantern) in
+  let? star = Webgl.shaderProgram(gl, Star.vertex, Star.star) in
+  let? flame = Webgl.shaderProgram(gl, Flame.vertex, Flame.flame) in
+  let? label = Webgl.shaderProgram(gl, Label.vertex, Label.label) in
+  let? flakes = Webgl.shaderProgram(gl, Flakes.vertex, Flakes.flakes) in
     Ok({ scene, mochi, skewer, gate, lantern, star, flame, label, flakes })
 
 /// Fewer pixels for a GPU that cannot keep up.
@@ -144,18 +134,11 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
     draw(piece, { ...uniforms, uMirror: 1 });
     draw(piece, uniforms)
   };
-  /// Puts a program in GLSL in use, with its uniforms.
-  let use = (program: Webgl.Program, values: Values) => {
-    let world = at.value.world;
-    Webgl.useProgram(gl, program);
-    [
-      ("uTime", Float(world.time)),
-      ("uTravel", Float(world.travel)),
-      ("uPixel", Float(world.pixel)),
-      ...values
-    ]
-      |> Array.forEach(((name, value)) =>
-        Webgl.setUniform(gl, program, name, value))
+  let drawFlakes = (count, drops, splash) => {
+    pieces.flakes.setUniforms(
+      { uWorld: at.value.world, uDrops: drops, uSplash: splash }
+    );
+    Webgl.drawQuads(gl, count)
   };
   // The score makes a new text for each point, so the oldest text goes.
   let keep = (made: Letters) => {
@@ -337,20 +320,11 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
           uSpin: spin
         }
       ),
-    splash: (x, age) => {
-      use(
-        pieces.flakes,
-        [("uDrops", Float(1)), ("uSplash", Vec2(x, age / 60))]
-      );
-      Webgl.drawQuads(gl, 46)
-    },
+    splash: (x, age) => drawFlakes(46, 1, { x, y: age / 60 }),
     petals: () =>
       mediaMatches("(prefers-reduced-motion: reduce)")
         ? ()
-        : do {
-          use(pieces.flakes, [("uDrops", Float(0))]);
-          Webgl.drawQuads(gl, 34)
-        },
+        : drawFlakes(34, 0, { x: 0, y: 0 }),
     label: (text, x, y, size, wave) =>
       lettersOf(text)
         |> Option.mapOr((), (l: Letters) => {

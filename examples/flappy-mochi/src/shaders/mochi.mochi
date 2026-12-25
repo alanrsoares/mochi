@@ -11,6 +11,8 @@ import {
   mod,
   normalize,
   shader,
+  vertexShader,
+  VertexAt,
   sin,
   smoothstep,
   sqrt,
@@ -21,7 +23,8 @@ import {
   Vec3
 } from "mochi:gpu"
 import { capsule, carve, corner, ellipsoid, join } from "./shapes.mochi"
-import { sculpt, Varyings } from "./solid.mochi"
+import { quad, Varyings } from "./quad.mochi"
+import { sculpt } from "./solid.mochi"
 import { noise, rgb, shade, Spot, tau, turn, World } from "./world.mochi"
 
 /// `game.mochi` gives the pose, one number for each joint:
@@ -431,4 +434,7 @@ let paint = (u: Uniforms, at: Spot) =>
 
 let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let mochi = shader(fragment)

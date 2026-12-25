@@ -6,6 +6,8 @@ import {
   mix,
   normalize,
   shader,
+  vertexShader,
+  VertexAt,
   sin,
   smoothstep,
   sqrt,
@@ -18,7 +20,7 @@ import {
   withW,
   withZ
 } from "mochi:gpu"
-import { Varyings } from "./solid.mochi"
+import { quad, Varyings } from "./quad.mochi"
 import { display, eye, rgb, shade, World } from "./world.mochi"
 
 /// `uWave` is the height of the wave that runs through the letters, and `uReach` the units
@@ -72,4 +74,7 @@ let fragment = (u: Uniforms, io: Varyings) =>
   let color = display(mix(rgb(0.24, 0.13, 0.30), lit, face)) in
     Some(color->withW(1) * max(rim, drop))
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let label = shader(fragment)

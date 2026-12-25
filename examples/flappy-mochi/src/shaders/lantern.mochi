@@ -1,7 +1,20 @@
 /// A paper lantern that floats on the lake.
-import { abs, exp, length, min, shader, sin, v3, Vec2, Vec3 } from "mochi:gpu"
+import {
+  abs,
+  exp,
+  length,
+  min,
+  shader,
+  vertexShader,
+  VertexAt,
+  sin,
+  v3,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
 import { block } from "./shapes.mochi"
-import { sculpt, Varyings } from "./solid.mochi"
+import { quad, Varyings } from "./quad.mochi"
+import { sculpt } from "./solid.mochi"
 import { rgb, shade, Spot, turn, World } from "./world.mochi"
 
 export type Uniforms = {
@@ -45,4 +58,7 @@ let paint = (u: Uniforms, at: Spot) =>
 
 let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let lantern = shader(fragment)

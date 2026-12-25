@@ -12,7 +12,7 @@ import {
   mapStmtExprs,
   stmtExprs
 } from "../ast/walk.mochi"
-import { glslShader } from "../glsl/glsl.mochi"
+import { GlslFragment, glslShader, GlslVertex } from "../glsl/glsl.mochi"
 import * as Glsl from "../glsl/glsl.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
@@ -103,20 +103,33 @@ let entryOf = (arg, free: Set<string>, code: ShaderCode) =>
       | _ => None
     }
 
+let stageOf = fn => switch fn {
+  | Ast.ERef("vertexShader", _) => GlslVertex
+  | Ast.EField(_, "vertexShader", _, _) => GlslVertex
+  | _ => GlslFragment
+}
+
+// Each function that a call names, with the kind of its shader.
 let shaderArgs = e => switch e {
-  | Ast.ECall(_, [arg], Some("shader"), _) => [arg, ...shaderArgs(arg)]
+  | Ast.ECall(fn, [arg], Some("shader"), _) => [
+      (stageOf(fn), arg),
+      ...shaderArgs(arg)
+    ]
   | _ => children(e) |> Array.flatMap(shaderArgs)
 }
 
 // The text for the call with the argument `arg`, or its errors. A module that did not
 // type has its own errors, so a shader that needs one adds no more.
-let textFor = (arg, free, code: ShaderCode, codeAt) =>
+let textFor = (stage, arg, free, code: ShaderCode, codeAt) =>
   let sp = exprSpan(arg) in
   let notKnown = atPath(
     "check",
     code.path,
     {
-      message: "'shader' needs the name of a top-level function, such as 'fragment' or 'Lantern.fragment'",
+      message: switch stage {
+        | GlslVertex => "'vertexShader' needs the name of a top-level function, such as 'corner' or 'Quad.corner'"
+        | GlslFragment => "'shader' needs the name of a top-level function, such as 'fragment' or 'Lantern.fragment'"
+      },
       start: sp.start,
       end: sp.end
     }
@@ -132,7 +145,7 @@ let textFor = (arg, free, code: ShaderCode, codeAt) =>
               { seen: Set.fromArray([]), sources: [], whole: true }
             ) in
               deps.whole
-                ? glslShader(deps.sources, entry.path, entry.name)
+                ? glslShader(stage, deps.sources, entry.path, entry.name)
                   |> Result.mapErr(errs =>
                     errs |> map(e => atPath("check", e.path, e)))
                 : Err([])
@@ -166,13 +179,13 @@ export let withShaders = (code: ShaderCode, codeAt) =>
         | args => let free = freeRefs(e, Set.fromArray([]))
             |> map(((_, sp)) => spanKey(sp))
             |> Set.fromArray in
-            args |> map(arg => (arg, free))
+            args |> map(((stage, arg)) => (stage, arg, free))
       }) in
   let results = calls
-    |> map(((arg, free)) =>
+    |> map(((stage, arg, free)) =>
       (
         spanKey(exprSpan(arg)),
-        textFor(arg, free, code, path =>
+        textFor(stage, arg, free, code, path =>
           path == code.path ? Some(code) : codeAt(path))
       )) in
   let texts = results

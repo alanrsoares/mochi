@@ -2,7 +2,7 @@
 /// a point is from it, and `paint`, its colour. `sculpt` walks the ray and lights what it meets.
 ///
 /// Besides the uniforms of the world, a piece has its middle `uCenter`, `uHalf` for the box of
-/// `quad.vert`, half its depth `uDepth`, and `uMirror`, which is 1 to draw the reflection.
+/// `quad`, half its depth `uDepth`, and `uMirror`, which is 1 to draw the reflection.
 import {
   clamp,
   dot,
@@ -19,10 +19,8 @@ import {
   withW,
   withZ
 } from "mochi:gpu"
+import { Varyings } from "./quad.mochi"
 import { display, eye, water, waterNormal } from "./world.mochi"
-
-/// `vPlane` is where the pixel meets the plane z = 0, and `vLocal` is -1 to 1 over the box.
-export type Varyings = { vPlane: Vec2, vLocal: Vec2 }
 
 type Ray = { ro: Vec3, rd: Vec3, gone: number, strength: number }
 

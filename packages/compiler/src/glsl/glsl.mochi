@@ -1,5 +1,6 @@
-// A GLSL ES 3.00 fragment shader from a function of the graph (ADR 0282). The entry is
-// `(uniforms, varyings) => Option<Vec4>`, and `None` discards the pixel. The printer reads
+// A GLSL ES 3.00 shader from a function of the graph (ADR 0282, 0291). A fragment shader is
+// `(uniforms, varyings) => Option<Vec4>`, and `None` discards the pixel. A vertex shader is
+// `(uniforms, { vertex, instance }) => { position: Vec4, ...varyings }`. The printer reads
 // the marks of inference on the vectors (ADR 0281, 0283), so it prints `a + b`, `q.xz` and
 // `mix(a, b, t)`.
 
@@ -12,7 +13,8 @@ import * as Types from "../infer/types.mochi"
 import { isShaderValue } from "../infer/sized-arrays.mochi"
 import { vectorFields } from "../infer/vectors.mochi"
 import { canon } from "../wasm/mono.mochi"
-import { pathCode, textOf } from "./glsl-code.mochi"
+import { fieldName } from "./glsl-names.mochi"
+import { pathCode, termCode, textOf } from "./glsl-code.mochi"
 import { callFn, evalExpr, topCtx } from "./glsl-expr.mochi"
 import * as Walk from "./glsl-expr.mochi"
 import {
@@ -30,6 +32,10 @@ import {
   startState
 } from "./glsl-state.mochi"
 import * as Glsl from "./glsl-state.mochi"
+
+export type GlslStage =
+  | GlslFragment
+  | GlslVertex
 
 /// A typed module. `imports` has the path of each module that it names, and `aliases` the
 /// types that it can name.
@@ -270,52 +276,76 @@ let addUniform = (host: GlslHost, name, t, path, sp) => switch t {
       )
 }
 
-// One varying for each field, with the same name. `fragCoord` does not come from the vertex
-// shader: GLSL has the position of the pixel as `gl_FragCoord`.
-let addVarying = (host: GlslHost, name, t, uniforms: GlslHost, path, sp) =>
+// One varying for each field, with the same name. `way` is `in` or `out`.
+let addVarying = (host: GlslHost, way, name, t, uniforms: GlslHost, path, sp) =>
   let isNumbers = Option.isSome(vectorFields(t)) || showType(t) == "number" in
     Map.has(name, uniforms.values)
-      ? {
-        ...host,
-        st: cannotUse(
-          "'${name}' as a uniform and also as a varying",
-          path,
-          sp,
-          host.st
-        )
-      }
-      : name == "fragCoord"
-      ? vectorFields(t) == Some("xyzw")
-        ? {
-          ...host,
-          values: Map.set(name, pathCode("gl_FragCoord", 1), host.values)
-        }
-        : {
-          ...host,
-          st: cannotUse(
-            "'fragCoord' with another type: it is the position of the pixel, a Vec4",
-            path,
-            sp,
-            host.st
-          )
-        }
+      ? host->withoutHost(
+        "'${name}' as a uniform and also as a varying",
+        path,
+        sp
+      )
       : isNumbers
       ? let type_ = glslType(t, path, sp, host.st) in
         host->withHost(
           name,
           pathCode(name, 1),
-          "in ${type_.name} ${name};",
+          "${way} ${type_.name} ${name};",
           type_.st
         )
-      : {
-        ...host,
-        st: cannotUse(
-          "the varying '${name}': a varying is a number or a vector",
-          path,
-          sp,
-          host.st
-        )
-      }
+      : host->withoutHost(
+        "the varying '${name}': a varying is a number or a vector",
+        path,
+        sp
+      )
+
+let withoutHost = (host: GlslHost, what, path, sp) =>
+  { ...host, st: cannotUse(what, path, sp, host.st) }
+
+let withInput = (host: GlslHost, name, value) =>
+  { ...host, values: Map.set(name, value, host.values) }
+
+// `fragCoord` does not come from the vertex shader: GLSL has the position of the pixel as
+// `gl_FragCoord`.
+let addPixelInput = (host: GlslHost, name, t, uniforms, path, sp) =>
+  name != "fragCoord"
+    ? host->addVarying("in", name, t, uniforms, path, sp)
+    : vectorFields(t) == Some("xyzw")
+    ? host->withInput(name, pathCode("gl_FragCoord", 1))
+    : host->withoutHost(
+      "'fragCoord' with another type: it is the position of the pixel, a Vec4",
+      path,
+      sp
+    )
+
+// GLSL counts the vertices and the instances with an `int`.
+let addVertexInput = (host: GlslHost, name, t, path, sp) => switch (name, showType(t)) {
+  | ("vertex", "number") => host->withInput(
+      name,
+      termCode("float(gl_VertexID)", 1)
+    )
+  | ("instance", "number") => host->withInput(
+      name,
+      termCode("float(gl_InstanceID)", 1)
+    )
+  | _ => host->withoutHost(
+      "'${name}' for a vertex: it has the numbers 'vertex' and 'instance'",
+      path,
+      sp
+    )
+}
+
+// `position` is the place of the vertex, and all else goes to the fragment shader.
+let addVertexOutput = (host: GlslHost, name, t, uniforms, path, sp) =>
+  name == "position"
+    ? host
+    : name == "fragCoord"
+    ? host->withoutHost(
+      "'fragCoord' as a varying: the GPU gives it to the fragment shader",
+      path,
+      sp
+    )
+    : host->addVarying("out", name, t, uniforms, path, sp)
 
 let section = (lines: [string]) => lines == [] ? [] : ["", ...lines]
 
@@ -324,12 +354,25 @@ let isPixel = t => switch t {
   | _ => false
 }
 
+let isCorner = t => switch t {
+  | Types.TyRecord(row) => closedFields(row)
+      |> Option.unwrapOr([])
+      |> Array.some(f =>
+        f.label == "position" && vectorFields(f.ty) == Some("xyzw"))
+  | _ => false
+}
+
+let makes = (stage, result) => switch stage {
+  | GlslFragment => isPixel(result)
+  | GlslVertex => isCorner(result)
+}
+
 let noEntry = (message, path, sp: Ast.Span) =>
   Err([{ path, message, start: sp.start, end: sp.end }])
 
-/// The text of the fragment shader for the function `name` of the module at `path`, or
+/// The text of the shader for the function `name` of the module at `path`, or
 /// every error. `sources` has the modules of the graph.
-export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl.GlslErr]> = (sources, path, name) =>
+export let glslShader : GlslStage -> [GlslSource] -> string -> string -> Result<string, [Glsl.GlslErr]> = (stage, sources, path, name) =>
   let mods = sources
     |> map((m: GlslSource) => (m.path, moduleOf(m)))
     |> Map.fromEntries in
@@ -345,7 +388,8 @@ export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl
     | None => None
   } in
     switch (Map.get(path, mods), entry) {
-      | (Some(mod), Some(e)) => mods->shaderOf(
+      | (Some(mod), Some(e)) => stage->shaderOf(
+          mods,
           mod,
           name,
           e.span,
@@ -361,46 +405,91 @@ export let glslShader : [GlslSource] -> string -> string -> Result<string, [Glsl
         )
     }
 
-let shaderOf = (mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, sp: Ast.Span, annot, value, sources, st0) =>
+let shaderOf = (stage, mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, sp: Ast.Span, annot, value, sources, st0) =>
   let cx = topCtx(mods, mod, name) in
+  let path = mod.path in
   let fn = evalExpr(Ast.ERef(name, sp), cx, st0) in
   let t = Map.getOr(Types.tVar(-1), spanKey(exprSpan(value)), mod.types) in
-  let shape = takeArrows(t, 2) in
-    switch (fn.v, shape) {
-      | (GlslFn(closure), ([uniformsT, varyingsT], result)) when isPixel(result) => let us = hostFields(
+  let (params, result) = takeArrows(t, 2) in
+    switch (fn.v, params) {
+      | (GlslFn(closure), [uniformsT, inputT]) when stage->makes(result) => let us = hostFields(
           "the uniforms",
-          declaredParam(0, annot, mod.path, closure, uniformsT, sources),
-          mod.path,
+          declaredParam(0, annot, path, closure, uniformsT, sources),
+          path,
           sp,
           fn.st
         ) in
-        let vs = hostFields(
-          "the varyings",
-          declaredParam(1, annot, mod.path, closure, varyingsT, sources),
-          mod.path,
+        let ins = hostFields(
+          switch stage {
+            | GlslFragment => "the varyings"
+            | GlslVertex => "the numbers of a vertex"
+          },
+          declaredParam(1, annot, path, closure, inputT, sources),
+          path,
           sp,
           us.st
         ) in
+        let outs = switch stage {
+          | GlslFragment => { fields: [], st: ins.st }
+          | GlslVertex => hostFields("the varyings", result, path, sp, ins.st)
+        } in
         let uniforms = us.fields
           |> Array.reduce(
-            (host, f) => host->addUniform(f.label, f.ty, mod.path, sp),
-            noHost(reserve(us.fields ++ vs.fields, vs.st))
+            (host, f) => host->addUniform(f.label, f.ty, path, sp),
+            noHost(reserve(us.fields ++ ins.fields ++ outs.fields, outs.st))
           ) in
-        let varyings = vs.fields
+        let inputs = ins.fields
+          |> Array.reduce(
+            (host, f) => switch stage {
+              | GlslFragment => host->addPixelInput(
+                  f.label,
+                  f.ty,
+                  uniforms,
+                  path,
+                  sp
+                )
+              | GlslVertex => host->addVertexInput(f.label, f.ty, path, sp)
+            },
+            noHost(uniforms.st)
+          ) in
+        let outputs = outs.fields
           |> Array.reduce(
             (host, f) =>
-              host->addVarying(f.label, f.ty, uniforms, mod.path, sp),
-            noHost(uniforms.st)
+              host->addVertexOutput(f.label, f.ty, uniforms, path, sp),
+            noHost(inputs.st)
           ) in
         let args = [
           { v: GlslRecord(uniforms.values), sp },
-          { v: GlslRecord(varyings.values), sp }
+          { v: GlslRecord(inputs.values), sp }
         ] in
-        let out = newGlobal("outColor", varyings.st) in
-        let color = callFn(closure, args, t, cx, sp, out.st) in
-        let pixel = glslType(result, mod.path, sp, color.st) in
-        let local = newLocal("color", pixel.st) in
-          pixel.st.errs == []
+        let color = newGlobal("outColor", outputs.st) in
+        let made = callFn(closure, args, t, cx, sp, color.st) in
+        let type_ = glslType(result, path, sp, made.st) in
+        let local = newLocal(
+          switch stage { | GlslFragment => "color" | GlslVertex => "corner" },
+          type_.st
+        ) in
+        let first = "${type_.name} ${local.name} = ${textOf(made.v)};" in
+        let (declared, body) = switch stage {
+          | GlslFragment => (
+              [...section(inputs.lines), "out vec4 ${color.name};"],
+              [
+                first,
+                "if (!${local.name}.some) discard;",
+                "${color.name} = ${local.name}.value;"
+              ]
+            )
+          | GlslVertex => (
+              section(outputs.lines),
+              [
+                first,
+                "gl_Position = ${local.name}.position;",
+                ...Map.keys(outputs.values)
+                  |> map(out => "${out} = ${local.name}.${fieldName(out)};")
+              ]
+            )
+        } in
+          type_.st.errs == []
             ? Ok(
               Str.join(
                 "\n",
@@ -408,31 +497,27 @@ let shaderOf = (mods: Map<string, Walk.GlslModule>, mod: Walk.GlslModule, name, 
                   "#version 300 es",
                   "precision highp float;",
                   "precision highp int;",
-                  ...section(pixel.st.structText),
+                  ...section(type_.st.structText),
                   ...section(uniforms.lines),
-                  ...section(varyings.lines),
-                  "out vec4 ${out.name};",
-                  ...section(pixel.st.consts),
-                  ...pixel.st.functions |> Array.flatMap(f => ["", f]),
+                  ...declared,
+                  ...section(type_.st.consts),
+                  ...type_.st.functions |> Array.flatMap(f => ["", f]),
                   "",
                   "void main() {",
-                  ...indented(
-                    [
-                      "${pixel.name} ${local.name} = ${textOf(color.v)};",
-                      "if (!${local.name}.some) discard;",
-                      "${out.name} = ${local.name}.value;"
-                    ]
-                  ),
+                  ...indented(body),
                   "}",
                   ""
                 ]
               )
             )
-            : Err(pixel.st.errs)
+            : Err(type_.st.errs)
       | _ => fn.st.errs == []
           ? noEntry(
-            "the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'",
-            mod.path,
+            switch stage {
+              | GlslFragment => "the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'"
+              | GlslVertex => "the vertex shader '${name}' must be a function '(uniforms, { vertex, instance }) => { position: Vec4 }', and each other field of the result is a varying"
+            },
+            path,
             sp
           )
           : Err(fn.st.errs)

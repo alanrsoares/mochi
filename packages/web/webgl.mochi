@@ -2,7 +2,7 @@
 ///
 /// A quad has no vertices in memory. The vertex shader makes its four corners from
 /// `gl_VertexID`.
-import { Shader, Texture } from "mochi:gpu"
+import { Shader, Texture, VertexShader } from "mochi:gpu"
 
 extern type CanvasElement
 extern type Gl
@@ -120,8 +120,8 @@ export let setUniform : Gl -> Program -> string -> Uniform -> () = (gl, p, name,
     }
 }
 
-/// A program for a `Shader` of `mochi:gpu`. `setUniforms` puts the program in use and sets
-/// every uniform of that shader, also its textures. A shorter array than the shader has gets
+/// A program from the shaders of `mochi:gpu`. `setUniforms` puts the program in use and sets
+/// every uniform of its shaders, also its textures. A shorter array than the shader has gets
 /// zeros at its end.
 export type ShaderProgram<uniforms> = {
   program: Program,
@@ -139,7 +139,7 @@ extern vec3Kind : Gl -> number = get "FLOAT_VEC3"
 extern vec4Kind : Gl -> number = get "FLOAT_VEC4"
 extern uniform2fv : Gl -> Place -> [number] -> () = send "uniform2fv"
 extern uniform4fv : Gl -> Place -> [number] -> () = send "uniform4fv"
-extern shaderText<uniforms> : Shader<uniforms> -> string = global "String"
+extern shaderText<shader> : shader -> string = global "String"
 
 extern texture2d : Gl -> number = get "TEXTURE_2D"
 extern bindGlTexture : Gl -> number -> Texture -> () = send "bindTexture"
@@ -226,10 +226,9 @@ let setSlot : Gl -> Slot -> Value -> () = (gl, slot, first) =>
       | _ => uniform1fv(gl, slot.place, numbers)
     }
 
-/// Makes a program from a vertex shader and a `Shader`. A uniform that only the vertex
-/// shader has needs `setUniform`.
-export let shaderProgram : Gl -> string -> Shader<uniforms> -> Result<ShaderProgram<uniforms>, string> = (gl, vertex, fragment) =>
-  let? program = compileProgram(gl, vertex, shaderText(fragment)) in
+/// Makes a program from the text of its two shaders. Both take the same record of uniforms.
+export let shaderProgram : Gl -> VertexShader<uniforms> -> Shader<uniforms> -> Result<ShaderProgram<uniforms>, string> = (gl, vertex, fragment) =>
+  let? program = compileProgram(gl, shaderText(vertex), shaderText(fragment)) in
   let all = slotsOf(gl, program.program) in
   let slots = Array.filter(slot => !slot.isTexture, all) in
   let textures = Array.filter(slot => slot.isTexture, all) in

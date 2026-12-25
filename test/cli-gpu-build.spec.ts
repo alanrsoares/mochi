@@ -27,7 +27,7 @@ beforeAll(() => {
   );
   writeFileSync(
     join(dir, "main.mochi"),
-    'import { Shader, Vec2, dot, shader, v2, v4 } from "mochi:gpu"\nimport { size } from "./lib/size.mochi"\ntype Uniforms = { uTime: number }\nlet fragment = (u: Uniforms, _io: {}) => Some(v4(u.uTime, 0, 0, 1))\nexport let red : Shader<Uniforms> = shader(fragment)\nexport let square = (p: Vec2) => dot(p, p)\nexport let total = square(v2(3, 1)) + size({ x: 3, y: 4, z: 0 })\n',
+    'import { Shader, Vec2, VertexAt, VertexShader, dot, shader, v2, v4, vertexShader } from "mochi:gpu"\nimport { size } from "./lib/size.mochi"\ntype Uniforms = { uTime: number }\nlet fragment = (u: Uniforms, _io: {}) => Some(v4(u.uTime, 0, 0, 1))\nexport let red : Shader<Uniforms> = shader(fragment)\nlet corner = (u: Uniforms, at: VertexAt) => { position: v4(at.vertex, u.uTime, 0, 1) }\nexport let place : VertexShader<Uniforms> = vertexShader(corner)\nexport let square = (p: Vec2) => dot(p, p)\nexport let total = square(v2(3, 1)) + size({ x: 3, y: 4, z: 0 })\n',
   );
 });
 

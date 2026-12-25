@@ -1,0 +1,25 @@
+/// The vertex shader of a piece: one flat box round it, or round its image in the water.
+import { floor, mod, v2, v4, Vec2, Vec3, VertexAt } from "mochi:gpu"
+import { eye } from "./world.mochi"
+
+/// `vPlane` is where the pixel meets the plane z = 0, and `vLocal` is -1 to 1 over the box.
+export type Varyings = { vPlane: Vec2, vLocal: Vec2 }
+
+/// The corner of a box for a vertex: -1 or 1 on each axis.
+export let cornerOf = (at: VertexAt) =>
+  v2(mod(at.vertex, 2), floor(at.vertex / 2)) * 2 - 1
+
+/// The place on the screen of a point of the plane z = 0.
+export let onScreen = (at: Vec2) =>
+  v4(at.x / 180 - 1, (at.y + 80) / 320 - 1, 0, 1)
+
+/// The box with the middle `uCenter` and the half size `uHalf`. It has a margin of 6%.
+export let quad = (u, at: VertexAt) =>
+  let center : Vec3 = u.uCenter in
+  let half : Vec2 = u.uHalf in
+  let corner = cornerOf(at) in
+  let scale = eye.z / (eye.z - center.z) in
+  let side = u.uMirror > 0.5 ? v2(1, -1) : v2(1, 1) in
+  let middle = eye.xy + (center.xy * side - eye.xy) * scale in
+  let plane = middle + corner * half * scale * 1.06 in
+    { position: onScreen(plane), vPlane: plane, vLocal: corner }

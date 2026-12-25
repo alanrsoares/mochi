@@ -38,8 +38,8 @@ export let tau = 6.283185307
 
 /// From the middle of the horizon: x, y, radius.
 export let sun = v3(62, 40, 50)
-let key = v3(-0.424, 0.707, 0.566)
-let back = v3(0.52, 0.42, -0.744)
+export let key = v3(-0.424, 0.707, 0.566)
+export let back = v3(0.52, 0.42, -0.744)
 let keyLight = v3(1, 0.95, 0.88)
 export let backLight = v3(1, 0.62, 0.38)
 

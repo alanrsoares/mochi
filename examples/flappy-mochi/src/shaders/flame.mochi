@@ -5,13 +5,15 @@ import {
   exp,
   mix,
   shader,
+  vertexShader,
+  VertexAt,
   smoothstep,
   v2,
   Vec2,
   Vec3,
   withW
 } from "mochi:gpu"
-import { Varyings } from "./solid.mochi"
+import { quad, Varyings } from "./quad.mochi"
 import { display, fbm, rgb, turn, World } from "./world.mochi"
 
 export type Uniforms = {
@@ -51,4 +53,7 @@ let fragment = (u: Uniforms, io: Varyings) =>
     // Nearly opaque where it burns, only light round it.
     Some(c->withW(body * 0.85))
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let flame = shader(fragment)

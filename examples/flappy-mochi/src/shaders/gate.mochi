@@ -1,6 +1,18 @@
 /// A gate that stands in the lake, far behind the course.
-import { abs, min, mix, shader, v2, v3, Vec2, Vec3 } from "mochi:gpu"
-import { sculpt, Varyings } from "./solid.mochi"
+import {
+  abs,
+  min,
+  mix,
+  shader,
+  vertexShader,
+  VertexAt,
+  v2,
+  v3,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { quad, Varyings } from "./quad.mochi"
+import { sculpt } from "./solid.mochi"
 import { block, capsule } from "./shapes.mochi"
 import { rgb, shade, skyGlow, Spot, World } from "./world.mochi"
 
@@ -40,4 +52,7 @@ let paint = (u: Uniforms, at: Spot) =>
 
 let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let gate = shader(fragment)

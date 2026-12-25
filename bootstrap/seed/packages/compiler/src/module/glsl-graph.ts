@@ -5,7 +5,7 @@ import type { ModuleImports } from "../infer/initial-env";
 import type { Opts } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 import type { GlslErr } from "../glsl/glsl-state";
-import type { GlslSource } from "../glsl/glsl";
+import type { GlslSource, GlslStage } from "../glsl/glsl";
 import type { Published } from "./type-module";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -24,11 +24,17 @@ import {
 
 import * as Compile from "../compile/compile";
 import { glslShader } from "../glsl/glsl";
+import * as Glsl from "../glsl/glsl";
 import { checkGraph } from "./check-graph";
 import * as Load from "./load";
 import { atPath } from "./load";
 import { sourceOf } from "./shaders";
-const compileGraphGlsl$ = (graph: Loaded[], name: string, opts: Opts): Result<string, MErr[]> => {
+const compileGraphGlsl$ = (
+  stage: GlslStage,
+  graph: Loaded[],
+  name: string,
+  opts: Opts,
+): Result<string, MErr[]> => {
   const checked: {
     errors: MErr[];
     mods: {
@@ -54,7 +60,7 @@ const compileGraphGlsl$ = (graph: Loaded[], name: string, opts: Opts): Result<st
     ];
     return _Result_mapErr(
       (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
-      (($pipe: GlslSource[]) => glslShader($pipe, entry.path, name))(
+      (($pipe: GlslSource[]) => glslShader(stage, $pipe, entry.path, name))(
         map(
           (m: {
             published: Published;
@@ -81,10 +87,10 @@ const compileGraphGlsl$ = (graph: Loaded[], name: string, opts: Opts): Result<st
   }
 };
 /**
- * compileGraphGlsl : [Loaded] -> string -> Opts -> Result string [MErr]
- * The fragment shader of the function `name` in the last module of the graph.
+ * compileGraphGlsl : GlslStage -> [Loaded] -> string -> Opts -> Result string [MErr]
+ * The shader of the function `name` in the last module of the graph.
  */
 export const compileGraphGlsl: _Curry<
-  [graph: Loaded[], name: string, opts: Opts],
+  [stage: GlslStage, graph: Loaded[], name: string, opts: Opts],
   Result<string, MErr[]>
-> = _curry(3, compileGraphGlsl$);
+> = _curry(4, compileGraphGlsl$);

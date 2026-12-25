@@ -16,6 +16,8 @@ import {
   pow,
   reflect,
   shader,
+  vertexShader,
+  VertexAt,
   sin,
   smoothstep,
   v2,
@@ -26,6 +28,7 @@ import {
   withW,
   withZ
 } from "mochi:gpu"
+import { quad } from "./quad.mochi"
 import {
   backLight,
   caustic,
@@ -191,4 +194,7 @@ let fragment = (u: Uniforms, io: Varyings) =>
   ) - 0.5) * 0.022 in
   let c = display(color * dim) + grain in Some(c->withW(1))
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let scene = shader(fragment)
