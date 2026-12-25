@@ -1255,7 +1255,7 @@ const inferBindBody = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([, bodyEnv, st2]) =>
+    ([paramT, bodyEnv, st2]) =>
       ((stNamed: St) =>
         _Result_flatMap(
           ([bodyT, st3]) =>
@@ -1271,7 +1271,7 @@ const inferBindBody = (
         _Option_match(
           bindNameOf(param),
           () => st2,
-          (name) => recordBinder(paramSpan, payloadT, "let", name, None as Option<string>, st2),
+          (name) => recordBinder(paramSpan, paramT, "let", name, None as Option<string>, st2),
         ),
       ),
     bindBinder(ctx, param, payloadT, paramSpan, st),

@@ -84,7 +84,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { exprSpan } from "../ast/spans";
-import { paramDefaults, unblocked } from "../ast/walk";
+import { annotOf, paramDefaults, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
@@ -723,9 +723,12 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     return `((${param}) => ${genLetBody(ctx, body)})(${genExpr$(ctx, value)})`;
   }
   if ($match._tag === "ELetBind") {
-    const { param, monad, value, body } = $match;
+    const { param, paramSpan, monad, value, body } = $match;
     const rt: string = bindRuntime(monad);
-    const f: string = `(${genParam(param)}) => ${genLetBody(ctx, body)}`;
+    const ann: Option<string> = _Option_isSome(annotOf(param))
+      ? hook1(ctx.annotateBind, paramSpan)
+      : (None as Option<string>);
+    const f: string = `(${suffixOr(genParam(param), ann)}) => ${genLetBody(ctx, body)}`;
     const v: string = genExpr$(ctx, value);
     const $match$ = bindTwin(ctx, monad);
     switch ($match$._tag) {

@@ -37,6 +37,8 @@ export type ParamAnnots = { generics: string, params: [Option<string>] }
 // - `annotateEmpty` — concrete type for an EMPTY collection literal or a
 //   nullary ctor (ADR 0035 / 0039).
 // - `annotateLetin` — monomorphic type for a `let x = v in …` IIFE param.
+// - `annotateBind` — type of a `let?` or `let!` binder with a written type, at
+//   the span of the binder.
 // - `annotateCall` — type to cast a ref call to: an applied ctor or a
 //   phantom-result helper (ADR 0043 / 0164).
 // - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
@@ -70,6 +72,7 @@ export type GenOpts = {
   annotateParams: Option<Ast.Span -> number -> ParamAnnots>,
   annotateEmpty: Option<Ast.Expr -> Option<string>>,
   annotateLetin: Option<Ast.Span -> Option<string>>,
+  annotateBind: Option<Ast.Span -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
@@ -93,6 +96,7 @@ export let jsGenOpts : GenOpts = {
   annotateParams: None,
   annotateEmpty: None,
   annotateLetin: None,
+  annotateBind: None,
   annotateCall: None,
   guardBaseType: None,
   flattenPipe: false,

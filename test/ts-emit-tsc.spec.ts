@@ -30,6 +30,12 @@ export let swap = ((a, b): (number, string)) => (b, a)
 export let local = (at: P) => let { x, y } = at in x + y
 export let block = (at: P) => { let { x } : P = at; let (s, _) : (number, number) = (x, 1); s }
 export let bound = (o: Option<P>) => let? { x }: P = o in Some(x)
+export let extra = (o: Option<{ x: number }>) =>
+  let? at: { x: number, q?: string } = o in Some(at.q)
+export let task = (o: Task<{ x: number }, string>) =>
+  let! at: { x: number, q?: string } = o in Task.of(at.q)
+export let generic = (o: Option<{ x: a }>) =>
+  let? at: { x: a, q?: string } = o in Some((at.x, at.q))
 export let same = ({ v }: { v: a, w: b }, (y, _): (a, b)) => [v, y]
 export let out : [string] = same({ v: "s", w: 1 }, ("t", 2))`,
   // A parameter that hides an outer one keeps its own arrow, and each `_` but the

@@ -164,7 +164,7 @@ const isRef: (e: Expr) => boolean = (e: Expr) => {
 };
 /**
  * The spans at this node where codegen can ask for a type: a lambda, a call, a
- * scrutinee, and an empty collection.
+ * scrutinee, the binder of a `let?`, and an empty collection.
  */
 const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   const $match = e;
@@ -179,6 +179,10 @@ const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   if ($match._tag === "EMatch") {
     const { scrutinee } = $match;
     return [exprSpan(scrutinee)];
+  }
+  if ($match._tag === "ELetBind") {
+    const { paramSpan } = $match;
+    return [paramSpan];
   }
   if ($match._tag === "EField" && $match.name === "empty") {
     const { target, span: sp } = $match;
@@ -249,10 +253,11 @@ export const tsGenOpts: <A, B, C>(
       ),
     );
     const envAt: (a: string) => TsEnv = (key: string) => _Map_getOr(concrete, key, lettersAt);
-    const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => {
-      const key: string = spanKey(exprSpan(e));
+    const spanTextAt: (a: SpanAt) => Option<string> = (sp: SpanAt) => {
+      const key: string = spanKey(sp);
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
     };
+    const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => spanTextAt(exprSpan(e));
     const letTypeAt: (a: SpanAt) => Option<string> = (sp: SpanAt) =>
       _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
     return {
@@ -343,6 +348,7 @@ export const tsGenOpts: <A, B, C>(
       ) as Option<(a: SpanAt, b: number) => ParamAnnots>,
       annotateEmpty: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
       annotateLetin: Some(letTypeAt) as Option<(a: SpanAt) => Option<string>>,
+      annotateBind: Some(spanTextAt) as Option<(a: SpanAt) => Option<string>>,
       annotateCall: Some((e: Expr) => {
         const $match = e;
         if (

@@ -657,9 +657,14 @@ let inferMixed = (ctx: Env.Ctx, e, mayMix, st: Types.St) =>
     Ok((typeOfMix(types, st1), st1))
 
 let inferBindBody = (ctx: Env.Ctx, param, paramSpan, body, payloadT, mkBody, st: Types.St) =>
-  let? (_, bodyEnv, st2) = ctx->bindBinder(param, payloadT, paramSpan, st) in
+  let? (paramT, bodyEnv, st2) = ctx->bindBinder(
+    param,
+    payloadT,
+    paramSpan,
+    st
+  ) in
   let stNamed = switch bindNameOf(param) {
-    | Some(name) => recordBinder(paramSpan, payloadT, "let", name, None, st2)
+    | Some(name) => recordBinder(paramSpan, paramT, "let", name, None, st2)
     | None => st2
   } in
   let? (bodyT, st3) = ctx->withEnv(bodyEnv)->inferExpr(body, stNamed) in
