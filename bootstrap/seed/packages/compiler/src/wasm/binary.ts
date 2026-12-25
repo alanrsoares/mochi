@@ -98,8 +98,8 @@ const globalInit: (rep: WasmRep) => number[] = (rep: WasmRep) => {
  * recursive group. `strs` are its string literals and `vals` its imported
  * values, which are its first globals, in that order. `fns` are its function
  * definitions, whose indices follow the imported functions. `exports` pairs a
- * name with a function index, `start` runs first, and `refs` are the functions
- * that `ref.func` names.
+ * name with a function index and `values` with a global's, `start` runs first,
+ * and `refs` are the functions that `ref.func` names.
  */
 export const encodeModule: <A, B, C>(
   m: {
@@ -110,6 +110,7 @@ export const encodeModule: <A, B, C>(
     strs: string[];
     globals: WasmRep[];
     exports: [string, number][];
+    values: [string, number][];
     start: Option<number>;
     refs: number[];
   } & C,
@@ -122,6 +123,7 @@ export const encodeModule: <A, B, C>(
     strs: string[];
     globals: WasmRep[];
     exports: [string, number][];
+    values: [string, number][];
     start: Option<number>;
     refs: number[];
   } & C,
@@ -268,10 +270,16 @@ export const encodeModule: <A, B, C>(
             section$(
               7,
               vec(
-                map((e: [string, number]) => {
-                  const [name, index] = e;
-                  return concat(concat(nameBytes(name), [0]), uleb(index));
-                }, m.exports),
+                concat(
+                  map((e: [string, number]) => {
+                    const [name, index] = e;
+                    return concat(concat(nameBytes(name), [0]), uleb(index));
+                  }, m.exports),
+                  map((e: [string, number]) => {
+                    const [name, index] = e;
+                    return concat(concat(nameBytes(name), [3]), uleb(index));
+                  }, m.values),
+                ),
               ),
             ),
           ),

@@ -1,6 +1,7 @@
 # 0180 — Wasm: exports convert to and from the JS backend's values
 
 - **Status:** Accepted
+- **Extended by:** [ADR 0296](0296-a-function-crosses-between-wasm-and-js.md) (functions), [ADR 0297](0297-a-wasm-export-can-be-a-value.md) (values)
 - **Date:** 2026-12-17
 - **Refs:** [ADR 0162](0162-wasmgc-stage-1-design.md) item 7,
   [ADR 0165](0165-wasm-general-purpose-on-bun-sliced-growth.md),

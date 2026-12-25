@@ -328,6 +328,7 @@ What else was on the table and why not.
 | [0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) | A complete call of an extern goes to the host | Accepted |
 | [0295](0295-a-tail-let-prints-as-statements.md) | A tail `let` prints as statements in each branch | Accepted |
 | [0296](0296-a-function-crosses-between-wasm-and-js.md) | A function crosses between wasm and JS | Accepted |
+| [0297](0297-a-wasm-export-can-be-a-value.md) | A wasm export can be a value | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

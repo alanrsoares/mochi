@@ -21,6 +21,11 @@ export type WasmBnd = {
   fromJs: Map<number, number>;
   clos: Map<number, WasmJsClo>;
 };
+/**
+ * An exported top-level value (ADR 0297). `calls` are the closures that one JS call
+ * goes through when the value is a function, else none.
+ */
+export type WasmGiven = { name: string; rep: WasmRep; calls: WasmArrow[] };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -33,6 +38,7 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_head,
   _Array_some,
   _List_concat,
   _Map_fromEntries,
@@ -42,6 +48,7 @@ import {
   _Option_exists,
   _Option_flatMap,
   _Option_isSome,
+  _Option_map,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
@@ -62,6 +69,7 @@ import {
   filter,
   length,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import { match } from "@onrails/pattern";
@@ -850,10 +858,113 @@ const wrapBody = (f: WasmFn, b: WasmBnd): number[] => {
     ),
   );
 };
+
+const callsOf = (rep: WasmRep, arrows: Map<number, WasmArrow>): WasmArrow[] => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RRef": {
+      const { base: i } = $match;
+      const $match$ = _Map_get(i, arrows);
+      switch ($match$._tag) {
+        case "None": {
+          return [] as WasmArrow[];
+        }
+        case "Some": {
+          const { value: a } = $match$;
+          const rest: WasmArrow[] =
+            a.param._tag === "RUnit" ? ([] as WasmArrow[]) : callsOf(a.result, arrows);
+          return _Option_exists((n: WasmArrow) => n.param._tag === "RUnit", _Array_head(rest))
+            ? [a]
+            : [a, ...rest];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      return [] as WasmArrow[];
+    }
+  }
+};
+const givenSig: (g: WasmGiven) => WasmSig = (g: WasmGiven) => ({
+  params: _Array_flatMap(
+    (a: WasmArrow) => (a.param._tag === "RUnit" ? ([] as WasmRep[]) : [a.param]),
+    g.calls,
+  ),
+  result: _Option_mapOr(
+    g.rep,
+    (a: WasmArrow) => a.result,
+    _Array_get(length(g.calls) - 1, g.calls),
+  ),
+});
+/**
+ * The global that JS reads for a value that is not a function.
+ */
+export const givenRep: (g: WasmGiven) => WasmRep = (g: WasmGiven) =>
+  g.rep._tag === "RUnit" ? (RStr as WasmRep) : outerRep(g.rep);
+const givenCode$ = (g: WasmGiven, b: WasmBnd, code: number[]): number[] =>
+  isRef(g.rep) || g.rep._tag === "RUnit" ? toJsVal$(b, g.rep, code) : code;
+/**
+ * The value in the form of `givenRep`, loaded by `code`.
+ */
+export const givenCode: _Curry<[g: WasmGiven, b: WasmBnd, code: number[]], number[]> = _curry(
+  3,
+  givenCode$,
+);
+const givenBody = (g: WasmGiven, b: WasmBnd, load: number[]): number[] => {
+  const sig: WasmSig = givenSig(g);
+  const first: number = length(sig.params);
+  const called: number[] = reduce(
+    _curry(2, (code: number[], ja: [number, WasmArrow]) => {
+      const [j, a] = ja;
+      const clo: number = first + j;
+      return concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(concat(code, set(clo)), get(clo)),
+                ((_v) =>
+                  _v._tag === "RUnit"
+                    ? [65, 0]
+                    : _v._tag === "RRef"
+                      ? (({ base: i }) => concat(get(j), fnCall$(b.fromJs, i)))(_v)
+                      : get(j))(a.param),
+              ),
+              get(clo),
+            ),
+            structGet(a.clo, 0),
+          ),
+          [20],
+        ),
+        uleb(a.code),
+      );
+    }),
+    load,
+    indexed(g.calls),
+  );
+  return entry(
+    map((a: WasmArrow) => RRef(a.clo), g.calls),
+    ((_v) =>
+      _v._tag === "RRef"
+        ? (({ base: i }) => concat(called, fnCall$(b.toJs, i)))(_v)
+        : _v._tag === "RUnit"
+          ? concat(called, [26])
+          : called)(sig.result),
+  );
+};
+const outerTy = (params: WasmRep[], result: WasmRep): WasmFnTy =>
+  OwnTy(
+    concat(
+      concat([96], vec(map((r: WasmRep) => valType(outerRep(r)), params))),
+      result._tag === "RUnit" ? [0] : concat([1], valType(outerRep(result))),
+    ),
+  );
 /**
  * What crosses between wasm and JS. `ids` are the struct types that need a
  * converter to JS and one from JS, `wrapped` the exports called through a
- * wrapper (ADR 0180), `clos` the closure types among `ids` (ADR 0296),
+ * wrapper (ADR 0180) and the exported values, `given` those values, `clos` the closure types among `ids` (ADR 0296),
  * and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
  * result (ADR 0215), a mixed union's member (ADR 0217) and a value at an
  * extern's type variable. The rest say which imports the values need.
@@ -884,6 +995,7 @@ export const crossings: <A, B, C, D, E, F>(
 ) => {
   ids: number[];
   wrapped: Set<string>;
+  given: WasmGiven[];
   clos: WasmArrow[];
   toJs: number[];
   fromJs: number[];
@@ -949,6 +1061,43 @@ export const crossings: <A, B, C, D, E, F>(
       },
       low.items,
     );
+    const givenReach: [WasmGiven, number[]][] = _Array_flatMap(
+      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+        const $match = it.stmt;
+        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+          return [] as [WasmGiven, number[]][];
+        }
+        if ($match._tag === "SLet" && $match.exported === true) {
+          const { name } = $match;
+          return _Option_mapOr(
+            [] as [WasmGiven, number[]][],
+            (gr: [WasmGiven, number[]]) => [gr],
+            _Option_flatMap(
+              (rep: WasmRep) => {
+                const g: WasmGiven = { name: name, rep: rep, calls: callsOf(rep, tys.jsArrows) };
+                const sig: WasmSig = givenSig(g);
+                return _Option_map(
+                  (reach: number[]) => _tuple(g, reach),
+                  _Array_some(isRef, concat([sig.result], sig.params))
+                    ? bndReach(tys, sig)
+                    : (Some([] as number[]) as Option<number[]>),
+                );
+              },
+              _Option_flatMap(
+                (s: { ty: Ty } & B) => repOf(s.ty, tys.bases),
+                _Map_get(name, low.env),
+              ),
+            ),
+          );
+        }
+        return [] as [WasmGiven, number[]][];
+      },
+      low.items,
+    );
+    const given: WasmGiven[] = map((gr: [WasmGiven, number[]]) => {
+      const [g, ,] = gr;
+      return g;
+    }, givenReach);
     const externReach: number[] = _Array_flatMap(
       (
         x: { sig: WasmSig; params: WasmXPos[]; result: WasmXPos; val: Option<A>; name: string } & E,
@@ -1013,10 +1162,16 @@ export const crossings: <A, B, C, D, E, F>(
         concat(
           concat(
             concat(
-              _Array_flatMap((nr: [string, number[]]) => {
-                const [, r] = nr;
-                return r;
-              }, exportReach),
+              concat(
+                _Array_flatMap((nr: [string, number[]]) => {
+                  const [, r] = nr;
+                  return r;
+                }, exportReach),
+                _Array_flatMap((gr: [WasmGiven, number[]]) => {
+                  const [, r] = gr;
+                  return r;
+                }, givenReach),
+              ),
               externReach,
             ),
             anyIds,
@@ -1036,11 +1191,15 @@ export const crossings: <A, B, C, D, E, F>(
     return {
       ids: ids,
       wrapped: _Set_fromArray(
-        map((nr: [string, number[]]) => {
-          const [n, ,] = nr;
-          return n;
-        }, exportReach),
+        concat(
+          map((nr: [string, number[]]) => {
+            const [n, ,] = nr;
+            return n;
+          }, exportReach),
+          map((g: WasmGiven) => g.name, given),
+        ),
       ),
+      given: given,
       clos: clos,
       toJs: concat(concat(tasks, memberIds), anyIds),
       fromJs: tasks,
@@ -1055,7 +1214,8 @@ export const crossings: <A, B, C, D, E, F>(
         _Array_some(
           (t: Ty) => eq(repOf(t, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>),
           concat(anyAt, members),
-        ),
+        ) ||
+        _Array_some((g: WasmGiven) => g.rep._tag === "RUnit", given),
       order: some((s: WasmEqShape) => {
         const $match = s;
         switch ($match._tag) {
@@ -1094,13 +1254,15 @@ export const crossText: <A>(
     } & A,
   ) => _Array_flatMap((i: number) => bndKeys(eqShape(tys, i)), ids),
 );
+const fnValues: (given: WasmGiven[]) => WasmGiven[] = (given: WasmGiven[]) =>
+  filter((g: WasmGiven) => length(g.calls) > 0, given);
 /**
  * The function indices of what `crossFns` makes, from `first` on: `wraps` is
- * each wrapped export with its wrapper, and `clos` each closure type that crosses.
+ * each wrapped export with its wrapper, exported function values last, and `clos` each closure type that crosses.
  * `firstTy` is the struct type of the first closure that holds a JS function.
  */
 export const crossSlots: <A, B, C, D>(
-  cross: { ids: A[]; wrapped: Set<string>; clos: ({ clo: B } & C)[] } & D,
+  cross: { ids: A[]; wrapped: Set<string>; given: WasmGiven[]; clos: ({ clo: B } & C)[] } & D,
   fns: WasmFn[],
   first: number,
   firstTy: number,
@@ -1113,18 +1275,26 @@ export const crossSlots: <A, B, C, D>(
 } = _curry(
   4,
   <A, B, C, D>(
-    cross: { ids: A[]; wrapped: Set<string>; clos: ({ clo: B } & C)[] } & D,
+    cross: { ids: A[]; wrapped: Set<string>; given: WasmGiven[]; clos: ({ clo: B } & C)[] } & D,
     fns: WasmFn[],
     first: number,
     firstTy: number,
   ) => {
     const wrapFirst: number = first + 2 * length(cross.ids);
     const wraps: [string, number][] = map(
-      (jf: [number, WasmFn]) => {
-        const [j, f] = jf;
-        return _tuple(f.name, wrapFirst + j);
+      (jn: [number, string]) => {
+        const [j, name] = jn;
+        return _tuple(name, wrapFirst + j);
       },
-      indexed(filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns)),
+      indexed(
+        concat(
+          map(
+            (f: WasmFn) => f.name,
+            filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns),
+          ),
+          map((g: WasmGiven) => g.name, fnValues(cross.given)),
+        ),
+      ),
     );
     const pairs = indexed(cross.ids);
     const cloFirst: number = wrapFirst + length(wraps);
@@ -1160,9 +1330,10 @@ export const crossSlots: <A, B, C, D>(
 /**
  * Two converters per struct type, then the export wrappers, then the callback
  * wrapper and the stub of each closure type. `crossSlots` counts on this order.
+ * `load` gives the code that reads a top-level value.
  */
 export const crossFns: <A, B>(
-  cross: { ids: number[]; wrapped: Set<string>; clos: WasmArrow[] } & A,
+  cross: { ids: number[]; wrapped: Set<string>; given: WasmGiven[]; clos: WasmArrow[] } & A,
   fns: WasmFn[],
   tys: {
     arrs: Map<number, WasmArr>;
@@ -1172,10 +1343,11 @@ export const crossFns: <A, B>(
     jsArrows: Map<number, WasmArrow>;
   } & B,
   bnd: WasmBnd,
+  load: (a: string) => number[],
 ) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
-  4,
+  5,
   <A, B>(
-    cross: { ids: number[]; wrapped: Set<string>; clos: WasmArrow[] } & A,
+    cross: { ids: number[]; wrapped: Set<string>; given: WasmGiven[]; clos: WasmArrow[] } & A,
     fns: WasmFn[],
     tys: {
       arrs: Map<number, WasmArr>;
@@ -1185,34 +1357,40 @@ export const crossFns: <A, B>(
       jsArrows: Map<number, WasmArrow>;
     } & B,
     bnd: WasmBnd,
+    load: (a: string) => number[],
   ) =>
     concat(
       concat(
-        _Array_flatMap((i: number) => {
-          const shape: WasmEqShape = eqShape(tys, i);
-          const [to, from] = _Option_match(
-            _Map_get(i, bnd.clos),
-            () => _tuple(toJsBody(shape, bnd), fromJsBody(shape, bnd)),
-            (c) => _tuple(cloToJs(c, bnd), cloFromJs(c, bnd)),
-          );
-          return [
-            structFn("__toJs", tys, i, concat(concat([96, 1], valType(RRef(i))), [1, 111]), to),
-            structFn("__fromJs", tys, i, concat([96, 1, 111, 1], valType(RRef(i))), from),
-          ];
-        }, cross.ids),
-        map(
-          (f: WasmFn) => ({
-            name: `${f.name}@export`,
-            sig: OwnTy(
-              concat(
-                concat([96], vec(map((r: WasmRep) => valType(outerRep(r)), f.sig.params))),
-                f.sig.result._tag === "RUnit" ? [0] : concat([1], valType(outerRep(f.sig.result))),
-              ),
-            ),
-            body: wrapBody(f, bnd),
-          }),
-          filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns),
+        concat(
+          _Array_flatMap((i: number) => {
+            const shape: WasmEqShape = eqShape(tys, i);
+            const [to, from] = _Option_match(
+              _Map_get(i, bnd.clos),
+              () => _tuple(toJsBody(shape, bnd), fromJsBody(shape, bnd)),
+              (c) => _tuple(cloToJs(c, bnd), cloFromJs(c, bnd)),
+            );
+            return [
+              structFn("__toJs", tys, i, concat(concat([96, 1], valType(RRef(i))), [1, 111]), to),
+              structFn("__fromJs", tys, i, concat([96, 1, 111, 1], valType(RRef(i))), from),
+            ];
+          }, cross.ids),
+          map(
+            (f: WasmFn) => ({
+              name: `${f.name}@export`,
+              sig: outerTy(f.sig.params, f.sig.result),
+              body: wrapBody(f, bnd),
+            }),
+            filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns),
+          ),
         ),
+        map((g: WasmGiven) => {
+          const sig: WasmSig = givenSig(g);
+          return {
+            name: `${g.name}@export`,
+            sig: outerTy(sig.params, sig.result),
+            body: givenBody(g, bnd, load(g.name)),
+          };
+        }, fnValues(cross.given)),
       ),
       _Array_flatMap((a: WasmArrow) => {
         const $match = _Map_get(a.clo, bnd.clos);

@@ -16,7 +16,7 @@ import type {
   WasmXPos,
 } from "./context";
 import type { WasmImport } from "./imports";
-import type { WasmBnd, WasmJsClo } from "./boundary";
+import type { WasmBnd, WasmGiven, WasmJsClo } from "./boundary";
 import type { LiftItem } from "./lift";
 import type { WasmStub } from "./closures";
 
@@ -118,11 +118,20 @@ import {
 } from "./code";
 import { optTy, widenLits, repOf } from "./keys";
 import { sigOf, sigIn, collectTypes } from "./layout";
-import { collRoots } from "./context";
+import { collRoots, globalGet } from "./context";
 import { eqShape, eqParts, eqReach, eqTypes, cmpTypes, eqFns, cmpFns } from "./compare";
 import { hostImports } from "./imports";
 import * as Boundary from "./boundary";
-import { crossings, crossText, crossSlots, crossFns, jsArrowsOf, jsCloType } from "./boundary";
+import {
+  crossings,
+  crossText,
+  crossSlots,
+  crossFns,
+  givenRep,
+  givenCode,
+  jsArrowsOf,
+  jsCloType,
+} from "./boundary";
 import { growths, withOrd, showText, showTypes, showFns } from "./show";
 import { externsOf, externImports, externVals, externCalls } from "./extern";
 import { lowerProgram } from "./lower";
@@ -254,10 +263,7 @@ const fnOf: <A, B, C>(
             !_Set_has(name, convertible) &&
             _Array_some(isRef, concat([sig.result], sig.params))
           ) {
-            return unsupported(
-              `Set, Map, Task or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`,
-              sp,
-            ) as Result<
+            return unsupported(noExport("signature", name), sp) as Result<
               {
                 name: string;
                 index: B;
@@ -316,6 +322,8 @@ const fnOf: <A, B, C>(
     }
   },
 );
+const noExport = (part: string, name: string): string =>
+  `Set, Map, Task or optional record field in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`;
 const globalOf = (
   name: string,
   body: Expr,
@@ -323,34 +331,29 @@ const globalOf = (
   env: Map<string, Scheme>,
   bases: Map<string, number>,
   tys: Map<string, Ty>,
+  convertible: Set<string>,
   sp: SpanAt,
 ): Result<WasmGlobal, HookErr[]> => {
-  if (exported) {
-    return unsupported(`exported top-level value '${name}' (exports are functions)`, sp) as Result<
+  const $match = _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env));
+  if ($match._tag === "Some") {
+    if (exported && !_Set_has(name, convertible)) {
+      return unsupported(noExport("type", name), sp) as Result<WasmGlobal, HookErr[]>;
+    }
+  }
+  if ($match._tag === "Some") {
+    const { value: rep } = $match;
+    return Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
       WasmGlobal,
       HookErr[]
     >;
-  } else {
-    const $match = _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env));
-    switch ($match._tag) {
-      case "Some": {
-        const { value: rep } = $match;
-        return Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
-          WasmGlobal,
-          HookErr[]
-        >;
-      }
-      case "None": {
-        return unsupported(
-          `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
-          sp,
-        ) as Result<WasmGlobal, HookErr[]>;
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
-    }
   }
+  if ($match._tag === "None") {
+    return unsupported(
+      `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
+      sp,
+    ) as Result<WasmGlobal, HookErr[]>;
+  }
+  throw new Error("non-exhaustive match");
 };
 const collectFns: <A, B>(
   items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
@@ -440,7 +443,16 @@ const collectFns: <A, B>(
         }
         if ($match._tag === "SLet") {
           const { name, value, exported, span: sp } = $match;
-          const $match$ = globalOf(name, value, exported && exportable, env, bases, item.tys, sp);
+          const $match$ = globalOf(
+            name,
+            value,
+            exported && exportable,
+            env,
+            bases,
+            item.tys,
+            convertible,
+            sp,
+          );
           switch ($match$._tag) {
             case "Ok": {
               const { value: g } = $match$;
@@ -1214,6 +1226,7 @@ const emitWasm$ = (
   const cross: {
     ids: number[];
     wrapped: Set<string>;
+    given: WasmGiven[];
     clos: WasmArrow[];
     toJs: number[];
     fromJs: number[];
@@ -1380,6 +1393,10 @@ const emitWasm$ = (
   const helperBodies: Result<number[], HookErr[]>[] = tys.capped
     ? ([] as Result<number[], HookErr[]>[])
     : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
+  const given: WasmGiven[] = filter((g: WasmGiven) => length(g.calls) === 0, cross.given);
+  const firstGiven: number = firstGlobal + length(globals);
+  const loadValue: (a: string) => number[] = (name: string) =>
+    _Option_mapOr([] as number[], globalGet, _Map_get(name, shared.globals));
   const inits: Result<WasmGen[], HookErr[]> = hasInit
     ? initParts(shared, globals)
     : (Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>);
@@ -1394,12 +1411,23 @@ const emitWasm$ = (
         body: entry(
           p.extra,
           concat(
-            p.code,
+            concat(
+              p.code,
+              flat(
+                map((jp: [number, WasmGen]) => {
+                  const [j, ,] = jp;
+                  return concat([16], uleb(slots.next + j));
+                }, indexed(laterParts)),
+              ),
+            ),
             flat(
-              map((jp: [number, WasmGen]) => {
-                const [j, ,] = jp;
-                return concat([16], uleb(slots.next + j));
-              }, indexed(laterParts)),
+              map((jg: [number, WasmGiven]) => {
+                const [j, g] = jg;
+                return concat(
+                  concat(givenCode(g, bnd, loadValue(g.name)), [36]),
+                  uleb(firstGiven + j),
+                );
+              }, indexed(given)),
             ),
           ),
         ),
@@ -1467,7 +1495,7 @@ const emitWasm$ = (
               ),
               showFns(showIds, tys, bnd, shows, roots),
             ),
-            crossFns(cross, user.fns, tys, bnd),
+            crossFns(cross, user.fns, tys, bnd, loadValue),
           ),
           map((jp: [number, WasmGen]) => {
             const [j, p] = jp;
@@ -1478,7 +1506,10 @@ const emitWasm$ = (
             };
           }, indexed(laterParts)),
         ),
-        globals: map((g: WasmGlobal) => g.rep, globals),
+        globals: concat(
+          map((g: WasmGlobal) => g.rep, globals),
+          map(givenRep, given),
+        ),
         exports: concat(
           map(
             (f: WasmFn) => _tuple(f.name, f.index),
@@ -1486,6 +1517,10 @@ const emitWasm$ = (
           ),
           slots.wraps,
         ),
+        values: map((jg: [number, WasmGiven]) => {
+          const [j, g] = jg;
+          return _tuple(g.name, firstGiven + j);
+        }, indexed(given)),
         start: hasInit ? (Some(startAt) as Option<number>) : (None as Option<number>),
         refs: concat(
           map((st: WasmStub) => st.index, made.stubs),

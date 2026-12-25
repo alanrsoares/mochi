@@ -484,9 +484,90 @@ let wrapBody = (f: Context.WasmFn, b: WasmBnd) =>
         ++ (f.sig.result == RUnit ? [26] : [])
     )
 
+/// An exported top-level value (ADR 0297). `calls` are the closures that one JS call
+/// goes through when the value is a function, else none.
+export type WasmGiven = {
+  name: string,
+  rep: Code.WasmRep,
+  calls: [Layout.WasmArrow]
+}
+
+// The closures that one JS call of a function value goes through: up to the last
+// result, or up to a unit, which is a call of its own (ADR 0296).
+let callsOf = (rep, arrows: Map<number, Layout.WasmArrow>) => switch rep {
+  | RRef(i) => switch Map.get(i, arrows) {
+      | None => []
+      | Some(a) => let rest = a.param == RUnit
+          ? []
+          : callsOf(a.result, arrows) in
+          Array.head(rest)
+            |> Option.exists((n: Layout.WasmArrow) => n.param == RUnit)
+            ? [a]
+            : [a, ...rest]
+    }
+  | _ => []
+}
+
+// The signature that JS sees: the arguments of the call, without a unit, or no
+// arguments for a value that is not a function.
+let givenSig = (g: WasmGiven) =>
+  {
+    params: g.calls |> Array.flatMap(a => a.param == RUnit ? [] : [a.param]),
+    result: Array.get(Array.length(g.calls) - 1, g.calls)
+      |> Option.mapOr(g.rep, a => a.result)
+  }
+
+/// The global that JS reads for a value that is not a function.
+export let givenRep = (g: WasmGiven) => g.rep == RUnit ? RStr : outerRep(g.rep)
+
+/// The value in the form of `givenRep`, loaded by `code`.
+export let givenCode = (g: WasmGiven, b: WasmBnd, code) =>
+  isRef(g.rep) || g.rep == RUnit ? toJsVal(b, g.rep, code) : code
+
+// The exported function of a function value: it calls the closure that `load` gives
+// with each argument, as 0x14 call_ref on the closure's code.
+let givenBody = (g: WasmGiven, b: WasmBnd, load) =>
+  let sig = givenSig(g) in
+  let first = Array.length(sig.params) in
+  let called = indexed(g.calls)
+    |> Array.reduce(
+      (code, ja) =>
+        let (j, a) = ja in
+        let clo = first + j in
+          code
+            ++ set(clo)
+            ++ get(clo)
+            ++ switch a.param {
+              | RUnit => [65, 0]
+              | RRef(i) => get(j) ++ fnCall(b.fromJs, i)
+              | _ => get(j)
+            }
+            ++ get(clo)
+            ++ structGet(a.clo, 0)
+            ++ [20]
+            ++ uleb(a.code),
+      load
+    ) in
+    entry(
+      g.calls |> map(a => RRef(a.clo)),
+      switch sig.result {
+        | RRef(i) => called ++ fnCall(b.toJs, i)
+        | RUnit => called ++ [26]
+        | _ => called
+      }
+    )
+
+// An exported wrapper's type on the JS side.
+let outerTy = (params: [Code.WasmRep], result) =>
+  OwnTy(
+    [96]
+      ++ vec(params |> map(r => valType(outerRep(r))))
+      ++ (result == RUnit ? [0] : [1] ++ valType(outerRep(result)))
+  )
+
 /// What crosses between wasm and JS. `ids` are the struct types that need a
 /// converter to JS and one from JS, `wrapped` the exports called through a
-/// wrapper (ADR 0180), `clos` the closure types among `ids` (ADR 0296),
+/// wrapper (ADR 0180) and the exported values, `given` those values, `clos` the closure types among `ids` (ADR 0296),
 /// and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
 /// result (ADR 0215), a mixed union's member (ADR 0217) and a value at an
 /// extern's type variable. The rest say which imports the values need.
@@ -506,6 +587,22 @@ export let crossings = (low, externs, tys) =>
           |> Option.mapOr([], reach => [(name, reach)])
       | _ => []
     }) in
+  let givenReach = low.items
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, Ast.ELambda(_, _, _), _, _, _) => []
+      | Ast.SLet(name, _, _, _, true, _, _) => Map.get(name, low.env)
+          |> Option.flatMap(s => repOf(s.ty, tys.bases))
+          |> Option.flatMap(rep =>
+            let g = { name, rep, calls: callsOf(rep, tys.jsArrows) } in
+            let sig = givenSig(g) in
+              (Array.some(isRef, [sig.result] ++ sig.params)
+                ? bndReach(tys, sig)
+                : Some([]))
+                |> Option.map(reach => (g, reach)))
+          |> Option.mapOr([], gr => [gr])
+      | _ => []
+    }) in
+  let given = givenReach |> map(gr => let (g, _) = gr in g) in
   let externReach = externs
     |> Array.flatMap(x => bndReach(tys, x.sig) |> Option.unwrapOr([])) in
   let externBool = externs
@@ -544,6 +641,7 @@ export let crossings = (low, externs, tys) =>
     |> Array.flatMap(t => valueReach(tys, t))
     |> Array.dedupe in
   let ids = (exportReach |> Array.flatMap(nr => let (_, r) = nr in r))
+    ++ (givenReach |> Array.flatMap(gr => let (_, r) = gr in r))
     ++ externReach
     ++ anyIds
     ++ tasks
@@ -555,7 +653,11 @@ export let crossings = (low, externs, tys) =>
   let some = f => ids |> Array.some(i => f(eqShape(tys, i))) in
     {
       ids,
-      wrapped: Set.fromArray(exportReach |> map(nr => let (n, _) = nr in n)),
+      wrapped: Set.fromArray(
+        (exportReach |> map(nr => let (n, _) = nr in n))
+          ++ (given |> map(g => g.name))
+      ),
+      given,
       clos,
       toJs: tasks ++ memberIds ++ anyIds,
       fromJs: tasks,
@@ -569,7 +671,11 @@ export let crossings = (low, externs, tys) =>
         )) || (clos
         |> Array.some((a: Layout.WasmArrow) =>
           a.param == RUnit || a.result == RUnit)) || (anyAt ++ members
-        |> Array.some(t => repOf(t, tys.bases) == Some(RUnit))),
+        |> Array.some(t =>
+          repOf(
+            t,
+            tys.bases
+          ) == Some(RUnit))) || (given |> Array.some(g => g.rep == RUnit)),
       order: some(s => switch s { | EqRecord(r) => r.ord | _ => false })
     }
 
@@ -577,15 +683,21 @@ export let crossings = (low, externs, tys) =>
 export let crossText = (ids: [number], tys) =>
   ids |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
 
+let fnValues = given =>
+  given |> Array.filter((g: WasmGiven) => Array.length(g.calls) > 0)
+
 /// The function indices of what `crossFns` makes, from `first` on: `wraps` is
-/// each wrapped export with its wrapper, and `clos` each closure type that crosses.
+/// each wrapped export with its wrapper, exported function values last, and `clos` each closure type that crosses.
 /// `firstTy` is the struct type of the first closure that holds a JS function.
 export let crossSlots = (cross, fns: [Context.WasmFn], first, firstTy) =>
   let wrapFirst = first + 2 * Array.length(cross.ids) in
   let wraps = indexed(
-    fns |> Array.filter(f => f.exported && Set.has(f.name, cross.wrapped))
+    (fns
+      |> Array.filter(f => f.exported && Set.has(f.name, cross.wrapped))
+      |> map(f => f.name))
+      ++ (fnValues(cross.given) |> map(g => g.name))
   )
-    |> map(jf => let (j, f) = jf in (f.name, wrapFirst + j)) in
+    |> map(jn => let (j, name) = jn in (name, wrapFirst + j)) in
   let pairs = indexed(cross.ids) in
   let cloFirst = wrapFirst + Array.length(wraps) in
     {
@@ -615,7 +727,8 @@ export let crossSlots = (cross, fns: [Context.WasmFn], first, firstTy) =>
 
 /// Two converters per struct type, then the export wrappers, then the callback
 /// wrapper and the stub of each closure type. `crossSlots` counts on this order.
-export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd) =>
+/// `load` gives the code that reads a top-level value.
+export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd, load) =>
   (cross.ids
     |> Array.flatMap(i =>
       let shape = eqShape(tys, i) in
@@ -644,15 +757,17 @@ export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd) =>
       |> map(f =>
         {
           name: "${f.name}@export",
-          sig: OwnTy(
-            [96]
-              ++ vec(f.sig.params |> map(r => valType(outerRep(r))))
-              ++ (f.sig.result == RUnit
-                ? [0]
-                : [1] ++ valType(outerRep(f.sig.result)))
-          ),
+          sig: outerTy(f.sig.params, f.sig.result),
           body: wrapBody(f, bnd)
         }))
+    ++ (fnValues(cross.given)
+      |> map(g =>
+        let sig = givenSig(g) in
+          {
+            name: "${g.name}@export",
+            sig: outerTy(sig.params, sig.result),
+            body: givenBody(g, bnd, load(g.name))
+          }))
     ++ (cross.clos
       |> Array.flatMap((a: Layout.WasmArrow) => switch Map.get(a.clo, bnd.clos) {
         | Some(c) => [

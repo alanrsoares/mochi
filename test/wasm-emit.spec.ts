@@ -2386,7 +2386,12 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "extern 'h' with a type variable at a struct type",
       172,
     ],
-    ["export let k = 1", "exported top-level value 'k'", 0],
+    [
+      "export let k = Set.fromArray([1])",
+      "Set, Map, Task or optional record field in the type of exported 'k'",
+      0,
+    ],
+    ["export let k = []", "type of 'k'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
       "top-level value 'a' that reads 'b' before it is set",
@@ -2445,7 +2450,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   });
 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
-    const code = `export let k = 1
+    const code = `export let k = Set.fromArray([1])
 export let id = x => x
 export let f = (n: number) => (Map.has(() => n, #{}) ? 1 : 0) + (Map.has(() => n, #{}) ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
@@ -2453,7 +2458,7 @@ export let g = (n: number) => id(n) + 1`;
     expect(result._tag).toBe("Err");
     if (result._tag === "Err") {
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
-        "wasm: unsupported exported top-level value 'k'",
+        "wasm: unsupported Set, Map, Task or optional record field in the type of exported 'k'",
         "wasm: unsupported type of 'id'",
         "wasm: unsupported call to 'Map.has'",
         "wasm: unsupported call to 'Map.has'",
@@ -3832,5 +3837,93 @@ export let sets = (seed: number, n: number, d: number) =>
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("exported values (ADR 0297)", () => {
+  type Shown = Record<string, unknown>;
+  const instance = (bytes: BufferSource): Shown => {
+    const mod = new WebAssembly.Module(bytes);
+    return new WebAssembly.Instance(mod, wasmImports(mod)).exports;
+  };
+  // Each export as a JS host reads it: a value is in a global, a function is itself.
+  const read = (x: Shown): Shown =>
+    Object.fromEntries(
+      Object.entries(x).map(([k, v]) => [k, v instanceof WebAssembly.Global ? v.value : v]),
+    );
+  const same = (code: string, names: string): void => {
+    const onJs = compileAndEval(code.replaceAll("export let", "let"), `{ ${names} }`) as Shown;
+    expect(read(instance(bytesOf(code)))).toEqual(onJs);
+  };
+
+  test("a value is a global in the form of the JS backend's value", () => {
+    same(
+      `type Shape = | Circle(r: number) | Dot
+let base = 4
+export let limit = base * 2
+export let title = "mo" ++ "chi"
+export let size = { w: 1, at: { x: base, on: true } }
+export let sizes = [1, 2] |> map(n => n * base)
+export let shape = Circle(2)
+export let dot = Dot
+export let pair = (1, "a")
+export let some = Some(limit)
+export let nothing = ()`,
+      "limit, title, size, sizes, shape, dot, pair, some, nothing",
+    );
+  });
+
+  test("a bool is 1 or 0, as an export's result", () => {
+    expect(read(instance(bytesOf("export let on = 1 < 2\nexport let off = !on")))).toEqual({
+      on: 1,
+      off: 0,
+    });
+  });
+
+  test("a value with a function type is a function, however the source makes it", () => {
+    const code = `let add = (a: number, b: number) => a + b
+let make = (n: number) => { on: (s: string) => () => "\${s}\${show(n)}", get: () => n, drop: () => () }
+let size = (xs: [number]) => (p: { x: number }) => { x: p.x + Array.length(xs) }
+export let sum = add
+export let inc = add(1)
+export let on = make(1).on
+export let get = make(2).get
+export let drop = make(3).drop
+export let grow = size
+export let again = (n: number) => inc(inc(n))
+export let kept = { inc, all: [inc] }`;
+    const names = "sum, inc, on, get, drop, grow, again, kept";
+    const drive = (x: Shown) => {
+      const f = x as Record<string, AnyFn>;
+      const kept = x.kept as { inc: AnyFn; all: AnyFn[] };
+      const inner = f.on?.("a") as AnyFn;
+      return [
+        [f.sum?.(1, 2), f.inc?.(4), f.get?.(), f.drop?.(), f.again?.(1)],
+        inner(),
+        f.grow?.([1, 2], { x: 3 }),
+        [kept.inc(1), kept.inc === kept.all[0]],
+      ];
+    };
+    const onJs = compileAndEval(code.replaceAll("export let", "let"), `{ ${names} }`) as Shown;
+    expect(drive(read(instance(bytesOf(code))))).toEqual(drive(onJs));
+  });
+
+  test("a write from JS does not change the program", () => {
+    const x = instance(bytesOf("export let limit = 10\nexport let next = () => limit + 1"));
+    (x.limit as WebAssembly.Global).value = 50;
+    expect((x.next as AnyFn)()).toBe(11);
+  });
+
+  test("a graph exports the values of its entry only, and a number needs no import", () => {
+    const built = buildGraph(
+      {
+        "a.mochi": "export let base = 20\nexport let hidden = [1]\n",
+        "main.mochi": 'import { base } from "./a"\nexport let limit = base + 1\n',
+      },
+      "main.mochi",
+    );
+    if (built._tag === "Err") throw new Error(JSON.stringify(built.error));
+    expect(WebAssembly.Module.imports(new WebAssembly.Module(built.value))).toEqual([]);
+    expect(read(instance(built.value))).toEqual({ limit: 21 });
   });
 });

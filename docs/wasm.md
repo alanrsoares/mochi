@@ -80,6 +80,14 @@ flags are necessary on the versions that the project tested:
 | array, tuple | array |
 | function | function, with its arguments together: `f(1, 2)`. The same function each time it crosses ([ADR 0296](adr/0296-a-function-crosses-between-wasm-and-js.md)) |
 
+An exported value is a `WebAssembly.Global`, which JS reads with `value`. A value with
+a function type is a function ([ADR 0297](adr/0297-a-wasm-export-can-be-a-value.md)):
+
+```mochi
+export let limit = 10          // exports.limit.value
+export let inc = add(1)        // exports.inc(2)
+```
+
 Each call converts, so a large value costs time at each crossing. Keep the hot
 loop inside the module.
 
@@ -89,7 +97,9 @@ Each of these is a diagnostic with a source position. None is a silent
 difference:
 
 - An export cannot take or return a `Set`, a `Map`, a `Dict`, a `List`, a `Task`
-  or a record with an optional field, and cannot be generic in a parameter.
+  or a record with an optional field, and cannot be generic in a parameter. An
+  exported value has the same limits, and cannot be generic at all: write
+  `let none: Option<number> = None`.
 - In a program that uses `Task`, a function from `string` to a `Result` does not
   cross to JS.
 - `==`, `compare` and `show` do not work on a function, or on a type that may
