@@ -1869,7 +1869,7 @@ export const preludeJsDefs = new Map([
   ["_Array_tail", "const _Array_tail = (xs) => xs.slice(1);"],
   [
     "_Array_contains$",
-    'const _Array_contains$ = (x, xs) => typeof x !== "object" ? xs.indexOf(x) !== -1 : xs.some((y) => eq(x, y));',
+    'const _Array_contains$ = (x, xs) => typeof x !== "object" ? xs.length !== 0 && xs.indexOf(x) !== -1 : xs.some((y) => eq(x, y));',
   ],
   ["_Array_contains", "const _Array_contains = _curry(2, _Array_contains$);"],
   ["_Array_sort", "const _Array_sort = (xs) => [...xs].sort(compare);"],

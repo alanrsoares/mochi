@@ -1215,10 +1215,11 @@ export const _Array_drop: { <A>(a: number): (b: A[]) => A[]; <A>(a: number, b: A
 );
 export const _Array_tail: <A>(a: A[]) => A[] = (xs: any) => xs.slice(1);
 // `eq` of an item that is no object is `===`, and `indexOf` uses the same comparison:
-// no NaN is found. `includes` finds one.
+// no NaN is found. `includes` finds one. On Bun, `indexOf` of an empty array is
+// slower than the scan, so the length is read first.
 export const _Array_contains: { <A>(a: A): (b: A[]) => boolean; <A>(a: A, b: A[]): boolean } =
   _curry(2, (x: any, xs: any) =>
-    typeof x !== "object" ? xs.indexOf(x) !== -1 : xs.some((y: any) => eq(x, y)),
+    typeof x !== "object" ? xs.length !== 0 && xs.indexOf(x) !== -1 : xs.some((y: any) => eq(x, y)),
   );
 export const _Array_sort: <A>(a: A[]) => A[] = (xs: any) => [...xs].sort(compare);
 export const _Array_sortBy: {
