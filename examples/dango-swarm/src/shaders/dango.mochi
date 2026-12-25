@@ -1,0 +1,143 @@
+/// The dango. Each kind has its own colour and its own outline: a plain ball, a ball with a
+/// leaf, an ogre with horns, and a large swirl with four arms.
+import {
+  abs,
+  atan,
+  clamp,
+  dot,
+  length,
+  max,
+  min,
+  mix,
+  shader,
+  sin,
+  smoothstep,
+  sqrt,
+  v2,
+  v3,
+  Vec2,
+  Vec3,
+  VertexAt,
+  vertexShader,
+  withW,
+  withZ
+} from "mochi:gpu"
+import { along, cover, display, rgb, shade } from "./light.mochi"
+import { spriteAt, Uniforms, Varyings } from "./sprite.mochi"
+
+type Paint = { color: Vec3, alpha: number }
+
+let ink = rgb(0.16, 0.07, 0.17)
+
+let tint = (kind: number) =>
+  kind < 0.5
+    ? rgb(1, 0.62, 0.76)
+    : kind < 1.5
+    ? rgb(0.60, 0.84, 0.42)
+    : kind < 2.5
+    ? rgb(0.66, 0.48, 0.96)
+    : rgb(1, 0.95, 0.88)
+
+/// `next` over `under`, where `d` is less than 0.
+let over = (under: Paint, next: Vec3, d: number, soft: number) =>
+  let c = cover(d, soft) in
+    { color: mix(under.color, next, c), alpha: max(under.alpha, c) }
+
+let dome = (p: Vec2, r: number) =>
+  let q = p / r in q->withZ(sqrt(max(1 - dot(q, q), 0)))
+
+/// A ball of dough with a dark edge.
+let ball = (under: Paint, p: Vec2, r: number, color: Vec3, soft: number) =>
+  let d = length(p) - r in
+  let lit = shade(color, dome(p, r), 0.55) in
+    under |> over(_, ink, d - 0.07, soft) |> over(_, lit, d, soft)
+
+/// Two horns of an ogre, from the top of the head.
+let horns = (under: Paint, p: Vec2, soft: number) =>
+  let q = v2(abs(p.x) - 0.62, p.y + 0.98) in
+  let bent = q.x - q.y * -0.35 in
+  let d = max(abs(bent) - 0.24 * (q.y + 0.42), q.y - 0.4) * 0.9 in
+    under
+      |> over(_, ink, d - 0.08, soft)
+      |> over(_, rgb(1, 0.90, 0.62) * (0.75 + 0.5 * q.y), d, soft)
+
+/// A leaf on the head.
+let leaf = (under: Paint, p: Vec2, soft: number) =>
+  let q = along(v2(0.86, -0.5), p - v2(0.28, -1.12)) in
+  let d = abs(q.y) - 0.26 * (1 - q.x * q.x / 0.25) in
+  let vein = abs(q.y) - 0.025 in
+    under
+      |> over(_, ink, max(d, abs(q.x) - 0.5) - 0.08, soft)
+      |> over(_, rgb(0.20, 0.56, 0.34), max(d, abs(q.x) - 0.5), soft)
+      |> over(_, rgb(0.45, 0.78, 0.45), max(d, vein), soft)
+
+/// Two eyes that look at Mochi, and brows that fall to the middle. `mad` is from 0 to 1.
+let face = (under: Paint, p: Vec2, look: Vec2, mad: number, soft: number) =>
+  let q = p - look * 0.24 - v2(0, 0.06) in
+  let side = v2(abs(q.x) - 0.36, q.y) in
+  let eye = length(side * v2(1, 0.85)) - 0.155 in
+  let glint = length(
+    q - look * 0.03 - v2(q.x > 0 ? 0.40 : -0.32, -0.05)
+  ) - 0.05 in
+  let brow = max(
+    abs(side.y + 0.25 + side.x * 0.6) - 0.055,
+    abs(side.x) - 0.23
+  ) in
+  let mouth = abs(length(q - v2(0, 0.52)) - 0.17) - 0.045 in
+    under
+      |> over(_, mix(ink, rgb(0.9, 0.05, 0.02), mad * 0.8), eye, soft)
+      |> over(_, rgb(1, 1, 1), glint, soft)
+      |> over(_, ink, brow, soft)
+      |> over(_, ink, max(mouth, q.y - 0.44), soft)
+
+/// Four small dango that turn round the swirl.
+let arms = (under: Paint, p: Vec2, way: Vec2, soft: number) =>
+  let q = along(way, p) in
+  let isWide = abs(q.x) > abs(q.y) in
+  let arm = isWide ? v2(abs(q.x) - 1.02, q.y) : v2(abs(q.y) - 1.02, q.x) in
+    ball(under, arm, 0.27, rgb(1, 0.42, 0.36), soft * 1.2)
+
+/// The pink swirl of a slice of fish cake.
+let swirl = (under: Paint, p: Vec2, way: Vec2, soft: number) =>
+  let q = along(way, p) in
+  let r = length(q) in
+  let turns = sin(atan(q.y, q.x) - r * 11) in
+  let d = max(-turns * 0.13, r - 0.66) in
+    over(under, rgb(1, 0.45, 0.60) * 0.85, d, soft * 1.6)
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let p = io.vAt / io.vSize in
+  let soft = u.uView.pixel / io.vSize in
+  let kind = io.vKind in
+  let mad = io.vMore.x in
+  let hop = io.vMore.y in
+  let far = length((p - v2(0.14, 0.34 + hop * 0.2)) * v2(1, 1.12)) in
+  let shadow = {
+    color: ink * 0.25,
+    alpha: 0.55 * (1 - smoothstep(0.62, 1.25, far))
+  } in
+  // It is wide when it lands and high when it hops, and swells before an attack.
+  let form = v2(1.05 - hop * 0.12, 0.95 + hop * 0.12) * (1 + mad * 0.12) in
+  let q = (p + v2(0, hop * 0.22)) / form in
+  let hot = mix(tint(kind), rgb(1, 0.42, 0.30), mad * 0.45) in
+  let paint = kind < 0.5
+    ? ball(shadow, q, 1, hot, soft) |> face(_, q, io.vWay, mad, soft)
+    : kind < 1.5
+    ? leaf(shadow, q, soft)
+      |> ball(_, q, 1, hot, soft)
+      |> face(_, q, io.vWay, mad, soft)
+    : kind < 2.5
+    ? horns(shadow, q, soft)
+      |> ball(_, q, 1, hot, soft)
+      |> face(_, q, io.vWay, max(mad, 0.35), soft)
+    : arms(shadow, q, io.vWay, soft)
+      |> ball(_, q, 1, hot, soft)
+      |> swirl(_, q, io.vWay, soft) in
+    paint.alpha < 0.004
+      ? None
+      : Some(display(paint.color)->withW(1) * min(paint.alpha, 1))
+
+let corner = (u: Uniforms, at: VertexAt) => spriteAt(u, at, 1.7)
+
+export let vertex = vertexShader(corner)
+export let dango = shader(fragment)

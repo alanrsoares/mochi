@@ -1,0 +1,46 @@
+/// A late wave that does not end, for `scripts/bench-swarm.ts`. Mochi walks in a circle, turns
+/// its aim, always shoots and is never hurt for long, so about 1,000 objects stay on the field.
+import { Cell, cell, change, write } from "@mochi/web/cell"
+import { v2 } from "mochi:gpu"
+import { endless, unhurt } from "../src/endless.mochi"
+import * as Motion from "../src/motion.mochi"
+import * as Rules from "../src/rules.mochi"
+
+type Scene = { state: Rules.State, input: Rules.Input }
+
+let scene : Cell<Scene> = cell({ state: Rules.start(1), input: Rules.still })
+
+export let playStart : number -> () = wave =>
+  write(
+    scene,
+    {
+      state: endless(2, wave),
+      input: { move: v2(1, 0), aim: v2(1, 0), fire: true, start: false }
+    }
+  )
+
+let next = ({ state, input }: Scene) =>
+  {
+    state: unhurt(Rules.step(state, input)),
+    input: {
+      ...input,
+      move: Motion.turn(v2(0.9998, 0.02), input.move),
+      aim: Motion.turn(v2(0.998, 0.0632), input.aim)
+    }
+  }
+
+export let playStep : () -> () = () => change(scene, next)
+export let playCount : () -> number = () =>
+  Rules.countObjects(scene.value.state)
+
+/// One number that differs when any object of the scene is in another place.
+export let playSum : () -> number = () =>
+  let s = scene.value.state in
+  let places = [
+    ...map((e: Rules.Pickup) => e.at, s.pickups),
+    ...map(e => e.at, s.enemies),
+    ...map(e => e.at, s.enemyShots),
+    ...map(e => e.at, s.shots),
+    ...map(e => e.at, s.crumbs)
+  ] in
+    Array.reduce((sum, at) => sum + at.x * 3 + at.y, s.score, places)

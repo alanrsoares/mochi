@@ -298,3 +298,60 @@ export let redTexture : Gl -> CanvasElement -> Texture = (gl, canvas) => {
   texNumber(gl, kind, wrapT(gl), clampToEdge(gl));
   texture
 }
+
+extern type Numbers
+extern newNumbers : number -> Numbers = new "Float32Array"
+extern floats : Gl -> number = get "FLOAT"
+extern rgba : Gl -> number = get "RGBA"
+extern rgba32 : Gl -> number = get "RGBA32F"
+extern magFilter : Gl -> number = get "TEXTURE_MAG_FILTER"
+extern nearest : Gl -> number = get "NEAREST"
+extern texStorage : Gl -> number -> number -> number -> number -> number -> () = send "texStorage2D"
+extern texUpdate : Gl -> number -> number -> number -> number -> number -> number -> number -> number -> Numbers -> () = send "texSubImage2D"
+
+/// Numbers for a shader, four to each point of the texture. Write them in `numbers` with
+/// `setNumber`, then call `sendTable`. A shader reads the point `column`, `row` with
+/// `texture(u.uTable, (v2(column, row) + 0.5) / v2(width, height))`.
+///
+/// So one call of `drawQuads` can draw many objects: the vertex shader reads the numbers of
+/// the object `instance`.
+export type Table = {
+  texture: Texture,
+  numbers: Numbers,
+  width: number,
+  height: number
+}
+
+export extern setNumber : Numbers -> number -> number -> () = set_index
+
+/// An empty table of `width` by `height` points.
+export let newTable : Gl -> number -> number -> Table = (gl, width, height) => {
+  let texture = createTexture(gl);
+  let kind = texture2d(gl);
+  bindTexture(gl, texture);
+  texStorage(gl, kind, 1, rgba32(gl), width, height);
+  // A GPU does not have to mix points that hold floats.
+  texNumber(gl, kind, minFilter(gl), nearest(gl));
+  texNumber(gl, kind, magFilter(gl), nearest(gl));
+  { texture, numbers: newNumbers(width * height * 4), width, height }
+}
+
+/// Sends the first `rows` rows of the numbers to the GPU.
+export let sendTable : Gl -> Table -> number -> () = (gl, table, rows) =>
+  rows <= 0
+    ? ()
+    : do {
+      bindTexture(gl, table.texture);
+      texUpdate(
+        gl,
+        texture2d(gl),
+        0,
+        0,
+        0,
+        table.width,
+        min(rows, table.height),
+        rgba(gl),
+        floats(gl),
+        table.numbers
+      )
+    }

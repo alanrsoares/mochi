@@ -1,0 +1,22 @@
+{
+  "name": "@mochi/example-dango-swarm",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "bunx --bun vite",
+    "build": "bunx --bun vite build",
+    "preview": "bunx --bun vite preview",
+    "bench": "bun ../../scripts/bench-swarm.ts",
+    "qa": "bun check"
+  },
+  "dependencies": {
+    "@mochi/web": "workspace:*"
+  },
+  "devDependencies": {
+    "@mochi/test": "workspace:*",
+    "@mochi/vite-plugin": "workspace:*",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

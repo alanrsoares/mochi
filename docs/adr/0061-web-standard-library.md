@@ -70,3 +70,8 @@ shooter uses.
 
 The names of the buttons are those of the standard layout. For a pad with another layout they can be
 wrong, but the pad stays in the list, because its left stick is most often in the usual place.
+
+Three modules grow for the same game. `dom` has `pointerOf`, which gives a mouse, a finger or a pen as
+data. `canvas` has `shownWidth`. `webgl` has `Table`, a texture of numbers that a page fills again in
+each frame. A vertex shader in Mochi has no attributes, so it reads the numbers of an object from the
+table with `VertexAt.instance`, and one call draws a whole layer.

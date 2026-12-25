@@ -34,6 +34,8 @@ export extern canvasWidth : CanvasElement -> number = get "width"
 export extern canvasHeight : CanvasElement -> number = get "height"
 extern setWidth : CanvasElement -> number -> () = set "width"
 extern setHeight : CanvasElement -> number -> () = set "height"
+/// The width that the canvas has on the page, in CSS pixels.
+export extern shownWidth : CanvasElement -> number = get "clientWidth"
 /// The height that the canvas has on the page, in CSS pixels.
 export extern shownHeight : CanvasElement -> number = get "clientHeight"
 extern ratioOf : Window -> number = get "devicePixelRatio"

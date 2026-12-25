@@ -46,6 +46,7 @@
     "prepare": "bun scripts/setup-hooks.ts && bun run seed:bundle",
     "example": "bun run mochi build examples/cli.mochi && bun --preload @mochi/bun/preload examples/cli.js",
     "example:life": "bun run mochi build examples/life/main.mochi && bun --preload @mochi/bun/preload examples/life/main.js",
+    "example:dango": "bun run --filter @mochi/example-dango-swarm dev",
     "example:flappy": "bun run --filter @mochi/example-flappy-mochi dev",
     "example:snake": "bun run --filter @mochi/example-snake build && bun run --filter @mochi/example-snake server",
     "example:async": "bun run mochi build examples/async/main.mochi && bun examples/async/demo.mjs",
@@ -63,6 +64,7 @@
     "packages": [
       "apps/*",
       "packages/*",
+      "examples/dango-swarm",
       "examples/flappy-mochi",
       "examples/snake"
     ],

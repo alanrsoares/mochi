@@ -1,0 +1,182 @@
+/// The dango: how each kind moves, shoots and comes to the field.
+import { Vec2, v2 } from "mochi:gpu"
+import * as Motion from "./motion.mochi"
+
+/// Something that flies straight on.
+export type Shot = { at: Vec2, v: Vec2 }
+
+export type Kind =
+  /// Runs at Mochi.
+  | Chaser
+  /// Keeps its distance, goes around Mochi and shoots at it. `side` is 1 or -1.
+  | Circler(side: number)
+  /// Stops, then dashes to the place where Mochi was.
+  | Charger
+  /// Drifts through the field and shoots four arms of a spiral. `aim` is the first arm.
+  | Spinner(aim: Vec2)
+
+/// `clock` counts ticks and gives each enemy its rhythm.
+export type Enemy = {
+  at: Vec2,
+  v: Vec2,
+  kind: Kind,
+  health: number,
+  clock: number
+}
+
+export let radius = (kind: Kind) => switch kind {
+  | Chaser => 13
+  | Circler(_) => 15
+  | Charger => 17
+  | Spinner(_) => 27
+}
+
+export let points = (kind: Kind) => switch kind {
+  | Chaser => 10
+  | Circler(_) => 25
+  | Charger => 40
+  | Spinner(_) => 150
+}
+
+let healthOf = (kind: Kind) => switch kind {
+  | Chaser => 2
+  | Circler(_) => 3
+  | Charger => 5
+  | Spinner(_) => 24
+}
+
+let quarter = v2(0, 1)
+/// The arms of a spinner turn by 11 degrees between two shots.
+let spiral = v2(0.9816271834476640, 0.1908089953765448)
+let spinnerReload = 9
+
+/// Enemies become faster up to wave 15.
+let pace = (wave: number) => 1 + min(wave, 15) * 0.03
+let circlerReload = (wave: number) => 130 - min(wave, 15) * 4
+
+/// A charger waits, dashes at this tick of its clock, and starts again.
+let dashAt = 70
+let dashEnd = 120
+
+export let isDashing = (e: Enemy) => switch e.kind {
+  | Charger => e.clock >= dashAt
+  | Chaser => false
+  | Circler(_) => false
+  | Spinner(_) => false
+}
+
+/// How near an enemy is to its attack, for the picture: 0, and then up to 1 in the last ticks
+/// before a circler shoots or a charger dashes.
+export let warning = (wave: number, e: Enemy) => switch e.kind {
+  | Chaser => 0
+  | Circler(_) => let reload = circlerReload(wave) in
+      max(0, 1 - (reload - e.clock % reload) / 26)
+  | Charger => isDashing(e) ? 0 : max(0, 1 - (dashAt - e.clock) / 40)
+  | Spinner(_) => 0
+}
+
+let steer = (part: number, wanted: Vec2, v: Vec2) => v + (wanted - v) * part
+
+/// The next speed of an enemy that hunts `target`.
+let speed = (wave: number, target: Vec2, e: Enemy) =>
+  let ahead = Motion.toward(e.at, target) in
+    switch e.kind {
+      | Chaser => steer(0.05, ahead * (1.9 * pace(wave)), e.v)
+      | Circler(side) => let around = Motion.turn(quarter, ahead) * side in
+        let closer = Motion.isNear(210, e.at, target)
+          ? -1
+          : Motion.isNear(290, e.at, target)
+          ? 0
+          : 1 in
+          steer(0.06, (around + ahead * closer) * (1.5 * pace(wave)), e.v)
+      | Charger => e.clock == dashAt
+          ? ahead * (8.5 * pace(wave))
+          : e.v * (isDashing(e) ? 0.985 : 0.9)
+      | Spinner(_) => steer(0.02, Motion.toward(e.at, Motion.middle) * 0.7, e.v)
+    }
+
+let nextKind = (e: Enemy) => switch e.kind {
+  | Chaser => e.kind
+  | Circler(_) => e.kind
+  | Charger => e.kind
+  | Spinner(aim) => e.clock % spinnerReload == 0
+      ? Spinner(Motion.turn(spiral, aim))
+      : e.kind
+}
+
+let nextClock = (e: Enemy) => switch e.kind {
+  | Charger => e.clock >= dashEnd ? 0 : e.clock + 1
+  | Chaser => e.clock + 1
+  | Circler(_) => e.clock + 1
+  | Spinner(_) => e.clock + 1
+}
+
+/// One tick of an enemy. `push` keeps it apart from its neighbours.
+export let think = (wave: number, target: Vec2, push: Vec2, e: Enemy) =>
+  let v = speed(wave, target, e) in
+    {
+      at: Motion.hold(Motion.margin, e.at + v + push),
+      v,
+      kind: nextKind(e),
+      health: e.health,
+      clock: nextClock(e)
+    }
+
+/// The shots that an enemy makes in this tick.
+export let volley = (wave: number, target: Vec2, e: Enemy) => switch e.kind {
+  | Chaser => []
+  | Charger => []
+  | Circler(_) => e.clock % circlerReload(wave) == 0 && Motion.inside(0, e.at)
+      ? [{ at: e.at, v: Motion.toward(e.at, target) * 3 }]
+      : []
+  | Spinner(aim) => e.clock % spinnerReload == 0 && Motion.inside(0, e.at)
+      ? map(
+        (arm: Vec2) => { at: e.at + arm * 24, v: arm * 2.1 },
+        [
+          aim,
+          Motion.turn(quarter, aim),
+          aim * -1,
+          Motion.turn(quarter, aim) * -1
+        ]
+      )
+      : []
+}
+
+/// The kinds that a wave has: each from its first wave on.
+let kindFor = (wave: number, luck: number, side: number) =>
+  luck < 0.06 && wave >= 4
+    ? Spinner(v2(1, 0))
+    : luck < 0.2 && wave >= 3
+    ? Charger
+    : luck < 0.5 && wave >= 2
+    ? Circler(side)
+    : Chaser
+
+/// A place on the edge of the field with the margin, where `part` goes once around.
+let edge = (part: number) =>
+  let far = Motion.margin in
+  let along = part * 4 % 1 in
+    part < 0.25
+      ? v2(along * Motion.width, -far)
+      : part < 0.5
+      ? v2(Motion.width + far, along * Motion.height)
+      : part < 0.75
+      ? v2(along * Motion.width, Motion.height + far)
+      : v2(-far, along * Motion.height)
+
+/// The enemy that `seed` gives. Enemies have one more health in each fifth wave.
+export let arrive = (wave: number, seed: number) =>
+  let place = Motion.roll(seed) in
+  let rhythm = Motion.roll(place) in
+  let kind = kindFor(
+    wave,
+    Motion.chance(seed),
+    Motion.chance(rhythm) < 0.5 ? -1 : 1
+  ) in
+    {
+      at: edge(Motion.chance(place)),
+      v: v2(0, 0),
+      kind,
+      health: healthOf(kind) + floor(wave / 5),
+      clock: floor(Motion.chance(rhythm) * 60) + 1
+    }

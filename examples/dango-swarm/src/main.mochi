@@ -1,0 +1,219 @@
+/// The page of Dango Swarm: starts the game as WebAssembly, runs its ticks and its frames, and
+/// shows the words around it.
+import {
+  canvasById,
+  canvasHeight,
+  canvasWidth,
+  shownHeight,
+  shownWidth
+} from "@mochi/web/canvas"
+import { Cell, cell, change } from "@mochi/web/cell"
+import * as Dom from "@mochi/web/dom"
+import { urlParam } from "@mochi/web/location"
+import { mediaMatches } from "@mochi/web/media"
+import { everyFrame, performanceNow } from "@mochi/web/time"
+import * as Js from "./game.mochi"
+import { Page, Sound } from "./game.mochi"
+import { listen, stickOf, Thumb } from "./input.mochi"
+import { Stage } from "./scene.mochi"
+import * as Sounds from "./sounds.mochi"
+import { createStage } from "./stage.mochi"
+import { element, mark, teller, write } from "./words.mochi"
+
+/// The exports of `game.mochi`, the same from WebAssembly and from JavaScript.
+type Game = {
+  begin: number -> number -> bool -> (),
+  tick: Page -> number -> number -> number -> number -> bool -> bool -> bool -> (),
+  draw: Stage -> Page -> number -> number -> number -> bool -> (),
+  countObjects: () -> number
+}
+extern type Instance
+extern load<I> : I -> Promise<Instance> = "./game.mochi?wasm" "default"
+extern gameOf : Instance -> Game = get "exports"
+extern asPage<P> : P -> Page = global "Object"
+extern asStage<S> : S -> Stage = global "Object"
+extern now : () -> number = global "Date" "now"
+extern logError : string -> () = global "console" "error"
+
+let tickTime = 1000 / 60
+/// A frame runs at most this many milliseconds of the game. So a tab that comes back after a
+/// pause goes on where it was.
+let longest = 100
+
+let numberParam = (name, other) =>
+  urlParam(name) |> Option.flatMap(Str.toNumber) |> Option.unwrapOr(other)
+
+let isParam = name => Option.isSome(urlParam(name))
+
+/// Shows a stick under a thumb.
+let showStick = (id, thumb: Option<Thumb>) =>
+  element(id)
+    |> Option.mapOr((), el => {
+      let set = Dom.setProperty(Dom.styleOf(el));
+      let way = stickOf(thumb);
+      Dom.setAttribute(el, "data-on", show(Option.isSome(thumb)));
+      set("--x", show(way.x));
+      set("--y", show(way.y));
+      thumb
+        |> Option.mapOr((), ({ from }: Thumb) => {
+          set("--left", "${show(from.x)}px");
+          set("--top", "${show(from.y)}px")
+        })
+    })
+
+/// `due` is the time that passed and that the rules did not see yet. The other numbers are for
+/// `?stats`, since the last line of it.
+type Clock = {
+  last: number,
+  due: number,
+  shown: number,
+  frames: number,
+  ticks: number,
+  longest: number,
+  inTicks: number,
+  inDraws: number
+}
+
+let clockAt = time =>
+  {
+    last: time,
+    due: 0,
+    shown: time,
+    frames: 0,
+    ticks: 0,
+    longest: 0,
+    inTicks: 0,
+    inDraws: 0
+  }
+
+let digits = (n: number) => show(round(n * 1000) / 1000)
+
+let statsOf = (engine, objects, canvas, now: Clock, time) =>
+  let span = time - now.shown in
+    [
+      engine,
+      "${show(objects)} objects",
+      "${show(canvasWidth(canvas))} by ${show(canvasHeight(canvas))} pixels",
+      "${digits(now.frames / span * 1000)} frames a second",
+      "longest frame ${digits(now.longest)} ms",
+      "tick ${digits(now.inTicks / max(1, now.ticks))} ms",
+      "draw ${digits(now.inDraws / now.frames)} ms"
+    ]
+      |> Str.join(", ")
+
+let run = (canvas, stage, engine, game: Game) => {
+  let sounds = Sounds.silent();
+  let isMuted = cell(false);
+  let toggle = () => {
+    change(isMuted, was => !was);
+    Sounds.mute(sounds, isMuted.value);
+    mark("muted", show(isMuted.value))
+  };
+  let wish = listen(canvas, (left, right) => {
+    showStick("left", left);
+    showStick("right", right)
+  }, () => Sounds.wake(sounds), code => code == "KeyM" ? toggle() : ());
+  let page = asPage(
+    {
+      hear: (sound: Sound) => Sounds.hear(sounds, performanceNow(), sound),
+      tell: teller(!isParam("bot"))
+    }
+  );
+  let hasStats = isParam("stats");
+  let clock = cell(clockAt(performanceNow()));
+  element("sound")
+    |> Option.mapOr((), el => {
+      Dom.onClick(el, toggle);
+      // A click does not give it the focus, so `Space` still shoots after a click.
+      ignore(Dom.onEvent(el, "mousedown", Dom.preventDefault))
+    });
+  game.begin(
+    numberParam("seed", now() % 65536),
+    numberParam("swarm", 0),
+    isParam("bot")
+  );
+  mark("engine", engine);
+  let ticks = (due: number) =>
+    loop (left = due, count = 0) {
+      left < tickTime
+        ? { left, count }
+        : do {
+          let w = wish();
+          game.tick(
+            page,
+            w.move.x,
+            w.move.y,
+            w.aim.x,
+            w.aim.y,
+            w.isPlace,
+            w.fire,
+            w.start
+          );
+          recur(left - tickTime, count + 1)
+        }
+    };
+  let frame = time => {
+    let c = clock.value;
+    let before = performanceNow();
+    let { left, count } = ticks(min(c.due + time - c.last, longest));
+    let between = performanceNow();
+    game.draw(
+      stage,
+      page,
+      shownWidth(canvas),
+      shownHeight(canvas),
+      left / tickTime,
+      mediaMatches("(prefers-reduced-motion: reduce)")
+    );
+    let after = performanceNow();
+    let next = {
+      ...c,
+      last: time,
+      due: left,
+      frames: c.frames + 1,
+      ticks: c.ticks + count,
+      longest: max(c.longest, time - c.last),
+      inTicks: c.inTicks + between - before,
+      inDraws: c.inDraws + after - between
+    };
+    hasStats && time - c.shown >= 1000
+      ? do {
+        write(
+          "stats",
+          statsOf(engine, game.countObjects(), canvas, next, time)
+        );
+        change(clock, _ => { ...clockAt(time), due: left })
+      }
+      : change(clock, _ => next)
+  };
+  ignore(everyFrame(frame))
+}
+
+let inJs : Game = {
+  begin: Js.begin,
+  tick: Js.tick,
+  draw: Js.draw,
+  countObjects: Js.countObjects
+}
+
+/// The game as WebAssembly. `?engine=js` gives the same game as JavaScript, and so does a
+/// browser that has no WebAssembly with garbage collection.
+let loadGame = () =>
+  urlParam("engine") == Some("js")
+    ? Task.of(("js", inJs))
+    : Task.fromPromise(() => load({}))
+      |> Task.map(instance => ("wasm", gameOf(instance)))
+      |> Task.recover(_ => Task.of(("js", inJs)))
+
+let startOn = canvas => switch createStage(canvas) {
+  | Err(message) => do {
+      logError(message);
+      mark("phase", "broken")
+    }
+  | Ok(stage) => loadGame()
+      |> Task.map(((engine, game)) => run(canvas, asStage(stage), engine, game))
+      |> Task.run
+      |> ignore
+}
+
+canvasById("stage") |> Option.mapOr((), startOn)

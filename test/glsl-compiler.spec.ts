@@ -3,7 +3,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const BROWSER = [
   process.env.CHROME_PATH ?? "",
@@ -15,8 +15,14 @@ const BROWSER = [
 // CI has a browser, so there the test must not skip.
 const withBrowser = test.skipIf(BROWSER === undefined && !process.env.CI);
 
-const SHADERS = `${import.meta.dir}/../examples/flappy-mochi/src/shaders`;
-const PIECES = ["scene", "mochi", "skewer", "gate", "lantern", "star", "flame", "label", "flakes"];
+/** The shaders of each game. A file exports `vertex`, and its fragment shader with its own name. */
+const GAMES = {
+  "flappy-mochi": "scene mochi skewer gate lantern star flame label flakes",
+  "dango-swarm": "garden bits dango mochi",
+};
+const PIECES = Object.entries(GAMES).flatMap(([game, names]) =>
+  names.split(" ").map((name) => `${game}/src/shaders/${name}`),
+);
 
 const dir = mkdtempSync(join(tmpdir(), "mochi-glsl-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -80,12 +86,12 @@ const compilerErrors = async (programs: readonly Pair[]): Promise<unknown> => {
 };
 
 withBrowser(
-  "a real compiler accepts the shaders of Flappy Mochi",
+  "a real compiler accepts the shaders of the games",
   async () => {
     const programs = await Promise.all(
-      PIECES.map(async (name): Promise<Pair> => {
-        const piece = await import(`${SHADERS}/${name}.mochi`);
-        return [piece.vertex, piece[name]];
+      PIECES.map(async (path): Promise<Pair> => {
+        const piece = await import(`${import.meta.dir}/../examples/${path}.mochi`);
+        return [piece.vertex, piece[basename(path)]];
       }),
     );
     const [vertex, fragment] = programs[0] ?? ["", ""];

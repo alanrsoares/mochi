@@ -1,5 +1,6 @@
 // A small page for the test that runs the web modules on both backends.
 import {
+  isAudioOn,
   Noise,
   openAudio,
   play,
@@ -7,17 +8,27 @@ import {
   setMasterVolume,
   Tone
 } from "@mochi/web/audio"
-import { canvasById, context2d, setFillStyle } from "@mochi/web/canvas"
+import {
+  canvasById,
+  context2d,
+  setFillStyle,
+  shownWidth
+} from "@mochi/web/canvas"
 import { Cell, cell, change, write } from "@mochi/web/cell"
 import { copyText } from "@mochi/web/clipboard"
 import {
+  codeOf,
   document,
+  elementId,
+  eventTarget,
   onClick,
   onEvent,
   onKeyDown,
+  pointerOf,
   selectAll,
   setTextContent,
-  textContent
+  textContent,
+  window
 } from "@mochi/web/dom"
 import { gamepads, isDown } from "@mochi/web/gamepad"
 import { urlParam } from "@mochi/web/location"
@@ -26,6 +37,9 @@ import { storedText } from "@mochi/web/storage"
 import { after, every, everyFrame } from "@mochi/web/time"
 import {
   compileProgram,
+  newTable,
+  sendTable,
+  setNumber,
   setUniform,
   useProgram,
   Vec2,
@@ -91,6 +105,29 @@ export let paint = (gl, fragment) => switch compileProgram(gl, "vertex", fragmen
 /// Sets the uniforms of the program of `glow.mochi`.
 export let glowing = gl => glow(gl) |> Result.map(p => p.setUniforms)
 
+/// Sends the rows of a table: none, one, and more than it has.
+export let tables = gl => {
+  let table = newTable(gl, 2, 3);
+  setNumber(table.numbers, 5, 0.5);
+  sendTable(gl, table, 0);
+  sendTable(gl, table, 1);
+  sendTable(gl, table, 9)
+}
+
+export let press = event => {
+  let { id, isTouch, x, y } = pointerOf(event);
+  "${codeOf(event)} ${show(id)} ${show(isTouch)} ${show(x)} ${show(y)}"
+}
+
+/// Where an event starts.
+export let origin = event => elementId(eventTarget(event))
+
+/// Hears `blur` of the window, and gives the width of a canvas.
+export let look = canvas => {
+  ignore(onEvent(window(), "blur", _ => note("blur")));
+  shownWidth(canvas)
+}
+
 /// Plays a tone now, and a noise in 2 seconds that stops before it starts.
 export let shoot = () =>
   openAudio()
@@ -116,6 +153,9 @@ export let shoot = () =>
       stop();
       () => resumeAudio(audio) |> Task.run
     })
+
+export let hasSound = () =>
+  openAudio() |> Result.map(isAudioOn) |> Result.unwrapOr(false)
 
 /// The gamepads, and whether the first one fires.
 export let pads = () => gamepads(0.2)
