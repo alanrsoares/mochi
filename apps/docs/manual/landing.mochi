@@ -258,7 +258,7 @@ let Paths = props =>
 let Status = props =>
   <section className={wide ++ " py-14 lg:py-20"}>
     <h2 className={sectionTitle}>{"Early, and it compiles itself"}</h2>
-    <p className="mt-3 mb-6 max-w-2xl leading-relaxed">
+    <p className="mt-3 mb-6 max-w-[34em] leading-relaxed">
       {"The compiler is written in Mochi, and the TypeScript that it writes for itself has no tsc --strict errors. The packages are not on npm yet and the syntax can still change, so try it on something small first."}
     </p>
     <a href={props.repo} className={secondaryLink}>
