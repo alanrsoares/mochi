@@ -1,0 +1,8 @@
+import { assertEq, testEach } from "@mochi/test"
+import { partsOf } from "./letters.mochi"
+
+testEach("a new score needs no new part", [
+  { text: "407", parts: ["4", "0", "7"] },
+  { text: "12 skewers", parts: ["1", "2", " skewers"] },
+  { text: "Tap to fly again", parts: ["Tap to fly again"] }
+], c => assertEq(partsOf(c.text), c.parts))

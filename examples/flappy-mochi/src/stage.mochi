@@ -9,7 +9,7 @@ import { performanceNow } from "@mochi/web/time"
 import * as Webgl from "@mochi/web/webgl"
 import { ShaderProgram } from "@mochi/web/webgl"
 import { Texture } from "mochi:gpu"
-import { drawLetters, letterSize, reach } from "./letters.mochi"
+import { letterSize, reach, startLetters } from "./letters.mochi"
 import * as Flakes from "./shaders/flakes.mochi"
 import * as Flame from "./shaders/flame.mochi"
 import * as Gate from "./shaders/gate.mochi"
@@ -143,6 +143,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
     );
     Webgl.drawQuads(gl, count)
   };
+  let drawLetters = startLetters();
   // The score makes a new text for each point, so the oldest text goes.
   let keep = (made: Letters) => {
     let all = Array.append(made, at.value.letters);

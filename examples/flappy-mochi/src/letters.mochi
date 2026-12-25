@@ -1,6 +1,7 @@
 /// Letters for the label shader: a picture of a text that holds, for each pixel, the
 /// distance to the edge of a letter.
 import * as Canvas from "@mochi/web/canvas"
+import { Cell, cell, change } from "@mochi/web/cell"
 
 let font = "800 96px ui-rounded, \"Arial Rounded MT Bold\", Outfit, system-ui, sans-serif"
 
@@ -19,15 +20,24 @@ let prepare = ctx => {
 
 let grey = level => let n = show(level) in "rgb(${n} ${n} ${n})"
 
+extern type CanvasElement
+/// The picture of a part of a text, and the width of its letters.
+type Part = { text: string, width: number, image: CanvasElement }
+
+/// Each digit alone, and what is between the digits: `12 skewers` is `1`, `2` and ` skewers`.
+export let partsOf : string -> [string] = text =>
+  Regex.findAll(Regex.make("[0-9]|[^0-9]+", "g"), text) |> map(m => m.text)
+
 /// Draws `text` as a distance to its edges: mid grey on an edge, white inside. Strokes from
 /// wide to narrow make the steps, outside first and then inside. It is `None` when the
 /// browser gives no 2D context.
-export let drawLetters = text =>
+let paint : string -> Option<Part> = text =>
   let canvas = Canvas.newCanvas(1, 1) in
   let? ctx = Canvas.context2d(canvas) in
     do {
       Canvas.setFont(ctx, font);
-      let width = ceil(Canvas.textWidth(ctx, text)) + reach * 4;
+      let letters = Canvas.textWidth(ctx, text);
+      let width = ceil(letters) + reach * 4;
       let height = letterSize + reach * 4;
       let inside = Canvas.newCanvas(width, height);
       // A new size clears the canvas and its settings.
@@ -55,6 +65,63 @@ export let drawLetters = text =>
               Canvas.strokeText(inner, text, x, y)
             });
           Canvas.drawCanvas(ctx, inside, 0, 0);
-          canvas
+          { text, width: letters, image: canvas }
         })
     }
+
+/// The parts side by side. Where two of them meet, the nearer edge has the lighter pixel, so
+/// the result is the picture of the whole text.
+let join : string -> [Part] -> Option<CanvasElement> = (text, parts) =>
+  let canvas = Canvas.newCanvas(1, 1) in
+  let? ctx = Canvas.context2d(canvas) in
+    do {
+      Canvas.setFont(ctx, font);
+      let letters = Canvas.textWidth(ctx, text);
+      let width = ceil(letters) + reach * 4;
+      let height = letterSize + reach * 4;
+      Canvas.resizeCanvas(canvas, width, height);
+      // The new size cleared the font, and `textWidth` below needs it.
+      Canvas.setFont(ctx, font);
+      Canvas.setFillStyle(ctx, "#000");
+      Canvas.fillRect(ctx, 0, 0, width, height);
+      Canvas.setComposite(ctx, "lighten");
+      ignore(
+        parts
+          |> reduce(
+            (before, part: Part) => {
+              let now = "${before}${part.text}";
+              let left = (width - letters) / 2 + Canvas.textWidth(
+                ctx,
+                now
+              ) - part.width;
+              let margin = (Canvas.canvasWidth(part.image) - part.width) / 2;
+              Canvas.drawCanvas(ctx, part.image, left - margin, 0);
+              now
+            },
+            ""
+          )
+      );
+      Some(canvas)
+    }
+
+/// Gives a function that draws a text. To paint a part takes some milliseconds, so it paints
+/// each one once, and the digits now: a new score must not make a frame late.
+export let startLetters : () -> string -> Option<CanvasElement> = () => {
+  let at : Cell<[Part]> = cell([]);
+  let partOf = text => switch Array.find((p: Part) => p.text == text, at.value) {
+    | Some(part) => Some(part)
+    | None => paint(text)
+        |> Option.map(part => {
+          change(at, Array.append(part));
+          part
+        })
+  };
+  let draw = text =>
+    join(
+      text,
+      partsOf(text)
+        |> Array.flatMap(p => partOf(p) |> Option.mapOr([], one => [one]))
+    );
+  ignore(draw("0123456789"));
+  draw
+}
