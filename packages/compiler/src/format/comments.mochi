@@ -183,14 +183,25 @@ let lineStartFrom = (src, from, to, known) =>
       : recur(i - 1)
   }
 
+/// Does `text` end in the arrow of a function or an arm, with or without the
+/// brace of a block after it?
+let endsInArrow = text =>
+  let code = Str.trim(text) in
+  let head = Str.endsWith("{", code)
+    ? Str.trim(Str.slice(0, Str.length(code) - 1, code))
+    : code in
+    Str.endsWith("=>", head) || Str.endsWith("=> do", head)
+
 /// The node a trailing comment most tightly follows ON ITS OWN LINE: the
 /// largest `end` at or before the comment's start, with no newline between.
-/// Among marks sharing that end, the outermost wins.
+/// Among marks sharing that end, the outermost wins. No node when an arrow is
+/// between them: a parameter has no mark, so `f(n => // why` would give the comment
+/// to `f`, but it leads the body.
 let trailedBy = (idx: MarkIndex, c: Comment, src) =>
   let n = Array.length(idx.byEnd) in
   let past = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n) in
     switch Array.get(past - 1, idx.byEnd) {
-      | Some(last) when last.end >= lineStartOf(src, c.start) => Array.get(
+      | Some(last) when last.end >= lineStartOf(src, c.start) && !endsInArrow(Str.slice(last.end, c.start, src)) => Array.get(
           lowerBound(idx.byEnd, endOf, last.end, 0, n),
           idx.byEnd
         )

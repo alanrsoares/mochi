@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "c9b11ecbb285a3f420a069db99d6a552115ad19f",
+  "sourceRevision": "e0f562716db2846803a463039519bcb417a60d96",
   "emitted": {
     "compile-host-types.d.ts": "52fd210a1f6972ea515a29219dc5db387f385bbc573646ef4729028447c722aa",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -55,7 +55,7 @@
     "packages/compiler/src/extensions/plugins/re-reduced.ts": "48f88323b5bd7d628f907e69eccec15c1da26899ec42431498c2df6548634f47",
     "packages/compiler/src/extensions/plugins/styled-cva.ts": "ef97331a5c74f05d0bb3a0032dfc2c49dca600a230f559c1b7e5bf0035ba041e",
     "packages/compiler/src/format/arity.ts": "da045364e4f4f49403d4f3b9244e9a0effe87158be962cef52b446f1a408f6ce",
-    "packages/compiler/src/format/comments.ts": "488d897294fc2d792f59980d70f67fc34344b3feda13c325a3cde61b8222d9c1",
+    "packages/compiler/src/format/comments.ts": "f00471a5b048f88e492b1b8ba8955925d4e71b0833973b6b5e6c745bdb567fa5",
     "packages/compiler/src/format/format-api.ts": "a1ea79620fbcd5a90fdffec0e468fd585936e504da09c369dd6fee2f51ac7d8b",
     "packages/compiler/src/format/format.ts": "79df6a37ab84eddb942ed46f5da5770b0ad91aef605f35ed3e03c0188f4f960a",
     "packages/compiler/src/format/print-expr.ts": "dd3c3dc941c39f7cba5236865decd96d41c383b5c825d22e532e001058b1f0dd",
@@ -193,7 +193,7 @@
     "packages/compiler/src/extensions/plugins/re-reduced.ts": "4fd810b6a8b192d2023a6c89990a90fd9ea73ecfe98848833dc48bc749cebd6e",
     "packages/compiler/src/extensions/plugins/styled-cva.ts": "e51516f7f8254729dbc8102da18d2250f57447521b81ca430d559ee4b3df22d3",
     "packages/compiler/src/format/arity.ts": "ea06c6c30ab8502310ee0e0feef5bcba06e960865c74234d81da6036d6612c17",
-    "packages/compiler/src/format/comments.ts": "5f82c113963228d7b4af0714ee210b28fe374f098f07f7b8d093146f55810082",
+    "packages/compiler/src/format/comments.ts": "baf3200cae02ab05fff3a8c546feedda2c4ae8fd16977d4453206fb335423d7b",
     "packages/compiler/src/format/format-api.ts": "e6c324ae5f465825f968cf650235872aaec8f73478e4b6ad6578e1498a50a747",
     "packages/compiler/src/format/format.ts": "9869fb1c8d514ed7d7cd6602901dddf4c4b92123bcefdbade25a08a40431c786",
     "packages/compiler/src/format/print-expr.ts": "12b508a2857d413247471a621ac5c77d3d4cf06875344d4766425aa39e227112",
