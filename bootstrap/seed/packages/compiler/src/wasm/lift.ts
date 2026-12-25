@@ -178,11 +178,8 @@ const liftFns = (
   o: LiftOwner,
   st: LiftSt,
 ): Option<{ values: Expr[]; st: LiftSt }> => {
-  const refsIn: (a: LamParam[], b: Expr) => [string, SpanAt][] = _curry(
-    2,
-    (params: LamParam[], body: Expr) =>
-      freeRefs(body, _Set_fromArray(concat(group, paramNames(params)))),
-  );
+  const refsIn: (a: LamParam[], b: Expr) => [string, SpanAt][] = (params: LamParam[], body: Expr) =>
+    freeRefs(body, _Set_fromArray(concat(group, paramNames(params))));
   const caps: [string, SpanAt][] = filter(
     (r: [string, SpanAt]) => {
       const [n, ,] = r;

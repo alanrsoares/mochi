@@ -611,6 +611,66 @@ testEach("no twin is emitted where none can be called", [
 ], row =>
   (emitted(jsGenOpts, row.src) |> Str.contains(row.absent)) == false |> ok)
 
+testEach("a local function whose uses are all complete calls is a plain arrow (ADR 0300)", [
+  {
+    label: "a call",
+    src: "let g = n => let f = (a, b) => a + n in f(1, 2)",
+    want: "const f = (a, b) => (a + n);"
+  },
+  {
+    label: "a call of itself",
+    src: "let g = n => let f = (a, b) => a == n ? b : 1 + f(a + 1, b) in f(1, 2)",
+    want: "const f = (a, b) =>"
+  },
+  {
+    label: "a pipe that gives the last argument",
+    src: "let g = n => let f = (a, b) => a + n in n |> f(2)",
+    want: "return f(2, n);"
+  },
+  {
+    label: "a parameter of the same name is another function",
+    src: "let g = n => let f = (a, b) => a + n in let h = f => f(1) in f(1, 2) + h(x => x)",
+    want: "const f = (a, b) => (a + n);"
+  },
+  {
+    label: "a partial call keeps the wrapper",
+    src: "let g = n => let f = (a, b) => a + n in f(1)",
+    want: "const f = _curry(2, "
+  },
+  {
+    label: "a call with too many arguments keeps the wrapper",
+    src: "let g = n => let f = (a, b) => (c => c + n) in f(1, 2, 3, 4)",
+    want: "const f = _curry(3, "
+  },
+  {
+    label: "a use as a value keeps the wrapper",
+    src: "let g = n => let f = (a, b) => a + n in [f(1, 2)] |> map(f)",
+    want: "const f = _curry(2, "
+  },
+  {
+    label: "labels keep the wrapper",
+    src: "let g = n => let f = (a, ~k: number = 3) => a + k + n in f(1, ~k=2)",
+    want: "const f = _curry(2, "
+  },
+  {
+    label: "a unit call in a pipe is a call of its own",
+    src: "let g = n => let f = u => n in n |> f()",
+    want: "return f()(n);"
+  }
+], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
+
+test("a local function with a parameter of no known type keeps the wrapper (ADR 0300)", () =>
+  emitted(
+    {
+      ...jsGenOpts,
+      annotateParams: Some((_sp, _n) =>
+        { generics: "", params: [Some("number"), None] })
+    },
+    "let g = n => let f = (a, b) => a + 1 in f(1, 2)"
+  )
+    |> Str.contains("const f = _curry(2, ")
+    |> ok)
+
 let flatPipeOpts = { ...jsGenOpts, flattenPipe: true }
 
 test("a flattened pipe appends the piped argument to the saturated call", () =>

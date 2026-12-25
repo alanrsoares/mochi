@@ -1,6 +1,15 @@
-import type { Expr, LamParam, MatchArm, PatField, Pattern, SeqElem } from "../ast/ast";
+import type {
+  Expr,
+  LamParam,
+  MatchArm,
+  PatField,
+  Pattern,
+  SeqElem,
+  Stmt,
+  TypeExpr,
+} from "../ast/ast";
 import type { SpanAt } from "../infer/types";
-import type { EqField } from "./gen-opts";
+import type { EqField, ParamAnnots } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 
 /**
@@ -28,6 +37,16 @@ export type CallForm =
   | { _tag: "CfAt"; _0: Expr; _1: Expr }
   | { _tag: "CfHelper"; _0: string; _1: string }
   | { _tag: "CfPlain" };
+/**
+ * A local function in scope: the span of its lambda, and its JS arity.
+ */
+export type LocalFn = { key: string; arity: number };
+/**
+ * What a walk over the local functions finds (ADR 0300), by span. `bound`: the
+ * lambdas that a `let … in` binds. `curried`: the lambdas that a caller can give
+ * some of the arguments. `calls`: the callees of the pipes that are complete calls.
+ */
+export type LocalUses = { bound: Set<string>; curried: Set<string>; calls: Set<string> };
 /**
  * How a pipe prints.
  */
@@ -90,9 +109,13 @@ import {
   Some,
   _Array_append,
   _Array_contains,
+  _Array_flatMap,
   _Array_get,
+  _Map_delete,
   _Map_get,
   _Map_has,
+  _Map_set,
+  _Map_size,
   _Option_exists,
   _Option_flatMap,
   _Option_isNone,
@@ -100,9 +123,11 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
+  _PMap,
   _PSet,
   _P_MIN,
   _Set_add,
+  _Set_diff,
   _Set_fromArray,
   _Set_has,
   _Set_size,
@@ -115,6 +140,8 @@ import {
   _hashStr,
   _keyOf,
   _pBits,
+  _pDel,
+  _pDrop,
   _pEmpty,
   _pFind,
   _pFindIn,
@@ -134,13 +161,15 @@ import {
   filter,
   length,
   map,
+  reduce,
   show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patternLet } from "../ast/names";
+import { groupLambda, localGroup, patternLet, scopedChildren } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
-import { unblocked } from "../ast/walk";
+import { spanKey } from "../ast/spans";
+import { children, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
@@ -700,19 +729,260 @@ export const twinName: _Curry<[ctx: GCtx, fn: Expr, argc: number], Option<string
   twinName$,
 );
 const curries$ = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
-  arity >= 2 || (arity <= 1 && _Option_exists((f: (a: SpanAt) => boolean) => f(sp), ctx.fnResult));
+  (arity >= 2 ||
+    (arity <= 1 && _Option_exists((f: (a: SpanAt) => boolean) => f(sp), ctx.fnResult))) &&
+  !(_Set_has(spanKey(sp), ctx.bareFns) && typesParams(ctx, arity, sp));
 /**
  * Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
  * arity 0 or 1 when its result is a function, so an over-application through
- * an unknown callee still applies the result (ADR 0200).
+ * an unknown callee still applies the result (ADR 0200). A local function whose
+ * uses are all complete calls needs none (ADR 0300).
  */
 export const curries: _Curry<[ctx: GCtx, arity: number, sp: SpanAt], boolean> = _curry(3, curries$);
+/**
+ * Does each parameter of a lambda get its type? TypeScript gives `any` to one without
+ * a type inside `_curry(…)`, and reports it in a bare arrow (TS7006).
+ */
+const typesParams = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
+  _Option_mapOr(
+    true,
+    (hook: (a: SpanAt, b: number) => ParamAnnots) => {
+      const annots: ParamAnnots = hook(sp, arity);
+      return length(annots.params) >= arity && allOf(_Option_isSome, annots.params);
+    },
+    ctx.annotateParams,
+  );
+
+/**
+ * The local function that `fn` names, when `argc` arguments are all it takes.
+ */
+const completeCall = (scope: Map<string, LocalFn>, fn: Expr, argc: number): boolean => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return _Option_exists((f: LocalFn) => f.arity === argc, _Map_get(name, scope));
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * A lambda as a local function. One with labels keeps its wrapper, so no number of
+ * arguments is a complete call of it.
+ */
+const localFn = (params: LamParam[], body: Expr, sp: SpanAt): LocalFn => {
+  const [cparams, , fills] = collapseLambda(params, body);
+  const f: LocalFn = { key: spanKey(sp), arity: length(fills) === 0 ? length(cparams) : -1 };
+  return f;
+};
+const usesIn = (scope: Map<string, LocalFn>, es: Expr[], acc: LocalUses): LocalUses =>
+  reduce(
+    _curry(2, (a: LocalUses, e: Expr) => localUses(scope, e, a)),
+    acc,
+    es,
+  );
+/**
+ * `usesIn` for the children of `e`, each in its own scope.
+ */
+const usesBelow = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalUses =>
+  _Map_size(scope) === 0
+    ? usesIn(scope, children(e), acc)
+    : reduce(
+        _curry(2, (a: LocalUses, c: { names: string[]; expr: Expr }) =>
+          localUses(
+            reduce(
+              _curry(2, (m: Map<string, LocalFn>, n: string) => _Map_delete(n, m)),
+              scope,
+              c.names,
+            ),
+            c.expr,
+            a,
+          ),
+        ),
+        acc,
+        scopedChildren(e),
+      );
+const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalUses => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    const $match$ = _Map_get(name, scope);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: f } = $match$;
+        return { ...acc, curried: _Set_add(f.key, acc.curried) };
+      }
+      case "None": {
+        return acc;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+    const [group, rest] = localGroup(e);
+    const inner: Map<string, LocalFn> = reduce(
+      _curry(
+        2,
+        (
+          m: Map<string, LocalFn>,
+          g: {
+            name: string;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          },
+        ) => _Map_set(g.name, localFn(g.fn.params, g.fn.body, g.fn.sp), m),
+      ),
+      scope,
+      group,
+    );
+    const bound: LocalUses = {
+      ...acc,
+      bound: reduce(
+        _curry(
+          2,
+          (
+            s: Set<string>,
+            g: {
+              fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            },
+          ) => _Set_add(spanKey(g.fn.sp), s),
+        ),
+        acc.bound,
+        group,
+      ),
+    };
+    return localUses(
+      inner,
+      rest,
+      reduce(
+        _curry(
+          2,
+          (
+            a: LocalUses,
+            g: {
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            },
+          ) => usesBelow(inner, groupLambda(g), a),
+        ),
+        bound,
+        group,
+      ),
+    );
+  }
+  if ($match._tag === "ELambda") {
+    const { span: sp } = $match;
+    return usesBelow(scope, e, { ...acc, curried: _Set_add(spanKey(sp), acc.curried) });
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+    const { fn, args } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    if (completeCall(scope, fn, length(args))) {
+      return usesIn(scope, args, acc);
+    }
+  }
+  if ($match._tag === "EPipe") {
+    const { left, right, fast, span: sp } = $match;
+    if (fast || hasPipeHole(right)) {
+      return localUses(scope, pipeAsCall(left, right, fast, sp), acc);
+    }
+  }
+  if (
+    $match._tag === "EPipe" &&
+    $match.right._tag === "ECall" &&
+    $match.right.fn._tag === "ERef" &&
+    $match.right.origin._tag === "None"
+  ) {
+    const {
+      left,
+      right: {
+        fn: { name, span: rsp },
+        args,
+      },
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+        origin: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["origin"],
+          { _tag: "None" }
+        >;
+      };
+    };
+    if (length(args) > 0 && completeCall(scope, Ast.ERef(name, rsp), length(args) + 1)) {
+      return usesIn(scope, _Array_append(left, args), {
+        ...acc,
+        calls: _Set_add(spanKey(rsp), acc.calls),
+      });
+    }
+  }
+  return usesBelow(scope, e, acc);
+};
+/**
+ * The local functions that need no `_curry`, because each use is a call with all the
+ * arguments, and the callees of the pipes that are such calls (ADR 0300). A span
+ * that two lambdas share is in `curried` when one of them needs the wrapper.
+ */
+export const bareLocals: (stmts: Stmt[]) => [Set<string>, Set<string>] = (stmts: Stmt[]) => {
+  const uses: LocalUses = usesIn(
+    new Map<string, LocalFn>(),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value } = $match;
+          return [value];
+        }
+        case "SExpr": {
+          const { value } = $match;
+          return [value];
+        }
+        default: {
+          return [] as Expr[];
+        }
+      }
+    }, stmts),
+    { bound: new Set<string>(), curried: new Set<string>(), calls: new Set<string>() },
+  );
+  return _tuple(_Set_diff(uses.bound, uses.curried), uses.calls);
+};
 export const PfCall = (_0: Expr): PipeForm => ({ _tag: "PfCall", _0 });
 export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
   _0: Expr,
   _1: Expr[],
 ) => PipeForm;
 export const PfApply: PipeForm = { _tag: "PfApply" };
+/**
+ * Is `fn` a local function that a pipe gives all its arguments (ADR 0300)?
+ */
+const isBareCallee = (ctx: GCtx, fn: Expr): boolean => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { span: sp } = $match;
+      return _Set_has(spanKey(sp), ctx.bareCallees);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt): PipeForm => {
   if (fast || hasPipeHole(right)) {
     return PfCall(pipeAsCall(left, right, fast, sp));
@@ -725,7 +995,8 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
         return _Option_isSome(walkForm(ctx, fn, all))
           ? PfCall(Ast.ECall(fn, all, origin, sp))
           : ctx.flattenPipe ||
-              (origin._tag === "None" && _Option_isSome(twinName$(ctx, fn, length(all))))
+              (origin._tag === "None" &&
+                (_Option_isSome(twinName$(ctx, fn, length(all))) || isBareCallee(ctx, fn)))
             ? PfFlat(fn, all)
             : (PfApply as PipeForm);
       }

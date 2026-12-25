@@ -741,9 +741,8 @@ const infixAt = (toks: LocTok[], pos: number): Option<[Infix, number]> => {
 };
 const opCall = (op: OperatorInfo, opSpan: SpanAt, left: Expr, right: Expr): Expr => {
   const whole: SpanAt = spanning(exprSpan(left), exprSpan(right));
-  const call: (a: string, b: Expr[]) => Expr = _curry(2, (fnName: string, args: Expr[]) =>
-    Ast.ECall(Ast.ERef(fnName, opSpan), args, Some("op") as Option<string>, whole),
-  );
+  const call: (a: string, b: Expr[]) => Expr = (fnName: string, args: Expr[]) =>
+    Ast.ECall(Ast.ERef(fnName, opSpan), args, Some("op") as Option<string>, whole);
   return op.fnName === NEQ.fnName
     ? call("not", [call("eq", [left, right])])
     : call(op.fnName, [left, right]);

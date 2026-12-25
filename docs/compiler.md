@@ -124,6 +124,8 @@ prints as the native method, with no `_curry`
 ([ADR 0287](adr/0287-a-lambda-that-gets-all-its-arguments-is-not-curried.md)).
 A complete call of an extern goes to the host, also with no `_curry`
 ([ADR 0294](adr/0294-a-complete-call-of-an-extern-goes-to-the-host.md)).
+A local function whose uses are all complete calls is a plain arrow
+([ADR 0300](adr/0300-a-local-function-with-complete-calls-has-no-wrapper.md)).
 `loops.mochi` turns `loop` and self tail calls into statements, and an append to an
 array that only the loop holds into a `push`
 ([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). A fold from an empty `Map` or

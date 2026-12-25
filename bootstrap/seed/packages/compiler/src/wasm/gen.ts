@@ -615,53 +615,53 @@ const genArr = (
         elems,
       );
       const inner: WasmCtx = { ...ctx, tail: false };
-      const spread: (a: Expr, b: WasmRep[]) => Result<WasmGen, HookErr[]> = _curry(
-        2,
-        (x: Expr, ex: WasmRep[]) =>
-          _Result_flatMap(
-            (g) => {
-              const $match$ = collOf(ctx, g.rep);
-              switch ($match$._tag) {
-                case "Some": {
-                  return unwrapColl(ctx, [g.rep], g.code, g.extra, sp);
-                }
-                case "None": {
-                  return Ok(g) as Result<WasmGen, HookErr[]>;
-                }
-                default: {
-                  throw new Error("non-exhaustive match");
-                }
+      const spread: (a: Expr, b: WasmRep[]) => Result<WasmGen, HookErr[]> = (
+        x: Expr,
+        ex: WasmRep[],
+      ) =>
+        _Result_flatMap(
+          (g) => {
+            const $match$ = collOf(ctx, g.rep);
+            switch ($match$._tag) {
+              case "Some": {
+                return unwrapColl(ctx, [g.rep], g.code, g.extra, sp);
               }
-            },
-            gen$(inner, x, ex),
-          ),
-      );
-      const one: (a: Result<Expr[], Expr>, b: WasmRep[]) => Result<WasmGen, HookErr[]> = _curry(
-        2,
-        (part: Result<Expr[], Expr>, ex: WasmRep[]) => {
-          const $match$ = part;
-          switch ($match$._tag) {
-            case "Ok": {
-              const { value: xs } = $match$;
-              return _Result_map(
-                (q: WasmSeq) => ({
-                  code: concat(flat(q.codes), arrNewFixed(a.idx, length(xs))),
-                  rep: RRef(a.idx),
-                  extra: q.extra,
-                }),
-                genSeq(inner, xs, ex),
-              );
+              case "None": {
+                return Ok(g) as Result<WasmGen, HookErr[]>;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
             }
-            case "Err": {
-              const { error: x } = $match$;
-              return spread(x, ex);
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
+          },
+          gen$(inner, x, ex),
+        );
+      const one: (a: Result<Expr[], Expr>, b: WasmRep[]) => Result<WasmGen, HookErr[]> = (
+        part: Result<Expr[], Expr>,
+        ex: WasmRep[],
+      ) => {
+        const $match$ = part;
+        switch ($match$._tag) {
+          case "Ok": {
+            const { value: xs } = $match$;
+            return _Result_map(
+              (q: WasmSeq) => ({
+                code: concat(flat(q.codes), arrNewFixed(a.idx, length(xs))),
+                rep: RRef(a.idx),
+                extra: q.extra,
+              }),
+              genSeq(inner, xs, ex),
+            );
           }
-        },
-      );
+          case "Err": {
+            const { error: x } = $match$;
+            return spread(x, ex);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      };
       const $match$ = parts;
       if ($match$.length === 0) {
         return Ok({ code: arrNewFixed(a.idx, 0), rep: RRef(a.idx), extra: extra }) as Result<
@@ -1364,57 +1364,57 @@ const externCall = (
   if ($match._tag === "Some") {
     const { value: x } = $match;
     if (length(s.codes) === length(x.params)) {
-      const host: (a: string, b: number[]) => Result<number[], HookErr[]> = _curry(
-        2,
-        (n: string, code: number[]) => {
-          const $match$ = _Map_get(n, ctx.imports);
-          switch ($match$._tag) {
-            case "Some": {
-              const { value: i } = $match$;
-              return Ok(concat(concat(code, [16]), uleb(i))) as Result<number[], HookErr[]>;
-            }
-            case "None": {
-              return unsupported(`extern '${name}' (import '${n}' missing)`, sp) as Result<
-                number[],
-                HookErr[]
-              >;
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
+      const host: (a: string, b: number[]) => Result<number[], HookErr[]> = (
+        n: string,
+        code: number[],
+      ) => {
+        const $match$ = _Map_get(n, ctx.imports);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: i } = $match$;
+            return Ok(concat(concat(code, [16]), uleb(i))) as Result<number[], HookErr[]>;
           }
-        },
-      );
-      const toJs: (a: WasmRep, b: number[]) => Result<number[], HookErr[]> = _curry(
-        2,
-        (r: WasmRep, c: number[]) => {
-          const $match$ = r;
-          if ($match$._tag === "RF64") {
-            return host("boxNum", c);
+          case "None": {
+            return unsupported(`extern '${name}' (import '${n}' missing)`, sp) as Result<
+              number[],
+              HookErr[]
+            >;
           }
-          if ($match$._tag === "RI32") {
-            return host("boxBool", c);
+          default: {
+            throw new Error("non-exhaustive match");
           }
-          if ($match$._tag === "RUnit") {
-            return host("unit", concat(c, [26]));
+        }
+      };
+      const toJs: (a: WasmRep, b: number[]) => Result<number[], HookErr[]> = (
+        r: WasmRep,
+        c: number[],
+      ) => {
+        const $match$ = r;
+        if ($match$._tag === "RF64") {
+          return host("boxNum", c);
+        }
+        if ($match$._tag === "RI32") {
+          return host("boxBool", c);
+        }
+        if ($match$._tag === "RUnit") {
+          return host("unit", concat(c, [26]));
+        }
+        if ($match$._tag === "RStr") {
+          return Ok(c) as Result<number[], HookErr[]>;
+        }
+        if ($match$._tag === "RRef") {
+          const { base: i } = $match$;
+          if (_Map_has(i, ctx.tojs)) {
+            return Ok(
+              concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
+            ) as Result<number[], HookErr[]>;
           }
-          if ($match$._tag === "RStr") {
-            return Ok(c) as Result<number[], HookErr[]>;
-          }
-          if ($match$._tag === "RRef") {
-            const { base: i } = $match$;
-            if (_Map_has(i, ctx.tojs)) {
-              return Ok(
-                concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
-              ) as Result<number[], HookErr[]>;
-            }
-          }
-          return unsupported(
-            `extern '${name}' with a type variable at a struct type`,
-            sp,
-          ) as Result<number[], HookErr[]>;
-        },
-      );
+        }
+        return unsupported(`extern '${name}' with a type variable at a struct type`, sp) as Result<
+          number[],
+          HookErr[]
+        >;
+      };
       return _Result_flatMap(
         (codes) =>
           ((call: number[]) =>
@@ -1507,33 +1507,30 @@ const genJsArr = (
 ): Result<WasmGen, HookErr[]> => {
   const host: (a: string) => Option<number[]> = (n: string) =>
     _Option_map((i: number) => concat([16], uleb(i)), _Map_get(n, ctx.imports));
-  const conv: (a: WasmRep, b: number[]) => Option<number[]> = _curry(
-    2,
-    (r: WasmRep, c: number[]) => {
-      const $match = r;
-      if ($match._tag === "RF64") {
-        return _Option_map((h: number[]) => concat(c, h), host("boxNum"));
+  const conv: (a: WasmRep, b: number[]) => Option<number[]> = (r: WasmRep, c: number[]) => {
+    const $match = r;
+    if ($match._tag === "RF64") {
+      return _Option_map((h: number[]) => concat(c, h), host("boxNum"));
+    }
+    if ($match._tag === "RI32") {
+      return _Option_map((h: number[]) => concat(c, h), host("boxBool"));
+    }
+    if ($match._tag === "RUnit") {
+      return _Option_map((h: number[]) => concat(concat(c, [26]), h), host("unit"));
+    }
+    if ($match._tag === "RStr") {
+      return Some(c) as Option<number[]>;
+    }
+    if ($match._tag === "RRef") {
+      const { base: i } = $match;
+      if (_Map_has(i, ctx.tojs)) {
+        return Some(
+          concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
+        ) as Option<number[]>;
       }
-      if ($match._tag === "RI32") {
-        return _Option_map((h: number[]) => concat(c, h), host("boxBool"));
-      }
-      if ($match._tag === "RUnit") {
-        return _Option_map((h: number[]) => concat(concat(c, [26]), h), host("unit"));
-      }
-      if ($match._tag === "RStr") {
-        return Some(c) as Option<number[]>;
-      }
-      if ($match._tag === "RRef") {
-        const { base: i } = $match;
-        if (_Map_has(i, ctx.tojs)) {
-          return Some(
-            concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
-          ) as Option<number[]>;
-        }
-      }
-      return None as Option<number[]>;
-    },
-  );
+    }
+    return None as Option<number[]>;
+  };
   return _Result_flatMap(
     (s) =>
       ((slot: number) => {

@@ -1576,13 +1576,12 @@ const withCaps = (caps: [string, Ty][], ty: Ty): Ty =>
     _Array_reverse(caps),
   );
 const applyMoves = (e: Expr, moves: Map<string, HoistMove>): Expr => {
-  const capRefs: (a: HoistMove, b: SpanAt) => Expr[] = _curry(2, (m: HoistMove, sp: SpanAt) =>
+  const capRefs: (a: HoistMove, b: SpanAt) => Expr[] = (m: HoistMove, sp: SpanAt) =>
     map((jc: [number, [string, Ty]]) => {
       const [j, c] = jc;
       const [n, ,] = c;
       return Ast.ERef(n, moveSpan(sp, j + 1));
-    }, indexed(m.caps)),
-  );
+    }, indexed(m.caps));
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
@@ -1816,27 +1815,27 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut => {
         }
       }
     })();
-    const capsAll: (a: string[], b: string) => [string, Option<Ty>][] = _curry(
-      2,
-      (moved: string[], name: string) => {
-        const isMoved: (a: string) => boolean = (n: string) => _Array_contains(n, moved);
-        const refsOf: (a: string) => [string, SpanAt][] = (n: string) =>
-          isMoved(n) ? localRefs(n) : ([] as [string, SpanAt][]);
-        return map(
-          (r: [string, SpanAt]) => {
-            const [n, rsp] = r;
-            return _tuple(n, tyAt(rsp));
-          },
-          filter(
-            (r: [string, SpanAt]) => !isMoved(nameOf(r)),
-            _Array_flatMap(
-              refsOf,
-              reachNames([name], [] as string[], (n: string) => map(nameOf, refsOf(n))),
-            ),
+    const capsAll: (a: string[], b: string) => [string, Option<Ty>][] = (
+      moved: string[],
+      name: string,
+    ) => {
+      const isMoved: (a: string) => boolean = (n: string) => _Array_contains(n, moved);
+      const refsOf: (a: string) => [string, SpanAt][] = (n: string) =>
+        isMoved(n) ? localRefs(n) : ([] as [string, SpanAt][]);
+      return map(
+        (r: [string, SpanAt]) => {
+          const [n, rsp] = r;
+          return _tuple(n, tyAt(rsp));
+        },
+        filter(
+          (r: [string, SpanAt]) => !isMoved(nameOf(r)),
+          _Array_flatMap(
+            refsOf,
+            reachNames([name], [] as string[], (n: string) => map(nameOf, refsOf(n))),
           ),
-        );
-      },
-    );
+        ),
+      );
+    };
     const hidden: Set<string> =
       length(wanted) === 0
         ? new Set<string>()
@@ -2509,135 +2508,129 @@ const monomorphize$ = (
       ),
     ),
   );
-  const builtin: (a: string, b: Option<Ty>) => Option<string> = _curry(
-    2,
-    (g: string, ty: Option<Ty>) => {
-      if (_Array_contains(g, listGlobals)) {
-        return Some(`__wasm_List_${g}`) as Option<string>;
+  const builtin: (a: string, b: Option<Ty>) => Option<string> = (g: string, ty: Option<Ty>) => {
+    if (_Array_contains(g, listGlobals)) {
+      return Some(`__wasm_List_${g}`) as Option<string>;
+    } else {
+      if (g === "concat" && listFn(ty)) {
+        return Some("__wasm_List_concat") as Option<string>;
       } else {
-        if (g === "concat" && listFn(ty)) {
-          return Some("__wasm_List_concat") as Option<string>;
+        if (_Array_contains(g, globals)) {
+          return Some(`__wasm_${g}`) as Option<string>;
         } else {
-          if (_Array_contains(g, globals)) {
-            return Some(`__wasm_${g}`) as Option<string>;
+          if (_Map_has(g, renamedGlobals)) {
+            return _Map_get(g, renamedGlobals);
           } else {
-            if (_Map_has(g, renamedGlobals)) {
-              return _Map_get(g, renamedGlobals);
-            } else {
-              if (g === "show") {
-                const $match = _Option_map(widenLits, ty);
-                if (
-                  $match._tag === "Some" &&
-                  $match.value._tag === "TyFn" &&
-                  $match.value.from._tag === "TyCon" &&
-                  $match.value.from.args.length === 0
-                ) {
-                  const {
-                    value: {
-                      from: { name: t },
-                    },
-                  } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                      { _tag: "TyFn" }
-                    > & {
-                      from: Extract<
-                        Extract<
-                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                          { _tag: "TyFn" }
-                        >["from"],
-                        { _tag: "TyCon" }
-                      >;
-                    };
+            if (g === "show") {
+              const $match = _Option_map(widenLits, ty);
+              if (
+                $match._tag === "Some" &&
+                $match.value._tag === "TyFn" &&
+                $match.value.from._tag === "TyCon" &&
+                $match.value.from.args.length === 0
+              ) {
+                const {
+                  value: {
+                    from: { name: t },
+                  },
+                } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+                  value: Extract<
+                    Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                    { _tag: "TyFn" }
+                  > & {
+                    from: Extract<
+                      Extract<
+                        Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                        { _tag: "TyFn" }
+                      >["from"],
+                      { _tag: "TyCon" }
+                    >;
                   };
-                  if (_Array_contains(t, Strings.shown)) {
-                    return Some(`__wasm_show_${t}`) as Option<string>;
-                  }
+                };
+                if (_Array_contains(t, Strings.shown)) {
+                  return Some(`__wasm_show_${t}`) as Option<string>;
                 }
-                if (
-                  $match._tag === "Some" &&
-                  $match.value._tag === "TyFn" &&
-                  $match.value.from._tag === "TyCon" &&
-                  $match.value.from.name === "$host" &&
-                  $match.value.from.args.length === 0
-                ) {
-                  return Some("__wasm_show_host") as Option<string>;
-                }
-                if (
-                  $match._tag === "Some" &&
-                  $match.value._tag === "TyFn" &&
-                  $match.value.from._tag === "TyOneOf"
-                ) {
-                  return Some("__wasm_show_host") as Option<string>;
-                }
-                return None as Option<string>;
-              } else {
-                return _Option_orElse(
-                  _Option_flatMap(
-                    (m: string) =>
-                      _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
-                        ? (Some(`__wasm_Set_${m}`) as Option<string>)
-                        : (None as Option<string>),
-                    memberOf("Set", setMembers, g),
-                  ),
+              }
+              if (
+                $match._tag === "Some" &&
+                $match.value._tag === "TyFn" &&
+                $match.value.from._tag === "TyCon" &&
+                $match.value.from.name === "$host" &&
+                $match.value.from.args.length === 0
+              ) {
+                return Some("__wasm_show_host") as Option<string>;
+              }
+              if (
+                $match._tag === "Some" &&
+                $match.value._tag === "TyFn" &&
+                $match.value.from._tag === "TyOneOf"
+              ) {
+                return Some("__wasm_show_host") as Option<string>;
+              }
+              return None as Option<string>;
+            } else {
+              return _Option_orElse(
+                _Option_flatMap(
+                  (m: string) =>
+                    _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
+                      ? (Some(`__wasm_Set_${m}`) as Option<string>)
+                      : (None as Option<string>),
+                  memberOf("Set", setMembers, g),
+                ),
+                _Option_orElse(
+                  _Option_map((m: string) => `__wasm_Dict_${m}`, memberOf("Dict", dictMembers, g)),
                   _Option_orElse(
                     _Option_map(
-                      (m: string) => `__wasm_Dict_${m}`,
-                      memberOf("Dict", dictMembers, g),
+                      (m: string) => `__wasm_List_${m}`,
+                      memberOf("List", listMembers, g),
                     ),
                     _Option_orElse(
-                      _Option_map(
-                        (m: string) => `__wasm_List_${m}`,
-                        memberOf("List", listMembers, g),
+                      _Option_flatMap(
+                        (m: string) =>
+                          _Option_exists(eqDeep, mapKey(m, ty))
+                            ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                            : (None as Option<string>),
+                        memberOf("Map", mapMembers, g),
                       ),
                       _Option_orElse(
-                        _Option_flatMap(
-                          (m: string) =>
-                            _Option_exists(eqDeep, mapKey(m, ty))
-                              ? (Some(`__wasm_Map_${m}`) as Option<string>)
-                              : (None as Option<string>),
-                          memberOf("Map", mapMembers, g),
+                        _Option_map(
+                          (m: string) => `__wasm_Task_${m}`,
+                          memberOf("Task", taskMembers, g),
                         ),
                         _Option_orElse(
                           _Option_map(
-                            (m: string) => `__wasm_Task_${m}`,
-                            memberOf("Task", taskMembers, g),
+                            (m: string) => `__wasm_Result_${m}`,
+                            memberOf("Result", resultMembers, g),
                           ),
                           _Option_orElse(
-                            _Option_map(
-                              (m: string) => `__wasm_Result_${m}`,
-                              memberOf("Result", resultMembers, g),
+                            _Option_flatMap(
+                              (m: string) =>
+                                m !== "contains" || eqArg(ty)
+                                  ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                                  : (None as Option<string>),
+                              memberOf("Option", optionMembers, g),
                             ),
                             _Option_orElse(
-                              _Option_flatMap(
-                                (m: string) =>
-                                  m !== "contains" || eqArg(ty)
-                                    ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                                    : (None as Option<string>),
-                                memberOf("Option", optionMembers, g),
+                              _Option_map(
+                                (m: string) => `__wasm_Regex_${m}`,
+                                memberOf("Regex", Strings.regexMembers, g),
                               ),
                               _Option_orElse(
                                 _Option_map(
-                                  (m: string) => `__wasm_Regex_${m}`,
-                                  memberOf("Regex", Strings.regexMembers, g),
+                                  (m: string) => `__wasm_Str_${m}`,
+                                  memberOf("Str", Strings.members, g),
                                 ),
                                 _Option_orElse(
                                   _Option_map(
-                                    (m: string) => `__wasm_Str_${m}`,
-                                    memberOf("Str", Strings.members, g),
+                                    (m: string) => `__wasm_Array_${m}`,
+                                    memberOf("Array", arrayMembers, g),
                                   ),
-                                  _Option_orElse(
-                                    _Option_map(
-                                      (m: string) => `__wasm_Array_${m}`,
-                                      memberOf("Array", arrayMembers, g),
-                                    ),
-                                    _Option_flatMap(
-                                      (m: string) =>
-                                        arrayOk(m, ty)
-                                          ? (Some(`__wasm_${m}`) as Option<string>)
-                                          : (None as Option<string>),
-                                      memberOf("Array", members, g),
-                                    ),
+                                  _Option_flatMap(
+                                    (m: string) =>
+                                      arrayOk(m, ty)
+                                        ? (Some(`__wasm_${m}`) as Option<string>)
+                                        : (None as Option<string>),
+                                    memberOf("Array", members, g),
                                   ),
                                 ),
                               ),
@@ -2647,14 +2640,14 @@ const monomorphize$ = (
                       ),
                     ),
                   ),
-                );
-              }
+                ),
+              );
             }
           }
         }
       }
-    },
-  );
+    }
+  };
   const resolve: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,
     (g: string, ty: Option<Ty>) => {
@@ -2771,7 +2764,7 @@ const monomorphize$ = (
       _Set_toArray(effectful),
     ),
   );
-  const resultOnly: (a: string, b: number) => boolean = _curry(2, (n: string, arity: number) => {
+  const resultOnly: (a: string, b: number) => boolean = (n: string, arity: number) => {
     const $match = _Map_get(n, env);
     switch ($match._tag) {
       case "Some": {
@@ -2809,7 +2802,7 @@ const monomorphize$ = (
         throw new Error("non-exhaustive match");
       }
     }
-  });
+  };
   const defaultInst: (
     a: string,
     b: boolean,

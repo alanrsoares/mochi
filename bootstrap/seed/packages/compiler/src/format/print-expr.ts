@@ -581,10 +581,10 @@ const condD = (ctx: FmtCtx, c: Expr): Doc => {
  * at one indent — a flat chain, not a nested pyramid.
  */
 const ternaryD = (ctx: FmtCtx, first: TernaryArm, rest: TernaryArm[], otherwise: Expr): Doc => {
-  const branch: (a: string, b: Expr) => Doc[] = _curry(2, (marker: string, e: Expr) => [
+  const branch: (a: string, b: Expr) => Doc[] = (marker: string, e: Expr) => [
     line,
     afterD(ctx, marker, " ", e, bareD(ctx, e, false)),
-  ]);
+  ];
   const arms: Doc[] = _Array_flatMap(
     (a: TernaryArm) => [
       line,

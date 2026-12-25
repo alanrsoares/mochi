@@ -66,7 +66,7 @@ import { isPrimTy, jsGenOpts, primOperandAt, recordOperandAt } from "./gen-opts"
 import { hook2, tempName, throwError } from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { rewriteLoops } from "./loops";
-import { matchLib } from "./forms";
+import { bareLocals, matchLib } from "./forms";
 import { externText, externTwin, genImport, genType, jsDoc } from "./decls";
 import { boundNames, sourceRefs } from "./refs";
 import { opUses, preamble, runtimeImports, withOpAliases } from "./helpers";
@@ -306,6 +306,7 @@ const moduleCtx: <A>(
   ) => {
     const customCtorKeys: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
     const localBinders: Set<string> = localBinderNames(stmts);
+    const [bareFns, bareCallees] = bareLocals(stmts);
     const ctx: GCtx = {
       annotateLet: opts.annotateLet,
       annotateRaw: opts.annotateRaw,
@@ -330,6 +331,8 @@ const moduleCtx: <A>(
       rawNames: new Map<string, string>(),
       rawArity: new Map<string, number>(),
       arity: arityTable(localBinders, stmts),
+      bareFns: bareFns,
+      bareCallees: bareCallees,
       valueRefs: _Set_fromArray([] as string[]),
       publicRefs: _Set_fromArray([] as string[]),
       userNames: _Set_union(boundNames(_Set_fromArray([] as string[]), stmts), localBinders),
@@ -469,7 +472,7 @@ export const runtimeDepNames: <A>(
         ns,
         jsDefs,
         runtimeDeps,
-        { ...jsGenOpts, guardBaseType: opts.guardBaseType },
+        { ...jsGenOpts, guardBaseType: opts.guardBaseType, annotateParams: opts.annotateParams },
         false,
       ),
       stmts,

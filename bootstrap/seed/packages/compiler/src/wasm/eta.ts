@@ -602,16 +602,13 @@ export const selfTys: _Curry<[e: Expr, tyAt: Map<string, Ty>, given: Ty[]], Type
 const externFn: (n: string) => string = (n: string) => `${n}$fn`;
 const renameExterns = (e: Expr, arities: Map<string, number>, free: Set<string>): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => renameExterns(x, arities, free);
-  const at: (a: string, b: SpanAt, c: number) => Expr = _curry(
-    3,
-    (n: string, sp: SpanAt, count: number) =>
-      _Option_exists(
-        (k: number) => k !== count && _Set_has(refKey(n, sp), free),
-        _Map_get(n, arities),
-      )
-        ? Ast.ERef(externFn(n), sp)
-        : Ast.ERef(n, sp),
-  );
+  const at: (a: string, b: SpanAt, c: number) => Expr = (n: string, sp: SpanAt, count: number) =>
+    _Option_exists(
+      (k: number) => k !== count && _Set_has(refKey(n, sp), free),
+      _Map_get(n, arities),
+    )
+      ? Ast.ERef(externFn(n), sp)
+      : Ast.ERef(n, sp);
   const $match = e;
   if ($match._tag === "ERef") {
     const { name: n, span: sp } = $match;

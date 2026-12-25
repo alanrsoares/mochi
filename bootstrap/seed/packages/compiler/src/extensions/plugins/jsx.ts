@@ -1960,7 +1960,7 @@ const jsxChildrenD: (children: JsxChild[]) => Doc = (children: JsxChild[]) => {
   const at: (a: number) => Option<JsxChild> = (i: number) => _Array_get(i, children);
   const trailAt: (a: number) => Option<Edge> = (i: number) =>
     _Option_map((c: JsxChild) => c.trail, at(i));
-  const breakBefore: (a: number, b: JsxChild) => Doc = _curry(2, (i: number, child: JsxChild) => {
+  const breakBefore: (a: number, b: JsxChild) => Doc = (i: number, child: JsxChild) => {
     const $match = trailAt(i - 1);
     switch ($match._tag) {
       case "Some": {
@@ -1974,7 +1974,7 @@ const jsxChildrenD: (children: JsxChild[]) => Doc = (children: JsxChild[]) => {
         throw new Error("non-exhaustive match");
       }
     }
-  });
+  };
   const last: Edge = _Option_unwrapOr(Open as Edge, trailAt(length(children) - 1));
   return cat([
     indent(
