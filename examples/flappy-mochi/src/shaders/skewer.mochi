@@ -14,6 +14,8 @@ import {
   mod,
   normalize,
   shader,
+  vertexShader,
+  VertexAt,
   sin,
   smoothstep,
   step,
@@ -24,7 +26,8 @@ import {
   Vec3
 } from "mochi:gpu"
 import { ellipsoid, join } from "./shapes.mochi"
-import { sculpt, Varyings } from "./solid.mochi"
+import { quad, Varyings } from "./quad.mochi"
+import { sculpt } from "./solid.mochi"
 import { fbm, noise, rgb, shade, Spot, turn, World } from "./world.mochi"
 
 /// `uTop` and `uBottom` are the highest and lowest free point of the gap. `uFright` goes from
@@ -146,4 +149,7 @@ let paint = (u: Uniforms, at: Spot) =>
 
 let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
 
+let onQuad = (u: Uniforms, at: VertexAt) => quad(u, at)
+
+export let vertex = vertexShader(onQuad)
 export let skewer = shader(fragment)

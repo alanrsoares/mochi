@@ -6,6 +6,7 @@ import type { ModuleImports } from "../infer/initial-env";
 import type { Occurrence, Origins, SymIndex, SymPrelude } from "../check/symbols";
 import type { Opts } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
+import type { GlslStage } from "../glsl/glsl";
 import type { Published } from "./type-module";
 import type { WasmCache } from "./wasm-graph";
 
@@ -34,6 +35,7 @@ import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf, withInferredTypes } 
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { checkGraph } from "./check-graph";
+import { GlslFragment } from "../glsl/glsl";
 import { compileGraphGlsl } from "./glsl-graph";
 import { loadGraphWith } from "./load";
 import { emitTsGraph } from "./ts-graph";
@@ -394,7 +396,7 @@ const buildGlslWith$ = (entry: string, name: string, opts: Opts): Result<string,
     }
     case "Ok": {
       const { value: graph } = $match;
-      return compileGraphGlsl(graph, name, opts);
+      return compileGraphGlsl(GlslFragment as GlslStage, graph, name, opts);
     }
     default: {
       throw new Error("non-exhaustive match");

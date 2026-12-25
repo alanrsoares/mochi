@@ -8,6 +8,15 @@ declare const Texture: unique symbol;
  * An image that a shader reads. It is a uniform. A page gives it a texture of WebGL.
  */
 export type Texture = { readonly [Texture]: never };
+declare const VertexShader: unique symbol;
+/**
+ * The GLSL text of a vertex shader. `uniforms` is the record that a page must give it.
+ */
+export type VertexShader<A> = { readonly [VertexShader]: (_: [A]) => [A] };
+/**
+ * The number of a vertex in its call, and of the instance that it is in.
+ */
+export type VertexAt = { vertex: number; instance: number };
 declare const Shader: unique symbol;
 /**
  * The GLSL text of a fragment shader. `uniforms` is the record that a page must give it.
@@ -89,6 +98,14 @@ export declare const textureOf: (a: (a: Vec2) => Vec4) => Texture;
  * On the CPU it reads only a texture that `textureOf` made.
  */
 export declare const texture: _Curry<[image: Texture, at: Vec2], Vec4>;
+/**
+ * The text of the shader that `corner` is, as for `shader`. The result of `corner` is a
+ * record with `position`, the place of the vertex on the screen. Each other field is a
+ * varying for the fragment shader.
+ */
+export declare const vertexShader: <A, B>(
+  a: (a: A, b: VertexAt) => B,
+) => VertexShader<A>;
 /**
  * The text of the shader that `fragment` is. The compiler puts the text in the place of
  * the call, so `fragment` must be the name of a top-level function (ADR 0282).

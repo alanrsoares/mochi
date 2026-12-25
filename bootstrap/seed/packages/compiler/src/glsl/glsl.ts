@@ -4,6 +4,7 @@ import type { AliasInfo } from "../infer/schemes";
 import type { GlslClosure, GlslErr, GlslState, GlslValue } from "./glsl-state";
 import type { GlslArg, GlslCtx, GlslModule } from "./glsl-expr";
 
+export type GlslStage = { _tag: "GlslFragment" } | { _tag: "GlslVertex" };
 /**
  * A typed module. `imports` has the path of each module that it names, and `aliases` the
  * types that it can name.
@@ -30,6 +31,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -88,7 +90,8 @@ import * as Types from "../infer/types";
 import { isShaderValue } from "../infer/sized-arrays";
 import { vectorFields } from "../infer/vectors";
 import { canon } from "../wasm/mono";
-import { pathCode, textOf } from "./glsl-code";
+import { fieldName } from "./glsl-names";
+import { pathCode, termCode, textOf } from "./glsl-code";
 import { callFn, evalExpr, topCtx } from "./glsl-expr";
 import * as Walk from "./glsl-expr";
 import {
@@ -106,6 +109,8 @@ import {
   startState,
 } from "./glsl-state";
 import * as Glsl from "./glsl-state";
+export const GlslFragment: GlslStage = { _tag: "GlslFragment" };
+export const GlslVertex: GlslStage = { _tag: "GlslVertex" };
 
 const topNames: (stmt: Stmt) => [string, Stmt][] = (stmt: Stmt) => {
   const $match = stmt;
@@ -448,6 +453,7 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
 };
 const addVarying = (
   host: GlslHost,
+  way: string,
   name: string,
   t: Ty,
   uniforms: GlslHost,
@@ -456,34 +462,79 @@ const addVarying = (
 ): GlslHost => {
   const isNumbers: boolean = _Option_isSome(vectorFields(t)) || showType(t) === "number";
   return _Map_has(name, uniforms.values)
-    ? { ...host, st: cannotUse(`'${name}' as a uniform and also as a varying`, path, sp, host.st) }
-    : name === "fragCoord"
-      ? eq(vectorFields(t), Some("xyzw") as Option<string>)
-        ? { ...host, values: _Map_set(name, pathCode("gl_FragCoord", 1), host.values) }
-        : {
-            ...host,
-            st: cannotUse(
-              "'fragCoord' with another type: it is the position of the pixel, a Vec4",
-              path,
-              sp,
-              host.st,
-            ),
-          }
-      : isNumbers
-        ? ((type_: { name: string; zero: string; st: GlslState }) =>
-            withHost(host, name, pathCode(name, 1), `in ${type_.name} ${name};`, type_.st))(
-            glslType(t, path, sp, host.st),
-          )
-        : {
-            ...host,
-            st: cannotUse(
-              `the varying '${name}': a varying is a number or a vector`,
-              path,
-              sp,
-              host.st,
-            ),
-          };
+    ? withoutHost(host, `'${name}' as a uniform and also as a varying`, path, sp)
+    : isNumbers
+      ? ((type_: { name: string; zero: string; st: GlslState }) =>
+          withHost(host, name, pathCode(name, 1), `${way} ${type_.name} ${name};`, type_.st))(
+          glslType(t, path, sp, host.st),
+        )
+      : withoutHost(host, `the varying '${name}': a varying is a number or a vector`, path, sp);
 };
+const withoutHost = (host: GlslHost, what: string, path: string, sp: SpanAt): GlslHost => ({
+  ...host,
+  st: cannotUse(what, path, sp, host.st),
+});
+const withInput = (host: GlslHost, name: string, value: GlslValue): GlslHost => ({
+  ...host,
+  values: _Map_set(name, value, host.values),
+});
+const addPixelInput = (
+  host: GlslHost,
+  name: string,
+  t: Ty,
+  uniforms: GlslHost,
+  path: string,
+  sp: SpanAt,
+): GlslHost =>
+  name !== "fragCoord"
+    ? addVarying(host, "in", name, t, uniforms, path, sp)
+    : eq(vectorFields(t), Some("xyzw") as Option<string>)
+      ? withInput(host, name, pathCode("gl_FragCoord", 1))
+      : withoutHost(
+          host,
+          "'fragCoord' with another type: it is the position of the pixel, a Vec4",
+          path,
+          sp,
+        );
+const addVertexInput = (
+  host: GlslHost,
+  name: string,
+  t: Ty,
+  path: string,
+  sp: SpanAt,
+): GlslHost => {
+  const $match = _tuple(name, showType(t));
+  if ($match[0] === "vertex" && $match[1] === "number") {
+    return withInput(host, name, termCode("float(gl_VertexID)", 1));
+  }
+  if ($match[0] === "instance" && $match[1] === "number") {
+    return withInput(host, name, termCode("float(gl_InstanceID)", 1));
+  }
+  return withoutHost(
+    host,
+    `'${name}' for a vertex: it has the numbers 'vertex' and 'instance'`,
+    path,
+    sp,
+  );
+};
+const addVertexOutput = (
+  host: GlslHost,
+  name: string,
+  t: Ty,
+  uniforms: GlslHost,
+  path: string,
+  sp: SpanAt,
+): GlslHost =>
+  name === "position"
+    ? host
+    : name === "fragCoord"
+      ? withoutHost(
+          host,
+          "'fragCoord' as a varying: the GPU gives it to the fragment shader",
+          path,
+          sp,
+        )
+      : addVarying(host, "out", name, t, uniforms, path, sp);
 const section: (lines: string[]) => string[] = (lines: string[]) =>
   eq(lines, [] as string[]) ? ([] as string[]) : ["", ...lines];
 const isPixel: (t: Ty) => boolean = (t: Ty) => {
@@ -496,12 +547,43 @@ const isPixel: (t: Ty) => boolean = (t: Ty) => {
   }
   return false;
 };
+const isCorner: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      return _Array_some(
+        (f: { label: string; ty: Ty }) =>
+          f.label === "position" && eq(vectorFields(f.ty), Some("xyzw") as Option<string>),
+        _Option_unwrapOr([] as { label: string; ty: Ty }[], closedFields(row)),
+      );
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const makes = (stage: GlslStage, result: Ty): boolean => {
+  const $match = stage;
+  switch ($match._tag) {
+    case "GlslFragment": {
+      return isPixel(result);
+    }
+    case "GlslVertex": {
+      return isCorner(result);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const noEntry: <C>(message: string, path: string, sp: SpanAt) => Result<C, GlslErr[]> = _curry(
   3,
   <C>(message: string, path: string, sp: SpanAt) =>
     Err([{ path: path, message: message, start: sp.start, end: sp.end }]) as Result<C, GlslErr[]>,
 );
 const glslShader$ = (
+  stage: GlslStage,
   sources: GlslSource[],
   path: string,
   name: string,
@@ -543,6 +625,7 @@ const glslShader$ = (
       >,
     ];
     return shaderOf(
+      stage,
       mods,
       mod,
       name,
@@ -559,14 +642,15 @@ const glslShader$ = (
   }) as Result<string, GlslErr[]>;
 };
 /**
- * The text of the fragment shader for the function `name` of the module at `path`, or
+ * The text of the shader for the function `name` of the module at `path`, or
  * every error. `sources` has the modules of the graph.
  */
 export const glslShader: _Curry<
-  [sources: GlslSource[], path: string, name: string],
+  [stage: GlslStage, sources: GlslSource[], path: string, name: string],
   Result<string, GlslErr[]>
-> = _curry(3, glslShader$);
+> = _curry(4, glslShader$);
 const shaderOf = (
+  stage: GlslStage,
   mods: Map<string, GlslModule>,
   mod: GlslModule,
   name: string,
@@ -577,88 +661,160 @@ const shaderOf = (
   st0: GlslState,
 ): Result<string, GlslErr[]> => {
   const cx: GlslCtx = topCtx(mods, mod, name);
+  const path: string = mod.path;
   const fn: { v: GlslValue; st: GlslState } = evalExpr(Ast.ERef(name, sp), cx, st0);
   const t: Ty = _Map_getOr(Types.tVar(-1), spanKey(exprSpan(value)), mod.types);
-  const shape: [Ty[], Ty] = takeArrows(t, 2);
-  const $match = _tuple(fn.v, shape);
-  if ($match[0]._tag === "GlslFn" && $match[1][0].length === 2) {
-    const [{ fn: closure }, [[uniformsT, varyingsT], result]] = $match as [
-      Extract<[GlslValue, [Ty[], Ty]][0], { _tag: "GlslFn" }>,
-      [GlslValue, [Ty[], Ty]][1],
-    ];
-    if (isPixel(result)) {
-      const us: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
-        "the uniforms",
-        declaredParam(0, annot, mod.path, closure, uniformsT, sources),
-        mod.path,
-        sp,
-        fn.st,
-      );
-      const vs: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
-        "the varyings",
-        declaredParam(1, annot, mod.path, closure, varyingsT, sources),
-        mod.path,
-        sp,
-        us.st,
-      );
-      const uniforms: GlslHost = reduce(
-        _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
-          addUniform(host, f.label, f.ty, mod.path, sp),
-        ),
-        noHost(reserve(concat(us.fields, vs.fields), vs.st)),
-        us.fields,
-      );
-      const varyings: GlslHost = reduce(
-        _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
-          addVarying(host, f.label, f.ty, uniforms, mod.path, sp),
-        ),
-        noHost(uniforms.st),
-        vs.fields,
-      );
-      const args: GlslArg[] = [
-        { v: GlslRecord(uniforms.values), sp: sp },
-        { v: GlslRecord(varyings.values), sp: sp },
+  return (([params, result]: [Ty[], Ty]) => {
+    const $match = _tuple(fn.v, params);
+    if ($match[0]._tag === "GlslFn" && $match[1].length === 2) {
+      const [{ fn: closure }, [uniformsT, inputT]] = $match as [
+        Extract<[GlslValue, Ty[]][0], { _tag: "GlslFn" }>,
+        [GlslValue, Ty[]][1],
       ];
-      const out: { name: string; st: GlslState } = newGlobal("outColor", varyings.st);
-      const color: { v: GlslValue; st: GlslState } = callFn(closure, args, t, cx, sp, out.st);
-      const pixel: { name: string; zero: string; st: GlslState } = glslType(
-        result,
-        mod.path,
-        sp,
-        color.st,
-      );
-      const local: { name: string; st: GlslState } = newLocal("color", pixel.st);
-      return eq(pixel.st.errs, [] as GlslErr[])
-        ? (Ok(
-            _Str_join("\n", [
-              "#version 300 es",
-              "precision highp float;",
-              "precision highp int;",
-              ...section(pixel.st.structText),
-              ...section(uniforms.lines),
-              ...section(varyings.lines),
-              `out vec4 ${out.name};`,
-              ...section(pixel.st.consts),
-              ..._Array_flatMap((f: string) => ["", f], pixel.st.functions),
-              "",
-              "void main() {",
-              ...indented([
-                `${pixel.name} ${local.name} = ${textOf(color.v)};`,
-                `if (!${local.name}.some) discard;`,
-                `${out.name} = ${local.name}.value;`,
-              ]),
-              "}",
-              "",
-            ]),
-          ) as Result<string, GlslErr[]>)
-        : (Err(pixel.st.errs) as Result<string, GlslErr[]>);
+      if (makes(stage, result)) {
+        const us: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
+          "the uniforms",
+          declaredParam(0, annot, path, closure, uniformsT, sources),
+          path,
+          sp,
+          fn.st,
+        );
+        const ins: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
+          ((_v) =>
+            _v._tag === "GlslFragment"
+              ? "the varyings"
+              : _v._tag === "GlslVertex"
+                ? "the numbers of a vertex"
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(stage),
+          declaredParam(1, annot, path, closure, inputT, sources),
+          path,
+          sp,
+          us.st,
+        );
+        const outs: { fields: { label: string; ty: Ty }[]; st: GlslState } = ((_v) =>
+          _v._tag === "GlslFragment"
+            ? { fields: [] as { label: string; ty: Ty }[], st: ins.st }
+            : _v._tag === "GlslVertex"
+              ? hostFields("the varyings", result, path, sp, ins.st)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(stage);
+        const uniforms: GlslHost = reduce(
+          _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
+            addUniform(host, f.label, f.ty, path, sp),
+          ),
+          noHost(reserve(concat(concat(us.fields, ins.fields), outs.fields), outs.st)),
+          us.fields,
+        );
+        const inputs: GlslHost = reduce(
+          _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) => {
+            const $match$ = stage;
+            switch ($match$._tag) {
+              case "GlslFragment": {
+                return addPixelInput(host, f.label, f.ty, uniforms, path, sp);
+              }
+              case "GlslVertex": {
+                return addVertexInput(host, f.label, f.ty, path, sp);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }),
+          noHost(uniforms.st),
+          ins.fields,
+        );
+        const outputs: GlslHost = reduce(
+          _curry(2, (host: GlslHost, f: { label: string; ty: Ty }) =>
+            addVertexOutput(host, f.label, f.ty, uniforms, path, sp),
+          ),
+          noHost(inputs.st),
+          outs.fields,
+        );
+        const args: GlslArg[] = [
+          { v: GlslRecord(uniforms.values), sp: sp },
+          { v: GlslRecord(inputs.values), sp: sp },
+        ];
+        const color: { name: string; st: GlslState } = newGlobal("outColor", outputs.st);
+        const made: { v: GlslValue; st: GlslState } = callFn(closure, args, t, cx, sp, color.st);
+        const type_: { name: string; zero: string; st: GlslState } = glslType(
+          result,
+          path,
+          sp,
+          made.st,
+        );
+        const local: { name: string; st: GlslState } = newLocal(
+          ((_v) =>
+            _v._tag === "GlslFragment"
+              ? "color"
+              : _v._tag === "GlslVertex"
+                ? "corner"
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(stage),
+          type_.st,
+        );
+        const first: string = `${type_.name} ${local.name} = ${textOf(made.v)};`;
+        return (([declared, body]: [string[], string[]]) =>
+          eq(type_.st.errs, [] as GlslErr[])
+            ? (Ok(
+                _Str_join("\n", [
+                  "#version 300 es",
+                  "precision highp float;",
+                  "precision highp int;",
+                  ...section(type_.st.structText),
+                  ...section(uniforms.lines),
+                  ...declared,
+                  ...section(type_.st.consts),
+                  ..._Array_flatMap((f: string) => ["", f], type_.st.functions),
+                  "",
+                  "void main() {",
+                  ...indented(body),
+                  "}",
+                  "",
+                ]),
+              ) as Result<string, GlslErr[]>)
+            : (Err(type_.st.errs) as Result<string, GlslErr[]>))(
+          ((_v) =>
+            _v._tag === "GlslFragment"
+              ? _tuple(
+                  [...section(inputs.lines), `out vec4 ${color.name};`],
+                  [
+                    first,
+                    `if (!${local.name}.some) discard;`,
+                    `${color.name} = ${local.name}.value;`,
+                  ],
+                )
+              : _v._tag === "GlslVertex"
+                ? _tuple(section(outputs.lines), [
+                    first,
+                    `gl_Position = ${local.name}.position;`,
+                    ...map(
+                      (out: string) => `${out} = ${local.name}.${fieldName(out)};`,
+                      _Map_keys(outputs.values),
+                    ),
+                  ])
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(stage),
+        );
+      }
     }
-  }
-  return eq(fn.st.errs, [] as GlslErr[])
-    ? (noEntry(
-        `the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'`,
-        mod.path,
-        sp,
-      ) as Result<string, GlslErr[]>)
-    : (Err(fn.st.errs) as Result<string, GlslErr[]>);
+    return eq(fn.st.errs, [] as GlslErr[])
+      ? (noEntry(
+          ((_v) =>
+            _v._tag === "GlslFragment"
+              ? `the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'`
+              : _v._tag === "GlslVertex"
+                ? `the vertex shader '${name}' must be a function '(uniforms, { vertex, instance }) => { position: Vec4 }', and each other field of the result is a varying`
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(stage),
+          path,
+          sp,
+        ) as Result<string, GlslErr[]>)
+      : (Err(fn.st.errs) as Result<string, GlslErr[]>);
+  })(takeArrows(t, 2));
 };

@@ -5,6 +5,7 @@ import * as Compile from "../compile/compile.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { compileGraphGlsl } from "../module/glsl-graph.mochi"
 import { loadGraph, resolveImport } from "../module/load.mochi"
+import { GlslFragment, GlslVertex } from "./glsl.mochi"
 import { parse } from "../parser/parser.mochi"
 
 let opts : Compile.Opts = {
@@ -21,13 +22,15 @@ let gpuGraph = loadGraph(resolveImport("/v/main.mochi", "mochi:gpu"))
   |> Result.unwrapOr([])
 
 // The shader `fragment` of the last file. The files come with dependencies first.
-let shaderOf = files =>
+let shaderOf = files => GlslFragment->textOf("fragment", files)
+
+let textOf = (stage, name, files) =>
   let own = files
     |> Array.flatMap(((name, src)) => switch lex(src) |> Result.flatMap(parse) {
       | Ok(stmts) => [{ path: "/v/${name}.mochi", src, stmts }]
       | Err(_) => []
     }) in
-    compileGraphGlsl([...gpuGraph, ...own], "fragment", opts)
+    stage->compileGraphGlsl([...gpuGraph, ...own], name, opts)
 
 let head = Str.join(
   "\n",
@@ -938,3 +941,59 @@ test("an error in another module names that module", () =>
             ]
           )
     })
+
+// The vertex shader `corner` of a module.
+let vertexOf = decls =>
+  GlslVertex->textOf(
+    "corner",
+    [
+      (
+        "main",
+        "${head}type At = { vertex: number, instance: number }\n${decls}"
+      )
+    ]
+  )
+
+test("a vertex shader gives the position and the varyings", () =>
+  assertEq(
+    Ok(
+      "#version 300 es\nprecision highp float;\nprecision highp int;\n\nstruct Record { vec4 position; vec2 vAt; float vFar; };\n\nuniform vec2 uAt;\nuniform bool uOn;\n\nout vec2 vAt;\nout float vFar;\n\nRecord corner() {\n  vec2 p = vec2(mod(float(gl_VertexID), 2.0), float(gl_InstanceID));\n  return Record(vec4(p.x, p.y, 0.0, 1.0), p + uAt, p.x);\n}\n\nvoid main() {\n  Record corner_2 = corner();\n  gl_Position = corner_2.position;\n  vAt = corner_2.vAt;\n  vFar = corner_2.vFar;\n}\n"
+    ),
+    vertexOf(
+      "type W = { uAt: Vec2, uOn: bool }\nexport let corner = (u: W, at: At) => let p = v2(mod(at.vertex, 2), at.instance) in { position: v4(p.x, p.y, 0, 1), vAt: p + u.uAt, vFar: p.x }"
+    )
+  ))
+
+testEach("the result of a vertex shader must fit GLSL", [
+  {
+    label: "no position",
+    decls: "export let corner = (u: U, at: At) => { vAt: v2(0, 0) }",
+    error: "module '/v/main.mochi': the vertex shader 'corner' must be a function '(uniforms, { vertex, instance }) => { position: Vec4 }', and each other field of the result is a varying"
+  },
+  {
+    label: "a varying of another type",
+    decls: "export let corner = (u: U, at: At) => { position: v4(0, 0, 0, 1), vOn: true }",
+    error: "module '/v/main.mochi': the shader 'corner' cannot use the varying 'vOn': a varying is a number or a vector"
+  },
+  {
+    label: "a varying with the name of a uniform",
+    decls: "export let corner = (u: U, at: At) => { position: v4(0, 0, 0, 1), uTime: 1 }",
+    error: "module '/v/main.mochi': the shader 'corner' cannot use 'uTime' as a uniform and also as a varying"
+  },
+  {
+    label: "the position of the pixel",
+    decls: "export let corner = (u: U, at: At) => { position: v4(0, 0, 0, 1), fragCoord: v4(0, 0, 0, 1) }",
+    error: "module '/v/main.mochi': the shader 'corner' cannot use 'fragCoord' as a varying: the GPU gives it to the fragment shader"
+  },
+  {
+    label: "another number of the vertex",
+    decls: "export let corner = (u: U, at: { vertex: number, base: number }) => { position: v4(at.base, 0, 0, 1) }",
+    error: "module '/v/main.mochi': the shader 'corner' cannot use 'base' for a vertex: it has the numbers 'vertex' and 'instance'"
+  }
+], c => switch vertexOf(c.decls) {
+  | Ok(text) => assertEq("an error", text)
+  | Err(es) => es
+      |> map(e => e.message)
+      |> Array.get(0)
+      |> assertEq(Some(c.error))
+})

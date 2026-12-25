@@ -337,17 +337,20 @@ test("a program of a shader sets each uniform from its field, fills the arrays a
 
 const GLOW = "p.setUniforms({ uTime, uGlow: { x: 1, y: 2 } })";
 test.each([
-  [GLOW, "uTime: number", undefined],
-  [GLOW, "uTime: string", "cannot unify"],
-  ["p.setUniforms({ uTime, uGlo: { x: 1, y: 2 } })", "uTime: number", "uGlo"],
-  ["p.setUniforms({ uTime })", "uTime: number", "uGlow"],
-  ["p.setUniforms({ uTime, uGlow: { x: 1, y: 2 }, uMore: 1 })", "uTime: number", "uMore"],
-])("the type of the shader checks `%s` with `%s`", async (call, param, message) => {
-  const src = `import { shader, Vec2, v4 } from "mochi:gpu"
+  [GLOW, "uTime: number", undefined, "U"],
+  [GLOW, "uTime: string", "cannot unify", "U"],
+  ["p.setUniforms({ uTime, uGlo: { x: 1, y: 2 } })", "uTime: number", "uGlo", "U"],
+  ["p.setUniforms({ uTime })", "uTime: number", "uGlow", "U"],
+  ["p.setUniforms({ uTime, uGlow: { x: 1, y: 2 }, uMore: 1 })", "uTime: number", "uMore", "U"],
+  // Both shaders of a program take the same record.
+  [GLOW, "uTime: number", "uGlow", "{ uTime: number }"],
+])("the type of the shader checks `%s` with `%s`", async (call, param, message, vertex) => {
+  const src = `import { shader, VertexAt, vertexShader, Vec2, v4 } from "mochi:gpu"
 import { ShaderProgram, shaderProgram } from "@mochi/web/webgl"
 type U = { uTime: number, uGlow: Vec2 }
 let fragment = (u: U, _io: {}) => Some(v4(u.uTime, u.uGlow.x, 0, 1))
-export let make = gl => shaderProgram(gl, "", shader(fragment))
+let corner = (u: ${vertex}, at: VertexAt) => { position: v4(at.vertex, u.uTime, 0, 1) }
+export let make = gl => shaderProgram(gl, vertexShader(corner), shader(fragment))
 export let set = (gl, ${param}) => switch make(gl) { | Ok(p) => ${call} | Err(_) => () }
 `;
   const entry = new URL("./typed.mochi", import.meta.url).pathname;

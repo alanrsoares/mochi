@@ -269,18 +269,18 @@ export let callerOpErrors = (stmts, types, opts: Opts) =>
 
 // The text of a shader needs the modules that the shader names, and one file on its own
 // has none of them (ADR 0284).
+let shaderCalls = ["shader", "vertexShader"]
 let shaderErrors = (stmts: [Ast.Stmt]) =>
   let aliases = stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SImportNs(alias, from, _) when from == gpuModule => [
-          "${alias.name}.shader"
-        ]
+      | Ast.SImportNs(alias, from, _) when from == gpuModule => shaderCalls
+          |> map(name => "${alias.name}.${name}")
       | _ => []
     }) in
   let imported = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SImport(names, from, _) when from == gpuModule => names
-          |> filter(n => n.name == "shader")
+          |> filter(n => Array.contains(n.name, shaderCalls))
           |> map(n => n.span)
       | _ => []
     }) in

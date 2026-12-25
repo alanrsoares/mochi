@@ -19,6 +19,7 @@ import {
   runtimeDeps
 } from "../prelude/prelude.gen.mochi"
 import { checkGraph } from "./check-graph.mochi"
+import { GlslFragment } from "../glsl/glsl.mochi"
 import { compileGraphGlsl } from "./glsl-graph.mochi"
 import { loadGraphWith } from "./load.mochi"
 import { emitTsGraph } from "./ts-graph.mochi"
@@ -162,5 +163,5 @@ export let buildWasmWith = (entry, opts: Compile.Opts) => switch entry->loadGrap
 /// (ADR 0282).
 export let buildGlslWith = (entry, name, opts: Compile.Opts) => switch entry->loadGraphWith(opts.plugins) {
   | Err(e) => Err([e])
-  | Ok(graph) => graph->compileGraphGlsl(name, opts)
+  | Ok(graph) => GlslFragment->compileGraphGlsl(graph, name, opts)
 }

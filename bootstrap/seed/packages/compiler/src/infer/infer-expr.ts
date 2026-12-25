@@ -930,10 +930,11 @@ const gpuScheme = (ctx: Ctx, fn: Expr): Option<Scheme> => {
   }
   return None as Option<Scheme>;
 };
-const isShader = (name: string, sc: Scheme): boolean => sc.gpu && name === "shader";
-const shaderNameErr: (sp: SpanAt) => IErr = (sp: SpanAt) =>
+const isShader = (name: string, sc: Scheme): boolean =>
+  sc.gpu && (name === "shader" || name === "vertexShader");
+const shaderNameErr = (name: string, sp: SpanAt): IErr =>
   typeErr(
-    "'shader' is not a value: call it with a top-level function, such as 'shader(fragment)'",
+    `'${name}' is not a value: call it with a top-level function, such as '${name}(${name === "shader" ? "fragment" : "corner"})'`,
     sp,
   );
 const calledName: (fn: Expr) => string = (fn: Expr) => {
@@ -1639,7 +1640,7 @@ const inferNsField = (
   if ($match._tag === "Some") {
     const { value: sc } = $match;
     if (isShader(name, sc)) {
-      return Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>;
+      return Err(shaderNameErr(name, sp)) as Result<[Ty, St], IErr>;
     }
   }
   if ($match._tag === "Some") {
@@ -1918,7 +1919,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
       if ($match$._tag === "Some") {
         const { value: sc } = $match$;
         if (isShader(name, sc)) {
-          return Err(shaderNameErr(sp)) as Result<[Ty, St], IErr>;
+          return Err(shaderNameErr(name, sp)) as Result<[Ty, St], IErr>;
         }
       }
       if ($match$._tag === "Some") {

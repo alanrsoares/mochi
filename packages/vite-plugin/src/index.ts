@@ -223,7 +223,7 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       let transformedCode: string;
       if (/^\s*import\b/m.test(code) && existsSync(id)) {
         shaderFiles.delete(id);
-        if (/\bshader\b/.test(code)) {
+        if (/\b(shader|vertexShader)\b/.test(code)) {
           const files = graphFiles(id).filter((file) => file !== resolve(id));
           for (const file of files) this.addWatchFile(file);
           shaderFiles.set(id, files);

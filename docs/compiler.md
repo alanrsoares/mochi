@@ -287,6 +287,8 @@ out, so the text has `a + b`, `q.xz` and `mix(a, b, t)`.
   unroll. Each other loop is `while (true)`
   ([ADR 0289](adr/0289-a-loop-with-a-constant-end-is-a-for-in-glsl.md)).
 - `Option<T>` is a struct with the fields `some` and `value`.
+- A vertex shader writes `position` to `gl_Position` and each other field to an `out`
+  ([ADR 0291](adr/0291-a-vertex-shader-is-a-function-to-a-record.md)).
 - `Array.get(i, u.uRings)` is the only function of `Array`. It gives `None` outside the
   array, as on the CPU.
 - A top-level value is a `const`. If it needs statements, it is a function. A function

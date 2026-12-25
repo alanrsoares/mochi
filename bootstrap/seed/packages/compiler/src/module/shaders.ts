@@ -3,7 +3,7 @@ import type { SpanAt, TypeAt } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
 import type { Stamped } from "../compile/compile";
 import type { GlslErr } from "../glsl/glsl-state";
-import type { GlslSource } from "../glsl/glsl";
+import type { GlslSource, GlslStage } from "../glsl/glsl";
 
 /**
  * A typed module, as far as a shader reads it.
@@ -68,7 +68,7 @@ import { gpuModule } from "../ast/externs";
 import { freeRefs } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children, mapChildren, mapStmtExprs, stmtExprs } from "../ast/walk";
-import { glslShader } from "../glsl/glsl";
+import { GlslFragment, glslShader, GlslVertex } from "../glsl/glsl";
 import * as Glsl from "../glsl/glsl";
 import * as Schemes from "../infer/schemes";
 import * as Types from "../infer/types";
@@ -193,7 +193,17 @@ const entryOf = (arg: Expr, free: Set<string>, code: ShaderCode): Option<ShaderE
     return None as Option<ShaderEntry>;
   }
 };
-const shaderArgs: (e: Expr) => Expr[] = (e: Expr) => {
+const stageOf: (fn: Expr) => GlslStage = (fn: Expr) => {
+  const $match = fn;
+  if ($match._tag === "ERef" && $match.name === "vertexShader") {
+    return GlslVertex as GlslStage;
+  }
+  if ($match._tag === "EField" && $match.name === "vertexShader") {
+    return GlslVertex as GlslStage;
+  }
+  return GlslFragment as GlslStage;
+};
+const shaderArgs: (e: Expr) => [GlslStage, Expr][] = (e: Expr) => {
   const $match = e;
   if (
     $match._tag === "ECall" &&
@@ -202,15 +212,17 @@ const shaderArgs: (e: Expr) => Expr[] = (e: Expr) => {
     $match.origin.value === "shader"
   ) {
     const {
+      fn,
       args: [arg],
     } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
     };
-    return [arg, ...shaderArgs(arg)];
+    return [_tuple(stageOf(fn), arg), ...shaderArgs(arg)];
   }
   return _Array_flatMap(shaderArgs, children(e));
 };
 const textFor = (
+  stage: GlslStage,
   arg: Expr,
   free: Set<string>,
   code: ShaderCode,
@@ -218,8 +230,14 @@ const textFor = (
 ): Result<string, Stamped[]> => {
   const sp: SpanAt = exprSpan(arg);
   const notKnown = atPath("check", code.path, {
-    message:
-      "'shader' needs the name of a top-level function, such as 'fragment' or 'Lantern.fragment'",
+    message: ((_v) =>
+      _v._tag === "GlslVertex"
+        ? "'vertexShader' needs the name of a top-level function, such as 'corner' or 'Quad.corner'"
+        : _v._tag === "GlslFragment"
+          ? "'shader' needs the name of a top-level function, such as 'fragment' or 'Lantern.fragment'"
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(stage),
     start: sp.start,
     end: sp.end,
   });
@@ -249,7 +267,7 @@ const textFor = (
         return deps.whole
           ? _Result_mapErr(
               (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
-              glslShader(deps.sources, entry.path, entry.name),
+              glslShader(stage, deps.sources, entry.path, entry.name),
             )
           : (Err([] as Stamped[]) as Result<string, Stamped[]>);
       }
@@ -296,7 +314,7 @@ const withShaders$ = (
   code: ShaderCode,
   codeAt: (a: string) => Option<ShaderCode>,
 ): { stmts: Stmt[]; errors: Stamped[] } => {
-  const calls: [Expr, Set<string>][] =
+  const calls: [GlslStage, Expr, Set<string>][] =
     importOf((s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
@@ -313,11 +331,11 @@ const withShaders$ = (
         }
       }
     }, code)._tag === "None"
-      ? ([] as [Expr, Set<string>][])
+      ? ([] as [GlslStage, Expr, Set<string>][])
       : _Array_flatMap((e: Expr) => {
           const $match = shaderArgs(e);
           if ($match.length === 0) {
-            return [] as [Expr, Set<string>][];
+            return [] as [GlslStage, Expr, Set<string>][];
           }
           {
             const args = $match;
@@ -327,14 +345,14 @@ const withShaders$ = (
                 freeRefs(e, _Set_fromArray([] as string[])),
               ),
             );
-            return map((arg: Expr) => _tuple(arg, free), args);
+            return map(([stage, arg]: [GlslStage, Expr]) => _tuple(stage, arg, free), args);
           }
         }, stmtExprs(code.stmts));
   const results = map(
-    ([arg, free]: [Expr, Set<string>]) =>
+    ([stage, arg, free]: [GlslStage, Expr, Set<string>]) =>
       _tuple(
         spanKey(exprSpan(arg)),
-        textFor(arg, free, code, (path: string) =>
+        textFor(stage, arg, free, code, (path: string) =>
           path === code.path ? (Some(code) as Option<ShaderCode>) : codeAt(path),
         ),
       ),
@@ -373,7 +391,7 @@ const withShaders$ = (
     }
   }, results);
   return {
-    stmts: eq(calls, [] as [Expr, Set<string>][])
+    stmts: eq(calls, [] as [GlslStage, Expr, Set<string>][])
       ? code.stmts
       : mapStmtExprs(withTexts(texts), code.stmts),
     errors: errors,

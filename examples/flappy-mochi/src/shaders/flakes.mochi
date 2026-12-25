@@ -1,0 +1,116 @@
+/// Many small pieces in one call: petals in the wind, or the drops of a splash.
+import {
+  abs,
+  cos,
+  cross,
+  dot,
+  length,
+  max,
+  mix,
+  mod,
+  normalize,
+  pow,
+  shader,
+  sin,
+  smoothstep,
+  sqrt,
+  v2,
+  v3,
+  v4,
+  Vec2,
+  Vec3,
+  Vec4,
+  VertexAt,
+  vertexShader,
+  withW,
+  withZ
+} from "mochi:gpu"
+import { cornerOf, onScreen } from "./quad.mochi"
+import { back, display, eye, hash, key, rgb, tau, World } from "./world.mochi"
+
+/// `uDrops` is 1 for the drops. `uSplash` is their x and their age in seconds.
+export type Uniforms = { uWorld: World, uDrops: number, uSplash: Vec2 }
+
+/// `vEdge` is the size of a pixel on the scale of `vLocal`, which is -1 to 1 over the flake.
+type Varyings = { vLocal: Vec2, vTint: Vec4, vEdge: number }
+
+/// A flake in the world: its middle, the way from there to this corner, its color, and the
+/// units from its middle to its edge as the viewer sees it.
+type Flake = { p: Vec3, off: Vec3, tint: Vec4, size: number }
+
+let dropAt = (u: Uniforms, seed: Vec3, corner: Vec2) =>
+  let age = u.uSplash.y in
+  let angle = seed.x * tau in
+  let out = (16 + 74 * seed.y) * age in
+  let y = (150 + 190 * seed.z) * age - 330 * age * age in
+  let size = 1.4 + 3.6 * seed.y * seed.z in
+    {
+      p: v3(u.uSplash.x + cos(angle) * out, y, sin(angle) * out),
+      off: (corner * size)->withZ(0),
+      tint: v4(0, 0, 0, y > 0 ? 1 : 0),
+      size
+    }
+
+let petalAt = (u: Uniforms, seed: Vec3, corner: Vec2, id: number) =>
+  let time = u.uWorld.time in
+  let wide = 520 in
+  let speed = 0.6 + 0.8 * seed.y in
+  let fall = mod(time * 34 * speed + seed.x * 620, 620) in
+  let sway = sin(time * speed * 1.6 + id) * 24 in
+  let x = seed.y * wide * 7 - u.uWorld.travel * 0.9 - time * 22 + sway in
+  let a = time * (1.4 + 2 * seed.x) + id in
+  let long = v3(cos(a), sin(a * 0.7) * 0.6, sin(a)) in
+  let short = normalize(cross(long, v3(0.3, 0.8, cos(a * 0.8)))) in
+  let n = normalize(cross(long, short)) in
+  let size = 0.8 + 0.5 * seed.x in
+  let p = v3(mod(x, wide) - 80, 580 - fall, mix(-420, 260, seed.z)) in
+  let light = 0.55 + 0.45 * abs(
+    dot(n, key)
+  ) + 0.5 * pow(abs(dot(n, back)), 3) in
+  let color = mix(rgb(0.98, 0.70, 0.80), rgb(1, 0.90, 0.92), seed.y) * light in
+    {
+      p,
+      off: (normalize(long) * corner.x * 5 + short * corner.y * 3.6) * size,
+      tint: color->withW(0.92),
+      // A petal that turns its side to the viewer is thin.
+      size: 4.2 * size * max(abs(dot(n, normalize(eye - p))), 0.02)
+    }
+
+let flakeAt = (u: Uniforms, at: VertexAt) =>
+  let id = at.instance in
+  let seed = v3(hash(v2(id, 1.7)), hash(v2(id, 5.3)), hash(v2(id, 9.1))) in
+  let corner = cornerOf(at) in
+  let flake : Flake = u.uDrops > 0.5
+    ? dropAt(u, seed, corner)
+    : petalAt(u, seed, corner, id) in
+  let p = flake.p + flake.off in
+  let scale = eye.z / (eye.z - p.z) in
+    {
+      position: onScreen(eye.xy + (p.xy - eye.xy) * scale),
+      vLocal: corner,
+      vTint: flake.tint,
+      vEdge: 1.2 * u.uWorld.pixel / (flake.size * scale)
+    }
+
+let drop = (io: Varyings) =>
+  let far = length(io.vLocal) in
+  let cover = (1 - smoothstep(1 - io.vEdge, 1, far)) * io.vTint.w in
+  let n = io.vLocal->withZ(sqrt(max(1 - far * far, 0))) in
+  let c = mix(rgb(0.55, 0.62, 0.85), rgb(1, 0.86, 0.78), 0.5 + 0.5 * n.y) in
+  let shine = pow(max(dot(n, normalize(key + v3(0, 0, 1))), 0), 40) * 1.5 in
+    display(c + shine)->withW(1) * cover * 0.9
+
+/// Two arcs that meet in a point, with a notch at the other end.
+let petal = (io: Varyings) =>
+  let q = v2(io.vLocal.x, abs(io.vLocal.y)) in
+  let arcs = q.y - 0.82 * sqrt(max(1 - q.x * q.x, 0)) * (0.72 + 0.28 * q.x) in
+  let shape = max(arcs, q.x - 0.80 - q.y * 0.5) in
+  let cover = 1 - smoothstep(-io.vEdge, 0, shape) in
+  let color = display(io.vTint.xyz * (0.86 + 0.14 * q.x)) in
+    color->withW(1) * cover * io.vTint.w
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  Some(u.uDrops > 0.5 ? drop(io) : petal(io))
+
+export let vertex = vertexShader(flakeAt)
+export let flakes = shader(fragment)

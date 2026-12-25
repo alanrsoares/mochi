@@ -2,7 +2,6 @@
 // one of an installed Chrome or Chromium: `CHROME_PATH`, or a usual place.
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,12 +16,12 @@ const BROWSER = [
 const withBrowser = test.skipIf(BROWSER === undefined && !process.env.CI);
 
 const SHADERS = `${import.meta.dir}/../examples/flappy-mochi/src/shaders`;
-const PIECES = ["scene", "mochi", "skewer", "gate", "lantern", "star", "flame", "label"];
+const PIECES = ["scene", "mochi", "skewer", "gate", "lantern", "star", "flame", "label", "flakes"];
 
 const dir = mkdtempSync(join(tmpdir(), "mochi-glsl-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 
-/** Runs in the page: the messages of the compiler and the linker for each fragment shader. */
+/** Runs in the page: the messages of the compiler and the linker for each program. */
 const PAGE = `const gl = document.createElement("canvas").getContext("webgl2");
 const compile = (kind, text) => {
   const s = gl.createShader(kind);
@@ -30,7 +29,7 @@ const compile = (kind, text) => {
   gl.compileShader(s);
   return s;
 };
-const errorOf = (fragment) => {
+const errorOf = ([vertex, fragment]) => {
   const [v, f] = [compile(gl.VERTEX_SHADER, vertex), compile(gl.FRAGMENT_SHADER, fragment)];
   const p = gl.createProgram();
   gl.attachShader(p, v);
@@ -40,18 +39,18 @@ const errorOf = (fragment) => {
   return [gl.getShaderInfoLog(v), gl.getShaderInfoLog(f), gl.getProgramInfoLog(p)].join("") || "no message";
 };
 const out = document.createElement("pre");
-out.textContent = encodeURIComponent(JSON.stringify(gl ? fragments.map(errorOf) : "no WebGL 2"));
+out.textContent = encodeURIComponent(JSON.stringify(gl ? programs.map(errorOf) : "no WebGL 2"));
 document.body.append(out);`;
 
-/** What the compiler says about each fragment shader: "" when it is correct. */
-const compilerErrors = async (vertex: string, fragments: readonly string[]): Promise<unknown> => {
+/** The text of a vertex shader and of a fragment shader. */
+type Pair = readonly [string, string];
+
+/** What the compiler says about each program: "" when it is correct. */
+const compilerErrors = async (programs: readonly Pair[]): Promise<unknown> => {
   if (BROWSER === undefined) throw new Error("no Chrome or Chromium: set CHROME_PATH");
   const page = join(dir, "page.html");
-  const data = JSON.stringify([vertex, fragments]).replaceAll("<", "\\u003c");
-  writeFileSync(
-    page,
-    `<!doctype html><body><script>const [vertex, fragments] = ${data};\n${PAGE}</script>`,
-  );
+  const data = JSON.stringify(programs).replaceAll("<", "\\u003c");
+  writeFileSync(page, `<!doctype html><body><script>const programs = ${data};\n${PAGE}</script>`);
   const browser = Bun.spawn(
     [
       BROWSER,
@@ -83,12 +82,15 @@ const compilerErrors = async (vertex: string, fragments: readonly string[]): Pro
 withBrowser(
   "a real compiler accepts the shaders of Flappy Mochi",
   async () => {
-    const vertex = await readFile(`${SHADERS}/quad.vert`, "utf8");
-    const texts = await Promise.all(
-      PIECES.map(async (name): Promise<string> => (await import(`${SHADERS}/${name}.mochi`))[name]),
+    const programs = await Promise.all(
+      PIECES.map(async (name): Promise<Pair> => {
+        const piece = await import(`${SHADERS}/${name}.mochi`);
+        return [piece.vertex, piece[name]];
+      }),
     );
-    const wrong = texts[0]?.replace("vec3 ", "vec2 ") ?? "";
-    const [control, ...errors] = (await compilerErrors(vertex, [wrong, ...texts])) as string[];
+    const [vertex, fragment] = programs[0] ?? ["", ""];
+    const wrong: Pair = [vertex, fragment.replace("vec3 ", "vec2 ")];
+    const [control, ...errors] = (await compilerErrors([wrong, ...programs])) as string[];
     expect(control).toContain("ERROR");
     expect(Object.fromEntries(PIECES.map((name, i) => [name, errors[i]]))).toEqual(
       Object.fromEntries(PIECES.map((name) => [name, ""])),

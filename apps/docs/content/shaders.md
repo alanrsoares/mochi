@@ -1,6 +1,6 @@
-A fragment shader tells the GPU the colour of each pixel. In Mochi it is a function, and the compiler writes it as GLSL for WebGL 2.
+A vertex shader tells the GPU where a shape is, and a fragment shader tells it the colour of each pixel. In Mochi each one is a function, and the compiler writes it as GLSL for WebGL 2.
 
-## Write a shader
+## Write a fragment shader
 
 The module `mochi:gpu` comes with the compiler. It has the types `Vec2`, `Vec3` and `Vec4`, and the functions of GLSL.
 
@@ -43,20 +43,32 @@ export let text : Shader<Uniforms> = shader(glow)
 
 `text` is a string when the program runs. For Mochi and TypeScript its type is `Shader<Uniforms>`, so the uniforms stay known. The name must be a function at the top level of a module. A lambda or a parameter is an error.
 
+## Write a vertex shader
+
+`vertexShader` gives the text of a vertex shader. Its function takes the uniforms and the numbers of a vertex:
+
+```mochi:corner.mochi
+import { floor, mod, v2, v4, VertexAt, vertexShader } from "mochi:gpu"
+import { Uniforms } from "./glow"
+
+/// One of the four corners of the canvas.
+let corner = (_u: Uniforms, at: VertexAt) =>
+  let place = v2(mod(at.vertex, 2), floor(at.vertex / 2)) * 2 - 1 in
+    { position: v4(place.x, place.y, 0, 1), vPlace: place }
+
+export let vertex = vertexShader(corner)
+```
+
+`position` is the place of the vertex on the screen. Each other field is a varying, which the fragment shader reads with the same name. `at.instance` is the number of the copy when one call draws many.
+
 ## Use it on a page
 
-`shaderProgram` in `@mochi/web/webgl` makes a WebGL program from a vertex shader and a `Shader`:
+`shaderProgram` in `@mochi/web/webgl` makes a WebGL program from the two shaders. Both must take the same uniforms:
 
 ```mochi:page.mochi
 import { drawQuad, shaderProgram } from "@mochi/web/webgl"
+import { vertex } from "./corner"
 import { text } from "./text"
-
-let vertex = "#version 300 es
-out vec2 vPlace;
-void main() {
-  vPlace = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
-  gl_Position = vec4(vPlace, 0.0, 1.0);
-}"
 
 /// Gives a function that draws the frame at `time`, or the error of the GPU.
 export let drawing = gl =>
@@ -68,7 +80,7 @@ export let drawing = gl =>
       })
 ```
 
-`setUniforms` takes only the record type of that shader. A wrong name or a wrong type does not compile. It sets each uniform, and it fills a short array with zeros.
+`setUniforms` takes only the record type of the shaders. A wrong name or a wrong type does not compile. It sets each uniform, and it fills a short array with zeros.
 
 ## What a shader can use
 

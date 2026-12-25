@@ -3,19 +3,20 @@
 
 import * as Compile from "../compile/compile.mochi"
 import { glslShader } from "../glsl/glsl.mochi"
+import * as Glsl from "../glsl/glsl.mochi"
 import { checkGraph } from "./check-graph.mochi"
 import * as Load from "./load.mochi"
 import { atPath } from "./load.mochi"
 import { sourceOf } from "./shaders.mochi"
 
-/// compileGraphGlsl : [Loaded] -> string -> Opts -> Result string [MErr]
-/// The fragment shader of the function `name` in the last module of the graph.
-export let compileGraphGlsl = (graph: [Load.Loaded], name, opts: Compile.Opts) =>
+/// compileGraphGlsl : GlslStage -> [Loaded] -> string -> Opts -> Result string [MErr]
+/// The shader of the function `name` in the last module of the graph.
+export let compileGraphGlsl = (stage: Glsl.GlslStage, graph: [Load.Loaded], name, opts: Compile.Opts) =>
   let checked = checkGraph(graph, opts) in
     switch (checked.errors, Array.get(Array.length(graph) - 1, graph)) {
       | ([], Some(entry)) => checked.mods
           |> map(m => sourceOf(m.published.code))
-          |> glslShader(_, entry.path, name)
+          |> glslShader(stage, _, entry.path, name)
           |> Result.mapErr(errs => errs |> map(e => atPath("check", e.path, e)))
       | (errors, _) => Err(errors)
     }

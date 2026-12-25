@@ -107,6 +107,13 @@ describe("errors", () => {
     ["let s = Gpu.shader", "Gpu.shader", "'shader' is not a value"],
     ["let s = shader(Lib.one)", "Lib.one", "number"],
     [
+      "let s = f => Gpu.vertexShader(f)",
+      "f",
+      "'vertexShader' needs the name of a top-level function",
+    ],
+    ["let s = Gpu.vertexShader", "Gpu.vertexShader", "'vertexShader' is not a value"],
+    ["let s = Gpu.vertexShader(Lib.red)", "Lib.red", "vertex"],
+    [
       "let s : Shader<{ uTime: string }> = shader(Lib.red)",
       "Shader<{ uTime: string }>",
       "cannot unify number with string",
