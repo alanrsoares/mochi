@@ -10,6 +10,7 @@ import {
   _Array_every,
   _Array_get,
   _Array_prepend,
+  _Map_get,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
@@ -26,6 +27,7 @@ import {
   _curry,
   _keyOf,
   _setAdd,
+  _tuple,
   filter,
   length,
   map,
@@ -40,6 +42,7 @@ import { keysOf } from "../ast/ctors";
 import {
   arrowArity,
   conventionOf,
+  firstCallArity,
   hostArity,
   isHostFile,
   lazyType,
@@ -265,10 +268,51 @@ const wrapped = (words: string[], call: string): string => {
   return _Array_contains("try", words) ? `_try(() => ${value})` : value;
 };
 /**
- * A host whose result the words change. `callOf` gives the call from the text
- * of its arguments.
+ * `name` as the curried form of `fn`. `twin` is the name of `fn` itself, for the calls
+ * that have all the arguments. If it is `name`, there are no other calls, and the
+ * curried form is not there (ADR 0294).
  */
-const wrappedHost = (
+const bindCurried: <A>(name: string, twin: Option<string>, arity: A, fn: string) => string = _curry(
+  4,
+  <A>(name: string, twin: Option<string>, arity: A, fn: string) => {
+    const $match = twin;
+    switch ($match._tag) {
+      case "None": {
+        return `const ${name} = _curry(${show(arity)}, ${fn});`;
+      }
+      case "Some": {
+        const { value: raw } = $match;
+        return raw === name
+          ? `const ${name} = ${fn};`
+          : `const ${raw} = ${fn};
+const ${name} = _curry(${show(arity)}, ${raw});`;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
+);
+/**
+ * `name` as `fn`, a host of `arity`, for a signature with `total` parameters.
+ */
+const bindHost = (
+  name: string,
+  twin: Option<string>,
+  arity: number,
+  total: number,
+  fn: string,
+): string =>
+  arity >= 2
+    ? bindCurried(name, twin, arity, fn)
+    : `const ${name} = ${curriedHost(arity, total, fn)};`;
+/**
+ * `name` as a host whose result the words change. `callOf` gives the call from the
+ * text of its arguments.
+ */
+const bindWrapped = (
+  name: string,
+  twin: Option<string>,
   words: string[],
   typeExpr: TypeExpr,
   arity: number,
@@ -276,8 +320,8 @@ const wrappedHost = (
 ): string => {
   const args: string = externArgs(arity);
   return takesUnit(typeExpr)
-    ? `() => ${wrapped(words, callOf(""))}`
-    : `_curry(${show(arity)}, (${args}) => ${wrapped(words, callOf(args))})`;
+    ? `const ${name} = () => ${wrapped(words, callOf(""))};`
+    : bindCurried(name, twin, arity, `(${args}) => ${wrapped(words, callOf(args))}`);
 };
 const identStart: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$";
 /**
@@ -323,6 +367,7 @@ const lazyHost = (key: string, imported: string, typeExpr: TypeExpr): string => 
  */
 const genConvention = (
   name: string,
+  twin: Option<string>,
   words: string[],
   word: string,
   target: string,
@@ -337,7 +382,11 @@ const genConvention = (
   const $match = word;
   if ($match === "global") {
     const fn: string = imported === "" ? global : `${global}?.bind(${base})`;
-    return `const ${name} = ${arity === 0 ? wrapped(words, global) : wrapsResult(words) ? wrappedHost(words, typeExpr, arity, (args: string) => `${global}(${args})`) : curriedHost(arity, total, fn)};`;
+    return arity === 0
+      ? `const ${name} = ${wrapped(words, global)};`
+      : wrapsResult(words)
+        ? bindWrapped(name, twin, words, typeExpr, arity, (args: string) => `${global}(${args})`)
+        : bindHost(name, twin, arity, total, fn);
   }
   if ($match === "meta") {
     return `const ${name} = ${wrapped(words, `import.meta${metaMember(target)}${imported === "" ? "" : metaMember(imported)}`)};`;
@@ -349,7 +398,12 @@ const genConvention = (
     return `const ${name} = ${curriedHost(1, total, `($receiver) => ${wrapped(words, `$receiver[${key}]`)}`)};`;
   }
   if ($match === "set") {
-    return `const ${name} = _curry(2, ($receiver, $value) => ${wrapped(words, `($receiver[${key}] = $value)`)});`;
+    return bindCurried(
+      name,
+      twin,
+      2,
+      `($receiver, $value) => ${wrapped(words, `($receiver[${key}] = $value)`)}`,
+    );
   }
   if ($match === "new") {
     const args: string = externArgs(arity);
@@ -362,16 +416,21 @@ const genConvention = (
 `;
     return arity === 0 || takesUnit(typeExpr)
       ? `${importLine}const ${name} = () => ${wrapped(words, `${ctor}()`)};`
-      : `${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${wrapped(words, `${ctor}(${args})`)});`;
+      : `${importLine}${bindCurried(name, twin, arity, `(${args}) => ${wrapped(words, `${ctor}(${args})`)}`)}`;
   }
   if ($match === "variadic") {
     return `const ${name} = ($a0) => ${wrapped(words, `${global}(...$a0)`)};`;
   }
   if ($match === "get_index") {
-    return `const ${name} = _curry(2, ($receiver, $key) => ${wrapped(words, "$receiver[$key]")});`;
+    return bindCurried(name, twin, 2, `($receiver, $key) => ${wrapped(words, "$receiver[$key]")}`);
   }
   if ($match === "set_index") {
-    return `const ${name} = _curry(3, ($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = $value)")});`;
+    return bindCurried(
+      name,
+      twin,
+      3,
+      `($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = $value)")}`,
+    );
   }
   if ($match === "send") {
     const args: string = methodTakesUnit(typeExpr) ? "" : externArgs(arity - 1);
@@ -379,9 +438,39 @@ const genConvention = (
       args === ""
         ? `($receiver) => ${wrapped(words, `$receiver[${key}]()`)}`
         : `($receiver, ${args}) => ${wrapped(words, `$receiver[${key}](${args})`)}`;
-    return `const ${name} = ${curriedHost(arity, total, fn)};`;
+    return bindHost(name, twin, arity, total, fn);
   }
   return "";
+};
+const importAs = (imported: string, name: string, modName: string): string => {
+  const spec: string = imported === name ? name : `${imported} as ${name}`;
+  return `import { ${spec} } from ${jsStringLit(modName)};`;
+};
+/**
+ * The arity of an extern's twin, and the name to give it: a call with that number of
+ * arguments can go to the host without `_curry` (ADR 0294). An import is its own twin.
+ * The text of the extern says if `_curry` is there and its arity, so the two cannot
+ * disagree.
+ */
+export const externTwin: (s: Stmt) => Option<[number, string]> = (s: Stmt) => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SExtern": {
+      const { name, typeExpr, module: modName } = $match;
+      const arity: number = firstCallArity(modName, typeExpr);
+      const text: string = genExtern(s, None as Option<string>);
+      const curried: string = `const ${name} = _curry(${show(arity)}, `;
+      const hostName: string = _Str_concat("$", name);
+      return arity < 2 || !_Str_contains(curried, text)
+        ? (None as Option<[number, string]>)
+        : (Some(
+            _tuple(arity, _Str_contains(`${curried}${hostName});`, text) ? hostName : `${name}$`),
+          ) as Option<[number, string]>);
+    }
+    default: {
+      return None as Option<[number, string]>;
+    }
+  }
 };
 /**
  * Whether the method of a `send` signature takes `()`, after the receiver.
@@ -402,8 +491,9 @@ const methodTakesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) => {
  * extern → ESM import. A host with two arguments or more, or one that returns
  * a function, gets a `_curry` (ADR 0005, 0267).
  * `imported == "default"` emits a default import (ADR 0009 / styled-cva).
+ * `twin` is the name for the host itself, as in `bindCurried`.
  */
-export const genExtern: (s: Stmt) => string = (s: Stmt) => {
+const genExtern = (s: Stmt, twin: Option<string>): string => {
   const $match = s;
   switch ($match._tag) {
     case "SExtern": {
@@ -414,7 +504,7 @@ export const genExtern: (s: Stmt) => string = (s: Stmt) => {
         const {
           value: { word, target },
         } = $match$ as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
-        return genConvention(name, words, word, target, imported, arity, typeExpr);
+        return genConvention(name, twin, words, word, target, imported, arity, typeExpr);
       }
       if ($match$._tag === "None") {
         if (wrapsResult(words)) {
@@ -423,26 +513,33 @@ export const genExtern: (s: Stmt) => string = (s: Stmt) => {
             _Array_contains("curried", words) && !takesUnit(typeExpr)
               ? `${raw}${externApplied(arity)}`
               : `${raw}(${args})`;
-          const value: string =
-            arity === 0 ? wrapped(words, raw) : wrappedHost(words, typeExpr, arity, callOf);
+          const binding: string =
+            arity === 0
+              ? `const ${name} = ${wrapped(words, raw)};`
+              : bindWrapped(name, twin, words, typeExpr, arity, callOf);
           return `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
-const ${name} = ${value};`;
+${binding}`;
         }
       }
       if ($match$._tag === "None") {
         return imported === "default" && !(_Array_contains("curried", words) && arity > 1)
           ? `import ${name} from ${jsStringLit(modName)};`
           : arrowArity(typeExpr) <= 1
-            ? ((spec: string) => `import { ${spec} } from ${jsStringLit(modName)};`)(
-                imported === name ? name : `${imported} as ${name}`,
-              )
-            : ((raw: string) =>
-                ((flat: string) => `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
-const ${name} = _curry(${show(arity)}, ${flat});`)(
-                  _Array_contains("curried", words)
-                    ? `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`
-                    : raw,
-                ))(_Str_concat("$", name));
+            ? importAs(imported, name, modName)
+            : _Array_contains("curried", words)
+              ? ((raw: string) =>
+                  ((flat: string) => `${importAs(imported, raw, modName)}
+${bindCurried(name, twin, arity, flat)}`)(
+                    `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`,
+                  ))(_Str_concat("$", name))
+              : ((raw: string) =>
+                  ((line: string) =>
+                    raw === name
+                      ? line
+                      : `${line}
+${bindCurried(name, None as Option<string>, arity, raw)}`)(importAs(imported, raw, modName)))(
+                  _Option_unwrapOr(_Str_concat("$", name), twin),
+                );
       }
       throw new Error("non-exhaustive match");
     }
@@ -492,6 +589,22 @@ export const genImport: _Curry<[s: Stmt, ext: string], string> = _curry(2, genIm
  * The helpers that the text of an extern can call.
  */
 const externHelpers: string[] = ["_curry", "_opt", "_try", "_Task_fromPromise"];
+const externText$ = (ctx: GCtx, s: Stmt): string => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SExtern": {
+      const { name } = $match;
+      return genExtern(s, _Map_get(name, ctx.rawNames));
+    }
+    default: {
+      return "";
+    }
+  }
+};
+/**
+ * An extern as this module prints it, with its twin if it has one.
+ */
+export const externText: _Curry<[ctx: GCtx, s: Stmt], string> = _curry(2, externText$);
 const declHelpers$ = (ctx: GCtx, s: Stmt): Set<string> => {
   const $match = s;
   switch ($match._tag) {
@@ -505,7 +618,7 @@ const declHelpers$ = (ctx: GCtx, s: Stmt): Set<string> => {
         : new Set<string>();
     }
     case "SExtern": {
-      const text: string = genExtern(s);
+      const text: string = externText$(ctx, s);
       return _Set_fromArray(filter((h: string) => _Str_contains(`${h}(`, text), externHelpers));
     }
     default: {

@@ -122,6 +122,8 @@ the prelude helpers a module defines or imports are the ones its code calls.
 A lambda with two parameters in a complete call of `Array.reduce` or `Array.mapIndexed`
 prints as the native method, with no `_curry`
 ([ADR 0287](adr/0287-a-lambda-that-gets-all-its-arguments-is-not-curried.md)).
+A complete call of an extern goes to the host, also with no `_curry`
+([ADR 0294](adr/0294-a-complete-call-of-an-extern-goes-to-the-host.md)).
 `loops.mochi` turns `loop` and self tail calls into statements, and an append to an
 array that only the loop holds into a `push`
 ([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). A fold from an empty `Map` or

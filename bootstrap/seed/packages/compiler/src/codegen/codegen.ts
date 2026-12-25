@@ -16,6 +16,8 @@ import {
   _Map_keys,
   _Map_set,
   _Option_isSome,
+  _Option_map,
+  _Option_mapOr,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -65,7 +67,7 @@ import { hook2, tempName, throwError } from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { rewriteLoops } from "./loops";
 import { matchLib } from "./forms";
-import { genExtern, genImport, genType, jsDoc } from "./decls";
+import { externText, externTwin, genImport, genType, jsDoc } from "./decls";
 import { boundNames, sourceRefs } from "./refs";
 import { opUses, preamble, runtimeImports, withOpAliases } from "./helpers";
 import { genArrow, genExpr } from "./expr";
@@ -141,24 +143,33 @@ const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
     }, new Map<string, number>()),
   );
 /**
- * The backend may decline a twin: the JS backend has no `annotateRaw` hook
- * and takes every eligible function; the TS backend's hook answers `None` for
- * a binding it cannot annotate strict-clean.
+ * The name of a statement that gets a twin, the arity, and the name to give the twin.
+ * The backend may decline: the JS backend has no `annotateRaw` hook and takes every
+ * eligible function; the TS backend's hook answers `None` for a binding it cannot
+ * annotate strict-clean. An extern has a twin in JavaScript only: in TypeScript its
+ * parameters would need types (ADR 0294).
  */
-const rawTwinAllowed = (ctx: GCtx, name: string, value: Expr): boolean => {
-  const $match = ctx.annotateRaw;
-  switch ($match._tag) {
-    case "None": {
-      return true;
-    }
-    case "Some": {
-      const { value: h } = $match;
-      return _Option_isSome(h(name, value));
-    }
-    default: {
-      throw new Error("non-exhaustive match");
+const twinOf = (ctx: GCtx, locals: Set<string>, s: Stmt): Option<[string, number, string]> => {
+  const $match = s;
+  if ($match._tag === "SLet") {
+    const { name, value } = $match;
+    if (
+      _Option_mapOr(
+        true,
+        (hook: (a: string, b: Expr) => Option<string>) => _Option_isSome(hook(name, value)),
+        ctx.annotateRaw,
+      )
+    ) {
+      return _Option_map((n: number) => _tuple(name, n, `${name}$`), rawArityOf(locals, s));
     }
   }
+  if ($match._tag === "SExtern") {
+    const { name } = $match;
+    if (!_Option_isSome(ctx.annotateRaw) && !_Set_has(name, locals)) {
+      return _Option_map(([n, raw]: [number, string]) => _tuple(name, n, raw), externTwin(s));
+    }
+  }
+  return None as Option<[string, number, string]>;
 };
 /**
  * Register a raw twin for every eligible top-level function. The raw name
@@ -172,22 +183,22 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
     }
     case "Some": {
       const { value: s } = $match;
-      const $match$ = _tuple(s, rawArityOf(locals, s));
-      if ($match$[0]._tag === "SLet" && $match$[1]._tag === "Some") {
-        const [{ name, value }, { value: n }] = $match$ as [
-          Extract<[Stmt, Option<number>][0], { _tag: "SLet" }>,
-          Extract<[Stmt, Option<number>][1], { _tag: "Some" }>,
-        ];
-        if (rawTwinAllowed(ctx, name, value)) {
-          const next: GCtx = {
-            ...ctx,
-            rawNames: _Map_set(name, tempName(ctx, `${name}$`), ctx.rawNames),
-            rawArity: _Map_set(name, n, ctx.rawArity),
-          };
-          return withRawTwins(next, locals, stmts, i + 1);
-        }
+      const $match$ = twinOf(ctx, locals, s);
+      if ($match$._tag === "Some") {
+        const {
+          value: [name, n, raw],
+        } = $match$ as Extract<Option<[string, number, string]>, { _tag: "Some" }>;
+        const next: GCtx = {
+          ...ctx,
+          rawNames: _Map_set(name, tempName(ctx, raw), ctx.rawNames),
+          rawArity: _Map_set(name, n, ctx.rawArity),
+        };
+        return withRawTwins(next, locals, stmts, i + 1);
       }
-      return withRawTwins(ctx, locals, stmts, i + 1);
+      if ($match$._tag === "None") {
+        return withRawTwins(ctx, locals, stmts, i + 1);
+      }
+      throw new Error("non-exhaustive match");
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -220,9 +231,9 @@ const genStmt = (ctx: GCtx, s: Stmt): string => {
       const { name, exported, doc } = $match;
       const docComment: string = ctx.docs ? jsDoc(doc) : "";
       return exported
-        ? `${docComment}${genExtern(s)}
+        ? `${docComment}${externText(ctx, s)}
 export { ${name} };`
-        : `${docComment}${genExtern(s)}`;
+        : `${docComment}${externText(ctx, s)}`;
     }
     case "SLet": {
       const { name, value, exported, doc } = $match;
@@ -377,6 +388,10 @@ const codegenWith$ = (
       (acc: Set<string>, s: Stmt) => {
         const $match = s;
         if ($match._tag === "SLet" && $match.exported === true) {
+          const { name } = $match;
+          return acc.add(name);
+        }
+        if ($match._tag === "SExtern" && $match.exported === true) {
           const { name } = $match;
           return acc.add(name);
         }
