@@ -100,10 +100,11 @@ let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) => sw
   | _ => None
 }
 
-// Whether an extern with `try` or `nullable` sets a field of a record. The import
-// would write to the copy that crosses, so the program would not see it.
+// Whether an import would write to the copy of a record or an array that crosses, so
+// the program would not see it: `set_index`, and a `set` with `try` or `nullable`.
 let writesCopy = (words, modName, ps: [Context.WasmXPos]) => switch (conventionOf(modName), ps) {
   | (Some({ word: "set" }), [XRep(RRef(_)), ..._]) => words != []
+  | (Some({ word: "set_index" }), [XRep(RRef(_)), ..._]) => true
   | _ => false
 }
 
@@ -160,7 +161,7 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
                 }
               )
             | None when writesCopy(words, hostModule, ps) => unsupported(
-                "${Str.join(" ", words)} extern '${name}' that sets a field of a record",
+                "extern '${name}' that sets a field of a record or an element of an array",
                 sp
               )
             | None when converts(xSig(ps, r)) => Ok(

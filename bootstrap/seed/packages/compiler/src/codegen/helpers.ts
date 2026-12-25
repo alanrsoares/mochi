@@ -202,8 +202,8 @@ const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A
       case "Some": {
         const { value: r } = $match;
         const deps = _Option_unwrapOr([] as A[], _Map_get(r, runtimeDeps));
-        return (([refs2, queue2]: [Set<A>, A[]]) =>
-          closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
+        const [refs2, queue2] = addDepsFrom(deps, 0, refs, queue);
+        return closeRefsFrom(queue2, i + 1, refs2, runtimeDeps);
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -282,16 +282,21 @@ const preludePreamble = (
   const refs: Set<string> = closeRefsFrom(names, 0, _Set_fromArray(names), runtimeDeps);
   const hidden: string[] = hiddenRefs(ctx, stmts, refs);
   const defs: string[] = map((n: string) => _Map_getOr("", n, jsDefs), names);
-  return length(defs) === 0
-    ? ""
-    : length(hidden) === 0
-      ? `${_Str_join("\n", defs)}
+  if (length(defs) === 0) {
+    return "";
+  } else {
+    if (length(hidden) === 0) {
+      return `${_Str_join("\n", defs)}
 
-`
-      : ((list: string) =>
-          ((inner: Set<string>) => `const ${list} = ${scopedDefs(inner, hidden, jsDefs, list)}
+`;
+    } else {
+      const list: string = `{ ${_Str_join(", ", names)} }`;
+      const inner: Set<string> = _Set_fromArray(concat(names, hidden));
+      return `const ${list} = ${scopedDefs(inner, hidden, jsDefs, list)}
 
-`)(_Set_fromArray(concat(names, hidden))))(`{ ${_Str_join(", ", names)} }`);
+`;
+    }
+  }
 };
 const opUses$ = (ctx: GCtx, stmts: Stmt[]): string[] =>
   _Array_sort(aliasedHelpers(moduleRefs(ctx, stmts)));
@@ -315,12 +320,13 @@ const opAliasDef = (
   base: string,
 ): string => {
   const alias: string = _Map_getOr(base, base, ctx.opAliases);
-  return useRuntime
-    ? ((refs: Set<string>) =>
-        ((hidden: string[]) => `const ${alias} = ${scopedDefs(refs, hidden, jsDefs, base)}`)(
-          hiddenRefs(ctx, stmts, refs),
-        ))(closeRefsFrom([base], 0, _Set_fromArray([base]), runtimeDeps))
-    : `const ${alias} = ${base};`;
+  if (useRuntime) {
+    const refs: Set<string> = closeRefsFrom([base], 0, _Set_fromArray([base]), runtimeDeps);
+    const hidden: string[] = hiddenRefs(ctx, stmts, refs);
+    return `const ${alias} = ${scopedDefs(refs, hidden, jsDefs, base)}`;
+  } else {
+    return `const ${alias} = ${base};`;
+  }
 };
 /**
  * `ctx` with its operator aliases. The alias names avoid every source binder

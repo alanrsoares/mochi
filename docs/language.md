@@ -507,7 +507,9 @@ let profile = ids =>
 Effects stay a **convention**, not a checked effect system: domain IO is thin `extern`s
 that *should* return `Task<A, E>` (see `examples/life/`); sequencing uses prelude `Task.*`.
 The checker does not force that shape. Multi-arg `extern`s are `_curry`-wrapped at
-emit so flat host exports `(a, b) => …` match mochi’s `f(a, b)` call convention.
+emit so flat host exports `(a, b) => …` match mochi’s `f(a, b)` call convention. In JavaScript,
+a call with all its arguments goes straight to the host
+([ADR 0294](adr/0294-a-complete-call-of-an-extern-goes-to-the-host.md)).
 
 ## Host interop (preference order)
 
@@ -555,8 +557,8 @@ extern makeAdder : number -> number -> number = curried "./m" "makeAdder"  // ho
 ```
 
 Both bind a normal curried mochi function — `f(a, b)`, `f(a)(b)`, and partial application
-all work either way. `curried` only changes how the host is reached: mochi adapts it with
-`_curry(2, ($a0, $a1) => $makeAdder($a0)($a1))` instead of wrapping it directly. Without
+all work either way. `curried` only changes how the host is reached: mochi calls it as
+`($a0, $a1) => $makeAdder($a0)($a1)` instead of directly. Without
 it, a curried host would receive both arguments at once and never invoke its callback.
 
 A `()` in an extern's signature is a call of its own, because no JS host takes one

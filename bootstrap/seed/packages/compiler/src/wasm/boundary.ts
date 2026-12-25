@@ -176,29 +176,26 @@ const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[]
     if (_Map_has(f, xs) || f === jsArrName) {
       const flags: boolean[] = _Option_unwrapOr([] as boolean[], _Map_get(f, xs));
       return concat(
-        _Array_flatMap(
-          (ja: [number, Expr]) =>
-            (([j, a]: [number, Expr]) => {
-              if (f === jsArrName || eq(_Array_get(j, flags), Some(true) as Option<boolean>)) {
-                const $match$ = a;
-                switch ($match$._tag) {
-                  case "EUnit": {
-                    return [Types.tPrim("unit")];
-                  }
-                  default: {
-                    return _Option_mapOr(
-                      [] as Ty[],
-                      (t: Ty) => [t],
-                      _Map_get(spanKey(exprSpan(a)), tys),
-                    );
-                  }
-                }
-              } else {
-                return [] as Ty[];
+        _Array_flatMap((ja: [number, Expr]) => {
+          const [j, a] = ja;
+          if (f === jsArrName || eq(_Array_get(j, flags), Some(true) as Option<boolean>)) {
+            const $match$ = a;
+            switch ($match$._tag) {
+              case "EUnit": {
+                return [Types.tPrim("unit")];
               }
-            })(ja),
-          indexed(args),
-        ),
+              default: {
+                return _Option_mapOr(
+                  [] as Ty[],
+                  (t: Ty) => [t],
+                  _Map_get(spanKey(exprSpan(a)), tys),
+                );
+              }
+            }
+          } else {
+            return [] as Ty[];
+          }
+        }, indexed(args)),
         _Array_flatMap((a: Expr) => anyTys(a, tys, xs), args),
       );
     }
@@ -326,18 +323,16 @@ const setFields = (
   load: (a: number) => number[],
 ): number[] =>
   flat(
-    map(
-      (jf: [number, WasmRep]) =>
-        (([j, f]: [number, WasmRep]) =>
-          concat(
-            concat(
-              concat(get(1), keyConst$(b, _Option_unwrapOr("", _Array_get(j, keys)))),
-              toJsVal$(b, f, load(j)),
-            ),
-            hostCall$(b, "objSet"),
-          ))(jf),
-      indexed(fields),
-    ),
+    map((jf: [number, WasmRep]) => {
+      const [j, f] = jf;
+      return concat(
+        concat(
+          concat(get(1), keyConst$(b, _Option_unwrapOr("", _Array_get(j, keys)))),
+          toJsVal$(b, f, load(j)),
+        ),
+        hostCall$(b, "objSet"),
+      );
+    }, indexed(fields)),
   );
 export const eachIndex: (step: number[]) => number[] = (step: number[]) =>
   concat(
@@ -457,19 +452,17 @@ const fromJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
         concat(
           concat(
             flat(
-              map(
-                (jf: [number, WasmRep]) =>
-                  (([j, f]: [number, WasmRep]) =>
-                    fromJsVal$(
-                      b,
-                      f,
-                      concat(
-                        concat(get(0), keyConst$(b, _Option_unwrapOr("", _Array_get(j, r.labels)))),
-                        hostCall$(b, "objGet"),
-                      ),
-                    ))(jf),
-                indexed(r.fields),
-              ),
+              map((jf: [number, WasmRep]) => {
+                const [j, f] = jf;
+                return fromJsVal$(
+                  b,
+                  f,
+                  concat(
+                    concat(get(0), keyConst$(b, _Option_unwrapOr("", _Array_get(j, r.labels)))),
+                    hostCall$(b, "objGet"),
+                  ),
+                );
+              }, indexed(r.fields)),
             ),
             r.ord
               ? concat(concat(get(0), keyConst$(b, ordKey(r))), hostCall$(b, "keyOrder"))
@@ -518,22 +511,20 @@ const fromJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
                           sleb(c.tag),
                         ),
                         flat(
-                          map(
-                            (jf: [number, WasmRep]) =>
-                              (([j, f]: [number, WasmRep]) =>
-                                fromJsVal$(
-                                  b,
-                                  f,
-                                  concat(
-                                    concat(
-                                      get(0),
-                                      keyConst$(b, _Option_unwrapOr("", _Array_get(j, c.keys))),
-                                    ),
-                                    hostCall$(b, "objGet"),
-                                  ),
-                                ))(jf),
-                            indexed(c.fields),
-                          ),
+                          map((jf: [number, WasmRep]) => {
+                            const [j, f] = jf;
+                            return fromJsVal$(
+                              b,
+                              f,
+                              concat(
+                                concat(
+                                  get(0),
+                                  keyConst$(b, _Option_unwrapOr("", _Array_get(j, c.keys))),
+                                ),
+                                hostCall$(b, "objGet"),
+                              ),
+                            );
+                          }, indexed(c.fields)),
                         ),
                       ),
                       structNew(c.idx),
@@ -726,11 +717,10 @@ const wrapBody = (f: WasmFn, b: WasmBnd): number[] => {
     concat(
       concat(
         flat(
-          map(
-            (jr: [number, WasmRep]) =>
-              (([j, r]: [number, WasmRep]) => conv(b.fromJs, r, get(j)))(jr),
-            indexed(f.sig.params),
-          ),
+          map((jr: [number, WasmRep]) => {
+            const [j, r] = jr;
+            return conv(b.fromJs, r, get(j));
+          }, indexed(f.sig.params)),
         ),
         conv(b.toJs, f.sig.result, concat([16], uleb(f.index))),
       ),
@@ -941,10 +931,10 @@ export const crossings: <A, B, C, D, E, F>(
         concat(
           concat(
             concat(
-              _Array_flatMap(
-                (nr: [string, number[]]) => (([, r]: [string, number[]]) => r)(nr),
-                exportReach,
-              ),
+              _Array_flatMap((nr: [string, number[]]) => {
+                const [, r] = nr;
+                return r;
+              }, exportReach),
               externReach,
             ),
             anyIds,
@@ -959,7 +949,10 @@ export const crossings: <A, B, C, D, E, F>(
     return {
       ids: ids,
       wrapped: _Set_fromArray(
-        map((nr: [string, number[]]) => (([n, ,]: [string, number[]]) => n)(nr), exportReach),
+        map((nr: [string, number[]]) => {
+          const [n, ,] = nr;
+          return n;
+        }, exportReach),
       ),
       callbacks: callbacks,
       toJs: concat(concat(tasks, memberIds), anyIds),
@@ -1045,19 +1038,25 @@ export const crossSlots: <A, B>(
   ) => {
     const wrapFirst: number = first + 2 * length(cross.ids);
     const wraps: [string, number][] = map(
-      (jf: [number, WasmFn]) => (([j, f]: [number, WasmFn]) => _tuple(f.name, wrapFirst + j))(jf),
+      (jf: [number, WasmFn]) => {
+        const [j, f] = jf;
+        return _tuple(f.name, wrapFirst + j);
+      },
       indexed(filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns)),
     );
     const pairs = indexed(cross.ids);
     return {
       toJs: _Map_fromEntries(
-        map((ji: [number, A]) => (([j, i]: [number, A]) => _tuple(i, first + 2 * j))(ji), pairs),
+        map((ji: [number, A]) => {
+          const [j, i] = ji;
+          return _tuple(i, first + 2 * j);
+        }, pairs),
       ),
       fromJs: _Map_fromEntries(
-        map(
-          (ji: [number, A]) => (([j, i]: [number, A]) => _tuple(i, first + 2 * j + 1))(ji),
-          pairs,
-        ),
+        map((ji: [number, A]) => {
+          const [j, i] = ji;
+          return _tuple(i, first + 2 * j + 1);
+        }, pairs),
       ),
       wraps: wraps,
       callbacks: slotsOf(wrapFirst + length(wraps), cross.callbacks),

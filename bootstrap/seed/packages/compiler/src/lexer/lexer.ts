@@ -474,13 +474,18 @@ const scanTemplate = (src: string, i: number): Option<{ parts: TPart[]; end: num
 const notNewline: (c: string) => boolean = (c: string) => c !== "\n";
 const scanComment = (src: string, start: number, lineTok: boolean): Comment => {
   const stop: number = scanWhile(notNewline, src, start);
-  return lineTok
-    ? Trailing(stop)
-    : _Option_contains("/", _Str_get(start + 2, src))
-      ? ((textStart: number) => DocLine(_Str_slice(textStart, stop, src), stop))(
-          _Option_contains(" ", _Str_get(start + 3, src)) ? start + 4 : start + 3,
-        )
-      : PlainOwn(stop);
+  if (lineTok) {
+    return Trailing(stop);
+  } else {
+    if (_Option_contains("/", _Str_get(start + 2, src))) {
+      const textStart: number = _Option_contains(" ", _Str_get(start + 3, src))
+        ? start + 4
+        : start + 3;
+      return DocLine(_Str_slice(textStart, stop, src), stop);
+    } else {
+      return PlainOwn(stop);
+    }
+  }
 };
 const mkTok = (tok: Tok, start: number, stop: number, doc: string[]): LocTok => {
   const $match = doc;
@@ -1327,16 +1332,18 @@ const nextTok = (
               >;
             }
             case "None": {
-              return isIdStart(c)
-                ? ((j: number) =>
-                    Ok({ tok: identTok(_Str_slice(i, j, src)), stop: j }) as Result<
-                      { tok: Tok; stop: number },
-                      { message: string; start: number; end: number }
-                    >)(scanWhile(isIdChar, src, i + 1))
-                : (lexError(`unexpected char '${c}'`, i, i + 1) as Result<
-                    { tok: Tok; stop: number },
-                    { message: string; start: number; end: number }
-                  >);
+              if (isIdStart(c)) {
+                const j: number = scanWhile(isIdChar, src, i + 1);
+                return Ok({ tok: identTok(_Str_slice(i, j, src)), stop: j }) as Result<
+                  { tok: Tok; stop: number },
+                  { message: string; start: number; end: number }
+                >;
+              } else {
+                return lexError(`unexpected char '${c}'`, i, i + 1) as Result<
+                  { tok: Tok; stop: number },
+                  { message: string; start: number; end: number }
+                >;
+              }
             }
             default: {
               throw new Error("non-exhaustive match");

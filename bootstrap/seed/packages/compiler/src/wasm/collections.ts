@@ -188,12 +188,10 @@ const lowerCollections$ = (e: Expr, tyAt: Map<string, Ty>): Expr => {
           Ast.ERef(`prelude:${mk.ns}.fromEntries`, synSpan(sp, 1)),
           [
             Ast.EArr(
-              map(
-                (ix: [number, MapEntry]) =>
-                  (([i, x]: [number, MapEntry]) =>
-                    Ast.SEExpr(Ast.ETuple([go(x.key), go(x.value)], synSpan(sp, 3 + i))))(ix),
-                indexed(entries),
-              ),
+              map((ix: [number, MapEntry]) => {
+                const [i, x] = ix;
+                return Ast.SEExpr(Ast.ETuple([go(x.key), go(x.value)], synSpan(sp, 3 + i)));
+              }, indexed(entries)),
               synSpan(sp, 2),
             ),
           ],
@@ -424,32 +422,32 @@ const listLitTys = (elems: SeqElem[], l: Ty, a: Ty, sp: SpanAt): TypeAt[] => {
   const thunk: (a: Ty) => Ty = (to: Ty) => Types.TyFn(Types.tPrim("unit"), to);
   return concat(
     [typeAt(synSpan(sp, 0), l)],
-    _Array_flatMap(
-      (ix: [number, SeqElem]) =>
-        (([i, el]: [number, SeqElem]) => {
-          const own: Ty = ((_v) =>
-            _v._tag === "SEExpr"
-              ? thunk(a)
-              : _v._tag === "SESpread"
-                ? thunk(l)
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(el);
-          return [
-            typeAt(synSpan(sp, 3 * i + 1), fn2(own, l, l)),
-            typeAt(synSpan(sp, 3 * i + 2), own),
-            typeAt(synSpan(sp, 3 * i + 3), l),
-          ];
-        })(ix),
-      indexed(elems),
-    ),
+    _Array_flatMap((ix: [number, SeqElem]) => {
+      const [i, el] = ix;
+      const own: Ty = ((_v) =>
+        _v._tag === "SEExpr"
+          ? thunk(a)
+          : _v._tag === "SESpread"
+            ? thunk(l)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(el);
+      return [
+        typeAt(synSpan(sp, 3 * i + 1), fn2(own, l, l)),
+        typeAt(synSpan(sp, 3 * i + 2), own),
+        typeAt(synSpan(sp, 3 * i + 3), l),
+      ];
+    }, indexed(elems)),
   );
 };
 const lazyArmTys = (i: number, l: Ty, a: Ty, sp: SpanAt): TypeAt[] => {
   const num: Ty = Types.tPrim("number");
   const arr: Ty = Types.TyCon("Array", [a]);
   return map(
-    (jt: [number, Ty]) => (([j, ty]: [number, Ty]) => typeAt(synSpan(sp, 12 * i + j + 1), ty))(jt),
+    (jt: [number, Ty]) => {
+      const [j, ty] = jt;
+      return typeAt(synSpan(sp, 12 * i + j + 1), ty);
+    },
     indexed([fn2(num, l, arr), num, arr, fn2(num, l, l), num, arr, l, fn2(num, l, l), num, l]),
   );
 };

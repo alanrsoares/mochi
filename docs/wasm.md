@@ -40,7 +40,8 @@ With `@mochi/vite-plugin`, `import init from "./app.mochi?wasm"` does both steps
 ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)).
 
 - An `extern` that names a package or a file needs that module from the host:
-  `wasmImports(mod, { "./stage.ts": stage })`. The other externs need nothing
+  `wasmImports(mod, { "./stage.ts": stage })`. For `new "./stage.ts" "C"`, give
+  `{ "mochi:new:./stage.ts": newImports(stage) }`. The other externs need nothing
   ([ADR 0293](adr/0293-wasm-imports-carry-the-host-words.md)).
 - A host that cannot pass compile options, such as a Cloudflare Worker,
   embeds `wasmImportsSource`. `test/wasm-workerd.spec.ts` is an example.

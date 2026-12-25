@@ -340,10 +340,10 @@ export const withOrd: <A>(
         length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && !_Str_contains("?:", k),
     );
     const keyOf: Map<number, string> = _Map_fromEntries(
-      map(
-        (kr: [string, WasmRec]) => (([, r]: [string, WasmRec]) => _tuple(r.idx, sameKey(r)))(kr),
-        recs,
-      ),
+      map((kr: [string, WasmRec]) => {
+        const [, r] = kr;
+        return _tuple(r.idx, sameKey(r));
+      }, recs),
     );
     const pairs: [string, string][] = map(
       ([from, to]: [number, number]) =>
@@ -352,50 +352,44 @@ export const withOrd: <A>(
     );
     const wanted: Set<string> = withBases(
       _Set_fromArray(
-        _Array_flatMap(
-          (kr: [string, WasmRec]) =>
-            (([k, r]: [string, WasmRec]) =>
-              plain(k, r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]))(kr),
-          recs,
-        ),
+        _Array_flatMap((kr: [string, WasmRec]) => {
+          const [k, r] = kr;
+          return plain(k, r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]);
+        }, recs),
       ),
       pairs,
     );
-    return _Set_size(wanted) === 0
-      ? tys
-      : ((marked: [string, WasmRec][]) =>
-          ((idxs: Set<number>) => ({
-            ...tys,
-            recs: _Map_fromEntries(marked),
-            types: map((it: [number, number[]]) => {
-              const $match = it;
-              if ($match[1].length >= 2) {
-                const [i, [st, n, ...rest]] = $match;
-                if (_Set_has(i, idxs)) {
-                  return concat(concat([st, n + 1], rest), [124, 0]);
-                }
-              }
-              {
-                const [, t] = $match;
-                return t;
-              }
-            }, indexed(tys.types)),
-          }))(
-            _Set_fromArray(
-              _Array_flatMap(
-                (kr: [string, WasmRec]) =>
-                  (([, r]: [string, WasmRec]) => (r.ord ? [r.idx] : ([] as number[])))(kr),
-                marked,
-              ),
-            ),
-          ))(
-          map(
-            (kr: [string, WasmRec]) =>
-              (([k, r]: [string, WasmRec]) =>
-                _tuple(k, { ...r, ord: plain(k, r) && _Set_has(sameKey(r), wanted) }))(kr),
-            recs,
-          ),
-        );
+    if (_Set_size(wanted) === 0) {
+      return tys;
+    } else {
+      const marked: [string, WasmRec][] = map((kr: [string, WasmRec]) => {
+        const [k, r] = kr;
+        return _tuple(k, { ...r, ord: plain(k, r) && _Set_has(sameKey(r), wanted) });
+      }, recs);
+      const idxs: Set<number> = _Set_fromArray(
+        _Array_flatMap((kr: [string, WasmRec]) => {
+          const [, r] = kr;
+          return r.ord ? [r.idx] : ([] as number[]);
+        }, marked),
+      );
+      return {
+        ...tys,
+        recs: _Map_fromEntries(marked),
+        types: map((it: [number, number[]]) => {
+          const $match = it;
+          if ($match[1].length >= 2) {
+            const [i, [st, n, ...rest]] = $match;
+            if (_Set_has(i, idxs)) {
+              return concat(concat([st, n + 1], rest), [124, 0]);
+            }
+          }
+          {
+            const [, t] = $match;
+            return t;
+          }
+        }, indexed(tys.types)),
+      };
+    }
   },
 );
 export const showText: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) =>
@@ -491,15 +485,13 @@ const showEach = (
   concat(
     keyConst(b, head),
     flat(
-      map(
-        (jf: [number, WasmRep]) =>
-          (([j, f]: [number, WasmRep]) =>
-            concat(
-              j === 0 ? ([] as number[]) : cat(b, keyConst(b, sep(j))),
-              cat(b, showVal(b, shows, f, load(j))),
-            ))(jf),
-        indexed(fields),
-      ),
+      map((jf: [number, WasmRep]) => {
+        const [j, f] = jf;
+        return concat(
+          j === 0 ? ([] as number[]) : cat(b, keyConst(b, sep(j))),
+          cat(b, showVal(b, shows, f, load(j))),
+        );
+      }, indexed(fields)),
     ),
   );
 const showBody = (
@@ -555,21 +547,16 @@ const showBody = (
                       concat(
                         keyConst(b, ctorHead(c)),
                         flat(
-                          map(
-                            (jf: [number, WasmRep]) =>
-                              (([j, f]: [number, WasmRep]) =>
-                                concat(
-                                  cat(
-                                    b,
-                                    keyConst(
-                                      b,
-                                      `, ${_Option_unwrapOr("", _Array_get(j, c.keys))}: `,
-                                    ),
-                                  ),
-                                  cat(b, showVal(b, shows, f, load(j))),
-                                ))(jf),
-                            indexed(c.fields),
-                          ),
+                          map((jf: [number, WasmRep]) => {
+                            const [j, f] = jf;
+                            return concat(
+                              cat(
+                                b,
+                                keyConst(b, `, ${_Option_unwrapOr("", _Array_get(j, c.keys))}: `),
+                              ),
+                              cat(b, showVal(b, shows, f, load(j))),
+                            );
+                          }, indexed(c.fields)),
                         ),
                       ),
                       cat(b, keyConst(b, " }")),
@@ -704,39 +691,34 @@ const showOrd = (r: WasmRec, b: WasmBnd, shows: Map<number, number>): number[] =
                           set(3),
                         ),
                         flat(
-                          map(
-                            (jf: [number, WasmRep]) =>
-                              (([j, f]: [number, WasmRep]) =>
+                          map((jf: [number, WasmRep]) => {
+                            const [j, f] = jf;
+                            return concat(
+                              concat(
                                 concat(
                                   concat(
                                     concat(
                                       concat(
-                                        concat(
-                                          concat(
-                                            concat(concat(get(3), [65]), sleb(j + 1)),
-                                            [70, 4, 64],
-                                          ),
-                                          get(1),
-                                        ),
-                                        cat(
-                                          b,
-                                          keyConst(
-                                            b,
-                                            `${_Option_unwrapOr("", _Array_get(j, r.labels))}: `,
-                                          ),
-                                        ),
+                                        concat(concat(get(3), [65]), sleb(j + 1)),
+                                        [70, 4, 64],
                                       ),
-                                      cat(
+                                      get(1),
+                                    ),
+                                    cat(
+                                      b,
+                                      keyConst(
                                         b,
-                                        showVal(b, shows, f, concat(get(0), structGet(r.idx, j))),
+                                        `${_Option_unwrapOr("", _Array_get(j, r.labels))}: `,
                                       ),
                                     ),
-                                    set(1),
                                   ),
-                                  [11],
-                                ))(jf),
-                            indexed(r.fields),
-                          ),
+                                  cat(b, showVal(b, shows, f, concat(get(0), structGet(r.idx, j)))),
+                                ),
+                                set(1),
+                              ),
+                              [11],
+                            );
+                          }, indexed(r.fields)),
                         ),
                       ),
                       shifted,

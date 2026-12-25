@@ -211,15 +211,15 @@ const elemSlot = (ctorKeys: Map<string, string[]>, el: Pattern): string => {
     }
   }
 };
-const elemsSlot = (ctorKeys: Map<string, string[]>, elems: Pattern[]): string =>
-  someOf(aliasDestructure, elems)
-    ? ((entries: string[]) => (length(entries) === 0 ? "" : `{ ${_Str_join(", ", entries)} }`))(
-        elemEntries(ctorKeys, elems, 0),
-      )
-    : ((slots: string[]) =>
-        someOf((s: string) => s !== "", slots) ? `[${_Str_join(", ", slots)}]` : "")(
-        map((el: Pattern) => elemSlot(ctorKeys, el), elems),
-      );
+const elemsSlot = (ctorKeys: Map<string, string[]>, elems: Pattern[]): string => {
+  if (someOf(aliasDestructure, elems)) {
+    const entries: string[] = elemEntries(ctorKeys, elems, 0);
+    return length(entries) === 0 ? "" : `{ ${_Str_join(", ", entries)} }`;
+  } else {
+    const slots: string[] = map((el: Pattern) => elemSlot(ctorKeys, el), elems);
+    return someOf((s: string) => s !== "", slots) ? `[${_Str_join(", ", slots)}]` : "";
+  }
+};
 const restReads = (ctorKeys: Map<string, string[]>, p: Pattern): Option<string[]> => {
   const $match = p;
   if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
@@ -518,11 +518,11 @@ const patConds$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): s
     case "PCtor": {
       const { ctor, args, ns } = $match;
       const ck: string = ctorKeyOf(ctor, ns);
-      return (([key, lit]: [string, string]) =>
-        _Array_prepend(
-          `${path}.${key} === ${jsStringLit(lit)}`,
-          pctorConds(ctorKeys, ck, args, 0, path),
-        ))(tagOf(ctorKeys, ck));
+      const [key, lit] = tagOf(ctorKeys, ck);
+      return _Array_prepend(
+        `${path}.${key} === ${jsStringLit(lit)}`,
+        pctorConds(ctorKeys, ck, args, 0, path),
+      );
     }
     case "PRecord": {
       const { fields } = $match;
@@ -856,12 +856,11 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
     case "PCtor": {
       const { ctor, args, ns } = $match;
       const ck: string = ctorKeyOf(ctor, ns);
-      return (([key, lit]: [string, string]) => {
-        const member: string = `Extract<${base}, { ${key}: ${jsStringLit(lit)} }>`;
-        const keys: string[] = _Option_unwrapOr([] as string[], _Map_get(ck, ctorKeys));
-        const refines: string[] = ctorRefines(ctorKeys, args, keys, member, 0);
-        return length(refines) === 0 ? member : `${member} & { ${_Str_join("; ", refines)} }`;
-      })(tagOf(ctorKeys, ck));
+      const [key, lit] = tagOf(ctorKeys, ck);
+      const member: string = `Extract<${base}, { ${key}: ${jsStringLit(lit)} }>`;
+      const keys: string[] = _Option_unwrapOr([] as string[], _Map_get(ck, ctorKeys));
+      const refines: string[] = ctorRefines(ctorKeys, args, keys, member, 0);
+      return length(refines) === 0 ? member : `${member} & { ${_Str_join("; ", refines)} }`;
     }
     case "PRecord": {
       const { fields } = $match;

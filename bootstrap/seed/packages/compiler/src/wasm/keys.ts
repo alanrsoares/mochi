@@ -193,10 +193,10 @@ export const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) => {
   }
   if ($match._tag === "TyRecord") {
     const { row } = $match;
-    return _Array_flatMap(
-      (f: [string, Ty, boolean]) => (([, t, ,]: [string, Ty, boolean]) => mixedMembers(t))(f),
-      rowAll(row),
-    );
+    return _Array_flatMap((f: [string, Ty, boolean]) => {
+      const [, t, ,] = f;
+      return mixedMembers(t);
+    }, rowAll(row));
   }
   return [] as Ty[];
 };
@@ -418,26 +418,33 @@ export const recKey: (fields: [string, Option<string>][]) => Option<string> = (
   fields: [string, Option<string>][],
 ) => {
   const parts: string[] = _Array_flatMap(
-    (lk: [string, Option<string>]) =>
-      (([l, k]: [string, Option<string>]) =>
-        _Option_mapOr([] as string[], (k: string) => [`${l}:${k}`], k))(lk),
-    _Array_sortBy(
-      (lk: [string, Option<string>]) => (([l, ,]: [string, Option<string>]) => l)(lk),
-      fields,
-    ),
+    (lk: [string, Option<string>]) => {
+      const [l, k] = lk;
+      return _Option_mapOr([] as string[], (k: string) => [`${l}:${k}`], k);
+    },
+    _Array_sortBy((lk: [string, Option<string>]) => {
+      const [l, ,] = lk;
+      return l;
+    }, fields),
   );
   return length(parts) === length(fields)
     ? (Some(`{${_Str_join(",", parts)}}`) as Option<string>)
     : (None as Option<string>);
 };
 export const tupleFields: <A>(ts: A[]) => [string, A][] = <A>(ts: A[]) =>
-  map((it: [number, A]) => (([i, t]: [number, A]) => _tuple(show(i), t))(it), indexed(ts));
+  map((it: [number, A]) => {
+    const [i, t] = it;
+    return _tuple(show(i), t);
+  }, indexed(ts));
 export const isTupleRec: (r: WasmRec) => boolean = (r: WasmRec) =>
   length(r.labels) > 0 &&
   eq(
     r.labels,
     _Array_sort(
-      map((il: [number, string]) => (([i, ,]: [number, string]) => show(i))(il), indexed(r.labels)),
+      map((il: [number, string]) => {
+        const [i, ,] = il;
+        return show(i);
+      }, indexed(r.labels)),
     ),
   );
 const tyKey$ = (ty: Ty, bases: Map<string, number>): Option<string> => {
@@ -469,10 +476,10 @@ const tyKey$ = (ty: Ty, bases: Map<string, number>): Option<string> => {
   if ($match._tag === "TyCon" && $match.name === "tuple") {
     const { args: ts } = $match;
     return recKey(
-      map(
-        (lt: [string, Ty]) => (([l, t]: [string, Ty]) => _tuple(l, tyKey$(t, bases)))(lt),
-        tupleFields(ts),
-      ),
+      map((lt: [string, Ty]) => {
+        const [l, t] = lt;
+        return _tuple(l, tyKey$(t, bases));
+      }, tupleFields(ts)),
     );
   }
   if ($match._tag === "TyCon" && $match.args.length >= 1) {
@@ -493,13 +500,10 @@ const tyKey$ = (ty: Ty, bases: Map<string, number>): Option<string> => {
     return _Option_flatMap(
       (fs: [string, Ty, boolean][]) =>
         recKey(
-          map(
-            (lto: [string, Ty, boolean]) =>
-              (([l, t, o]: [string, Ty, boolean]) => _tuple(o ? `${l}?` : l, tyKey$(t, bases)))(
-                lto,
-              ),
-            fs,
-          ),
+          map((lto: [string, Ty, boolean]) => {
+            const [l, t, o] = lto;
+            return _tuple(o ? `${l}?` : l, tyKey$(t, bases));
+          }, fs),
         ),
       optFields(row),
     );

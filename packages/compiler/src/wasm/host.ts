@@ -106,7 +106,7 @@ const wordedImport = (
     if (kind !== "function") return host;
     return words.includes("curried") && args.length > 0
       ? args.reduce((f, a) => (f as AnyFn)(a), host)
-      : (host as AnyFn).apply(owner, args);
+      : (host as AnyFn).apply(target === undefined ? undefined : owner, args);
   };
   const run = (...args: unknown[]): unknown => {
     const value = () => (words.includes("nullable") ? _opt(call(args)) : call(args));

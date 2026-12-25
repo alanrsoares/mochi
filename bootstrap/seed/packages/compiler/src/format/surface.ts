@@ -51,6 +51,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../ast/operators";
+import { patternLet } from "../ast/names";
 import * as Operators from "../ast/operators";
 import { exprSpan, restOfBlock } from "../ast/spans";
 import { calleeArity, isPrelude, preludeArity } from "./arity";
@@ -478,40 +479,39 @@ const flatCall = (names: FmtNames, e: Expr): Option<Expr> => {
     const {
       value: [head, written],
     } = $match as Extract<Option<[Expr, Expr[][]]>, { _tag: "Some" }>;
-    return (([callee, groups]: [Expr, Expr[][]]) => {
-      const args: Expr[] = _Array_flatMap((g: Expr[]) => g, groups);
-      const dropsUnit: boolean =
-        _Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args);
-      if (length(groups) < 2 || dropsUnit) {
-        return None as Option<Expr>;
-      } else {
-        const $match$ = calleeArity(names, callee);
-        if ($match$._tag === "Some") {
-          const { value: arity } = $match$;
-          if (length(args) <= arity) {
-            return Some(
-              Ast.ECall(callee, args, None as Option<string>, exprSpan(e)),
-            ) as Option<Expr>;
+    const [callee, groups] = ((_v) =>
+      _v._tag === "ELambda"
+        ? (({ params, body }) =>
+            ((_v) =>
+              _v._tag === "Some" && _v.value._tag === "ECall"
+                ? (({ value: { fn, args } }) => _tuple(fn, _Array_prepend(args, written)))(
+                    _v as Extract<Option<Expr>, { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<Option<Expr>, { _tag: "Some" }>["value"],
+                        { _tag: "ECall" }
+                      >;
+                    },
+                  )
+                : _tuple(head, written))(etaPartial(names, params, body)))(_v)
+        : _tuple(head, written))(head);
+    return ((args: Expr[]) =>
+      ((dropsUnit: boolean) => {
+        if (length(groups) < 2 || dropsUnit) {
+          return None as Option<Expr>;
+        } else {
+          const $match$ = calleeArity(names, callee);
+          if ($match$._tag === "Some") {
+            const { value: arity } = $match$;
+            if (length(args) <= arity) {
+              return Some(
+                Ast.ECall(callee, args, None as Option<string>, exprSpan(e)),
+              ) as Option<Expr>;
+            }
           }
+          return None as Option<Expr>;
         }
-        return None as Option<Expr>;
-      }
-    })(
-      ((_v) =>
-        _v._tag === "ELambda"
-          ? (({ params, body }) =>
-              ((_v) =>
-                _v._tag === "Some" && _v.value._tag === "ECall"
-                  ? (({ value: { fn, args } }) => _tuple(fn, _Array_prepend(args, written)))(
-                      _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-                        value: Extract<
-                          Extract<Option<Expr>, { _tag: "Some" }>["value"],
-                          { _tag: "ECall" }
-                        >;
-                      },
-                    )
-                  : _tuple(head, written))(etaPartial(names, params, body)))(_v)
-          : _tuple(head, written))(head),
+      })(_Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args)))(
+      _Array_flatMap((g: Expr[]) => g, groups),
     );
   }
   throw new Error("non-exhaustive match");
@@ -549,34 +549,6 @@ const ternaryArms = (e: Expr, acc: TernaryArm[]): [TernaryArm[], Expr] => {
     }
   }
 };
-/**
- * The parser writes `let (a, b) = v in body` as a call of a lambda.
- */
-const patternLet = (fn: Expr, args: Expr[]): Option<Surface> => {
-  const $match = _tuple(fn, args);
-  if ($match[0]._tag === "ELambda" && $match[0].params.length === 1 && $match[1].length === 1) {
-    const [
-      {
-        params: [p],
-        body,
-      },
-      [value],
-    ] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]];
-    const $match$ = unspan(p);
-    switch ($match$._tag) {
-      case "LPTuple": {
-        return Some(SfLet(LhPattern(p), value, body)) as Option<Surface>;
-      }
-      case "LPRecord": {
-        return Some(SfLet(LhPattern(p), value, body)) as Option<Surface>;
-      }
-      default: {
-        return None as Option<Surface>;
-      }
-    }
-  }
-  return None as Option<Surface>;
-};
 const callSurface = (
   names: FmtNames,
   fn: Expr,
@@ -584,50 +556,47 @@ const callSurface = (
   origin: Option<string>,
   sp: SpanAt,
 ): Surface => {
-  const $match = patternLet(fn, args);
-  switch ($match._tag) {
-    case "Some": {
-      const { value: form } = $match;
-      return form;
-    }
-    case "None": {
-      const $match$ = infixOf(names, fn, args, origin);
-      if ($match$._tag === "Some") {
-        const {
-          value: [op, l, r],
-        } = $match$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
-        return (([first, rest]: [Expr, Expr[]]) => SfInfix(op, first, rest))(
-          op.symbol === "++" ? concatOperands(names, l, [r]) : _tuple(l, [r]),
-        );
-      }
-      if ($match$._tag === "None") {
-        const $match$$ = prefixOf(names, fn, args, origin);
-        if ($match$$._tag === "Some") {
-          const {
-            value: [symbol, operand],
-          } = $match$$ as Extract<Option<[string, Expr]>, { _tag: "Some" }>;
-          return SfPrefix(symbol, operand);
-        }
-        if ($match$$._tag === "None") {
-          const $match$$$ = flatCall(names, Ast.ECall(fn, args, origin, sp));
-          if ($match$$$._tag === "Some" && $match$$$.value._tag === "ECall") {
-            const {
-              value: { fn: flatFn, args: flatArgs, origin: flatOrigin },
-            } = $match$$$ as Extract<Option<Expr>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
-            };
-            return callSurface(names, flatFn, flatArgs, flatOrigin, sp);
-          }
-          return SfCall(fn, args, origin);
-        }
-        throw new Error("non-exhaustive match");
-      }
-      throw new Error("non-exhaustive match");
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
+  const $match = patternLet(Ast.ECall(fn, args, origin, sp));
+  if ($match._tag === "Some") {
+    const {
+      value: [param, value, body],
+    } = $match as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>;
+    return SfLet(LhPattern(param), value, body);
   }
+  if ($match._tag === "None") {
+    const $match$ = infixOf(names, fn, args, origin);
+    if ($match$._tag === "Some") {
+      const {
+        value: [op, l, r],
+      } = $match$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
+      const [first, rest] = op.symbol === "++" ? concatOperands(names, l, [r]) : _tuple(l, [r]);
+      return SfInfix(op, first, rest);
+    }
+    if ($match$._tag === "None") {
+      const $match$$ = prefixOf(names, fn, args, origin);
+      if ($match$$._tag === "Some") {
+        const {
+          value: [symbol, operand],
+        } = $match$$ as Extract<Option<[string, Expr]>, { _tag: "Some" }>;
+        return SfPrefix(symbol, operand);
+      }
+      if ($match$$._tag === "None") {
+        const $match$$$ = flatCall(names, Ast.ECall(fn, args, origin, sp));
+        if ($match$$$._tag === "Some" && $match$$$.value._tag === "ECall") {
+          const {
+            value: { fn: flatFn, args: flatArgs, origin: flatOrigin },
+          } = $match$$$ as Extract<Option<Expr>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
+          };
+          return callSurface(names, flatFn, flatArgs, flatOrigin, sp);
+        }
+        return SfCall(fn, args, origin);
+      }
+      throw new Error("non-exhaustive match");
+    }
+    throw new Error("non-exhaustive match");
+  }
+  throw new Error("non-exhaustive match");
 };
 const lambdaSurface = (names: FmtNames, e: Expr, params: LamParam[], body: Expr): Surface => {
   const $match = sectionOf(names, params, body);
@@ -684,7 +653,8 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   }
   if ($match._tag === "EPipe") {
     const { left, right } = $match;
-    return (([first, stages]: [Expr, Expr[]]) => SfPipe(first, stages))(pipeStages(left, [right]));
+    const [first, stages] = pipeStages(left, [right]);
+    return SfPipe(first, stages);
   }
   if ($match._tag === "EDo") {
     const { exprs } = $match;
@@ -706,10 +676,8 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   }
   if ($match._tag === "ETernary") {
     const { cond, thenE, elseE } = $match;
-    return (([rest, otherwise]: [TernaryArm[], Expr]) =>
-      SfTernary({ cond: cond, thenE: thenE }, rest, otherwise))(
-      ternaryArms(elseE, [] as TernaryArm[]),
-    );
+    const [rest, otherwise] = ternaryArms(elseE, [] as TernaryArm[]);
+    return SfTernary({ cond: cond, thenE: thenE }, rest, otherwise);
   }
   return SfNode as Surface;
 };

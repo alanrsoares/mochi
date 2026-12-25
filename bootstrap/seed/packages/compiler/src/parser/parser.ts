@@ -185,29 +185,35 @@ const stmtsLoop = (
               )
             : _v._tag === "Err"
               ? (({ error: d }) =>
-                  ((ds: PErr[]) =>
-                    length(ds) >= maxParseErrors
-                      ? _done({
-                          stmts: _Array_append(
-                            Ast.SError({
-                              start: failedAt.start,
-                              end: tokAt(toks, length(toks) - 1).end,
-                            }),
-                            acc,
-                          ),
-                          diagnostics: _Array_append(
-                            {
-                              message: "too many parse errors; stopping",
-                              start: failedAt.start,
-                              end: failedAt.end,
-                            },
-                            ds,
-                          ),
-                        })
-                      : ((r: { node: Stmt; pos: number }) =>
-                          _recur(r.pos, tmp, _Array_append(r.node, acc), ds))(
-                          recoverFrom(toks, pos, failedAt, d.start),
-                        ))(_Array_append(d, diags)))(_v)
+                  ((ds: PErr[]) => {
+                    if (length(ds) >= maxParseErrors) {
+                      return _done({
+                        stmts: _Array_append(
+                          Ast.SError({
+                            start: failedAt.start,
+                            end: tokAt(toks, length(toks) - 1).end,
+                          }),
+                          acc,
+                        ),
+                        diagnostics: _Array_append(
+                          {
+                            message: "too many parse errors; stopping",
+                            start: failedAt.start,
+                            end: failedAt.end,
+                          },
+                          ds,
+                        ),
+                      });
+                    } else {
+                      const r: { node: Stmt; pos: number } = recoverFrom(
+                        toks,
+                        pos,
+                        failedAt,
+                        d.start,
+                      );
+                      return _recur(r.pos, tmp, _Array_append(r.node, acc), ds);
+                    }
+                  })(_Array_append(d, diags)))(_v)
               : (() => {
                   throw new Error("non-exhaustive match");
                 })())(parseStmt(toks, pos, tmp, hooks));

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildWasmCached, buildWasmWith, emptyWasmCache } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { newImports, wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
 import { match } from "@onrails/pattern";
 import fc from "fast-check";
@@ -2113,7 +2113,17 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
     ],
     [
       'extern put : { a: number } -> number -> Result<number, HostError> = try set "a"\nexport let f = (n: number) => Result.isOk(put({ a: n }, 1))',
-      "try extern 'put' that sets a field of a record",
+      "extern 'put' that sets a field of a record",
+      0,
+    ],
+    [
+      'extern put : { a: number } -> string -> number -> number = set_index\nexport let f = (n: number) => put({ a: n }, "a", 1)',
+      "extern 'put' that sets a field of a record",
+      0,
+    ],
+    [
+      "extern put : [number] -> number -> number -> Result<number, HostError> = try set_index\nexport let f = (n: number) => Result.isOk(put([n], 0, 1))",
+      "extern 'put' that sets a field of a record",
       0,
     ],
     [
@@ -2149,6 +2159,26 @@ describe("the words before a host (ADR 0293)", () => {
     expect(instance(src, { app: { g: (n: number) => n + 1 } }).f?.(1)).toBe(2);
     expect(() => instance(src)).toThrow();
     expect(() => instance(src, { app: {} })).toThrow();
+  });
+
+  test("a function of a module has no receiver", () => {
+    const g = function (this: unknown, n: number) {
+      return this === undefined ? n : -1;
+    };
+    const src =
+      'extern g : number -> Result<number, HostError> = try "app" "g"\nexport let f = (n: number) => Result.unwrapOr(-2, g(n))';
+    expect(instance(src, { app: { g } }).f?.(1)).toBe(1);
+  });
+
+  test("try new takes its class from newImports", () => {
+    class C {
+      n = 7;
+    }
+    const src = `extern type Host
+extern make : () -> Result<Host, HostError> = try new "app" "C"
+extern n : Host -> number = get "n"
+export let f = (_: number) => switch make() { | Ok(c) => n(c) | Err(_) => -1 }`;
+    expect(instance(src, { "mochi:new:app": newImports({ C }) }).f?.(0)).toBe(7);
   });
 
   test("try holds the read of a global that throws", () => {
@@ -3129,7 +3159,7 @@ describe("JSX and callbacks cross to JS (ADR 0228)", () => {
     const ex = new WebAssembly.Instance(mod, imports).exports as Record<string, AnyFn>;
     const js = compileAndEval(src.replaceAll("export let", "let"), name, {
       $h: h,
-      $twice: imports["app:host"].twice,
+      twice: imports["app:host"].twice,
     }) as AnyFn;
     return [ex[name]?.(...args), js(...args)];
   };

@@ -3,6 +3,7 @@
 // printed is always counted (ADR 0242).
 
 import * as Ast from "../ast/ast.mochi"
+import { patternLet } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import { unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
@@ -651,17 +652,18 @@ export let tailForm = (ctx: Gen.GCtx, scrutinee, arms) =>
         | _ => None
       }
 
-/// Does `e` end in a match that prints as statements? Then a ternary around it
-/// is an `if`.
-export let endsInMatch = (ctx: Gen.GCtx, e) => switch unblocked(e) {
+/// Does the tail `e` need statements to print without a closure? Then a ternary
+/// around it is an `if` (ADR 0285, 0295).
+export let needsStatements = (ctx: Gen.GCtx, e) => switch unblocked(e) {
   | Ast.EMatch(scrutinee, arms, _) => Option.isSome(
       ctx->tailForm(scrutinee, arms)
     )
-  | Ast.ETernary(_, thenE, elseE, _) => ctx->endsInMatch(
+  | Ast.ETernary(_, thenE, elseE, _) => ctx->needsStatements(
       thenE
-    ) || ctx->endsInMatch(elseE)
-  | Ast.ELetIn(_, _, _, _, body, _) => ctx->endsInMatch(body)
-  | _ => false
+    ) || ctx->needsStatements(elseE)
+  | Ast.ELetIn(_, _, _, _, _, _) => true
+  | Ast.ELoop(_, _, _) => true
+  | other => Option.isSome(patternLet(other))
 }
 
 // Sub-pattern flat matcher-object form can express: bind, wildcard, or a

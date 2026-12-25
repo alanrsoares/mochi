@@ -524,10 +524,12 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
       param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
     };
     const a: Walked = walkAnnot(env, annot, fields);
-    return parked(name)
-      ? boundWith(env, a.occs, a)
-      : ((b: { env: SymEnv; occ: SymOccurrence }) =>
-          boundWith(b.env, _Array_append(b.occ, a.occs), a))(bindLocal(env, name, span));
+    if (parked(name)) {
+      return boundWith(env, a.occs, a);
+    } else {
+      const b: { env: SymEnv; occ: SymOccurrence } = bindLocal(env, name, span);
+      return boundWith(b.env, _Array_append(b.occ, a.occs), a);
+    }
   }
   if (
     $match._tag === "LPSpanned" &&
@@ -541,10 +543,12 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
       param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPLabeled" }>;
     };
     const w: Walked = walkLabeled(env, annot, defaultValue, fields);
-    return parked(name)
-      ? boundWith(env, w.occs, w)
-      : ((b: { env: SymEnv; occ: SymOccurrence }) =>
-          boundWith(b.env, _Array_append(b.occ, w.occs), w))(bindLocal(env, name, span));
+    if (parked(name)) {
+      return boundWith(env, w.occs, w);
+    } else {
+      const b: { env: SymEnv; occ: SymOccurrence } = bindLocal(env, name, span);
+      return boundWith(b.env, _Array_append(b.occ, w.occs), w);
+    }
   }
   if ($match._tag === "LPSpanned" && $match.param._tag === "LPTuple") {
     const {

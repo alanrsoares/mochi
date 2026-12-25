@@ -20,7 +20,13 @@ import { hook2, tempName, throwError } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { rewriteLoops } from "./loops.mochi"
 import { matchLib } from "./forms.mochi"
-import { genExtern, genImport, genType, jsDoc } from "./decls.mochi"
+import {
+  externText,
+  externTwin,
+  genImport,
+  genType,
+  jsDoc
+} from "./decls.mochi"
 import { boundNames, sourceRefs } from "./refs.mochi"
 import {
   opUses,
@@ -72,26 +78,36 @@ let arityTable = (locals, stmts) =>
     stmts
   )
 
-/// The backend may decline a twin: the JS backend has no `annotateRaw` hook
-/// and takes every eligible function; the TS backend's hook answers `None` for
-/// a binding it cannot annotate strict-clean.
-let rawTwinAllowed = (ctx: Gen.GCtx, name, value) => switch ctx.annotateRaw {
-  | None => true
-  | Some(h) => Option.isSome(h(name, value))
+/// The name of a statement that gets a twin, the arity, and the name to give the twin.
+/// The backend may decline: the JS backend has no `annotateRaw` hook and takes every
+/// eligible function; the TS backend's hook answers `None` for a binding it cannot
+/// annotate strict-clean. An extern has a twin in JavaScript only: in TypeScript its
+/// parameters would need types (ADR 0294).
+let twinOf = (ctx: Gen.GCtx, locals, s) => switch s {
+  | Ast.SLet(name, _, _, value, _, _, _) when ctx.annotateRaw |> Option.mapOr(true, hook => Option.isSome(hook(name, value))) => rawArityOf(
+      locals,
+      s
+    )
+      |> Option.map(n => (name, n, "${name}$"))
+  | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) when !Option.isSome(ctx.annotateRaw) && !Set.has(name, locals) => externTwin(
+      s
+    )
+      |> Option.map(((n, raw)) => (name, n, raw))
+  | _ => None
 }
 
 /// Register a raw twin for every eligible top-level function. The raw name
 /// goes through `tempName`, so it cannot capture a bound name or value ref.
 let withRawTwins = (ctx: Gen.GCtx, locals, stmts, i) => switch Array.get(i, stmts) {
   | None => ctx
-  | Some(s) => switch (s, rawArityOf(locals, s)) {
-      | (Ast.SLet(name, _, _, value, _, _, _), Some(n)) when ctx->rawTwinAllowed(name, value) => let next = {
+  | Some(s) => switch ctx->twinOf(locals, s) {
+      | Some((name, n, raw)) => let next = {
           ...ctx,
-          rawNames: Map.set(name, ctx->tempName("${name}$"), ctx.rawNames),
+          rawNames: Map.set(name, ctx->tempName(raw), ctx.rawNames),
           rawArity: Map.set(name, n, ctx.rawArity)
         } in
           next->withRawTwins(locals, stmts, i + 1)
-      | _ => ctx->withRawTwins(locals, stmts, i + 1)
+      | None => ctx->withRawTwins(locals, stmts, i + 1)
     }
 }
 
@@ -118,8 +134,8 @@ let genStmt = (ctx: Gen.GCtx, s) => switch s {
     // An extern is itself an import; re-export the local binding when exported.
     let docComment = ctx.docs ? jsDoc(doc) : "" in
       exported
-        ? "${docComment}${genExtern(s)}\nexport { ${name} };"
-        : "${docComment}${genExtern(s)}"
+        ? "${docComment}${ctx->externText(s)}\nexport { ${name} };"
+        : "${docComment}${ctx->externText(s)}"
   | Ast.SLet(name, _, _, value, exported, doc, _) => let doExport = exported && !Str.startsWith(
       "$",
       name
@@ -232,6 +248,7 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
   let exportedNames = Array.reduce(
     (acc, s) => switch s {
       | Ast.SLet(name, _, _, _, true, _, _) => Set.add(name, acc)
+      | Ast.SExtern(name, _, _, _, _, _, _, true, _, _) => Set.add(name, acc)
       | _ => acc
     },
     Set.fromArray([]),

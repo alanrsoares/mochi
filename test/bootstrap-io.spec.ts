@@ -29,7 +29,7 @@ const buildDemo = (): { run: (args: string[]) => AlResult } => {
   return new Function(
     "match",
     "readFile",
-    "$writeFile",
+    "writeFile",
     "argv",
     "print",
     `"use strict";\n${js}\nreturn { run };`,

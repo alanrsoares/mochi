@@ -346,10 +346,14 @@ const componentArgs = (
   }
   return [] as Expr[];
 };
-const componentArg = (kind: string, arg: Expr, i: number, field: string, sp: SpanAt): Expr =>
-  isMarked(arg)
-    ? component(arg, i, field)
-    : ((value: Expr) => (kind === "v" ? Ast.EField(value, field, false, sp) : value))(atomOf(arg));
+const componentArg = (kind: string, arg: Expr, i: number, field: string, sp: SpanAt): Expr => {
+  if (isMarked(arg)) {
+    return component(arg, i, field);
+  } else {
+    const value: Expr = atomOf(arg);
+    return kind === "v" ? Ast.EField(value, field, false, sp) : value;
+  }
+};
 const bound = (operands: Expr[], body: Expr, sp: SpanAt): Expr =>
   reduce(
     _curry(2, (inner: Expr, operand: Expr) =>

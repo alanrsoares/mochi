@@ -342,7 +342,10 @@ const derivedSignal: (t: Ty) => Ty = (t: Ty) => {
 };
 const openRecord: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = <A>(
   st: { next: number } & A,
-) => (([row, st1]: [Row, { next: number } & A]) => _tuple(tRecord(row), st1))(freshRowVar(st));
+) => {
+  const [row, st1] = freshRowVar(st);
+  return _tuple(tRecord(row), st1);
+};
 const signalsOf: <A>(state: Option<Ty>, st: { next: number } & A) => [Ty, { next: number } & A] =
   _curry(2, <A>(state: Option<Ty>, st: { next: number } & A) => {
     const $match = state;
@@ -363,27 +366,22 @@ const storeOf: <A>(def: Ty, st: { next: number } & A) => [Ty, { next: number } &
     switch ($match._tag) {
       case "TyRecord": {
         const { row } = $match;
-        return (([signals, st1]: [Ty, { next: number } & A]) =>
-          _tuple(
-            tRecord(
-              rowOf([
-                _tuple("actions", tRecord(mapRow(resultRow(fieldOf(row, "actions")), creatorOf))),
-                _tuple("$state", signals),
-                _tuple(
-                  "$derived",
-                  tRecord(mapRow(resultRow(fieldOf(row, "derive")), derivedSignal)),
-                ),
-              ]),
-            ),
-            st1,
-          ))(signalsOf(fieldOf(row, "state"), st));
+        const [signals, st1] = signalsOf(fieldOf(row, "state"), st);
+        return _tuple(
+          tRecord(
+            rowOf([
+              _tuple("actions", tRecord(mapRow(resultRow(fieldOf(row, "actions")), creatorOf))),
+              _tuple("$state", signals),
+              _tuple("$derived", tRecord(mapRow(resultRow(fieldOf(row, "derive")), derivedSignal))),
+            ]),
+          ),
+          st1,
+        );
       }
       default: {
-        return (([actions, st1]: [Ty, { next: number } & A]) =>
-          (([signals, st2]: [Ty, { next: number } & A]) =>
-            _tuple(tRecord(rowOf([_tuple("actions", actions), _tuple("$state", signals)])), st2))(
-            openRecord(st1),
-          ))(openRecord(st));
+        const [actions, st1] = openRecord(st);
+        const [signals, st2] = openRecord(st1);
+        return _tuple(tRecord(rowOf([_tuple("actions", actions), _tuple("$state", signals)])), st2);
       }
     }
   },
@@ -670,11 +668,11 @@ const inferReaction: <A, B, C, D>(
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
       ];
-      return (([watched, st1]: [Ty, { next: number } & C]) =>
-        _Result_flatMap(
-          (st2) => expect(api, run, tArrow(watched, tArrow(watched, tArrow(ctx, tEmit))), st2),
-          expect(api, select, tArrow(signals, watched), st1),
-        ))(freshVar(st));
+      const [watched, st1] = freshVar(st);
+      return _Result_flatMap(
+        (st2) => expect(api, run, tArrow(watched, tArrow(watched, tArrow(ctx, tEmit))), st2),
+        expect(api, select, tArrow(signals, watched), st1),
+      );
     }
     if ($match[0]._tag === "Some" && $match[0].value === "onEnter" && $match[1].length >= 2) {
       const [, [pred, run]] = $match as [
@@ -1214,33 +1212,28 @@ const inferUseWatch: <A, B>(
 );
 const querySpec: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = <A>(
   st: { next: number } & A,
-) =>
-  (([data, st1]: [Ty, { next: number } & A]) =>
-    (([err, st2]: [Ty, { next: number } & A]) =>
-      (([key, st3]: [Ty, { next: number } & A]) =>
-        (([okOut, st4]: [Ty, { next: number } & A]) =>
-          (([errOut, st5]: [Ty, { next: number } & A]) =>
-            (([rest, st6]: [Row, { next: number } & A]) =>
-              _tuple(
-                tRecord(
-                  rExtend(
-                    "key",
-                    tArray(key),
-                    rExtend(
-                      "task",
-                      tCon("Task", [data, err]),
-                      rExtend(
-                        "onOk",
-                        tArrow(data, okOut),
-                        rExtend("onErr", tArrow(err, errOut), rest),
-                      ),
-                    ),
-                  ),
-                ),
-                st6,
-              ))(freshRowVar(st5)))(freshVar(st4)))(freshVar(st3)))(freshVar(st2)))(freshVar(st1)))(
-    freshVar(st),
+) => {
+  const [data, st1] = freshVar(st);
+  const [err, st2] = freshVar(st1);
+  const [key, st3] = freshVar(st2);
+  const [okOut, st4] = freshVar(st3);
+  const [errOut, st5] = freshVar(st4);
+  const [rest, st6] = freshRowVar(st5);
+  return _tuple(
+    tRecord(
+      rExtend(
+        "key",
+        tArray(key),
+        rExtend(
+          "task",
+          tCon("Task", [data, err]),
+          rExtend("onOk", tArrow(data, okOut), rExtend("onErr", tArrow(err, errOut), rest)),
+        ),
+      ),
+    ),
+    st6,
   );
+};
 const inferIntent: <A, B, C, D>(
   api: {
     inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;

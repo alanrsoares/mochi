@@ -204,18 +204,17 @@ const expFrac: (a: number) => [number, number] = (a: number) =>
 export const f64Bytes: (x: number) => number[] = (x: number) => {
   const neg: boolean = x < 0 || (x === 0 && 1 / x < 0);
   const a: number = abs(x);
-  return (([biased, frac]: [number, number]) =>
-    concat(
-      map((s: number) => mod(floor(frac / s), 256), byteScales),
-      [mod(floor(frac / two48), 16) + mod(biased, 16) * 16, floor(biased / 16) + (neg ? 128 : 0)],
-    ))(
+  const [biased, frac] =
     x !== x
       ? _tuple(2047, 2251799813685248)
       : a === infinity
         ? _tuple(2047, 0)
         : a === 0
           ? _tuple(0, 0)
-          : expFrac(a),
+          : expFrac(a);
+  return concat(
+    map((s: number) => mod(floor(frac / s), 256), byteScales),
+    [mod(floor(frac / two48), 16) + mod(biased, 16) * 16, floor(biased / 16) + (neg ? 128 : 0)],
   );
 };
 export const nameBytes: (s: string) => number[] = (s: string) => {
@@ -231,22 +230,29 @@ export const utf8: (s: string) => Option<number[]> = (s: string) => {
     const c: number = _Option_unwrapOr(0, _Str_codeAt(i, s));
     const d: number = _Option_unwrapOr(0, _Str_codeAt(i + 1, s));
     const b: number = _Option_unwrapOr(0, _Str_codeAt(i - 1, s));
-    return c < 128
-      ? [c]
-      : c < 2048
-        ? [192 + floor(c / 64), 128 + mod(c, 64)]
-        : c >= 55296 && c < 56320 && d >= 56320 && d < 57344
-          ? ((p: number) => [
-              240 + floor(p / 262144),
-              128 + mod(floor(p / 4096), 64),
-              128 + mod(floor(p / 64), 64),
-              128 + mod(p, 64),
-            ])((c - 55296) * 1024 + (d - 56320) + 65536)
-          : c >= 56320 && c < 57344 && b >= 55296 && b < 56320
+    if (c < 128) {
+      return [c];
+    } else {
+      if (c < 2048) {
+        return [192 + floor(c / 64), 128 + mod(c, 64)];
+      } else {
+        if (c >= 55296 && c < 56320 && d >= 56320 && d < 57344) {
+          const p: number = (c - 55296) * 1024 + (d - 56320) + 65536;
+          return [
+            240 + floor(p / 262144),
+            128 + mod(floor(p / 4096), 64),
+            128 + mod(floor(p / 64), 64),
+            128 + mod(p, 64),
+          ];
+        } else {
+          return c >= 56320 && c < 57344 && b >= 55296 && b < 56320
             ? ([] as number[])
             : c >= 55296 && c < 57344
               ? [-1]
               : [224 + floor(c / 4096), 128 + mod(floor(c / 64), 64), 128 + mod(c, 64)];
+        }
+      }
+    }
   };
   const bytes: number[] = _Array_flatMap(unit, _Array_range(0, _Str_length(s)));
   return _Array_contains(-1, bytes)
@@ -358,10 +364,10 @@ export const OwnTy = (ty: number[]): WasmFnTy => ({ _tag: "OwnTy", ty });
 export const TyIndex = (index: number): WasmFnTy => ({ _tag: "TyIndex", index });
 const slotsOf$ = (first: number, ids: number[]): Map<number, number> =>
   _Map_fromEntries(
-    map(
-      (ji: [number, number]) => (([j, i]: [number, number]) => _tuple(i, first + j))(ji),
-      indexed(ids),
-    ),
+    map((ji: [number, number]) => {
+      const [j, i] = ji;
+      return _tuple(i, first + j);
+    }, indexed(ids)),
   );
 /**
  * From each id to its function index, for ids whose functions are next to

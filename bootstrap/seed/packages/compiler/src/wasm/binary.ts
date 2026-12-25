@@ -48,19 +48,17 @@ const section$ = (id: number, content: number[]): number[] =>
 export const section: _Curry<[id: number, content: number[]], number[]> = _curry(2, section$);
 const nameSection: (entries: [number, string][]) => number[] = (entries: [number, string][]) => {
   const names: number[] = vec(
-    map(
-      (e: [number, string]) =>
-        (([index, name]: [number, string]) =>
-          concat(
-            uleb(index),
-            nameBytes(
-              ((_v) => (_v.length >= 2 ? (([stem]) => `${stem}#${show(index)}`)(_v) : name))(
-                _Str_split("#", name),
-              ),
-            ),
-          ))(e),
-      entries,
-    ),
+    map((e: [number, string]) => {
+      const [index, name] = e;
+      return concat(
+        uleb(index),
+        nameBytes(
+          ((_v) => (_v.length >= 2 ? (([stem]) => `${stem}#${show(index)}`)(_v) : name))(
+            _Str_split("#", name),
+          ),
+        ),
+      );
+    }, entries),
   );
   return section$(0, concat(concat(concat(nameBytes("name"), [1]), uleb(length(names))), names));
 };
@@ -132,31 +130,30 @@ export const encodeModule: <A, B, C>(
   const firstFn: number = length(m.imports);
   const fns = indexed(m.fns);
   const owned: [number, number[]][] = _Array_flatMap(
-    (jf: [number, { sig: WasmFnTy; body: number[]; name: string } & A]) =>
-      (([j, f]: [number, { sig: WasmFnTy; body: number[]; name: string } & A]) => {
-        const $match = f.sig;
-        switch ($match._tag) {
-          case "OwnTy": {
-            const { ty } = $match;
-            return [_tuple(j, ty)];
-          }
-          case "TyIndex": {
-            return [] as [number, number[]][];
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
+    (jf: [number, { sig: WasmFnTy; body: number[]; name: string } & A]) => {
+      const [j, f] = jf;
+      const $match = f.sig;
+      switch ($match._tag) {
+        case "OwnTy": {
+          const { ty } = $match;
+          return [_tuple(j, ty)];
         }
-      })(jf),
+        case "TyIndex": {
+          return [] as [number, number[]][];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    },
     fns,
   );
   const ownAt: Map<number, number> = _Map_fromEntries(
-    map(
-      (oj: [number, [number, number[]]]) =>
-        (([o, jt]: [number, [number, number[]]]) =>
-          (([j, ,]: [number, number[]]) => _tuple(j, o))(jt))(oj),
-      indexed(owned),
-    ),
+    map((oj: [number, [number, number[]]]) => {
+      const [o, jt] = oj;
+      const [j, ,] = jt;
+      return _tuple(j, o);
+    }, indexed(owned)),
   );
   const typeOf = _curry(2, (j: number, f) => {
     const $match = f.sig;
@@ -191,10 +188,10 @@ export const encodeModule: <A, B, C>(
                             structs === 0 ? ([] as number[][]) : [concat([78], vec(m.types))],
                             map((im: WasmImport) => im.ty, m.imports),
                           ),
-                          map(
-                            (jt: [number, number[]]) => (([, ty]: [number, number[]]) => ty)(jt),
-                            owned,
-                          ),
+                          map((jt: [number, number[]]) => {
+                            const [, ty] = jt;
+                            return ty;
+                          }, owned),
                         ),
                       ),
                     ),
@@ -206,15 +203,13 @@ export const encodeModule: <A, B, C>(
                         vec(
                           concat(
                             concat(
-                              map(
-                                (im: [number, WasmImport]) =>
-                                  (([i, x]: [number, WasmImport]) =>
-                                    concat(
-                                      concat(concat(strName(x.module), strName(x.name)), [0]),
-                                      uleb(structs + i),
-                                    ))(im),
-                                indexed(m.imports),
-                              ),
+                              map((im: [number, WasmImport]) => {
+                                const [i, x] = im;
+                                return concat(
+                                  concat(concat(strName(x.module), strName(x.name)), [0]),
+                                  uleb(structs + i),
+                                );
+                              }, indexed(m.imports)),
                               map(
                                 (v: string) =>
                                   concat(
@@ -250,12 +245,10 @@ export const encodeModule: <A, B, C>(
                 section$(
                   3,
                   vec(
-                    map(
-                      (jf: [number, { sig: WasmFnTy; body: number[]; name: string } & A]) =>
-                        (([j, f]: [number, { sig: WasmFnTy; body: number[]; name: string } & A]) =>
-                          uleb(typeOf(j, f)))(jf),
-                      fns,
-                    ),
+                    map((jf: [number, { sig: WasmFnTy; body: number[]; name: string } & A]) => {
+                      const [j, f] = jf;
+                      return uleb(typeOf(j, f));
+                    }, fns),
                   ),
                 ),
               ),
@@ -275,12 +268,10 @@ export const encodeModule: <A, B, C>(
             section$(
               7,
               vec(
-                map(
-                  (e: [string, number]) =>
-                    (([name, index]: [string, number]) =>
-                      concat(concat(nameBytes(name), [0]), uleb(index)))(e),
-                  m.exports,
-                ),
+                map((e: [string, number]) => {
+                  const [name, index] = e;
+                  return concat(concat(nameBytes(name), [0]), uleb(index));
+                }, m.exports),
               ),
             ),
           ),
@@ -296,12 +287,10 @@ export const encodeModule: <A, B, C>(
       ),
     ),
     nameSection(
-      map(
-        (jf: [number, { name: string; sig: WasmFnTy; body: number[] } & A]) =>
-          (([j, f]: [number, { name: string; sig: WasmFnTy; body: number[] } & A]) =>
-            _tuple(firstFn + j, f.name))(jf),
-        fns,
-      ),
+      map((jf: [number, { name: string; sig: WasmFnTy; body: number[] } & A]) => {
+        const [j, f] = jf;
+        return _tuple(firstFn + j, f.name);
+      }, fns),
     ),
   );
 };

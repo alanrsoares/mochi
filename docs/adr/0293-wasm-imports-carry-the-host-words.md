@@ -35,7 +35,12 @@ code that makes them from the answer of the host was missing.
 - A module or a name that is not in `hosts` is an error when the instance starts.
   It is not an `Err` of the program.
 - A `set` with a word on a Mochi record is a diagnostic. The host would write to a
-  copy of the record.
+  copy of the record. A `set_index` on a record or an array is a diagnostic too, with
+  or without a word. Before, it compiled and the program did not see the write.
+- An extern that is a value, not a function, is read when `wasmImports` runs. This is
+  before the first line of the program, also without a word. The JS backend reads a
+  global at the line of the extern, so a program that changes the global before that
+  line gets another value.
 - `meta` and `lazy` externs stay diagnostics: they belong to the JS module that
   holds them.
 

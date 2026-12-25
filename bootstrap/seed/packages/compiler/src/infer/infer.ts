@@ -232,8 +232,15 @@ const inferProgram$ = (
     variants: Map<string, VariantInfo>;
   },
   IErr[]
-> =>
-  (([ctx, st]: [
+> => {
+  const [ctx, st] = initialCtx(
+    stmts,
+    builtins,
+    namespaces,
+    open,
+    imports,
+    resolvePluginsDefault(plugins),
+  ) as [
     {
       env: Map<string, Scheme>;
       open: boolean;
@@ -269,89 +276,48 @@ const inferProgram$ = (
       scopeNames: string[];
     },
     St,
-  ]) =>
-    (([after, st1, errs]: [Ctx, St, IErr[]]) =>
-      (([st2, errs1]: [St, IErr[]]) => {
-        const errs2: IErr[] =
-          length(errs1) === 0 ? literalErrs(after, stmts, imports.reg, st2) : errs1;
-        const $match = errs2;
-        if ($match.length === 0) {
-          return Ok({
-            env: after.env,
-            types: zonkRecorded(st2),
-            stmts: applyMarks(stmts, st2.marks),
-            aliases: after.aliasMap,
-            letParams: resolveLetParams(st2),
-            variants: st2.variants,
-          }) as Result<
-            {
-              env: Map<string, Scheme>;
-              types: TypeAt[];
-              stmts: Stmt[];
-              aliases: Map<string, AliasInfo>;
-              letParams: TypeAt[];
-              variants: Map<string, VariantInfo>;
-            },
-            IErr[]
-          >;
-        }
-        return Err(errs2) as Result<
-          {
-            env: Map<string, Scheme>;
-            types: TypeAt[];
-            stmts: Stmt[];
-            aliases: Map<string, AliasInfo>;
-            letParams: TypeAt[];
-            variants: Map<string, VariantInfo>;
-          },
-          IErr[]
-        >;
-      })(inferExprStmtsFrom(after, stmts, st1, errs)))(
-      inferGroups(
-        ctx,
-        letGroups(filter(isLet, stmts)),
-        st,
-        sizedArrayErrs(stmts, imports, ctx.aliasMap),
-      ),
-    ))(
-    initialCtx(stmts, builtins, namespaces, open, imports, resolvePluginsDefault(plugins)) as [
+  ];
+  const [after, st1, errs] = inferGroups(
+    ctx,
+    letGroups(filter(isLet, stmts)),
+    st,
+    sizedArrayErrs(stmts, imports, ctx.aliasMap),
+  );
+  const [st2, errs1] = inferExprStmtsFrom(after, stmts, st1, errs);
+  const errs2: IErr[] = length(errs1) === 0 ? literalErrs(after, stmts, imports.reg, st2) : errs1;
+  const $match = errs2;
+  if ($match.length === 0) {
+    return Ok({
+      env: after.env,
+      types: zonkRecorded(st2),
+      stmts: applyMarks(stmts, st2.marks),
+      aliases: after.aliasMap,
+      letParams: resolveLetParams(st2),
+      variants: st2.variants,
+    }) as Result<
       {
         env: Map<string, Scheme>;
-        open: boolean;
-        ns: Map<string, Map<string, Scheme>>;
-        aliasMap: Map<string, AliasInfo>;
-        plugins: {
-          name: string;
-          parse: Option<
-            (
-              a: LocTok[],
-              b: number,
-              c: (a: LocTok[], b: number) => Result<[Expr, number], HookErr>,
-            ) => Result<Option<[Expr, number]>, HookErr>
-          >;
-          inferCall: Option<
-            (
-              a: Expr,
-              b: Expr[],
-              c: Option<string>,
-              d: St,
-              e: InferApi,
-            ) => Result<Option<[Ty, St]>, IErr>
-          >;
-          format: Option<(a: Expr) => Option<Expr>>;
-          formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
-          dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
-          bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
-        }[];
-        ops: Map<string, Scheme>;
-        loopStack: Ty[][];
-        letOwner: Map<string, SpanAt>;
-        localNames: Set<string>;
-        scopeNames: string[];
+        types: TypeAt[];
+        stmts: Stmt[];
+        aliases: Map<string, AliasInfo>;
+        letParams: TypeAt[];
+        variants: Map<string, VariantInfo>;
       },
-      St,
-    ],
-  );
+      IErr[]
+    >;
+  }
+  return Err(errs2) as Result<
+    {
+      env: Map<string, Scheme>;
+      types: TypeAt[];
+      stmts: Stmt[];
+      aliases: Map<string, AliasInfo>;
+      letParams: TypeAt[];
+      variants: Map<string, VariantInfo>;
+    },
+    IErr[]
+  >;
+};
 /**
  * Infer a module: `builtins` and `namespaces` are the prelude's types, `open`
  * lets an unbound name be a host global, and `plugins` is `None` for the

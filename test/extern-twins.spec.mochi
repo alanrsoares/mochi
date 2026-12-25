@@ -1,0 +1,94 @@
+// A call of an extern with all its arguments goes straight to the host, in JavaScript
+// (ADR 0294).
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, ts, valueOf } from "./support.mochi"
+
+let hypot = "extern far : number -> number -> number = global \"Math\" \"hypot\"\n"
+let imported = "extern far : number -> number -> number = \"./m\" \"hypot\"\n"
+
+testEach("an extern that only has complete calls is the host itself", [
+  {
+    src: "${imported}let r = far(3, 4)",
+    want: "import { hypot as far } from \"./m\";\nconst r = far(3, 4);"
+  },
+  {
+    src: "extern far : number -> number -> number = \"./m\" \"far\"\nlet r = 4 |> far(3)",
+    want: "import { far } from \"./m\";\nconst r = far(3, 4);"
+  },
+  {
+    src: "${hypot}let r = 3->far(4)",
+    want: "const far = globalThis[\"Math\"][\"hypot\"]?.bind(globalThis[\"Math\"]);\nconst r = far(3, 4);"
+  },
+  {
+    src: "extern add : number -> number -> number = curried \"./m\" \"add\"\nlet r = add(3, 4)",
+    want: "const add = ($a0, $a1) => $add($a0)($a1);"
+  },
+  {
+    src: "extern put : {} -> number -> number = set \"n\"\nlet f = o => put(o, 1)",
+    want: "const put = ($receiver, $value) => ($receiver[\"n\"] = $value);"
+  },
+  {
+    src: "extern at : [string] -> number -> Option<string> = nullable get_index\nlet r = at([\"a\"], 1)",
+    want: "const at = ($receiver, $key) => _opt($receiver[$key]);"
+  }
+], c =>
+  let out = js(c.src) in
+    do {
+      has(c.want, out);
+      lacks("_curry(", out)
+    })
+
+testEach("another use keeps the curried extern", [
+  { label: "a partial call", src: "let f = far(3)\nlet r = far(3, 4)" },
+  {
+    label: "a value",
+    src: "let r = [[3, 4]] |> map(p => far(3, 4))\nlet g = far"
+  }
+], c =>
+  let out = js("${imported}${c.src}") in
+    do {
+      has(
+        "import { hypot as $far } from \"./m\";\nconst far = _curry(2, $far);",
+        out
+      );
+      has("$far(3, 4)", out)
+    })
+
+test("an exported extern stays curried for other modules", () =>
+  has(
+    "const far = _curry(2, $far);\nexport { far };",
+    js("export ${imported}let r = far(3, 4)")
+  ))
+
+testEach("each way to call gives the same value", [
+  { src: "let r = far(3, 4)", want: 5 },
+  { src: "let r = far(3)(4)", want: 5 },
+  { src: "let f = far(3)\nlet r = f(4) + far(3, 4)", want: 10 },
+  { src: "let r = 4 |> far(3)", want: 5 },
+  { src: "let g = far\nlet r = g(3, 4)", want: 5 },
+  {
+    src: "let f = ($far: number) => $far + far(3, 4)\nlet r = f(1) + far(3)(4)",
+    want: 11
+  },
+  { src: "let far$ = 1\nlet r = far(3, 4) + far$", want: 6 },
+  { src: "let f = (far: number) => far + 1\nlet r = f(1) + far(3, 4)", want: 7 }
+], c => assertEq(c.want, valueOf("r", "${hypot}${c.src}")))
+
+test("a host that returns a function gets only its own arguments", () =>
+  has(
+    "const r = on(1, 2, undefined);",
+    js(
+      "extern on : number -> number -> () -> number = \"./m\" \"on\"\nlet r = on(1, 2, ())"
+    )
+  ))
+
+test("a method that takes no argument has no twin", () =>
+  has(
+    "const up = _curry(2, ($receiver) =>",
+    js(
+      "extern up : string -> () -> string = send \"up\"\nlet r = up(\"a\", ())"
+    )
+  ))
+
+test("TypeScript output calls the curried extern", () =>
+  has("_curry(2, ", ts("${imported}let r = far(3, 4)")))

@@ -240,20 +240,20 @@ const scrutineeRefs = (
  * `exprRefs` for the arrow of a lambda, without a `_curry` around it. The body is a
  * tail.
  */
-const lambdaRefs = (ctx: GCtx, params: LamParam[], body: Expr, acc: Set<string>): Set<string> =>
-  (([, cbody, fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) => {
-    const defaults: Expr[] = _Array_flatMap(
-      (g: { labs: LamParam[]; labVar: string }) => paramDefaults(g.labs),
-      fills,
-    );
-    const filled: Set<string> = someOf(
-      (g: { labs: LamParam[]; labVar: string }) => someOf(isOptionLabel, g.labs),
-      fills,
-    )
-      ? _Set_add("_opt", acc)
-      : acc;
-    return tailRefs(ctx, cbody, refsOf(ctx, defaults, filled));
-  })(collapseLambda(params, body));
+const lambdaRefs = (ctx: GCtx, params: LamParam[], body: Expr, acc: Set<string>): Set<string> => {
+  const [, cbody, fills] = collapseLambda(params, body);
+  const defaults: Expr[] = _Array_flatMap(
+    (g: { labs: LamParam[]; labVar: string }) => paramDefaults(g.labs),
+    fills,
+  );
+  const filled: Set<string> = someOf(
+    (g: { labs: LamParam[]; labVar: string }) => someOf(isOptionLabel, g.labs),
+    fills,
+  )
+    ? _Set_add("_opt", acc)
+    : acc;
+  return tailRefs(ctx, cbody, refsOf(ctx, defaults, filled));
+};
 const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = e;
   switch ($match._tag) {
@@ -305,13 +305,13 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ELambda": {
       const { params, body, span: sp } = $match;
-      return (([cparams, , ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-        lambdaRefs(
-          ctx,
-          params,
-          body,
-          curries(ctx, length(cparams), sp) ? _Set_add("_curry", acc) : acc,
-        ))(collapseLambda(params, body));
+      const [cparams, , ,] = collapseLambda(params, body);
+      return lambdaRefs(
+        ctx,
+        params,
+        body,
+        curries(ctx, length(cparams), sp) ? _Set_add("_curry", acc) : acc,
+      );
     }
     case "ELetIn": {
       const { value, body } = $match;
@@ -600,8 +600,8 @@ const moduleRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
           value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
         };
         if (eq(_Map_get(name, ctx.rawNames), Some(name) as Option<string>)) {
-          return (([, cbody, ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-            tailRefs(ctx, cbody, acc))(collapseLambda(params, body));
+          const [, cbody, ,] = collapseLambda(params, body);
+          return tailRefs(ctx, cbody, acc);
         }
       }
       if ($match._tag === "SLet") {

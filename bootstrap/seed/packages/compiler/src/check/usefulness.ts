@@ -1066,22 +1066,24 @@ const usefulStr = (
 };
 const usefulArr = (m: MP[][], col: MP[], width: number, reg: Registry, fuel: number): URes => {
   const shape: ArrShape = arrShapeOf(col);
-  return arrComplete(shape)
-    ? ((lens: number[]) =>
-        tryHeads(
-          m,
-          map((n: number) => HArr(n), lens),
-          lens,
-          [] as string[],
-          width,
-          reg,
-          fuel,
-          0,
-        ))(arrLengths(shape))
-    : prependWitness(
-        MArr(mWilds(arrMissingLen(shape, 0)), false),
-        useful(defaultM(m), width - 1, reg, fuel),
-      );
+  if (arrComplete(shape)) {
+    const lens: number[] = arrLengths(shape);
+    return tryHeads(
+      m,
+      map((n: number) => HArr(n), lens),
+      lens,
+      [] as string[],
+      width,
+      reg,
+      fuel,
+      0,
+    );
+  } else {
+    return prependWitness(
+      MArr(mWilds(arrMissingLen(shape, 0)), false),
+      useful(defaultM(m), width - 1, reg, fuel),
+    );
+  }
 };
 const showFields = (labels: string[], pats: MP[], i: number): string[] => {
   const $match = _Array_get(i, labels);

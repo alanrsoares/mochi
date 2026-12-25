@@ -1,6 +1,6 @@
 import type { Tok } from "../lexer/lexer";
 import type { CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty, VariantArm, VariantInfo } from "./types";
+import type { Row, St, Ty, VariantInfo } from "./types";
 import type { Doc } from "../doc/doc";
 import type { Registry } from "../ast/ctors";
 import type { AliasInfo, Scheme } from "./schemes";
@@ -198,10 +198,10 @@ const noteVariant: <A, B>(
     if ($match.length === 0) {
       return st;
     }
-    return (([arm, st1]: [VariantArm, St]) => ({
-      ...st1,
-      variants: _Map_set(name, { arms: [arm] }, st1.variants),
-    }))(variantArm(params, ctors, st, aliasMap));
+    {
+      const [arm, st1] = variantArm(params, ctors, st, aliasMap);
+      return { ...st1, variants: _Map_set(name, { arms: [arm] }, st1.variants) };
+    }
   },
 );
 /**
@@ -261,10 +261,8 @@ const registerCtorsFrom: <A, F>(
     }
     if ($match.length >= 1) {
       const [c, ...rest] = $match;
-      return (([sc, st1]: [Scheme, St]) =>
-        registerCtorsFrom(rest, typeName, params, aliasMap, _Map_set(c.name, sc, env), st1))(
-        ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St],
-      );
+      const [sc, st1] = ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St];
+      return registerCtorsFrom(rest, typeName, params, aliasMap, _Map_set(c.name, sc, env), st1);
     }
     throw new Error("non-exhaustive match");
   },
@@ -285,10 +283,9 @@ const registerUserCtorsFrom = (
     switch ($match$._tag) {
       case "SType": {
         const { name, params, ctors } = $match$;
-        return (([env1, st1]: [Map<string, Scheme>, St]) => {
-          const st2: St = noteVariant(name, params, ctors, aliasMap, st1);
-          return registerUserCtorsFrom(rest, aliasMap, env1, st2);
-        })(registerCtorsFrom(ctors, name, params, aliasMap, env, st));
+        const [env1, st1] = registerCtorsFrom(ctors, name, params, aliasMap, env, st);
+        const st2: St = noteVariant(name, params, ctors, aliasMap, st1);
+        return registerUserCtorsFrom(rest, aliasMap, env1, st2);
       }
       default: {
         return registerUserCtorsFrom(rest, aliasMap, env, st);
@@ -320,17 +317,19 @@ const registerBuiltinCtorGroup: <A, F>(
     }
     if ($match.length >= 1) {
       const [c, ...rest] = $match;
-      return _Map_has(c.name, env)
-        ? registerBuiltinCtorGroup(rest, typeName, params, aliasMap, env, st)
-        : (([sc, st1]: [Scheme, St]) =>
-            registerBuiltinCtorGroup(
-              rest,
-              typeName,
-              params,
-              aliasMap,
-              _Map_set(c.name, sc, env),
-              st1,
-            ))(ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St]);
+      if (_Map_has(c.name, env)) {
+        return registerBuiltinCtorGroup(rest, typeName, params, aliasMap, env, st);
+      } else {
+        const [sc, st1] = ctorScheme(typeName, params, c, st, aliasMap) as [Scheme, St];
+        return registerBuiltinCtorGroup(
+          rest,
+          typeName,
+          params,
+          aliasMap,
+          _Map_set(c.name, sc, env),
+          st1,
+        );
+      }
     }
     throw new Error("non-exhaustive match");
   },
@@ -362,10 +361,8 @@ const registerBuiltinCtorsFrom: <A, F, G>(
     }
     if ($match.length >= 1) {
       const [d, ...rest] = $match;
-      return (([env1, st1]: [Map<A, Scheme>, St]) =>
-        registerBuiltinCtorsFrom(rest, aliasMap, env1, st1))(
-        registerBuiltinCtorGroup(d.ctors, d.name, d.params, aliasMap, env, st),
-      );
+      const [env1, st1] = registerBuiltinCtorGroup(d.ctors, d.name, d.params, aliasMap, env, st);
+      return registerBuiltinCtorsFrom(rest, aliasMap, env1, st1);
     }
     throw new Error("non-exhaustive match");
   },
@@ -386,23 +383,27 @@ const registerExternsFrom = (
     switch ($match$._tag) {
       case "SExtern": {
         const { name, nameSpan, params, typeExpr, doc } = $match$;
-        return (([vars, st0]: [Map<string, Ty>, St]) =>
-          (([t, , st1]: [Ty, Map<string, Ty>, St]) => {
-            const sc: Scheme = generalize(closedScope, t, st1, false);
-            return registerExternsFrom(
-              rest,
-              aliasMap,
-              _Map_set(name, sc, env),
-              recordBinder(nameSpan, sc.ty, "extern", name, doc, st1),
-            );
-          })(typeExprToType(typeExpr, vars, st0, aliasMap, _Set_fromArray([] as string[]))))(
-          reduce(
-            _curry(2, ([vs, s]: [Map<string, Ty>, St], param: string) =>
-              (([v, s1]: [Ty, St]) => _tuple(_Map_set(param, v, vs), s1))(freshVar(s)),
-            ),
-            _tuple(new Map<string, Ty>(), st),
-            params,
-          ),
+        const [vars, st0] = reduce(
+          _curry(2, ([vs, s]: [Map<string, Ty>, St], param: string) => {
+            const [v, s1] = freshVar(s);
+            return _tuple(_Map_set(param, v, vs), s1);
+          }),
+          _tuple(new Map<string, Ty>(), st),
+          params,
+        );
+        const [t, , st1] = typeExprToType(
+          typeExpr,
+          vars,
+          st0,
+          aliasMap,
+          _Set_fromArray([] as string[]),
+        );
+        const sc: Scheme = generalize(closedScope, t, st1, false);
+        return registerExternsFrom(
+          rest,
+          aliasMap,
+          _Map_set(name, sc, env),
+          recordBinder(nameSpan, sc.ty, "extern", name, doc, st1),
         );
       }
       default: {
@@ -827,31 +828,28 @@ const initialCtx$ = (
   const st0: St = mkSt(1000);
   const ops: Map<string, Scheme> = seedBuiltins(builtins, st0);
   const aliasMap: Map<string, AliasInfo> = scopeAliases(stmts, imports.quals, imports.named);
-  return (([env1, st1]: [Map<string, Scheme>, St]) =>
-    (([env2, st2]: [Map<string, Scheme>, St]) =>
-      (([env3, st3]: [Map<string, Scheme>, St]) => {
-        const localNames: Set<string> = localBinderNames(stmts);
-        return _tuple(
-          {
-            env: seedImportsFrom(_Map_keys(imports.values), imports.values, env3),
-            open: open,
-            ns: seedNsImports(imports.namespaces, seedNs(namespaces, st0)),
-            aliasMap: aliasMap,
-            plugins: plugins,
-            ops: ops,
-            loopStack: [] as Ty[][],
-            letOwner: new Map<string, { end: number; start: number }>(),
-            localNames: localNames,
-            scopeNames: _Set_toArray(localNames),
-          },
-          {
-            ...st3,
-            variants: mergeVariantFrom(_Map_keys(imports.variants), imports.variants, st3.variants),
-          },
-        );
-      })(registerExternsFrom(stmts, aliasMap, env2, st2)))(
-      registerBuiltinCtorsFrom(builtinDeclsFor(stmts), aliasMap, env1, st1),
-    ))(registerUserCtorsFrom(stmts, aliasMap, ops, st0));
+  const [env1, st1] = registerUserCtorsFrom(stmts, aliasMap, ops, st0);
+  const [env2, st2] = registerBuiltinCtorsFrom(builtinDeclsFor(stmts), aliasMap, env1, st1);
+  const [env3, st3] = registerExternsFrom(stmts, aliasMap, env2, st2);
+  const localNames: Set<string> = localBinderNames(stmts);
+  return _tuple(
+    {
+      env: seedImportsFrom(_Map_keys(imports.values), imports.values, env3),
+      open: open,
+      ns: seedNsImports(imports.namespaces, seedNs(namespaces, st0)),
+      aliasMap: aliasMap,
+      plugins: plugins,
+      ops: ops,
+      loopStack: [] as Ty[][],
+      letOwner: new Map<string, { end: number; start: number }>(),
+      localNames: localNames,
+      scopeNames: _Set_toArray(localNames),
+    },
+    {
+      ...st3,
+      variants: mergeVariantFrom(_Map_keys(imports.variants), imports.variants, st3.variants),
+    },
+  );
 };
 /**
  * The context and the state in which the module's `let`s are inferred.

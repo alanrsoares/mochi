@@ -653,16 +653,16 @@ const initParts: <A>(
         return both(
           acc,
           placed,
-          _curry(2, (_: WasmGen[], p: [WasmGen[], WasmGen, WasmGen]) =>
-            (([before, into, b]: [WasmGen[], WasmGen, WasmGen]) =>
-              concat(before, [
-                {
-                  code: concat(concat(concat(into.code, b.code), [36]), uleb(g.index)),
-                  rep: RNever as WasmRep,
-                  extra: b.extra,
-                },
-              ]))(p),
-          ),
+          _curry(2, (_: WasmGen[], p: [WasmGen[], WasmGen, WasmGen]) => {
+            const [before, into, b] = p;
+            return concat(before, [
+              {
+                code: concat(concat(concat(into.code, b.code), [36]), uleb(g.index)),
+                rep: RNever as WasmRep,
+                extra: b.extra,
+              },
+            ]);
+          }),
         );
       }),
       Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>,
@@ -683,7 +683,10 @@ const earlyReads = (
         _tuple(
           f.name,
           map(
-            (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+            (r: [string, SpanAt]) => {
+              const [n, ,] = r;
+              return n;
+            },
             freeRefs(f.body, _Set_fromArray(f.params)),
           ),
         ),
@@ -691,79 +694,79 @@ const earlyReads = (
     ),
   );
   const isGlobal: Set<string> = _Set_fromArray(map((g: WasmGlobal) => g.name, globals));
-  return _Array_flatMap(
-    (ig: [number, WasmGlobal]) =>
-      (([i, g]: [number, WasmGlobal]) => {
-        const later: Set<string> = _Set_fromArray(
-          map((x: WasmGlobal) => x.name, _Array_drop(i, globals)),
+  return _Array_flatMap((ig: [number, WasmGlobal]) => {
+    const [i, g] = ig;
+    const later: Set<string> = _Set_fromArray(
+      map((x: WasmGlobal) => x.name, _Array_drop(i, globals)),
+    );
+    const reached: Set<string> = (() => {
+      let todo: string[] = map(
+        (r: [string, SpanAt]) => {
+          const [n, ,] = r;
+          return n;
+        },
+        freeRefs(g.body, new Set<string>()),
+      );
+      let seen: Set<string> = new Set<string>();
+      while (true) {
+        const _step = ((_v) =>
+          _v.length === 0
+            ? _done(seen)
+            : _v.length >= 1
+              ? (([n, ...rest]) =>
+                  _Set_has(n, seen)
+                    ? _recur(rest, seen)
+                    : _recur(
+                        concat(rest, _Option_unwrapOr([] as string[], _Map_get(n, refsOf))),
+                        _Set_add(n, seen),
+                      ))(_v)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(todo);
+        if (_step._tag === "recur") {
+          [todo, seen] = _step.args;
+          continue;
+        }
+        return _step.value;
+      }
+    })();
+    const here: number = _Option_unwrapOr(-1, placeOf(g.name));
+    const laterFn: (a: string) => boolean = (n: string) =>
+      _Set_has(n, isFn) && _Option_exists((p: number) => p > here, placeOf(n));
+    const $match = _Array_head(
+      filter((n: string) => _Set_has(n, isGlobal) && _Set_has(n, later), _Set_toArray(reached)),
+    );
+    switch ($match._tag) {
+      case "Some": {
+        const { value: n } = $match;
+        return unsupportedAt(
+          `top-level value '${g.name}' that reads '${n}' before it is set`,
+          g.sp,
         );
-        const reached: Set<string> = (() => {
-          let todo: string[] = map(
-            (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-            freeRefs(g.body, new Set<string>()),
-          );
-          let seen: Set<string> = new Set<string>();
-          while (true) {
-            const _step = ((_v) =>
-              _v.length === 0
-                ? _done(seen)
-                : _v.length >= 1
-                  ? (([n, ...rest]) =>
-                      _Set_has(n, seen)
-                        ? _recur(rest, seen)
-                        : _recur(
-                            concat(rest, _Option_unwrapOr([] as string[], _Map_get(n, refsOf))),
-                            _Set_add(n, seen),
-                          ))(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(todo);
-            if (_step._tag === "recur") {
-              [todo, seen] = _step.args;
-              continue;
-            }
-            return _step.value;
-          }
-        })();
-        const here: number = _Option_unwrapOr(-1, placeOf(g.name));
-        const laterFn: (a: string) => boolean = (n: string) =>
-          _Set_has(n, isFn) && _Option_exists((p: number) => p > here, placeOf(n));
-        const $match = _Array_head(
-          filter((n: string) => _Set_has(n, isGlobal) && _Set_has(n, later), _Set_toArray(reached)),
-        );
-        switch ($match._tag) {
+      }
+      case "None": {
+        const $match$ = _Array_head(filter(laterFn, _Set_toArray(reached)));
+        switch ($match$._tag) {
           case "Some": {
-            const { value: n } = $match;
+            const { value: n } = $match$;
             return unsupportedAt(
-              `top-level value '${g.name}' that reads '${n}' before it is set`,
+              `top-level value '${g.name}' that reaches '${_Option_unwrapOr(n, _Array_head(_Str_split("#", n)))}' before it is defined`,
               g.sp,
             );
           }
           case "None": {
-            const $match$ = _Array_head(filter(laterFn, _Set_toArray(reached)));
-            switch ($match$._tag) {
-              case "Some": {
-                const { value: n } = $match$;
-                return unsupportedAt(
-                  `top-level value '${g.name}' that reaches '${_Option_unwrapOr(n, _Array_head(_Str_split("#", n)))}' before it is defined`,
-                  g.sp,
-                );
-              }
-              case "None": {
-                return [] as HookErr[];
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
+            return [] as HookErr[];
           }
           default: {
             throw new Error("non-exhaustive match");
           }
         }
-      })(ig),
-    indexed(globals),
-  );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, indexed(globals));
 };
 const tableOf: <A, B>(fns: ({ name: A } & B)[]) => Map<A, { name: A } & B> = <A, B>(
   fns: ({ name: A } & B)[],
@@ -952,16 +955,17 @@ const stringsOf: <A, B, C>(
     );
     return {
       names: _Array_dedupe(
-        map((ls: [string, SpanAt]) => (([v, ,]: [string, SpanAt]) => v)(ls), lits),
+        map((ls: [string, SpanAt]) => {
+          const [v, ,] = ls;
+          return v;
+        }, lits),
       ),
-      errs: _Array_flatMap(
-        (ls: [string, SpanAt]) =>
-          (([v, sp]: [string, SpanAt]) =>
-            _Option_isSome(utf8(v))
-              ? ([] as HookErr[])
-              : unsupportedAt("string literal with a lone surrogate", sp))(ls),
-        lits,
-      ),
+      errs: _Array_flatMap((ls: [string, SpanAt]) => {
+        const [v, sp] = ls;
+        return _Option_isSome(utf8(v))
+          ? ([] as HookErr[])
+          : unsupportedAt("string literal with a lone surrogate", sp);
+      }, lits),
       used: length(lits) > 0 || _Array_some(hasStr, low.types) || inStruct,
     };
   },
@@ -1121,36 +1125,30 @@ const fnDefs: <A, B>(
 ) => { name: string; sig: WasmFnTy; body: A }[] = _curry(
   2,
   <A, B>(fns: WasmFn[], bodies: Result<A, B>[]) =>
-    _Array_flatMap(
-      (jf: [number, WasmFn]) =>
-        (([j, f]: [number, WasmFn]) => {
-          const $match = _Array_get(j, bodies);
-          if ($match._tag === "Some" && $match.value._tag === "Ok") {
-            const {
-              value: { value: body },
-            } = $match as Extract<Option<Result<A, B>>, { _tag: "Some" }> & {
-              value: Extract<
-                Extract<Option<Result<A, B>>, { _tag: "Some" }>["value"],
-                { _tag: "Ok" }
-              >;
-            };
-            return [
-              {
-                name: f.name,
-                sig: OwnTy(
-                  concat(
-                    concat(concat([96], vec(map(valType, f.sig.params))), [1]),
-                    valType(f.sig.result),
-                  ),
-                ),
-                body: body,
-              },
-            ];
-          }
-          return [] as { name: string; sig: WasmFnTy; body: A }[];
-        })(jf),
-      indexed(fns),
-    ),
+    _Array_flatMap((jf: [number, WasmFn]) => {
+      const [j, f] = jf;
+      const $match = _Array_get(j, bodies);
+      if ($match._tag === "Some" && $match.value._tag === "Ok") {
+        const {
+          value: { value: body },
+        } = $match as Extract<Option<Result<A, B>>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Result<A, B>>, { _tag: "Some" }>["value"], { _tag: "Ok" }>;
+        };
+        return [
+          {
+            name: f.name,
+            sig: OwnTy(
+              concat(
+                concat(concat([96], vec(map(valType, f.sig.params))), [1]),
+                valType(f.sig.result),
+              ),
+            ),
+            body: body,
+          },
+        ];
+      }
+      return [] as { name: string; sig: WasmFnTy; body: A }[];
+    }, indexed(fns)),
 );
 const emitWasm$ = (
   stmts: Stmt[],
@@ -1249,15 +1247,15 @@ const emitWasm$ = (
   });
   const imports: WasmImport[] = concat(
     host,
-    map(
-      (ni: [string, WasmImport]) => (([, i]: [string, WasmImport]) => i)(ni),
-      externImports(ext.ok),
-    ),
+    map((ni: [string, WasmImport]) => {
+      const [, i] = ni;
+      return i;
+    }, externImports(ext.ok)),
   );
-  const vals: WasmImport[] = map(
-    (nv: [string, WasmImport]) => (([, v]: [string, WasmImport]) => v)(nv),
-    externVals(ext.ok),
-  );
+  const vals: WasmImport[] = map((nv: [string, WasmImport]) => {
+    const [, v] = nv;
+    return v;
+  }, externVals(ext.ok));
   const firstFn: number = length(imports);
   const user: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
     collectFns(
@@ -1281,11 +1279,10 @@ const emitWasm$ = (
       new Set<string>(),
     );
   const firstGlobal: number = length(strs.names) + length(vals);
-  const globals: WasmGlobal[] = map(
-    (ig: [number, WasmGlobal]) =>
-      (([i, g]: [number, WasmGlobal]) => ({ ...g, index: firstGlobal + i }))(ig),
-    indexed(user.globals),
-  );
+  const globals: WasmGlobal[] = map((ig: [number, WasmGlobal]) => {
+    const [i, g] = ig;
+    return { ...g, index: firstGlobal + i };
+  }, indexed(user.globals));
   const firstStub: number = firstHelper + length(helpers.fns);
   const made: { stubs: WasmStub[]; errs: HookErr[] } = stubsOf(
     user.fns,
@@ -1314,16 +1311,16 @@ const emitWasm$ = (
   const shows: Map<number, number> = slotsOf(firstShow, showIds);
   const bnd: WasmBnd = {
     imports: _Map_fromEntries(
-      map(
-        (im: [number, WasmImport]) => (([i, m]: [number, WasmImport]) => _tuple(m.name, i))(im),
-        indexed(host),
-      ),
+      map((im: [number, WasmImport]) => {
+        const [i, m] = im;
+        return _tuple(m.name, i);
+      }, indexed(host)),
     ),
     strs: _Map_fromEntries(
-      map(
-        (iv: [number, string]) => (([i, v]: [number, string]) => _tuple(v, i))(iv),
-        indexed(strs.names),
-      ),
+      map((iv: [number, string]) => {
+        const [i, v] = iv;
+        return _tuple(v, i);
+      }, indexed(strs.names)),
     ),
     toJs: slots.toJs,
     fromJs: slots.fromJs,
@@ -1400,11 +1397,10 @@ const emitWasm$ = (
           concat(
             p.code,
             flat(
-              map(
-                (jp: [number, WasmGen]) =>
-                  (([j, ,]: [number, WasmGen]) => concat([16], uleb(slots.next + j)))(jp),
-                indexed(laterParts),
-              ),
+              map((jp: [number, WasmGen]) => {
+                const [j, ,] = jp;
+                return concat([16], uleb(slots.next + j));
+              }, indexed(laterParts)),
             ),
           ),
         ),
@@ -1474,15 +1470,14 @@ const emitWasm$ = (
             ),
             crossFns(cross, user.fns, tys, bnd),
           ),
-          map(
-            (jp: [number, WasmGen]) =>
-              (([j, p]: [number, WasmGen]) => ({
-                name: `__wasm_init${show(j + 1)}`,
-                sig: OwnTy([96, 0, 0]),
-                body: entry(p.extra, p.code),
-              }))(jp),
-            indexed(laterParts),
-          ),
+          map((jp: [number, WasmGen]) => {
+            const [j, p] = jp;
+            return {
+              name: `__wasm_init${show(j + 1)}`,
+              sig: OwnTy([96, 0, 0]),
+              body: entry(p.extra, p.code),
+            };
+          }, indexed(laterParts)),
         ),
         globals: map((g: WasmGlobal) => g.rep, globals),
         exports: concat(

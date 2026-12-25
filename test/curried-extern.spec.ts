@@ -18,24 +18,25 @@ const FLAT = 'extern add : number -> number -> number = "./m" "add"\n';
 const CURRIED = 'extern add : number -> number -> number = curried "./m" "add"\n';
 
 // `stripImports` drops the import line, so the host is injected under the name
-// the emit expects — an arity-≥2 extern binds it as `$name`.
+// the emit expects: `$name`, or `name` for a flat host that only has complete calls
+// (ADR 0294).
 const hosts = async () => ({
   match: (await import("@onrails/pattern")).match,
   $add: undefined as unknown,
 });
 
 test("a flat host keeps the direct _curry bridge", () => {
-  expect(js(FLAT)).toContain("const add = _curry(2, $add);");
+  expect(js(`export ${FLAT}`)).toContain("const add = _curry(2, $add);");
 });
 
 test("a curried host is applied one argument at a time", () => {
-  expect(js(CURRIED)).toContain("const add = _curry(2, ($a0, $a1) => $add($a0)($a1));");
+  expect(js(CURRIED)).toContain("const add = ($a0, $a1) => $add($a0)($a1);");
 });
 
 test("a curried default host is applied one argument at a time", () => {
   const out = js('extern add : number -> number -> number = curried "./m" "default"\n');
   expect(out).toContain('import { default as $add } from "./m";');
-  expect(out).toContain("const add = _curry(2, ($a0, $a1) => $add($a0)($a1));");
+  expect(out).toContain("const add = ($a0, $a1) => $add($a0)($a1);");
 });
 
 test("a curried default host with one argument in each call has no wrapper", () => {
@@ -46,7 +47,7 @@ test("a curried default host with one argument in each call has no wrapper", () 
 
 test("arity 3 nests the applications", () => {
   const src = 'extern f : a -> b -> c -> d = curried "./m" "f"\n';
-  expect(js(src)).toContain("_curry(3, ($a0, $a1, $a2) => $f($a0)($a1)($a2));");
+  expect(js(src)).toContain("const f = ($a0, $a1, $a2) => $f($a0)($a1)($a2);");
 });
 
 test("below arity 2 the two host shapes coincide — plain import", () => {
@@ -71,9 +72,11 @@ test("a curried host serves every mochi call shape", async () => {
 });
 
 test("a flat host still serves every mochi call shape", async () => {
-  const g = { ...(await hosts()), $add: (a: number, b: number) => a + b };
-  expect(compileAndEval(`${FLAT}let r = add(1, 2)`, "r", g)).toBe(3);
-  expect(compileAndEval(`${FLAT}let r = add(1)(2)`, "r", g)).toBe(3);
+  const add = (a: number, b: number) => a + b;
+  expect(compileAndEval(`${FLAT}let r = add(1, 2)`, "r", { ...(await hosts()), add })).toBe(3);
+  expect(compileAndEval(`${FLAT}let r = add(1)(2)`, "r", { ...(await hosts()), $add: add })).toBe(
+    3,
+  );
 });
 
 test("the formatter round-trips the convention", () => {

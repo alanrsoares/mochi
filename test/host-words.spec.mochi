@@ -97,7 +97,7 @@ testTask(
 testEach("the emitted host", [
   (
     "extern a : D -> string -> Option<E> = nullable send \"q\"",
-    "const a = _curry(2, ($receiver, $a0) => _opt($receiver[\"q\"]($a0)));"
+    "($receiver, $a0) => _opt($receiver[\"q\"]($a0))"
   ),
   (
     "extern a : Result<S, HostError> = try global \"localStorage\"",

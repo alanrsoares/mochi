@@ -316,38 +316,38 @@ const callD = (
   args: Expr[],
   origin: Option<string>,
   asCallee: boolean,
-): Doc =>
-  (([docs, led]: [Doc[], boolean]) => {
-    const ownLines: () => Doc = () => cat([fnD, bracketed("(", ")", docs)]);
-    if (led) {
-      return ownLines();
-    } else {
-      const $match = args;
-      if ($match.length === 1 && $match[0]._tag === "ETuple") {
-        return group(cat([fnD, txt("("), ...docs, txt(")")]));
+): Doc => {
+  const [docs, led] = argDocs(ctx, args, origin);
+  const ownLines: () => Doc = () => cat([fnD, bracketed("(", ")", docs)]);
+  if (led) {
+    return ownLines();
+  } else {
+    const $match = args;
+    if ($match.length === 1 && $match[0]._tag === "ETuple") {
+      return group(cat([fnD, txt("("), ...docs, txt(")")]));
+    }
+    const $match$ = lastArgOf(ctx, args);
+    switch ($match$._tag) {
+      case "LaOther": {
+        return ownLines();
       }
-      const $match$ = lastArgOf(ctx, args);
-      switch ($match$._tag) {
-        case "LaOther": {
-          return ownLines();
-        }
-        case "LaLambda": {
-          const { _0: braces } = $match$;
-          return group(
-            cat([
-              fnD,
-              txt("("),
-              join(txt(", "), docs),
-              braces || !asCallee ? txt(")") : cat([softline, txt(")")]),
-            ]),
-          );
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
+      case "LaLambda": {
+        const { _0: braces } = $match$;
+        return group(
+          cat([
+            fnD,
+            txt("("),
+            join(txt(", "), docs),
+            braces || !asCallee ? txt(")") : cat([softline, txt(")")]),
+          ]),
+        );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
       }
     }
-  })(argDocs(ctx, args, origin));
+  }
+};
 /**
  * A callee, without its comments. One that is itself a plain call lays out as
  * a call; any other origin is a plugin's, which lays its own calls out.

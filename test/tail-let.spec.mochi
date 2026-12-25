@@ -1,0 +1,96 @@
+// At the end of a function, a `let` or a `loop` in a branch of a ternary prints as
+// statements, and `let (a, b) = v` is a `const` (ADR 0295).
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, ts, valueOf } from "./support.mochi"
+
+testEach("the end of a function has no closure for a name", [
+  {
+    src: "let f = (n: number) => n > 0 ? let m = n * 2 in m + m : n",
+    want: "if ((n > 0)) { const m = (n * 2); return (m + m); } else {  return n; }"
+  },
+  {
+    src: "let f = (n: number) => let (a, b) = (n, 1) in a + b",
+    want: "{ const [a, b] = [n, 1]; return (a + b); }"
+  },
+  {
+    src: "let f = (n: number) => n > 0 ? let (a, _) = (n, 1) in a : n",
+    want: "const [a, ,] = [n, 1]; return a;"
+  },
+  {
+    src: "let f = (p: { a: number, b: number }) => (({ a, b }) => a + b)(p)",
+    want: "const { a, b } = p; return (a + b);"
+  }
+], c =>
+  let out = js(c.src) in
+    do {
+      has(c.want, out);
+      lacks(")(", out)
+    })
+
+test("a loop in a branch needs no function", () =>
+  lacks(
+    "(() =>",
+    js(
+      "let f = (n: number) => n > 0 ? loop (i = 0) { i > n ? i : recur(i + 1) } : n"
+    )
+  ))
+
+test("a value in the middle of an expression is still a call", () =>
+  has(
+    "1 + ((m) => (m * m))(n)",
+    js("let f = (n: number) => 1 + (let m = n in m * m)")
+  ))
+
+testEach("a name that hides another one keeps its own value", [
+  {
+    label: "the value reads the outer name",
+    src: "let f = (x: number) => x > 0 ? let x = x + 1 in x * 10 : x\nlet r = [f(1), f(0)]",
+    want: [20, 0]
+  },
+  {
+    label: "a tuple reads the names that it hides",
+    src: "let f = (a: number, b: number) => let (a, b) = (b, a) in a * 10 + b\nlet r = [f(1, 2)]",
+    want: [21]
+  },
+  {
+    label: "a second tuple binds a name again",
+    src: "let f = (n: number) => let (a, b) = (n, 1) in let (b, c) = (a + b, 5) in a + b * c\nlet r = [f(2)]",
+    want: [17]
+  },
+  {
+    label: "an earlier value reads a name that a later tuple hides",
+    src: "let k = 7\nlet f = (n: number) => let m = k + n in let (k, j) = (m, 1) in k + j\nlet r = [f(1), k]",
+    want: [9, 7]
+  },
+  {
+    label: "a lambda before the tuple reads the outer name",
+    src: "let k = 7\nlet f = (n: number) => let g = () => k in let (k, j) = (n, 1) in g() + k + j\nlet r = [f(1)]",
+    want: [9]
+  },
+  {
+    label: "a lambda after the tuple reads the inner name",
+    src: "let k = 7\nlet f = (n: number) => let (k, j) = (n, 1) in let g = () => k in g() + j\nlet r = [f(1)]",
+    want: [2]
+  },
+  {
+    label: "an arm binds the name of the matched value",
+    src: "let f = (o: Option<number>, c: bool) => switch o {\n  | Some(n) => c ? let (o, p) = (n, 1) in o + p : n\n  | _ => let (o, p) = (3, 4) in o + p\n}\nlet r = [f(Some(1), true), f(Some(1), false), f(None, true)]",
+    want: [2, 1, 7]
+  },
+  {
+    label: "each branch has its own names",
+    src: "let f = (c: bool) => c ? let (a, b) = (1, 2) in a + b : let (b, a) = (5, 3) in b - a\nlet r = [f(true), f(false)]",
+    want: [3, 2]
+  },
+  {
+    label: "a hole does not bind",
+    src: "let f = (n: number) => let (_, a) = (1, n) in let (_, b) = (2, a) in b\nlet r = [f(4)]",
+    want: [4]
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+test("TypeScript output has the same const", () =>
+  has(
+    "const [a, b] = _tuple(n, 1); return (a + b);",
+    ts("let f = (n: number) => let (a, b) = (n, 1) in a + b")
+  ))
