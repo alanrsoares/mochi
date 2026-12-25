@@ -9,6 +9,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import {
+  binders,
   freeRefs,
   groupLambda,
   localGroup,
@@ -18,6 +19,7 @@ import {
 import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan, patSpan, spanKey } from "../ast/spans.mochi"
 import { children, unblocked } from "../ast/walk.mochi"
+import { hasRecur } from "../codegen/loops.mochi"
 import { showType, takeArrows } from "../infer/types.mochi"
 import * as Types from "../infer/types.mochi"
 import { applyTy, matchTy } from "../wasm/mono.mochi"
@@ -1068,25 +1070,114 @@ let evalInto = (e, sink: GlslSink, cx: GlslCtx, st: Glsl.GlslState) => switch e 
   | _ => let r = evalCode(e, cx, st) in finish(r.v, sink, r.st)
 }
 
+// A parameter that counts 1 up from the whole number `start`. The loop always ends when it
+// is `end`, or before.
+type GlslCounter = { name: string, start: number, end: number }
+
+// GLSL promises 16 bits for an `int` without a precision.
+let maxCount = 32766
+
+let isCount = (n: number) => n == floor(n) && n >= 0 && n <= maxCount
+
+// The `recur`s of this loop. One in a nested loop belongs to that loop.
+let recursOf = e => switch e {
+  | Ast.ERecur(args, _) => [args]
+  | Ast.ELoop(_, _, _) => []
+  | _ => children(e) |> Array.flatMap(recursOf)
+}
+
+let addsOne = (name, e) => switch e {
+  | Ast.ECall(Ast.ERef("add", _), [Ast.ERef(n, _), Ast.ENum(1, _, _)], Some("op"), _) => n == name
+  | _ => false
+}
+
+// A value of `name` for which `cond` is true.
+let endIn = (name, cond) => switch cond {
+  | Ast.ECall(Ast.ERef("or", _), [a, b], Some("op"), _) => switch endIn(name, a) {
+      | Some(end_) => Some(end_)
+      | None => endIn(name, b)
+    }
+  | Ast.ECall(Ast.ERef(op, _), [Ast.ERef(n, _), Ast.ENum(end_, _, _)], Some("op"), _) when n == name && isCount(end_) => op == "eq" || op == "gte"
+      ? Some(end_)
+      : op == "gt"
+      ? Some(end_ + 1)
+      : None
+  | _ => None
+}
+
+// The value of `name` that ends the loop: `i == 4 ? … : recur(…)`, or a `switch` on
+// `Array.get(i, items)` with `recur` only for `Some`.
+let endOf = (name, body, cx: GlslCtx, st) => switch unblocked(body) {
+  | Ast.ETernary(cond, done, _, _) when !hasRecur(done) => endIn(name, cond)
+  | Ast.EMatch(Ast.ECall(fn, [Ast.ERef(n, _), items], None, _), arms, _) when n == name && Array.every(a => isSome(a.pattern) || !hasRecur(a.body), arms) => switch (evalExpr(fn, cx, st).v, evalExpr(items, cx, st).v) {
+      | (GlslBuiltin("Array.get", false), GlslArray(_, size)) => Some(size)
+      | _ => None
+    }
+  | _ => None
+}
+
+let isSome = p => switch p { | Ast.PCtor("Some", _, _, _) => true | _ => false }
+
+let counterOf = (params: [Ast.LoopParam], body, cx: GlslCtx, st) =>
+  let recurs = recursOf(body) in
+  // A pattern can give the name of a parameter another meaning.
+  let inner = binders(body) in
+    params
+      |> Array.mapIndexed((p, i) => switch p.init {
+        | Ast.ENum(start, _, _) when isCount(start) && !Array.contains(p.name, inner) && Array.every(args => Array.get(i, args) |> Option.mapOr(false, e => addsOne(p.name, e)), recurs) => endOf(
+            p.name,
+            body,
+            cx,
+            st
+          )
+            |> Option.flatMap(end_ =>
+              start <= end_ ? Some({ name: p.name, start, end: end_ }) : None)
+        | _ => None
+      })
+      |> Array.find(Option.isSome)
+      |> Option.flatMap(c => c)
+
+// A loop with a counter is a `for` with an `int` and a constant end. ANGLE gives each other
+// loop a side effect on Metal, and then the GPU compiler cannot unroll it (ADR 0289).
 let evalLoop = (params: [Ast.LoopParam], body, sink: GlslSink, cx: GlslCtx, sp, st) =>
+  let counter = counterOf(params, body, cx, st) in
   let start = params
     |> Array.reduce(
-      (acc, p) =>
-        let r = evalCode(p.init, { ...cx, hint: p.name }, acc.st) in
-        let local = declare(
-          r.v,
-          p.name,
-          typeAt(cx, p.nameSpan),
-          p.nameSpan,
-          cx,
-          r.st
-        ) in
-          {
-            cx: bind(p.name, local.v, acc.cx),
-            names: Array.append(textOf(local.v), acc.names),
-            st: local.st
-          },
-      { cx, names: [], st }
+      (acc, p) => switch counter {
+        | Some(c) when c.name == p.name => let count = newLocal(
+            "count",
+            acc.st
+          ) in
+          let local = newLocal(p.name, count.st) in
+          let v = pathCode(local.name, 2) in
+            {
+              cx: bind(p.name, v, acc.cx),
+              // The header adds 1, so a `recur` with this text has nothing to write.
+              names: Array.append(
+                textOf(opCode("add", [v, numberCode(1)])),
+                acc.names
+              ),
+              head: "for (int ${count.name} = ${show(c.start)}; ${count.name} <= ${show(c.end)}; ${count.name}++) {",
+              own: ["float ${local.name} = float(${count.name});"],
+              st: local.st
+            }
+        | _ => let r = evalCode(p.init, { ...cx, hint: p.name }, acc.st) in
+          let local = declare(
+            r.v,
+            p.name,
+            typeAt(cx, p.nameSpan),
+            p.nameSpan,
+            cx,
+            r.st
+          ) in
+            {
+              ...acc,
+              cx: bind(p.name, local.v, acc.cx),
+              names: Array.append(textOf(local.v), acc.names),
+              st: local.st
+            }
+      },
+      { cx, names: [], head: "while (true) {", own: [], st }
     ) in
   let result = switch sink.to {
     | Some(name) => { name, st: start.st }
@@ -1107,7 +1198,7 @@ let evalLoop = (params: [Ast.LoopParam], body, sink: GlslSink, cx: GlslCtx, sp, 
       pathCode(result.name, 2),
       sink,
       addLines(
-        ["while (true) {", ...indented(end_.lines), "}"],
+        [start.head, ...indented(start.own ++ end_.lines), "}"],
         closeBlock(result.st, end_)
       )
     )

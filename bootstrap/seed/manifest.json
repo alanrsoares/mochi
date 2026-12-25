@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "6a92089852e47a06af072f3a415e540579d7e4cb",
+  "sourceRevision": "f9cb26c5253ff53eeb5bb41091366bb433f02e46",
   "emitted": {
     "compile-host-types.d.ts": "52fd210a1f6972ea515a29219dc5db387f385bbc573646ef4729028447c722aa",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -63,7 +63,7 @@
     "packages/compiler/src/format/surface.ts": "b79bd31cf793030243bd4fe89454cbaa5c88bc5b60136c0bbcde6abf4d1ba3b3",
     "packages/compiler/src/format/text.ts": "7476bf291a0d94593a1955b11ffb40ab22614d7ecd3521ac11db4b3a299702f9",
     "packages/compiler/src/glsl/glsl-code.ts": "0f08573fec9bd4eecd98527ee2c5ff71a589212a23b14f5c12eb4fe2421cab06",
-    "packages/compiler/src/glsl/glsl-expr.ts": "83dac5f86214124ff47d693fcff2e6aa68227f2c24c0f1336a6c2d95ff774dd1",
+    "packages/compiler/src/glsl/glsl-expr.ts": "87e6bd2e8f739635472a0cfcac45473836f5f421b6f9cd2de3d7431f6b0bcbcc",
     "packages/compiler/src/glsl/glsl-names.ts": "3f7e43b5c65f5d48c4b53200cf1a9c2318debbb9902e9e2f0014bf681b099ff1",
     "packages/compiler/src/glsl/glsl-state.ts": "725cc9443df68475c42677079ed67b36fb162dd009216947eb31d44a34c2c290",
     "packages/compiler/src/glsl/glsl.ts": "53d0ee594c7fd67986ad0451bde67f33867e1d28701b3b317f29b220ddbd2526",
@@ -201,7 +201,7 @@
     "packages/compiler/src/format/surface.ts": "1f0bcce885010a78b97e6b586db4dd598bfe76e438a965c3b19d02d1c5fc7171",
     "packages/compiler/src/format/text.ts": "4fb74f0bba4ffe1fc2fdb980c6a4cdee8fe2b15c16d2058c22e2ccff3690a0df",
     "packages/compiler/src/glsl/glsl-code.ts": "e348ff8ecc83a665bbd8565ac28f5f819c1ebf1c665cd063bf3de215509e8882",
-    "packages/compiler/src/glsl/glsl-expr.ts": "a9bff93925f98a977fcfc082a6870b2eae97ed88e7c45bf26f088b3e3290d9f9",
+    "packages/compiler/src/glsl/glsl-expr.ts": "628f3bfcfb3ac07e1fa554bf80667de6a3c8542dc069de5118ac5989a16b1ab2",
     "packages/compiler/src/glsl/glsl-names.ts": "1288924866d45654a4bf75876c3f5c33e21358d912a3ef9b753358c06b2b426b",
     "packages/compiler/src/glsl/glsl-state.ts": "d46d10127e57b2873253469dfa81687192c16b3d40981303d64ecbf567ab8bf9",
     "packages/compiler/src/glsl/glsl.ts": "1c2d5af13f5b72e4ce2e1e7ff308a78662be8a7b387b40ca9b490250046ab800",
