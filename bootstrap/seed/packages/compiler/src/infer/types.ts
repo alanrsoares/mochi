@@ -104,15 +104,12 @@ import {
   Some,
   _Array_append,
   _Array_concat,
-  _Array_dedupe,
-  _Array_dedupeBy,
   _Array_every,
   _Array_flatMap,
   _Array_get,
   _Array_mapIndexed,
   _Array_prepend,
   _Array_tail,
-  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -131,12 +128,13 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_toArray,
   _Str_join,
   _curry,
+  _done,
   _eqHash,
   _hashStr,
   _keyOf,
-  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -150,10 +148,10 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _recur,
   _setAdd,
   _tuple,
   add,
-  concat,
   eq,
   floor,
   length,
@@ -2147,24 +2145,31 @@ const imposeRow = (
 };
 const litStrs: (lits: Lits) => string[] = (lits: Lits) => {
   let at: Lits = lits;
-  let acc: string[] = [] as string[];
+  let acc: Set<string> = new Set<string>();
   while (true) {
-    {
-      const $loopMatch = at;
-      if ($loopMatch._tag === "OneLit") {
-        const { _0: value } = $loopMatch;
-        return _Array_dedupe([value, ...acc]);
-      }
-      if ($loopMatch._tag === "BothLits") {
-        const { _0: first, _1: more } = $loopMatch;
-        const $recur0: Lits = first;
-        const $recur1: string[] = concat(litStrs(more), acc);
-        at = $recur0;
-        acc = $recur1;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    const _step = ((_v) =>
+      _v._tag === "OneLit"
+        ? (({ _0: value }) => _done(_Set_toArray(_Set_add(value, acc))))(_v)
+        : _v._tag === "BothLits" && _v._0._tag === "OneLit"
+          ? (({ _0: { _0: value }, _1: more }) => _recur(more, _Set_add(value, acc)))(
+              _v as Extract<Lits, { _tag: "BothLits" }> & {
+                _0: Extract<Extract<Lits, { _tag: "BothLits" }>["_0"], { _tag: "OneLit" }>;
+              },
+            )
+          : _v._tag === "BothLits" && _v._0._tag === "BothLits"
+            ? (({ _0: { _0: a, _1: b }, _1: more }) => _recur(BothLits(a, BothLits(b, more)), acc))(
+                _v as Extract<Lits, { _tag: "BothLits" }> & {
+                  _0: Extract<Extract<Lits, { _tag: "BothLits" }>["_0"], { _tag: "BothLits" }>;
+                },
+              )
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(at);
+    if (_step._tag === "recur") {
+      [at, acc] = _step.args;
+      continue;
     }
+    return _step.value;
   }
 };
 const strVar$ = (value: string, st: St): [Ty, St] =>

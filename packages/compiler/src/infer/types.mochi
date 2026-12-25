@@ -880,11 +880,16 @@ let imposeRow = (wantEq, wantOrd, row, seen, st: St) => switch resolveRow(row, s
   | RowEmpty => Ok(st)
 }
 
+// Turns the pairs to the right as it goes, so a deep one needs no stack and no copy.
 let litStrs = lits =>
-  loop (at = lits, acc = []) {
+  loop (at = lits, acc = Set.empty) {
     switch at {
-      | OneLit(value) => Array.dedupe([value, ...acc])
-      | BothLits(first, more) => recur(first, litStrs(more) ++ acc)
+      | OneLit(value) => Set.toArray(Set.add(value, acc))
+      | BothLits(OneLit(value), more) => recur(more, Set.add(value, acc))
+      | BothLits(BothLits(a, b), more) => recur(
+          BothLits(a, BothLits(b, more)),
+          acc
+        )
     }
   }
 

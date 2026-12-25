@@ -199,3 +199,8 @@ testEach("a string that the union does not have is an error", [
 
 test("without a written type, the branches give a string", () =>
   assertEq("s: small", "s: " ++ switch 1 { | 1 => "small" | _ => show(2) }))
+
+test("a long list of literals fits a union", () =>
+  let items = Array.range(0, 3000)
+    |> map(i => i % 2 == 0 ? "\"a\"" : "\"b\"") in
+    assertEq("", errorOf("${unions}let xs : [N] = [${Str.join(", ", items)}]")))

@@ -139,6 +139,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
+  isStrVar,
   shownIn,
   takeArrows,
   tArrow,
@@ -625,7 +626,7 @@ const operandOf = (
     sp: exprSpan(arg),
     fields: ((_v) =>
       _v._tag === "TyRecord" ? vectorFields(zonk(ty, st)) : (None as Option<string>))(ty),
-    known: ((_v) => (_v._tag === "TyVar" ? false : true))(ty),
+    known: ((_v) => (_v._tag === "TyVar" ? (({ id }) => isStrVar(id, st))(_v) : true))(ty),
   };
 };
 const inferOperands = (

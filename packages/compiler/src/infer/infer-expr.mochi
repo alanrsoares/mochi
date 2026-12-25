@@ -65,6 +65,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
+  isStrVar,
   shownIn,
   takeArrows,
   tArrow,
@@ -360,7 +361,7 @@ let operandOf = (arg, t, st: Types.St) =>
         | TyRecord(_) => vectorFields(zonk(ty, st))
         | _ => None
       },
-      known: switch ty { | TyVar(_) => false | _ => true }
+      known: switch ty { | TyVar(id) => isStrVar(id, st) | _ => true }
     }
 
 // The operands of `+`, `-`, `*` and `/`, or of a function on numbers, and the type that
