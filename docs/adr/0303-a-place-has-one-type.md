@@ -26,7 +26,8 @@ Mochi has no mutable types, so a type does not say which record a host writes to
 - A constructor and an operator do not count as a call. A literal and a lambda call nothing.
 - A variable in no place is quantified as before. So `map(f)`, a list and a `Task` stay generic.
 - A module ends with no open variable. If an export can read a place that has one, that is an
-  error at the place, which asks for its type. Other open variables are quantified at the end.
+  error at the place, which asks for its type. An export that only writes to the place, such as
+  `v => write(at, Some(v))`, is not an error. Other open variables are quantified at the end.
 
 ## Consequences
 

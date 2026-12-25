@@ -283,6 +283,31 @@ let readRowVars = (row, acc) => switch row {
   | _ => acc
 }
 
+/// The type variables that a value of type `t` can give to an importer. It gives the
+/// result of a function, and what the function passes to a callback. A function can also
+/// write to a record that it takes.
+export let givenVars = (t, acc) => givenAt(t, true, acc)
+
+let givenAt = (t, gives, acc) => switch t {
+  | TyVar(id) => gives ? Set.add(id, acc) : acc
+  | TyCon(name, args) when Set.has(name, fixedTypes) => args
+      |> Array.reduce((a, arg) => givenAt(arg, gives, a), acc)
+  | TyFn(fromT, toT) => givenAt(toT, gives, givenAt(fromT, !gives, acc))
+  | TyRecord(row) => gives
+      ? givenInRow(row, acc)
+      : Set.union(freeInType(t).tv, acc)
+  | TyOneOf(members) => members
+      |> Array.reduce((a, m) => givenAt(m, gives, a), acc)
+  | _ => Set.union(freeInType(t).tv, acc)
+}
+let givenInRow = (row, acc) => switch row {
+  | RowExtend(_, fieldType, _, rest) => givenInRow(
+      rest,
+      givenAt(fieldType, true, acc)
+    )
+  | _ => acc
+}
+
 /// A scheme for `t` that quantifies each variable that is still open. Only for the
 /// scope that a module ends with.
 export let closedScheme = (t, st: Types.St) =>

@@ -69,6 +69,7 @@ import {
   closedScheme,
   emptyVarSets,
   generalizeOver,
+  givenVars,
   heldVars,
   mono,
   openVars,
@@ -381,7 +382,7 @@ export const closeScope: _Curry<
 > = _curry(3, closeScope$);
 /**
  * An error for each place whose type the module does not solve and an export can
- * read: two importers could give it two types.
+ * give out: two importers could give it two types.
  */
 export const openPlaceErrs: <A>(
   stmts: Stmt[],
@@ -395,7 +396,22 @@ export const openPlaceErrs: <A>(
         const $match = s;
         if ($match._tag === "SLet" && $match.exported === true) {
           const { name } = $match;
-          return _Set_union(openIn(name, env, st).tv, acc);
+          const $match$ = _Map_get(name, env);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: sc } = $match$;
+              return _Set_union(
+                acc,
+                _Set_intersect(givenVars(zonk(sc.ty, st), emptyVarSets.tv), openVars(sc, st).tv),
+              );
+            }
+            case "None": {
+              return acc;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
         }
         return acc;
       }),

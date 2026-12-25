@@ -696,6 +696,79 @@ const readRowVars = (row: Row, acc: Set<number>): Set<number> => {
     }
   }
 };
+const givenVars$ = (t: Ty, acc: Set<number>): Set<number> => givenAt(t, true, acc);
+/**
+ * The type variables that a value of type `t` can give to an importer. It gives the
+ * result of a function, and what the function passes to a callback. A function can also
+ * write to a record that it takes.
+ */
+export const givenVars: _Curry<[t: Ty, acc: Set<number>], Set<number>> = _curry(2, givenVars$);
+const givenAt = (t: Ty, gives: boolean, acc: Set<number>): Set<number> => {
+  let $t = t;
+  let $gives = gives;
+  let $acc = acc;
+  while (true) {
+    const t = $t,
+      gives = $gives,
+      acc = $acc;
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyVar") {
+        const { id } = $loopMatch;
+        return gives ? _Set_add(id, acc) : acc;
+      }
+      if ($loopMatch._tag === "TyCon") {
+        const { name, args } = $loopMatch;
+        if (_Set_has(name, fixedTypes)) {
+          return reduce(
+            _curry(2, (a: Set<number>, arg: Ty) => givenAt(arg, gives, a)),
+            acc,
+            args,
+          );
+        }
+      }
+      if ($loopMatch._tag === "TyFn") {
+        const { from: fromT, to: toT } = $loopMatch;
+        const $recur0 = toT;
+        const $recur1 = gives;
+        const $recur2 = givenAt(fromT, !gives, acc);
+        $t = $recur0;
+        $gives = $recur1;
+        $acc = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "TyRecord") {
+        const { row } = $loopMatch;
+        return gives ? givenInRow(row, acc) : _Set_union(freeInType(t).tv, acc);
+      }
+      if ($loopMatch._tag === "TyOneOf") {
+        const { members } = $loopMatch;
+        return reduce(
+          _curry(2, (a: Set<number>, m: Ty) => givenAt(m, gives, a)),
+          acc,
+          members,
+        );
+      }
+      return _Set_union(freeInType(t).tv, acc);
+    }
+  }
+};
+const givenInRow = (row: Row, acc: Set<number>): Set<number> => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = givenAt(fieldType, true, acc);
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      return acc;
+    }
+  }
+};
 const closedScheme$ = (t: Ty, st: St): Scheme =>
   generalizeAgainst(() => emptyVarSets, emptyVarSets, t, st, false);
 /**

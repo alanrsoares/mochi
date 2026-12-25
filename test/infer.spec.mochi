@@ -298,7 +298,10 @@ testEach("all uses of a place have one type", [
 
 testEach("an export needs the type of a place", [
   "export let at = cell(None)",
-  "let at = cell(None)\nexport let load = () => at.value"
+  "let at = cell(None)\nexport let load = () => at.value",
+  "let at = cell(None)\nexport let each = k => k(at.value)",
+  "let at = cell(None)\nexport let copy = to => write(to, at.value)",
+  "let at = cell(None)\nexport let swap = v => let old = at.value in let _ = write(at, Some(v)) in old"
 ], src => has("the type of 'at' is not complete", errorOf(cell ++ src)))
 
 testEach("a let that calls a function still compiles", [
@@ -309,6 +312,10 @@ testEach("a let that calls a function still compiles", [
   (
     "a use before the place",
     "let read = () => at.value\nlet at = cell(None)\nwrite(at, Some(1))\nexport let n : Option<number> = read()"
+  ),
+  (
+    "an export that only writes",
+    "let at = cell(None)\nexport let save = v => write(at, Some(v))\nexport let store = { save, all: map(save) }"
   ),
   ("a written type", "export let at : Cell<Option<number>> = cell(None)"),
   (

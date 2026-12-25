@@ -17,6 +17,7 @@ import {
   closedScheme,
   emptyVarSets,
   generalizeOver,
+  givenVars,
   heldVars,
   mono,
   openVars,
@@ -164,15 +165,19 @@ export let closeScope = (stmts, env, st: Types.St) =>
     )
 
 /// An error for each place whose type the module does not solve and an export can
-/// read: two importers could give it two types.
+/// give out: two importers could give it two types.
 export let openPlaceErrs = (stmts, env, st: Types.St) =>
   let exported = stmts
     |> Array.reduce(
       (acc, s) => switch s {
-        | Ast.SLet(name, _, _, _, true, _, _) => Set.union(
-            openIn(name, env, st).tv,
-            acc
-          )
+        | Ast.SLet(name, _, _, _, true, _, _) => switch Map.get(name, env) {
+            | Some(sc) => Set.intersect(
+                givenVars(zonk(sc.ty, st), emptyVarSets.tv),
+                openVars(sc, st).tv
+              )
+                |> Set.union(acc)
+            | None => acc
+          }
         | _ => acc
       },
       emptyVarSets.tv
