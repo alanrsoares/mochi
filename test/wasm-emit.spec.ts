@@ -145,6 +145,24 @@ describe("wasm emit agrees with the JS backend", () => {
     );
   });
 
+  test("each operation stays where the program has it (ADR 0306)", () => {
+    const mod = wasmModule(
+      bytesOf(`export let sums = (a: number, b: number, c: number) =>
+  [a + b + c, a + (b + c), a * (b * c), a / b * c, a * b + a * c, a * (b + c), 0.1 + 0.2 + a, a + 0, 0 * a, a - a]`),
+    );
+    const { sums } = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<
+      string,
+      (a: number, b: number, c: number) => unknown
+    >;
+    fc.assert(
+      fc.property(fc.double(), fc.double(), fc.double(), (a, b, c) => {
+        // biome-ignore format: one line for each operation order
+        const want = [a + b + c, a + (b + c), a * (b * c), (a / b) * c, a * b + a * c, a * (b + c), 0.1 + 0.2 + a, a + 0, 0 * a, a - a];
+        expect(sums?.(a, b, c)).toEqual(want);
+      }),
+    );
+  });
+
   // The spike's `a - trunc(a/b)*b` failed these; the runtime's fmod is exact.
   test.each([
     [5.5, 0.1],

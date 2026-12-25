@@ -1,0 +1,95 @@
+// The output does each operation on numbers as the program writes it (ADR 0306).
+// `(a + b) + c` and `a + (b + c)` can differ in the last bit, so a program that must give
+// the same numbers on each run and in each version needs this.
+
+import { array, assertEq, check, nat, ok, test, testEach } from "@mochi/test"
+import { formatted, has, js, valueOf } from "./support.mochi"
+
+type Sum =
+  | Leaf(number, string)
+  | Two(string, Sum, Sum)
+
+let vars = "let a = 0.1\nlet b = 10000000000000000\nlet c = 0.7\n"
+
+let leaves = [
+  Leaf(0.1, "a"),
+  Leaf(10000000000000000, "b"),
+  Leaf(0.7, "c"),
+  Leaf(0.1, "0.1"),
+  Leaf(0.2, "0.2"),
+  Leaf(0, "0"),
+  Leaf(1, "1"),
+  Leaf(3, "3")
+]
+
+let ops = ["+", "-", "*", "/"]
+
+let pick = (i, xs, other) =>
+  Array.get(i % Array.length(xs), xs) |> Option.unwrapOr(other)
+
+/// A sum from random numbers: the first one gives the operator and the place to split.
+let sumOf = (ns: [number]) => switch ns {
+  | [] => Leaf(1, "1")
+  | [n] => pick(n, leaves, Leaf(1, "1"))
+  | [n, ...rest] => let at = n % Array.length(rest) in
+      Two(
+        pick(n, ops, "+"),
+        sumOf(Array.take(at, rest)),
+        sumOf(Array.drop(at, rest))
+      )
+}
+
+let textOf = s => switch s {
+  | Leaf(_, text) => text
+  | Two(op, x, y) => "(${textOf(x)} ${op} ${textOf(y)})"
+}
+
+/// The value, one operation at a time.
+let run = s => switch s {
+  | Leaf(n, _) => n
+  | Two(op, x, y) => let l = run(x) in
+    let r = run(y) in
+      switch op { | "+" => l + r | "-" => l - r | "*" => l * r | _ => l / r }
+}
+
+/// The same bits. `==` does not see the sign of a zero, and `NaN` is not equal to itself.
+let same = (x: number, y: number) =>
+  x != x && y != y || (x == y && 1 / x == 1 / y)
+
+check("a sum gives the same bits as its operations, one at a time", array(
+  nat
+), ns =>
+  let s = sumOf(ns) in
+  let src = "${vars}let out = ${textOf(s)}" in
+  let want = run(s) in
+    do {
+      ok(same(valueOf("out", src), want));
+      ok(same(valueOf("out", formatted(src)), want))
+    })
+
+testEach("the order of the operations stays", [
+  { src: "a + b + c", want: "((a + b) + c)" },
+  { src: "a + (b + c)", want: "(a + (b + c))" },
+  { src: "a * (b * c)", want: "(a * (b * c))" },
+  { src: "a / b * c", want: "((a / b) * c)" },
+  { src: "a * b + a * c", want: "((a * b) + (a * c))" }
+], c =>
+  has(c.want, js("let f = (a: number, b: number, c: number) => ${c.src}")))
+
+testEach("nothing is computed at build time", [
+  { src: "0.1 + 0.2 + a", want: "((0.1 + 0.2) + a)" },
+  { src: "a + 0", want: "(a + 0)" },
+  { src: "a * 1", want: "(a * 1)" },
+  { src: "0 * a", want: "(0 * a)" },
+  { src: "a - a", want: "(a - a)" },
+  { src: "a / 10", want: "(a / 10)" }
+], c => has(c.want, js("let f = (a: number) => ${c.src}")))
+
+test("the two orders differ, so the cases can fail", () =>
+  ok(!same(0.1 + 0.2 + 0.3, 0.1 + (0.2 + 0.3))))
+
+test("a fold adds from the left", () =>
+  assertEq(
+    [0.1, 0.2, 0.3] |> Array.reduce((acc, x) => acc + x, 0),
+    0 + 0.1 + 0.2 + 0.3
+  ))
