@@ -302,6 +302,11 @@ let instSubRow = (row, tmap, rmap) => switch row {
 }
 
 export let instantiate = (sc, st: Types.St) =>
+  Array.length(sc.vars) == 0 && Array.length(sc.rvars) == 0
+    ? (sc.ty, st)
+    : instantiateVars(sc, st)
+
+let instantiateVars = (sc, st: Types.St) =>
   let (tmap, st1) = instMapFrom(
     sc.vars,
     Set.fromArray(sc.eq),

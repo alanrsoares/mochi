@@ -50,16 +50,24 @@ let zonkRecorded = (st: Types.St) =>
 let isConcrete = t =>
   let f = freeInType(t) in Set.size(f.tv) == 0 && Set.size(f.rv) == 0
 
-// Every use agrees, concretely, with the first one. Hand-rolled rather than an
-// `Array.filter` count so a disagreeing use short-circuits the rest.
-let allSameConcreteFrom = (shown, uses, i) => switch Array.get(i, uses) {
+// The rest of `uses` agree with the first one. Each use is zonked only when the walk gets to
+// it, so a use that disagrees saves the work for the others.
+let allShowFrom = (shown, uses, i, st: Types.St) => switch Array.get(i, uses) {
   | None => true
-  | Some(t) => isConcrete(t) && showType(t) == shown
-      ? allSameConcreteFrom(shown, uses, i + 1)
-      : false
+  | Some(use) => let t = zonk(use, st) in
+      isConcrete(t) && showType(t) == shown
+        ? allShowFrom(shown, uses, i + 1, st)
+        : false
 }
 
-let allSameConcrete = (shown, uses) => allSameConcreteFrom(shown, uses, 0)
+// The one concrete type of all `uses`.
+let agreedType = (uses, st: Types.St) => switch Array.get(0, uses) {
+  | None => None
+  | Some(use) => let first = zonk(use, st) in
+      isConcrete(first) && allShowFrom(showType(first), uses, 1, st)
+        ? Some(first)
+        : None
+}
 
 /// Resolve `letParams` for TS emit (ADR 0035): a noted `let` is annotated only
 /// when its body instantiated it at ONE fully-concrete type. Uses zonk against
@@ -68,18 +76,9 @@ let allSameConcrete = (shown, uses) => allSameConcreteFrom(shown, uses, 0)
 let resolveLetParamsFrom = (keys, st: Types.St) => switch keys {
   | [] => []
   | [k, ...rest] => let tail = resolveLetParamsFrom(rest, st) in
-    let uses = Map.getOr([], k, st.letUses) |> map(t => zonk(t, st)) in
-      switch Array.get(0, uses) {
-        | None => tail
-        | Some(first) => allSameConcrete(showType(first), uses)
-            ? switch Map.get(k, st.letSpans) {
-              | Some(span) => Array.prepend(
-                  { span, ty: first, sym: None },
-                  tail
-                )
-              | None => tail
-            }
-            : tail
+      switch (agreedType(Map.getOr([], k, st.letUses), st), Map.get(k, st.letSpans)) {
+        | (Some(ty), Some(span)) => Array.prepend({ span, ty, sym: None }, tail)
+        | _ => tail
       }
 }
 

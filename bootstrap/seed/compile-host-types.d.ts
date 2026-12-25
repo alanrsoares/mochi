@@ -212,6 +212,7 @@ export type InterpPart = { _tag: "IPLit"; value: string } | { _tag: "IPExpr"; ex
 export type PErr = { message: string; start: number; end: number };
 export type St = {
   tv: Map<number, Map<number, Ty>>;
+  litVars: number[];
   rv: Map<number, Map<number, Row>>;
   next: number;
   recorded: Recorded;

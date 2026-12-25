@@ -744,6 +744,33 @@ const instSubRow = (row: Row, tmap: Map<number, Ty>, rmap: Map<number, Row>): Ro
 export const instantiate: <A>(
   sc: {
     vars: number[];
+    rvars: number[];
+    ty: Ty;
+    eq: number[];
+    ord: number[];
+    eqRows: number[];
+    ordRows: number[];
+  } & A,
+  st: St,
+) => [Ty, St] = _curry(
+  2,
+  <A>(
+    sc: {
+      vars: number[];
+      rvars: number[];
+      ty: Ty;
+      eq: number[];
+      ord: number[];
+      eqRows: number[];
+      ordRows: number[];
+    } & A,
+    st: St,
+  ) =>
+    length(sc.vars) === 0 && length(sc.rvars) === 0 ? _tuple(sc.ty, st) : instantiateVars(sc, st),
+);
+const instantiateVars: <A>(
+  sc: {
+    vars: number[];
     eq: number[];
     ord: number[];
     rvars: number[];
