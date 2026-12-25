@@ -39,7 +39,7 @@ export let unifyAt = (ctx: Ctx, left, right, st: Types.St, sp) => switch unify(l
       : Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
 }
 
-/// `actual` may be used as `expected` (ADR 0098 optional fields).
+/// `actual` may be used as `expected` (ADR 0098 optional fields, ADR 0304 unions).
 export let fitsAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fits(actual, expected, st) {
   | Ok(newSt) => Ok(newSt)
   | Err(e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))

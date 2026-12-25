@@ -23,6 +23,7 @@ import {
   RowEmpty,
   RowVar
 } from "../../infer/types.mochi"
+import { settledType } from "../../infer/schemes.mochi"
 import { closestName } from "../../errors/suggest.mochi"
 import * as Fmt from "../../format/format-api.mochi"
 import * as Layout from "../../doc/doc.mochi"
@@ -563,7 +564,7 @@ let isFnOrOpen = t => switch t {
 
 let checkHandler = (name, value, st, api, cont) =>
   let? (valT, st1) = api.inferExpr(value, st) in
-    isFnOrOpen(zonk(valT, st1))
+    isFnOrOpen(settledType(valT, st1))
       ? cont(st1)
       : jxTypeErr(
         "Expected function for event handler '${name}'",

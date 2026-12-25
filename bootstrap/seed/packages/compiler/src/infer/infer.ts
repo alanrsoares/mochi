@@ -1,9 +1,9 @@
 import type { LocTok } from "../lexer/lexer";
 import type { Expr, Stmt } from "../ast/ast";
 import type { SpanAt, St, Ty, TypeAt, VariantInfo } from "./types";
+import type { AliasInfo, Scheme, VarSets } from "./schemes";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
-import type { AliasInfo, Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { HookErr, HostPlugin, InferApi, TsApi } from "../extensions/plugin";
 import type { Ctx } from "./infer-ctx";
@@ -66,7 +66,7 @@ import { closeScope, letGroups, openPlaceErrs } from "./let-groups";
 import { applyMarks } from "./marks";
 import { freeInType } from "./schemes";
 import { sizedArrayErrs } from "./sized-arrays";
-import { recordedTypes, showType, tUnit, zonk } from "./types";
+import { recordedTypes, settleLits, showType, tUnit, zonk } from "./types";
 import * as Types from "./types";
 const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St, IErr[]] => {
   const $match = stmts;
@@ -286,7 +286,8 @@ const inferProgram$ = (
     st,
     sizedArrayErrs(stmts, imports, ctx.aliasMap),
   );
-  const [st2, errs1] = inferExprStmtsFrom(after, stmts, st1, errs);
+  const [st1a, errs1] = inferExprStmtsFrom(after, stmts, st1, errs);
+  const st2: St = settleLits(st1a);
   const errs2: IErr[] =
     length(errs1) === 0
       ? concat(literalErrs(after, stmts, imports.reg, st2), openPlaceErrs(stmts, after.env, st2))

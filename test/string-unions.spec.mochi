@@ -122,3 +122,80 @@ test("the formatter keeps a switch with no catch-all", () =>
   isFormatted(
     "type Size = \"small\" | \"large\"\nlet f = (s: Size) => switch s { | \"small\" => 1 | \"large\" => 2 }\n"
   ))
+
+// Branches and a smaller union (ADR 0304).
+type Level = "low" | "mid" | "high"
+let level : number -> Level = n => switch n {
+  | 0 => "low"
+  | 1 => "mid"
+  | _ => "high"
+}
+let maybe : number -> Option<Size> = n => switch n {
+  | 0 => Some("small")
+  | 1 => Some("large")
+  | _ => None
+}
+let sizes : [Size] = ["small", "large"]
+let byName : Map<string, Size> = #{ "s": "small", "l": "large" }
+type Two = "low" | "high"
+let wider : Two -> Level = t => t
+let rank = (l: Level) => switch l { | "low" => 0 | "mid" => 1 | "high" => 2 }
+let rankTwo = (t: Two) =>
+  let l : Level = t in rank(l) + rank(t) + rank(wider(t))
+
+test("the arms of a switch give a string union", () => {
+  assertEq(["low", "mid", "high"], [level(0), level(1), level(2)]);
+  assertEq(
+    [Some("small"), Some("large"), None],
+    [maybe(0), maybe(1), maybe(2)]
+  );
+  assertEq([1, 2], sizes |> map(pixels));
+  assertEq(Some(2), byName |> Map.get("l") |> Option.map(pixels))
+})
+
+test("a small union fits a larger one", () =>
+  assertEq([0, 6], [rankTwo("low"), rankTwo("high")]))
+
+let unions = "type N = \"a\" | \"b\"\ntype M = \"a\" | \"b\" | \"c\"\n"
+
+testEach("a string that the union does not have is an error", [
+  {
+    label: "a ternary",
+    src: "let f : bool -> N = p => p ? \"a\" : \"z\"",
+    want: "\"z\""
+  },
+  {
+    label: "a switch",
+    src: "let f : number -> N = p => switch p { | 0 => \"a\" | _ => \"z\" }",
+    want: "\"z\""
+  },
+  {
+    label: "an argument",
+    src: "let g : N -> number = _ => 1\nlet f = p => g(p ? \"a\" : \"z\")",
+    want: "\"z\""
+  },
+  {
+    label: "a field",
+    src: "type P = { n: N }\nlet f : bool -> P = p => { n: p ? \"a\" : \"z\" }",
+    want: "\"z\""
+  },
+  { label: "an array", src: "let xs : [N] = [\"a\", \"z\"]", want: "\"z\"" },
+  {
+    label: "a string arm",
+    src: "let f : number -> N = p => switch p { | 0 => \"a\" | _ => show(p) }",
+    want: "cannot unify string with"
+  },
+  {
+    label: "a larger union",
+    src: "let f = (m: M) => let n : N = m in n",
+    want: "\"c\""
+  },
+  {
+    label: "a place that takes more strings",
+    src: "type C<A> = { value: A }\nextern write<A> : C<A> -> A -> () = set \"value\"\nlet f = (c: C<N>, m: M) => write(c, m)",
+    want: "\"c\""
+  }
+], row => has(row.want, errorOf(unions ++ row.src)))
+
+test("without a written type, the branches give a string", () =>
+  assertEq("s: small", "s: " ++ switch 1 { | 1 => "small" | _ => show(2) }))

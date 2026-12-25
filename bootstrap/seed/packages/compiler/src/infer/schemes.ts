@@ -41,6 +41,7 @@ import {
   _Array_find,
   _Array_get,
   _Array_prepend,
+  _Map_fromEntries,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -116,6 +117,8 @@ import {
   idGet,
   obligateVar,
   obligateRow,
+  isStrVar,
+  substTy,
 } from "./types";
 import * as Types from "./types";
 import { primTypeNames } from "../ast/ctors";
@@ -509,6 +512,20 @@ const freeInNamedFrom: <A, B>(
 const keepFlagged: <A>(ids: A[], flags: Set<A>) => A[] = _curry(2, <A>(ids: A[], flags: Set<A>) =>
   filter((id: A) => _Set_has(id, flags), ids),
 );
+const strsAsString = (ids: Set<number>, t: Ty, st: St): Ty => {
+  const strs: number[] = filter((id: number) => isStrVar(id, st), _Set_toArray(ids));
+  return eq(strs, [] as number[])
+    ? t
+    : substTy(t, _Map_fromEntries(map((id: number) => _tuple(id, tString), strs)));
+};
+const settledType$ = (t: Ty, st: St): Ty => {
+  const wide: Ty = widenLits(zonk(t, st));
+  return strsAsString(freeInType(wide).tv, wide, st);
+};
+/**
+ * `t` as a binding without a written type has it: a literal is a `string`.
+ */
+export const settledType: _Curry<[t: Ty, st: St], Ty> = _curry(2, settledType$);
 const generalizeAgainst: <A>(
   envFree: () => { rv: Set<number>; tv: Set<number> } & A,
   held: VarSets,
@@ -528,12 +545,12 @@ const generalizeAgainst: <A>(
     const own: VarSets = diffVarSets(freeInType(zt), held);
     const free: VarSets =
       _Set_size(own.tv) === 0 && _Set_size(own.rv) === 0 ? own : diffVarSets(own, envFree());
-    const vars: number[] = _Set_toArray(free.tv);
+    const vars: number[] = filter((id: number) => !isStrVar(id, st), _Set_toArray(free.tv));
     const rvars: number[] = _Set_toArray(free.rv);
     return {
       vars: vars,
       rvars: rvars,
-      ty: zt,
+      ty: strsAsString(free.tv, zt, st),
       eq: keepFlagged(vars, st.eqVars),
       ord: keepFlagged(vars, st.ordVars),
       eqRows: keepFlagged(rvars, st.eqRows),

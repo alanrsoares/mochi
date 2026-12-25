@@ -30,7 +30,9 @@ import {
   zonk,
   idGet,
   obligateVar,
-  obligateRow
+  obligateRow,
+  isStrVar,
+  substTy
 } from "./types.mochi"
 import * as Types from "./types.mochi"
 import { primTypeNames } from "../ast/ctors.mochi"
@@ -191,18 +193,30 @@ let freeInNamedFrom = (names, i, env, st: Types.St, acc) => switch Array.get(i, 
 
 let keepFlagged = (ids, flags) => Array.filter(id => Set.has(id, flags), ids)
 
+// `t` with `string` for each variable of `ids` that only strings are known about.
+let strsAsString = (ids, t, st: Types.St) =>
+  let strs = Set.toArray(ids) |> Array.filter(id => isStrVar(id, st)) in
+    strs == []
+      ? t
+      : substTy(t, Map.fromEntries(strs |> map(id => (id, tString))))
+
+/// `t` as a binding without a written type has it: a literal is a `string`.
+export let settledType = (t, st: Types.St) =>
+  let wide = widenLits(zonk(t, st)) in
+    strsAsString(freeInType(wide).tv, wide, st)
+
 let generalizeAgainst = (envFree, held: VarSets, t, st: Types.St, widen) =>
   let zt = widen ? widenLits(zonk(t, st)) : zonk(t, st) in
   let own = diffVarSets(freeInType(zt), held) in
   let free = Set.size(own.tv) == 0 && Set.size(own.rv) == 0
     ? own
     : diffVarSets(own, envFree()) in
-  let vars = Set.toArray(free.tv) in
+  let vars = Set.toArray(free.tv) |> Array.filter(id => !isStrVar(id, st)) in
   let rvars = Set.toArray(free.rv) in
     {
       vars,
       rvars,
-      ty: zt,
+      ty: strsAsString(free.tv, zt, st),
       eq: keepFlagged(vars, st.eqVars),
       ord: keepFlagged(vars, st.ordVars),
       eqRows: keepFlagged(rvars, st.eqRows),

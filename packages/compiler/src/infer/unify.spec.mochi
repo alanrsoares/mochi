@@ -8,7 +8,9 @@ import {
   rExtend,
   rField,
   rVar,
+  settleLits,
   showType,
+  strVar,
   tArrow,
   tCon,
   tLit,
@@ -253,21 +255,54 @@ testEach("zonk finds a solved variable in each part of a type", [
   )
 ], row => let (_, t, want) = row in showType(zonk(t, solved)) |> assertEq(want))
 
-// Variable 0 is "a", 1 points to it, 2 is "c" and 3 is "b". Then 1 meets "b".
-test("two literals widen each variable that has one of them, and no other", () =>
-  let steps = [
-    (tVar(0), tLit("a")),
-    (tVar(1), tVar(0)),
-    (tVar(2), tLit("c")),
-    (tVar(3), tLit("b")),
-    (tVar(1), tLit("b"))
-  ] in
-  let solved = steps
-    |> Array.reduce(
-      (acc, (a, b)) => acc |> Result.flatMap(st => unify(a, b, st)),
-      Ok(mkSt(100))
-    ) in
-    solved
-      |> Result.map(st =>
-        [0, 1, 2, 3] |> map(id => showType(zonk(tVar(id), st))))
-      |> assertEq(Ok(["string", "string", "\"c\"", "string"])))
+let ab = tUnion([tLit("a"), tLit("b")])
+
+// "a" and "b" are the literals, and each step relates one more pair of types.
+testEach("a string literal becomes string or a union that has it", [
+  { label: "alone", steps: (_, _) => [], want: Ok("string") },
+  {
+    label: "with another literal",
+    steps: (a, z) => [(a, z)],
+    want: Ok("string")
+  },
+  {
+    label: "then a union",
+    steps: (a, z) => [(a, z), (a, ab)],
+    want: Ok("\"a\" | \"b\"")
+  },
+  {
+    label: "a union between",
+    steps: (a, z) => [(ab, a), (a, z)],
+    want: Ok("\"a\" | \"b\"")
+  },
+  {
+    label: "then string",
+    steps: (a, z) => [(a, z), (s, a)],
+    want: Ok("string")
+  },
+  {
+    label: "a union without the other",
+    steps: (a, z) => [(a, z), (a, tUnion([tLit("a"), tLit("c")]))],
+    want: Err("cannot unify \"b\" with \"a\" | \"c\"")
+  },
+  {
+    label: "a number",
+    steps: (a, z) => [(a, z), (a, n)],
+    want: Err("cannot unify \"a\" | \"b\" with number")
+  },
+  {
+    label: "a number first",
+    steps: (a, _) => [(n, a)],
+    want: Err("cannot unify number with \"a\"")
+  }
+], row =>
+  let (a, st1) = strVar("a", mkSt(100)) in
+  let (z, st2) = strVar("b", st1) in
+    row.steps(a, z)
+      |> Array.reduce(
+        (acc, (x, y)) => acc |> Result.flatMap(st => unify(x, y, st)),
+        Ok(st2)
+      )
+      |> Result.map(st => showType(zonk(a, settleLits(st))))
+      |> Result.mapErr(e => e.message)
+      |> assertEq(row.want))

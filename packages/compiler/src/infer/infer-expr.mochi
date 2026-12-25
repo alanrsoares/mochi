@@ -47,7 +47,7 @@ import {
   tBool,
   tNumber,
   tString,
-  widenLits
+  settledType
 } from "./schemes.mochi"
 import * as Schemes from "./schemes.mochi"
 import {
@@ -65,11 +65,11 @@ import {
   RowExtend,
   RowVar,
   rVar,
-  showType,
+  shownIn,
   takeArrows,
   tArrow,
   tCon,
-  tLit,
+  strVar,
   tRecord,
   tTuple,
   tUnion,
@@ -138,6 +138,14 @@ let hasOptionalField = (t, st: Types.St) => switch zonk(t, st) {
   | _ => false
 }
 
+/// Whether a value of another type may stand for a `t`: it can leave out an optional
+/// field, or have fewer strings than a union (ADR 0304).
+let acceptsLess = (t, st: Types.St) =>
+  hasOptionalField(
+    t,
+    st
+  ) || switch resolve(t, st) { | TyOneOf(_) => true | _ => false }
+
 /// True when every known field is optional. This is what makes `f()` legal:
 /// the nullary call applies `{}`, which only `fits` an all-optional domain.
 let rowAllOptional = row => switch row {
@@ -179,7 +187,7 @@ let labFieldsFrom = (ctx: Env.Ctx, labs, env, vars, st: Types.St) => switch labs
                 | None =>
                   // No annotation: a literal default must not pin the field to a
                   // singleton type — `~tone = "rose"` is `string`, not `"rose"`.
-                  let widened = widenLits(zonk(dt, s2)) in
+                  let widened = settledType(dt, s2) in
                   let? s3 = ctx->unifyAt(fieldT, widened, s2, exprSpan(d)) in
                     Ok((widened, s3))
               }
@@ -210,7 +218,7 @@ let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch 
   | [] => Ok((fnT, st))
   | [arg, ...rest] => let? (argT, st1) = ctx->inferExpr(arg, st) in
       switch resolve(fnT, st1) {
-        | TyFn(fromT, toT) => hasOptionalField(fromT, st1)
+        | TyFn(fromT, toT) => acceptsLess(fromT, st1)
             ? let? st2 = ctx->fitsAt(argT, fromT, st1, exprSpan(arg)) in
               ctx->inferCallArgs(toT, rest, st2, callSpan)
             : let (resultT, st2) = freshVar(st1) in
@@ -375,7 +383,7 @@ let inferOperands = (ctx: Env.Ctx, fnT, args, st: Types.St) => switch args {
 
 let sizesErr = (first, other, st: Types.St) =>
   typeErr(
-    "the two vectors must have the same fields, got ${showType(zonk(first.ty, st))} and ${showType(zonk(other.ty, st))}",
+    "the two vectors must have the same fields, got ${shownIn(first.ty, st)} and ${shownIn(other.ty, st)}",
     other.sp
   )
 
@@ -440,7 +448,7 @@ let inferWhole = (ctx: Env.Ctx, e, fn, arity, outT, args, st: Types.St) =>
       | (_, Some(o)) => Err(
           o.known
             ? typeErr(
-              "this function takes a vector, got ${showType(zonk(o.ty, st1))}",
+              "this function takes a vector, got ${shownIn(o.ty, st1)}",
               o.sp
             )
             : typeErrHelp(
@@ -569,7 +577,7 @@ let inferTernary = (ctx: Env.Ctx, cond, thenE, elseE, st: Types.St) =>
 
 // The type of a value that has one of `types`.
 let typeOfMix = (types, st: Types.St) =>
-  tUnion(types |> map(t => widenLits(zonk(t, st))))
+  tUnion(types |> map(t => settledType(t, st)))
 
 // `t` unified with the first of `types` that takes it. The error is of the first.
 let unifyAny = (ctx: Env.Ctx, types, t, st: Types.St, sp) => switch types {
@@ -587,8 +595,7 @@ let unifyAny = (ctx: Env.Ctx, types, t, st: Types.St, sp) => switch types {
 // too: it unifies with its member, and the member alone would be too narrow. A
 // type variable takes the first type, never the mix: other uses read it.
 let addBranch = (ctx: Env.Ctx, mayMix, types, t, st: Types.St, sp) =>
-  let mixes = [...types, t]
-    |> Array.every(b => mayMix(widenLits(zonk(b, st)))) in
+  let mixes = [...types, t] |> Array.every(b => mayMix(settledType(b, st))) in
   let isUnion = switch zonk(t, st) { | TyOneOf(_) => true | _ => false } in
     switch ctx->unifyAny(types, t, st, sp) {
       | Ok(st1) => Ok((
@@ -734,13 +741,13 @@ let inferQuestionBind = (ctx: Env.Ctx, bind, param, paramSpan, value, body, valT
       )
       : Err(
         typeErr(
-          "let? requires Option or Result, got ${showType(zonk(valT, st))}",
+          "let? requires Option or Result, got ${shownIn(valT, st)}",
           exprSpan(value)
         )
       )
   | _ => Err(
       typeErr(
-        "let? requires Option or Result, got ${showType(zonk(valT, st))}",
+        "let? requires Option or Result, got ${shownIn(valT, st)}",
         exprSpan(value)
       )
     )
@@ -1024,7 +1031,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
   | Ast.ENum(_, _, _) => Ok((tNumber, st))
   | Ast.EUnit(_) => Ok((tUnit, st))
   | Ast.EBool(_, _) => Ok((tBool, st))
-  | Ast.EStr(value, _) => Ok((tLit(value), st))
+  | Ast.EStr(value, _) => Ok(strVar(value, st))
   | Ast.ERef(name, sp) => switch Map.get(name, ctx.env) {
       | Some(sc) when isShader(name, sc) => Err(shaderNameErr(name, sp))
       | Some(sc) => let (t, st1) = instantiate(sc, st) in
@@ -1149,7 +1156,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
       inferMixed: (e, mayMix, st0) => ctx->inferMixed(e, mayMix, st0),
       unify: (left, right, st0, sp) => ctx->unifyAt(left, right, st0, sp),
       passTo: (argT, paramT, st0, sp) =>
-        hasOptionalField(paramT, st0)
+        acceptsLess(paramT, st0)
           ? ctx->fitsAt(argT, paramT, st0, sp)
           : ctx->unifyAt(argT, paramT, st0, sp)
     } in
@@ -1245,22 +1252,22 @@ let lambdaArity = params =>
   let (posParams, labParams) = splitParams(params) in
     max(1, Array.length(posParams) + (Array.length(labParams) == 0 ? 0 : 1))
 
-// Whether `value` is a lambda and `expected` says that it returns a record with an
-// optional field. A lambda that returns a lambda is read the same way.
-let returnsOptional = (value, expected, st: Types.St) => switch value {
+// Whether `value` is a lambda and `expected` says that it returns a type that
+// `acceptsLess`. A lambda that returns a lambda is read the same way.
+let returnsLess = (value, expected, st: Types.St) => switch value {
   | Ast.ELambda(params, body, _) => let (_, ret) = takeArrows(
       zonk(expected, st),
       lambdaArity(params)
     ) in
-      hasOptionalField(ret, st) || returnsOptional(body, ret, st)
+      acceptsLess(ret, st) || returnsLess(body, ret, st)
   | _ => false
 }
 
 // `fitsAt` for the type of `value`. What a lambda returns may leave out an
-// optional field too (ADR 0270). The lambda then has the expected type, so each
+// optional field too (ADR 0270), or be a smaller union. The lambda then has the expected type, so each
 // backend makes that type where the lambda returns.
 let fitsValue = (ctx: Env.Ctx, value, actual, expected, st: Types.St, sp) => switch value {
-  | Ast.ELambda(params, body, lamSpan) when returnsOptional(value, expected, st) => ctx->fitsReturn(
+  | Ast.ELambda(params, body, lamSpan) when returnsLess(value, expected, st) => ctx->fitsReturn(
       lambdaArity(params),
       body,
       actual,
@@ -1296,7 +1303,7 @@ let tieMember = (ctx: Env.Ctx, selfT, annot, value, t, span, st: Types.St) => sw
       |> Result.map(st1 => (t, st1))
       |> Result.mapErr(err => { err, st })
   | Some(te) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
-    let bodyT = returnsOptional(value, annotT, st1) ? annotT : t in
+    let bodyT = returnsLess(value, annotT, st1) ? annotT : t in
       switch ctx->unifyAt(selfT, bodyT, st1, span) {
         | Err(err) => Err({ err, st })
         | Ok(st2) => ctx->fitsValue(value, t, annotT, st2, typeSpan(te))

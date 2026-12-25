@@ -15,7 +15,7 @@ import {
   resolve,
   rExtend,
   tCon,
-  tLit,
+  strVar,
   tRecord,
   tTuple,
   tUnit,
@@ -152,7 +152,7 @@ let inferPatRaw = (ctx: Env.Ctx, p, st: Types.St) => switch p {
   | Ast.PUnit(_) => Ok((tUnit, #{}, st))
   | Ast.PLit(_, _, _) => Ok((tNumber, #{}, st))
   | Ast.PBool(_, _) => Ok((tBool, #{}, st))
-  | Ast.PStr(value, _) => Ok((tLit(value), #{}, st))
+  | Ast.PStr(value, _) => let (t, st1) = strVar(value, st) in Ok((t, #{}, st1))
   | Ast.PBind(name, _) => let (t, st1) = freshVar(st) in
       Ok((t, Map.set(name, t, #{}), st1))
   | Ast.PRecord(fields, _) => ctx->inferPatRecord(fields, st)

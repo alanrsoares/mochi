@@ -241,6 +241,12 @@ export type BinderSym = { kind: string, name: string, doc: Option<string> }
 /// plain expression or pattern node.
 export type TypeAt = { span: SpanAt, ty: Ty, sym: Option<BinderSym> }
 
+/// The strings that a variable has to accept. A pair and not an array, because a long list
+/// adds them one at a time.
+export type Lits =
+  | OneLit(string)
+  | BothLits(Lits, Lits)
+
 /// `recorded` accumulates one entry per inferred Expr/Pattern node, newest
 /// first (prepend is O(1)); `inferProgram` reverses it once so later
 /// records win when two nodes share a span, matching src/infer.ts.
@@ -259,7 +265,7 @@ export type TypeAt = { span: SpanAt, ty: Ty, sym: Option<BinderSym> }
 export type Recorded = { cur: [TypeAt], full: [[TypeAt]] }
 export type St = {
   tv: Map<number, Map<number, Ty>>,
-  litVars: [number],
+  lits: Map<number, Map<number, Lits>>,
   rv: Map<number, Map<number, Row>>,
   next: number,
   recorded: Recorded,
@@ -272,8 +278,8 @@ export type St = {
   variants: Map<string, VariantInfo>,
   marks: Map<string, string>
 }
-/// `litVars`: each variable that `bindVar` gave a literal type. Two different literals widen
-/// only these.
+/// `lits`: the strings that a variable has to accept (ADR 0304), in chunks like `tv`. It can
+/// become `string`, or a union with all of them.
 /// Type vars that must stay eligible for `==` (ADR 0138). Not a dictionary:
 /// the runtime walk is unchanged; unifying one of these with a `List` the
 /// walk can reach is a type error.
@@ -289,7 +295,7 @@ export type TypeErr = { message: string }
 export let mkSt : number -> St = start =>
   {
     tv: #{},
-    litVars: [],
+    lits: #{},
     rv: #{},
     next: start,
     recorded: { cur: [], full: [] },
@@ -529,18 +535,45 @@ let collectionUnifyMsg = (aname, bname, shown) =>
       : "${aname} and ${bname} are distinct collections" in
       "${shown} — ${hint}"
 
-let unifyMismatch = (ra, rb) =>
+// `t` for an error text: with what is known now, and a literal as it is written.
+let known = (t, st: St) => switch resolve(t, st) {
+  | TyVar(id) => idGet(id, st.lits)
+      |> Option.mapOr(tVar(id), lits => tUnion(litStrs(lits) |> map(tLit)))
+  | TyCon(name, args) => tCon(name, args |> map(a => known(a, st)))
+  | TyFn(from, to) => tArrow(known(from, st), known(to, st))
+  | TyRecord(row) => tRecord(knownRow(row, st))
+  | TySingleton(base, value) => TySingleton(base, value)
+  | TyOneOf(members) => tUnion(members |> map(m => known(m, st)))
+}
+let knownRow = (row, st: St) => switch resolveRow(row, st) {
+  | RowExtend(label, fieldType, optional, rest) => rField(
+      label,
+      known(fieldType, st),
+      knownRow(rest, st),
+      optional
+    )
+  | end => end
+}
+
+/// `showType` for an error text.
+export let shownIn = (t, st: St) => showType(known(t, st))
+
+let unifyMismatch = (ra, rb, st: St) =>
   isArrowT(ra) != isArrowT(rb)
     ? let (fn, val) = isArrowT(ra) ? (ra, rb) : (rb, ra) in
       fail(
         tupleParenMsg(
           ra,
           rb,
-          "cannot unify ${showType(ra)} with ${showType(rb)} — a function (${showType(fn)}) was used where a ${showType(val)} was expected; a call may be missing an argument"
+          "cannot unify ${shownIn(ra, st)} with ${shownIn(rb, st)} — a function (${shownIn(fn, st)}) was used where a ${shownIn(val, st)} was expected; a call may be missing an argument"
         )
       )
     : fail(
-      tupleParenMsg(ra, rb, "cannot unify ${showType(ra)} with ${showType(rb)}")
+      tupleParenMsg(
+        ra,
+        rb,
+        "cannot unify ${shownIn(ra, st)} with ${shownIn(rb, st)}"
+      )
     )
 
 let unifyArgs = (as_, bs, i, st: St) => switch Array.get(i, as_) {
@@ -563,35 +596,9 @@ let isLitOnlyUnion = members => switch members {
   | _ => false
 }
 
-/// Walks `ids` by index: a `[id, ...rest]` walk copies the rest of the array at
-/// every step. A variable that points to one of `ids` widens with it.
-let widenLitBindingsFrom = (ids, i, lit, st: St) => switch Array.get(i, ids) {
-  | None => st
-  | Some(id) => switch idGet(id, st.tv) {
-      | Some(t) => switch resolve(t, st) {
-          | TySingleton(base, value) => switch lit {
-              | TySingleton(lbase, lvalue) => base == lbase && value == lvalue
-                  ? widenLitBindingsFrom(
-                    ids,
-                    i + 1,
-                    lit,
-                    { ...st, tv: idSet(id, tPrim(base), st.tv) }
-                  )
-                  : widenLitBindingsFrom(ids, i + 1, lit, st)
-              | _ => widenLitBindingsFrom(ids, i + 1, lit, st)
-            }
-          | _ => widenLitBindingsFrom(ids, i + 1, lit, st)
-        }
-      | None => widenLitBindingsFrom(ids, i + 1, lit, st)
-    }
-}
-
-let widenLitBindings = (lit, st: St) =>
-  widenLitBindingsFrom(st.litVars, 0, lit, st)
-
 let litInUnionFrom = (lit, members, i, st: St) => switch Array.get(i, members) {
   | None => fail(
-      "cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}"
+      "cannot unify ${shownIn(lit, st)} with ${shownIn(TyOneOf(members), st)}"
     )
   | Some(m) => switch m {
       | TySingleton(base, value) => switch lit {
@@ -615,7 +622,7 @@ let unifyMemberAgainstUnionFrom = (member, members, i, st: St) => switch member 
 /// Split so `fail` sits beside `Ok` in one match (tsc-clean Result, ADR 0026).
 let unifyConcreteAgainstUnionFrom = (member, members, i, st: St) => switch Array.get(i, members) {
   | None => fail(
-      "cannot unify ${showType(member)} with ${showType(TyOneOf(members))}"
+      "cannot unify ${shownIn(member, st)} with ${shownIn(TyOneOf(members), st)}"
     )
   | Some(m) => switch unify(member, m, st) {
       | Ok(st1) => Ok(st1)
@@ -636,30 +643,28 @@ let unifyLitUnion = (a, b, st: St) => switch a {
   | TySingleton(abase, aval) => switch b {
       | TySingleton(bbase, bval) => abase == bbase && aval == bval
           ? Ok(st)
-          : abase == bbase
-          ? Ok(widenLitBindings(b, widenLitBindings(a, st)))
-          : fail("cannot unify ${showType(a)} with ${showType(b)}")
+          : fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
       | TyOneOf(members) => litInUnionFrom(a, members, 0, st)
       | _ => isPrimT(b, abase)
           ? Ok(st)
-          : fail("cannot unify ${showType(a)} with ${showType(b)}")
+          : fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
     }
   | TyOneOf(amembers) => switch b {
       | TySingleton(_, _) => litInUnionFrom(b, amembers, 0, st)
       | TyOneOf(bmembers) => unifyUnionMembersFrom(amembers, b, 0, st)
           |> Result.flatMap(s1 => unifyUnionMembersFrom(bmembers, a, 0, s1))
       | _ => isLitOnlyUnion(amembers)
-          ? fail("cannot unify ${showType(a)} with ${showType(b)}")
+          ? fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
           : unifyMemberAgainstUnionFrom(b, amembers, 0, st)
     }
   | _ => switch b {
       | TySingleton(bbase, _) => isPrimT(a, bbase)
           ? Ok(st)
-          : fail("cannot unify ${showType(a)} with ${showType(b)}")
+          : fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
       | TyOneOf(bmembers) => isLitOnlyUnion(bmembers)
-          ? fail("cannot unify ${showType(a)} with ${showType(b)}")
+          ? fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
           : unifyMemberAgainstUnionFrom(a, bmembers, 0, st)
-      | _ => fail("cannot unify ${showType(a)} with ${showType(b)}")
+      | _ => fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
     }
 }
 
@@ -668,11 +673,11 @@ export let unify = (a, b, st: St) =>
   let rb = resolve(b, st) in
     switch ra {
       | TyVar(aid) => switch rb {
-          | TyVar(bid) => aid == bid ? Ok(st) : bindVar(aid, rb, st)
-          | _ => bindVar(aid, rb, st)
+          | TyVar(bid) => aid == bid ? Ok(st) : bindVar(aid, rb, false, st)
+          | _ => bindVar(aid, rb, false, st)
         }
       | TyCon(aname, aargs) => switch rb {
-          | TyVar(bid) => bindVar(bid, ra, st)
+          | TyVar(bid) => bindVar(bid, ra, true, st)
           | TyCon(bname, bargs) => aname == bname && Array.length(
               aargs
             ) == Array.length(bargs)
@@ -684,35 +689,35 @@ export let unify = (a, b, st: St) =>
                   collectionUnifyMsg(
                     aname,
                     bname,
-                    "cannot unify ${showType(ra)} with ${showType(rb)}"
+                    "cannot unify ${shownIn(ra, st)} with ${shownIn(rb, st)}"
                   )
                 )
               )
           | TySingleton(_, _) => unifyLitUnion(ra, rb, st)
           | TyOneOf(_) => unifyLitUnion(ra, rb, st)
-          | _ => unifyMismatch(ra, rb)
+          | _ => unifyMismatch(ra, rb, st)
         }
       | TyFn(afrom, ato) => switch rb {
-          | TyVar(bid) => bindVar(bid, ra, st)
+          | TyVar(bid) => bindVar(bid, ra, true, st)
           | TyFn(bfrom, bto) => unify(afrom, bfrom, st)
               |> Result.flatMap(s1 => unify(ato, bto, s1))
           | TySingleton(_, _) => unifyLitUnion(ra, rb, st)
           | TyOneOf(_) => unifyLitUnion(ra, rb, st)
-          | _ => unifyMismatch(ra, rb)
+          | _ => unifyMismatch(ra, rb, st)
         }
       | TyRecord(arow) => switch rb {
-          | TyVar(bid) => bindVar(bid, ra, st)
+          | TyVar(bid) => bindVar(bid, ra, true, st)
           | TyRecord(brow) => unifyRows(arow, brow, st)
           | TySingleton(_, _) => unifyLitUnion(ra, rb, st)
           | TyOneOf(_) => unifyLitUnion(ra, rb, st)
-          | _ => unifyMismatch(ra, rb)
+          | _ => unifyMismatch(ra, rb, st)
         }
       | TySingleton(_, _) => switch rb {
-          | TyVar(bid) => bindVar(bid, ra, st)
+          | TyVar(bid) => bindVar(bid, ra, true, st)
           | _ => unifyLitUnion(ra, rb, st)
         }
       | TyOneOf(_) => switch rb {
-          | TyVar(bid) => bindVar(bid, ra, st)
+          | TyVar(bid) => bindVar(bid, ra, true, st)
           | _ => unifyLitUnion(ra, rb, st)
         }
     }
@@ -771,7 +776,7 @@ let imposeArgsFrom = (wantEq, wantOrd, args, i, seen, st: St) => switch Array.ge
     }
 }
 
-let substTy = (t, tmap) => switch t {
+export let substTy = (t, tmap) => switch t {
   | TyVar(id) => Map.getOr(t, id, tmap)
   | TyCon(name, args) => tCon(name, args |> map(a => substTy(a, tmap)))
   | TyFn(from, to) => tArrow(substTy(from, tmap), substTy(to, tmap))
@@ -875,19 +880,83 @@ let imposeRow = (wantEq, wantOrd, row, seen, st: St) => switch resolveRow(row, s
   | RowEmpty => Ok(st)
 }
 
-let bindVar = (id, t, st: St) =>
+let litStrs = lits =>
+  loop (at = lits, acc = []) {
+    switch at {
+      | OneLit(value) => Array.dedupe([value, ...acc])
+      | BothLits(first, more) => recur(first, litStrs(more) ++ acc)
+    }
+  }
+
+/// The type of the string literal `value`: a variable that has to accept it (ADR 0304).
+export let strVar = (value, st: St) =>
+  (
+    tVar(st.next),
+    { ...st, next: st.next + 1, lits: idSet(st.next, OneLit(value), st.lits) }
+  )
+
+let litsInUnionFrom = (lits, members, i, st: St) => switch Array.get(i, lits) {
+  | None => Ok(st)
+  | Some(lit) => litInUnionFrom(tLit(lit), members, 0, st)
+      |> Result.flatMap(st1 => litsInUnionFrom(lits, members, i + 1, st1))
+}
+
+// `t`, which is no variable, accepts each of `lits`. `flip` is for an error: `t`
+// was the first of the two types.
+let acceptLits = (lits, t, flip, st: St) => switch t {
+  | TyOneOf(members) => litsInUnionFrom(lits, members, 0, st)
+  | TySingleton("string", value) when Array.every(lit => lit == value, lits) => Ok(
+      st
+    )
+  | _ => let shown = showType(tUnion(lits |> map(tLit))) in
+      flip
+        ? fail("cannot unify ${shownIn(t, st)} with ${shown}")
+        : fail("cannot unify ${shown} with ${shownIn(t, st)}")
+}
+
+// The other variable points to `id`, so the elements of a long list make no chain.
+let bindVar = (id, t, flip, st: St) => switch idGet(id, st.lits) {
+  | None => bindFree(id, t, st)
+  | Some(lits) => let to = resolve(t, st) in
+      switch to {
+        | TyVar(other) => bindFree(
+            other,
+            tVar(id),
+            idGet(other, st.lits)
+              |> Option.mapOr(st, more =>
+                { ...st, lits: idSet(id, BothLits(lits, more), st.lits) })
+          )
+        | TyCon("string", []) =>
+          // `string` holds no variable, and can be compared.
+          Ok({ ...st, tv: idSet(id, to, st.tv) })
+        | _ => acceptLits(litStrs(lits), to, flip, st)
+            |> Result.flatMap(st1 => bindFree(id, to, st1))
+      }
+}
+
+/// Whether nothing but strings is known about the variable `id`.
+export let isStrVar = (id, st: St) =>
+  Option.isSome(idGet(id, st.lits)) && Option.isNone(idGet(id, st.tv))
+
+/// Each variable that only strings are known about as `string`. Only for the state that
+/// a module ends with.
+export let settleLits = (st: St) =>
+  Map.values(st.lits)
+    |> Array.flatMap(Map.keys)
+    |> Array.reduce(
+      (acc: St, id) =>
+        isStrVar(id, acc)
+          ? { ...acc, tv: idSet(id, tPrim("string"), acc.tv) }
+          : acc,
+      st
+    )
+
+let bindFree = (id, t, st: St) =>
   occurs(id, t, st)
-    ? fail("infinite type: 't${show(id)} occurs in ${showType(zonk(t, st))}")
+    ? fail("infinite type: 't${show(id)} occurs in ${shownIn(t, st)}")
     : let wantEq = Set.has(id, st.eqVars) in
     let wantOrd = Set.has(id, st.ordVars) in
-    let bound_ = { ...st, tv: idSet(id, t, st.tv) } in
-    let st1 = switch t {
-      | TySingleton(_, _) => {
-          ...bound_,
-          litVars: Array.append(id, st.litVars)
-        }
-      | _ => bound_
-    } in
+    let st1 = { ...st, tv: idSet(id, t, st.tv) } in
       wantEq || wantOrd
         ? switch resolve(t, st) {
           | TyVar(bid) => Ok(obligateVar(bid, wantEq, wantOrd, st1))
@@ -961,16 +1030,26 @@ let bindRowVar = (id, row, st: St) => switch resolveRow(row, st) {
 
 /// Directional record check: `actual` may be used where `expected` is required
 /// (ADR 0098). Missing optional expected fields are allowed; a required actual
-/// field satisfies an optional expected one; the reverse is not.
+/// field satisfies an optional expected one; the reverse is not. A union of strings
+/// may have fewer members than the expected one (ADR 0304).
 export let fits = (actual, expected, st: St) =>
   let ra = resolve(actual, st) in
   let rb = resolve(expected, st) in
     switch ra {
-      | TyVar(aid) => bindVar(aid, rb, st)
+      | TyVar(aid) => bindVar(aid, rb, false, st)
       | _ => switch rb {
-          | TyVar(bid) => bindVar(bid, ra, st)
+          | TyVar(bid) => bindVar(bid, ra, true, st)
           | TyRecord(erow) => switch ra {
               | TyRecord(arow) => fitsRows(arow, erow, st)
+              | _ => unify(actual, expected, st)
+            }
+          | TyOneOf(emembers) => switch ra {
+              | TyOneOf(amembers) when isLitOnlyUnion(emembers) => unifyUnionMembersFrom(
+                  amembers,
+                  rb,
+                  0,
+                  st
+                )
               | _ => unify(actual, expected, st)
             }
           | _ => unify(actual, expected, st)

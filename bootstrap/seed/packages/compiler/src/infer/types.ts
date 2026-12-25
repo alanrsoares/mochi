@@ -42,6 +42,11 @@ export type BinderSym = { kind: string; name: string; doc: Option<string> };
  */
 export type TypeAt = { span: SpanAt; ty: Ty; sym: Option<BinderSym> };
 /**
+ * The strings that a variable has to accept. A pair and not an array, because a long list
+ * adds them one at a time.
+ */
+export type Lits = { _tag: "OneLit"; _0: string } | { _tag: "BothLits"; _0: Lits; _1: Lits };
+/**
  * `recorded` accumulates one entry per inferred Expr/Pattern node, newest
  * first (prepend is O(1)); `inferProgram` reverses it once so later
  * records win when two nodes share a span, matching src/infer.ts.
@@ -61,7 +66,7 @@ export type TypeAt = { span: SpanAt; ty: Ty; sym: Option<BinderSym> };
 export type Recorded = { cur: TypeAt[]; full: TypeAt[][] };
 export type St = {
   tv: Map<number, Map<number, Ty>>;
-  litVars: number[];
+  lits: Map<number, Map<number, Lits>>;
   rv: Map<number, Map<number, Row>>;
   next: number;
   recorded: Recorded;
@@ -75,8 +80,8 @@ export type St = {
   marks: Map<string, string>;
 };
 /**
- * `litVars`: each variable that `bindVar` gave a literal type. Two different literals widen
- * only these.
+ * `lits`: the strings that a variable has to accept (ADR 0304), in chunks like `tv`. It can
+ * become `string`, or a union with all of them.
  * Type vars that must stay eligible for `==` (ADR 0138). Not a dictionary:
  * the runtime walk is unchanged; unifying one of these with a `List` the
  * walk can reach is a type error.
@@ -99,15 +104,24 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_dedupe,
+  _Array_dedupeBy,
+  _Array_every,
   _Array_flatMap,
   _Array_get,
   _Array_mapIndexed,
   _Array_prepend,
   _Array_tail,
+  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_has,
+  _Map_keys,
   _Map_set,
+  _Map_values,
+  _Option_isNone,
+  _Option_isSome,
+  _Option_mapOr,
   _Option_match,
   _PMap,
   _PSet,
@@ -122,6 +136,7 @@ import {
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -138,10 +153,12 @@ import {
   _setAdd,
   _tuple,
   add,
+  concat,
   eq,
   floor,
   length,
   map,
+  reduce,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -597,9 +614,15 @@ const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   <A>(f: (a: A) => boolean, xs: A[]) => someOfFrom(f, xs, 0),
 );
 
+export const OneLit = (_0: string): Lits => ({ _tag: "OneLit", _0 });
+export const BothLits = _curry(2, (_0, _1) => ({ _tag: "BothLits", _0, _1 })) as (
+  _0: Lits,
+  _1: Lits,
+) => Lits;
+
 export const mkSt: (start: number) => St = (start: number) => ({
   tv: new Map<number, Map<number, Ty>>(),
-  litVars: [] as number[],
+  lits: new Map<number, Map<number, Lits>>(),
   rv: new Map<number, Map<number, Row>>(),
   next: start,
   recorded: { cur: [] as TypeAt[], full: [] as TypeAt[][] },
@@ -1169,22 +1192,82 @@ const collectionUnifyMsg = (aname: string, bname: string, shown: string): string
     return `${shown} — ${hint}`;
   }
 };
-const unifyMismatch: <A>(ra: Ty, rb: Ty) => Result<A, TypeErr> = _curry(2, <A>(ra: Ty, rb: Ty) => {
-  if (!eq(isArrowT(ra), isArrowT(rb))) {
-    const [fn, val] = isArrowT(ra) ? _tuple(ra, rb) : _tuple(rb, ra);
-    return fail(
-      tupleParenMsg(
-        ra,
-        rb,
-        `cannot unify ${showType(ra)} with ${showType(rb)} — a function (${showType(fn)}) was used where a ${showType(val)} was expected; a call may be missing an argument`,
-      ),
-    ) as Result<A, TypeErr>;
-  } else {
-    return fail(
-      tupleParenMsg(ra, rb, `cannot unify ${showType(ra)} with ${showType(rb)}`),
-    ) as Result<A, TypeErr>;
+const known = (t: Ty, st: St): Ty => {
+  const $match = resolve$(t, st);
+  switch ($match._tag) {
+    case "TyVar": {
+      const { id } = $match;
+      return _Option_mapOr(
+        tVar(id),
+        (lits: Lits) => tUnion(map(tLit, litStrs(lits))),
+        idGet(id, st.lits),
+      );
+    }
+    case "TyCon": {
+      const { name, args } = $match;
+      return tCon$(
+        name,
+        map((a: Ty) => known(a, st), args),
+      );
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return tArrow$(known(from, st), known(to, st));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return tRecord(knownRow(row, st));
+    }
+    case "TySingleton": {
+      const { base, value } = $match;
+      return TySingleton(base, value);
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return tUnion(map((m: Ty) => known(m, st), members));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
   }
-});
+};
+const knownRow = (row: Row, st: St): Row => {
+  const $match = resolveRow(row, st);
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label, fieldType, optional, rest } = $match;
+      return rField$(label, known(fieldType, st), knownRow(rest, st), optional);
+    }
+    default: {
+      const end = $match;
+      return end;
+    }
+  }
+};
+const shownIn$ = (t: Ty, st: St): string => showType(known(t, st));
+/**
+ * `showType` for an error text.
+ */
+export const shownIn: _Curry<[t: Ty, st: St], string> = _curry(2, shownIn$);
+const unifyMismatch: <A>(ra: Ty, rb: Ty, st: St) => Result<A, TypeErr> = _curry(
+  3,
+  <A>(ra: Ty, rb: Ty, st: St) => {
+    if (!eq(isArrowT(ra), isArrowT(rb))) {
+      const [fn, val] = isArrowT(ra) ? _tuple(ra, rb) : _tuple(rb, ra);
+      return fail(
+        tupleParenMsg(
+          ra,
+          rb,
+          `cannot unify ${shownIn$(ra, st)} with ${shownIn$(rb, st)} — a function (${shownIn$(fn, st)}) was used where a ${shownIn$(val, st)} was expected; a call may be missing an argument`,
+        ),
+      ) as Result<A, TypeErr>;
+    } else {
+      return fail(
+        tupleParenMsg(ra, rb, `cannot unify ${shownIn$(ra, st)} with ${shownIn$(rb, st)}`),
+      ) as Result<A, TypeErr>;
+    }
+  },
+);
 const unifyArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> => {
   const $match = _Array_get(i, as_);
   switch ($match._tag) {
@@ -1235,94 +1318,6 @@ const isLitOnlyUnion: (members: Ty[]) => boolean = (members: Ty[]) => {
   }
   return false;
 };
-/**
- * Walks `ids` by index: a `[id, ...rest]` walk copies the rest of the array at
- * every step. A variable that points to one of `ids` widens with it.
- */
-const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St => {
-  while (true) {
-    if (Number.isInteger(i) && i >= 0 && i < ids.length) {
-      {
-        const $loopMatch = ids[i];
-        {
-          const id = $loopMatch;
-          {
-            const $loopMatch = idGet(id, st.tv);
-            if ($loopMatch._tag === "Some") {
-              const { value: t } = $loopMatch;
-              {
-                const $loopMatch = resolve$(t, st);
-                if ($loopMatch._tag === "TySingleton") {
-                  const { base, value } = $loopMatch;
-                  {
-                    const $loopMatch = lit;
-                    if ($loopMatch._tag === "TySingleton") {
-                      const { base: lbase, value: lvalue } = $loopMatch;
-                      if (base === lbase && value === lvalue) {
-                        const $recur0 = ids;
-                        const $recur1 = i + 1;
-                        const $recur2 = lit;
-                        const $recur3 = { ...st, tv: idSet(id, tPrim(base), st.tv) };
-                        ids = $recur0;
-                        i = $recur1;
-                        lit = $recur2;
-                        st = $recur3;
-                        continue;
-                      } else {
-                        const $recur0 = ids;
-                        const $recur1 = i + 1;
-                        const $recur2 = lit;
-                        const $recur3 = st;
-                        ids = $recur0;
-                        i = $recur1;
-                        lit = $recur2;
-                        st = $recur3;
-                        continue;
-                      }
-                    }
-                    const $recur0 = ids;
-                    const $recur1 = i + 1;
-                    const $recur2 = lit;
-                    const $recur3 = st;
-                    ids = $recur0;
-                    i = $recur1;
-                    lit = $recur2;
-                    st = $recur3;
-                    continue;
-                  }
-                }
-                const $recur0 = ids;
-                const $recur1 = i + 1;
-                const $recur2 = lit;
-                const $recur3 = st;
-                ids = $recur0;
-                i = $recur1;
-                lit = $recur2;
-                st = $recur3;
-                continue;
-              }
-            }
-            if ($loopMatch._tag === "None") {
-              const $recur0 = ids;
-              const $recur1 = i + 1;
-              const $recur2 = lit;
-              const $recur3 = st;
-              ids = $recur0;
-              i = $recur1;
-              lit = $recur2;
-              st = $recur3;
-              continue;
-            }
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }
-    } else {
-      return st;
-    }
-  }
-};
-const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(st.litVars, 0, lit, st);
 const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, TypeErr> => {
   while (true) {
     if (Number.isInteger(i) && i >= 0 && i < members.length) {
@@ -1386,10 +1381,9 @@ const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, T
         }
       }
     } else {
-      return fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`) as Result<
-        St,
-        TypeErr
-      >;
+      return fail(
+        `cannot unify ${shownIn$(lit, st)} with ${shownIn$(TyOneOf(members), st)}`,
+      ) as Result<St, TypeErr>;
     }
   }
 };
@@ -1446,10 +1440,9 @@ const unifyConcreteAgainstUnionFrom = (
         }
       }
     } else {
-      return fail(`cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`) as Result<
-        St,
-        TypeErr
-      >;
+      return fail(
+        `cannot unify ${shownIn$(member, st)} with ${shownIn$(TyOneOf(members), st)}`,
+      ) as Result<St, TypeErr>;
     }
   }
 };
@@ -1491,9 +1484,10 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           const { base: bbase, value: bval } = $match$;
           return abase === bbase && aval === bval
             ? (Ok(st) as Result<St, TypeErr>)
-            : abase === bbase
-              ? (Ok(widenLitBindings(b, widenLitBindings(a, st))) as Result<St, TypeErr>)
-              : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
+            : (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+                St,
+                TypeErr
+              >);
         }
         case "TyOneOf": {
           const { members } = $match$;
@@ -1502,7 +1496,10 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
         default: {
           return isPrimT(b, abase)
             ? (Ok(st) as Result<St, TypeErr>)
-            : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
+            : (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+                St,
+                TypeErr
+              >);
         }
       }
     }
@@ -1522,7 +1519,10 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
         }
         default: {
           return isLitOnlyUnion(amembers)
-            ? (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>)
+            ? (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+                St,
+                TypeErr
+              >)
             : unifyMemberAgainstUnionFrom(b, amembers, 0, st);
         }
       }
@@ -1534,16 +1534,25 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           const { base: bbase } = $match$;
           return isPrimT(a, bbase)
             ? (Ok(st) as Result<St, TypeErr>)
-            : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
+            : (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+                St,
+                TypeErr
+              >);
         }
         case "TyOneOf": {
           const { members: bmembers } = $match$;
           return isLitOnlyUnion(bmembers)
-            ? (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>)
+            ? (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+                St,
+                TypeErr
+              >)
             : unifyMemberAgainstUnionFrom(a, bmembers, 0, st);
         }
         default: {
-          return fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>;
+          return fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+            St,
+            TypeErr
+          >;
         }
       }
     }
@@ -1560,10 +1569,10 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return aid === bid ? (Ok(st) as Result<St, TypeErr>) : bindVar(aid, rb, st);
+          return aid === bid ? (Ok(st) as Result<St, TypeErr>) : bindVar(aid, rb, false, st);
         }
         default: {
-          return bindVar(aid, rb, st);
+          return bindVar(aid, rb, false, st);
         }
       }
     }
@@ -1573,7 +1582,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return bindVar(bid, ra, st);
+          return bindVar(bid, ra, true, st);
         }
         case "TyCon": {
           const { name: bname, args: bargs } = $match$;
@@ -1586,7 +1595,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
                   collectionUnifyMsg(
                     aname,
                     bname,
-                    `cannot unify ${showType(ra)} with ${showType(rb)}`,
+                    `cannot unify ${shownIn$(ra, st)} with ${shownIn$(rb, st)}`,
                   ),
                 ),
               ) as Result<St, TypeErr>);
@@ -1598,7 +1607,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           return unifyLitUnion(ra, rb, st);
         }
         default: {
-          return unifyMismatch(ra, rb) as Result<St, TypeErr>;
+          return unifyMismatch(ra, rb, st) as Result<St, TypeErr>;
         }
       }
     }
@@ -1608,7 +1617,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return bindVar(bid, ra, st);
+          return bindVar(bid, ra, true, st);
         }
         case "TyFn": {
           const { from: bfrom, to: bto } = $match$;
@@ -1621,7 +1630,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           return unifyLitUnion(ra, rb, st);
         }
         default: {
-          return unifyMismatch(ra, rb) as Result<St, TypeErr>;
+          return unifyMismatch(ra, rb, st) as Result<St, TypeErr>;
         }
       }
     }
@@ -1631,7 +1640,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return bindVar(bid, ra, st);
+          return bindVar(bid, ra, true, st);
         }
         case "TyRecord": {
           const { row: brow } = $match$;
@@ -1644,7 +1653,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           return unifyLitUnion(ra, rb, st);
         }
         default: {
-          return unifyMismatch(ra, rb) as Result<St, TypeErr>;
+          return unifyMismatch(ra, rb, st) as Result<St, TypeErr>;
         }
       }
     }
@@ -1653,7 +1662,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return bindVar(bid, ra, st);
+          return bindVar(bid, ra, true, st);
         }
         default: {
           return unifyLitUnion(ra, rb, st);
@@ -1665,7 +1674,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return bindVar(bid, ra, st);
+          return bindVar(bid, ra, true, st);
         }
         default: {
           return unifyLitUnion(ra, rb, st);
@@ -1790,7 +1799,7 @@ const imposeArgsFrom = (
     }
   }
 };
-const substTy = (t: Ty, tmap: Map<number, Ty>): Ty => {
+const substTy$ = (t: Ty, tmap: Map<number, Ty>): Ty => {
   const $match = t;
   switch ($match._tag) {
     case "TyVar": {
@@ -1801,12 +1810,12 @@ const substTy = (t: Ty, tmap: Map<number, Ty>): Ty => {
       const { name, args } = $match;
       return tCon$(
         name,
-        map((a: Ty) => substTy(a, tmap), args),
+        map((a: Ty) => substTy$(a, tmap), args),
       );
     }
     case "TyFn": {
       const { from, to } = $match;
-      return tArrow$(substTy(from, tmap), substTy(to, tmap));
+      return tArrow$(substTy$(from, tmap), substTy$(to, tmap));
     }
     case "TyRecord": {
       const { row } = $match;
@@ -1818,13 +1827,14 @@ const substTy = (t: Ty, tmap: Map<number, Ty>): Ty => {
     }
     case "TyOneOf": {
       const { members } = $match;
-      return tUnion(map((m: Ty) => substTy(m, tmap), members));
+      return tUnion(map((m: Ty) => substTy$(m, tmap), members));
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
+export const substTy: _Curry<[t: Ty, tmap: Map<number, Ty>], Ty> = _curry(2, substTy$);
 const substRow = (row: Row, tmap: Map<number, Ty>): Row => {
   const $match = row;
   switch ($match._tag) {
@@ -1836,7 +1846,7 @@ const substRow = (row: Row, tmap: Map<number, Ty>): Row => {
     }
     case "RowExtend": {
       const { label, fieldType, optional, rest } = $match;
-      return rField$(label, substTy(fieldType, tmap), substRow(rest, tmap), optional);
+      return rField$(label, substTy$(fieldType, tmap), substRow(rest, tmap), optional);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -1954,7 +1964,7 @@ const imposeArmsFrom = (
                 wantEq,
                 wantOrd,
                 map(
-                  (f: Ty) => substTy(f, bindArmParams(arm.params, args, new Map<number, Ty>())),
+                  (f: Ty) => substTy$(f, bindArmParams(arm.params, args, new Map<number, Ty>())),
                   arm.fields,
                 ),
                 0,
@@ -2135,20 +2145,131 @@ const imposeRow = (
     }
   }
 };
-const bindVar = (id: number, t: Ty, st: St): Result<St, TypeErr> => {
+const litStrs: (lits: Lits) => string[] = (lits: Lits) => {
+  let at: Lits = lits;
+  let acc: string[] = [] as string[];
+  while (true) {
+    {
+      const $loopMatch = at;
+      if ($loopMatch._tag === "OneLit") {
+        const { _0: value } = $loopMatch;
+        return _Array_dedupe([value, ...acc]);
+      }
+      if ($loopMatch._tag === "BothLits") {
+        const { _0: first, _1: more } = $loopMatch;
+        const $recur0: Lits = first;
+        const $recur1: string[] = concat(litStrs(more), acc);
+        at = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const strVar$ = (value: string, st: St): [Ty, St] =>
+  _tuple(tVar(st.next), { ...st, next: st.next + 1, lits: idSet(st.next, OneLit(value), st.lits) });
+/**
+ * The type of the string literal `value`: a variable that has to accept it (ADR 0304).
+ */
+export const strVar: _Curry<[value: string, st: St], [Ty, St]> = _curry(2, strVar$);
+const litsInUnionFrom = (lits: string[], members: Ty[], i: number, st: St): Result<St, TypeErr> => {
+  const $match = _Array_get(i, lits);
+  switch ($match._tag) {
+    case "None": {
+      return Ok(st) as Result<St, TypeErr>;
+    }
+    case "Some": {
+      const { value: lit } = $match;
+      return _Result_flatMap(
+        (st1: St) => litsInUnionFrom(lits, members, i + 1, st1),
+        litInUnionFrom(tLit(lit), members, 0, st),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const acceptLits = (lits: string[], t: Ty, flip: boolean, st: St): Result<St, TypeErr> => {
+  const $match = t;
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return litsInUnionFrom(lits, members, 0, st);
+  }
+  if ($match._tag === "TySingleton" && $match.base === "string") {
+    const { value } = $match;
+    if (_Array_every((lit: string) => lit === value, lits)) {
+      return Ok(st) as Result<St, TypeErr>;
+    }
+  }
+  {
+    const shown: string = showType(tUnion(map(tLit, lits)));
+    return flip
+      ? (fail(`cannot unify ${shownIn$(t, st)} with ${shown}`) as Result<St, TypeErr>)
+      : (fail(`cannot unify ${shown} with ${shownIn$(t, st)}`) as Result<St, TypeErr>);
+  }
+};
+const bindVar = (id: number, t: Ty, flip: boolean, st: St): Result<St, TypeErr> => {
+  const $match = idGet(id, st.lits);
+  switch ($match._tag) {
+    case "None": {
+      return bindFree(id, t, st);
+    }
+    case "Some": {
+      const { value: lits } = $match;
+      const to: Ty = resolve$(t, st);
+      const $match$ = to;
+      if ($match$._tag === "TyVar") {
+        const { id: other } = $match$;
+        return bindFree(
+          other,
+          tVar(id),
+          _Option_mapOr(
+            st,
+            (more: Lits) => ({ ...st, lits: idSet(id, BothLits(lits, more), st.lits) }),
+            idGet(other, st.lits),
+          ),
+        );
+      }
+      if ($match$._tag === "TyCon" && $match$.name === "string" && $match$.args.length === 0) {
+        return Ok({ ...st, tv: idSet(id, to, st.tv) }) as Result<St, TypeErr>;
+      }
+      return _Result_flatMap(
+        (st1: St) => bindFree(id, to, st1),
+        acceptLits(litStrs(lits), to, flip, st),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const isStrVar$ = (id: number, st: St): boolean =>
+  _Option_isSome(idGet(id, st.lits)) && _Option_isNone(idGet(id, st.tv));
+/**
+ * Whether nothing but strings is known about the variable `id`.
+ */
+export const isStrVar: _Curry<[id: number, st: St], boolean> = _curry(2, isStrVar$);
+/**
+ * Each variable that only strings are known about as `string`. Only for the state that
+ * a module ends with.
+ */
+export const settleLits: (st: St) => St = (st: St) =>
+  reduce(
+    _curry(2, (acc: St, id: number) =>
+      isStrVar$(id, acc) ? { ...acc, tv: idSet(id, tPrim("string"), acc.tv) } : acc,
+    ),
+    st,
+    _Array_flatMap(_Map_keys, _Map_values(st.lits)),
+  );
+const bindFree = (id: number, t: Ty, st: St): Result<St, TypeErr> => {
   if (occurs(id, t, st)) {
-    return fail(`infinite type: 't${show(id)} occurs in ${showType(zonk$(t, st))}`) as Result<
-      St,
-      TypeErr
-    >;
+    return fail(`infinite type: 't${show(id)} occurs in ${shownIn$(t, st)}`) as Result<St, TypeErr>;
   } else {
     const wantEq: boolean = _Set_has(id, st.eqVars);
     const wantOrd: boolean = _Set_has(id, st.ordVars);
-    const bound_: St = { ...st, tv: idSet(id, t, st.tv) };
-    const st1: St = ((_v) =>
-      _v._tag === "TySingleton" ? { ...bound_, litVars: _Array_append(id, st.litVars) } : bound_)(
-      t,
-    );
+    const st1: St = { ...st, tv: idSet(id, t, st.tv) };
     if (wantEq || wantOrd) {
       const $match = resolve$(t, st);
       switch ($match._tag) {
@@ -2308,14 +2429,14 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
   switch ($match._tag) {
     case "TyVar": {
       const { id: aid } = $match;
-      return bindVar(aid, rb, st);
+      return bindVar(aid, rb, false, st);
     }
     default: {
       const $match$ = rb;
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return bindVar(bid, ra, st);
+          return bindVar(bid, ra, true, st);
         }
         case "TyRecord": {
           const { row: erow } = $match$;
@@ -2330,6 +2451,17 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
             }
           }
         }
+        case "TyOneOf": {
+          const { members: emembers } = $match$;
+          const $match$$ = ra;
+          if ($match$$._tag === "TyOneOf") {
+            const { members: amembers } = $match$$;
+            if (isLitOnlyUnion(emembers)) {
+              return unifyUnionMembersFrom(amembers, rb, 0, st);
+            }
+          }
+          return unify$(actual, expected, st);
+        }
         default: {
           return unify$(actual, expected, st);
         }
@@ -2340,7 +2472,8 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
 /**
  * Directional record check: `actual` may be used where `expected` is required
  * (ADR 0098). Missing optional expected fields are allowed; a required actual
- * field satisfies an optional expected one; the reverse is not.
+ * field satisfies an optional expected one; the reverse is not. A union of strings
+ * may have fewer members than the expected one (ADR 0304).
  */
 export const fits: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr>> = _curry(
   3,
