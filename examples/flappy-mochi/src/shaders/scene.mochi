@@ -20,9 +20,9 @@ import {
   smoothstep,
   v2,
   v3,
-  v4,
   Vec2,
-  Vec3
+  Vec3,
+  withW
 } from "mochi:gpu"
 import { Varyings } from "./solid.mochi"
 import {
@@ -185,6 +185,6 @@ let fragment = (u: Uniforms, io: Varyings) =>
   // A little grain hides the steps between two colours.
   let pixel = floor((io.vPlane + v2(0, 80)) / u.uWorld.pixel) + 0.5 in
   let grain = (hash(pixel + fract(u.uWorld.time) * 60) - 0.5) * 0.022 in
-  let c = display(color * dim) + grain in Some(v4(c.x, c.y, c.z, 1))
+  let c = display(color * dim) + grain in Some(c->withW(1))
 
 export let scene = shader(fragment)

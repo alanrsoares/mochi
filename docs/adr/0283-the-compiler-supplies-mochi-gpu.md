@@ -29,7 +29,7 @@ package has the types in `gpu.d.mochi.ts`, and a test compares that file with th
 |---|---|
 | each argument and the result is a number: `sin`, `mix`, `max` | one call for each field; a number goes to each call |
 | each argument is a `Vec4`: `length`, `dot`, `normalize`, `reflect` | the missing fields are 0, and a vector result keeps the fields of the argument |
-| all others: `v3`, `cross` | no special rule |
+| all others: `v3`, `withW`, `cross` | no special rule |
 
 A missing field of 0 does not change a sum of products, so one function is correct for the three
 sizes.
@@ -49,6 +49,8 @@ before a backend reads it. A shader printer can read the mark and print the GLSL
 
 - The module has only the functions that the shaders of Flappy Mochi use. A new function on
   numbers needs one line in `gpu.mochi`.
+- `withZ(v, z)` and `withW(v, w)` add the last field to a vector, as `vec3(v, z)` and `vec4(v, w)` do
+  in GLSL. `v4(v, w)` cannot have this meaning: `v4` is curried, so it would wait for two more numbers.
 - `sin` and the others are the `Math` functions of JavaScript. A GPU has less precision, so a
   test on the CPU does not promise equal bits on the GPU.
 - A wasm build with `--portable` cannot use the functions that import `Math`.

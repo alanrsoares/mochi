@@ -125,6 +125,16 @@ testEach("the constants and functions of a shader", [
     ]
   },
   {
+    label: "a vector with one more field",
+    decls: "let f = (a: Vec2, t: number) => (a + t)->Gpu.withZ(t * 2)->Gpu.withW(1)",
+    use: "f(io.vAt, 1).x",
+    lines: [
+      "vec4 f(vec2 a, float t) {",
+      "  return vec4(vec3(a + t, t * 2.0), 1.0);",
+      "}"
+    ]
+  },
+  {
     label: "a record that is a vector",
     decls: "let f = (x: number) => ({ y: 1, x }).yxx",
     use: "f(1).z",

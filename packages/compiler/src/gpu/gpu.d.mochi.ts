@@ -11,6 +11,14 @@ export type Shader<A> = { readonly [Shader]: (_: [A]) => [A] };
 export declare const v2: _Curry<[x: number, y: number], Vec2>;
 export declare const v3: _Curry<[x: number, y: number, z: number], Vec3>;
 export declare const v4: _Curry<[x: number, y: number, z: number, w: number], Vec4>;
+/**
+ * `v` with `z` as its last field. GLSL has `vec3(v, z)`.
+ */
+export declare const withZ: _Curry<[v: Vec2, z: number], Vec3>;
+/**
+ * `v` with `w` as its last field. GLSL has `vec4(v, w)`.
+ */
+export declare const withW: _Curry<[v: Vec3, w: number], Vec4>;
 export declare const abs: (a: number) => number;
 /**
  * 1, 0 or -1.

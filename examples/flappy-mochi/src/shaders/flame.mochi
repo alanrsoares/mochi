@@ -7,9 +7,9 @@ import {
   shader,
   smoothstep,
   v2,
-  v4,
   Vec2,
-  Vec3
+  Vec3,
+  withW
 } from "mochi:gpu"
 import { Varyings } from "./solid.mochi"
 import { display, fbm, rgb, turn, World } from "./world.mochi"
@@ -49,6 +49,6 @@ let fragment = (u: Uniforms, io: Varyings) =>
   let hot = mix(red, rgb(1, 0.97, 0.80), smoothstep(0.55, 0.95, heat)) in
   let c = display(hot * body + rgb(1, 0.55, 0.30) * glow) in
     // Nearly opaque where it burns, only light round it.
-    Some(v4(c.x, c.y, c.z, body * 0.85))
+    Some(c->withW(body * 0.85))
 
 export let flame = shader(fragment)

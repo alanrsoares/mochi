@@ -882,7 +882,8 @@ let evalCall = (fn, args, origin, cx: GlslCtx, sp, st) => switch (fn, origin |> 
       }
 }
 
-// A function of `mochi:gpu`. GLSL has each one under the same name.
+// A function of `mochi:gpu`. GLSL has each one under the same name, except those that
+// make a vector.
 let callGpu = (name, args, mark: [string], cx, st) =>
   let r = evalCodes(args, cx, st) in
     {
@@ -896,6 +897,8 @@ let callGpu = (name, args, mark: [string], cx, st) =>
         | ("v2", _) => callCode("vec2", r.vs, 0)
         | ("v3", _) => callCode("vec3", r.vs, 0)
         | ("v4", _) => callCode("vec4", r.vs, 0)
+        | ("withZ", _) => callCode("vec3", r.vs, 0)
+        | ("withW", _) => callCode("vec4", r.vs, 0)
         | _ => callCode(name, r.vs, 0)
       },
       st: r.st
