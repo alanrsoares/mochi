@@ -42,6 +42,8 @@ Microseconds for 2,000 records, on an Apple M5. Median of 4 processes:
 | Fold to a record of three fields | 17.00 | 6.27 | 6.11 | 19.30 | 12.25 | 11.96 |
 | Map with the index | 9.91 | 2.18 | 2.15 | 15.13 | 1.96 | 2.01 |
 
+- These are the times of a warm program. Node needs about 0.1 s of calls before `map` with the index
+  takes 1.96, for handwritten JavaScript too. Until then it takes about 8.6.
 - A program with only such calls has no `_curry` and no `reduce$`.
 - A program of 400 folds takes about 2% more time to compile.
 - `test/array-callbacks.spec.mochi` checks the forms. `test/array-callbacks.spec.ts` compares the

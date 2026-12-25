@@ -292,9 +292,9 @@ out, so the text has `a + b`, `q.xz` and `mix(a, b, t)`.
   a field of a struct, and all else in the shader gets another one.
 
 `glsl.spec.mochi` has the text of small shaders and one test for each error.
-`test/glsl.spec.ts` prints the paper lantern of Flappy Mochi. No test compiles the text with
-a GLSL compiler, because the repository has none. Compile it in a browser with WebGL 2 before
-you change an expected text.
+`test/glsl.spec.ts` prints the paper lantern of Flappy Mochi. `test/glsl-compiler.spec.ts`
+compiles and links the shaders of the game in an installed Chrome. No test looks at the pixels,
+so draw a shader before and after you change an expected text.
 
 ## Self-hosting
 
