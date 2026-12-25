@@ -36,9 +36,7 @@ import {
   _Str_length,
   _Str_split,
   _curry,
-  _done,
   _push,
-  _recur,
   length,
 } from "@mochi/compiler/runtime";
 
@@ -181,52 +179,101 @@ const fits = (width: number, start: Work): boolean => {
     if (rem < 0) {
       return false;
     } else {
-      const _step = ((_v) =>
-        _v._tag === "WNil"
-          ? _done(true)
-          : _v._tag === "WCons"
-            ? (({ head: { i, m, d }, tail }) =>
-                ((_v) =>
-                  _v._tag === "DText"
-                    ? (({ s }) => _recur(rem - _Str_length(s), tail))(_v)
-                    : _v._tag === "DVerbatim"
-                      ? _done(true)
-                      : _v._tag === "DCat"
-                        ? (({ parts }) => _recur(rem, consParts(parts, i, m, tail)))(_v)
-                        : _v._tag === "DIndent"
-                          ? (({ doc: inner }) =>
-                              _recur(rem, WCons({ i: i + INDENT, m: m, d: inner }, tail)))(_v)
-                          : _v._tag === "DGroup"
-                            ? (({ doc: inner }) =>
-                                _recur(rem, WCons({ i: i, m: "flat", d: inner }, tail)))(_v)
-                            : _v._tag === "DLine"
-                              ? (({ hard, soft }) =>
-                                  hard || m === "break"
-                                    ? _done(true)
-                                    : _recur(rem - (soft ? 0 : 1), tail))(_v)
-                              : _v._tag === "DWrap"
-                                ? (({ soft }) =>
-                                    m === "break"
-                                      ? _done(true)
-                                      : _recur(rem - (soft ? 0 : 1), tail))(_v)
-                                : _v._tag === "DLineSuffix"
-                                  ? (({ doc: inner }) =>
-                                      _recur(rem, WCons({ i: i, m: m, d: inner }, tail)))(_v)
-                                  : _v._tag === "DBreakParent"
-                                    ? _recur(rem, tail)
-                                    : _v._tag === "DMark"
-                                      ? _recur(rem, tail)
-                                      : (() => {
-                                          throw new Error("non-exhaustive match");
-                                        })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(work);
-      if (_step._tag === "recur") {
-        [rem, work] = _step.args;
-        continue;
+      {
+        const $loopMatch = work;
+        if ($loopMatch._tag === "WNil") {
+          return true;
+        }
+        if ($loopMatch._tag === "WCons") {
+          const { head: it, tail } = $loopMatch;
+          {
+            const $loopMatch = it.d;
+            if ($loopMatch._tag === "DText") {
+              const { s } = $loopMatch;
+              const $recur0: number = rem - _Str_length(s);
+              const $recur1: Work = tail;
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            if ($loopMatch._tag === "DVerbatim") {
+              return true;
+            }
+            if ($loopMatch._tag === "DCat") {
+              const { parts } = $loopMatch;
+              const $recur0: number = rem;
+              const $recur1: Work = consParts(parts, it.i, it.m, tail);
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            if ($loopMatch._tag === "DIndent") {
+              const { doc: inner } = $loopMatch;
+              const $recur0: number = rem;
+              const $recur1: Work = WCons({ i: it.i + INDENT, m: it.m, d: inner }, tail);
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            if ($loopMatch._tag === "DGroup") {
+              const { doc: inner } = $loopMatch;
+              const $recur0: number = rem;
+              const $recur1: Work = WCons({ i: it.i, m: "flat", d: inner }, tail);
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            if ($loopMatch._tag === "DLine") {
+              const { hard, soft } = $loopMatch;
+              if (hard || it.m === "break") {
+                return true;
+              } else {
+                const $recur0: number = rem - (soft ? 0 : 1);
+                const $recur1: Work = tail;
+                rem = $recur0;
+                work = $recur1;
+                continue;
+              }
+            }
+            if ($loopMatch._tag === "DWrap") {
+              const { soft } = $loopMatch;
+              if (it.m === "break") {
+                return true;
+              } else {
+                const $recur0: number = rem - (soft ? 0 : 1);
+                const $recur1: Work = tail;
+                rem = $recur0;
+                work = $recur1;
+                continue;
+              }
+            }
+            if ($loopMatch._tag === "DLineSuffix") {
+              const { doc: inner } = $loopMatch;
+              const $recur0: number = rem;
+              const $recur1: Work = WCons({ i: it.i, m: it.m, d: inner }, tail);
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            if ($loopMatch._tag === "DBreakParent") {
+              const $recur0: number = rem;
+              const $recur1: Work = tail;
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            if ($loopMatch._tag === "DMark") {
+              const $recur0: number = rem;
+              const $recur1: Work = tail;
+              rem = $recur0;
+              work = $recur1;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+        throw new Error("non-exhaustive match");
       }
-      return _step.value;
     }
   }
 };
@@ -352,100 +399,232 @@ const render$ = (root: Doc, width: number): string => {
   let work: Work = WCons({ i: 0, m: "break", d: root }, WNil as Work);
   let sfx: Item[] = [] as Item[];
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "WNil"
-        ? length(sfx) === 0
-          ? _done(out)
-          : _recur(out, pos, consItems(sfx, WNil as Work), [] as Item[])
-        : _v._tag === "WCons"
-          ? (({ head: { i, m, d }, tail }) =>
-              ((_v) =>
-                _v._tag === "DText"
-                  ? (({ s }) => _recur(`${out}${s}`, pos + _Str_length(s), tail, sfx))(_v)
-                  : _v._tag === "DVerbatim"
-                    ? (({ s }) => _recur(`${out}${s}`, posAfter(pos, s), tail, sfx))(_v)
-                    : _v._tag === "DCat"
-                      ? (({ parts }) => _recur(out, pos, consParts(parts, i, m, tail), sfx))(_v)
-                      : _v._tag === "DIndent"
-                        ? (({ doc: inner }) =>
-                            _recur(out, pos, WCons({ i: i + INDENT, m: m, d: inner }, tail), sfx))(
-                            _v,
-                          )
-                        : _v._tag === "DLine"
-                          ? (({ hard, soft }) =>
-                              m === "flat" && !hard
-                                ? ((s: string) =>
-                                    _recur(`${out}${s}`, pos + _Str_length(s), tail, sfx))(
-                                    soft ? "" : " ",
-                                  )
-                                : length(sfx) === 0
-                                  ? _recur(
-                                      `${out}
-${spaces(i)}`,
-                                      i,
-                                      tail,
-                                      [] as Item[],
-                                    )
-                                  : _recur(
-                                      out,
-                                      pos,
-                                      consItems(sfx, WCons({ i: i, m: m, d: d }, tail)),
-                                      [] as Item[],
-                                    ))(_v)
-                          : _v._tag === "DWrap"
-                            ? (({ soft }) =>
-                                ((s: string) =>
-                                  m === "flat" || fits(width - pos - _Str_length(s), tail)
-                                    ? _recur(`${out}${s}`, pos + _Str_length(s), tail, sfx)
-                                    : _recur(
-                                        out,
-                                        pos,
-                                        WCons({ i: i, m: m, d: hardline }, tail),
-                                        sfx,
-                                      ))(soft ? "" : " "))(_v)
-                            : _v._tag === "DGroup"
-                              ? (({ doc: inner, breaks }) =>
-                                  m === "flat"
-                                    ? _recur(out, pos, WCons({ i: i, m: m, d: inner }, tail), sfx)
-                                    : breaks
-                                      ? _recur(
-                                          out,
-                                          pos,
-                                          WCons({ i: i, m: "break", d: inner }, tail),
-                                          sfx,
-                                        )
-                                      : ((cand: Work) =>
-                                          fits(width - pos, cand)
-                                            ? _recur(out, pos, cand, sfx)
-                                            : _recur(
-                                                out,
-                                                pos,
-                                                WCons({ i: i, m: "break", d: inner }, tail),
-                                                sfx,
-                                              ))(WCons({ i: i, m: "flat", d: inner }, tail)))(_v)
-                              : _v._tag === "DLineSuffix"
-                                ? (({ doc: inner }) =>
-                                    _recur(
-                                      out,
-                                      pos,
-                                      tail,
-                                      _Array_append({ i: i, m: m, d: inner }, sfx),
-                                    ))(_v)
-                                : _v._tag === "DBreakParent"
-                                  ? _recur(out, pos, tail, sfx)
-                                  : _v._tag === "DMark"
-                                    ? _recur(out, pos, tail, sfx)
-                                    : (() => {
-                                        throw new Error("non-exhaustive match");
-                                      })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(work);
-    if (_step._tag === "recur") {
-      [out, pos, work, sfx] = _step.args;
-      continue;
+    {
+      const $loopMatch = work;
+      if ($loopMatch._tag === "WNil") {
+        if (length(sfx) === 0) {
+          return out;
+        } else {
+          const $recur0: string = out;
+          const $recur1: number = pos;
+          const $recur2: Work = consItems(sfx, WNil as Work);
+          const $recur3: Item[] = [] as Item[];
+          out = $recur0;
+          pos = $recur1;
+          work = $recur2;
+          sfx = $recur3;
+          continue;
+        }
+      }
+      if ($loopMatch._tag === "WCons") {
+        const { head: it, tail } = $loopMatch;
+        {
+          const $loopMatch = it.d;
+          if ($loopMatch._tag === "DText") {
+            const { s } = $loopMatch;
+            const $recur0: string = `${out}${s}`;
+            const $recur1: number = pos + _Str_length(s);
+            const $recur2: Work = tail;
+            const $recur3: Item[] = sfx;
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "DVerbatim") {
+            const { s } = $loopMatch;
+            const $recur0: string = `${out}${s}`;
+            const $recur1: number = posAfter(pos, s);
+            const $recur2: Work = tail;
+            const $recur3: Item[] = sfx;
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "DCat") {
+            const { parts } = $loopMatch;
+            const $recur0: string = out;
+            const $recur1: number = pos;
+            const $recur2: Work = consParts(parts, it.i, it.m, tail);
+            const $recur3: Item[] = sfx;
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "DIndent") {
+            const { doc: inner } = $loopMatch;
+            const $recur0: string = out;
+            const $recur1: number = pos;
+            const $recur2: Work = WCons({ i: it.i + INDENT, m: it.m, d: inner }, tail);
+            const $recur3: Item[] = sfx;
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "DLine") {
+            const { hard, soft } = $loopMatch;
+            if (it.m === "flat" && !hard) {
+              {
+                const s: string = soft ? "" : " ";
+                const $recur0: string = `${out}${s}`;
+                const $recur1: number = pos + _Str_length(s);
+                const $recur2: Work = tail;
+                const $recur3: Item[] = sfx;
+                out = $recur0;
+                pos = $recur1;
+                work = $recur2;
+                sfx = $recur3;
+                continue;
+              }
+            } else {
+              if (length(sfx) === 0) {
+                const $recur0: string = `${out}
+${spaces(it.i)}`;
+                const $recur1: number = it.i;
+                const $recur2: Work = tail;
+                const $recur3: Item[] = [] as Item[];
+                out = $recur0;
+                pos = $recur1;
+                work = $recur2;
+                sfx = $recur3;
+                continue;
+              } else {
+                const $recur0: string = out;
+                const $recur1: number = pos;
+                const $recur2: Work = consItems(sfx, WCons(it, tail));
+                const $recur3: Item[] = [] as Item[];
+                out = $recur0;
+                pos = $recur1;
+                work = $recur2;
+                sfx = $recur3;
+                continue;
+              }
+            }
+          }
+          if ($loopMatch._tag === "DWrap") {
+            const { soft } = $loopMatch;
+            {
+              const s: string = soft ? "" : " ";
+              if (it.m === "flat" || fits(width - pos - _Str_length(s), tail)) {
+                const $recur0: string = `${out}${s}`;
+                const $recur1: number = pos + _Str_length(s);
+                const $recur2: Work = tail;
+                const $recur3: Item[] = sfx;
+                out = $recur0;
+                pos = $recur1;
+                work = $recur2;
+                sfx = $recur3;
+                continue;
+              } else {
+                const $recur0: string = out;
+                const $recur1: number = pos;
+                const $recur2: Work = WCons({ i: it.i, m: it.m, d: hardline }, tail);
+                const $recur3: Item[] = sfx;
+                out = $recur0;
+                pos = $recur1;
+                work = $recur2;
+                sfx = $recur3;
+                continue;
+              }
+            }
+          }
+          if ($loopMatch._tag === "DGroup") {
+            const { doc: inner, breaks } = $loopMatch;
+            if (it.m === "flat") {
+              const $recur0: string = out;
+              const $recur1: number = pos;
+              const $recur2: Work = WCons({ i: it.i, m: it.m, d: inner }, tail);
+              const $recur3: Item[] = sfx;
+              out = $recur0;
+              pos = $recur1;
+              work = $recur2;
+              sfx = $recur3;
+              continue;
+            } else {
+              if (breaks) {
+                const $recur0: string = out;
+                const $recur1: number = pos;
+                const $recur2: Work = WCons({ i: it.i, m: "break", d: inner }, tail);
+                const $recur3: Item[] = sfx;
+                out = $recur0;
+                pos = $recur1;
+                work = $recur2;
+                sfx = $recur3;
+                continue;
+              } else {
+                {
+                  const cand: Work = WCons({ i: it.i, m: "flat", d: inner }, tail);
+                  if (fits(width - pos, cand)) {
+                    const $recur0: string = out;
+                    const $recur1: number = pos;
+                    const $recur2: Work = cand;
+                    const $recur3: Item[] = sfx;
+                    out = $recur0;
+                    pos = $recur1;
+                    work = $recur2;
+                    sfx = $recur3;
+                    continue;
+                  } else {
+                    const $recur0: string = out;
+                    const $recur1: number = pos;
+                    const $recur2: Work = WCons({ i: it.i, m: "break", d: inner }, tail);
+                    const $recur3: Item[] = sfx;
+                    out = $recur0;
+                    pos = $recur1;
+                    work = $recur2;
+                    sfx = $recur3;
+                    continue;
+                  }
+                }
+              }
+            }
+          }
+          if ($loopMatch._tag === "DLineSuffix") {
+            const { doc: inner } = $loopMatch;
+            const $recur0: string = out;
+            const $recur1: number = pos;
+            const $recur2: Work = tail;
+            const $recur3: Item[] = _Array_append({ i: it.i, m: it.m, d: inner }, sfx);
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "DBreakParent") {
+            const $recur0: string = out;
+            const $recur1: number = pos;
+            const $recur2: Work = tail;
+            const $recur3: Item[] = sfx;
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "DMark") {
+            const $recur0: string = out;
+            const $recur1: number = pos;
+            const $recur2: Work = tail;
+            const $recur3: Item[] = sfx;
+            out = $recur0;
+            pos = $recur1;
+            work = $recur2;
+            sfx = $recur3;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
     }
-    return _step.value;
   }
 };
 export const render: _Curry<[root: Doc, width: number], string> = _curry(2, render$);
