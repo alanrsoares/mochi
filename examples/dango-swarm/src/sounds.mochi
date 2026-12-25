@@ -2,6 +2,7 @@
 import {
   Audio,
   Effect,
+  isAudioOn,
   Noise,
   openAudio,
   play,
@@ -99,12 +100,14 @@ export let mute : Cell<Sounds> -> bool -> () = (at, isMuted) => {
     |> Option.mapOr((), audio => setMasterVolume(audio, volumeOf(isMuted)))
 }
 
-/// Plays a sound at `time`, in milliseconds, unless the same one started just before.
+/// Plays a sound at `time`, in milliseconds, unless the same one started just before. While the
+/// browser keeps the sound off, its clock stands still. So a sound of that time is lost, and
+/// not all of them start together later.
 export let hear : Cell<Sounds> -> number -> Sound -> () = (at, time, sound) => {
   let { audio, isMuted, last } = at.value;
   let since = time - (Map.get(sound, last) |> Option.unwrapOr(-1000));
   switch audio {
-    | Some(audio) when !isMuted && since >= gapOf(sound) => do {
+    | Some(audio) when isAudioOn(audio) && !isMuted && since >= gapOf(sound) => do {
         change(at, now => { ...now, last: Map.set(sound, time, last) });
         notesOf(sound)
           |> Array.forEach((n: Note) => ignore(play(audio, n.delay, n.effect)))

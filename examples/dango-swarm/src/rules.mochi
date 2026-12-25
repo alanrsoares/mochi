@@ -38,6 +38,7 @@ export type Pickup = { at: Vec2, v: Vec2, treat: Treat, left: number }
 /// A crumb that flies away from a hit. `from` gives its colour.
 export type Crumb = { at: Vec2, v: Vec2, from: Kind, left: number }
 
+/// `v` is how far Mochi went in the last tick, so it is nothing at a wall and after the end.
 /// `aim` is a direction. `reload` and `safe` count down to the next shot, and to the time
 /// when Mochi can be hurt again.
 export type Player = {
@@ -89,9 +90,18 @@ let heartRadius = 7
 export let shotRadius = 5
 export let enemyShotRadius = 6
 export let pickupRadius = 12
+/// How far a shot of Mochi flies in one tick.
+export let shotSpeed = 11
+
+/// The field never has more of these, so that the table of the stage has a place for each
+/// object. When it is full, the dango hold their fire and a hit makes no crumbs.
+export let maxEnemies = 240
+export let maxEnemyShots = 2000
+export let maxCrumbs = 1000
 
 let restTime = 100
-let patience = 900
+/// With the rest after it, the next wave comes 900 ticks after the last enemy.
+let patience = 800
 let crumbTime = 48
 let pickupTime = 600
 
@@ -147,7 +157,7 @@ let isAlive = (s: State) => switch s.phase {
 let sizeOf = (wave: number) => 10 + wave * 8
 let gapOf = (wave: number) => max(8, 46 - wave * 4)
 /// More enemies than this are never on the field.
-let crowdOf = (wave: number) => min(240, 16 + wave * 12)
+let crowdOf = (wave: number) => min(maxEnemies, 16 + wave * 12)
 
 /// Starts and ends the waves, and brings the enemies.
 let bring = (s: State) => switch s.phase {
@@ -172,7 +182,7 @@ let bring = (s: State) => switch s.phase {
         : nextIn > 0
         ? { ...s, phase: Wave(toCome, nextIn - 1) }
         : toCome == 0
-        ? { ...s, phase: Rest(0) }
+        ? { ...s, phase: Rest(restTime) }
         : Array.length(s.enemies) >= crowdOf(s.wave)
         ? s
         : {
@@ -190,10 +200,11 @@ let walk = (p: Player, input: Input) =>
     ? Motion.directionOr(none, input.move)
     : input.move in
   let v = p.v + (wanted * 4.4 - p.v) * 0.3 in
+  let at = Motion.hold(-playerRadius, p.at + v) in
     {
       ...p,
-      at: Motion.hold(-playerRadius, p.at + v),
-      v,
+      at,
+      v: at - p.at,
       aim: Motion.directionOr(p.aim, input.aim),
       reload: max(0, p.reload - 1),
       safe: max(0, p.safe - 1)
@@ -208,12 +219,17 @@ let fan = (power: number) => switch power {
   | _ => [-0.3, -0.14, 0, 0.14, 0.3]
 }
 
+/// A shot flies before it can hit, so it starts behind the edge of Mochi. Its first place is
+/// then at the edge, near enough to hit a dango that stands on Mochi.
 let shoot = (p: Player) =>
   let side = Motion.turn(v2(0, 1), p.aim) in
     map(
       (far: number) =>
         let ahead = Motion.directionOr(p.aim, p.aim + side * far) in
-          { at: p.at + ahead * playerRadius, v: ahead * 11 },
+          {
+            at: p.at + ahead * (playerRadius - shotSpeed),
+            v: ahead * shotSpeed
+          },
       fan(p.power)
     )
 
@@ -229,6 +245,10 @@ let play = (s: State, input: Input) =>
       : { ...s, player }
 
 // What flies.
+
+/// `all` with as many of `more` as `limit` has a place for.
+let upTo = (limit: number, all: [a], more: [a]) =>
+  [...all, ...Array.take(max(0, limit - length(all)), more)]
 
 /// `more` is how far a shot flies out of the field.
 let fly = (more: number, shots: [Shot]) =>
@@ -250,7 +270,8 @@ let drift = (pickups: [Pickup], player: Vec2) =>
       let v = Motion.isNear(130, p.at, player)
         ? Motion.toward(p.at, player) * 5
         : p.v * 0.96 in
-        { ...p, at: Motion.hold(0, p.at + v), v, left: p.left - 1 })
+      let at = Motion.hold(0, p.at + v) in
+        { ...p, at, v: at - p.at, left: p.left - 1 })
 
 /// `count` crumbs that fly from `at` in all directions. Each is 137.5 degrees from the last
 /// one, the golden angle, so they never make a line.
@@ -290,10 +311,10 @@ let hunt = (s: State) =>
     {
       ...s,
       enemies,
-      enemyShots: [...fly(20, s.enemyShots), ...shots],
+      enemyShots: upTo(maxEnemyShots, fly(20, s.enemyShots), shots),
       // They reach a dango that waits outside.
       shots: fly(Motion.margin, s.shots),
-      crumbs: [...scatter(s.crumbs), ...trail],
+      crumbs: upTo(maxCrumbs, scatter(s.crumbs), trail),
       pickups: drift(s.pickups, target)
     }
 
@@ -354,7 +375,7 @@ let strike = (s: State) =>
           shots: aimed
             |> filter((a: Aimed) => Option.isNone(a.target))
             |> map((a: Aimed) => a.shot),
-          crumbs: [...s.crumbs, ...sparks, ...pieces],
+          crumbs: upTo(maxCrumbs, s.crumbs, [...sparks, ...pieces]),
           pickups: [...s.pickups, ...treats],
           score: Array.reduce(
             (sum, e: Enemy) => sum + points(e.kind),
@@ -390,7 +411,12 @@ let suffer = (s: State) =>
       } in
         health > 0
           ? hurt
-          : { ...hurt, phase: Over(0), events: [...hurt.events, GameOver] }
+          : {
+            ...hurt,
+            player: { ...hurt.player, v: none },
+            phase: Over(0),
+            events: [...hurt.events, GameOver]
+          }
 
 let enjoy = (s: State, p: Pickup) => switch p.treat {
   | Heart => {

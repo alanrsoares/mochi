@@ -1,5 +1,6 @@
 // A small page for the test that runs the web modules on both backends.
 import {
+  isAudioOn,
   Noise,
   openAudio,
   play,
@@ -18,6 +19,8 @@ import { copyText } from "@mochi/web/clipboard"
 import {
   codeOf,
   document,
+  elementId,
+  eventTarget,
   onClick,
   onEvent,
   onKeyDown,
@@ -116,6 +119,9 @@ export let press = event => {
   "${codeOf(event)} ${show(id)} ${show(isTouch)} ${show(x)} ${show(y)}"
 }
 
+/// Where an event starts.
+export let origin = event => elementId(eventTarget(event))
+
 /// Hears `blur` of the window, and gives the width of a canvas.
 export let look = canvas => {
   ignore(onEvent(window(), "blur", _ => note("blur")));
@@ -147,6 +153,9 @@ export let shoot = () =>
       stop();
       () => resumeAudio(audio) |> Task.run
     })
+
+export let hasSound = () =>
+  openAudio() |> Result.map(isAudioOn) |> Result.unwrapOr(false)
 
 /// The gamepads, and whether the first one fires.
 export let pads = () => gamepads(0.2)

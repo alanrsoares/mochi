@@ -1,0 +1,63 @@
+/// The words around the game: the score, the wave, the titles and the marks for the style of
+/// `index.html`.
+import { Cell, cell, change } from "@mochi/web/cell"
+import * as Dom from "@mochi/web/dom"
+import { storedText, storeText } from "@mochi/web/storage"
+
+let bestKey = "dango-swarm-best"
+
+// The browser can refuse the storage, and the game must work without it.
+let readBest = () =>
+  storedText(bestKey)
+    |> Result.unwrapOr(None)
+    |> Option.flatMap(Str.toNumber)
+    |> Option.unwrapOr(0)
+
+export let element = id => Dom.getElementById(Dom.document(), id)
+export let write = (id, text) =>
+  element(id) |> Option.mapOr((), el => Dom.setTextContent(el, text))
+/// `index.html` shows and hides its parts by these marks.
+export let mark = (name, value) =>
+  Dom.setAttribute(Dom.rootElement(Dom.document()), "data-${name}", value)
+
+/// What the page says about the game.
+type Words = {
+  phase: string,
+  score: number,
+  wave: number,
+  health: number,
+  power: number,
+  isUnder: bool
+}
+
+/// Writes the words when they change. With `isScored` it keeps the best score: the score of the
+/// computer is not the best one of the player.
+export let teller = (isScored: bool) => {
+  let at : Cell<Option<Words>> = cell(None);
+  let best = cell(readBest());
+  write("best", show(best.value));
+  (phase, score, wave, health, power, isUnder) => {
+    let words = { phase, score, wave, health, power, isUnder };
+    at.value == Some(words)
+      ? ()
+      : do {
+        change(at, _ => Some(words));
+        mark("phase", phase);
+        mark("health", show(health));
+        mark("power", show(power));
+        mark("under", show(isUnder));
+        write("score", show(score));
+        // The first wave has no number until its rest is over.
+        write("wave", show(max(1, wave)));
+        // This title fades away in the wave, so its number stays then.
+        phase == "rest" ? write("next", show(wave + 1)) : ();
+        isScored && phase == "over" && score > best.value
+          ? do {
+            change(best, _ => score);
+            ignore(storeText(bestKey, show(score)));
+            write("best", show(score))
+          }
+          : ()
+      }
+  }
+}

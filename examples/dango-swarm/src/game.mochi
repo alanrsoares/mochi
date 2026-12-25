@@ -139,7 +139,7 @@ export let draw : Stage -> Page -> number -> number -> number -> bool -> () = (s
   let { state, flares, shake } = now.value;
   let p = state.player;
   let force = calm ? 0 : shake * shake * 9;
-  let camera = Scene.cameraOn(width, height, p.at + p.v * (part - 1));
+  let camera = Scene.cameraOn(width, height, Scene.mochiAt(state, part));
   let shaken = {
     ...camera,
     middle: camera.middle + v2(

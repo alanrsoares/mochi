@@ -56,6 +56,8 @@ export extern setAttribute : Element -> string -> string -> () = send "setAttrib
 export extern styleOf : Element -> Style = get "style"
 export extern setProperty : Style -> string -> string -> () = send "setProperty"
 
+/// The element where the event starts, such as the one that has the focus.
+export extern eventTarget : Event -> Element = get "target"
 /// The element that has the listener.
 export extern eventElement : Event -> Element = get "currentTarget"
 export extern preventDefault : Event -> () = send "preventDefault"

@@ -3,7 +3,7 @@
 import { Vec2, v2 } from "mochi:gpu"
 import { Enemy, Shot, isDashing } from "./enemies.mochi"
 import * as Motion from "./motion.mochi"
-import { Input, Pickup, State } from "./rules.mochi"
+import { Input, Pickup, State, shotSpeed } from "./rules.mochi"
 
 /// How `from` pushes Mochi away: more when it is nearer, and nothing beyond `reach`.
 let fear = (reach: number, from: Vec2, me: Vec2) =>
@@ -43,7 +43,7 @@ export let play : State -> Input = s =>
     |> Option.mapOr(v2(0, 0), (at: Vec2) => Motion.toward(me, at) * 0.25) in
   let home = (Motion.middle - me) * 0.0012 in
   // An enemy moves on while a shot flies to it, so aim at the place where they meet.
-  let ahead = (e: Enemy) => e.at + e.v * (Motion.size(e.at - me) / 11) in
+  let ahead = (e: Enemy) => e.at + e.v * (Motion.size(e.at - me) / shotSpeed) in
   let aim = nearest(map(ahead, s.enemies), me)
     |> Option.mapOr(v2(0, 0), (at: Vec2) => at - me) in
     {

@@ -110,7 +110,9 @@
         letter-spacing: -0.02em;
         text-shadow: 0 0 3px var(--night), 0 0.06em 0 #ff9db8, 0 0.1em 0 var(--night), 0 0 24px #14112a;
       }
-      #next-wave { font-size: clamp(2rem, 7vw, 3.6rem); display: flex; justify-content: center; align-items: center; }
+      /* Above the middle, where Mochi starts. Dango can still be there. */
+      #next-wave { font-size: clamp(2rem, 7vw, 3.6rem); display: flex; justify-content: center; align-items: center; padding-bottom: 42vh; }
+      @media (orientation: portrait) { #next-wave { padding-bottom: 62vh; } }
       #ready, #over { align-content: space-between; padding-block: 11vh 13vh; }
       .panel p { font-size: 1.1rem; max-width: 34rem; text-wrap: balance; }
       [data-phase="ready"] #ready,

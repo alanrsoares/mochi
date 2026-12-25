@@ -1,9 +1,9 @@
 /// What the player wants: from keys, a mouse, two thumbs or a gamepad.
 import { shownHeight, shownWidth } from "@mochi/web/canvas"
-import { Cell, cell, change } from "@mochi/web/cell"
+import { Cell, cell, change, write } from "@mochi/web/cell"
 import * as Dom from "@mochi/web/dom"
 import { Pointer } from "@mochi/web/dom"
-import { gamepads, isDown } from "@mochi/web/gamepad"
+import { Gamepad, gamepads, isDown } from "@mochi/web/gamepad"
 
 export type Spot = { x: number, y: number }
 
@@ -58,10 +58,11 @@ let axis = (keys: Set<string>, less, more) =>
 
 let isMoving = (s: Spot) => hypot(s.x, s.y) > deadZone
 
-/// The wish from the hands and from the first gamepad. A stick aims before the arrow keys, and
+let firstPad = () => gamepads(0.2) |> Result.unwrapOr([]) |> Array.head
+
+/// The wish from the hands and from the gamepad. A stick aims before the arrow keys, and
 /// these before the mouse.
-let wishOf : Hands -> number -> number -> Wish = (hands, wide, high) => {
-  let pad = gamepads(0.2) |> Result.unwrapOr([]) |> Array.head;
+let wishOf : Hands -> Option<Gamepad> -> number -> number -> Wish = (hands, pad, wide, high) => {
   let padMove = pad |> Option.mapOr(nothing, p => p.left);
   let padAim = pad |> Option.mapOr(nothing, p => p.right);
   let isPadDown = button => pad |> Option.mapOr(false, p => isDown(p, button));
@@ -98,17 +99,23 @@ let wishOf : Hands -> number -> number -> Wish = (hands, wide, high) => {
 let isMine = (pointer: Pointer, thumb: Option<Thumb>) =>
   Option.mapOr(false, (t: Thumb) => t.id == pointer.id, thumb)
 
-/// Listens on the page. `onGesture` runs at each key and tap, as a browser needs for sound, and
-/// `onKey` gets the code of each key. The result reads the wish for the next tick.
+/// The button for the sound. When it has the focus, `Space` and `Enter` press it.
+let isOnButton = event => Dom.elementId(Dom.eventTarget(event)) == "sound"
+
+/// Listens on the page. `onGesture` runs at each key, tap and button of a gamepad, as a browser
+/// needs for sound. `onKey` gets the code of each key. The result reads the wish for the next tick.
 export let listen = (canvas, sticks, onGesture, onKey) => {
   let hands = cell(empty);
   let page = Dom.document();
   let spotOf = (p: Pointer) => { x: p.x, y: p.y };
-  let on = (name, run) => ignore(Dom.onEvent(canvas, name, run));
+  // The number of buttons of the gamepad that were down in the last tick.
+  let padDown = cell(0);
+  let on = (target, name, run) => ignore(Dom.onEvent(target, name, run));
   let down = event => {
     let p = Dom.pointerOf(event);
     let thumb = Some({ id: p.id, from: spotOf(p), at: spotOf(p) });
-    Dom.preventDefault(event);
+    // A click takes the focus from the button, but only when the browser may do its part.
+    p.isTouch ? Dom.preventDefault(event) : ();
     Dom.focusPage();
     // A browser lets sound start when a finger goes up, not when it comes down.
     p.isTouch ? () : onGesture();
@@ -144,11 +151,12 @@ export let listen = (canvas, sticks, onGesture, onKey) => {
         : { ...h, isPressed: false });
     sticks(hands.value.left, hands.value.right)
   };
-  on("pointerdown", down);
-  on("pointermove", move);
-  on("pointerup", up);
-  on("pointercancel", up);
-  on("contextmenu", Dom.preventDefault);
+  on(canvas, "pointerdown", down);
+  // The mouse can move and go up over the button, or outside the page.
+  on(Dom.window(), "pointermove", move);
+  on(Dom.window(), "pointerup", up);
+  on(Dom.window(), "pointercancel", up);
+  on(canvas, "contextmenu", Dom.preventDefault);
   let isGameKey = code =>
     Array.contains(
       code,
@@ -157,11 +165,12 @@ export let listen = (canvas, sticks, onGesture, onKey) => {
   ignore(
     Dom.onKeyEvent(page, event => {
       let code = Dom.codeOf(event);
-      let isStart = !Dom.isRepeat(
-        event
-      ) && (code == "Space" || code == "Enter");
+      let isPress = code == "Space" || code == "Enter";
+      let isStart = isPress && !Dom.isRepeat(event);
       Dom.hasCommand(event)
         ? ()
+        : isPress && isOnButton(event)
+        ? onGesture()
         : do {
           isGameKey(code) ? Dom.preventDefault(event) : ();
           onGesture();
@@ -189,7 +198,16 @@ export let listen = (canvas, sticks, onGesture, onKey) => {
     })
   );
   () => {
-    let wish = wishOf(hands.value, shownWidth(canvas), shownHeight(canvas));
+    let pad = firstPad();
+    let count = pad |> Option.mapOr(0, p => length(p.down));
+    count > padDown.value ? onGesture() : ();
+    write(padDown, count);
+    let wish = wishOf(
+      hands.value,
+      pad,
+      shownWidth(canvas),
+      shownHeight(canvas)
+    );
     change(hands, h => { ...h, start: false });
     wish
   }

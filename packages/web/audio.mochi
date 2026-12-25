@@ -15,6 +15,7 @@ extern newContext : () -> Result<AudioContext, HostError> = try new "AudioContex
 extern currentTime : AudioContext -> number = get "currentTime"
 extern sampleRate : AudioContext -> number = get "sampleRate"
 extern speakers : AudioContext -> AudioNode = get "destination"
+extern stateOf : AudioContext -> string = get "state"
 extern resume : AudioContext -> Promise<()> = send "resume"
 
 extern newGain : AudioContext -> AudioNode = send "createGain"
@@ -87,6 +88,11 @@ export let openAudio : () -> Result<Audio, HostError> = () =>
 export let resumeAudio : Audio -> Task<(), HostError> = audio =>
   Task.fromPromise(() => resume(audio.context))
 
+/// Whether the browser plays the sound now. It is false until `resumeAudio` is ready, and when
+/// the browser turns the sound off.
+export let isAudioOn : Audio -> bool = audio =>
+  stateOf(audio.context) == "running"
+
 /// Sets the volume of all sounds, from 0 to 1.
 export let setMasterVolume : Audio -> number -> () = (audio, volume) =>
   setNow(gainOf(audio.output), volume)
@@ -114,6 +120,9 @@ let voiceOf : Audio -> Source -> number -> number -> Voice = (audio, source, sta
 
 /// Plays an effect `delay` seconds from now. The cleanup stops it, or cancels it before its
 /// start. A sound that ended needs no cleanup.
+///
+/// While the sound is off, the clock stands still and each effect waits. So a game that plays
+/// many asks `isAudioOn` first.
 export let play : Audio -> number -> Effect -> () -> () = (audio, delay, effect) => {
   let start = currentTime(audio.context) + max(0, delay);
   let top = start + effect.attack;

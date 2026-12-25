@@ -76,7 +76,11 @@ let numberOf = (kind: Kind) => switch kind {
 /// The tone of a ring for what Mochi hit.
 export let toneOf = numberOf
 
-let drawEnemy = (stage, s: State, e: Enemy, at: Vec2) =>
+/// The place of Mochi in a picture: see `part` of `draw`.
+export let mochiAt = (s: State, part: number) =>
+  s.player.at + s.player.v * (part - 1)
+
+let drawEnemy = (stage, s: State, e: Enemy, at: Vec2, calm: bool) =>
   let mad = warning(s.wave, e) in
   let hop = switch e.kind {
     | Spinner(_) => 0.4
@@ -90,7 +94,7 @@ let drawEnemy = (stage, s: State, e: Enemy, at: Vec2) =>
     // A charger shakes before it dashes.
     put(
       stage,
-      at.x + mad * sin(e.clock * 2.4) * 2,
+      at.x + (calm ? 0 : mad * sin(e.clock * 2.4) * 2),
       at.y,
       way.x,
       way.y,
@@ -132,10 +136,10 @@ let parade = (stage, time: number) =>
     })
 
 /// Draws `s`. `part` is how much of the time to this tick is over, so an object is `1 - part`
-/// steps behind its place.
+/// steps behind its place. With `calm` nothing shakes or flashes.
 export let draw = (stage, s: State, flares: [Flare], camera: Camera, part: number, alarm: number, calm: bool) => {
   let back = part - 1;
-  let mochi = s.player.at + s.player.v * back;
+  let mochi = mochiAt(s, part);
   let small = (at: Vec2, kind: number, size: number, a: number, b: number) =>
     put(stage, at.x, at.y, 1, 0, kind, size, a, b);
   s.crumbs
@@ -157,24 +161,29 @@ export let draw = (stage, s: State, flares: [Flare], camera: Camera, part: numbe
         | Tea => Look.tea
         | Star => Look.star
       } in
-      // It blinks in its last two seconds.
-      let shown = p.left < 120 && p.left % 16 < 7 ? 0.3 : 1 in
+      // It blinks in its last two seconds, or fades away.
+      let shown = calm
+        ? min(1, p.left / 120)
+        : p.left < 120 && p.left % 16 < 7
+        ? 0.3
+        : 1 in
         small(
           p.at + p.v * back,
           kind,
           Rules.pickupRadius * 1.25,
-          s.time / 60,
+          calm ? 0 : s.time / 60,
           shown
         ));
   layer(stage, "bits");
   s.enemies
-    |> Array.forEach((e: Enemy) => drawEnemy(stage, s, e, e.at + e.v * back));
+    |> Array.forEach((e: Enemy) =>
+      drawEnemy(stage, s, e, e.at + e.v * back, calm));
   s.phase == Ready ? parade(stage, s.time + part) : ();
   layer(stage, "dango");
   s.shots
     |> Array.forEach((shot: Shot) => {
       let at = shot.at + shot.v * back;
-      let way = shot.v / 11;
+      let way = shot.v / Rules.shotSpeed;
       put(stage, at.x, at.y, way.x, way.y, Look.rice, Rules.shotRadius, 0, 0)
     });
   layer(stage, "bits");

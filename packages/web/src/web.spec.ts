@@ -60,6 +60,8 @@ type Page = {
   fires: () => boolean | number;
   tables: (gl: object) => void;
   press: (event: object) => string;
+  origin: (event: object) => string;
+  hasSound: () => boolean | number;
   look: (canvas: object) => number;
   glowing: (gl: object) => { value?: (uniforms: object) => void };
 };
@@ -357,10 +359,11 @@ test.each(backends)("a table sends only the rows that hold numbers, on %s", asyn
 });
 
 test.each(backends)("a page reads a finger, a key and the window, on %s", async (backend) => {
-  const { press, look, taken } = await pages[backend]();
+  const { look, origin, press, taken } = await pages[backend]();
   const finger = { pointerId: 4, pointerType: "touch", clientX: 10, clientY: 2.5, code: "KeyW" };
   expect(press(finger)).toBe("KeyW 4 true 10 2.5");
   expect(press({ ...finger, pointerType: "mouse" })).toBe("KeyW 4 false 10 2.5");
+  expect(origin({ target: { id: "sound" }, currentTarget: { id: "page" } })).toBe("sound");
   const events = new EventTarget();
   put("addEventListener", events.addEventListener.bind(events));
   expect(look({ clientWidth: 320 })).toBe(320);
@@ -469,7 +472,7 @@ test.each(backends)(
 );
 
 /** A fake `AudioContext` that writes down each call, with the kind of its node. */
-const fakeAudio = (resume: () => Promise<void>): { calls: unknown[][] } => {
+const fakeAudio = (resume: () => Promise<void>, state = "suspended"): { calls: unknown[][] } => {
   const calls: unknown[][] = [];
   const note =
     (...head: unknown[]) =>
@@ -501,6 +504,7 @@ const fakeAudio = (resume: () => Promise<void>): { calls: unknown[][] } => {
       currentTime = 10;
       sampleRate = 4;
       destination = { name: "speakers" };
+      state = state;
       resume = resume;
       createGain = () => {
         gains += 1;
@@ -552,6 +556,21 @@ test.each(backends)(
     expect((await opened.value?.())?._tag).toBe("Ok");
   },
 );
+
+test.each(backends)("the sound is on only while its clock runs, on %s", async (backend) => {
+  const { hasSound } = await pages[backend]();
+  const isOn = (state: string): boolean => {
+    fakeAudio(async () => undefined, state);
+    return Boolean(hasSound());
+  };
+  // Safari gives `interrupted` for a phone call.
+  expect(["suspended", "running", "interrupted", "closed"].map(isOn)).toEqual([
+    false,
+    true,
+    false,
+    false,
+  ]);
+});
 
 test.each(backends)("a browser that refuses the sound gives an error, on %s", async (backend) => {
   const { shoot } = await pages[backend]();

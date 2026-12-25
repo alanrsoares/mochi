@@ -101,7 +101,13 @@ let isSound = (s: State) =>
     ) && Array.every(
       (p: Rules.Pickup) => isHere(p.at),
       s.pickups
-    ) && Array.sort(row) == row
+    ) && Array.sort(
+      row
+    ) == row && length(
+      s.enemies
+    ) <= Rules.maxEnemies && length(
+      s.enemyShots
+    ) <= Rules.maxEnemyShots && length(s.crumbs) <= Rules.maxCrumbs
 
 checkRuns(40, "the same seed and inputs give the same game", pair(
   nat,
@@ -257,7 +263,16 @@ test("a hit gives the event for its sound and its pieces", () =>
 test("the next wave does not wait for ever", () =>
   let far = enemyAt(v2(0, 0), Circler(1)) in
   let s = { ...against([{ ...far, health: 999 }]), phase: Wave(0, 0) } in
-    assertEq(2, steps(3, s, Rules.still).wave))
+    do {
+      // The title of the next wave needs a rest, also when an enemy is left.
+      ok(
+        switch Rules.step(s, Rules.still).phase {
+          | Rest(left) => left > 90
+          | _ => false
+        }
+      );
+      assertEq(2, steps(110, s, Rules.still).wave)
+    })
 
 test("Mochi is safe for a moment after a hit", () =>
   let touching = { ...enemyAt(Motion.middle, Chaser), health: 99 } in
@@ -359,4 +374,78 @@ test("a shot reaches a dango that waits outside the field", () => {
     Array.range(0, 8)
   );
   assertEq(after.enemies, [])
+})
+
+testEach("Mochi hits a dango that touches it", [
+  { kind: Chaser, far: 0 },
+  { kind: Chaser, far: 3 },
+  { kind: Chaser, far: 8 },
+  { kind: Chaser, far: 14 },
+  { kind: Chaser, far: 25 },
+  { kind: Charger, far: 0 },
+  { kind: Charger, far: 3 },
+  { kind: Circler(1), far: 0 }
+], ({ kind, far }) =>
+  let near = enemyAt(Motion.middle + v2(far, 0), kind) in
+  let s = steps(1, against([near]), { ...Rules.still, fire: true }) in
+    assertEq(0, length(s.enemies)))
+
+test("a chaser that reaches Mochi dies when Mochi shoots at it", () =>
+  // The chaser runs to the place of Mochi and stays there.
+  let s = steps(
+    330,
+    against([{ ...enemyAt(v2(300, 360), Chaser), health: 2 }]),
+    Rules.still
+  ) in
+  let toward = Array.head(s.enemies)
+    |> Option.mapOr(v2(0, 0), (e: Enemy) => e.at - s.player.at) in
+  let shoot = { ...Rules.still, aim: toward, fire: true } in
+    do {
+      ok(length(s.enemies) == 1 && Motion.size(toward) < 7);
+      assertEq(0, length(steps(9, s, shoot).enemies))
+    })
+
+test("the speed of Mochi is how far it went", () => {
+  let right = { ...Rules.still, move: v2(1, 0) };
+  let walking = steps(
+    20,
+    against([enemyAt(v2(0, 0), Spinner(v2(1, 0)))]),
+    right
+  );
+  ok(walking.player.v.x > 4);
+  // The wall holds it.
+  assertEq(v2(0, 0), steps(200, walking, right).player.v);
+  let hit = { ...enemyAt(walking.player.at, Chaser), health: 99 };
+  let last = {
+    ...walking,
+    player: { ...walking.player, health: 1 },
+    enemies: [hit]
+  };
+  let ended = Rules.step(last, right);
+  assertEq(Over(0), ended.phase);
+  assertEq(v2(0, 0), ended.player.v)
+})
+
+test("a full field has no more shots and crumbs than its limits", () => {
+  let crowd = Array.range(0, Rules.maxEnemies)
+    |> map(i =>
+      {
+        ...enemyAt(v2(i * 5 + 40, i * 97 % 640 + 40), Spinner(v2(1, 0))),
+        clock: i % 9
+      });
+  let shoot = { ...Rules.still, fire: true };
+  let full = steps(120, against(crowd), shoot);
+  assertEq(Rules.maxEnemyShots, length(full.enemyShots));
+  ok(isSound(full));
+  // Each of these 60 goes away in the same tick, with more than 20 crumbs.
+  let weak = Array.range(0, 60)
+    |> map(i =>
+      enemyAt(
+        v2(i % 10 * 100 + 90, floor(i / 10) * 100 + 90),
+        Spinner(v2(1, 0))
+      ));
+  let hits = weak |> map((e: Enemy) => { at: e.at, v: v2(0, 1) });
+  let burst = steps(1, { ...against(weak), shots: hits }, Rules.still);
+  assertEq([], burst.enemies);
+  assertEq(Rules.maxCrumbs, length(burst.crumbs))
 })

@@ -11,7 +11,6 @@ import { Cell, cell, change } from "@mochi/web/cell"
 import * as Dom from "@mochi/web/dom"
 import { urlParam } from "@mochi/web/location"
 import { mediaMatches } from "@mochi/web/media"
-import { storedText, storeText } from "@mochi/web/storage"
 import { everyFrame, performanceNow } from "@mochi/web/time"
 import * as Js from "./game.mochi"
 import { Page, Sound } from "./game.mochi"
@@ -19,6 +18,7 @@ import { listen, stickOf, Thumb } from "./input.mochi"
 import { Stage } from "./scene.mochi"
 import * as Sounds from "./sounds.mochi"
 import { createStage } from "./stage.mochi"
+import { element, mark, teller, write } from "./words.mochi"
 
 /// The exports of `game.mochi`, the same from WebAssembly and from JavaScript.
 type Game = {
@@ -39,65 +39,11 @@ let tickTime = 1000 / 60
 /// A frame runs at most this many milliseconds of the game. So a tab that comes back after a
 /// pause goes on where it was.
 let longest = 100
-let bestKey = "dango-swarm-best"
-
-// The browser can refuse the storage, and the game must work without it.
-let readBest = () =>
-  storedText(bestKey)
-    |> Result.unwrapOr(None)
-    |> Option.flatMap(Str.toNumber)
-    |> Option.unwrapOr(0)
 
 let numberParam = (name, other) =>
   urlParam(name) |> Option.flatMap(Str.toNumber) |> Option.unwrapOr(other)
 
 let isParam = name => Option.isSome(urlParam(name))
-
-let element = id => Dom.getElementById(Dom.document(), id)
-let write = (id, text) =>
-  element(id) |> Option.mapOr((), el => Dom.setTextContent(el, text))
-/// `index.html` shows and hides its parts by these marks.
-let mark = (name, value) =>
-  Dom.setAttribute(Dom.rootElement(Dom.document()), "data-${name}", value)
-
-/// What the page says about the game.
-type Words = {
-  phase: string,
-  score: number,
-  wave: number,
-  health: number,
-  power: number,
-  isUnder: bool
-}
-
-/// Writes the words when they change, and keeps the best score.
-let teller = () => {
-  let at : Cell<Option<Words>> = cell(None);
-  let best = cell(readBest());
-  write("best", show(best.value));
-  (phase, score, wave, health, power, isUnder) => {
-    let words = { phase, score, wave, health, power, isUnder };
-    at.value == Some(words)
-      ? ()
-      : do {
-        change(at, _ => Some(words));
-        mark("phase", phase);
-        mark("health", show(health));
-        mark("power", show(power));
-        mark("under", show(isUnder));
-        write("score", show(score));
-        write("wave", show(wave));
-        write("next", show(wave + 1));
-        phase == "over" && score > best.value
-          ? do {
-            change(best, _ => score);
-            ignore(storeText(bestKey, show(score)));
-            write("best", show(score))
-          }
-          : ()
-      }
-  }
-}
 
 /// Shows a stick under a thumb.
 let showStick = (id, thumb: Option<Thumb>) =>
@@ -170,12 +116,17 @@ let run = (canvas, stage, engine, game: Game) => {
   let page = asPage(
     {
       hear: (sound: Sound) => Sounds.hear(sounds, performanceNow(), sound),
-      tell: teller()
+      tell: teller(!isParam("bot"))
     }
   );
   let hasStats = isParam("stats");
   let clock = cell(clockAt(performanceNow()));
-  element("sound") |> Option.mapOr((), el => Dom.onClick(el, toggle));
+  element("sound")
+    |> Option.mapOr((), el => {
+      Dom.onClick(el, toggle);
+      // A click does not give it the focus, so `Space` still shoots after a click.
+      ignore(Dom.onEvent(el, "mousedown", Dom.preventDefault))
+    });
   game.begin(
     numberParam("seed", now() % 65536),
     numberParam("swarm", 0),

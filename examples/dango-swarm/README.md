@@ -16,7 +16,8 @@ bun run example:dango
 | Touch | Left thumb | Right thumb | Tap |
 | Gamepad | Left stick | Right stick; a right trigger shoots too | South button or start |
 
-`M` or the button turns the sound off and on. The best score stays in the storage of the
+`M` or the button turns the sound off and on. If a game that starts with a gamepad has no
+sound, press a key or click: a browser can wait for that. The best score stays in the storage of the
 browser. When the system asks for less motion, nothing shakes or flashes.
 
 | File | Purpose |
@@ -33,7 +34,8 @@ browser. When the system asks for less motion, nothing shakes or flashes.
 | `src/stage.mochi` | The GPU: all sprites go there in one table, and each layer is one draw call |
 | `src/input.mochi` | What the player wants, from keys, a mouse, two thumbs or a gamepad |
 | `src/sounds.mochi` | The sounds, each made from tones and noise |
-| `src/main.mochi` | Loads the module, runs the frame loop, writes the words around the game |
+| `src/main.mochi` | Loads the module, runs the frame loop, and shows the sticks and the times |
+| `src/words.mochi` | Writes the words around the game, and keeps the best score |
 | `src/shaders/*.mochi` | The look, in Mochi: `garden` is the field, and `dango`, `mochi` and `bits` draw the sprites, in the light of `light.mochi` |
 | `src/*.spec.mochi` | Tests: limits that hold in each state, each kind of dango, the camera, and full games by the computer player |
 | `bench/play.mochi` | A late wave that does not end, for the benchmark |
@@ -50,10 +52,13 @@ These parts of the address change the game. Use them together, for example
 | Part | Effect |
 |---|---|
 | `?seed=7` | The same game each time. Without it, the time picks the seed |
-| `?bot` | The computer plays, and starts each new game |
-| `?swarm=8` | Starts in wave 8, which does not end, and Mochi cannot lose. With `?bot` the number of objects grows, to about 750 to 1,500 after a minute |
+| `?bot` | The computer plays, and starts each new game. Its score is not stored as the best one |
+| `?swarm=8` | Starts in wave 8, which does not end, and Mochi cannot lose. With `?bot` the number of objects grows, to about 750 to 1,700 after a minute and 2,000 after five |
 | `?engine=js` | The rules and the scene as JavaScript, not as WebAssembly |
 | `?stats` | One line each second: engine, objects, pixels, frames a second, the longest frame, and the mean time of a tick and of a draw |
+
+The rules have a limit for enemies, for their shots and for crumbs. So the number of objects
+stops to grow, and each one has its place in the table of the GPU.
 
 The time of a draw is the time on the CPU: the scene, the table and the draw calls. It does
 not have the time of the GPU. A page that cannot keep 40 frames a second draws fewer pixels,
