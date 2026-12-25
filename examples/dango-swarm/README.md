@@ -53,7 +53,7 @@ These parts of the address change the game. Use them together, for example
 |---|---|
 | `?seed=7` | The same game each time. Without it, the time picks the seed |
 | `?bot` | The computer plays, and starts each new game. Its score is not stored as the best one |
-| `?swarm=8` | Starts in wave 8, which does not end, and Mochi cannot lose. With `?bot` the number of objects grows, to about 750 to 1,700 after a minute and 2,000 after five |
+| `?swarm=8` | Starts in wave 8, which does not end, and Mochi cannot lose. With `?bot` the number of objects grows, to about 500 to 1,850 after a minute and 1,900 to 2,200 after five |
 | `?engine=js` | The rules and the scene as JavaScript, not as WebAssembly |
 | `?stats` | One line each second: engine, objects, pixels, frames a second, the longest frame, and the mean time of a tick and of a draw |
 
