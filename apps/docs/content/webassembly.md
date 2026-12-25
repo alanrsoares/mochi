@@ -34,6 +34,8 @@ label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
 
 An export that gives a `bool` gives `1` or `0`, so do not compare it with `=== true`. A `bool` in a record, a variant or an array is `true` or `false`, as in JavaScript.
 
+An exported value is in a `WebAssembly.Global`: for `export let limit = 10`, read `exports.limit.value`. An exported function is a function, also when the source is `let inc = add(1)`.
+
 The [playground](https://alanrsoares.github.io/mochi/playground.html) also builds and runs the module: choose WebAssembly under Generated code.
 
 ## With Vite

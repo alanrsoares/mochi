@@ -56,8 +56,8 @@ let globalInit = rep => switch rep {
 /// recursive group. `strs` are its string literals and `vals` its imported
 /// values, which are its first globals, in that order. `fns` are its function
 /// definitions, whose indices follow the imported functions. `exports` pairs a
-/// name with a function index, `start` runs first, and `refs` are the functions
-/// that `ref.func` names.
+/// name with a function index and `values` with a global's, `start` runs first,
+/// and `refs` are the functions that `ref.func` names.
 export let encodeModule = m =>
   let structs = Array.length(m.types) in
   let firstFn = Array.length(m.imports) in
@@ -121,9 +121,12 @@ export let encodeModule = m =>
       ++ section(
         7,
         vec(
-          m.exports
+          (m.exports
             |> map(e =>
-              let (name, index) = e in nameBytes(name) ++ [0] ++ uleb(index))
+              let (name, index) = e in nameBytes(name) ++ [0] ++ uleb(index)))
+            ++ (m.values
+              |> map(e =>
+                let (name, index) = e in nameBytes(name) ++ [3] ++ uleb(index)))
         )
       )
       ++ (m.start |> Option.mapOr([], i => section(8, uleb(i))))

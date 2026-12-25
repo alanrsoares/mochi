@@ -568,5 +568,10 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
 - Each call converts its arguments and its result. The result is a new JS
   value: a nullary constructor is a new object each time.
 - A value with a tag that no constructor of its type has traps.
-- An export that takes or returns a function, a `Set`, a `Map`, or a record
+- An exported value is a `WebAssembly.Global`, whose `value` has the form of an
+  export's result, made once when the program loads. A write to it from JS does not
+  change the program. Difference: on JS, the export is the value itself
+  ([ADR 0297](adr/0297-a-wasm-export-can-be-a-value.md)).
+- An exported value with a function type, such as `add(1)`, is an exported function.
+- An export that takes, returns or is a `Set`, a `Map`, or a record
   with an optional field is not in the wasm slice.

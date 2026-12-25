@@ -31,7 +31,7 @@ import {
 } from "./code.mochi"
 import { optTy, widenLits, repOf } from "./keys.mochi"
 import { sigOf, sigIn, collectTypes } from "./layout.mochi"
-import { collRoots } from "./context.mochi"
+import { collRoots, globalGet } from "./context.mochi"
 import {
   eqShape,
   eqParts,
@@ -48,6 +48,8 @@ import {
   crossText,
   crossSlots,
   crossFns,
+  givenRep,
+  givenCode,
   jsArrowsOf,
   jsCloType
 } from "./boundary.mochi"
@@ -89,7 +91,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigFor(s.ty, Array.length(names))) {
         | Some(sig) when exported && !Set.has(name, convertible) && Array.some(isRef, [sig.result] ++ sig.params) => unsupported(
-            "Set, Map, Task or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)",
+            noExport("signature", name),
             sp
           )
         | Some(sig) => Ok(
@@ -101,20 +103,21 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
           )
       }
 
+let noExport = (part, name) =>
+  "Set, Map, Task or optional record field in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)"
+
 // A top-level value, as a global whose index the module assigns later.
-let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, sp) =>
-  exported
-    ? unsupported(
-      "exported top-level value '${name}' (exports are functions)",
+let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) => switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
+  | Some(_) when exported && !Set.has(name, convertible) => unsupported(
+      noExport("type", name),
       sp
     )
-    : switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
-      | Some(rep) => Ok({ name, index: 0, rep, body, tys, sp })
-      | None => unsupported(
-          "type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)",
-          sp
-        )
-    }
+  | Some(rep) => Ok({ name, index: 0, rep, body, tys, sp })
+  | None => unsupported(
+      "type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)",
+      sp
+    )
+}
 
 // Every function and top-level value a module declares, each with its span
 // table, functions indexed from `first`, plus a diagnostic per statement
@@ -131,7 +134,7 @@ let collectFns = (items, env: Map<string, Schemes.Scheme>, sigFor, bases: Map<st
                 failed: acc.failed ++ [name]
               }
           }
-        | Ast.SLet(name, _, _, value, exported, _, sp) => switch globalOf(name, value, exported && exportable, env, bases, item.tys, sp) {
+        | Ast.SLet(name, _, _, value, exported, _, sp) => switch globalOf(name, value, exported && exportable, env, bases, item.tys, convertible, sp) {
             | Ok(g) => { ...acc, globals: acc.globals ++ [g] }
             | Err(es) => {
                 ...acc,
@@ -530,7 +533,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let helperBodies = tys.capped
     ? []
     : helpers.fns |> map(f => fnBody(helperCtx(shared), f)) in
-  // The start function runs the first part and calls the later ones in order.
+  // JS reads an exported value from a global of its own, in the form of an
+  // export's result, so a write from JS does not change the program (ADR 0297).
+  let given = cross.given |> Array.filter(g => Array.length(g.calls) == 0) in
+  let firstGiven = firstGlobal + Array.length(globals) in
+  let loadValue = name =>
+    Map.get(name, shared.globals) |> Option.mapOr([], globalGet) in
+  // The start function runs the first part and calls the later ones in order, then
+  // fills the globals for JS.
   let inits = hasInit ? initParts(shared, globals) : Ok([]) in
   let parts = inits |> Result.unwrapOr([]) in
   let laterParts = Array.drop(1, parts) in
@@ -546,6 +556,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               ++ flat(
                 indexed(laterParts)
                   |> map(jp => let (j, _) = jp in [16] ++ uleb(slots.next + j))
+              )
+              ++ flat(
+                indexed(given)
+                  |> map(jg =>
+                    let (j, g) = jg in
+                      givenCode(g, bnd, loadValue(g.name))
+                        ++ [36]
+                        ++ uleb(firstGiven + j))
               )
           )
         }
@@ -580,7 +598,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                   roots
                 )
                 ++ showFns(showIds, tys, bnd, shows, roots)
-                ++ crossFns(cross, user.fns, tys, bnd)
+                ++ crossFns(cross, user.fns, tys, bnd, loadValue)
                 ++ (indexed(laterParts)
                   |> map(jp =>
                     let (j, p) = jp in
@@ -589,12 +607,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                         sig: OwnTy([96, 0, 0]),
                         body: entry(p.extra, p.code)
                       })),
-              globals: globals |> map(g => g.rep),
+              globals: (globals |> map(g => g.rep)) ++ (given |> map(givenRep)),
               exports: (user.fns
                 |> Array.filter(f =>
                   f.exported && !Set.has(f.name, cross.wrapped))
                 |> map(f => (f.name, f.index)))
                 ++ slots.wraps,
+              values: indexed(given)
+                |> map(jg => let (j, g) = jg in (g.name, firstGiven + j)),
               start: hasInit ? Some(startAt) : None,
               refs: (made.stubs |> map(st => st.index))
                 ++ (Map.values(slots.clos)

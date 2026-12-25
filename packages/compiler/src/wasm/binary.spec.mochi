@@ -12,6 +12,7 @@ let empty = {
   fns: [],
   globals: [],
   exports: [],
+  values: [],
   start: None,
   refs: []
 }
@@ -57,6 +58,7 @@ test("sections follow the order that the format requires", () =>
           vals: [{ module: "m", name: "v", ty: [111] }],
           globals: [RF64],
           exports: [("f", 0)],
+          values: [("k", 0)],
           start: Some(0),
           refs: [0]
         }
