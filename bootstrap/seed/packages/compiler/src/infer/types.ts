@@ -61,6 +61,7 @@ export type TypeAt = { span: SpanAt; ty: Ty; sym: Option<BinderSym> };
 export type Recorded = { cur: TypeAt[]; full: TypeAt[][] };
 export type St = {
   tv: Map<number, Map<number, Ty>>;
+  litVars: number[];
   rv: Map<number, Map<number, Row>>;
   next: number;
   recorded: Recorded;
@@ -74,6 +75,8 @@ export type St = {
   marks: Map<string, string>;
 };
 /**
+ * `litVars`: each variable that `bindVar` gave a literal type. Two different literals widen
+ * only these.
  * Type vars that must stay eligible for `==` (ADR 0138). Not a dictionary:
  * the runtime walk is unchanged; unifying one of these with a `List` the
  * walk can reach is a type error.
@@ -104,9 +107,7 @@ import {
   _Map_get,
   _Map_getOr,
   _Map_has,
-  _Map_keys,
   _Map_set,
-  _Map_values,
   _Option_match,
   _PMap,
   _PSet,
@@ -599,6 +600,7 @@ const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
 
 export const mkSt: (start: number) => St = (start: number) => ({
   tv: new Map<number, Map<number, Ty>>(),
+  litVars: [] as number[],
   rv: new Map<number, Map<number, Row>>(),
   next: start,
   recorded: { cur: [] as TypeAt[], full: [] as TypeAt[][] },
@@ -647,11 +649,6 @@ export const idSet: <A>(
     return _Map_set(k, _Map_set(id, v, _Map_getOr(new Map<number, A>(), k, m)), m);
   },
 );
-/**
- * Every bound id.
- */
-export const idKeys: <A, B, C>(m: Map<A, Map<B, C>>) => B[] = <A, B, C>(m: Map<A, Map<B, C>>) =>
-  _Array_flatMap(_Map_keys, _Map_values(m));
 /**
  * Append an inferred type, and the binder it names if any, to the record log.
  */
@@ -1237,7 +1234,7 @@ const isLitOnlyUnion: (members: Ty[]) => boolean = (members: Ty[]) => {
 };
 /**
  * Walks `ids` by index: a `[id, ...rest]` walk copies the rest of the array at
- * every step, and `ids` is every bound variable.
+ * every step. A variable that points to one of `ids` widens with it.
  */
 const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St => {
   while (true) {
@@ -1322,7 +1319,7 @@ const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St => 
     }
   }
 };
-const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(idKeys(st.tv), 0, lit, st);
+const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(st.litVars, 0, lit, st);
 const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, TypeErr> => {
   while (true) {
     if (Number.isInteger(i) && i >= 0 && i < members.length) {
@@ -2144,7 +2141,11 @@ const bindVar = (id: number, t: Ty, st: St): Result<St, TypeErr> => {
   } else {
     const wantEq: boolean = _Set_has(id, st.eqVars);
     const wantOrd: boolean = _Set_has(id, st.ordVars);
-    const st1: St = { ...st, tv: idSet(id, t, st.tv) };
+    const bound_: St = { ...st, tv: idSet(id, t, st.tv) };
+    const st1: St = ((_v) =>
+      _v._tag === "TySingleton" ? { ...bound_, litVars: _Array_append(id, st.litVars) } : bound_)(
+      t,
+    );
     if (wantEq || wantOrd) {
       const $match = resolve$(t, st);
       switch ($match._tag) {

@@ -125,23 +125,28 @@ const isConcrete: (t: Ty) => boolean = (t: Ty) => {
   const f: VarSets = freeInType(t);
   return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
 };
-const allSameConcreteFrom = (shown: string, uses: Ty[], i: number): boolean => {
+const allShowFrom = (shown: string, uses: Ty[], i: number, st: St): boolean => {
   while (true) {
     if (Number.isInteger(i) && i >= 0 && i < uses.length) {
       {
         const $loopMatch = uses[i];
         {
-          const t = $loopMatch;
-          if (isConcrete(t) && showType(t) === shown) {
-            const $recur0 = shown;
-            const $recur1 = uses;
-            const $recur2 = i + 1;
-            shown = $recur0;
-            uses = $recur1;
-            i = $recur2;
-            continue;
-          } else {
-            return false;
+          const use = $loopMatch;
+          {
+            const t: Ty = zonk(use, st);
+            if (isConcrete(t) && showType(t) === shown) {
+              const $recur0 = shown;
+              const $recur1 = uses;
+              const $recur2 = i + 1;
+              const $recur3 = st;
+              shown = $recur0;
+              uses = $recur1;
+              i = $recur2;
+              st = $recur3;
+              continue;
+            } else {
+              return false;
+            }
           }
         }
       }
@@ -150,7 +155,24 @@ const allSameConcreteFrom = (shown: string, uses: Ty[], i: number): boolean => {
     }
   }
 };
-const allSameConcrete = (shown: string, uses: Ty[]): boolean => allSameConcreteFrom(shown, uses, 0);
+const agreedType = (uses: Ty[], st: St): Option<Ty> => {
+  const $match = _Array_get(0, uses);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<Ty>;
+    }
+    case "Some": {
+      const { value: use } = $match;
+      const first: Ty = zonk(use, st);
+      return isConcrete(first) && allShowFrom(showType(first), uses, 1, st)
+        ? (Some(first) as Option<Ty>)
+        : (None as Option<Ty>);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Resolve `letParams` for TS emit (ADR 0035): a noted `let` is annotated only
  * when its body instantiated it at ONE fully-concrete type. Uses zonk against
@@ -165,36 +187,18 @@ const resolveLetParamsFrom = (keys: string[], st: St): TypeAt[] => {
   if ($match.length >= 1) {
     const [k, ...rest] = $match;
     const tail = resolveLetParamsFrom(rest, st) as TypeAt[];
-    const uses: Ty[] = map((t: Ty) => zonk(t, st), _Map_getOr([] as Ty[], k, st.letUses));
-    const $match$ = _Array_get(0, uses);
-    switch ($match$._tag) {
-      case "None": {
-        return tail;
-      }
-      case "Some": {
-        const { value: first } = $match$;
-        if (allSameConcrete(showType(first), uses)) {
-          const $match$$ = _Map_get(k, st.letSpans);
-          switch ($match$$._tag) {
-            case "Some": {
-              const { value: span } = $match$$;
-              return _Array_prepend({ span: span, ty: first, sym: None }, tail);
-            }
-            case "None": {
-              return tail;
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        } else {
-          return tail;
-        }
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
+    const $match$ = _tuple(
+      agreedType(_Map_getOr([] as Ty[], k, st.letUses), st),
+      _Map_get(k, st.letSpans),
+    );
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+      const [{ value: ty }, { value: span }] = $match$ as [
+        Extract<[Option<Ty>, Option<SpanAt>][0], { _tag: "Some" }>,
+        Extract<[Option<Ty>, Option<SpanAt>][1], { _tag: "Some" }>,
+      ];
+      return _Array_prepend({ span: span, ty: ty, sym: None }, tail);
     }
+    return tail;
   }
   throw new Error("non-exhaustive match");
 };

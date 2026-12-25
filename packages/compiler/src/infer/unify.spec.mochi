@@ -252,3 +252,22 @@ testEach("zonk finds a solved variable in each part of a type", [
     "{ x?: string | 'r7 }"
   )
 ], row => let (_, t, want) = row in showType(zonk(t, solved)) |> assertEq(want))
+
+// Variable 0 is "a", 1 points to it, 2 is "c" and 3 is "b". Then 1 meets "b".
+test("two literals widen each variable that has one of them, and no other", () =>
+  let steps = [
+    (tVar(0), tLit("a")),
+    (tVar(1), tVar(0)),
+    (tVar(2), tLit("c")),
+    (tVar(3), tLit("b")),
+    (tVar(1), tLit("b"))
+  ] in
+  let solved = steps
+    |> Array.reduce(
+      (acc, (a, b)) => acc |> Result.flatMap(st => unify(a, b, st)),
+      Ok(mkSt(100))
+    ) in
+    solved
+      |> Result.map(st =>
+        [0, 1, 2, 3] |> map(id => showType(zonk(tVar(id), st))))
+      |> assertEq(Ok(["string", "string", "\"c\"", "string"])))
