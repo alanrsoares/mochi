@@ -20,7 +20,7 @@ let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
   let bind = (i, n) =>
     Ast.PBind(n, Array.get(i, spans) |> Option.unwrapOr(at)) in
     switch p {
-      | Ast.LPRecord(fields) => Some(
+      | Ast.LPRecord(fields, _) => Some(
           Ast.PRecord(
             indexed(fields)
               |> map(inm =>
@@ -33,7 +33,7 @@ let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
             at
           )
         )
-      | Ast.LPTuple(names) => Some(
+      | Ast.LPTuple(names, _) => Some(
           Ast.PTuple(
             indexed(names) |> map(inm => let (i, n) = inm in bind(i, n)),
             at

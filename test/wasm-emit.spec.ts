@@ -1429,19 +1429,23 @@ export let viaRecord = (a: number, b: number) => addP({ x: a, y: b })
 export let viaTuple = (a: number, b: number) => switch swap((a, b)) { | (x, y) => x - y }
 export let mixed = (a: number, b: number) => (((p, q), { x }) => p * q + x)((a, b), { x: 1 })
 export let mapped = (a: number, b: number) => [(a, 1), (2, b)] |> map(((x, y)) => x * y) |> Array.reduce((s, v) => s + v, 0)
-export let captures = (a: number, b: number) => let f = ((x, y)) => x * a + y in f((b, 3))`;
+export let captures = (a: number, b: number) => let f = ((x, y)) => x * a + y in f((b, 3))
+type P = { x: number, y: number }
+export let letRecord = (a: number, b: number) => let at = { x: a, y: b } in let { x, y } = at in x * 2 - y
+export let typed = (a: number, b: number) => let f = ({ y }: P, (s, _): (number, number)) => y - s in f({ x: a, y: b }, (a, 1))
+export let bound = (a: number, b: number) => (let? { x, y } : P = Some({ x: a, y: b }) in Some(x / y)) |> Option.unwrapOr(0)`;
 
 describe("parameter patterns agree with the JS backend (ADR 0183)", () => {
   const ex = instantiate(bytesOf(paramPatSrc));
   const js = compileAndEval(
     paramPatSrc.replaceAll("export let", "let"),
-    "{ letTuple, viaRecord, viaTuple, mixed, mapped, captures }",
+    "{ letTuple, viaRecord, viaTuple, mixed, mapped, captures, letRecord, typed, bound }",
   ) as Record<string, NumFn>;
 
   test("tuple and record parameters over any doubles", () => {
     fc.assert(
       fc.property(fc.double(), fc.double(), (a, b) => {
-        for (const name of ["letTuple", "viaRecord", "viaTuple", "mixed", "mapped", "captures"]) {
+        for (const name of Object.keys(js)) {
           expect(Object.is(ex[name]?.(a, b), js[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
         }
       }),

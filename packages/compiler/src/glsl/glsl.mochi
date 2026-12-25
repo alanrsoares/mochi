@@ -13,6 +13,7 @@ import * as Types from "../infer/types.mochi"
 import { isShaderValue } from "../infer/sized-arrays.mochi"
 import { vectorFields } from "../infer/vectors.mochi"
 import { canon } from "../wasm/mono.mochi"
+import { annotOf } from "../ast/walk.mochi"
 import { fieldName } from "./glsl-names.mochi"
 import { pathCode, termCode, textOf } from "./glsl-code.mochi"
 import { callFn, evalExpr, topCtx } from "./glsl-expr.mochi"
@@ -157,12 +158,6 @@ let declaredParam = (i, annot, path, fn: Glsl.GlslClosure, inferred, sources) =>
           |> Option.mapOr(inferred, te =>
             aliasedType(te, aliasesAt(fn.path, sources)))
     }
-
-let annotOf = p => switch p {
-  | Ast.LPSpanned(inner, _) => annotOf(inner)
-  | Ast.LPName(_, annot) => annot
-  | _ => None
-}
 
 // The fields of the uniforms or of the varyings, or an error.
 let hostFields = (what, t, path, sp, st) => switch t {

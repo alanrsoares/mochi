@@ -241,16 +241,19 @@ let annotText = (sep, annot) => switch annot {
   | None => ""
 }
 
-let paramText = (ctx, p) => switch p {
-  | Ast.LPName(name, annot) => "${name}${annotText(": ", annot)}"
-  | Ast.LPTuple(names) => "(${Str.join(", ", names)})"
-  | Ast.LPRecord(fields) => "{ ${Str.join(", ", fields)} }"
+let paramText = (ctx, p) => ctx->paramTextWith(": ", p)
+
+// `sep` comes before the type.
+let paramTextWith = (ctx, sep, p) => switch p {
+  | Ast.LPName(name, annot) => "${name}${annotText(sep, annot)}"
+  | Ast.LPTuple(names, annot) => "(${Str.join(", ", names)})${annotText(sep, annot)}"
+  | Ast.LPRecord(fields, annot) => "{ ${Str.join(", ", fields)} }${annotText(sep, annot)}"
   | Ast.LPLabeled(name, annot, optional, dflt) => let value = switch dflt {
       | Some(d) => " = ${flat(ctx->exprD(d))}"
       | None => ""
     } in
-      "~${name}${optional ? "?" : ""}${annotText(": ", annot)}${value}"
-  | Ast.LPSpanned(inner, _) => ctx->paramText(inner)
+      "~${name}${optional ? "?" : ""}${annotText(sep, annot)}${value}"
+  | Ast.LPSpanned(inner, _) => ctx->paramTextWith(sep, inner)
 }
 
 /// A lone un-annotated name drops its parens (`x => …`); annotations and every
@@ -262,7 +265,7 @@ let paramsText = (ctx, ps) => switch ps |> map(unspan) {
 
 let letHeadText = (ctx, head) => switch head {
   | Forms.LhName(name, annot) => "let ${name}${annotText(" : ", annot)}"
-  | Forms.LhPattern(p) => "let ${ctx->paramText(p)}"
+  | Forms.LhPattern(p) => "let ${ctx->paramTextWith(" : ", p)}"
   | Forms.LhBind(monad, p) => "let${monad == "Task" ? "!" : "?"} ${ctx->paramText(p)}"
 }
 

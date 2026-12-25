@@ -17,6 +17,7 @@ import {
   _Array_prepend,
   _Map_get,
   _Map_set,
+  _Option_isSome,
   _Option_match,
   _PMap,
   _P_MIN,
@@ -43,8 +44,9 @@ import {
 
 import * as Ast from "../ast/ast";
 import { typeSpan } from "../ast/spans";
+import { annotOf } from "../ast/walk";
 import * as Env from "./infer-ctx";
-import { fitsAt, lowerAnnot } from "./infer-ctx";
+import { fitsAt, lowerAnnot, unifyAt } from "./infer-ctx";
 import { mono } from "./schemes";
 import {
   freshRowVar,
@@ -137,7 +139,7 @@ const envTypesOf: <A, B, C>(names: A[], env: Map<A, { ty: B } & C>) => B[] = _cu
       }
     }, names),
 );
-const bindParam$ = (
+const bindParam = (
   p: LamParam,
   env: Map<string, Scheme>,
   st: St,
@@ -146,7 +148,7 @@ const bindParam$ = (
   switch ($match._tag) {
     case "LPSpanned": {
       const { param: inner, nameSpans: spans } = $match;
-      const [t, env1, st1] = bindParam$(inner, env, st);
+      const [t, env1, st1] = bindParam(inner, env, st);
       const $match$ = inner;
       switch ($match$._tag) {
         case "LPTuple": {
@@ -194,10 +196,6 @@ const bindParam$ = (
     }
   }
 };
-export const bindParam: _Curry<
-  [p: LamParam, env: Map<string, Scheme>, st: St],
-  [Ty, Map<string, Scheme>, St]
-> = _curry(3, bindParam$);
 const bindParamsFrom = (
   params: LamParam[],
   env: Map<string, Scheme>,
@@ -209,7 +207,7 @@ const bindParamsFrom = (
   }
   if ($match.length >= 1) {
     const [p, ...rest] = $match;
-    const [t, env1, st1] = bindParam$(p, env, st);
+    const [t, env1, st1] = bindParam(p, env, st);
     const [restTs, env2, st2] = bindParamsFrom(rest, env1, st1);
     return _tuple(_Array_prepend(t, restTs), env2, st2);
   }
@@ -234,34 +232,23 @@ const constrainParamAnnotsFrom = (
     }
     if ($match$.length >= 1) {
       const [paramT, ...restTypes] = $match$;
-      const $match$$ = param;
-      if (
-        $match$$._tag === "LPSpanned" &&
-        $match$$.param._tag === "LPName" &&
-        $match$$.param.annot._tag === "Some"
-      ) {
-        const {
-          param: {
-            annot: { value: te },
-          },
-        } = $match$$ as Extract<LamParam, { _tag: "LPSpanned" }> & {
-          param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }> & {
-            annot: Extract<
-              Extract<
-                Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                { _tag: "LPName" }
-              >["annot"],
-              { _tag: "Some" }
-            >;
-          };
-        };
-        const [annotT, vars1, st1] = lowerAnnot(ctx, te, vars, st);
-        return _Result_flatMap(
-          (st2) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
-          fitsAt(ctx, paramT, annotT, st1, typeSpan(te)),
-        );
+      const $match$$ = annotOf(param);
+      switch ($match$$._tag) {
+        case "Some": {
+          const { value: te } = $match$$;
+          const [annotT, vars1, st1] = lowerAnnot(ctx, te, vars, st);
+          return _Result_flatMap(
+            (st2) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
+            unifyAt(ctx, paramT, annotT, st1, typeSpan(te)),
+          );
+        }
+        case "None": {
+          return constrainParamAnnotsFrom(ctx, rest, restTypes, vars, st);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
       }
-      return constrainParamAnnotsFrom(ctx, rest, restTypes, vars, st);
     }
     throw new Error("non-exhaustive match");
   }
@@ -290,6 +277,34 @@ export const bindParams: _Curry<
   [ctx: Ctx, params: LamParam[], st: St],
   Result<[Ty[], Map<string, Scheme>, Map<string, Ty>, St], IErr>
 > = _curry(3, bindParams$);
+const bindBinder$ = (
+  ctx: Ctx,
+  param: LamParam,
+  valueT: Ty,
+  sp: SpanAt,
+  st: St,
+): Result<[Ty, Map<string, Scheme>, St], IErr> => {
+  const [paramT, env, st1] = bindParam(param, ctx.env, st);
+  return _Result_flatMap(
+    ([, st2]) =>
+      _Result_flatMap(
+        (st3) => Ok(_tuple(paramT, env, st3)) as Result<[Ty, Map<string, Scheme>, St], IErr>,
+        _Option_isSome(annotOf(param))
+          ? fitsAt(ctx, valueT, paramT, st2, sp)
+          : unifyAt(ctx, paramT, valueT, st2, sp),
+      ),
+    constrainParamAnnotsFrom(ctx, [param], [paramT], new Map<string, Ty>(), st1),
+  );
+};
+/**
+ * The binder of a `let` pattern or a `let?`, on a value of type `valueT`: its type,
+ * the scope it makes, and the state. The value may leave out an optional field of
+ * the written type.
+ */
+export const bindBinder: _Curry<
+  [ctx: Ctx, param: LamParam, valueT: Ty, sp: SpanAt, st: St],
+  Result<[Ty, Map<string, Scheme>, St], IErr>
+> = _curry(5, bindBinder$);
 const rowOfLabFields: <A>(
   fields: ({ name: string; fieldType: Ty; omittable: boolean } & A)[],
 ) => Row = <A>(fields: ({ name: string; fieldType: Ty; omittable: boolean } & A)[]) => {
@@ -467,22 +482,6 @@ const arrowChain$ = (paramTypes: Ty[], resultT: Ty): Ty => {
   throw new Error("non-exhaustive match");
 };
 export const arrowChain: _Curry<[paramTypes: Ty[], resultT: Ty], Ty> = _curry(2, arrowChain$);
-export const isTupleParam: (p: LamParam) => boolean = (p: LamParam) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
-        const { param: inner } = $loopMatch;
-        p = inner;
-        continue;
-      }
-      if ($loopMatch._tag === "LPTuple") {
-        return true;
-      }
-      return false;
-    }
-  }
-};
 export const bindNameOf: (p: LamParam) => Option<string> = (p: LamParam) => {
   while (true) {
     {

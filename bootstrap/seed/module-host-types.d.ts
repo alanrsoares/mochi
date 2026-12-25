@@ -126,8 +126,8 @@ export type Expr =
 export type Span = { start: number; end: number };
 export type LamParam =
   | { _tag: "LPName"; name: string; annot: Option<TypeExpr> }
-  | { _tag: "LPRecord"; fields: string[] }
-  | { _tag: "LPTuple"; names: string[] }
+  | { _tag: "LPRecord"; fields: string[]; annot: Option<TypeExpr> }
+  | { _tag: "LPTuple"; names: string[]; annot: Option<TypeExpr> }
   | {
       _tag: "LPLabeled";
       name: string;

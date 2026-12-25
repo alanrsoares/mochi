@@ -148,6 +148,38 @@ export const labelOf: (p: LamParam) => Option<[string, boolean, Option<Expr>]> =
   }
 };
 /**
+ * The type written on a parameter.
+ */
+export const annotOf: (p: LamParam) => Option<TypeExpr> = (p: LamParam) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { annot } = $loopMatch;
+        return annot;
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { annot } = $loopMatch;
+        return annot;
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { annot } = $loopMatch;
+        return annot;
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { annot } = $loopMatch;
+        return annot;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
  * The defaults of a lambda's labeled parameters, in order.
  */
 export const paramDefaults: (params: LamParam[]) => Expr[] = (params: LamParam[]) =>

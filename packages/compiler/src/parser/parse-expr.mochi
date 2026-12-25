@@ -100,29 +100,31 @@ let looksLikeLambda = (toks, pos) => switch tokAt(toks, pos).tok {
 }
 
 // One lambda parameter: a name, `{ a, b }` record-destructuring, or `(a, b)`
-// tuple-destructuring. A lone `(x)` is just grouping, not a 1-tuple.
+// tuple-destructuring, and then its type. A lone `(x)` is just grouping, not a 1-tuple.
 let parseParam = (toks, pos) => switch tokAt(toks, pos).tok {
   | TLbrace => let? (fields, p) = listTo(TRbrace, expectId, toks, pos + 1) in
+    let? (annot, p2) = parseAnnot(toks, p) in
       Ok((
         Ast.LPSpanned(
-          Ast.LPRecord(fields |> map(f => f.name)),
+          Ast.LPRecord(fields |> map(f => f.name), annot),
           fields |> map(f => f.span)
         ),
-        p
+        p2
       ))
   | TLparen => let? (names, p) = sepTo(TRparen, expectId, toks, pos + 1, []) in
+    let? (annot, p2) = parseAnnot(toks, p) in
       Ok(
         switch names {
           | [single] => (
-              Ast.LPSpanned(Ast.LPName(single.name, None), [single.span]),
-              p
+              Ast.LPSpanned(Ast.LPName(single.name, annot), [single.span]),
+              p2
             )
           | many => (
               Ast.LPSpanned(
-                Ast.LPTuple(many |> map(n => n.name)),
+                Ast.LPTuple(many |> map(n => n.name), annot),
                 many |> map(n => n.span)
               ),
-              p
+              p2
             )
         }
       )
@@ -272,15 +274,15 @@ let parseLetBind = (toks, start, monad, pos, inBlock, hooks) =>
       p1
     ))
 
-// let x = value in body — non-recursive local binding. `let (a, b) = v in b`
-// is a call of a lambda with a tuple parameter.
+// let x = value in body — non-recursive local binding. `let (a, b) = v in b` and
+// `let { a, b } = v in b` are a call of a lambda with a pattern parameter.
 let parseLetIn = (toks, pos, inBlock, hooks) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TLet, toks, pos) in
     switch tokAt(toks, p).tok {
       | TQuestion => toks->parseLetBind(start, "Result", p + 1, inBlock, hooks)
       | TBang => toks->parseLetBind(start, "Task", p + 1, inBlock, hooks)
-      | TLparen => let paramStart = spanOf(tokAt(toks, p)) in
+      | TLparen | TLbrace => let paramStart = spanOf(tokAt(toks, p)) in
         let? (param, p1) = parseParam(toks, p) in
         let? (value, body, p2) = toks->bindingRest(p1, inBlock, hooks) in
         let fn = Ast.ELambda([param], body, toEnd(paramStart, toks, p2)) in

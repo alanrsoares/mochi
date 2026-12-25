@@ -22,6 +22,22 @@ export let count = (x, n: number) => let go = (i, y) => i == 0 ? 0 : 1 + go(i - 
 export let both = (x, n: number) => let ev = (i, y) => i == 0 ? [y] : Array.append(y, od(i - 1, y)) in let od = (i, y) => i == 0 ? [y] : Array.append(y, ev(i - 1, y)) in ev(n, x)
 export let first = (x, n: number) => let pick = (a, b) => n > 0 ? a : b in pick(x, x)
 export let sum = (n: number) => let go = (i, acc) => i == 0 ? acc : 1 + go(i - 1, acc) in n |> go(n)`,
+  // ADR 0301: the type of a pattern, and a record pattern in a local `let`.
+  patternTypes: `
+type P = { x: number, y: number }
+export let area = ({ x, y }: P) => x * y
+export let swap = ((a, b): (number, string)) => (b, a)
+export let local = (at: P) => let { x, y } = at in x + y
+export let block = (at: P) => { let { x } : P = at; let (s, _) : (number, number) = (x, 1); s }
+export let bound = (o: Option<P>) => let? { x }: P = o in Some(x)
+export let extra = (o: Option<{ x: number }>) =>
+  let? at: { x: number, q?: string } = o in Some(at.q)
+export let task = (o: Task<{ x: number }, string>) =>
+  let! at: { x: number, q?: string } = o in Task.of(at.q)
+export let generic = (o: Option<{ x: a }>) =>
+  let? at: { x: a, q?: string } = o in Some((at.x, at.q))
+export let same = ({ v }: { v: a, w: b }, (y, _): (a, b)) => [v, y]
+export let out : [string] = same({ v: "s", w: 1 }, ("t", 2))`,
   // A parameter that hides an outer one keeps its own arrow, and each `_` but the
   // last gets a name.
   hiddenParams: `

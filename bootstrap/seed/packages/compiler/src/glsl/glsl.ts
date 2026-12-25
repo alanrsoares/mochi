@@ -1,4 +1,4 @@
-import type { AliasField, Ctor, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
 import type { GlslClosure, GlslErr, GlslState, GlslValue } from "./glsl-state";
@@ -90,6 +90,7 @@ import * as Types from "../infer/types";
 import { isShaderValue } from "../infer/sized-arrays";
 import { vectorFields } from "../infer/vectors";
 import { canon } from "../wasm/mono";
+import { annotOf } from "../ast/walk";
 import { fieldName } from "./glsl-names";
 import { pathCode, termCode, textOf } from "./glsl-code";
 import { callFn, evalExpr, topCtx } from "./glsl-expr";
@@ -275,23 +276,6 @@ const declaredParam = (
     }
     default: {
       throw new Error("non-exhaustive match");
-    }
-  }
-};
-const annotOf: (p: LamParam) => Option<TypeExpr> = (p: LamParam) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
-        const { param: inner } = $loopMatch;
-        p = inner;
-        continue;
-      }
-      if ($loopMatch._tag === "LPName") {
-        const { annot } = $loopMatch;
-        return annot;
-      }
-      return None as Option<TypeExpr>;
     }
   }
 };

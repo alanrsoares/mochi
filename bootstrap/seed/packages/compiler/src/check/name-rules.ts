@@ -63,7 +63,7 @@ import * as Ast from "../ast/ast";
 import { checkErr } from "../ast/ctors";
 import { paramBinds } from "../ast/names";
 import { typeSpan } from "../ast/spans";
-import { children, stmtExprs, typeChildren } from "../ast/walk";
+import { annotOf, children, stmtExprs, typeChildren } from "../ast/walk";
 import { writtenTypeExprs } from "./type-rules";
 const reservedNames: string[] = [
   "Array",
@@ -343,32 +343,14 @@ const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] => [
     "parameter",
     _Array_flatMap((p: LamParam) => paramNames(sp, p), params),
   ),
-  ..._Array_flatMap(writtenErrs, _Array_flatMap(paramAnnots, params)),
+  ..._Array_flatMap(
+    writtenErrs,
+    _Array_flatMap(
+      (p: LamParam) => _Option_mapOr([] as TypeExpr[], (te: TypeExpr) => [te], annotOf(p)),
+      params,
+    ),
+  ),
 ];
-const paramAnnots: (p: LamParam) => TypeExpr[] = (p: LamParam) => {
-  const $match = p;
-  if ($match._tag === "LPSpanned") {
-    const { param: inner } = $match;
-    return paramAnnots(inner);
-  }
-  if ($match._tag === "LPName" && $match.annot._tag === "Some") {
-    const {
-      annot: { value: te },
-    } = $match as Extract<LamParam, { _tag: "LPName" }> & {
-      annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "Some" }>;
-    };
-    return [te];
-  }
-  if ($match._tag === "LPLabeled" && $match.annot._tag === "Some") {
-    const {
-      annot: { value: te },
-    } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
-      annot: Extract<Extract<LamParam, { _tag: "LPLabeled" }>["annot"], { _tag: "Some" }>;
-    };
-    return [te];
-  }
-  return [] as TypeExpr[];
-};
 const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
     _v._tag === "ELambda"

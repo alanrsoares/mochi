@@ -142,7 +142,10 @@ export const patternLet: (e: Expr) => Option<[LamParam, Expr, Expr]> = (e: Expr)
   }
   return None as Option<[LamParam, Expr, Expr]>;
 };
-const isPatternParam: (p: LamParam) => boolean = (p: LamParam) => {
+/**
+ * Does `p` take its value apart?
+ */
+export const isPatternParam: (p: LamParam) => boolean = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;

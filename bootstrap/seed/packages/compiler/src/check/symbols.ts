@@ -510,6 +510,20 @@ const walkLabeled = (
       }
     }
   });
+const bindPattern = (
+  env: SymEnv,
+  names: string[],
+  annot: Option<TypeExpr>,
+  spans: SpanAt[],
+  fields: Map<string, Loc>,
+): BoundScope =>
+  boundThen(
+    bindNames(env, names, spans, 0, fields),
+    _curry(2, (e: SymEnv, fs: Map<string, Loc>) => {
+      const a: Walked = walkAnnot(e, annot, fs);
+      return boundWith(e, a.occs, a);
+    }),
+  );
 const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): BoundScope => {
   const $match = param;
   if (
@@ -552,21 +566,21 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
   }
   if ($match._tag === "LPSpanned" && $match.param._tag === "LPTuple") {
     const {
-      param: { names },
+      param: { names, annot },
       nameSpans: spans,
     } = $match as Extract<LamParam, { _tag: "LPSpanned" }> & {
       param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPTuple" }>;
     };
-    return bindNames(env, names, spans, 0, fields);
+    return bindPattern(env, names, annot, spans, fields);
   }
   if ($match._tag === "LPSpanned" && $match.param._tag === "LPRecord") {
     const {
-      param: { fields: names },
+      param: { fields: names, annot },
       nameSpans: spans,
     } = $match as Extract<LamParam, { _tag: "LPSpanned" }> & {
       param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPRecord" }>;
     };
-    return bindNames(env, names, spans, 0, fields);
+    return bindPattern(env, names, annot, spans, fields);
   }
   if ($match._tag === "LPName") {
     const { annot } = $match;

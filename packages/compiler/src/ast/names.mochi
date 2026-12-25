@@ -18,8 +18,8 @@ export let declaredTypeNames = stmts =>
 export let paramBinds = p => switch p {
   | Ast.LPName(name, _) => [name]
   | Ast.LPLabeled(name, _, _, _) => [name]
-  | Ast.LPRecord(fields) => fields
-  | Ast.LPTuple(names) => names
+  | Ast.LPRecord(fields, _) => fields
+  | Ast.LPTuple(names, _) => names
   | Ast.LPSpanned(inner, _) => paramBinds(inner)
 }
 
@@ -32,10 +32,11 @@ export let patternLet = e => switch e {
   | _ => None
 }
 
-let isPatternParam = p => switch p {
+/// Does `p` take its value apart?
+export let isPatternParam = p => switch p {
   | Ast.LPSpanned(inner, _) => isPatternParam(inner)
-  | Ast.LPTuple(_) => true
-  | Ast.LPRecord(_) => true
+  | Ast.LPTuple(_, _) => true
+  | Ast.LPRecord(_, _) => true
   | _ => false
 }
 

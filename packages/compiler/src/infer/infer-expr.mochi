@@ -3,7 +3,12 @@
 // the `ctx` that a call gets.
 
 import * as Ast from "../ast/ast.mochi"
-import { groupLambda, localGroup, splitParams } from "../ast/names.mochi"
+import {
+  groupLambda,
+  isPatternParam,
+  localGroup,
+  splitParams
+} from "../ast/names.mochi"
 import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan, patSpan, typeSpan } from "../ast/spans.mochi"
 import { slotExpr } from "../ast/walk.mochi"
@@ -26,9 +31,8 @@ import {
   arrowChain,
   bindLabels,
   bindNameOf,
-  bindParam,
+  bindBinder,
   bindParams,
-  isTupleParam,
   recordNameParamsFrom
 } from "./infer-params.mochi"
 import { inferPat } from "./infer-pat.mochi"
@@ -273,15 +277,20 @@ let checkEqEligible = (ctx: Env.Ctx, fn, fnT, st: Types.St, builtin) => switch f
   | _ => Ok(())
 }
 
-// `let (a, b) = v in body` parses as `((a, b) => body)(v)`. Infer `v` before
+// `let (a, b) = v in body` parses as `((a, b) => body)(v)`, and a record pattern
+// does too. Infer `v` before
 // the body so the names start at its type: a body use would otherwise fix a
 // fresh name first, which breaks a union-domain setter used both ways. The
 // lambda is never inferred as a node, so record its arrow at its span here:
 // hover and the TS backend's parameter annotations read it from there.
-let inferTupleLet = (ctx: Env.Ctx, param, body, lamSpan, value, st: Types.St) =>
+let inferPatternLet = (ctx: Env.Ctx, param, body, lamSpan, value, st: Types.St) =>
   let? (valueT, st1) = ctx->inferExpr(value, st) in
-  let (paramT, bodyEnv, st2) = bindParam(param, ctx.env, st1) in
-  let? st3 = ctx->unifyAt(paramT, valueT, st2, exprSpan(value)) in
+  let? (paramT, bodyEnv, st3) = ctx->bindBinder(
+    param,
+    valueT,
+    exprSpan(value),
+    st1
+  ) in
   let? (bodyT, st4) = ctx->withEnv(bodyEnv)->inferExpr(body, st3) in
     Ok((bodyT, recordAt(lamSpan, tArrow(paramT, bodyT), st4)))
 
@@ -529,8 +538,8 @@ let inferOpCall = (ctx: Env.Ctx, e, fn, args, st: Types.St) => switch fn {
 }
 
 let inferNormalCall = (ctx: Env.Ctx, e, fn, args, st: Types.St) => switch (fn, args) {
-  | (Ast.ELambda([param], body, lamSpan), [value]) => isTupleParam(param)
-      ? ctx->inferTupleLet(param, body, lamSpan, value, st)
+  | (Ast.ELambda([param], body, lamSpan), [value]) => isPatternParam(param)
+      ? ctx->inferPatternLet(param, body, lamSpan, value, st)
       : ctx->inferApplied(fn, args, st)
   | _ => switch ctx->gpuScheme(fn) {
       | Some(sc) when isShader(calledName(fn), sc) => ctx->inferShaderCall(
@@ -648,10 +657,14 @@ let inferMixed = (ctx: Env.Ctx, e, mayMix, st: Types.St) =>
     Ok((typeOfMix(types, st1), st1))
 
 let inferBindBody = (ctx: Env.Ctx, param, paramSpan, body, payloadT, mkBody, st: Types.St) =>
-  let (paramT, bodyEnv, st1) = bindParam(param, ctx.env, st) in
-  let? st2 = ctx->unifyAt(paramT, payloadT, st1, paramSpan) in
+  let? (paramT, bodyEnv, st2) = ctx->bindBinder(
+    param,
+    payloadT,
+    paramSpan,
+    st
+  ) in
   let stNamed = switch bindNameOf(param) {
-    | Some(name) => recordBinder(paramSpan, payloadT, "let", name, None, st2)
+    | Some(name) => recordBinder(paramSpan, paramT, "let", name, None, st2)
     | None => st2
   } in
   let? (bodyT, st3) = ctx->withEnv(bodyEnv)->inferExpr(body, stNamed) in

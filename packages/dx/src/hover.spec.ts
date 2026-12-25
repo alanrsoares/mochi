@@ -39,6 +39,14 @@ test.each(["Ok", "Some"])("hover on a `let?` binder shows the %s payload type", 
   expect(hoverAt(src, src.indexOf("x ="))?.code).toBe("let x: number");
 });
 
+test.each([
+  ["let?", "Option<{ x: number }>", "Some"],
+  ["let!", "Task<{ x: number }, string>", "Task.of"],
+])("hover on a %s binder shows its written type", (bind, type, ctor) => {
+  const src = `let f = (o: ${type}) => ${bind} at: { x: number, q?: string } = o in ${ctor}(at.q)`;
+  expect(hoverAt(src, src.indexOf("at:"))?.code).toBe("let at: { x: number, q?: string }");
+});
+
 test("hover on a `let!` binder shows the Task payload type", () => {
   const src = "let r = let! x = Task.of(1) in Task.of(x)";
   expect(hoverAt(src, src.indexOf("x ="))?.code).toBe("let x: number");

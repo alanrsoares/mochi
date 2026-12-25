@@ -92,6 +92,23 @@ test("types and ctors index in their own spaces", () =>
     spaced(noOrigins, noPrelude, "type T = A\nlet x: T = A")
   ))
 
+test("the type of a pattern is a use of that type", () =>
+  assertEq(
+    Ok(
+      [
+        ("type", "def", "/m.mochi", 5, 5),
+        ("type", "use", "/m.mochi", 5, 27),
+        ("type", "use", "/m.mochi", 5, 35)
+      ]
+    ),
+    spacedWhere(
+      noOrigins,
+      noPrelude,
+      o => o.space == "type",
+      "type P = A\nlet f = ({ x }: P, (y): P) => x"
+    )
+  ))
+
 test("an imported name resolves to its export site", () =>
   let origins = {
     values: #{ "f": { path: "/dep.mochi", start: 4, end: 5 } },

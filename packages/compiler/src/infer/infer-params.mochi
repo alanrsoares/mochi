@@ -3,8 +3,9 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { typeSpan } from "../ast/spans.mochi"
+import { annotOf } from "../ast/walk.mochi"
 import * as Env from "./infer-ctx.mochi"
-import { fitsAt, lowerAnnot } from "./infer-ctx.mochi"
+import { fitsAt, lowerAnnot, unifyAt } from "./infer-ctx.mochi"
 import { mono } from "./schemes.mochi"
 import {
   freshRowVar,
@@ -63,19 +64,19 @@ let envTypesOf = (names, env) =>
       | None => []
     })
 
-export let bindParam = (p, env, st: Types.St) => switch p {
+let bindParam = (p, env, st: Types.St) => switch p {
   | Ast.LPSpanned(inner, spans) => let (t, env1, st1) = bindParam(
       inner,
       env,
       st
     ) in
       switch inner {
-        | Ast.LPTuple(names) => let elems = switch t {
+        | Ast.LPTuple(names, _) => let elems = switch t {
             | TyCon(_, ts) => ts
             | _ => []
           } in
             (t, env1, recordParamNamesFrom(names, spans, elems, 0, st1))
-        | Ast.LPRecord(fields) => (
+        | Ast.LPRecord(fields, _) => (
             t,
             env1,
             recordParamNamesFrom(
@@ -90,13 +91,13 @@ export let bindParam = (p, env, st: Types.St) => switch p {
       }
   | Ast.LPName(name, _) => let (t, st1) = freshVar(st) in
       (t, Map.set(name, mono(t), env), st1)
-  | Ast.LPTuple(names) => let (elems, env1, st1) = bindParamNamesFrom(
+  | Ast.LPTuple(names, _) => let (elems, env1, st1) = bindParamNamesFrom(
       names,
       env,
       st
     ) in
       (tTuple(elems), env1, st1)
-  | Ast.LPRecord(fields) => let (rowBase, st1) = freshRowVar(st) in
+  | Ast.LPRecord(fields, _) => let (rowBase, st1) = freshRowVar(st) in
     let (row, env1, st2) = bindParamFieldsFrom(fields, env, rowBase, st1) in
       (tRecord(row), env1, st2)
   | Ast.LPLabeled(name, _, _, _) =>
@@ -121,15 +122,17 @@ let constrainParamAnnotsFrom = (ctx: Env.Ctx, params, paramTypes, vars, st: Type
   | [] => Ok((vars, st))
   | [param, ...rest] => switch paramTypes {
       | [] => Ok((vars, st))
-      | [paramT, ...restTypes] => switch param {
-          | Ast.LPSpanned(Ast.LPName(_, Some(te)), _) => let (annotT, vars1, st1) = ctx->lowerAnnot(
+      | [paramT, ...restTypes] => switch annotOf(param) {
+          | Some(te) => let (annotT, vars1, st1) = ctx->lowerAnnot(
               te,
               vars,
               st
             ) in
-            let? st2 = ctx->fitsAt(paramT, annotT, st1, typeSpan(te)) in
+            // Not `fitsAt`: a pattern reads a field as it is, so an optional one must
+            // not pass as required.
+            let? st2 = ctx->unifyAt(paramT, annotT, st1, typeSpan(te)) in
               ctx->constrainParamAnnotsFrom(rest, restTypes, vars1, st2)
-          | _ => ctx->constrainParamAnnotsFrom(rest, restTypes, vars, st)
+          | None => ctx->constrainParamAnnotsFrom(rest, restTypes, vars, st)
         }
     }
 }
@@ -140,6 +143,17 @@ export let bindParams = (ctx: Env.Ctx, params, st: Types.St) =>
   let (types, env, st1) = bindParamsFrom(params, ctx.env, st) in
   let? (vars, st2) = ctx->constrainParamAnnotsFrom(params, types, #{}, st1) in
     Ok((types, env, vars, st2))
+
+/// The binder of a `let` pattern or a `let?`, on a value of type `valueT`: its type,
+/// the scope it makes, and the state. The value may leave out an optional field of
+/// the written type.
+export let bindBinder = (ctx: Env.Ctx, param, valueT, sp, st: Types.St) =>
+  let (paramT, env, st1) = bindParam(param, ctx.env, st) in
+  let? (_, st2) = ctx->constrainParamAnnotsFrom([param], [paramT], #{}, st1) in
+  let? st3 = Option.isSome(annotOf(param))
+    ? ctx->fitsAt(valueT, paramT, st2, sp)
+    : ctx->unifyAt(paramT, valueT, st2, sp) in
+    Ok((paramT, env, st3))
 
 let rowOfLabFields = fields => switch fields {
   | [] => RowEmpty
@@ -199,12 +213,6 @@ export let arrowChain = (paramTypes, resultT) => switch paramTypes {
   | [] => tArrow(tUnit, resultT)
   | [p] => tArrow(p, resultT)
   | [p, ...rest] => tArrow(p, arrowChain(rest, resultT))
-}
-
-export let isTupleParam = p => switch p {
-  | Ast.LPSpanned(inner, _) => isTupleParam(inner)
-  | Ast.LPTuple(_) => true
-  | _ => false
 }
 
 // Shared tail of `let?` / `let!`: bind `param` to the payload, then unify the

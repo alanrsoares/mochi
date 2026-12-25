@@ -574,14 +574,14 @@ let bindParam = (p, v, sp, cx: GlslCtx, st) => switch p {
       st
     )
   | Ast.LPName(name, _) => { cx: bind(name, v, cx), st }
-  | Ast.LPRecord(names) => names
+  | Ast.LPRecord(names, _) => names
       |> Array.reduce(
         (acc, name) =>
           let field = readField(v, name, cx, sp, acc.st) in
             { cx: bind(name, field.v, acc.cx), st: field.st },
         { cx, st }
       )
-  | Ast.LPTuple(names) => {
+  | Ast.LPTuple(names, _) => {
       cx: bindBad(names, cx),
       st: cannotUse("a tuple", cx.mod.path, sp, st)
     }

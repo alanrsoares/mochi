@@ -80,7 +80,7 @@ export let collapseLambda = (params, body) =>
 export let genParam = p => switch p {
   | Ast.LPSpanned(inner, _) => genParam(inner)
   | Ast.LPName(name, _) => name
-  | Ast.LPTuple(names) => let slots = Str.join(
+  | Ast.LPTuple(names, _) => let slots = Str.join(
       ", ",
       names |> map(name => name == "_" ? "" : name)
     ) in
@@ -90,7 +90,7 @@ export let genParam = p => switch p {
       | _ => ""
     } in
       "[${slots}${tail}]"
-  | Ast.LPRecord(fields) => "{ ${Str.join(", ", fields)} }"
+  | Ast.LPRecord(fields, _) => "{ ${Str.join(", ", fields)} }"
   | Ast.LPLabeled(name, _, _, _) =>
     // `collapseLambda` already replaced a labeled group with its `$lab` name,
     // so this is unreachable there; `let?` shares this printer.

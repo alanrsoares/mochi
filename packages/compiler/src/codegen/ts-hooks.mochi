@@ -89,11 +89,12 @@ let genericFns = (stmts, env: Map<string, Schemes.Scheme>, recs) =>
 let isRef = e => switch e { | Ast.ERef(_, _) => true | _ => false }
 
 /// The spans at this node where codegen can ask for a type: a lambda, a call, a
-/// scrutinee, and an empty collection.
+/// scrutinee, the binder of a `let?`, and an empty collection.
 let askedSpans = e => switch e {
   | Ast.ELambda(_, _, sp) => [sp]
   | Ast.ECall(_, _, _, sp) => [sp]
   | Ast.EMatch(scrutinee, _, _) => [exprSpan(scrutinee)]
+  | Ast.ELetBind(_, paramSpan, _, _, _, _) => [paramSpan]
   | Ast.EField(target, "empty", _, sp) => isRef(target) ? [sp] : []
   | Ast.EArr([], sp) => [sp]
   | Ast.EList([], sp) => [sp]
@@ -123,9 +124,10 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
         askedSpansIn(g.value) |> map(sp => (spanKey(sp), g.env)))
   ) in
   let envAt = key => Map.getOr(concrete, key, lettersAt) in
-  let typeTextAt = e =>
-    let key = spanKey(exprSpan(e)) in
+  let spanTextAt = sp =>
+    let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
+  let typeTextAt = e => spanTextAt(exprSpan(e)) in
   // A polymorphic value that is used at one concrete type (ADR 0035).
   let letTypeAt = sp =>
     Map.get(spanKey(sp), letParamAt)
@@ -173,6 +175,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
           }),
       annotateEmpty: Some(typeTextAt),
       annotateLetin: Some(letTypeAt),
+      annotateBind: Some(spanTextAt),
       annotateCall: Some(e => switch e {
         | Ast.ECall(_, _, Some("glsl"), _) => typeTextAt(e)
         | Ast.ECall(Ast.ERef(name, _), args, _, _) => isUpperStart(

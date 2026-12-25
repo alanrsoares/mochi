@@ -91,7 +91,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { groupLambda, localGroup, splitParams } from "../ast/names";
+import { groupLambda, isPatternParam, localGroup, splitParams } from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan, patSpan, typeSpan } from "../ast/spans";
 import { slotExpr } from "../ast/walk";
@@ -105,9 +105,8 @@ import {
   arrowChain,
   bindLabels,
   bindNameOf,
-  bindParam,
+  bindBinder,
   bindParams,
-  isTupleParam,
   recordNameParamsFrom,
 } from "./infer-params";
 import { inferPat } from "./infer-pat";
@@ -525,7 +524,7 @@ const checkEqEligible = (
     }
   }
 };
-const inferTupleLet = (
+const inferPatternLet = (
   ctx: Ctx,
   param: LamParam,
   body: Expr,
@@ -535,19 +534,18 @@ const inferTupleLet = (
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([valueT, st1]) =>
-      (([paramT, bodyEnv, st2]: [Ty, Map<string, Scheme>, St]) =>
-        _Result_flatMap(
-          (st3) =>
-            _Result_flatMap(
-              ([bodyT, st4]) =>
-                Ok(_tuple(bodyT, recordAt(lamSpan, tArrow(paramT, bodyT), st4))) as Result<
-                  [Ty, St],
-                  IErr
-                >,
-              inferExpr$(withEnv(ctx, bodyEnv), body, st3),
-            ),
-          unifyAt(ctx, paramT, valueT, st2, exprSpan(value)),
-        ))(bindParam(param, ctx.env, st1)),
+      _Result_flatMap(
+        ([paramT, bodyEnv, st3]) =>
+          _Result_flatMap(
+            ([bodyT, st4]) =>
+              Ok(_tuple(bodyT, recordAt(lamSpan, tArrow(paramT, bodyT), st4))) as Result<
+                [Ty, St],
+                IErr
+              >,
+            inferExpr$(withEnv(ctx, bodyEnv), body, st3),
+          ),
+        bindBinder(ctx, param, valueT, exprSpan(value), st1),
+      ),
     inferExpr$(ctx, value, st),
   );
 const inferAppliedAt = (
@@ -1028,8 +1026,8 @@ const inferNormalCall = (
       },
       [value],
     ] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ELambda" }>, [Expr, Expr[]][1]];
-    return isTupleParam(param)
-      ? inferTupleLet(ctx, param, body, lamSpan, value, st)
+    return isPatternParam(param)
+      ? inferPatternLet(ctx, param, body, lamSpan, value, st)
       : inferApplied(ctx, fn, args, st);
   }
   const $match$ = gpuScheme(ctx, fn);
@@ -1255,10 +1253,9 @@ const inferBindBody = (
   payloadT: Ty,
   mkBody: (a: Ty) => Ty,
   st: St,
-): Result<[Ty, St], IErr> => {
-  const [paramT, bodyEnv, st1] = bindParam(param, ctx.env, st);
-  return _Result_flatMap(
-    (st2) =>
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([paramT, bodyEnv, st2]) =>
       ((stNamed: St) =>
         _Result_flatMap(
           ([bodyT, st3]) =>
@@ -1274,12 +1271,11 @@ const inferBindBody = (
         _Option_match(
           bindNameOf(param),
           () => st2,
-          (name) => recordBinder(paramSpan, payloadT, "let", name, None as Option<string>, st2),
+          (name) => recordBinder(paramSpan, paramT, "let", name, None as Option<string>, st2),
         ),
       ),
-    unifyAt(ctx, paramT, payloadT, st1, paramSpan),
+    bindBinder(ctx, param, payloadT, paramSpan, st),
   );
-};
 const inferTwoSlotBind = (
   ctx: Ctx,
   param: LamParam,

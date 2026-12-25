@@ -3,7 +3,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan } from "../ast/spans.mochi"
-import { paramDefaults, unblocked } from "../ast/walk.mochi"
+import { annotOf, paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
@@ -398,7 +398,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // through the IIFE, which arg-based inference alone cannot do (ADR 0035).
     let param = suffixOr(name, hook1(ctx.annotateLetin, exprSpan(value))) in
       "((${param}) => ${ctx->genLetBody(body)})(${ctx->genExpr(value)})"
-  | Ast.ELetBind(param, _, monad, value, body, _) =>
+  | Ast.ELetBind(param, paramSpan, monad, value, body, _) =>
     // let? / let! p = v in b -> `_Option_flatMap` / `_Result_flatMap` /
     // `_Task_andThen`((p) => b)(v). `let?` monad is Result or Option after
     // infer dispatch (ADR 0079); `let!` is Task.
@@ -406,7 +406,12 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // infers `p`'s type from `v` in the all-at-once overload; the curried split
     // leaves `p` unconstrained. Equivalent under `_curry`.
     let rt = bindRuntime(monad) in
-    let f = "(${genParam(param)}) => ${ctx->genLetBody(body)}" in
+    // A written type can add an optional field that the payload does not have, so
+    // the callback keeps it (ADR 0301).
+    let ann = Option.isSome(annotOf(param))
+      ? hook1(ctx.annotateBind, paramSpan)
+      : None in
+    let f = "(${suffixOr(genParam(param), ann)}) => ${ctx->genLetBody(body)}" in
     let v = ctx->genExpr(value) in
       switch ctx->bindTwin(monad) {
         | Some(raw) => "${raw}(${f}, ${v})"

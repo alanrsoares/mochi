@@ -1,6 +1,6 @@
 // The GLSL text of small shaders, and each error (ADR 0282). To add a case, compile its
 // text with a real WebGL 2 context first.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi/test"
 import * as Compile from "../compile/compile.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { compileGraphGlsl } from "../module/glsl-graph.mochi"
@@ -1007,3 +1007,14 @@ test("a spread that adds a field makes another struct", () =>
       "type Base = { position: Vec4, vAt: Vec2 }\nlet base = (at: At) => let p = v2(at.vertex, 0) in { position: v4(p.x, p.y, 0, 1), vAt: p }\nexport let corner = (u: U, at: At) => let b : Base = base(at) in { ...b, vAt: b.vAt * 2, vFar: u.uTime }"
     )
   ))
+
+// The stage reads the type of the uniforms and the varyings on the pattern.
+test("a shader takes its records apart", () =>
+  let whole = "(u: U, io: V) => Some(v4(io.vAt.x, u.uTime, 0, 1))" in
+  let apart = "({ uTime }: U, { vAt }: V) => let { x } = vAt in Some(v4(x, uTime, 0, 1))" in
+  let shader = body =>
+    shaderOf([("main", "${head}export let fragment = ${body}")]) in
+    do {
+      ok(Result.isOk(shader(whole)));
+      assertEq(shader(whole), shader(apart))
+    })

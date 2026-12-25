@@ -21,6 +21,7 @@ export type GCtx = {
   annotateParams: Option<Ast.Span -> number -> Hooks.ParamAnnots>,
   annotateEmpty: Option<Ast.Expr -> Option<string>>,
   annotateLetin: Option<Ast.Span -> Option<string>>,
+  annotateBind: Option<Ast.Span -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
