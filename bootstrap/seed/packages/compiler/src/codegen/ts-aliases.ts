@@ -100,50 +100,71 @@ const bareName: (name: string) => string = (name: string) => {
   return _Option_unwrapOr(name, _Array_get(length(parts) - 1, parts));
 };
 /**
- * `(shape, bare name)` of each nullary record alias in scope, by sorted key. An
- * alias with parameters matches a row only up to substitution, which
- * `schemeRender` does (ADR 0106).
+ * The shape of each alias in one module's scope, or `None` for an alias that is
+ * not a nullary record. An alias with parameters matches a row only up to
+ * substitution, which `schemeRender` does (ADR 0106). A `None` stays in the map:
+ * when a graph merges the scopes, it must replace the shape of an earlier module.
  */
-const namedShapes: (aliases: Map<string, AliasInfo>) => [string, string][] = (
+export const aliasShapes: (aliases: Map<string, AliasInfo>) => Map<string, Option<string>> = (
   aliases: Map<string, AliasInfo>,
+) =>
+  _Map_fromEntries(
+    map(
+      (key: string) =>
+        _tuple(
+          key,
+          ((_v) =>
+            _v._tag === "Some" &&
+            _v.value.params.length === 0 &&
+            _v.value.expr._tag === "None" &&
+            (({ value: { fields } }) => length(fields) > 0)(
+              _v as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
+                value: Extract<Option<AliasInfo>, { _tag: "Some" }>["value"] & {
+                  expr: Extract<
+                    Extract<Option<AliasInfo>, { _tag: "Some" }>["value"]["expr"],
+                    { _tag: "None" }
+                  >;
+                };
+              },
+            )
+              ? (({ value: { fields } }) => shapeOf(fields, aliases))(
+                  _v as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
+                    value: Extract<Option<AliasInfo>, { _tag: "Some" }>["value"] & {
+                      expr: Extract<
+                        Extract<Option<AliasInfo>, { _tag: "Some" }>["value"]["expr"],
+                        { _tag: "None" }
+                      >;
+                    };
+                  },
+                )
+              : (None as Option<string>))(_Map_get(key, aliases)),
+        ),
+      _Map_keys(aliases),
+    ),
+  );
+/**
+ * `(shape, bare name)` of each alias that has a shape, by sorted key.
+ */
+const namedShapes: (shapes: Map<string, Option<string>>) => [string, string][] = (
+  shapes: Map<string, Option<string>>,
 ) =>
   _Array_flatMap(
     (key: string) => {
-      const $match = _Map_get(key, aliases);
-      if (
-        $match._tag === "Some" &&
-        $match.value.params.length === 0 &&
-        $match.value.expr._tag === "None"
-      ) {
+      const $match = _Map_get(key, shapes);
+      if ($match._tag === "Some" && $match.value._tag === "Some") {
         const {
-          value: { fields },
-        } = $match as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
-          value: Extract<Option<AliasInfo>, { _tag: "Some" }>["value"] & {
-            expr: Extract<
-              Extract<Option<AliasInfo>, { _tag: "Some" }>["value"]["expr"],
-              { _tag: "None" }
-            >;
-          };
+          value: { value: shape },
+        } = $match as Extract<Option<Option<string>>, { _tag: "Some" }> & {
+          value: Extract<
+            Extract<Option<Option<string>>, { _tag: "Some" }>["value"],
+            { _tag: "Some" }
+          >;
         };
-        if (length(fields) > 0) {
-          const $match$ = shapeOf(fields, aliases);
-          switch ($match$._tag) {
-            case "Some": {
-              const { value: shape } = $match$;
-              return [_tuple(shape, bareName(key))];
-            }
-            case "None": {
-              return [] as [string, string][];
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        }
+        return [_tuple(shape, bareName(key))];
       }
       return [] as [string, string][];
     },
-    _Array_sort(_Map_keys(aliases)),
+    _Array_sort(_Map_keys(shapes)),
   );
 /**
  * Bare names that an alias with parameters also has. `LocTok` and `LocTok<t>`
@@ -192,8 +213,24 @@ const localRecordNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
       return [] as string[];
     }, stmts),
   );
-const aliasNames$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string, string> => {
-  const shapes: [string, string][] = namedShapes(aliases);
+const aliasNames$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string, string> =>
+  aliasNamesFrom$(stmts, aliases, aliasShapes(aliases));
+/**
+ * The index for a module that can import the names it prints. An alias of a
+ * dependency counts too: the `import type` lines come from the emitted text.
+ * Where the name also belongs to an alias with parameters, another alias of the
+ * same shape prints, or else the row prints.
+ */
+export const aliasNames: _Curry<
+  [stmts: Stmt[], aliases: Map<string, AliasInfo>],
+  Map<string, string>
+> = _curry(2, aliasNames$);
+const aliasNamesFrom$ = (
+  stmts: Stmt[],
+  aliases: Map<string, AliasInfo>,
+  aliasShape: Map<string, Option<string>>,
+): Map<string, string> => {
+  const shapes: [string, string][] = namedShapes(aliasShape);
   const ambiguous: Set<string> = parameterizedNames(aliases);
   const local: Set<string> = localRecordNames(stmts);
   const safe: Map<string, string> = _Map_fromEntries(
@@ -211,15 +248,12 @@ const aliasNames$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string
   );
 };
 /**
- * The index for a module that can import the names it prints. An alias of a
- * dependency counts too: the `import type` lines come from the emitted text.
- * Where the name also belongs to an alias with parameters, another alias of the
- * same shape prints, or else the row prints.
+ * `aliasNames` for a caller that has the `aliasShapes` of the aliases already.
  */
-export const aliasNames: _Curry<
-  [stmts: Stmt[], aliases: Map<string, AliasInfo>],
+export const aliasNamesFrom: _Curry<
+  [stmts: Stmt[], aliases: Map<string, AliasInfo>, aliasShape: Map<string, Option<string>>],
   Map<string, string>
-> = _curry(2, aliasNames$);
+> = _curry(3, aliasNamesFrom$);
 const localAliasNames$ = (
   stmts: Stmt[],
   aliases: Map<string, AliasInfo>,

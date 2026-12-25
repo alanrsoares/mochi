@@ -73,6 +73,7 @@ import {
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";
 import { hostArity } from "../ast/externs";
+import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases";
 import { externModuleDts } from "../codegen/ts-externs";
 import { declaredTypeNames } from "../ast/names";
 import { emitTsModule } from "../codegen/typescript";
@@ -453,7 +454,7 @@ const externBindingsInto: <A>(
       stmts,
     ),
 );
-const emitTs: <A, B, C, D, E, F, G, H>(
+const emitTs: <A, B, C, D, E, F, G, H, I>(
   m: {
     loaded: { stmts: Stmt[]; path: string; src: string } & B;
     imports: {
@@ -469,13 +470,13 @@ const emitTs: <A, B, C, D, E, F, G, H>(
     } & F;
     keys: Map<string, string[]>;
   } & G,
-  aliases: Map<string, AliasInfo>,
-  owners: { dupNames: string[]; owner: Map<string, string> } & H,
+  names: { aliases: Map<string, AliasInfo>; shapes: Map<string, Option<string>> } & H,
+  owners: { dupNames: string[]; owner: Map<string, string> } & I,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
   5,
-  <A, B, C, D, E, F, G, H>(
+  <A, B, C, D, E, F, G, H, I>(
     m: {
       loaded: { stmts: Stmt[]; path: string; src: string } & B;
       imports: {
@@ -491,22 +492,20 @@ const emitTs: <A, B, C, D, E, F, G, H>(
       } & F;
       keys: Map<string, string[]>;
     } & G,
-    aliases: Map<string, AliasInfo>,
-    owners: { dupNames: string[]; owner: Map<string, string> } & H,
+    names: { aliases: Map<string, AliasInfo>; shapes: Map<string, Option<string>> } & H,
+    owners: { dupNames: string[]; owner: Map<string, string> } & I,
     runtimeImport: string,
     opts: Opts,
   ) => {
     const stmts: Stmt[] = m.loaded.stmts;
     const body: string = emitTsModule(
       withoutTypeImports(m),
-      {
-        ...m.program,
-        aliases: aliasesForTs(
-          aliases,
-          scopeAliases(stmts, noQuals, m.imports.named),
-          owners.dupNames,
-        ),
-      },
+      m.program,
+      aliasNamesFrom(
+        m.program.stmts,
+        aliasesForTs(names.aliases, scopeAliases(stmts, noQuals, m.imports.named), owners.dupNames),
+        names.shapes,
+      ),
       m.keys,
       runtimeImport,
       opts.docs,
@@ -582,6 +581,10 @@ ${body}`,
  * emitTsGraph : [Typed] -> string -> Opts -> [ModuleOutput]
  * Each module's TypeScript at its `.mochi` path (the writer swaps the extension),
  * then the extern sidecars, which already carry their own.
+ *
+ * The names that a module can print grow with the graph, but the shape of an alias
+ * does not change after its own module, so each module adds only its own shapes
+ * (ADR 0288).
  */
 export const emitTsGraph: <A, B, C, D, E, F, G>(
   mods: ({
@@ -626,12 +629,14 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
       typeOwnerOf(mods);
     const done: {
       aliases: Map<string, AliasInfo>;
+      shapes: Map<string, Option<string>>;
       outputs: { path: string; js: string }[];
       externs: Map<string, { imported: string; scheme: Scheme; words: string[]; arity: number }[]>;
     } = mods.reduce(
       (
         st: {
           aliases: Map<string, AliasInfo>;
+          shapes: Map<string, Option<string>>;
           outputs: { path: string; js: string }[];
           externs: Map<
             string,
@@ -655,17 +660,23 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         } & G,
       ) => {
         const aliases: Map<string, AliasInfo> = mergeMap(m.program.aliases, st.aliases);
+        const shapes: Map<string, Option<string>> = mergeMap(
+          aliasShapes(m.program.aliases),
+          st.shapes,
+        );
         return {
           aliases: aliases,
+          shapes: shapes,
           externs: externBindingsInto(m.loaded.stmts, m.loaded.path, m.program.env, st.externs),
           outputs: _push(st.outputs, {
             path: m.loaded.path,
-            js: emitTs(m, aliases, owners, runtimeImport, opts),
+            js: emitTs(m, { aliases: aliases, shapes: shapes }, owners, runtimeImport, opts),
           }),
         };
       },
       {
         aliases: new Map<string, AliasInfo>(),
+        shapes: new Map<string, Option<string>>(),
         externs: new Map<
           string,
           { imported: string; scheme: Scheme; words: string[]; arity: number }[]
