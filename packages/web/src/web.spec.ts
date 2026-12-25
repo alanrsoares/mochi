@@ -56,6 +56,7 @@ type Page = {
   paint: (gl: object, fragment: string) => string;
   shoot: () => { _tag: string; value?: () => Promise<{ _tag: string }> };
   pads: () => { _tag: string; value?: unknown };
+  padsFrom: (deadZone: number) => { value: { left: unknown; right: unknown }[] };
   // An export of the wasm module gives a bool as 0 or 1.
   fires: () => boolean | number;
   tables: (gl: object) => void;
@@ -624,6 +625,24 @@ test.each(backends)(
       { index: 3, left: centre, right: centre, down: [] },
     ]);
     expect(fires()).toBeTruthy();
+  },
+);
+
+test.each(backends)(
+  "a dead zone out of its range keeps the sticks in theirs, on %s",
+  async (backend) => {
+    const { padsFrom } = await pages[backend]();
+    const slot = { index: 0, connected: true, axes: [0, 0, 1, 1], buttons: [] };
+    put("navigator", { getGamepads: () => [slot] });
+    const sticks = (deadZone: number) => {
+      const [pad] = padsFrom(deadZone).value;
+      return [pad?.left, pad?.right];
+    };
+    const centre = { x: 0, y: 0 };
+    const edge = expect.closeTo(Math.SQRT1_2);
+    expect(sticks(-0.1)).toEqual([centre, { x: edge, y: edge }]);
+    expect(sticks(1.1)).toEqual([centre, centre]);
+    expect(sticks(Number.NaN)).toEqual([centre, centre]);
   },
 );
 
