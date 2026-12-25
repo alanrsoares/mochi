@@ -135,20 +135,20 @@ const inferUseLazyState: <A, B, C, D, E>(
         }
         case "Some": {
           const { value: thunk } = $match;
-          return (([state, st1]: [Ty, { next: number } & D]) =>
-            _Result_flatMap(
-              ([thunkT, st2]: [A, B]) =>
-                _Result_map(
-                  (st3: St) => {
-                    const value: Ty = widenLits(zonk(state, st3));
-                    return Some(
-                      _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st3),
-                    ) as Option<[Ty, St]>;
-                  },
-                  api.unify(thunkT, tArrow(tUnit, state), st2, exprSpan(thunk)),
-                ),
-              api.inferExpr(thunk, st1),
-            ))(freshVar(st));
+          const [state, st1] = freshVar(st);
+          return _Result_flatMap(
+            ([thunkT, st2]: [A, B]) =>
+              _Result_map(
+                (st3: St) => {
+                  const value: Ty = widenLits(zonk(state, st3));
+                  return Some(
+                    _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st3),
+                  ) as Option<[Ty, St]>;
+                },
+                api.unify(thunkT, tArrow(tUnit, state), st2, exprSpan(thunk)),
+              ),
+            api.inferExpr(thunk, st1),
+          );
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -238,9 +238,10 @@ const inferDeps: <A, B, E, F>(
           case "Some": {
             const { value: deps } = $match$;
             return _Result_flatMap(
-              ([depsT, st1]: [B, { next: number } & E]) =>
-                (([elem, st2]: [Ty, { next: number } & E]) =>
-                  api.unify(depsT, arrOf(elem), st2, exprSpan(deps)))(freshVar(st1)),
+              ([depsT, st1]: [B, { next: number } & E]) => {
+                const [elem, st2] = freshVar(st1);
+                return api.unify(depsT, arrOf(elem), st2, exprSpan(deps));
+              },
               api.inferExpr(deps, st),
             );
           }
@@ -294,27 +295,30 @@ const inferEffectLike: <A, D, E, F>(
         }
         case "Some": {
           const { value: effect } = $match;
-          return (([cleanup, st1]: [Ty, { next: number } & D]) =>
-            _Result_flatMap(
-              ([effectT, st2]: [A, { next: number } & E]) =>
-                _Result_flatMap(
-                  (st3: { next: number } & D) =>
-                    length(args) === 1
-                      ? (([dep, st4]: [Ty, { next: number } & D]) =>
-                          Ok(
-                            Some(_tuple(tArrow(arrOf(dep), tUnit), st4)) as Option<
-                              [Ty, { next: number } & D]
-                            >,
-                          ) as Result<Option<[Ty, { next: number } & D]>, BoundErr>)(freshVar(st3))
-                      : _Result_map(
-                          (st4: { next: number } & D) =>
-                            Some(_tuple(tUnit, st4)) as Option<[Ty, { next: number } & D]>,
-                          inferDeps(args, st3, api, name),
-                        ),
-                  api.unify(effectT, tArrow(tUnit, cleanup), st2, exprSpan(effect)),
-                ),
-              api.inferExpr(effect, st1),
-            ))(freshVar(st));
+          const [cleanup, st1] = freshVar(st);
+          return _Result_flatMap(
+            ([effectT, st2]: [A, { next: number } & E]) =>
+              _Result_flatMap(
+                (st3: { next: number } & D) => {
+                  if (length(args) === 1) {
+                    const [dep, st4] = freshVar(st3);
+                    return Ok(
+                      Some(_tuple(tArrow(arrOf(dep), tUnit), st4)) as Option<
+                        [Ty, { next: number } & D]
+                      >,
+                    ) as Result<Option<[Ty, { next: number } & D]>, BoundErr>;
+                  } else {
+                    return _Result_map(
+                      (st4: { next: number } & D) =>
+                        Some(_tuple(tUnit, st4)) as Option<[Ty, { next: number } & D]>,
+                      inferDeps(args, st3, api, name),
+                    );
+                  }
+                },
+                api.unify(effectT, tArrow(tUnit, cleanup), st2, exprSpan(effect)),
+              ),
+            api.inferExpr(effect, st1),
+          );
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -353,18 +357,19 @@ const inferUseCallback: <C>(
         case "Some": {
           const { value: callback } = $match;
           return _Result_flatMap(
-            ([callbackT, st1]: [Ty, St]) =>
-              length(args) === 1
-                ? (([dep, st2]: [Ty, St]) =>
-                    Ok(
-                      Some(_tuple(tArrow(arrOf(dep), zonk(callbackT, st2)), st2)) as Option<
-                        [Ty, St]
-                      >,
-                    ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st1))
-                : _Result_map(
-                    (st2: St) => Some(_tuple(zonk(callbackT, st2), st2)) as Option<[Ty, St]>,
-                    inferDeps(args, st1, api, "useCallback"),
-                  ),
+            ([callbackT, st1]: [Ty, St]) => {
+              if (length(args) === 1) {
+                const [dep, st2] = freshVar(st1);
+                return Ok(
+                  Some(_tuple(tArrow(arrOf(dep), zonk(callbackT, st2)), st2)) as Option<[Ty, St]>,
+                ) as Result<Option<[Ty, St]>, BoundErr>;
+              } else {
+                return _Result_map(
+                  (st2: St) => Some(_tuple(zonk(callbackT, st2), st2)) as Option<[Ty, St]>,
+                  inferDeps(args, st1, api, "useCallback"),
+                );
+              }
+            },
             api.inferExpr(callback, st),
           );
         }
@@ -404,26 +409,27 @@ const inferUseMemo: <A, D, E>(
         }
         case "Some": {
           const { value: thunk } = $match;
-          return (([value, st1]: [Ty, St]) =>
-            _Result_flatMap(
-              ([thunkT, st2]: [A, { next: number } & D]) =>
-                _Result_flatMap(
-                  (st3: St) =>
-                    length(args) === 1
-                      ? (([dep, st4]: [Ty, St]) =>
-                          Ok(
-                            Some(_tuple(tArrow(arrOf(dep), zonk(value, st4)), st4)) as Option<
-                              [Ty, St]
-                            >,
-                          ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st3))
-                      : _Result_map(
-                          (st4: St) => Some(_tuple(zonk(value, st4), st4)) as Option<[Ty, St]>,
-                          inferDeps(args, st3, api, "useMemo"),
-                        ),
-                  api.unify(thunkT, tArrow(tUnit, value), st2, exprSpan(thunk)),
-                ),
-              api.inferExpr(thunk, st1),
-            ))(freshVar(st));
+          const [value, st1] = freshVar(st);
+          return _Result_flatMap(
+            ([thunkT, st2]: [A, { next: number } & D]) =>
+              _Result_flatMap(
+                (st3: St) => {
+                  if (length(args) === 1) {
+                    const [dep, st4] = freshVar(st3);
+                    return Ok(
+                      Some(_tuple(tArrow(arrOf(dep), zonk(value, st4)), st4)) as Option<[Ty, St]>,
+                    ) as Result<Option<[Ty, St]>, BoundErr>;
+                  } else {
+                    return _Result_map(
+                      (st4: St) => Some(_tuple(zonk(value, st4), st4)) as Option<[Ty, St]>,
+                      inferDeps(args, st3, api, "useMemo"),
+                    );
+                  }
+                },
+                api.unify(thunkT, tArrow(tUnit, value), st2, exprSpan(thunk)),
+              ),
+            api.inferExpr(thunk, st1),
+          );
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -462,11 +468,10 @@ const inferHookDeps: <A, B, C, D, E>(
         const { value: n } = $match;
         return length(args) === n
           ? _Result_map(
-              (st1: { next: number } & D) =>
-                (([elem, st2]: [Ty, { next: number } & D]) =>
-                  Some(_tuple(arrOf(elem), st2)) as Option<[Ty, { next: number } & D]>)(
-                  freshVar(st1),
-                ),
+              (st1: { next: number } & D) => {
+                const [elem, st2] = freshVar(st1);
+                return Some(_tuple(arrOf(elem), st2)) as Option<[Ty, { next: number } & D]>;
+              },
               inferArgs(args, st, api.inferExpr),
             )
           : (Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>);

@@ -179,11 +179,10 @@ const patPlan$ = (
     return patPlan$(
       ctx,
       Ast.PRecord(
-        map(
-          (lq: [string, Pattern]) =>
-            (([l, q]: [string, Pattern]) => ({ label: l, labelSpan: sp, pat: q }))(lq),
-          tupleFields(ps),
-        ),
+        map((lq: [string, Pattern]) => {
+          const [l, q] = lq;
+          return { label: l, labelSpan: sp, pat: q };
+        }, tupleFields(ps)),
         sp,
       ),
       path,
@@ -290,17 +289,15 @@ const patPlan$ = (
               binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
             }) as Result<WasmPlan, HookErr[]>,
           allOk(
-            map(
-              (ja: [number, Pattern]) =>
-                (([j, a]: [number, Pattern]) =>
-                  patPlan$(
-                    ctx,
-                    a,
-                    concat(field, structGet(c.idx, j + 1)),
-                    _Option_unwrapOr(RF64 as WasmRep, _Array_get(j, c.fields)),
-                  ))(ja),
-              indexed(args),
-            ),
+            map((ja: [number, Pattern]) => {
+              const [j, a] = ja;
+              return patPlan$(
+                ctx,
+                a,
+                concat(field, structGet(c.idx, j + 1)),
+                _Option_unwrapOr(RF64 as WasmRep, _Array_get(j, c.fields)),
+              );
+            }, indexed(args)),
           ),
         );
       }
@@ -460,14 +457,10 @@ const patPlan$ = (
                         })())(rest),
           ),
         allOk(
-          map(
-            (je: [number, Pattern]) =>
-              (([j, e]: [number, Pattern]) =>
-                patPlan$(ctx, e, concat(concat(concat(path, [65]), sleb(j)), arrGet(a)), a.elem))(
-                je,
-              ),
-            indexed(elems),
-          ),
+          map((je: [number, Pattern]) => {
+            const [j, e] = je;
+            return patPlan$(ctx, e, concat(concat(concat(path, [65]), sleb(j)), arrGet(a)), a.elem);
+          }, indexed(elems)),
         ),
       );
     }

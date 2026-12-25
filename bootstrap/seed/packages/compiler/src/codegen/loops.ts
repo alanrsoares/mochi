@@ -649,18 +649,18 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
   }
   if ($match._tag === "ETernary") {
     const { cond: c, thenE: t, elseE: x, span: sp } = $match;
-    return (([t2, a]: [Expr, boolean]) =>
-      (([x2, b]: [Expr, boolean]) => _tuple(Ast.ETernary(c, t2, x2, sp), a || b))(
-        toRecur(f, ps, x),
-      ))(toRecur(f, ps, t));
+    const [t2, a] = toRecur(f, ps, t);
+    const [x2, b] = toRecur(f, ps, x);
+    return _tuple(Ast.ETernary(c, t2, x2, sp), a || b);
   }
   if ($match._tag === "ELetIn") {
     const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
-    return name === f || _Array_contains(name, ps)
-      ? _tuple(e, false)
-      : (([b2, a]: [Expr, boolean]) => _tuple(Ast.ELetIn(name, ns, annot, value, b2, sp), a))(
-          toRecur(f, ps, body),
-        );
+    if (name === f || _Array_contains(name, ps)) {
+      return _tuple(e, false);
+    } else {
+      const [b2, a] = toRecur(f, ps, body);
+      return _tuple(Ast.ELetIn(name, ns, annot, value, b2, sp), a);
+    }
   }
   if ($match._tag === "EDo") {
     const { exprs: es, span: sp } = $match;
@@ -669,8 +669,8 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
     switch ($match$._tag) {
       case "Some": {
         const { value: x } = $match$;
-        return (([x2, a]: [Expr, boolean]) =>
-          _tuple(Ast.EDo(concat(_Array_take(last, es), [x2]), sp), a))(toRecur(f, ps, x));
+        const [x2, a] = toRecur(f, ps, x);
+        return _tuple(Ast.EDo(concat(_Array_take(last, es), [x2]), sp), a);
       }
       case "None": {
         return _tuple(e, false);
@@ -682,22 +682,27 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
   }
   if ($match._tag === "EMatch") {
     const { scrutinee: scrut, arms, span: sp } = $match;
-    const done: [MatchArm, boolean][] = map(
-      (arm: MatchArm) =>
-        someOf((nm: string) => nm === f || _Array_contains(nm, ps), boundIn(arm.pattern))
-          ? _tuple(arm, false)
-          : (([b2, a]: [Expr, boolean]) => _tuple({ ...arm, body: b2 }, a))(
-              toRecur(f, ps, arm.body),
-            ),
-      arms,
-    );
+    const done: [MatchArm, boolean][] = map((arm: MatchArm) => {
+      if (someOf((nm: string) => nm === f || _Array_contains(nm, ps), boundIn(arm.pattern))) {
+        return _tuple(arm, false);
+      } else {
+        const [b2, a] = toRecur(f, ps, arm.body);
+        return _tuple({ ...arm, body: b2 }, a);
+      }
+    }, arms);
     return _tuple(
       Ast.EMatch(
         scrut,
-        map((d: [MatchArm, boolean]) => (([arm, ,]: [MatchArm, boolean]) => arm)(d), done),
+        map((d: [MatchArm, boolean]) => {
+          const [arm, ,] = d;
+          return arm;
+        }, done),
         sp,
       ),
-      someOf((d: [MatchArm, boolean]) => (([, a]: [MatchArm, boolean]) => a)(d), done),
+      someOf((d: [MatchArm, boolean]) => {
+        const [, a] = d;
+        return a;
+      }, done),
     );
   }
   return _tuple(e, false);
@@ -788,41 +793,35 @@ const tailLoop = (
       if ($match$._tag === "Some") {
         const { value: named } = $match$;
         if (
-          !someOf((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm === f)(nn), named)
+          !someOf((nn: [string, SpanAt]) => {
+            const [nm, ,] = nn;
+            return nm === f;
+          }, named)
         ) {
-          return (([b2, found]: [Expr, boolean]) => {
-            const params: LoopParam[] = map(
-              (nn: [string, SpanAt]) =>
-                (([nm, nsp]: [string, SpanAt]) => ({
-                  name: nm,
-                  nameSpan: nsp,
-                  init: Ast.ERef(nm, nsp),
-                }))(nn),
-              named,
-            );
-            const scanned: Expr = scanTail(own, params, true, b2);
-            return found && !loopNeedsStep(scanned, params)
-              ? ((n: number) =>
-                  ((owns: (a: (a: Expr) => boolean, b: number, c: Expr) => boolean) =>
-                    Ast.ELambda(
-                      ps,
-                      Ast.ELoop(params, ownLoop(own, params, owns, scanned), sp),
-                      sp,
-                    ))(
-                    _curry(
-                      3,
-                      (isNew: (a: Expr) => boolean, k: number, grown: Expr) =>
-                        growsAt(grown, k) && givesNew(isNew, f, n, k, grown) && given(isNew, n, k),
-                    ),
-                  ))(length(params))
-              : lam;
-          })(
-            toRecur(
-              f,
-              map((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm)(nn), named),
-              body,
-            ),
+          const [b2, found] = toRecur(
+            f,
+            map((nn: [string, SpanAt]) => {
+              const [nm, ,] = nn;
+              return nm;
+            }, named),
+            body,
           );
+          const params: LoopParam[] = map((nn: [string, SpanAt]) => {
+            const [nm, nsp] = nn;
+            return { name: nm, nameSpan: nsp, init: Ast.ERef(nm, nsp) };
+          }, named);
+          const scanned: Expr = scanTail(own, params, true, b2);
+          if (found && !loopNeedsStep(scanned, params)) {
+            const n: number = length(params);
+            const owns: (a: (a: Expr) => boolean, b: number, c: Expr) => boolean = _curry(
+              3,
+              (isNew: (a: Expr) => boolean, k: number, grown: Expr) =>
+                growsAt(grown, k) && givesNew(isNew, f, n, k, grown) && given(isNew, n, k),
+            );
+            return Ast.ELambda(ps, Ast.ELoop(params, ownLoop(own, params, owns, scanned), sp), sp);
+          } else {
+            return lam;
+          }
         }
       }
       return lam;
@@ -1130,21 +1129,20 @@ const writeOf = (
             _v as Extract<Expr, { _tag: "ECall" }>,
           )
         : (None as Option<[Expr, string, Expr, Expr[], SpanAt]>))(flatPipe(e));
-  return _Option_flatMap(
-    (w: [Expr, string, Expr, Expr[], SpanAt]) =>
-      (([coll, method, k, args, sp]: [Expr, string, Expr, Expr[], SpanAt]) =>
-        _Option_exists((f: (a: Expr) => boolean) => f(k), own.prim) &&
-        allOf((x: Expr) => onlyReads(own, held, x), args)
-          ? (Some(_tuple(coll, method, args, sp)) as Option<[Expr, string, Expr[], SpanAt]>)
-          : (None as Option<[Expr, string, Expr[], SpanAt]>))(w),
-    write,
-  );
+  return _Option_flatMap((w: [Expr, string, Expr, Expr[], SpanAt]) => {
+    const [coll, method, k, args, sp] = w;
+    return _Option_exists((f: (a: Expr) => boolean) => f(k), own.prim) &&
+      allOf((x: Expr) => onlyReads(own, held, x), args)
+      ? (Some(_tuple(coll, method, args, sp)) as Option<[Expr, string, Expr[], SpanAt]>)
+      : (None as Option<[Expr, string, Expr[], SpanAt]>);
+  }, write);
 };
 const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
   _Option_map(
-    (w: [Expr, string, Expr[], SpanAt]) =>
-      (([coll, method, args, sp]: [Expr, string, Expr[], SpanAt]) =>
-        Ast.ECall(Ast.EField(coll, method, false, sp), args, None as Option<string>, sp))(w),
+    (w: [Expr, string, Expr[], SpanAt]) => {
+      const [coll, method, args, sp] = w;
+      return Ast.ECall(Ast.EField(coll, method, false, sp), args, None as Option<string>, sp);
+    },
     writeOf(own, held, e),
   );
 const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
@@ -1207,24 +1205,31 @@ const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
   return _Option_orElse(
     nextValue(own, [] as string[], held, e),
     _Option_map(
-      (w: [Expr, string, Expr[], SpanAt]) =>
-        (([, method, args, sp]: [Expr, string, Expr[], SpanAt]) =>
-          Ast.ECall(
-            Ast.ERef(writeMark, sp),
-            [Ast.EStr(method, sp), ...args],
-            None as Option<string>,
-            sp,
-          ))(w),
+      (w: [Expr, string, Expr[], SpanAt]) => {
+        const [, method, args, sp] = w;
+        return Ast.ECall(
+          Ast.ERef(writeMark, sp),
+          [Ast.EStr(method, sp), ...args],
+          None as Option<string>,
+          sp,
+        );
+      },
       writeOf(own, held, e),
     ),
   );
 };
-const markBuilt = (own: Own, name: string, held: Map<string, string[]>, e: Expr): Expr =>
-  !mentions(held, e)
-    ? e
-    : !someOf((n: string) => _Map_has(n, held), binders(e))
-      ? builtIn(own, held, e)
-      : ((sp: SpanAt) => Ast.EDo([builtIn(own, held, Ast.ERef(name, sp)), e], sp))(exprSpan(e));
+const markBuilt = (own: Own, name: string, held: Map<string, string[]>, e: Expr): Expr => {
+  if (!mentions(held, e)) {
+    return e;
+  } else {
+    if (!someOf((n: string) => _Map_has(n, held), binders(e))) {
+      return builtIn(own, held, e);
+    } else {
+      const sp: SpanAt = exprSpan(e);
+      return Ast.EDo([builtIn(own, held, Ast.ERef(name, sp)), e], sp);
+    }
+  }
+};
 const builtIn = (own: Own, held: Map<string, string[]>, e: Expr): Expr => {
   const $match = e;
   switch ($match._tag) {
@@ -2040,12 +2045,13 @@ const scanArray = (
 };
 const scanString = (own: Own, scrut: Expr, arms: MatchArm[], sp: SpanAt): Option<Expr> =>
   _Option_flatMap(
-    (r: [Expr, Pattern]) =>
-      (([read, none]: [Expr, Pattern]) =>
-        _Option_map(
-          (raw: MatchArm[]) => Ast.EMatch(read, raw, sp),
-          rawArms(none, arms, None as Option<MatchArm>, [] as MatchArm[]),
-        ))(r),
+    (r: [Expr, Pattern]) => {
+      const [read, none] = r;
+      return _Option_map(
+        (raw: MatchArm[]) => Ast.EMatch(read, raw, sp),
+        rawArms(none, arms, None as Option<MatchArm>, [] as MatchArm[]),
+      );
+    },
     rawRead(own, scrut),
   );
 const scanTail: <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e: Expr) => Expr =
@@ -2384,34 +2390,32 @@ const ownFold = (own: Own, e: Expr): Expr => {
     };
     if (helperOf(own, fn) === "reduce") {
       const paths: string[][] = isEmptyColl(own, init) ? [[] as string[]] : ownPaths(init);
-      return (([next, owned]: [Expr, boolean]) =>
-        owned
-          ? Ast.ECall(
-              foldsNative$(own, init, xs) ? Ast.ERef(foldMark, sp) : fn,
-              [Ast.ELambda([p, q], next, lsp), init, xs],
-              origin,
-              sp,
-            )
-          : e)(
-        reduce(
-          _curry(2, (acc: [Expr, boolean], path: string[]) =>
-            (([b, ,]: [Expr, boolean]) =>
-              _Option_mapOr(
-                acc,
-                (b2: Expr) => _tuple(b2, true),
-                _Option_flatMap(
-                  (held: Map<string, string[]>) =>
-                    someOf((n: string) => _Map_has(n, held), paramBinds(q))
-                      ? (None as Option<Expr>)
-                      : nextValue(own, path, held, b),
-                  holdBy(new Map<string, string[]>(), p, path),
-                ),
-              ))(acc),
-          ),
-          _tuple(body, false),
-          paths,
-        ),
+      const [next, owned] = reduce(
+        _curry(2, (acc: [Expr, boolean], path: string[]) => {
+          const [b, ,] = acc;
+          return _Option_mapOr(
+            acc,
+            (b2: Expr) => _tuple(b2, true),
+            _Option_flatMap(
+              (held: Map<string, string[]>) =>
+                someOf((n: string) => _Map_has(n, held), paramBinds(q))
+                  ? (None as Option<Expr>)
+                  : nextValue(own, path, held, b),
+              holdBy(new Map<string, string[]>(), p, path),
+            ),
+          );
+        }),
+        _tuple(body, false),
+        paths,
       );
+      return owned
+        ? Ast.ECall(
+            foldsNative$(own, init, xs) ? Ast.ERef(foldMark, sp) : fn,
+            [Ast.ELambda([p, q], next, lsp), init, xs],
+            origin,
+            sp,
+          )
+        : e;
     }
   }
   return e;

@@ -1599,16 +1599,16 @@ const hasField = (fields: string[], name: string): boolean =>
  */
 const componentPropsTs: <A>(row: Row, api: { tsType: (a: Ty) => string } & A) => string = _curry(
   2,
-  <A>(row: Row, api: { tsType: (a: Ty) => string } & A) =>
-    (([fields0, open]: [string[], boolean]) => {
-      const fields1: string[] =
-        open && !hasField(fields0, "children") ? _Array_append("children?: any", fields0) : fields0;
-      const fields: string[] =
-        open && !hasField(fields1, "className")
-          ? _Array_append("className?: string", fields1)
-          : fields1;
-      return length(fields) === 0 ? "{}" : `{ ${_Str_join("; ", fields)} }`;
-    })(propFieldsFrom(row, api, [] as string[])),
+  <A>(row: Row, api: { tsType: (a: Ty) => string } & A) => {
+    const [fields0, open] = propFieldsFrom(row, api, [] as string[]);
+    const fields1: string[] =
+      open && !hasField(fields0, "children") ? _Array_append("children?: any", fields0) : fields0;
+    const fields: string[] =
+      open && !hasField(fields1, "className")
+        ? _Array_append("className?: string", fields1)
+        : fields1;
+    return length(fields) === 0 ? "{}" : `{ ${_Str_join("; ", fields)} }`;
+  },
 );
 const componentPropsParamTs: <A>(
   t: Ty,

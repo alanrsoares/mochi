@@ -555,13 +555,16 @@ const tagOrder = (
 ): { same: [number, number][]; last: number; typed: boolean } => {
   const keyed: (a: WasmCtor) => [string, number][] = (x: WasmCtor) =>
     _Array_sortBy(
-      (ki: [string, number]) => (([k, ,]: [string, number]) => k)(ki),
+      (ki: [string, number]) => {
+        const [k, ,] = ki;
+        return k;
+      },
       concat(
         [_tuple(x.tagKey, -1)],
-        map(
-          (ik: [number, string]) => (([i, k]: [number, string]) => _tuple(k, i))(ik),
-          indexed(x.keys),
-        ),
+        map((ik: [number, string]) => {
+          const [i, k] = ik;
+          return _tuple(k, i);
+        }, indexed(x.keys)),
       ),
     );
   return tagStep(c, d, keyed(c), keyed(d), [] as [number, number][], true);
@@ -620,12 +623,10 @@ const fieldKey: (k: string) => [number, number, string] = (k: string) =>
   positional(k) ? _tuple(0, _Str_length(k), k) : _tuple(1, 0, k);
 const recOrder: (r: WasmRec) => number[] = (r: WasmRec) => {
   const tuple: boolean = isTupleRec(r);
-  const tag: Option<[number, string]> = _Array_find(
-    (jl: [number, string]) =>
-      (([j, l]: [number, string]) =>
-        l === "_tag" && eq(_Array_get(j, r.fields), Some(RStr as WasmRep) as Option<WasmRep>))(jl),
-    indexed(r.labels),
-  );
+  const tag: Option<[number, string]> = _Array_find((jl: [number, string]) => {
+    const [j, l] = jl;
+    return l === "_tag" && eq(_Array_get(j, r.fields), Some(RStr as WasmRep) as Option<WasmRep>);
+  }, indexed(r.labels));
   const $match = tag;
   if ($match._tag === "Some") {
     const {
@@ -634,36 +635,47 @@ const recOrder: (r: WasmRec) => number[] = (r: WasmRec) => {
     return [
       t,
       ...map(
-        (jl: [number, string]) => (([j, ,]: [number, string]) => j)(jl),
+        (jl: [number, string]) => {
+          const [j, ,] = jl;
+          return j;
+        },
         _Array_sortBy(
-          (jl: [number, string]) => (([, l]: [number, string]) => fieldKey(l))(jl),
-          filter(
-            (jl: [number, string]) => (([j, ,]: [number, string]) => j !== t)(jl),
-            indexed(r.labels),
-          ),
+          (jl: [number, string]) => {
+            const [, l] = jl;
+            return fieldKey(l);
+          },
+          filter((jl: [number, string]) => {
+            const [j, ,] = jl;
+            return j !== t;
+          }, indexed(r.labels)),
         ),
       ),
     ];
   }
   if ($match._tag === "None") {
     return map(
-      (jl: [number, string]) => (([j, ,]: [number, string]) => j)(jl),
-      _Array_sortBy(
-        (jl: [number, string]) =>
-          (([, l]: [number, string]) => _tuple(tuple ? _Str_length(l) : 0, l))(jl),
-        indexed(r.labels),
-      ),
+      (jl: [number, string]) => {
+        const [j, ,] = jl;
+        return j;
+      },
+      _Array_sortBy((jl: [number, string]) => {
+        const [, l] = jl;
+        return _tuple(tuple ? _Str_length(l) : 0, l);
+      }, indexed(r.labels)),
     );
   }
   throw new Error("non-exhaustive match");
 };
 const ctorOrder: (c: WasmCtor) => number[] = (c: WasmCtor) =>
   map(
-    (jk: [number, string]) => (([j, ,]: [number, string]) => j)(jk),
-    _Array_sortBy(
-      (jk: [number, string]) => (([, k]: [number, string]) => fieldKey(k))(jk),
-      indexed(c.keys),
-    ),
+    (jk: [number, string]) => {
+      const [j, ,] = jk;
+      return j;
+    },
+    _Array_sortBy((jk: [number, string]) => {
+      const [, k] = jk;
+      return fieldKey(k);
+    }, indexed(c.keys)),
   );
 const cmpBody = (
   shape: WasmEqShape,
@@ -716,24 +728,16 @@ const cmpBody = (
                             isTag(1, d),
                             firstNonzero(
                               concat(
-                                map(
-                                  (ij: [number, number]) =>
-                                    (([i, j]: [number, number]) =>
-                                      cmpVal(
-                                        _Option_unwrapOr(RF64 as WasmRep, _Array_get(i, c.fields)),
-                                        concat(
-                                          concat(get(0), refCast(c.idx)),
-                                          structGet(c.idx, i + 1),
-                                        ),
-                                        concat(
-                                          concat(get(1), refCast(d.idx)),
-                                          structGet(d.idx, j + 1),
-                                        ),
-                                        cmps,
-                                        strCmp,
-                                      ))(ij),
-                                  o.same,
-                                ),
+                                map((ij: [number, number]) => {
+                                  const [i, j] = ij;
+                                  return cmpVal(
+                                    _Option_unwrapOr(RF64 as WasmRep, _Array_get(i, c.fields)),
+                                    concat(concat(get(0), refCast(c.idx)), structGet(c.idx, i + 1)),
+                                    concat(concat(get(1), refCast(d.idx)), structGet(d.idx, j + 1)),
+                                    cmps,
+                                    strCmp,
+                                  );
+                                }, o.same),
                                 [[65, o.last < 0 ? 127 : o.last]],
                               ),
                               2,
@@ -771,15 +775,13 @@ const cmpBody = (
         : concat(
             [65, 0],
             flat(
-              map(
-                (rt: [number, number]) =>
-                  (([r, t]: [number, number]) =>
-                    concat(
-                      concat(concat(concat(concat(tag(s), [65]), sleb(t)), [70, 65]), sleb(r)),
-                      [108, 106],
-                    ))(rt),
-                indexed(ranked),
-              ),
+              map((rt: [number, number]) => {
+                const [r, t] = rt;
+                return concat(
+                  concat(concat(concat(concat(tag(s), [65]), sleb(t)), [70, 65]), sleb(r)),
+                  [108, 106],
+                );
+              }, indexed(ranked)),
             ),
           );
     const payload: (a: WasmCtor[]) => number[] = (cs: WasmCtor[]) => {
@@ -1170,12 +1172,10 @@ const cmpColl = (
                     least(3, 5),
                   ),
                   firstNonzero(
-                    map(
-                      (jr: [number, WasmRep]) =>
-                        (([j, rep]: [number, WasmRep]) =>
-                          cmpVal(rep, at(2, 6, j), at(3, 6, j), cmps, strCmp))(jr),
-                      indexed(reps),
-                    ),
+                    map((jr: [number, WasmRep]) => {
+                      const [j, rep] = jr;
+                      return cmpVal(rep, at(2, 6, j), at(3, 6, j), cmps, strCmp);
+                    }, indexed(reps)),
                     9,
                   ),
                 ),
@@ -1226,18 +1226,16 @@ const eqFields = (
   equals: number,
 ): number[] =>
   andAll(
-    map(
-      (jf: [number, WasmRep]) =>
-        (([j, f]: [number, WasmRep]) =>
-          eqCmp(
-            f,
-            concat(concat(get(0), cast), structGet(idx, j + from)),
-            concat(concat(get(1), cast), structGet(idx, j + from)),
-            eqs,
-            equals,
-          ))(jf),
-      indexed(fields),
-    ),
+    map((jf: [number, WasmRep]) => {
+      const [j, f] = jf;
+      return eqCmp(
+        f,
+        concat(concat(get(0), cast), structGet(idx, j + from)),
+        concat(concat(get(1), cast), structGet(idx, j + from)),
+        eqs,
+        equals,
+      );
+    }, indexed(fields)),
   );
 const eqBody = (
   shape: WasmEqShape,
@@ -1597,47 +1595,46 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
     case "EqRecord": {
       const { r } = $match;
       const g: WasmGen = reduce(
-        _curry(2, (acc: WasmGen, jf: [number, WasmRep]) =>
-          (([j, f]: [number, WasmRep]) => {
-            const field: number[] = concat(get(slot), structGet(r.idx, j));
-            const at: number = ctx.base + length(acc.extra);
-            const $match$ = f;
-            switch ($match$._tag) {
-              case "RStr": {
-                const $match$$ = _tuple(
-                  _Map_get("length", ctx.imports),
-                  _Map_get("charCodeAt", ctx.imports),
-                  _Map_get("test", ctx.imports),
+        _curry(2, (acc: WasmGen, jf: [number, WasmRep]) => {
+          const [j, f] = jf;
+          const field: number[] = concat(get(slot), structGet(r.idx, j));
+          const at: number = ctx.base + length(acc.extra);
+          const $match$ = f;
+          switch ($match$._tag) {
+            case "RStr": {
+              const $match$$ = _tuple(
+                _Map_get("length", ctx.imports),
+                _Map_get("charCodeAt", ctx.imports),
+                _Map_get("test", ctx.imports),
+              );
+              if (
+                $match$$[0]._tag === "Some" &&
+                $match$$[1]._tag === "Some" &&
+                $match$$[2]._tag === "Some"
+              ) {
+                const [{ value: len }, { value: code }, { value: isStr }] = $match$$ as [
+                  Extract<[Option<number>, Option<number>, Option<number>][0], { _tag: "Some" }>,
+                  Extract<[Option<number>, Option<number>, Option<number>][1], { _tag: "Some" }>,
+                  Extract<[Option<number>, Option<number>, Option<number>][2], { _tag: "Some" }>,
+                ];
+                return mix(
+                  acc,
+                  strHash$(field, { len: len, code: code, isStr: isStr }, at, acc.extra),
                 );
-                if (
-                  $match$$[0]._tag === "Some" &&
-                  $match$$[1]._tag === "Some" &&
-                  $match$$[2]._tag === "Some"
-                ) {
-                  const [{ value: len }, { value: code }, { value: isStr }] = $match$$ as [
-                    Extract<[Option<number>, Option<number>, Option<number>][0], { _tag: "Some" }>,
-                    Extract<[Option<number>, Option<number>, Option<number>][1], { _tag: "Some" }>,
-                    Extract<[Option<number>, Option<number>, Option<number>][2], { _tag: "Some" }>,
-                  ];
-                  return mix(
-                    acc,
-                    strHash$(field, { len: len, code: code, isStr: isStr }, at, acc.extra),
-                  );
-                }
-                return acc;
               }
-              case "RF64": {
-                return mix(acc, numHash$(Some(f) as Option<WasmRep>, field, at, acc.extra));
-              }
-              case "RI32": {
-                return mix(acc, numHash$(Some(f) as Option<WasmRep>, field, at, acc.extra));
-              }
-              default: {
-                return acc;
-              }
+              return acc;
             }
-          })(jf),
-        ),
+            case "RF64": {
+              return mix(acc, numHash$(Some(f) as Option<WasmRep>, field, at, acc.extra));
+            }
+            case "RI32": {
+              return mix(acc, numHash$(Some(f) as Option<WasmRep>, field, at, acc.extra));
+            }
+            default: {
+              return acc;
+            }
+          }
+        }),
         { code: start, rep: RF64 as WasmRep, extra: ex0 },
         indexed(r.fields),
       );

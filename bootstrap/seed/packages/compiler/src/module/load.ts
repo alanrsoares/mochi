@@ -143,13 +143,16 @@ const parseModule = (
     }
   }
 };
-const importPath$ = (importer: string, from: string, bare: boolean): Option<string> =>
-  bare && isHostFile(from)
-    ? (None as Option<string>)
-    : ((path: string) =>
-        bare && !_Str_endsWith(".mochi", path)
-          ? (None as Option<string>)
-          : (Some(path) as Option<string>))(resolveImport$(importer, from));
+const importPath$ = (importer: string, from: string, bare: boolean): Option<string> => {
+  if (bare && isHostFile(from)) {
+    return None as Option<string>;
+  } else {
+    const path: string = resolveImport$(importer, from);
+    return bare && !_Str_endsWith(".mochi", path)
+      ? (None as Option<string>)
+      : (Some(path) as Option<string>);
+  }
+};
 /**
  * The path of the Mochi module that an import names. `bare` is an import with no
  * names, and only that can name a host file, which gives `None` (ADR 0273).

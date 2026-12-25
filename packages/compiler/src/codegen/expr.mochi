@@ -6,7 +6,7 @@ import { paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
-import { patBinds } from "../ast/names.mochi"
+import { paramBinds, patBinds, patternLet } from "../ast/names.mochi"
 import {
   allOf,
   patConds,
@@ -52,7 +52,7 @@ import {
   CfTagTest,
   CfWalk,
   curries,
-  endsInMatch,
+  needsStatements,
   FfEmpty,
   FfMember,
   FfRuntime,
@@ -596,7 +596,7 @@ let genArms = (ctx: Gen.GCtx, arms, i, root, base, leave: Ast.MatchArm -> string
 let declares = e => switch unblocked(e) {
   | Ast.ELetIn(_, _, _, _, _, _) => true
   | Ast.ELoop(_, _, _) => true
-  | _ => false
+  | other => Option.isSome(patternLet(other))
 }
 
 /// A free name for a temporary, and the context for the code under it. An arm
@@ -951,10 +951,7 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
         : ctx->letBlockGo(
           body,
           Set.add(name, seen),
-          Array.append(
-            "const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};",
-            decls
-          ),
+          Array.append(ctx->genConst(name, value), decls),
           joins
             ? outer
             : isLam
@@ -963,8 +960,33 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
           joins ? Set.union(group, refs) : isLam ? refs : Set.fromArray([]),
           isLam
         )
-  | rest => (decls, rest, seen)
+  | rest => switch patternLet(rest) {
+      | None => (decls, rest, seen)
+      | Some((param, value, body)) => let names = Set.fromArray(
+          paramBinds(param) |> filter(n => n != "_")
+        ) in
+        let before = Set.union(
+          Set.union(outer, group),
+          ctx->exprRefs(value, Set.fromArray([]))
+        ) in
+          someOf(
+            n => Set.has(n, seen) || Set.has(n, before),
+            Set.toArray(names)
+          )
+            ? (decls, e, seen)
+            : ctx->letBlockGo(
+              body,
+              Set.union(seen, names),
+              Array.append(ctx->genConst(genParam(param), value), decls),
+              before,
+              Set.fromArray([]),
+              false
+            )
+    }
 }
+
+let genConst = (ctx: Gen.GCtx, target, value) =>
+  "const ${suffixOr(target, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};"
 
 // A let-chain directly under a lambda lowers to a block body of `const`s
 // rather than nested IIFEs, so the emitted JS reads like the source instead
@@ -1003,9 +1025,9 @@ let genTailMatch = (ctx: Gen.GCtx, e) => switch unblocked(e) {
       | Some(TfIf(split)) => Some(ctx->genIfs(scrutinee, split))
       | None => None
     }
-  | Ast.ETernary(cond, thenE, elseE, _) => ctx->endsInMatch(
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->needsStatements(
       thenE
-    ) || ctx->endsInMatch(elseE)
+    ) || ctx->needsStatements(elseE)
       ? let none = Set.fromArray([]) in
         Some(
           "if (${ctx->genExpr(cond)}) { ${ctx->genFunctionTail(thenE, none)} } else { ${ctx->genFunctionTail(elseE, none)} }"

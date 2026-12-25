@@ -138,6 +138,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { patternLet } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
 import { unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
@@ -470,15 +471,16 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
       );
     }
     if ($match[0]._tag === "ERef" && $match[0].name === "@append") {
-      return (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, "_push"));
+      const [callee, ref] = helperUse(ctx, "_push");
+      return CfHelper(callee, ref);
     }
     if ($match[0]._tag === "ERef" && $match[0].name === "@extend") {
-      return (([callee, ref]: [string, string]) => CfHelper(callee, ref))(
-        helperUse(ctx, "_pushAll"),
-      );
+      const [callee, ref] = helperUse(ctx, "_pushAll");
+      return CfHelper(callee, ref);
     }
     if ($match[0]._tag === "ERef" && $match[0].name === "@built") {
-      return (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, "_built"));
+      const [callee, ref] = helperUse(ctx, "_built");
+      return CfHelper(callee, ref);
     }
     if ($match[0]._tag === "ERef" && $match[0].name === "@codeAt" && $match[1].length === 2) {
       const [, [i, s]] = $match as [
@@ -630,9 +632,10 @@ export const calleeTwin: <A>(ctx: GCtx, fn: Expr, argc: A) => Option<string> = _
 /**
  * Does the lambda take exactly two arguments? `collapseLambda` joins `a => x => …`.
  */
-const takesTwo = (params: LamParam[], body: Expr): boolean =>
-  (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-    length(cparams) === 2 && length(fills) === 0)(collapseLambda(params, body));
+const takesTwo = (params: LamParam[], body: Expr): boolean => {
+  const [cparams, , fills] = collapseLambda(params, body);
+  return length(cparams) === 2 && length(fills) === 0;
+};
 /**
  * `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters, as the
  * native method. The helper calls `f(acc)(x)`, so it needs `_curry`, and the native
@@ -1361,7 +1364,7 @@ export const tailForm: _Curry<
   [ctx: GCtx, scrutinee: Expr, arms: MatchArm[]],
   Option<TailForm>
 > = _curry(3, tailForm$);
-const endsInMatch$ = (ctx: GCtx, e: Expr): boolean => {
+const needsStatements$ = (ctx: GCtx, e: Expr): boolean => {
   const $match = unblocked(e);
   switch ($match._tag) {
     case "EMatch": {
@@ -1370,22 +1373,25 @@ const endsInMatch$ = (ctx: GCtx, e: Expr): boolean => {
     }
     case "ETernary": {
       const { thenE, elseE } = $match;
-      return endsInMatch$(ctx, thenE) || endsInMatch$(ctx, elseE);
+      return needsStatements$(ctx, thenE) || needsStatements$(ctx, elseE);
     }
     case "ELetIn": {
-      const { body } = $match;
-      return endsInMatch$(ctx, body);
+      return true;
+    }
+    case "ELoop": {
+      return true;
     }
     default: {
-      return false;
+      const other = $match;
+      return _Option_isSome(patternLet(other));
     }
   }
 };
 /**
- * Does `e` end in a match that prints as statements? Then a ternary around it
- * is an `if`.
+ * Does the tail `e` need statements to print without a closure? Then a ternary
+ * around it is an `if` (ADR 0285, 0295).
  */
-export const endsInMatch: _Curry<[ctx: GCtx, e: Expr], boolean> = _curry(2, endsInMatch$);
+export const needsStatements: _Curry<[ctx: GCtx, e: Expr], boolean> = _curry(2, needsStatements$);
 export const isFlatSub: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {

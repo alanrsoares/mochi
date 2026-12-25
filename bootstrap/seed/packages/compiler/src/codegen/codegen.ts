@@ -1,4 +1,4 @@
-import type { Expr, LamParam, Stmt } from "../ast/ast";
+import type { Expr, Stmt } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { HookErr } from "../extensions/plugin";
 import type { GenOpts } from "./gen-opts";
@@ -87,10 +87,10 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> => {
       value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
     };
     if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
-      return (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-        length(cparams) >= 2 && length(fills) === 0
-          ? (Some(length(cparams)) as Option<number>)
-          : (None as Option<number>))(collapseLambda(params, body));
+      const [cparams, , fills] = collapseLambda(params, body);
+      return length(cparams) >= 2 && length(fills) === 0
+        ? (Some(length(cparams)) as Option<number>)
+        : (None as Option<number>);
     }
   }
   return None as Option<number>;
@@ -107,13 +107,8 @@ const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
           value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
         };
         if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
-          return (([cparams, , fills]: [
-            LamParam[],
-            Expr,
-            { labVar: string; labs: LamParam[] }[],
-          ]) => (length(fills) === 0 ? acc.set(name, length(cparams)) : acc))(
-            collapseLambda(params, body),
-          );
+          const [cparams, , fills] = collapseLambda(params, body);
+          return length(fills) === 0 ? acc.set(name, length(cparams)) : acc;
         }
       }
       if ($match._tag === "SLet" && $match.value._tag === "ERef") {
@@ -247,19 +242,17 @@ export { ${name} };`
           Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
           Extract<[Option<string>, Expr][1], { _tag: "ELambda" }>,
         ];
-        return (([arrow, arity]: [string, number]) =>
-          !exported && !_Set_has(name, ctx.publicRefs)
-            ? `${docComment}const ${raw} = ${arrow};`
-            : `const ${raw} = ${arrow};
-${head}_curry(${show(arity)}, ${raw});`)(
-          genArrow(
-            ctx,
-            params,
-            body,
-            sp,
-            _Option_unwrapOr("", hook2(ctx.annotateRaw, name, value)),
-          ),
+        const [arrow, arity] = genArrow(
+          ctx,
+          params,
+          body,
+          sp,
+          _Option_unwrapOr("", hook2(ctx.annotateRaw, name, value)),
         );
+        return !exported && !_Set_has(name, ctx.publicRefs)
+          ? `${docComment}const ${raw} = ${arrow};`
+          : `const ${raw} = ${arrow};
+${head}_curry(${show(arity)}, ${raw});`;
       }
       return `${head}${genExpr(ctx, value)};`;
     }

@@ -321,39 +321,40 @@ const letValue = (
     ];
     return { v: v, st: st };
   }
-  return _Array_contains(key, st.inWork)
-    ? bad(recursion(name), cx, sp, st)
-    : ((started: GlslState) =>
-        ((r: { v: GlslValue; st: GlslState }) =>
-          ((made: { v: GlslValue; st: GlslState }) => ({
-            v: made.v,
-            st: {
-              ...closeBlock(st, made.st),
-              own: st.own,
-              inWork: st.inWork,
-              made: _Map_set(key, made.v, made.st.made),
-            },
-          }))(
-            ((_v) =>
-              _v._tag === "GlslCode"
-                ? eq(r.st.lines, [] as string[]) && reachOf(r.v) === 0
-                  ? constValue(name, r.v, value, at, r.st)
-                  : valueFunction(name, value, at, r.st)
-                : _v._tag === "GlslBad"
-                  ? r
-                  : eq(r.st.lines, [] as string[])
-                    ? r
-                    : bad(
-                        "a function next to a value that needs statements: give the value its own name at the top level",
-                        at,
-                        exprSpan(value),
-                        r.st,
-                      ))(r.v),
-          ))(evalExpr$(value, at, started)))({
-        ...openBlock(st),
-        own: _Set_fromArray([] as string[]),
-        inWork: _Array_append(key, st.inWork),
-      });
+  if (_Array_contains(key, st.inWork)) {
+    return bad(recursion(name), cx, sp, st);
+  } else {
+    const started: GlslState = {
+      ...openBlock(st),
+      own: _Set_fromArray([] as string[]),
+      inWork: _Array_append(key, st.inWork),
+    };
+    const r: { v: GlslValue; st: GlslState } = evalExpr$(value, at, started);
+    const made: { v: GlslValue; st: GlslState } = ((_v) =>
+      _v._tag === "GlslCode"
+        ? eq(r.st.lines, [] as string[]) && reachOf(r.v) === 0
+          ? constValue(name, r.v, value, at, r.st)
+          : valueFunction(name, value, at, r.st)
+        : _v._tag === "GlslBad"
+          ? r
+          : eq(r.st.lines, [] as string[])
+            ? r
+            : bad(
+                "a function next to a value that needs statements: give the value its own name at the top level",
+                at,
+                exprSpan(value),
+                r.st,
+              ))(r.v);
+    return {
+      v: made.v,
+      st: {
+        ...closeBlock(st, made.st),
+        own: st.own,
+        inWork: st.inWork,
+        made: _Map_set(key, made.v, made.st.made),
+      },
+    };
+  }
 };
 const valueFunction = (
   name: string,
@@ -633,22 +634,22 @@ const callFn$ = (
   st: GlslState,
 ): { v: GlslValue; st: GlslState } => {
   const count: number = length(fn.params);
-  return length(args) < count
-    ? bad("a function that gets only a part of its arguments", cx, sp, st)
-    : length(args) > count
-      ? bad("a function as the result of a function", cx, sp, st)
-      : ((at: GlslCtx) =>
-          ((own: Ty) =>
-            ((subst: Subst) =>
-              ((inner: GlslCtx) =>
-                (([types, result]: [Ty[], Ty]) =>
-                  eq(captures(fn), [] as string[])
-                    ? callCopy(fn, args, types, result, inner, cx, sp, st)
-                    : callInPlace(fn, args, types, inner, cx, sp, st))(
-                  takeArrows(typeAt(inner, fn.span), max(count, 1)),
-                ))({ ...at, tv: subst.tv, rv: subst.rv }))(
-              _Option_unwrapOr(substOf(at), matchTy(own, fnTy, substOf(at))),
-            ))(typeAt(at, fn.span)))({ ...ctxOf(fn, cx), hint: cx.hint });
+  if (length(args) < count) {
+    return bad("a function that gets only a part of its arguments", cx, sp, st);
+  } else {
+    if (length(args) > count) {
+      return bad("a function as the result of a function", cx, sp, st);
+    } else {
+      const at: GlslCtx = { ...ctxOf(fn, cx), hint: cx.hint };
+      const own: Ty = typeAt(at, fn.span);
+      const subst: Subst = _Option_unwrapOr(substOf(at), matchTy(own, fnTy, substOf(at)));
+      const inner: GlslCtx = { ...at, tv: subst.tv, rv: subst.rv };
+      const [types, result] = takeArrows(typeAt(inner, fn.span), max(count, 1));
+      return eq(captures(fn), [] as string[])
+        ? callCopy(fn, args, types, result, inner, cx, sp, st)
+        : callInPlace(fn, args, types, inner, cx, sp, st);
+    }
+  }
 };
 /**
  * A call of `fn`, which has the type `fnTy` at this place.
@@ -693,45 +694,36 @@ const callInPlace = (
   st: GlslState,
 ): { v: GlslValue; st: GlslState } => {
   const key: string = callKey(fn, args, inner);
-  return _Array_contains(key, st.inWork)
-    ? bad(recursion(fn.name), cx, sp, st)
-    : ((bound: { st: GlslState; cx: GlslCtx }) =>
-        ((r: { v: GlslValue; st: GlslState }) => ({ v: r.v, st: { ...r.st, inWork: st.inWork } }))(
-          evalExpr$(fn.body, bound.cx, bound.st),
-        ))(
-        reduce(
-          _curry(2, (acc: { st: GlslState; cx: GlslCtx }, i: number) => {
-            const $match = _tuple(
-              _Array_get(i, fn.params),
-              _Array_get(i, args),
-              _Array_get(i, types),
-            );
-            if (
-              $match[0]._tag === "Some" &&
-              $match[1]._tag === "Some" &&
-              $match[2]._tag === "Some"
-            ) {
-              const [{ value: param }, { value: arg }, { value: t }] = $match as [
-                Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][0], { _tag: "Some" }>,
-                Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][1], { _tag: "Some" }>,
-                Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][2], { _tag: "Some" }>,
-              ];
-              const kept: { v: GlslValue; st: GlslState } = keep(
-                arg.v,
-                paramHint(param),
-                t,
-                arg.sp,
-                cx,
-                acc.st,
-              );
-              return bindParam(param, kept.v, arg.sp, acc.cx, kept.st);
-            }
-            return acc;
-          }),
-          { cx: inner, st: { ...st, inWork: _Array_append(key, st.inWork) } },
-          _Array_range(0, length(fn.params)),
-        ),
-      );
+  if (_Array_contains(key, st.inWork)) {
+    return bad(recursion(fn.name), cx, sp, st);
+  } else {
+    const bound: { st: GlslState; cx: GlslCtx } = reduce(
+      _curry(2, (acc: { st: GlslState; cx: GlslCtx }, i: number) => {
+        const $match = _tuple(_Array_get(i, fn.params), _Array_get(i, args), _Array_get(i, types));
+        if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
+          const [{ value: param }, { value: arg }, { value: t }] = $match as [
+            Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][0], { _tag: "Some" }>,
+            Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][1], { _tag: "Some" }>,
+            Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][2], { _tag: "Some" }>,
+          ];
+          const kept: { v: GlslValue; st: GlslState } = keep(
+            arg.v,
+            paramHint(param),
+            t,
+            arg.sp,
+            cx,
+            acc.st,
+          );
+          return bindParam(param, kept.v, arg.sp, acc.cx, kept.st);
+        }
+        return acc;
+      }),
+      { cx: inner, st: { ...st, inWork: _Array_append(key, st.inWork) } },
+      _Array_range(0, length(fn.params)),
+    );
+    const r: { v: GlslValue; st: GlslState } = evalExpr$(fn.body, bound.cx, bound.st);
+    return { v: r.v, st: { ...r.st, inWork: st.inWork } };
+  }
 };
 const callCopy = (
   fn: GlslClosure,
@@ -755,18 +747,16 @@ const callCopy = (
       return bad(_Option_unwrapOr("", staticError(arg.v)), cx, arg.sp, st);
     }
     case "None": {
-      return _Array_contains(key, st.inWork)
-        ? bad(recursion(fn.name), cx, sp, st)
-        : ((made: { v: GlslValue; st: GlslState }) => ({
-            v: callCode(textOf(made.v), running, 1),
-            st: made.st,
-          }))(
-            _Option_match(
-              _Map_get(key, st.made),
-              () => makeCopy(key, fn, args, types, result, inner, st),
-              (v) => ({ v: v, st: st }),
-            ),
-          );
+      if (_Array_contains(key, st.inWork)) {
+        return bad(recursion(fn.name), cx, sp, st);
+      } else {
+        const made: { v: GlslValue; st: GlslState } = _Option_match(
+          _Map_get(key, st.made),
+          () => makeCopy(key, fn, args, types, result, inner, st),
+          (v) => ({ v: v, st: st }),
+        );
+        return { v: callCode(textOf(made.v), running, 1), st: made.st };
+      }
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -809,21 +799,36 @@ const makeCopy = (
             Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][1], { _tag: "Some" }>,
             Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][2], { _tag: "Some" }>,
           ];
-          return isStatic(arg.v)
-            ? ((bound: { cx: GlslCtx; st: GlslState }) => ({
-                cx: bound.cx,
-                st: bound.st,
-                params: acc.params,
-              }))(bindParam(param, arg.v, fn.span, acc.cx, acc.st))
-            : ((type_: { name: string; zero: string; st: GlslState }) =>
-                ((local: { name: string; st: GlslState }) =>
-                  ((bound: { cx: GlslCtx; st: GlslState }) => ({
-                    cx: bound.cx,
-                    st: bound.st,
-                    params: _push(acc.params, `${type_.name} ${local.name}`),
-                  }))(bindParam(param, pathCode(local.name, 2), fn.span, acc.cx, local.st)))(
-                  newLocal(paramHint(param), type_.st),
-                ))(glslType(t, fn.path, paramSpan(param, fn.span), acc.st));
+          if (isStatic(arg.v)) {
+            const bound: { cx: GlslCtx; st: GlslState } = bindParam(
+              param,
+              arg.v,
+              fn.span,
+              acc.cx,
+              acc.st,
+            );
+            return { cx: bound.cx, st: bound.st, params: acc.params };
+          } else {
+            const type_: { name: string; zero: string; st: GlslState } = glslType(
+              t,
+              fn.path,
+              paramSpan(param, fn.span),
+              acc.st,
+            );
+            const local: { name: string; st: GlslState } = newLocal(paramHint(param), type_.st);
+            const bound: { cx: GlslCtx; st: GlslState } = bindParam(
+              param,
+              pathCode(local.name, 2),
+              fn.span,
+              acc.cx,
+              local.st,
+            );
+            return {
+              cx: bound.cx,
+              st: bound.st,
+              params: _push(acc.params, `${type_.name} ${local.name}`),
+            };
+          }
         }
         return acc;
       },
@@ -1147,13 +1152,14 @@ const evalExpr$ = (e: Expr, cx: GlslCtx, st: GlslState): { v: GlslValue; st: Gls
   }
   if ($match._tag === "ETernary") {
     const { cond, thenE: yes, elseE: no } = $match;
-    return isPlain(e, cx)
-      ? ((c: { st: GlslState; v: GlslValue }) =>
-          ((y: { st: GlslState; v: GlslValue }) =>
-            ((n: { st: GlslState; v: GlslValue }) => ({ v: choiceCode(c.v, y.v, n.v), st: n.st }))(
-              evalCode(no, cx, y.st),
-            ))(evalCode(yes, cx, c.st)))(evalCode(cond, cx, st))
-      : evalByLines(e, cx, st);
+    if (isPlain(e, cx)) {
+      const c: { st: GlslState; v: GlslValue } = evalCode(cond, cx, st);
+      const y: { st: GlslState; v: GlslValue } = evalCode(yes, cx, c.st);
+      const n: { st: GlslState; v: GlslValue } = evalCode(no, cx, y.st);
+      return { v: choiceCode(c.v, y.v, n.v), st: n.st };
+    } else {
+      return evalByLines(e, cx, st);
+    }
   }
   if ($match._tag === "EMatch") {
     return evalByLines(e, cx, st);
@@ -1551,14 +1557,12 @@ const evalCall = (
       }
       case "GlslBuiltin": {
         const { name, gpu } = $match$;
-        return (([types, ,]: [Ty[], Ty]) =>
-          length(args) < length(types)
-            ? bad("a function that gets only a part of its arguments", cx, sp, callee.st)
-            : gpu
-              ? callGpu(name, args, mark, cx, sp, callee.st)
-              : callPrelude(name, args, cx, sp, callee.st))(
-          takeArrows(typeAt(cx, exprSpan(fn)), 9),
-        );
+        const [types, ,] = takeArrows(typeAt(cx, exprSpan(fn)), 9);
+        return length(args) < length(types)
+          ? bad("a function that gets only a part of its arguments", cx, sp, callee.st)
+          : gpu
+            ? callGpu(name, args, mark, cx, sp, callee.st)
+            : callPrelude(name, args, cx, sp, callee.st);
       }
       case "GlslBad": {
         return callee;
@@ -1672,22 +1676,31 @@ const callPrelude = (
   cx: GlslCtx,
   sp: SpanAt,
   st: GlslState,
-): { v: GlslValue; st: GlslState } =>
-  name === "Some"
-    ? ((r: { st: GlslState; vs: GlslValue[] }) =>
-        ((type_: { name: string; zero: string; st: GlslState }) => ({
-          v: callCode(type_.name, [termCode("true", 0), ...r.vs], 0),
-          st: type_.st,
-        }))(glslType(typeAt(cx, sp), cx.mod.path, sp, r.st)))(evalCodes(args, cx, st))
-    : name === "Array.get"
-      ? evalItem(args, cx, sp, st)
-      : _Set_has(name, sameInGlsl)
-        ? ((r: { st: GlslState; vs: GlslValue[] }) => ({ v: callCode(name, r.vs, 0), st: r.st }))(
-            evalCodes(args, cx, st),
-          )
-        : _Set_has(name, operators)
+): { v: GlslValue; st: GlslState } => {
+  if (name === "Some") {
+    const r: { st: GlslState; vs: GlslValue[] } = evalCodes(args, cx, st);
+    const type_: { name: string; zero: string; st: GlslState } = glslType(
+      typeAt(cx, sp),
+      cx.mod.path,
+      sp,
+      r.st,
+    );
+    return { v: callCode(type_.name, [termCode("true", 0), ...r.vs], 0), st: type_.st };
+  } else {
+    if (name === "Array.get") {
+      return evalItem(args, cx, sp, st);
+    } else {
+      if (_Set_has(name, sameInGlsl)) {
+        const r: { st: GlslState; vs: GlslValue[] } = evalCodes(args, cx, st);
+        return { v: callCode(name, r.vs, 0), st: r.st };
+      } else {
+        return _Set_has(name, operators)
           ? evalOp(name, args, cx, sp, st)
           : bad(`'${name}'`, cx, sp, st);
+      }
+    }
+  }
+};
 const evalOp = (
   op: string,
   args: Expr[],

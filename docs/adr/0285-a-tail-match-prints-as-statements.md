@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-24
 - **Amends:** [ADR 0113](0113-switch-lowers-to-ternaries.md) (the ternary chain is for expression position), [ADR 0147](0147-function-tail-match-statements.md) and [ADR 0259](0259-a-tail-match-on-result-or-option-is-a-switch.md) (more patterns are statements)
+- **Extended by:** [ADR 0295](0295-a-tail-let-prints-as-statements.md) (a `let` in a branch, and a `let` with a pattern)
 - **Refs:** [ADR 0242](0242-codegen-asks-for-a-form-once.md), [ADR 0261](0261-a-guarded-loop-arm-falls-through.md)
 
 ## Context

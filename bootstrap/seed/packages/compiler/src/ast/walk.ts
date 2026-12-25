@@ -460,15 +460,16 @@ const refill: <A, B, C>(
   put: (a: A, b: B[]) => C,
 ) => C[] = _curry(
   4,
-  <A, B, C>(items: A[], xs: B[], size: (a: A) => number, put: (a: A, b: B[]) => C) =>
-    (([out, ,]: [C[], B[]]) => out)(
-      items.reduce(
-        (acc: [C[], B[]], it: A) =>
-          (([done, rest]: [C[], B[]]) =>
-            _tuple(_push(done, put(it, rest)), _Array_drop(size(it), rest)))(acc),
-        _tuple([] as C[], xs),
-      ),
-    ),
+  <A, B, C>(items: A[], xs: B[], size: (a: A) => number, put: (a: A, b: B[]) => C) => {
+    const [out, ,] = items.reduce(
+      (acc: [C[], B[]], it: A) => {
+        const [done, rest] = acc;
+        return _tuple(_push(done, put(it, rest)), _Array_drop(size(it), rest));
+      },
+      _tuple([] as C[], xs),
+    );
+    return out;
+  },
 );
 const refillEach: <A, B, C>(items: A[], xs: B[], put: (a: A, b: B) => C) => C[] = _curry(
   3,

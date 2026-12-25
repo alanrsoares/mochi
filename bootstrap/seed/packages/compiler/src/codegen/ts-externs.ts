@@ -167,7 +167,8 @@ const groupText: (group: HostParam[]) => string = (group: HostParam[]) =>
 const hostParts = (t: Ty, arity: number): { head: string; params: HostParam[]; ret: string } => {
   const names: Map<number, string> = lettersFor(freeVars(t, [] as number[]));
   const env: TsEnv = plainEnv(names);
-  return (([args, ret]: [Ty[], Ty]) => ({
+  const [args, ret] = takeArrows(t, arity);
+  return {
     head: _Map_size(names) === 0 ? "" : `<${_Str_join(", ", _Map_values(names))}>`,
     params: args.reduce((acc: HostParam[], a: Ty) => {
       const name: string = paramLetter(length(acc));
@@ -175,7 +176,7 @@ const hostParts = (t: Ty, arity: number): { head: string; params: HostParam[]; r
       return _push(acc, { text: text, alone: isUnit(a) ? `${name}?: undefined` : text });
     }, [] as HostParam[]),
     ret: tsOf(ret, env),
-  }))(takeArrows(t, arity));
+  };
 };
 /**
  * `(b: B) => (c: C) => R`, one arrow for each call.

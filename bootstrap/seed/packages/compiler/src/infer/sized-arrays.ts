@@ -1,5 +1,5 @@
 import type { AliasField, Name, Stmt } from "../ast/ast";
-import type { Row, SpanAt, St, Ty } from "./types";
+import type { Row, SpanAt, Ty } from "./types";
 import type { AliasInfo } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { ModuleImports } from "./initial-env";
@@ -165,37 +165,34 @@ const recordErrs = (fields: AliasField[], aliases: Map<string, AliasInfo>): IErr
     case "Some": {
       const { value: sized } = $match;
       const sp: SpanAt = typeSpan(sized.fieldType);
-      return (([t, , ,]: [Ty, Map<string, Ty>, St]) => {
-        const bad: Option<string> = ((_v) =>
-          _v._tag === "TyRecord" ? (({ row }) => badField(row))(_v) : (None as Option<string>))(t);
-        const $match$ = bad;
-        switch ($match$._tag) {
-          case "None": {
-            return [] as IErr[];
-          }
-          case "Some": {
-            const { value: name } = $match$;
-            return [
-              typeErrHelp(
-                `'${showTypeExpr(sized.fieldType)}' needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform`,
-                sp,
-                "a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size",
-              ),
-            ];
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      })(
-        typeExprToType(
-          Ast.TyFields(marked(fields), sp),
-          new Map<string, Ty>(),
-          mkSt(0),
-          markedAliases(aliases),
-          _Set_fromArray([] as string[]),
-        ),
+      const [t, , ,] = typeExprToType(
+        Ast.TyFields(marked(fields), sp),
+        new Map<string, Ty>(),
+        mkSt(0),
+        markedAliases(aliases),
+        _Set_fromArray([] as string[]),
       );
+      const bad: Option<string> = ((_v) =>
+        _v._tag === "TyRecord" ? (({ row }) => badField(row))(_v) : (None as Option<string>))(t);
+      const $match$ = bad;
+      switch ($match$._tag) {
+        case "None": {
+          return [] as IErr[];
+        }
+        case "Some": {
+          const { value: name } = $match$;
+          return [
+            typeErrHelp(
+              `'${showTypeExpr(sized.fieldType)}' needs a record that can be the uniforms of a shader, and the field '${name}' cannot be a uniform`,
+              sp,
+              "a uniform is a number, a bool, a texture, a closed record of numbers and bools, or an array of them with a size",
+            ),
+          ];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     default: {
       throw new Error("non-exhaustive match");

@@ -107,9 +107,8 @@ const flatParams = (t: Ty, value: Expr, env: TsEnv, acc: string[]): [string[], s
   }
   if ($match._tag === "ELambda") {
     const { params, body } = $match;
-    return (([ps, rest]: [string[], Ty]) => flatParams(rest, body, env, ps))(
-      takeParams(t, params, env, acc),
-    );
+    const [ps, rest] = takeParams(t, params, env, acc);
+    return flatParams(rest, body, env, ps);
   }
   return _tuple(acc, tsOf(t, env));
 };
@@ -117,10 +116,8 @@ const flatFn = (t: Ty, value: Expr, env: TsEnv): [string[], string] => {
   const $match = value;
   if ($match._tag === "ELambda" && $match.params.length === 0) {
     const { body } = $match as Extract<Expr, { _tag: "ELambda" }>;
-    return (([ps, ret]: [string[], string]) =>
-      _tuple([] as string[], length(ps) === 0 ? ret : curriedFnType(ps, ret)))(
-      flatParams(dropUnit(t), body, env, [] as string[]),
-    );
+    const [ps, ret] = flatParams(dropUnit(t), body, env, [] as string[]);
+    return _tuple([] as string[], length(ps) === 0 ? ret : curriedFnType(ps, ret));
   }
   return flatParams(t, value, env, [] as string[]);
 };
@@ -135,10 +132,8 @@ const nestedFn = (t: Ty, value: Expr, env: TsEnv): string => {
   }
   if ($match._tag === "ELambda") {
     const { params, body } = $match;
-    return (([ps, rest]: [string[], Ty]) =>
-      `(${_Str_join(", ", ps)}) => ${nestedFn(rest, body, env)}`)(
-      takeParams(t, params, env, [] as string[]),
-    );
+    const [ps, rest] = takeParams(t, params, env, [] as string[]);
+    return `(${_Str_join(", ", ps)}) => ${nestedFn(rest, body, env)}`;
   }
   return tsOf(t, env);
 };
@@ -185,11 +180,12 @@ export const bindingTsType: <A>(
         const $match$ = value;
         switch ($match$._tag) {
           case "ELambda": {
-            return rendered.head === ""
-              ? (([params, ret]: [string[], string]) => curriedFnType(params, ret))(
-                  flatFn(sc.ty, value, rendered.env),
-                )
-              : `${rendered.head}${nestedFn(sc.ty, value, rendered.env)}`;
+            if (rendered.head === "") {
+              const [params, ret] = flatFn(sc.ty, value, rendered.env);
+              return curriedFnType(params, ret);
+            } else {
+              return `${rendered.head}${nestedFn(sc.ty, value, rendered.env)}`;
+            }
           }
           default: {
             return tsOf(sc.ty, tsEnv(rendered.pins, recs));
@@ -222,10 +218,11 @@ export const rawReturnTs: <A>(
       sc,
       recs,
     );
-    return rendered.head === ""
-      ? (([_params, ret]: [string[], string]) => Some(`: ${ret}`) as Option<string>)(
-          flatFn(sc.ty, value, rendered.env),
-        )
-      : (None as Option<string>);
+    if (rendered.head === "") {
+      const [_params, ret] = flatFn(sc.ty, value, rendered.env);
+      return Some(`: ${ret}`) as Option<string>;
+    } else {
+      return None as Option<string>;
+    }
   },
 );

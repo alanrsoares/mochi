@@ -23,6 +23,22 @@ export let paramBinds = p => switch p {
   | Ast.LPSpanned(inner, _) => paramBinds(inner)
 }
 
+/// `let (a, b) = v in body` and `let { a, b } = v in body`: the parser writes them as a
+/// call of a lambda with one parameter. `(parameter, value, body)`.
+export let patternLet = e => switch e {
+  | Ast.ECall(Ast.ELambda([p], body, _), [value], _, _) => isPatternParam(p)
+      ? Some((p, value, body))
+      : None
+  | _ => None
+}
+
+let isPatternParam = p => switch p {
+  | Ast.LPSpanned(inner, _) => isPatternParam(inner)
+  | Ast.LPTuple(_) => true
+  | Ast.LPRecord(_) => true
+  | _ => false
+}
+
 /// The names a pattern binds. An or-pattern's alternatives bind the same names.
 export let patBinds = p => switch p {
   | Ast.PBind(name, _) => [name]

@@ -326,6 +326,7 @@ What else was on the table and why not.
 ||||||| parent of 05440e38 (wip adr)
 | [0292](0292-a-record-spread-can-add-fields.md) | A record spread can add fields | Accepted |
 | [0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) | A complete call of an extern goes to the host | Accepted |
+| [0295](0295-a-tail-let-prints-as-statements.md) | A tail `let` prints as statements in each branch | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

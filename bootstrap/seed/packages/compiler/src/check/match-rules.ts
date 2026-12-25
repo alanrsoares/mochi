@@ -781,46 +781,41 @@ const checkSeqExhaustive: <A>(
       arms,
     ),
   );
-  return length(seqs) === 0
-    ? (SeqNotSeq as SeqCheck)
-    : ((hasEmpty: boolean) =>
-        ((hasCons: boolean) =>
-          hasEmpty && hasCons
-            ? (SeqTotal as SeqCheck)
-            : SeqFail(
-                checkErr(
-                  "non-exhaustive list switch: cover `[]` and `[x, ...xs]` (or add `_`)",
-                  mSpan,
-                ),
-              ))(
-          someOf((p: Pattern) => {
-            const $match = seqElemsRest(p);
-            if ($match._tag === "Some") {
-              const {
-                value: [elems, rest],
-              } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
-              return length(elems) === 1 && _Option_isSome(rest);
-            }
-            if ($match._tag === "None") {
-              return false;
-            }
-            throw new Error("non-exhaustive match");
-          }, seqs),
-        ))(
-        someOf((p: Pattern) => {
-          const $match = seqElemsRest(p);
-          if ($match._tag === "Some") {
-            const {
-              value: [elems, rest],
-            } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
-            return length(elems) === 0 && _Option_isNone(rest);
-          }
-          if ($match._tag === "None") {
-            return false;
-          }
-          throw new Error("non-exhaustive match");
-        }, seqs),
-      );
+  if (length(seqs) === 0) {
+    return SeqNotSeq as SeqCheck;
+  } else {
+    const hasEmpty: boolean = someOf((p: Pattern) => {
+      const $match = seqElemsRest(p);
+      if ($match._tag === "Some") {
+        const {
+          value: [elems, rest],
+        } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
+        return length(elems) === 0 && _Option_isNone(rest);
+      }
+      if ($match._tag === "None") {
+        return false;
+      }
+      throw new Error("non-exhaustive match");
+    }, seqs);
+    const hasCons: boolean = someOf((p: Pattern) => {
+      const $match = seqElemsRest(p);
+      if ($match._tag === "Some") {
+        const {
+          value: [elems, rest],
+        } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
+        return length(elems) === 1 && _Option_isSome(rest);
+      }
+      if ($match._tag === "None") {
+        return false;
+      }
+      throw new Error("non-exhaustive match");
+    }, seqs);
+    return hasEmpty && hasCons
+      ? (SeqTotal as SeqCheck)
+      : SeqFail(
+          checkErr("non-exhaustive list switch: cover `[]` and `[x, ...xs]` (or add `_`)", mSpan),
+        );
+  }
 });
 const ctorLoop: <A, B, C, D>(
   arms: ({ pattern: Pattern; guard: Option<A> } & B)[],

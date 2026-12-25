@@ -1,4 +1,4 @@
-import type { Expr, LamParam, Name, Stmt } from "../ast/ast";
+import type { Expr, Name, Stmt } from "../ast/ast";
 
 /**
  * `arities` has the top-level lambdas that take two or more arguments.
@@ -96,10 +96,8 @@ const collapsedArity: (e: Expr) => number = (e: Expr) => {
   switch ($match._tag) {
     case "ELambda": {
       const { params, body } = $match;
-      return (([positional, labeled]: [LamParam[], LamParam[]]) =>
-        length(positional) + (length(labeled) > 0 ? 1 : 0) + collapsedArity(body))(
-        splitParams(params),
-      );
+      const [positional, labeled] = splitParams(params);
+      return length(positional) + (length(labeled) > 0 ? 1 : 0) + collapsedArity(body);
     }
     default: {
       return 0;

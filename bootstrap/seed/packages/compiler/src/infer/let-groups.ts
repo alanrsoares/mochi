@@ -155,9 +155,8 @@ const preBindGroupFrom = (
     switch ($match$._tag) {
       case "SLet": {
         const { name } = $match$;
-        return (([v, st1]: [Ty, St]) => preBindGroupFrom(rest, _Map_set(name, mono(v), env), st1))(
-          freshVar(st),
-        );
+        const [v, st1] = freshVar(st);
+        return preBindGroupFrom(rest, _Map_set(name, mono(v), env), st1);
       }
       default: {
         return preBindGroupFrom(rest, env, st);
@@ -166,22 +165,22 @@ const preBindGroupFrom = (
   }
   throw new Error("non-exhaustive match");
 };
-const openGroup$ = (ctx: Ctx, group: Stmt[], st: St): [Ctx, St] =>
-  (([env, st1]: [Map<string, Scheme>, St]) => {
-    const names: string[] = _Array_flatMap((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SLet": {
-          const { name } = $match;
-          return [name];
-        }
-        default: {
-          return [] as string[];
-        }
+const openGroup$ = (ctx: Ctx, group: Stmt[], st: St): [Ctx, St] => {
+  const [env, st1] = preBindGroupFrom(group, ctx.env, st);
+  const names: string[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name } = $match;
+        return [name];
       }
-    }, group);
-    return _tuple({ ...ctx, env: env, scopeNames: _Array_concat(names, ctx.scopeNames) }, st1);
-  })(preBindGroupFrom(group, ctx.env, st));
+      default: {
+        return [] as string[];
+      }
+    }
+  }, group);
+  return _tuple({ ...ctx, env: env, scopeNames: _Array_concat(names, ctx.scopeNames) }, st1);
+};
 /**
  * The scope inside a group. Its names are in `scopeNames` because a `let … in`
  * inside a member must see their free variables.
@@ -313,8 +312,8 @@ const closeGroup$ = (
     ctx.scopeNames,
     st,
   );
-  return (([letOwner, st1]: [Map<string, SpanAt>, St]) =>
-    _tuple(withLets(ctx, env, letOwner), st1))(noteGroupLets(group, ctx.letOwner, st));
+  const [letOwner, st1] = noteGroupLets(group, ctx.letOwner, st);
+  return _tuple(withLets(ctx, env, letOwner), st1);
 };
 /**
  * The scope after a group: `ctx` with each member generalized. `inner` is the

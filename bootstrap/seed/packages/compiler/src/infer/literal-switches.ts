@@ -181,22 +181,21 @@ const payloadTypes = (
     }
     case "Some": {
       const { value: sc } = $match;
-      return (([ctorT, st1]: [Ty, St]) =>
-        (([args, ret]: [Ty[], Ty]) => {
-          const $match$ = unify(ret, t, st1);
-          switch ($match$._tag) {
-            case "Ok": {
-              const { value: st2 } = $match$;
-              return map((a: Ty) => zonk(a, st2), args);
-            }
-            case "Err": {
-              return [] as Ty[];
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        })(takeArrows(ctorT, arity)))(instantiate(sc, st));
+      const [ctorT, st1] = instantiate(sc, st);
+      const [args, ret] = takeArrows(ctorT, arity);
+      const $match$ = unify(ret, t, st1);
+      switch ($match$._tag) {
+        case "Ok": {
+          const { value: st2 } = $match$;
+          return map((a: Ty) => zonk(a, st2), args);
+        }
+        case "Err": {
+          return [] as Ty[];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     default: {
       throw new Error("non-exhaustive match");

@@ -66,12 +66,15 @@ import { zipPairs } from "./code";
 
 const firstRefs: <A, B>(refs: [A, B][]) => [A, B][] = <A, B>(refs: [A, B][]) =>
   reduce(
-    _curry(2, (acc: [A, B][], r: [A, B]) =>
-      (([n, ,]: [A, B]) =>
-        _Array_some((x: [A, B]) => (([m, ,]: [A, B]) => eq(m, n))(x), acc)
-          ? acc
-          : concat(acc, [r]))(r),
-    ),
+    _curry(2, (acc: [A, B][], r: [A, B]) => {
+      const [n, ,] = r;
+      return _Array_some((x: [A, B]) => {
+        const [m, ,] = x;
+        return eq(m, n);
+      }, acc)
+        ? acc
+        : concat(acc, [r]);
+    }),
     [] as [A, B][],
     refs,
   );
@@ -120,44 +123,34 @@ const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr =
     }
   }
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
-    return (([group, rest]: [
-      {
-        name: string;
-        ns: SpanAt;
-        annot: Option<TypeExpr>;
-        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-        sp: SpanAt;
-      }[],
-      Expr,
-    ]) => {
-      const inner: Map<string, string> = unbindAll(
-        map(
-          (g: {
-            name: string;
-            ns: SpanAt;
-            annot: Option<TypeExpr>;
-            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-            sp: SpanAt;
-          }) => g.name,
-          group,
-        ),
-        renames,
-      );
-      return withGroup(
+    const [group, rest] = localGroup(e);
+    const inner: Map<string, string> = unbindAll(
+      map(
+        (g: {
+          name: string;
+          ns: SpanAt;
+          annot: Option<TypeExpr>;
+          fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+          sp: SpanAt;
+        }) => g.name,
         group,
-        map(
-          (g: {
-            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-            name: string;
-            ns: SpanAt;
-            annot: Option<TypeExpr>;
-            sp: SpanAt;
-          }) => callLifted(groupLambda(g), inner, caps),
-          group,
-        ),
-        callLifted(rest, inner, caps),
-      );
-    })(localGroup(e));
+      ),
+      renames,
+    );
+    return withGroup(
+      group,
+      map(
+        (g: {
+          fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+          name: string;
+          ns: SpanAt;
+          annot: Option<TypeExpr>;
+          sp: SpanAt;
+        }) => callLifted(groupLambda(g), inner, caps),
+        group,
+      ),
+      callLifted(rest, inner, caps),
+    );
   }
   return mapScoped(
     e,
@@ -191,7 +184,10 @@ const liftFns = (
       freeRefs(body, _Set_fromArray(concat(group, paramNames(params)))),
   );
   const caps: [string, SpanAt][] = filter(
-    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => _Set_has(n, locals))(r),
+    (r: [string, SpanAt]) => {
+      const [n, ,] = r;
+      return _Set_has(n, locals);
+    },
     firstRefs(
       _Array_flatMap(
         (f: { params: LamParam[]; body: Expr; sp: SpanAt }) => refsIn(f.params, f.body),
@@ -199,21 +195,21 @@ const liftFns = (
       ),
     ),
   );
-  const capNames: string[] = map(
-    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-    caps,
-  );
+  const capNames: string[] = map((r: [string, SpanAt]) => {
+    const [n, ,] = r;
+    return n;
+  }, caps);
   const capParams: string[] = map(capName, capNames);
-  const capRefs: Expr[] = map(
-    (r: [string, SpanAt]) => (([n, s]: [string, SpanAt]) => Ast.ERef(capName(n), s))(r),
-    caps,
-  );
+  const capRefs: Expr[] = map((r: [string, SpanAt]) => {
+    const [n, s] = r;
+    return Ast.ERef(capName(n), s);
+  }, caps);
   const tyAt: (a: SpanAt) => Ty[] = (sp: SpanAt) =>
     _Option_mapOr([] as Ty[], (t: Ty) => [t], _Map_get(spanKey(sp), o.tys));
-  const capTys: Ty[] = _Array_flatMap(
-    (r: [string, SpanAt]) => (([, s]: [string, SpanAt]) => tyAt(s))(r),
-    caps,
-  );
+  const capTys: Ty[] = _Array_flatMap((r: [string, SpanAt]) => {
+    const [, s] = r;
+    return tyAt(s);
+  }, caps);
   const lamTys: Ty[] = _Array_flatMap(
     (f: { sp: SpanAt; params: LamParam[]; body: Expr }) => tyAt(f.sp),
     fns,
@@ -231,11 +227,12 @@ const liftFns = (
   ) => LiftSt = _curry(4, (s: LiftSt, name: string, f, lamTy: Ty) => {
     const capsAt: Map<string, string> = _Map_fromEntries(
       _Array_flatMap(
-        (r: [string, SpanAt]) =>
-          (([n, sp]: [string, SpanAt]) =>
-            _Array_contains(n, capNames)
-              ? [_tuple(`${n}@${spanKey(sp)}`, capName(n))]
-              : ([] as [string, string][]))(r),
+        (r: [string, SpanAt]) => {
+          const [n, sp] = r;
+          return _Array_contains(n, capNames)
+            ? [_tuple(`${n}@${spanKey(sp)}`, capName(n))]
+            : ([] as [string, string][]);
+        },
         refsIn(f.params, f.body),
       ),
     );
@@ -245,55 +242,56 @@ const liftFns = (
       capRefs,
     );
     const inner: Set<string> = _Set_fromArray(concat(capParams, paramNames(f.params)));
-    return (([body, s2]: [Expr, LiftSt]) => {
-      const params: LamParam[] = concat(
-        map((n: string) => Ast.LPName(n, None as Option<TypeExpr>), capParams),
-        f.params,
-      );
-      const value: Expr = Ast.ELambda(params, body, f.sp);
-      const lifted: Lifted = {
-        name: name,
-        stmt: Ast.SLet(
-          name,
-          f.sp,
-          None as Option<TypeExpr>,
-          value,
-          false,
-          None as Option<string>,
-          f.sp,
-        ),
-        ty: reduce(
-          _curry(2, (acc: Ty, t: Ty) => Types.TyFn(t, acc)),
-          lamTy,
-          _Array_reverse(capTys),
-        ),
-        tys: o.tys,
-      };
-      return { next: s2.next, out: concat(s2.out, [lifted]) };
-    })(lift(direct, inner, o, s));
+    const [body, s2] = lift(direct, inner, o, s);
+    const params: LamParam[] = concat(
+      map((n: string) => Ast.LPName(n, None as Option<TypeExpr>), capParams),
+      f.params,
+    );
+    const value: Expr = Ast.ELambda(params, body, f.sp);
+    const lifted: Lifted = {
+      name: name,
+      stmt: Ast.SLet(
+        name,
+        f.sp,
+        None as Option<TypeExpr>,
+        value,
+        false,
+        None as Option<string>,
+        f.sp,
+      ),
+      ty: reduce(
+        _curry(2, (acc: Ty, t: Ty) => Types.TyFn(t, acc)),
+        lamTy,
+        _Array_reverse(capTys),
+      ),
+      tys: o.tys,
+    };
+    return { next: s2.next, out: concat(s2.out, [lifted]) };
   });
   return length(lamTys) === length(fns) && length(capTys) === length(caps)
     ? (Some({
         values: map(
-          (nf: [string, { sp: SpanAt; params: LamParam[]; body: Expr }]) =>
-            (([name, f]: [string, { sp: SpanAt; params: LamParam[]; body: Expr }]) =>
-              length(caps) === 0
-                ? Ast.ERef(name, f.sp)
-                : Ast.ECall(
-                    Ast.ERef(name, f.sp),
-                    map((n: string) => Ast.ERef(n, f.sp), capNames),
-                    None as Option<string>,
-                    f.sp,
-                  ))(nf),
+          (nf: [string, { sp: SpanAt; params: LamParam[]; body: Expr }]) => {
+            const [name, f] = nf;
+            return length(caps) === 0
+              ? Ast.ERef(name, f.sp)
+              : Ast.ECall(
+                  Ast.ERef(name, f.sp),
+                  map((n: string) => Ast.ERef(n, f.sp), capNames),
+                  None as Option<string>,
+                  f.sp,
+                );
+          },
           zipPairs(names, fns),
         ),
         st: reduce(
           _curry(
             2,
-            (s: LiftSt, part: [[string, { params: LamParam[]; body: Expr; sp: SpanAt }], Ty]) =>
-              (([nf, lamTy]: [[string, { params: LamParam[]; body: Expr; sp: SpanAt }], Ty]) =>
-                (([name, f]: [string, { params: LamParam[]; body: Expr; sp: SpanAt }]) =>
-                  liftFn(s, name, f, lamTy))(nf))(part),
+            (s: LiftSt, part: [[string, { params: LamParam[]; body: Expr; sp: SpanAt }], Ty]) => {
+              const [nf, lamTy] = part;
+              const [name, f] = nf;
+              return liftFn(s, name, f, lamTy);
+            },
           ),
           { next: st.next + length(fns), out: st.out },
           zipPairs(zipPairs(names, fns), lamTys),
@@ -326,77 +324,66 @@ const lift = (e: Expr, locals: Set<string>, o: LiftOwner, st: LiftSt): [Expr, Li
     }
   }
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
-    return (([group, rest]: [
-      {
+    const [group, rest] = localGroup(e);
+    const names: string[] = map(
+      (g: {
         name: string;
         ns: SpanAt;
         annot: Option<TypeExpr>;
         fn: { params: LamParam[]; body: Expr; sp: SpanAt };
         sp: SpanAt;
-      }[],
-      Expr,
-    ]) => {
-      const names: string[] = map(
+      }) => g.name,
+      group,
+    );
+    const $match$ = liftFns(
+      map(
         (g: {
+          fn: { params: LamParam[]; body: Expr; sp: SpanAt };
           name: string;
           ns: SpanAt;
           annot: Option<TypeExpr>;
-          fn: { params: LamParam[]; body: Expr; sp: SpanAt };
           sp: SpanAt;
-        }) => g.name,
+        }) => g.fn,
         group,
-      );
-      const $match$ = liftFns(
-        map(
-          (g: {
-            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-            name: string;
-            ns: SpanAt;
-            annot: Option<TypeExpr>;
-            sp: SpanAt;
-          }) => g.fn,
-          group,
-        ),
-        names,
-        locals,
-        o,
-        st,
-      );
-      switch ($match$._tag) {
-        case "Some": {
-          const { value: r } = $match$;
-          return (([rest2, st2]: [Expr, LiftSt]) => _tuple(withGroup(group, r.values, rest2), st2))(
-            lift(rest, bindAll(names, locals), o, r.st),
-          );
-        }
-        case "None": {
-          return _tuple(e, st);
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
+      ),
+      names,
+      locals,
+      o,
+      st,
+    );
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: r } = $match$;
+        const [rest2, st2] = lift(rest, bindAll(names, locals), o, r.st);
+        return _tuple(withGroup(group, r.values, rest2), st2);
       }
-    })(localGroup(e));
+      case "None": {
+        return _tuple(e, st);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
   }
-  return (([xs, st2]: [Expr[], LiftSt]) => _tuple(withChildren(e, xs), st2))(
-    scopedChildren(e).reduce(
-      (acc: [Expr[], LiftSt], c: { expr: Expr; names: string[] }) =>
-        (([done, s]: [Expr[], LiftSt]) =>
-          (([x, s2]: [Expr, LiftSt]) => _tuple(_push(done, x), s2))(
-            lift(c.expr, bindAll(c.names, locals), o, s),
-          ))(acc),
+  {
+    const [xs, st2] = scopedChildren(e).reduce(
+      (acc: [Expr[], LiftSt], c: { expr: Expr; names: string[] }) => {
+        const [done, s] = acc;
+        const [x, s2] = lift(c.expr, bindAll(c.names, locals), o, s);
+        return _tuple(_push(done, x), s2);
+      },
       _tuple([] as Expr[], st),
-    ),
-  );
+    );
+    return _tuple(withChildren(e, xs), st2);
+  }
 };
 const liftValue = (value: Expr, o: LiftOwner, st: LiftSt): [Expr, LiftSt] => {
   const $match = value;
   switch ($match._tag) {
     case "ELambda": {
       const { params, body, span: sp } = $match;
-      return (([body2, st2]: [Expr, LiftSt]) => _tuple(Ast.ELambda(params, body2, sp), st2))(
-        lift(body, _Set_fromArray(paramNames(params)), o, st),
-      );
+      const [body2, st2] = lift(body, _Set_fromArray(paramNames(params)), o, st);
+      return _tuple(Ast.ELambda(params, body2, sp), st2);
     }
     default: {
       return lift(value, new Set<string>(), o, st);
@@ -410,26 +397,24 @@ const liftValue = (value: Expr, o: LiftOwner, st: LiftSt): [Expr, LiftSt] => {
  */
 export const liftProgram: (items: LiftItem[]) => { stmts: Stmt[]; lifted: Lifted[] } = (
   items: LiftItem[],
-) =>
-  (([stmts, st]: [Stmt[], LiftSt]) => ({ stmts: stmts, lifted: st.out }))(
-    items.reduce(
-      (acc: [Stmt[], LiftSt], item: LiftItem) =>
-        (([done, s]: [Stmt[], LiftSt]) => {
-          const $match = item.stmt;
-          switch ($match._tag) {
-            case "SLet": {
-              const { name, nameSpan: ns, annot, value, exported, doc, span: sp } = $match;
-              return (([v2, s2]: [Expr, LiftSt]) =>
-                _tuple(_push(done, Ast.SLet(name, ns, annot, v2, exported, doc, sp)), s2))(
-                liftValue(value, { owner: name, tys: item.tys }, s),
-              );
-            }
-            default: {
-              const other = $match;
-              return _tuple(_push(done, other), s);
-            }
-          }
-        })(acc),
-      _tuple([] as Stmt[], { next: 0, out: [] as Lifted[] }),
-    ),
+) => {
+  const [stmts, st] = items.reduce(
+    (acc: [Stmt[], LiftSt], item: LiftItem) => {
+      const [done, s] = acc;
+      const $match = item.stmt;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name, nameSpan: ns, annot, value, exported, doc, span: sp } = $match;
+          const [v2, s2] = liftValue(value, { owner: name, tys: item.tys }, s);
+          return _tuple(_push(done, Ast.SLet(name, ns, annot, v2, exported, doc, sp)), s2);
+        }
+        default: {
+          const other = $match;
+          return _tuple(_push(done, other), s);
+        }
+      }
+    },
+    _tuple([] as Stmt[], { next: 0, out: [] as Lifted[] }),
   );
+  return { stmts: stmts, lifted: st.out };
+};

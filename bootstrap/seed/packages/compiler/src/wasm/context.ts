@@ -336,13 +336,14 @@ const recOf$ = (ctx: WasmCtx, rep: WasmRep): Option<WasmRec> => {
 export const recOf: _Curry<[ctx: WasmCtx, rep: WasmRep], Option<WasmRec>> = _curry(2, recOf$);
 const fieldOf$ = (r: WasmRec, label: string): Option<[number, WasmRep]> =>
   _Option_flatMap(
-    (il: [number, string]) =>
-      (([j, ,]: [number, string]) =>
-        _Option_map((rep: WasmRep) => _tuple(j, rep), _Array_get(j, r.fields)))(il),
-    _Array_find(
-      (il: [number, string]) => (([, l]: [number, string]) => l === label)(il),
-      indexed(r.labels),
-    ),
+    (il: [number, string]) => {
+      const [j, ,] = il;
+      return _Option_map((rep: WasmRep) => _tuple(j, rep), _Array_get(j, r.fields));
+    },
+    _Array_find((il: [number, string]) => {
+      const [, l] = il;
+      return l === label;
+    }, indexed(r.labels)),
   );
 export const fieldOf: _Curry<[r: WasmRec, label: string], Option<[number, WasmRep]>> = _curry(
   2,
@@ -397,7 +398,10 @@ export const andAll: (cs: number[][]) => number[] = (cs: number[][]) => {
 };
 const calls$ = (name: string, e: Expr): boolean =>
   _Array_some(
-    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n === name)(r),
+    (r: [string, SpanAt]) => {
+      const [n, ,] = r;
+      return n === name;
+    },
     freeRefs(e, new Set<string>()),
   );
 export const calls: _Curry<[name: string, e: Expr], boolean> = _curry(2, calls$);
