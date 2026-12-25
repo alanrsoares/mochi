@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "9cf4e8fd9cba73ed08c63729b9c45bb0be144fb8",
+  "sourceRevision": "d6576ea68f6bffbac3e5ea88591c64ec8378d133",
   "emitted": {
     "compile-host-types.d.ts": "52fd210a1f6972ea515a29219dc5db387f385bbc573646ef4729028447c722aa",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -102,7 +102,7 @@
     "packages/compiler/src/parser/parse-stmt.ts": "686b77048c0c0efa3284523d43f2a11342c19f013fffce41a11aba4f6659ebbd",
     "packages/compiler/src/parser/parse-type.ts": "658c456c4e8350694b79dd68b8ef3ad8f3d0a2723e464d84eb56586e611489e1",
     "packages/compiler/src/parser/parser.ts": "9c16c276fe746d0955358a61ddd714e11795d9ba95e84fee1facd3f8fb19a56e",
-    "packages/compiler/src/prelude/prelude.gen.ts": "720729fba9903eb882e347abdec7611812ece8d199a04313fffaa2e6b61a72ba",
+    "packages/compiler/src/prelude/prelude.gen.ts": "b28a04ab9a1e3f38a8bb8132eb1bda8b8ca29ef23ae7840781145199586d2eb2",
     "packages/compiler/src/query/completion.ts": "c40fd779d3abcba2faa2d15c97d4432f392bb5cb42c9837e33581a532278dd21",
     "packages/compiler/src/query/hover-type.ts": "910a48b37005a323cb179e58f16160be3dd06afe2415a377909eed6f57cc0c4b",
     "packages/compiler/src/query/hover.ts": "f47dc211d9c06bb318fcfdc8a491231aebbe522f6c78249cce02a106c02247d6",
@@ -240,7 +240,7 @@
     "packages/compiler/src/parser/parse-stmt.ts": "035761082bfbf03a187cc6dd5fc5bd53baf8b9b8e2d7b34b3b394a4f7d2d7f88",
     "packages/compiler/src/parser/parse-type.ts": "0b049894362d1d221d14b50df0771e3340be259e38f6afeda2aaf1de5a0100f1",
     "packages/compiler/src/parser/parser.ts": "2c00066c9642ae3786b2b120b7b4f8e78f0cbdd03bd8183b6026782be5f2ef1f",
-    "packages/compiler/src/prelude/prelude.gen.ts": "234b24131c2e6327e3a23e4e06bd2be3dfa8eef57293688ecd6b0d84562126f2",
+    "packages/compiler/src/prelude/prelude.gen.ts": "a2c61f4456f9984e2ba6af969e4144e2328af31b975e69e721ff7dcc56809eef",
     "packages/compiler/src/query/completion.ts": "09276f71066ad15d2f0c4d2137a144f376a147f181c9a0785e1b5bbfdf795175",
     "packages/compiler/src/query/hover-type.ts": "62d707febf909edc292397709290042beed87c3eb117ff59f9944038a8b65a5d",
     "packages/compiler/src/query/hover.ts": "caab49a5bbc78e191e16bd37656cb3937a5f5293c803e413914a905685ed3116",

@@ -93,3 +93,13 @@ test("the type is RegExp in TypeScript, and its name is taken", () => {
   );
   has("'Regex' is a reserved", errorOf("extern type Regex"))
 })
+
+extern setLastIndex : Regex -> number -> () = set "lastIndex"
+
+test("all the matches start at the start of the text, after a host moved the regex", () => {
+  let r = Regex.make("a", "g");
+  setLastIndex(r, 2);
+  assertEq(3, Array.length(Regex.findAll(r, "aaa")));
+  assertEq("xxx", Regex.replace(r, "x", "aaa"));
+  assertEq(Some(0), Regex.find(r, "aaa") |> Option.map(m => m.index))
+})

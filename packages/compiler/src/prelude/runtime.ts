@@ -1425,9 +1425,10 @@ export const _regexMatch = (m: any): { text: string; index: number; groups: Opti
   index: m.index,
   groups: m.slice(1).map(_opt),
 });
-// Without `g`, JavaScript stops at the first match.
+// Without `g`, JavaScript stops at the first match. A copy starts at 0, and `r` may have
+// a `lastIndex` from its host.
 export const _regexAll = (r: any, s: any): any[] => [
-  ...s.matchAll(r.global ? r : new RegExp(r.source, `${r.flags}g`)),
+  ...s.matchAll(new RegExp(r.source, r.global ? r.flags : `${r.flags}g`)),
 ];
 export const _Regex_findAll: {
   (a: RegExp): (b: string) => { text: string; index: number; groups: Option<string>[] }[];

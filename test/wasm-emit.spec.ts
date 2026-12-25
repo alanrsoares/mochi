@@ -4108,6 +4108,7 @@ describe("a Regex on wasm (ADR 0299)", () => {
   const TOP = `let word = Regex.make("[a-z]+", "")
 let pair = Regex.make("(\\\\w)=(\\\\d)?", "g")
 extern source : Regex -> string = get "source"
+extern move : Regex -> number -> () = set "lastIndex"
 `;
   const f = (code: string, imports: (m: WebAssembly.Module) => WebAssembly.Imports): AnyFn => {
     const mod = new WebAssembly.Module(bytesOf(code));
@@ -4130,6 +4131,10 @@ extern source : Regex -> string = get "source"
     ["a partial make", '["", "i"] |> map(Regex.make("AB")) |> map(r => Regex.test(r, s))'],
     ["in a record", "[{ r: word }, { r: pair }] |> map(x => source(x.r))"],
     ["to JS", "(pair, source(pair))"],
+    [
+      "all the matches after a host moved it",
+      '{ move(pair, 2); (Regex.findAll(pair, "a=1 b=2"), Regex.replace(pair, "x", "a=1 b=2")) }',
+    ],
   ])("%s", (_, body) => {
     const code = `${TOP}export let f = (s: string) => ${body}`;
     const js = compileAndEval(code.replace("export let", "let"), "f") as AnyFn;

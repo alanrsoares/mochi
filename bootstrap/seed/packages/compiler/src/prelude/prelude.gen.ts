@@ -1967,7 +1967,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_regexAll",
-    "const _regexAll = (r, s) => [\n  ...s.matchAll(r.global ? r : new RegExp(r.source, `${r.flags}g`))\n];",
+    "const _regexAll = (r, s) => [\n  ...s.matchAll(new RegExp(r.source, r.global ? r.flags : `${r.flags}g`))\n];",
   ],
   ["_Regex_findAll$", "const _Regex_findAll$ = (r, s) => _regexAll(r, s).map(_regexMatch);"],
   ["_Regex_findAll", "const _Regex_findAll = _curry(2, _Regex_findAll$);"],
