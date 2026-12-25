@@ -24,6 +24,9 @@ Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
   and `-0` keeps its sign.
 - `+ - * /` and unary `-` are the IEEE operations: `1 / 0` is `Infinity`,
   `0 / 0` is `NaN`.
+- JS and wasm output does each operation as the program writes it, in that order, and
+  computes none at build time ([ADR 0306](adr/0306-arithmetic-runs-as-it-is-written.md),
+  `test/arithmetic.spec.mochi`).
 - `a % b` is floored: exactly `((a % b) + b) % b`, where the inner `%` is the
   exact IEEE remainder (fmod) with the sign of the dividend. The result has
   the sign of `b`. `5 % 0` is `NaN`, and `5 % Infinity` is `NaN` because the
