@@ -3,6 +3,7 @@ import type { SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { HookErr } from "../extensions/plugin";
 import type { MonoLib } from "./mono";
+import type { ExternFn } from "./eta";
 import type { LiftItem, Lifted } from "./lift";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -65,11 +66,11 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { unpattern, unpatternTys } from "./unpattern";
 import { collectionTys, lowerCollections } from "./collections";
-import { etaCtors, etaTys, givenFnTys, holdSelves, selfTys } from "./eta";
+import { etaCtors, etaTys, externFns, externRefs, givenFnTys, holdSelves, selfTys } from "./eta";
 import { lowerStmtVectors, vectorTys } from "../infer/vectors";
 import { liftProgram } from "./lift";
 import { monomorphize } from "./mono";
-import { unsupportedAt, indexed } from "./code";
+import { arity, unsupportedAt, indexed } from "./code";
 import { distinctTys, aliasTys, opaqueTys, mentions, aliasNames } from "./keys";
 import { pipeCall } from "./context";
 const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) => LiftItem[] = _curry(
@@ -406,22 +407,49 @@ const lowerProgram$ = (
       ),
     stmts,
   );
-  const plain: Stmt[] = mapValues(
+  const arities: Map<string, number> = _Map_fromEntries(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SExtern") {
+        const { name, module: modName } = $match;
+        if (modName !== "wasm" && !_Map_has(name, taskExts)) {
+          return _Option_mapOr(
+            [] as [string, number][],
+            (sc: Scheme) =>
+              arity(sc.ty) > 0 ? [_tuple(name, arity(sc.ty))] : ([] as [string, number][]),
+            _Map_get(name, env),
+          );
+        }
+      }
+      return [] as [string, number][];
+    }, stmts),
+  );
+  const lowered: Stmt[] = mapValues(
     (value: Expr) =>
-      ((x: Expr) => etaCtors(x, tyAt, lets))(
-        unpattern(
-          ((x: Expr) => lowerCollections(x, tyAt))(
-            length(given) === 0 ? value : holdSelves(value, tyAt, given),
+      ((x: Expr) => externRefs(x, arities))(
+        ((x: Expr) => etaCtors(x, tyAt, lets))(
+          unpattern(
+            ((x: Expr) => lowerCollections(x, tyAt))(
+              length(given) === 0 ? value : holdSelves(value, tyAt, given),
+            ),
           ),
         ),
       ),
     unique,
   );
+  const wrappers: ExternFn[] = externFns(stmts, valuesOf(lowered), arities, env);
+  const plain: Stmt[] = concat(
+    lowered,
+    map((w: ExternFn) => w.stmt, wrappers),
+  );
   const typed: TypeAt[] = concat(
     concat(
       concat(
-        typed0,
-        _Array_flatMap((v: Expr) => etaTys(v, tyAt) as TypeAt[], valuesOf(plain)),
+        concat(
+          typed0,
+          _Array_flatMap((v: Expr) => etaTys(v, tyAt) as TypeAt[], valuesOf(lowered)),
+        ),
+        _Array_flatMap((w: ExternFn) => w.tys, wrappers),
       ),
       length(given) === 0
         ? ([] as TypeAt[])
@@ -442,7 +470,16 @@ const lowerProgram$ = (
     errs: HookErr[];
     generic: string[];
     instTys: Ty[];
-  } = monomorphize(plain, env, typed, lib);
+  } = monomorphize(
+    plain,
+    reduce(
+      _curry(2, (m: Map<string, Scheme>, w: ExternFn) => _Map_set(w.name, w.scheme, m)),
+      env,
+      wrappers,
+    ),
+    typed,
+    lib,
+  );
   const lifted: { stmts: Stmt[]; lifted: Lifted[] } = liftProgram(mono.items);
   const progItems: LiftItem[] = concat(
     zipItems(lifted.stmts, mono.items),

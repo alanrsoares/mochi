@@ -1258,6 +1258,84 @@ const strCall = (
     }
   }
 };
+const genericFieldCall = (
+  ctx: WasmCtx,
+  name: string,
+  label: string,
+  s: WasmSeq,
+  sp: SpanAt,
+): Result<WasmGen, HookErr[]> => {
+  const found: Option<[number, number, WasmRep]> = ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "RRef"
+      ? (({ value: { base: i } }) =>
+          _Option_flatMap(
+            (rec: WasmRec) =>
+              _Option_flatMap(
+                (jl: [number, string]) => {
+                  const [j, ,] = jl;
+                  return _Option_map(
+                    (rep: WasmRep) => _tuple(i, j, rep),
+                    _Array_get(j, rec.fields),
+                  );
+                },
+                _Array_find((jl: [number, string]) => {
+                  const [, l] = jl;
+                  return l === label;
+                }, indexed(rec.labels)),
+              ),
+            _Option_flatMap((k: string) => _Map_get(k, ctx.recs), _Map_get(i, ctx.names)),
+          ))(
+          _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
+          },
+        )
+      : (None as Option<[number, number, WasmRep]>))(_Array_head(s.reps));
+  const $match = _tuple(found, s.codes);
+  {
+    if (_Array_contains(RNever as WasmRep, s.reps)) {
+      return Ok({
+        code: concat(flat(s.codes), [0]),
+        rep: RNever as WasmRep,
+        extra: s.extra,
+      }) as Result<WasmGen, HookErr[]>;
+    }
+  }
+  if ($match[0]._tag === "Some" && $match[1].length === 1) {
+    const [
+      {
+        value: [i, j, rep],
+      },
+      [rcv],
+    ] = $match as [
+      Extract<[Option<[number, number, WasmRep]>, number[][]][0], { _tag: "Some" }>,
+      [Option<[number, number, WasmRep]>, number[][]][1],
+    ];
+    return Ok({ code: concat(rcv, structGet(i, j)), rep: rep, extra: s.extra }) as Result<
+      WasmGen,
+      HookErr[]
+    >;
+  }
+  if ($match[0]._tag === "Some" && $match[1].length === 2) {
+    const [
+      {
+        value: [i, j, rep],
+      },
+    ] = $match as [
+      Extract<[Option<[number, number, WasmRep]>, number[][]][0], { _tag: "Some" }>,
+      [Option<[number, number, WasmRep]>, number[][]][1],
+    ];
+    const fit: WasmSeq = fitSeq(ctx, s, [RRef(i), rep]);
+    return Ok({
+      code: concat(concat(concat(concat(flat(fit.codes), [251, 5]), uleb(i)), uleb(j)), [65, 0]),
+      rep: RUnit as WasmRep,
+      extra: fit.extra,
+    }) as Result<WasmGen, HookErr[]>;
+  }
+  return unsupported(`extern '${name}' on a record without the field '${label}'`, sp) as Result<
+    WasmGen,
+    HookErr[]
+  >;
+};
 const externCall = (
   ctx: WasmCtx,
   name: string,
@@ -1265,6 +1343,24 @@ const externCall = (
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const $match = _Map_get(name, ctx.externs);
+  if ($match._tag === "Some" && $match.value.field._tag === "Some") {
+    const {
+      value: {
+        field: { value: label },
+        params,
+      },
+    } = $match as Extract<Option<WasmExtern>, { _tag: "Some" }> & {
+      value: Extract<Option<WasmExtern>, { _tag: "Some" }>["value"] & {
+        field: Extract<
+          Extract<Option<WasmExtern>, { _tag: "Some" }>["value"]["field"],
+          { _tag: "Some" }
+        >;
+      };
+    };
+    if (length(s.codes) === length(params)) {
+      return genericFieldCall(ctx, name, label, s, sp);
+    }
+  }
   if ($match._tag === "Some") {
     const { value: x } = $match;
     if (length(s.codes) === length(x.params)) {
@@ -3646,7 +3742,14 @@ export const ctxOf: <X>(
     >;
     externs: Map<
       string,
-      { args: number[][]; back: number[]; call: number[]; params: WasmXPos[]; result: WasmXPos }
+      {
+        args: number[][];
+        back: number[];
+        call: number[];
+        field: Option<string>;
+        params: WasmXPos[];
+        result: WasmXPos;
+      }
     >;
     imports: Map<string, number>;
     strs: Map<string, number>;
@@ -3734,7 +3837,14 @@ export const ctxOf: <X>(
       >;
       externs: Map<
         string,
-        { args: number[][]; back: number[]; call: number[]; params: WasmXPos[]; result: WasmXPos }
+        {
+          args: number[][];
+          back: number[];
+          call: number[];
+          field: Option<string>;
+          params: WasmXPos[];
+          result: WasmXPos;
+        }
       >;
       imports: Map<string, number>;
       strs: Map<string, number>;

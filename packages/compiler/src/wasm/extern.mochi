@@ -100,6 +100,22 @@ let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) => sw
   | _ => None
 }
 
+// The label of a `get` or `set` whose receiver is a record with a type variable, such as
+// `set "value"` on a `{ value: a }`. No import can take it, and each call knows the type.
+let genericField = (words, modName, ty) => switch (conventionOf(modName), ty) {
+  | (Some({ word, target }), Types.TyFn(Types.TyRecord(row), _)) when words == [] && Array.contains(word, ["get", "set"]) && arity(ty) == (word == "get" ? 1 : 2) && hasField(target, row) => Some(
+      target
+    )
+  | _ => None
+}
+
+let hasField = (label, row) => switch row {
+  | Types.RowExtend(l, _, opt, rest) => l == label
+      ? !opt
+      : hasField(label, rest)
+  | _ => false
+}
+
 // Whether an import would write to the copy of a record or an array that crosses, so
 // the program would not see it: `set_index`, and a `set` with `try` or `nullable`.
 let writesCopy = (words, modName, ps: [Context.WasmXPos]) => switch (conventionOf(modName), ps) {
@@ -123,6 +139,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
         |> Option.flatMap(ps => allSome(ps |> map(p => xPos(p, tys))))
         |> Option.flatMap(ps =>
           xPos(resultOf(sc.ty), tys) |> Option.map(r => (ps, r)))) in
+  let field = Map.get(name, env)
+    |> Option.flatMap(sc => genericField(words, hostModule, sc.ty)) in
   let converts = (x: Layout.WasmSig) =>
     !isRef(
       x.result
@@ -133,6 +151,20 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
       ? unsupported(
         "extern '${name}' with a lone surrogate in its module or name",
         sp
+      )
+      : Option.isNone(pos) && Option.isSome(field)
+      ? Ok(
+        {
+          name,
+          // Nothing goes to JS, so no value needs a converter.
+          params: Array.range(0, n) |> map(_ => XUnit),
+          result: XUnit,
+          sig: xSig([], XUnit),
+          imp: None,
+          op: [],
+          val: None,
+          field
+        }
       )
       : switch pos {
         | Some(([], XRep(r))) when r != RNever && converts(xSig([], XRep(r))) => Ok(
@@ -145,7 +177,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
               op: [],
               val: Some(
                 { name: imported, module: modName, ty: valType(jsParam(r)) }
-              )
+              ),
+              field: None
             }
           )
         | Some((ps, r)) when n > 0 && r != XRep(RNever) => switch inlineOp(modName, ps, r, tys) {
@@ -157,7 +190,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
                   sig: xSig(ps, r),
                   imp: None,
                   op,
-                  val: None
+                  val: None,
+                  field: None
                 }
               )
             | None when writesCopy(words, hostModule, ps) => unsupported(
@@ -191,7 +225,8 @@ let externOf = (name, hostModule, words, imported, env: Map<string, Schemes.Sche
                     }
                   ),
                   op: [],
-                  val: None
+                  val: None,
+                  field: None
                 }
               )
             | None => unsupported(
@@ -312,6 +347,7 @@ export let externCalls = (xs, bnd: Boundary.WasmBnd, firstFn, firstGlobal) =>
                 },
                 params: x.params,
                 result: x.result,
+                field: x.field,
                 args: x.params
                   |> map(p => switch p {
                     | XRep(r) when Option.isSome(at) && jsParam(r) != r => toJsVal(

@@ -1,5 +1,8 @@
-import type { Expr, LamParam, TypeExpr } from "../ast/ast";
-import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
+import type { Expr, LamParam, Stmt, TypeExpr } from "../ast/ast";
+import type { BinderSym, Row, SpanAt, Ty, TypeAt } from "../infer/types";
+import type { Scheme } from "../infer/schemes";
+
+export type ExternFn = { name: string; scheme: Scheme; stmt: Stmt; tys: TypeAt[] };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -12,6 +15,7 @@ import {
   _Array_range,
   _List_concat,
   _Map_get,
+  _Map_has,
   _Option_exists,
   _Option_flatMap,
   _Option_mapOr,
@@ -38,6 +42,8 @@ import { spanKey, synSpan } from "../ast/spans";
 import { freeRefs, groupLambda, localGroup, withGroup } from "../ast/names";
 import { children, mapChildren } from "../ast/walk";
 import * as Types from "../infer/types";
+import * as Schemes from "../infer/schemes";
+import { indexed } from "./code";
 import { resultOf } from "./keys";
 import { refKey, unprelude } from "./mono";
 const ctorFields: (ty: Ty) => number = (ty: Ty) => {
@@ -592,3 +598,183 @@ export const selfTys: _Curry<[e: Expr, tyAt: Map<string, Ty>, given: Ty[]], Type
   3,
   selfTys$,
 );
+
+const externFn: (n: string) => string = (n: string) => `${n}$fn`;
+const renameExterns = (e: Expr, arities: Map<string, number>, free: Set<string>): Expr => {
+  const go: (a: Expr) => Expr = (x: Expr) => renameExterns(x, arities, free);
+  const at: (a: string, b: SpanAt, c: number) => Expr = _curry(
+    3,
+    (n: string, sp: SpanAt, count: number) =>
+      _Option_exists(
+        (k: number) => k !== count && _Set_has(refKey(n, sp), free),
+        _Map_get(n, arities),
+      )
+        ? Ast.ERef(externFn(n), sp)
+        : Ast.ERef(n, sp),
+  );
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name: n, span: sp } = $match;
+    return at(n, sp, 0);
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name: n, span: nsp },
+      args,
+      origin,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return Ast.ECall(at(n, nsp, length(args)), map(go, args), origin, sp);
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+    const {
+      left,
+      right: { name: n, span: nsp },
+      fast,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+    };
+    return Ast.EPipe(go(left), at(n, nsp, 1), fast, sp);
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.fn._tag === "ERef") {
+    const {
+      left,
+      right: {
+        fn: { name: n, span: nsp },
+        args,
+        origin,
+        span: csp,
+      },
+      fast,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+      };
+    };
+    return Ast.EPipe(
+      go(left),
+      Ast.ECall(at(n, nsp, length(args) + 1), map(go, args), origin, csp),
+      fast,
+      sp,
+    );
+  }
+  return mapChildren(e, go);
+};
+const externRefs$ = (e: Expr, arities: Map<string, number>): Expr => {
+  const free: Set<string> = _Set_fromArray(
+    map(
+      (r: [string, SpanAt]) => {
+        const [n, sp] = r;
+        return refKey(n, sp);
+      },
+      freeRefs(e, new Set<string>()),
+    ),
+  );
+  return renameExterns(e, arities, free);
+};
+/**
+ * `e` with a reference to a top-level function for each extern that it uses as a value or
+ * calls with too few arguments: an import has no closure. `arities` holds the externs
+ * that take arguments.
+ */
+export const externRefs: _Curry<[e: Expr, arities: Map<string, number>], Expr> = _curry(
+  2,
+  externRefs$,
+);
+const externFns$ = (
+  stmts: Stmt[],
+  values: Expr[],
+  arities: Map<string, number>,
+  env: Map<string, Scheme>,
+): ExternFn[] => {
+  const used: Set<string> = _Set_fromArray(
+    map(
+      (r: [string, SpanAt]) => {
+        const [n, ,] = r;
+        return n;
+      },
+      _Array_flatMap((v: Expr) => freeRefs(v, new Set<string>()), values),
+    ),
+  );
+  return _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    if ($match._tag === "SExtern") {
+      const { name: n, span: sp } = $match;
+      if (_Map_has(n, arities) && _Set_has(externFn(n), used)) {
+        const $match$ = _Map_get(n, env);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: sc } = $match$;
+            return [externFnOf(n, sc, sp)];
+          }
+          case "None": {
+            return [] as ExternFn[];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+    }
+    return [] as ExternFn[];
+  }, stmts);
+};
+/**
+ * The function of each extern that `values`, results of `externRefs`, refer to:
+ * `(a, b) => extern(a, b)`, with its scheme and the types of its nodes.
+ */
+export const externFns: _Curry<
+  [stmts: Stmt[], values: Expr[], arities: Map<string, number>, env: Map<string, Scheme>],
+  ExternFn[]
+> = _curry(4, externFns$);
+const externFnOf = (n: string, sc: Scheme, sp: SpanAt): ExternFn => {
+  const params: [number, Ty][] = indexed(paramsOfTy(sc.ty));
+  const name: (a: number) => string = (i) => `$a${show(i)}`;
+  const at: (a: number) => SpanAt = (k: number) => synSpan(sp, k);
+  return {
+    name: externFn(n),
+    scheme: sc,
+    stmt: Ast.SLet(
+      externFn(n),
+      sp,
+      None as Option<TypeExpr>,
+      Ast.ELambda(
+        map((ip: [number, Ty]) => {
+          const [i, ,] = ip;
+          return Ast.LPName(name(i), None as Option<TypeExpr>);
+        }, params),
+        Ast.ECall(
+          Ast.ERef(n, at(1)),
+          map((ip: [number, Ty]) => {
+            const [i, ,] = ip;
+            return Ast.ERef(name(i), at(3 + i));
+          }, params),
+          None as Option<string>,
+          at(2),
+        ),
+        at(0),
+      ),
+      false,
+      None as Option<string>,
+      sp,
+    ),
+    tys: concat(
+      [
+        { span: at(0), ty: sc.ty, sym: None as Option<BinderSym> },
+        { span: at(1), ty: sc.ty, sym: None as Option<BinderSym> },
+        { span: at(2), ty: resultOf(sc.ty), sym: None as Option<BinderSym> },
+      ],
+      map((ip: [number, Ty]) => {
+        const [i, ty] = ip;
+        return { span: at(3 + i), ty: ty, sym: None as Option<BinderSym> };
+      }, params),
+    ),
+  };
+};

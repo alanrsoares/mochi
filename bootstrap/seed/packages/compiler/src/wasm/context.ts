@@ -35,7 +35,8 @@ export type WasmXPos = { _tag: "XRep"; rep: WasmRep } | { _tag: "XUnit" } | { _t
  * An extern (ADR 0175): `call` is the 0x10 call of its import, or a
  * `struct.get`/`struct.set` on a record receiver (ADR 0216). `args` is the
  * code that converts each `XRep` argument to a JS value and `back` the code
- * that converts an `XRep` result back (ADR 0206).
+ * that converts an `XRep` result back (ADR 0206). `field` is the label of a `get` or
+ * `set` on a record that has a type variable, whose struct type is known at each call.
  */
 export type WasmExtern = {
   call: number[];
@@ -43,6 +44,7 @@ export type WasmExtern = {
   result: WasmXPos;
   args: number[][];
   back: number[];
+  field: Option<string>;
 };
 /**
  * The closures of one function used as a value: partial application `k`

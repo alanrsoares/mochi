@@ -499,7 +499,8 @@ const preludeRenames$ = (value: Expr, inScope: (a: string) => boolean): [string,
   );
   return _Array_flatMap((r: [string, SpanAt]) => {
     const [g, sp] = r;
-    return _Str_contains(".", g) ||
+    return g === "_" ||
+      _Str_contains(".", g) ||
       _Set_has(g, spaces) ||
       inScope(g) ||
       _Option_isSome(unprelude(g))
@@ -510,7 +511,8 @@ const preludeRenames$ = (value: Expr, inScope: (a: string) => boolean): [string,
 /**
  * The renames that give each free reference of `value` its prelude
  * spelling: a bare name that `inScope` does not bind and that is not the
- * namespace of a member reference, such as `Array` in `Array.length`.
+ * namespace of a member reference, such as `Array` in `Array.length`. The hole `_`
+ * of a pipe is not a name.
  */
 export const preludeRenames: _Curry<
   [value: Expr, inScope: (a: string) => boolean],

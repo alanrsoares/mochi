@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { checkGraph } from "@mochi/compiler/graph";
+import { buildWasmWith } from "@mochi/compiler/module";
+import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 
 // This package has no generated declarations, so the types are written here.
 type Cleanup = () => void;
@@ -25,17 +27,9 @@ type Web = {
   cell: <A>(value: A) => Cell<A>;
   change: <A>(at: Cell<A>, next: (value: A) => A) => void;
   onEvent: (target: EventTarget, name: string, run: (event: Event) => void) => Cleanup;
-  compileProgram: (
-    gl: object,
-    vertex: string,
-    fragment: string,
-  ) => { _tag: string; error?: string; value?: unknown };
-  setUniform: (gl: object, program: unknown, name: string, value: unknown) => void;
-  Vec2: (x: number, y: number) => unknown;
-  Vec3s: (xs: readonly number[]) => unknown;
 };
 
-const modules = ["dom", "clipboard", "storage", "location", "time", "canvas", "cell", "webgl"].map(
+const modules = ["dom", "clipboard", "storage", "location", "time", "canvas", "cell"].map(
   (name) => import(new URL(`../${name}.mochi`, import.meta.url).href),
 );
 const web: Web = Object.assign({}, ...(await Promise.all(modules)));
@@ -52,6 +46,33 @@ const put = (name: string, value: unknown): void => {
 afterEach(() => {
   for (const restore of undo.splice(0).reverse()) restore();
 });
+
+// The exports of `page.mochi`, a program that uses every module of the package.
+type Page = {
+  taken: () => string[];
+  start: (button: object) => Cleanup;
+  copy: (text: string) => Promise<{ _tag: string; value?: string }>;
+  paint: (gl: object, fragment: string) => string;
+  glowing: (gl: object) => { value?: (uniforms: object) => void };
+};
+
+const pageFile = new URL("./fixtures/page.mochi", import.meta.url);
+const pages: Record<"js" | "wasm", () => Promise<Page>> = {
+  js: () => import(pageFile.href),
+  wasm: async () => {
+    const built = buildWasmWith(pageFile.pathname, {
+      open: false,
+      runtime: true,
+      docs: false,
+      moduleExt: ".js",
+      strictEntry: false,
+    });
+    if (built._tag === "Err") throw new Error(built.error.map((e) => e.message).join("\n"));
+    const module = wasmModule(built.value);
+    return new WebAssembly.Instance(module, wasmImports(module)).exports as Page;
+  },
+};
+const backends = ["js", "wasm"] as const;
 
 test("a parameter of the address changes, and the other parts stay", () => {
   const calls: unknown[][] = [];
@@ -202,41 +223,94 @@ test("a cell keeps the newest state between events and frames", () => {
   expect(at.value).toEqual({ taps: 2, time: 16 });
 });
 
-test("a uniform goes to its place, and the text of a shader error comes back", () => {
-  const calls: unknown[][] = [];
-  const names = ["uHalf", "uRings[0]"];
-  const gl = {
-    ACTIVE_UNIFORMS: "count",
-    createShader: () => ({ source: "" }),
-    shaderSource: (shader: FakeShader, source: string) => {
-      shader.source = source;
-    },
-    compileShader: () => undefined,
-    getShaderParameter: (shader: FakeShader) => shader.source !== "wrong",
-    getShaderInfoLog: () => "ERROR: 0:1",
-    createProgram: () => ({}),
-    attachShader: () => undefined,
-    linkProgram: () => undefined,
-    getProgramParameter: (_: unknown, what: unknown) => (what === "count" ? names.length : true),
-    getActiveUniform: (_: unknown, i: number) => ({ name: names[i] }),
-    getUniformLocation: (_: unknown, name: string) => name,
-    uniform2f: (...args: unknown[]) => void calls.push(args),
-    uniform3fv: (...args: unknown[]) => void calls.push(args),
-  };
-  expect(web.compileProgram(gl, "vertex", "wrong")).toEqual({ _tag: "Err", error: "ERROR: 0:1" });
-  const made = web.compileProgram(gl, "vertex", "fragment");
-  web.setUniform(gl, made.value, "uHalf", web.Vec2(1, 2));
-  web.setUniform(gl, made.value, "uRings", web.Vec3s([1, 2, 3]));
-  web.setUniform(gl, made.value, "uNotUsed", web.Vec2(1, 2));
-  expect(calls).toEqual([
-    ["uHalf", 1, 2],
-    ["uRings[0]", [1, 2, 3]],
-  ]);
+test.each(backends)(
+  "a page uses the browser, and its cleanup ends all of it, on %s",
+  async (backend) => {
+    const page = await pages[backend]();
+    const { draw, waiting } = fakeFrames();
+    const ctx = {};
+    const canvas = { tagName: "CANVAS", getContext: () => ctx };
+    const doc = Object.assign(new EventTarget(), {
+      querySelectorAll: () => [{ textContent: "one" }, { textContent: "two" }],
+      getElementById: () => canvas,
+    });
+    const scheme = Object.assign(new EventTarget(), { matches: true });
+    put("document", doc);
+    put("matchMedia", () => scheme);
+    put("location", { search: "?code=a%2Bb" });
+    put("localStorage", { getItem: () => "night" });
+    const button = Object.assign(new EventTarget(), { textContent: "" });
+
+    const stop = page.start(button);
+    expect(page.taken()).toEqual(["one two", "dark true", "a+b", "night"]);
+    expect(ctx).toEqual({ fillStyle: "red" });
+    button.dispatchEvent(new Event("click"));
+    expect(button.textContent).toBe("clicked");
+
+    const events = () => {
+      doc.dispatchEvent(Object.assign(new Event("keydown"), { key: "W" }));
+      doc.dispatchEvent(new Event("paste"));
+      scheme.dispatchEvent(new Event("change"));
+      draw(16);
+    };
+    events();
+    expect(page.taken()).toEqual(["key w", "paste", "scheme", "frame 16"]);
+    await Bun.sleep(30);
+    const timed = page.taken();
+    expect(timed).toContain("late");
+    expect(timed).toContain("again");
+
+    stop();
+    events();
+    await Bun.sleep(20);
+    expect(waiting()).toBe(0);
+    expect(page.taken()).toEqual([]);
+  },
+);
+
+test.each(backends)("a page copies a text, or tells why it cannot, on %s", async (backend) => {
+  const { copy } = await pages[backend]();
+  put("navigator", { clipboard: { writeText: async () => undefined } });
+  expect(await copy("a")).toEqual({ _tag: "Ok", value: "copied" });
+  put("navigator", { clipboard: { writeText: () => Promise.reject(new Error("refused")) } });
+  expect(await copy("a")).toEqual({ _tag: "Ok", value: "refused" });
+  put("navigator", {});
+  expect((await copy("a")).value).not.toBe("copied");
 });
 
-type Glow = {
-  glow: (gl: object) => { value?: { setUniforms: (uniforms: object) => void } };
-};
+test.each(backends)(
+  "a uniform goes to its place, and the text of a shader error comes back, on %s",
+  async (backend) => {
+    const { paint } = await pages[backend]();
+    const calls: unknown[][] = [];
+    const names = ["uHalf", "uRings[0]"];
+    const gl = {
+      ACTIVE_UNIFORMS: 0x8b86,
+      createShader: () => ({ source: "" }),
+      shaderSource: (shader: FakeShader, source: string) => {
+        shader.source = source;
+      },
+      compileShader: () => undefined,
+      getShaderParameter: (shader: FakeShader) => shader.source !== "wrong",
+      getShaderInfoLog: () => "ERROR: 0:1",
+      createProgram: () => ({}),
+      attachShader: () => undefined,
+      linkProgram: () => undefined,
+      useProgram: () => undefined,
+      getProgramParameter: (_: unknown, what: unknown) => (what === 0x8b86 ? names.length : true),
+      getActiveUniform: (_: unknown, i: number) => ({ name: names[i] }),
+      getUniformLocation: (_: unknown, name: string) => name,
+      uniform2f: (...args: unknown[]) => void calls.push(args),
+      uniform3fv: (...args: unknown[]) => void calls.push(args),
+    };
+    expect(paint(gl, "wrong")).toBe("ERROR: 0:1");
+    expect(paint(gl, "fragment")).toBe("painted");
+    expect(calls).toEqual([
+      ["uHalf", 1, 2],
+      ["uRings[0]", [1, 2, 3]],
+    ]);
+  },
+);
 
 /** What WebGL tells about the uniforms of `glow.mochi`, and one of the vertex shader. */
 const active = [
@@ -257,83 +331,86 @@ const active = [
   ["uOrigin", 0x8b50, 1],
 ] as const;
 
-test("a program of a shader sets each uniform from its field, fills the arrays and binds the textures", async () => {
-  const { glow }: Glow = await import(new URL("./fixtures/glow.mochi", import.meta.url).href);
-  const calls: unknown[][] = [];
-  const sources: string[] = [];
-  const setter =
-    (width: number) =>
-    (...args: unknown[]) =>
-      void calls.push([width, ...args]);
-  const program = {};
-  const [front, back] = [{ image: "front" }, { image: "back" }];
-  const made = glow({
-    ACTIVE_UNIFORMS: "count",
-    SAMPLER_2D: 0x8b5e,
-    TEXTURE_2D: "2d",
-    TEXTURE0: 100,
-    FLOAT_VEC2: 0x8b50,
-    FLOAT_VEC3: 0x8b51,
-    FLOAT_VEC4: 0x8b52,
-    createShader: () => ({}),
-    shaderSource: (_: unknown, source: string) => void sources.push(source),
-    compileShader: () => undefined,
-    getShaderParameter: () => true,
-    createProgram: () => program,
-    attachShader: () => undefined,
-    linkProgram: () => undefined,
-    getProgramParameter: (_: unknown, what: unknown) => (what === "count" ? active.length : true),
-    getActiveUniform: (_: unknown, i: number) => {
-      const [name, type, size] = active[i]!;
-      return { name, type, size };
-    },
-    getUniformLocation: (_: unknown, name: string) => name,
-    useProgram: (used: unknown) => void calls.push(["use", used === program]),
-    activeTexture: (unit: number) => void calls.push(["unit", unit]),
-    bindTexture: (kind: string, texture: unknown) => void calls.push(["bind", kind, texture]),
-    uniform1i: (...args: unknown[]) => void calls.push(["uniform1i", ...args]),
-    uniform1fv: setter(1),
-    uniform2fv: setter(2),
-    uniform3fv: setter(3),
-    uniform4fv: setter(4),
-  });
-  expect(sources[1]).toStartWith("#version 300 es\n");
-  expect(sources[1]).toContain("uniform vec3 uRings[3];");
+test.each(backends)(
+  "a program of a shader sets each uniform from its field, fills the arrays and binds the textures, on %s",
+  async (backend) => {
+    const { glowing } = await pages[backend]();
+    const calls: unknown[][] = [];
+    const sources: string[] = [];
+    const setter =
+      (width: number) =>
+      (...args: unknown[]) =>
+        void calls.push([width, ...args]);
+    const program = {};
+    const [front, back] = [{ image: "front" }, { image: "back" }];
+    const made = glowing({
+      ACTIVE_UNIFORMS: 0x8b86,
+      SAMPLER_2D: 0x8b5e,
+      TEXTURE_2D: 0x0de1,
+      TEXTURE0: 100,
+      FLOAT_VEC2: 0x8b50,
+      FLOAT_VEC3: 0x8b51,
+      FLOAT_VEC4: 0x8b52,
+      createShader: () => ({}),
+      shaderSource: (_: unknown, source: string) => void sources.push(source),
+      compileShader: () => undefined,
+      getShaderParameter: () => true,
+      createProgram: () => program,
+      attachShader: () => undefined,
+      linkProgram: () => undefined,
+      getProgramParameter: (_: unknown, what: unknown) => (what === 0x8b86 ? active.length : true),
+      getActiveUniform: (_: unknown, i: number) => {
+        const [name, type, size] = active[i]!;
+        return { name, type, size };
+      },
+      getUniformLocation: (_: unknown, name: string) => name,
+      useProgram: (used: unknown) => void calls.push(["use", used === program]),
+      activeTexture: (unit: number) => void calls.push(["unit", unit]),
+      bindTexture: (kind: string, texture: unknown) => void calls.push(["bind", kind, texture]),
+      uniform1i: (...args: unknown[]) => void calls.push(["uniform1i", ...args]),
+      uniform1fv: setter(1),
+      uniform2fv: setter(2),
+      uniform3fv: setter(3),
+      uniform4fv: setter(4),
+    });
+    expect(sources[1]).toStartWith("#version 300 es\n");
+    expect(sources[1]).toContain("uniform vec3 uRings[3];");
 
-  made.value?.setUniforms({
-    uTime: 2,
-    uOn: true,
-    uSize: { x: 3, y: 4 },
-    uTint: { x: 0.1, y: 0.2, z: 0.3, w: 1 },
-    uLight: { pos: { x: 5, y: 6, z: 7 }, power: 8 },
-    uRings: [{ x: 1, y: 2, z: 3 }],
-    uPosts: [],
-    uLights: [{ pos: { x: 9, y: 9, z: 9 }, power: 4 }],
-    uFront: front,
-    uBack: back,
-  });
-  expect(calls).toEqual([
-    ["use", true],
-    [1, "uTime", [2]],
-    [1, "uOn", [1]],
-    [2, "uSize", [3, 4]],
-    [4, "uTint", [0.1, 0.2, 0.3, 1]],
-    [3, "uLight.pos", [5, 6, 7]],
-    [1, "uLight.power", [8]],
-    [3, "uRings[0]", [1, 2, 3, 0, 0, 0, 0, 0, 0]],
-    [1, "uPosts[0]", [0, 0, 0]],
-    [3, "uLights[0].pos", [9, 9, 9]],
-    [1, "uLights[0].power", [4]],
-    [3, "uLights[1].pos", [0, 0, 0]],
-    [1, "uLights[1].power", [0]],
-    ["unit", 100],
-    ["bind", "2d", front],
-    ["uniform1i", "uFront", 0],
-    ["unit", 101],
-    ["bind", "2d", back],
-    ["uniform1i", "uBack", 1],
-  ]);
-});
+    made.value?.({
+      uTime: 2,
+      uOn: true,
+      uSize: { x: 3, y: 4 },
+      uTint: { x: 0.1, y: 0.2, z: 0.3, w: 1 },
+      uLight: { pos: { x: 5, y: 6, z: 7 }, power: 8 },
+      uRings: [{ x: 1, y: 2, z: 3 }],
+      uPosts: [],
+      uLights: [{ pos: { x: 9, y: 9, z: 9 }, power: 4 }],
+      uFront: front,
+      uBack: back,
+    });
+    expect(calls).toEqual([
+      ["use", true],
+      [1, "uTime", [2]],
+      [1, "uOn", [1]],
+      [2, "uSize", [3, 4]],
+      [4, "uTint", [0.1, 0.2, 0.3, 1]],
+      [3, "uLight.pos", [5, 6, 7]],
+      [1, "uLight.power", [8]],
+      [3, "uRings[0]", [1, 2, 3, 0, 0, 0, 0, 0, 0]],
+      [1, "uPosts[0]", [0, 0, 0]],
+      [3, "uLights[0].pos", [9, 9, 9]],
+      [1, "uLights[0].power", [4]],
+      [3, "uLights[1].pos", [0, 0, 0]],
+      [1, "uLights[1].power", [0]],
+      ["unit", 100],
+      ["bind", 0x0de1, front],
+      ["uniform1i", "uFront", 0],
+      ["unit", 101],
+      ["bind", 0x0de1, back],
+      ["uniform1i", "uBack", 1],
+    ]);
+  },
+);
 
 const GLOW = "p.setUniforms({ uTime, uGlow: { x: 1, y: 2 } })";
 test.each([

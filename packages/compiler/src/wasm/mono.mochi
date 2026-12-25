@@ -231,7 +231,8 @@ export let unprelude = n =>
 
 /// The renames that give each free reference of `value` its prelude
 /// spelling: a bare name that `inScope` does not bind and that is not the
-/// namespace of a member reference, such as `Array` in `Array.length`.
+/// namespace of a member reference, such as `Array` in `Array.length`. The hole `_`
+/// of a pipe is not a name.
 export let preludeRenames = (value, inScope) =>
   let refs = freeRefs(value, Set.empty) in
   let spaces = Set.fromArray(
@@ -245,7 +246,7 @@ export let preludeRenames = (value, inScope) =>
     refs
       |> Array.flatMap(r =>
         let (g, sp) = r in
-          Str.contains(
+          g == "_" || Str.contains(
             ".",
             g
           ) || Set.has(g, spaces) || inScope(g) || Option.isSome(unprelude(g))

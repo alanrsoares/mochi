@@ -394,6 +394,7 @@ export const arraysSrc = _Str_join("\n", [
   'extern __wasm_hostPush : string -> string -> string = "mochi:host" "tasksPush"',
   'extern __wasm_hostAll : string -> string = "mochi:host" "taskAll"',
   'extern __wasm_hostRace : string -> string = "mochi:host" "taskRace"',
+  'extern __wasm_hostPromise : (() -> string) -> string = "mochi:host" "taskPromise"',
   "let __wasm_Task_of = x => (s: string) => Ok(x)",
   "let __wasm_Task_fail = e => (s: string) => Err(e)",
   "let __wasm_Task_map = (f, t) => (s: string) => switch t(s) { | Ok(x) => Ok(f(x)) | Err(e) => Err(e) }",
@@ -411,6 +412,7 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Task_all = ts => (s: string) => __wasm_Task_await(__wasm_hostAll(__wasm_Task_jsAll(ts)), s)",
   "let __wasm_Task_race = ts => (s: string) => __wasm_Task_await(__wasm_hostRace(__wasm_Task_jsAll(ts)), s)",
   "let __wasm_Task_traverse = (f, xs) => __wasm_Task_all(__wasm_map(f, xs))",
+  "let __wasm_Task_fromPromise = f => (s: string) => __wasm_Task_await(__wasm_hostPromise(f), s)",
   "let __wasm_Task_fromJs = th => (s: string) => __wasm_Task_await(th, s)",
 ]);
 /**
@@ -637,6 +639,7 @@ export const taskMembers = [
   "all",
   "race",
   "traverse",
+  "fromPromise",
   "fromJs",
 ];
 /**
