@@ -7,6 +7,8 @@ import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import { unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
+import { collapseLambda } from "./lam-params.mochi"
+import { foldsNative } from "./loops.mochi"
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern.mochi"
 import { hook1 } from "./gen-ctx.mochi"
 
@@ -125,10 +127,11 @@ export type CallForm =
   /// last value is the helper for the fields that are not `prim`.
   | CfRecord(string, Ast.Expr, Ast.Expr, [Hooks.EqField], (string, string))
   | CfNot(Ast.Expr)
-  /// A fold that owns its `Map`, `Set` or array (ADR 0254, 0262), as the native
-  /// `reduce`: the callback's parameters, body and span, the start value, the
-  /// array, and the helper that marks a `Map` or `Set` result.
-  | CfFold([Ast.LamParam], Ast.Expr, Ast.Span, Ast.Expr, Ast.Expr, Option<(string, string)>)
+  /// The native method of an array, which gives its callback all the arguments
+  /// at once (ADR 0287): the method, the callback's parameters, body and span, the
+  /// other arguments, the array, and the helper that marks a `Map` or `Set` that
+  /// a fold built (ADR 0254).
+  | CfWalk(string, [Ast.LamParam], Ast.Expr, Ast.Span, [Ast.Expr], Ast.Expr, Option<(string, string)>)
   /// A read of one character in a loop that scans a string (ADR 0255): the
   /// native method, the absent value, the index and the string.
   | CfChar(string, string, Ast.Expr, Ast.Expr)
@@ -186,11 +189,12 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
     !(ctx->isPreludeCall(fn, origin))
       ? CfPlain
       : switch (fn, args) {
-        | (Ast.ERef("@fold", _), [Ast.ELambda(ps, body, sp), init, xs]) => CfFold(
+        | (Ast.ERef("@fold", _), [Ast.ELambda(ps, body, sp), init, xs]) => CfWalk(
+            "reduce",
             ps,
             body,
             sp,
-            init,
+            [init],
             xs,
             // Only a large `Map` or `Set` has a trie to keep.
             switch init {
@@ -242,16 +246,44 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
             | Some(op) => CfInfix(op, left, right)
             | None => helper
           }
-        | _ => helper
+        | _ => ctx->walkForm(fn, args) |> Option.unwrapOr(helper)
       }
 
+/// The prelude helper that `fn` names, when the output carries its own helpers.
+let ownHelper = (ctx: Gen.GCtx, fn) =>
+  let name = switch fn {
+    | Ast.ERef(name, _) => Set.has(name, ctx.userNames) ? None : Some(name)
+    | Ast.EField(target, name, _, _) => switch ctx->fieldForm(target, name) {
+        | FfRuntime(rt) => Some(rt)
+        | _ => None
+      }
+    | _ => None
+  } in
+    switch name {
+      | Some(n) when Map.has(n, ctx.helperDefs) => Some(n)
+      | _ => None
+    }
+
 /// The raw twin of the prelude helper that `fn` names.
-export let calleeTwin = (ctx: Gen.GCtx, fn, argc) => switch fn {
-  | Ast.ERef(name, _) => Set.has(name, ctx.userNames)
-      ? None
-      : ctx->helperTwin(name, argc)
-  | Ast.EField(target, name, _, _) => switch ctx->fieldForm(target, name) {
-      | FfRuntime(rt) => ctx->helperTwin(rt, argc)
+export let calleeTwin = (ctx: Gen.GCtx, fn, argc) =>
+  ctx->ownHelper(fn) |> Option.flatMap(name => ctx->helperTwin(name, argc))
+
+/// Does the lambda take exactly two arguments? `collapseLambda` joins `a => x => …`.
+let takesTwo = (params, body) =>
+  let (cparams, _, fills) = collapseLambda(params, body) in
+    Array.length(cparams) == 2 && Array.length(fills) == 0
+
+/// `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters, as the
+/// native method. The helper calls `f(acc)(x)`, so it needs `_curry`, and the native
+/// method does not. TypeScript output calls the helper (ADR 0287).
+let walkForm = (ctx: Gen.GCtx, fn, args) => switch args {
+  | [Ast.ELambda(ps, body, sp), ...rest] => switch (ctx->ownHelper(fn), rest) {
+      | (Some("reduce"), [init, xs]) when foldsNative({ ns: ctx.ns, prim: ctx.primOperand }, init, xs) && takesTwo(ps, body) => Some(
+          CfWalk("reduce", ps, body, sp, [init], xs, None)
+        )
+      | (Some("_Array_mapIndexed"), [xs]) when takesTwo(ps, body) => Some(
+          CfWalk("map", ps, body, sp, [], xs, None)
+        )
       | _ => None
     }
   | _ => None
@@ -290,11 +322,14 @@ export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
   fast || hasPipeHole(right)
     ? PfCall(pipeAsCall(left, right, fast, sp))
     : switch right {
-      | Ast.ECall(fn, args, origin, _) => ctx.flattenPipe || (origin == None && Option.isSome(
-          ctx->twinName(fn, Array.length(args) + 1)
-        ))
-          ? PfFlat(fn, Array.append(left, args))
-          : PfApply
+      | Ast.ECall(fn, args, origin, _) => let all = Array.append(left, args) in
+          Option.isSome(ctx->walkForm(fn, all))
+            ? PfCall(Ast.ECall(fn, all, origin, sp))
+            : ctx.flattenPipe || (origin == None && Option.isSome(
+              ctx->twinName(fn, Array.length(all))
+            ))
+            ? PfFlat(fn, all)
+            : PfApply
       | _ => PfApply
     }
 

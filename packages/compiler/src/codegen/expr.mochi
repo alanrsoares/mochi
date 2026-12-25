@@ -43,7 +43,6 @@ import {
   callForm,
   CfAt,
   CfChar,
-  CfFold,
   CfHas,
   CfHelper,
   CfInfix,
@@ -51,6 +50,7 @@ import {
   CfPlain,
   CfRecord,
   CfTagTest,
+  CfWalk,
   curries,
   endsInMatch,
   FfEmpty,
@@ -201,15 +201,16 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
           eqName
         )
       | CfNot(operand) => "!(${ctx->genExpr(operand)})"
-      | CfFold(ps, body, sp, init, xs, built) => let (arrow, _) = ctx->genArrow(
+      | CfWalk(method, ps, body, sp, rest, xs, built) => let (arrow, _) = ctx->genArrow(
           ps,
           body,
           sp,
           ""
         ) in
-        let fold = "${ctx->genMember(xs)}.reduce(${arrow}, ${ctx->genExpr(init)})" in
+        let given = [arrow, ...rest |> map(a => ctx->genExpr(a))] in
+        let walk = "${ctx->genMember(xs)}.${method}(${Str.join(", ", given)})" in
           built
-            |> Option.mapOr(fold, b => let (name, _) = b in "${name}(${fold})")
+            |> Option.mapOr(walk, b => let (name, _) = b in "${name}(${walk})")
       | CfChar(method, absent, index, text) => let i = ctx->genExpr(index) in
         let s = ctx->genMember(text) in
           "(${ctx->genInBounds(i, s)} ? ${s}.${method}(${i}) : ${absent})"

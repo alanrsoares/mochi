@@ -1,0 +1,189 @@
+// `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters print as the
+// native method of the array, with no `_curry` (ADR 0287).
+import { array, assertEq, check, int, test, testEach } from "@mochi/test"
+import { has, js, lacks, program, ts, valueOf } from "./support.mochi"
+
+testEach("a lambda that gets all its arguments goes to the native method", [
+  {
+    label: "a call",
+    src: "let f = (xs: Array<number>) => Array.reduce((acc, x) => acc + x, 0, xs)",
+    want: "xs.reduce((acc, x) => (acc + x), 0)"
+  },
+  {
+    label: "a pipe",
+    src: "let f = (xs: Array<number>) => xs |> Array.reduce((acc, x) => acc + x, 0)",
+    want: "xs.reduce((acc, x) => (acc + x), 0)"
+  },
+  {
+    label: "the short name",
+    src: "let f = (xs: Array<number>) => xs |> reduce((acc, x) => acc + x, 0)",
+    want: "xs.reduce((acc, x) => (acc + x), 0)"
+  },
+  {
+    label: "a curried lambda",
+    src: "let f = (xs: Array<number>) => Array.reduce(acc => x => acc + x, 0, xs)",
+    want: "xs.reduce((acc, x) => (acc + x), 0)"
+  },
+  {
+    label: "mapIndexed",
+    src: "let f = (xs: Array<number>) => Array.mapIndexed((x, i) => x * i, xs)",
+    want: "xs.map((x, i) => (x * i))"
+  },
+  {
+    label: "mapIndexed in a pipe",
+    src: "let f = (xs: Array<number>) => xs |> Array.mapIndexed((x, i) => x * i)",
+    want: "xs.map((x, i) => (x * i))"
+  },
+  {
+    label: "an array that is a call, with a literal start value",
+    src: "let f = (n: number) => Array.range(0, n) |> Array.reduce((acc, x) => acc + x, 0)",
+    want: "_Array_range$(0, n).reduce((acc, x) => (acc + x), 0)"
+  },
+  {
+    label: "an array that is an operator",
+    src: "let f = (n: number) => (n > 0 ? [n] : []) |> Array.reduce((acc, x) => acc + x, 0)",
+    want: "((n > 0) ? [n] : []).reduce((acc, x) => (acc + x), 0)"
+  }
+], c => {
+  has(c.want, program(c.src));
+  lacks("_curry", program(c.src))
+})
+
+// The body of the arrow is a tail, so a `switch` there needs no helper (ADR 0259).
+testEach("a module does not define a helper that its callbacks do not call", [
+  {
+    label: "a fold",
+    src: "let f = (xs: Array<Option<number>>) => xs |> Array.reduce((acc, x) => switch x { | Some(n) => acc + n | None => acc }, 0)",
+    unused: "_Option_match"
+  },
+  {
+    label: "a fold that writes in place",
+    src: "let f = (xs: Array<Option<number>>) => xs |> Array.reduce((acc, x) => switch x { | Some(n) => Set.add(n, acc) | None => acc }, Set.empty)",
+    unused: "_Option_match"
+  },
+  {
+    label: "mapIndexed",
+    src: "let f = (xs: Array<Option<number>>) => xs |> Array.mapIndexed((x, i) => switch x { | Some(n) => n | None => i })",
+    unused: "_Option_match"
+  },
+  {
+    label: "a curried lambda that gives a function",
+    src: "let r = ([(y: number) => y] |> Array.reduce(acc => f => f, (x: number) => x))(3)",
+    unused: "_curry"
+  }
+], c => lacks(c.unused, program(c.src)))
+
+// The native method makes tsc check the callback, and an item of a string union has
+// the type `string` in a lambda (`arrayCallbacks` in ts-emit-tsc.spec.ts).
+testEach("helpers from outside the module keep their names", [
+  {
+    src: "let f = (xs: Array<number>) => Array.reduce((acc, x) => acc + x, 0, xs)",
+    want: "reduce(_curry(2, "
+  },
+  {
+    src: "let f = (xs: Array<number>) => Array.mapIndexed((x, i) => x * i, xs)",
+    want: "_Array_mapIndexed(_curry(2, "
+  }
+], c => {
+  has(c.want, js(c.src));
+  has(c.want, ts(c.src))
+})
+
+testEach("another callback keeps the helper", [
+  {
+    label: "a name",
+    src: "let step = (acc: number, x: number) => acc - x\nlet r = Array.reduce(step, 9, [1, 2])",
+    want: 6
+  },
+  {
+    label: "one parameter, and the body gives a function",
+    src: "let step = (acc: number) => (x: number) => acc - x\nlet r = Array.reduce(acc => step(acc), 9, [1, 2])",
+    want: 6
+  },
+  {
+    label: "a block that gives a function",
+    src: "let r = Array.reduce(acc => { let k = acc * 2; x => k - x }, 9, [1, 2])",
+    want: 32
+  },
+  {
+    label: "three parameters",
+    src: "let r = Array.reduce((f, x) => y => f(y) + x, y => y, [1, 2])(10)",
+    want: 13
+  },
+  {
+    label: "a partial call",
+    src: "let sum = Array.reduce((acc, x) => acc + x, 0)\nlet r = sum([1, 2]) + sum([3])",
+    want: 6
+  },
+  {
+    label: "mapIndexed with a function in the result",
+    src: "let r = Array.reduce(add, 0, Array.mapIndexed(x => add(x), [5, 5]))",
+    want: 11
+  },
+  {
+    label: "a reduce of the module",
+    src: "let reduce = (f, a: number, b: number) => f(a, b) * 100\nlet r = reduce((x, y) => x + y, 1, 2)",
+    want: 300
+  },
+  {
+    label: "a parameter with the name reduce",
+    src: "let go = reduce => reduce((x, y) => x + y, 1, 2)\nlet r = go((f, a, b) => f(a, b) * 100)",
+    want: 300
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+testEach("the start value and the array keep their order", [
+  {
+    label: "two calls",
+    src: "let f = (init, source) => Array.reduce((acc, x: number) => acc + x, init(), source())",
+    want: "reduce$(_curry(2, (acc, x) => (acc + x)), init(), source())"
+  },
+  {
+    label: "a field and a call",
+    src: "let f = (o: { n: number }, source) => Array.reduce((acc, x: number) => acc + x, o.n, source())",
+    want: "reduce$(_curry(2, (acc, x) => (acc + x)), o.n, source())"
+  }
+], c => has(c.want, program(c.src)))
+
+let digits = (acc: number, x: number) => (acc * 31 + x) % 1000003
+
+check("a lambda and a name give the same fold", array(
+  int
+), xs =>
+  assertEq(
+    Array.reduce(digits, 7, xs),
+    Array.reduce((acc, x) => (acc * 31 + x) % 1000003, 7, xs)
+  ))
+
+let place = (x: number, i: number) => (i, x)
+
+check("a lambda and a name give the same map", array(
+  int
+), xs =>
+  assertEq(Array.mapIndexed(place, xs), Array.mapIndexed((x, i) => (i, x), xs)))
+
+test("a callback sees the state of its own step", () =>
+  let reads = [1, 2, 3] |> Array.reduce((fs, x) => fs ++ [() => x], []) in
+    assertEq([1, 2, 3], reads |> map(f => f())))
+
+test("a callback takes tuples and records apart", () => {
+  assertEq(
+    14,
+    [(1, 2), (3, 4)] |> Array.reduce((acc, (a, b)) => acc + a * b, 0)
+  );
+  assertEq(
+    [3, 5],
+    [{ a: 3, b: 1 }, { a: 4, b: 1 }]
+      |> Array.mapIndexed(({ a, b }, i) => a + b * i)
+  )
+})
+
+test("a fold in a fold", () =>
+  assertEq(
+    21,
+    [[1, 2], [], [3, 4, 5, 6]]
+      |> Array.reduce(
+        (sum, xs) => Array.reduce((acc, x) => acc + x, sum, xs),
+        0
+      )
+  ))

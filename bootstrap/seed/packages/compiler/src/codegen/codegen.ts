@@ -16,7 +16,6 @@ import {
   _Map_keys,
   _Map_set,
   _Option_isSome,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,

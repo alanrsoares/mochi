@@ -314,6 +314,28 @@ let run = (words: Array<string>) => count(words, 0, Map.empty)`,
     batch: 4,
   },
   {
+    name: "reduce-lambda",
+    title: "Sum a field with reduce",
+    size: "2,000 records",
+    source: `type Point = { x: number, y: number }
+let run = (points: Array<Point>) => points |> Array.reduce((sum, p) => sum + p.x, 0)`,
+    javascript: "const run = points => points.reduce((sum, p) => sum + p.x, 0);",
+    input: "Array.from({ length: 2000 }, (_, i) => ({ x: i % 97, y: i }))",
+    expected: "input.map((p) => p.x).reduce((a, b) => a + b, 0)",
+    batch: 16,
+  },
+  {
+    name: "map-indexed",
+    title: "Map with the index",
+    size: "2,000 records",
+    source: `type Point = { x: number, y: number }
+let run = (points: Array<Point>) => points |> Array.mapIndexed((p, i) => p.x * i)`,
+    javascript: "const run = points => points.map((p, i) => p.x * i);",
+    input: "Array.from({ length: 2000 }, (_, i) => ({ x: i % 97, y: i }))",
+    expected: "Array.from({ length: 2000 }, (_, i) => (i % 97) * i)",
+    batch: 16,
+  },
+  {
     name: "record-equality",
     title: "Compare records with ==",
     size: "20,000 comparisons",

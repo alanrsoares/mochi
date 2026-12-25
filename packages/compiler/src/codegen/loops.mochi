@@ -1229,6 +1229,8 @@ let nextArray = (own: Own, held, e) => switch appendOf(own, e) {
   | _ => None
 }
 
+let isSpread = item => switch item { | Ast.SESpread(_) => true | _ => false }
+
 // Has `e` no effect and no result that an effect can change?
 let isStill = e => switch e {
   | Ast.ERef(_, _) => true
@@ -1237,9 +1239,11 @@ let isStill = e => switch e {
   | Ast.ENum(_, _, _) => true
   | Ast.EBool(_, _) => true
   | Ast.EStr(_, _) => true
-  | Ast.EArr(_, _) => allOf(isStill, children(e))
+  | Ast.EArr(items, _) =>
+    // A spread copies what its value holds at that moment.
+    !someOf(isSpread, items) && allOf(isStill, children(e))
   | Ast.ETuple(_, _) => allOf(isStill, children(e))
-  | Ast.ERecord(_, _, _) => allOf(isStill, children(e))
+  | Ast.ERecord(_, None, _) => allOf(isStill, children(e))
   | _ => false
 }
 
@@ -1257,9 +1261,13 @@ let ownPaths = init => switch init {
 
 let pathsIn = (name, e) => ownPaths(e) |> map(p => [name, ...p])
 
+/// Can a fold read its array before its start value, as the native `reduce` does?
+/// One of the two has to be still.
+export let foldsNative = (own: Own, init, xs) =>
+  isStill(init) || isStill(xs) || isEmptyColl(own, init)
+
 // `Array.reduce` whose callback writes in place to each collection that the start
-// value owns. The native form reads the array before the start value, so one of
-// the two has to be still.
+// value owns.
 let ownFold = (own, e) => switch flatPipe(e) {
   | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], origin, sp) when helperOf(own, fn) == "reduce" => let paths = isEmptyColl(
       own,
@@ -1281,9 +1289,7 @@ let ownFold = (own, e) => switch flatPipe(e) {
       ) in
       owned
         ? Ast.ECall(
-          isStill(init) || isStill(xs) || isEmptyColl(own, init)
-            ? Ast.ERef(foldMark, sp)
-            : fn,
+          foldsNative(own, init, xs) ? Ast.ERef(foldMark, sp) : fn,
           [Ast.ELambda([p, q], next, lsp), init, xs],
           origin,
           sp

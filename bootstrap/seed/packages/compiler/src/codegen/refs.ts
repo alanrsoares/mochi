@@ -68,7 +68,7 @@ import {
   bindTwin,
   calleeTwin,
   callForm,
-  CfFold,
+  CfWalk,
   CfHelper,
   CfPlain,
   CfRecord,
@@ -236,6 +236,24 @@ const scrutineeRefs = (
   );
   return exprRefs$(ctx, read, acc);
 };
+/**
+ * `exprRefs` for the arrow of a lambda, without a `_curry` around it. The body is a
+ * tail.
+ */
+const lambdaRefs = (ctx: GCtx, params: LamParam[], body: Expr, acc: Set<string>): Set<string> =>
+  (([, cbody, fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) => {
+    const defaults: Expr[] = _Array_flatMap(
+      (g: { labs: LamParam[]; labVar: string }) => paramDefaults(g.labs),
+      fills,
+    );
+    const filled: Set<string> = someOf(
+      (g: { labs: LamParam[]; labVar: string }) => someOf(isOptionLabel, g.labs),
+      fills,
+    )
+      ? _Set_add("_opt", acc)
+      : acc;
+    return tailRefs(ctx, cbody, refsOf(ctx, defaults, filled));
+  })(collapseLambda(params, body));
 const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = e;
   switch ($match._tag) {
@@ -257,63 +275,43 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ECall": {
       const { fn, args, origin } = $match;
-      const form: CallForm = callForm(ctx, fn, args, origin);
-      return refsOf(
-        ctx,
-        ((_v) =>
-          _v._tag === "CfFold" ? (({ _1: body, _3: init, _4: xs }) => [body, init, xs])(_v) : args)(
-          form,
-        ),
-        ((_v) =>
-          _v._tag === "CfFold"
-            ? (({ _5: built }) => withHelper(built, acc))(_v)
-            : _v._tag === "CfHelper"
-              ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
-              : _v._tag === "CfRecord"
-                ? (({ _3: fields, _4: [, ref] }) =>
-                    someOf((f: EqField) => !f.prim, fields) ? _Set_add(ref, acc) : acc)(
-                    _v as Extract<CallForm, { _tag: "CfRecord" }>,
-                  )
-                : _v._tag === "CfPlain"
-                  ? _Option_isSome(origin)
-                    ? exprRefs$(ctx, fn, acc)
-                    : calleeRefs(ctx, fn, length(args), acc)
-                  : acc)(form),
-      );
+      const $match$ = callForm(ctx, fn, args, origin);
+      switch ($match$._tag) {
+        case "CfWalk": {
+          const { _1: params, _2: body, _4: rest, _5: xs, _6: built } = $match$;
+          return refsOf(ctx, [...rest, xs], lambdaRefs(ctx, params, body, withHelper(built, acc)));
+        }
+        default: {
+          const form = $match$;
+          return refsOf(
+            ctx,
+            args,
+            ((_v) =>
+              _v._tag === "CfHelper"
+                ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
+                : _v._tag === "CfRecord"
+                  ? (({ _3: fields, _4: [, ref] }) =>
+                      someOf((f: EqField) => !f.prim, fields) ? _Set_add(ref, acc) : acc)(
+                      _v as Extract<CallForm, { _tag: "CfRecord" }>,
+                    )
+                  : _v._tag === "CfPlain"
+                    ? _Option_isSome(origin)
+                      ? exprRefs$(ctx, fn, acc)
+                      : calleeRefs(ctx, fn, length(args), acc)
+                    : acc)(form),
+          );
+        }
+      }
     }
     case "ELambda": {
       const { params, body, span: sp } = $match;
-      return (([cparams, cbody, fills]: [
-        LamParam[],
-        Expr,
-        { labVar: string; labs: LamParam[] }[],
-      ]) => {
-        const defaults: Expr[] = _Array_flatMap(
-          (g: { labs: LamParam[]; labVar: string }) => paramDefaults(g.labs),
-          fills,
-        );
-        return tailRefs(
+      return (([cparams, , ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+        lambdaRefs(
           ctx,
-          cbody,
-          refsOf(
-            ctx,
-            defaults,
-            reduce(
-              _curry(2, (names: Set<string>, name: string) => _Set_add(name, names)),
-              acc,
-              [
-                ...(curries(ctx, length(cparams), sp) ? ["_curry"] : ([] as string[])),
-                ...(someOf(
-                  (g: { labs: LamParam[]; labVar: string }) => someOf(isOptionLabel, g.labs),
-                  fills,
-                )
-                  ? ["_opt"]
-                  : ([] as string[])),
-              ],
-            ),
-          ),
-        );
-      })(collapseLambda(params, body));
+          params,
+          body,
+          curries(ctx, length(cparams), sp) ? _Set_add("_curry", acc) : acc,
+        ))(collapseLambda(params, body));
     }
     case "ELetIn": {
       const { value, body } = $match;

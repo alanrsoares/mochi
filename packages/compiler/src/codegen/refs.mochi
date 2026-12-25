@@ -11,7 +11,7 @@ import {
   bindTwin,
   calleeTwin,
   callForm,
-  CfFold,
+  CfWalk,
   CfHelper,
   CfPlain,
   CfRecord,
@@ -104,6 +104,17 @@ let scrutineeRefs = (ctx: Gen.GCtx, scrutinee, arms, acc) =>
     |> Option.mapOr(scrutinee, f => f.target) in
     ctx->exprRefs(read, acc)
 
+/// `exprRefs` for the arrow of a lambda, without a `_curry` around it. The body is a
+/// tail.
+let lambdaRefs = (ctx: Gen.GCtx, params, body, acc) =>
+  let (_, cbody, fills) = collapseLambda(params, body) in
+  // A labeled default is emitted inside the body, so its refs count too.
+  let defaults = fills |> Array.flatMap(g => paramDefaults(g.labs)) in
+  let filled = someOf(g => someOf(isOptionLabel, g.labs), fills)
+    ? Set.add("_opt", acc)
+    : acc in
+    ctx->tailRefs(cbody, ctx->refsOf(defaults, filled))
+
 /// `acc` with every name that the emitted form of `e` refers to: source names,
 /// prelude helpers, aliased helpers (`aliasedHelpers`) and `matchLib`. Coarse:
 /// a locally shadowed use counts too. It is only consulted against prelude
@@ -114,46 +125,38 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.add(name, acc)
-  | Ast.ECall(fn, args, origin, _) => let form = ctx->callForm(
-      fn,
-      args,
-      origin
-    ) in
-      ctx->refsOf(
-        switch form {
-          | CfFold(_, body, _, init, xs, _) => [body, init, xs]
-          | _ => args
-        },
-        switch form {
-          | CfFold(_, _, _, _, _, built) => withHelper(built, acc)
-          | CfHelper(_, ref) => Set.add(ref, acc)
-          | CfRecord(_, _, _, fields, (_, ref)) => someOf(f => !f.prim, fields)
-              ? Set.add(ref, acc)
-              : acc
-          | CfPlain =>
-            // JSX calls (`origin`) go through `tsxCall`, which names the binding.
-            Option.isSome(origin)
-              ? ctx->exprRefs(fn, acc)
-              : ctx->calleeRefs(fn, Array.length(args), acc)
-          | _ => acc
-        }
-      )
-  | Ast.ELambda(params, body, sp) => let (cparams, cbody, fills) = collapseLambda(
+  | Ast.ECall(fn, args, origin, _) => switch ctx->callForm(fn, args, origin) {
+      | CfWalk(_, params, body, _, rest, xs, built) => ctx->refsOf(
+          [...rest, xs],
+          ctx->lambdaRefs(params, body, withHelper(built, acc))
+        )
+      | form => ctx->refsOf(
+          args,
+          switch form {
+            | CfHelper(_, ref) => Set.add(ref, acc)
+            | CfRecord(_, _, _, fields, (_, ref)) => someOf(
+                f => !f.prim,
+                fields
+              )
+                ? Set.add(ref, acc)
+                : acc
+            | CfPlain =>
+              // JSX calls (`origin`) go through `tsxCall`, which names the binding.
+              Option.isSome(origin)
+                ? ctx->exprRefs(fn, acc)
+                : ctx->calleeRefs(fn, Array.length(args), acc)
+            | _ => acc
+          }
+        )
+    }
+  | Ast.ELambda(params, body, sp) => let (cparams, _, _) = collapseLambda(
       params,
       body
     ) in
-    // A labeled default is emitted inside the body, so its refs count too.
-    let defaults = fills |> Array.flatMap(g => paramDefaults(g.labs)) in
-      ctx->tailRefs(
-        cbody,
-        ctx->refsOf(
-          defaults,
-          [
-            ...ctx->curries(Array.length(cparams), sp) ? ["_curry"] : [],
-            ...someOf(g => someOf(isOptionLabel, g.labs), fills) ? ["_opt"] : []
-          ]
-            |> Array.reduce((names, name) => Set.add(name, names), acc)
-        )
+      ctx->lambdaRefs(
+        params,
+        body,
+        ctx->curries(Array.length(cparams), sp) ? Set.add("_curry", acc) : acc
       )
   | Ast.ELetIn(_, _, _, value, body, _) => ctx->tailRefs(
       body,

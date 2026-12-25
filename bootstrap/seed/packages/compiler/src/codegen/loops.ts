@@ -2276,40 +2276,48 @@ const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr>
   }
   return None as Option<Expr>;
 };
-const isStill: (e: Expr) => boolean = (e: Expr) => {
-  const $match = e;
+const isSpread: (item: SeqElem) => boolean = (item: SeqElem) => {
+  const $match = item;
   switch ($match._tag) {
-    case "ERef": {
+    case "SESpread": {
       return true;
-    }
-    case "ELambda": {
-      return true;
-    }
-    case "EUnit": {
-      return true;
-    }
-    case "ENum": {
-      return true;
-    }
-    case "EBool": {
-      return true;
-    }
-    case "EStr": {
-      return true;
-    }
-    case "EArr": {
-      return allOf(isStill, children(e));
-    }
-    case "ETuple": {
-      return allOf(isStill, children(e));
-    }
-    case "ERecord": {
-      return allOf(isStill, children(e));
     }
     default: {
       return false;
     }
   }
+};
+const isStill: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    return true;
+  }
+  if ($match._tag === "ELambda") {
+    return true;
+  }
+  if ($match._tag === "EUnit") {
+    return true;
+  }
+  if ($match._tag === "ENum") {
+    return true;
+  }
+  if ($match._tag === "EBool") {
+    return true;
+  }
+  if ($match._tag === "EStr") {
+    return true;
+  }
+  if ($match._tag === "EArr") {
+    const { elements: items } = $match;
+    return !someOf(isSpread, items) && allOf(isStill, children(e));
+  }
+  if ($match._tag === "ETuple") {
+    return allOf(isStill, children(e));
+  }
+  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
+    return allOf(isStill, children(e));
+  }
+  return false;
 };
 const ownPaths: (init: Expr) => string[][] = (init: Expr) => {
   const $match = init;
@@ -2336,6 +2344,16 @@ const ownPaths: (init: Expr) => string[][] = (init: Expr) => {
 };
 const pathsIn = (name: string, e: Expr): string[][] =>
   map((p: string[]) => [name, ...p], ownPaths(e));
+const foldsNative$ = (own: Own, init: Expr, xs: Expr): boolean =>
+  isStill(init) || isStill(xs) || isEmptyColl(own, init);
+/**
+ * Can a fold read its array before its start value, as the native `reduce` does?
+ * One of the two has to be still.
+ */
+export const foldsNative: _Curry<[own: Own, init: Expr, xs: Expr], boolean> = _curry(
+  3,
+  foldsNative$,
+);
 const ownFold = (own: Own, e: Expr): Expr => {
   const $match = flatPipe(e);
   if (
@@ -2369,7 +2387,7 @@ const ownFold = (own: Own, e: Expr): Expr => {
       return (([next, owned]: [Expr, boolean]) =>
         owned
           ? Ast.ECall(
-              isStill(init) || isStill(xs) || isEmptyColl(own, init) ? Ast.ERef(foldMark, sp) : fn,
+              foldsNative$(own, init, xs) ? Ast.ERef(foldMark, sp) : fn,
               [Ast.ELambda([p, q], next, lsp), init, xs],
               origin,
               sp,
