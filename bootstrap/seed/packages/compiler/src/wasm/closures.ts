@@ -9,7 +9,8 @@ import type { WasmFn, WasmPap } from "./context";
 /**
  * One partial application of `f` to its first `k` arguments (ADR 0168): the
  * struct type (a final subtype of the remaining arrow's closure struct that
- * adds those arguments), and the stub that takes argument `k + 1`.
+ * adds those arguments), and the stub that takes argument `k + 1`. `held` is
+ * whether one closure serves every use of `f` as a value (ADR 0296).
  */
 export type WasmStub = {
   name: string;
@@ -18,6 +19,7 @@ export type WasmStub = {
   k: number;
   env: number;
   arrow: WasmArrow;
+  held: boolean;
 };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -36,6 +38,7 @@ import {
   _Option_flatMap,
   _Option_mapOr,
   _Option_match,
+  _Str_contains,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -49,6 +52,7 @@ import {
   _tuple,
   compare,
   concat,
+  eq,
   filter,
   length,
   map,
@@ -235,6 +239,10 @@ export const stubsOf: <A>(
                     k: k,
                     env: envBase + at + k,
                     arrow: arrow,
+                    held:
+                      k === 0 &&
+                      eq(_Map_get(f.name, fewest), Some(-1) as Option<number>) &&
+                      !_Str_contains("#lam", f.name),
                   };
                 }, indexed(arrows)),
               ),
@@ -276,8 +284,31 @@ export const stubFns: (stubs: WasmStub[]) => { name: string; sig: WasmFnTy; body
       ),
     };
   }, indexed(stubs));
-const papsOf$ = (stubs: WasmStub[], first: number): Map<string, WasmPap> =>
-  _Map_fromEntries(
+/**
+ * The functions whose name has one closure. JS compares a listener by identity, and a
+ * name is the same function at each use. A lifted lambda is a new one at each run.
+ */
+export const heldStubs: (stubs: WasmStub[]) => WasmStub[] = (stubs: WasmStub[]) =>
+  filter((s: WasmStub) => s.held, stubs);
+/**
+ * Such a closure as a constant global: its type, not null, and 0xD2 ref.func in
+ * a new struct.
+ */
+export const heldGlobal: (s: WasmStub) => { ty: number[]; init: number[] } = (s: WasmStub) => ({
+  ty: valType(RRef(s.env)),
+  init: concat(concat([210], uleb(s.index)), structNew(s.env)),
+});
+const papsOf$ = (stubs: WasmStub[], first: number, firstHeld: number): Map<string, WasmPap> => {
+  const heldAt: Map<string, number> = _Map_fromEntries(
+    map(
+      (js: [number, WasmStub]) => {
+        const [j, s] = js;
+        return _tuple(s.f.name, firstHeld + j);
+      },
+      indexed(heldStubs(stubs)),
+    ),
+  );
+  return _Map_fromEntries(
     map(
       (st: WasmStub) => {
         const own: WasmStub[] = _Array_flatMap(
@@ -293,17 +324,19 @@ const papsOf$ = (stubs: WasmStub[], first: number): Map<string, WasmPap> =>
           first: st.index,
           envs: map((x: WasmStub) => x.env, own),
           clos: map((x: WasmStub) => x.arrow.clo, own),
+          held: _Map_get(st.f.name, heldAt),
         });
       },
       filter((st: WasmStub) => st.k === 0, stubs),
     ),
   );
+};
 /**
  * Each function used as a value, with its closure types. A function's stubs
  * are next to each other, one per parameter, and the first of all stubs is
- * function `first`.
+ * function `first`. The globals of `heldStubs` start at `firstHeld`.
  */
-export const papsOf: _Curry<[stubs: WasmStub[], first: number], Map<string, WasmPap>> = _curry(
-  2,
-  papsOf$,
-);
+export const papsOf: _Curry<
+  [stubs: WasmStub[], first: number, firstHeld: number],
+  Map<string, WasmPap>
+> = _curry(3, papsOf$);

@@ -2109,18 +2109,24 @@ const genPap: <B>(
             Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
             Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
           ];
-          return Some(_tuple(p.first + k, env, clo)) as Option<[number, number, number]>;
+          return Some(
+            _tuple(p.first + k, env, clo, k === 0 ? p.held : (None as Option<number>)),
+          ) as Option<[number, number, number, Option<number>]>;
         }
-        return None as Option<[number, number, number]>;
+        return None as Option<[number, number, number, Option<number>]>;
       },
       _Map_get(f.name, ctx.paps),
     );
     if ($match._tag === "Some") {
       const {
-        value: [stub, env, clo],
-      } = $match as Extract<Option<[number, number, number]>, { _tag: "Some" }>;
+        value: [stub, env, clo, held],
+      } = $match as Extract<Option<[number, number, number, Option<number>]>, { _tag: "Some" }>;
       return Ok({
-        code: concat(concat(concat([210], uleb(stub)), flat(s.codes)), structNew(env)),
+        code: _Option_match(
+          held,
+          () => concat(concat(concat([210], uleb(stub)), flat(s.codes)), structNew(env)),
+          (g) => concat([35], uleb(g)),
+        ),
         rep: RRef(clo),
         extra: s.extra,
       }) as Result<WasmGen, HookErr[]>;
@@ -3645,7 +3651,7 @@ export const ctxOf: <X>(
     imports: Map<string, number>;
     strs: Map<string, number>;
     failed: Set<string>;
-    paps: Map<string, { clos: number[]; envs: number[]; first: number }>;
+    paps: Map<string, { clos: number[]; envs: number[]; first: number; held: Option<number> }>;
     arrs: Map<number, { elem: WasmRep; idx: number }>;
     arrows: Map<number, { clo: number; code: number; param: WasmRep; result: WasmRep }>;
     bases: Map<string, number>;
@@ -3733,7 +3739,7 @@ export const ctxOf: <X>(
       imports: Map<string, number>;
       strs: Map<string, number>;
       failed: Set<string>;
-      paps: Map<string, { clos: number[]; envs: number[]; first: number }>;
+      paps: Map<string, { clos: number[]; envs: number[]; first: number; held: Option<number> }>;
       arrs: Map<number, { elem: WasmRep; idx: number }>;
       arrows: Map<number, { clo: number; code: number; param: WasmRep; result: WasmRep }>;
       bases: Map<string, number>;

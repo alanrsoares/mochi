@@ -3840,6 +3840,60 @@ export let sets = (seed: number, n: number, d: number) =>
   });
 });
 
+// JS compares a listener by identity, so each use of a name must give the same function.
+describe("a name is one function for JS (ADR 0296)", () => {
+  const HOST = `extern type Target
+extern add : Target -> (number -> ()) -> () = send "add"
+extern drop : Target -> (number -> ()) -> () = send "drop"
+extern later : Target -> (() -> ()) -> () = send "later"
+`;
+  // The listeners that stay on a target, after `f` ran and each listener ran up to three times.
+  const left = (f: AnyFn): number => {
+    const on = new Set<AnyFn>();
+    f({
+      add: (g: AnyFn) => on.add(g),
+      drop: (g: AnyFn) => on.delete(g),
+      later: (g: AnyFn) => g(),
+    });
+    for (let i = 0; i < 3; i++) for (const g of [...on]) g(1);
+    return on.size;
+  };
+
+  test.each([
+    ["a top-level function", 0, "let on = (n: number) => ()", "add(t, on); drop(t, on)"],
+    ["a generic one", 0, "let on = _ => ()", 'on("a"); add(t, on); drop(t, on)'],
+    [
+      "one in a record",
+      0,
+      "let on = (n: number) => ()\nlet r = { on }",
+      "add(t, r.on); drop(t, on)",
+    ],
+    ["a local one", 0, "", "let on = n => (); on(1); add(t, on); drop(t, on)"],
+    ["one that removes itself", 0, "", "let on = _ => drop(t, on); add(t, on)"],
+    ["one that does so later", 0, "", "let on = _ => later(t, () => drop(t, on)); add(t, on)"],
+    ["one that does so in a pipe", 0, "", "let on = _ => on |> drop(t); on |> add(t)"],
+    [
+      "two that use each other",
+      0,
+      "",
+      "let a = _ => { drop(t, a); add(t, b) }; let b = _ => drop(t, b); add(t, a)",
+    ],
+    ["one that adds itself", 1, "", "let on = _ => add(t, on); add(t, on)"],
+    ["two lambdas", 2, "", "add(t, n => ()); add(t, n => ())"],
+    ["one lambda that runs twice", 2, "let go = t => add(t, n => ())", "go(t); go(t)"],
+  ] as const)("%s", (_, count, top, body) => {
+    const code = `${HOST}${top}\nexport let f = (t: Target) => { ${body} }`;
+    const mod = new WebAssembly.Module(bytesOf(code));
+    const wasm = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const onJs = compileAndEval(code.replace("export let", "let"), "{ f }") as Record<
+      string,
+      AnyFn
+    >;
+    expect(onJs.f && left(onJs.f)).toBe(count);
+    expect(wasm.f && left(wasm.f)).toBe(count);
+  });
+});
+
 describe("exported values (ADR 0297)", () => {
   type Shown = Record<string, unknown>;
   const instance = (bytes: BufferSource): Shown => {

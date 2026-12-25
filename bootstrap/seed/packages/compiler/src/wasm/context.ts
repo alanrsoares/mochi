@@ -47,8 +47,9 @@ export type WasmExtern = {
 /**
  * The closures of one function used as a value: partial application `k`
  * has struct type `envs[k]`, a subtype of `clos[k]`, and stub `first + k`.
+ * `held` is the global with the closure of the function itself, when it has one.
  */
-export type WasmPap = { first: number; envs: number[]; clos: number[] };
+export type WasmPap = { first: number; envs: number[]; clos: number[]; held: Option<number> };
 /**
  * A pattern variable: the code that loads its value from the scrutinee.
  */

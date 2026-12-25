@@ -158,6 +158,9 @@ export let arraysSrc = Str.join(
     "let __wasm_range = (lo: number, hi: number) =>",
     "  let n = loop (i = lo, k = 0) { i < hi ? (i + 1 == i ? k + 1 : recur(i + 1, k + 1)) : k } in",
     "    loop (i = lo, k = 0, out = __wasm_new(n)) { k == n ? out : recur(i + 1, k + 1, __wasm_set(out, k, i)) }",
+    "let __wasm_selfNew = n => __wasm_new(n)",
+    "let __wasm_selfAt = xs => __wasm_at(xs, 0)",
+    "let __wasm_selfSet = (xs, x) => __wasm_set(xs, 0, x)",
     "let __wasm_append = (x, xs) => let n = __wasm_len(xs) in __wasm_set(__wasm_copy(__wasm_new(n + 1), 0, xs, 0, n), n, x)",
     "let __wasm_prepend = (x, xs) => let n = __wasm_len(xs) in __wasm_set(__wasm_copy(__wasm_new(n + 1), 1, xs, 0, n), 0, x)",
     "let __wasm_take = (k, xs) => let n = __wasm_len(xs) in __wasm_slice(0, __wasm_cut(k, n), xs)",
@@ -504,7 +507,10 @@ export let globals = [
 export let renamedGlobals : Map<string, string> = #{
   "eq": "__wasm_eqv",
   "lt": "__wasm_ltv",
-  "concat": "__wasm_concatv"
+  "concat": "__wasm_concatv",
+  "$selfNew": "__wasm_selfNew",
+  "$selfAt": "__wasm_selfAt",
+  "$selfSet": "__wasm_selfSet"
 }
 
 /// The helpers whose saturated call the emitter writes inline, by arity

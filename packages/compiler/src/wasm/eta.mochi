@@ -1,9 +1,14 @@
-// packages/compiler/src/wasm/eta.mochi — constructors as values, for the wasm
-// backend. `gen.mochi` builds a variant only in a saturated call, so
+// packages/compiler/src/wasm/eta.mochi — constructors and a local function's own name as
+// values, for the wasm backend. `gen.mochi` builds a variant only in a saturated call, so
 // `Array.map(Some, xs)` becomes `Array.map($c_0 => Some($c_0), xs)`.
 import * as Ast from "../ast/ast.mochi"
-import { spanKey } from "../ast/spans.mochi"
-import { freeRefs } from "../ast/names.mochi"
+import { spanKey, synSpan } from "../ast/spans.mochi"
+import {
+  freeRefs,
+  groupLambda,
+  localGroup,
+  withGroup
+} from "../ast/names.mochi"
 import { children, mapChildren } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
 import { resultOf } from "./keys.mochi"
@@ -95,3 +100,195 @@ export let etaTys = (e, tyAt: Map<string, Types.Ty>) =>
       Map.get(spanKey(sp), tyAt)
         |> Option.mapOr([], ty =>
           [{ span: ctorCallSpan(sp), ty: resultOf(ty), sym: None }]))
+
+// The references in `e` that do not call the name. Each local name in `e` is unique.
+let valueRefs = e => switch e {
+  | Ast.ERef(n, sp) => [(n, sp)]
+  | Ast.ECall(Ast.ERef(_, _), args, _, _) => Array.flatMap(valueRefs, args)
+  | Ast.EPipe(left, Ast.ERef(_, _), _, _) => valueRefs(left)
+  | Ast.EPipe(left, Ast.ECall(Ast.ERef(_, _), args, _, _), _, _) => valueRefs(
+      left
+    )
+      ++ Array.flatMap(valueRefs, args)
+  | _ => Array.flatMap(valueRefs, children(e))
+}
+
+// Each parameter type of a function type.
+let paramsOfTy = ty => switch ty {
+  | Types.TyFn(a, b) => [a, ...paramsOfTy(b)]
+  | _ => []
+}
+
+// The function types in a type, at any depth.
+let fnTys = ty => switch ty {
+  | Types.TyFn(a, b) => [ty] ++ fnTys(a) ++ fnTys(b)
+  | Types.TyCon(_, xs) => Array.flatMap(fnTys, xs)
+  | Types.TyRecord(row) => rowFnTys(row)
+  | _ => []
+}
+
+let rowFnTys = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => fnTys(t) ++ rowFnTys(rest)
+  | _ => []
+}
+
+/// The function types that an extern of type `ty` gives to JS.
+export let givenFnTys = ty => Array.flatMap(fnTys, paramsOfTy(ty))
+
+// The members of a local group whose name is a value in a lambda of the group, and
+// whose type is in `given`: each with its type.
+let ownValues = (group, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
+  let used = Set.fromArray(
+    group
+      |> Array.flatMap(g => valueRefs(g.fn.body))
+      |> map(r => let (n, _) = r in n)
+  ) in
+    group
+      |> Array.flatMap(g => switch Map.get(spanKey(g.fn.sp), tyAt) {
+        | Some(ty) when Set.has(g.name, used) && Array.contains(ty, given) => [
+            (g, ty)
+          ]
+        | _ => []
+      })
+
+let selfName = n => "$self_${n}"
+
+// Element 0 of the array of `n`, for the reference at `sp`.
+let selfAt = (n, sp) =>
+  Ast.ECall(
+    Ast.ERef("prelude:$selfAt", synSpan(sp, 1)),
+    [Ast.ERef(selfName(n), synSpan(sp, 2))],
+    None,
+    sp
+  )
+
+let readSelf = (e, own: Set<string>) =>
+  let go = x => readSelf(x, own) in
+    switch e {
+      | Ast.ERef(n, sp) => Set.has(n, own) ? selfAt(n, sp) : e
+      | Ast.ECall(Ast.ERef(n, nsp), args, origin, sp) => Ast.ECall(
+          Ast.ERef(n, nsp),
+          args |> map(go),
+          origin,
+          sp
+        )
+      | Ast.EPipe(left, Ast.ERef(n, nsp), fast, sp) => Ast.EPipe(
+          go(left),
+          Ast.ERef(n, nsp),
+          fast,
+          sp
+        )
+      | Ast.EPipe(left, Ast.ECall(Ast.ERef(n, nsp), args, origin, csp), fast, sp) => Ast.EPipe(
+          go(left),
+          Ast.ECall(Ast.ERef(n, nsp), args |> map(go), origin, csp),
+          fast,
+          sp
+        )
+      | _ => mapChildren(e, go)
+    }
+
+/// `e` with one closure for a local function that uses its own name as a value, as a
+/// listener that removes itself does. A lifted lambda has its captures and not its
+/// closure, so the name would make a new one, and JS would not find the listener. An
+/// array of one element, made before the lambda, holds the closure. Only a function of
+/// a type in `given` needs this: no other one goes to an extern. Each local name in
+/// `e` is unique.
+export let holdSelves = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
+  let go = x => holdSelves(x, tyAt, given) in
+    switch e {
+      | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+          e
+        ) in
+        let own = ownValues(group, tyAt, given)
+          |> map(gt => let (g, _) = gt in g) in
+        let names = Set.fromArray(own |> map(g => g.name)) in
+        let lambdas = group
+          |> map(g =>
+            Ast.ELambda(
+              g.fn.params,
+              readSelf(go(g.fn.body), names),
+              g.fn.sp
+            )) in
+        let held = own
+          |> Array.reduce(
+            (acc, g) =>
+              Ast.ELetIn(
+                "$set_${g.name}",
+                synSpan(g.sp, 1),
+                None,
+                Ast.ECall(
+                  Ast.ERef("prelude:$selfSet", synSpan(g.sp, 2)),
+                  [
+                    Ast.ERef(selfName(g.name), synSpan(g.sp, 3)),
+                    Ast.ERef(g.name, g.fn.sp)
+                  ],
+                  None,
+                  synSpan(g.sp, 4)
+                ),
+                acc,
+                g.sp
+              ),
+            go(rest)
+          ) in
+          own
+            |> Array.reduce(
+              (acc, g) =>
+                Ast.ELetIn(
+                  selfName(g.name),
+                  synSpan(g.sp, 5),
+                  None,
+                  Ast.ECall(
+                    Ast.ERef("prelude:$selfNew", synSpan(g.sp, 6)),
+                    [Ast.ENum(1, "1", synSpan(g.sp, 7))],
+                    None,
+                    synSpan(g.sp, 8)
+                  ),
+                  acc,
+                  g.sp
+                ),
+              withGroup(group, lambdas, held)
+            )
+      | _ => mapChildren(e, go)
+    }
+
+/// The types of the nodes that `holdSelves` makes for `e`.
+export let selfTys = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
+  let mine = switch e {
+    | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, _) = localGroup(
+        e
+      ) in
+      let own = ownValues(group, tyAt, given) in
+      let refs = group |> Array.flatMap(g => valueRefs(g.fn.body)) in
+        own
+          |> Array.flatMap(gt =>
+            let (g, ty) = gt in
+            let arr = Types.TyCon("Array", [ty]) in
+            let num = Types.tPrim("number") in
+              [
+                {
+                  span: synSpan(g.sp, 2),
+                  ty: Types.TyFn(arr, Types.TyFn(ty, arr)),
+                  sym: None
+                },
+                { span: synSpan(g.sp, 3), ty: arr, sym: None },
+                { span: synSpan(g.sp, 4), ty: arr, sym: None },
+                { span: synSpan(g.sp, 6), ty: Types.TyFn(num, arr), sym: None },
+                { span: synSpan(g.sp, 7), ty: num, sym: None },
+                { span: synSpan(g.sp, 8), ty: arr, sym: None }
+              ]
+                ++ (refs
+                  |> Array.flatMap(r =>
+                    let (n, sp) = r in
+                      n == g.name
+                        ? [
+                          {
+                            span: synSpan(sp, 1),
+                            ty: Types.TyFn(arr, ty),
+                            sym: None
+                          },
+                          { span: synSpan(sp, 2), ty: arr, sym: None }
+                        ]
+                        : [])))
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => selfTys(c, tyAt, given), children(e))

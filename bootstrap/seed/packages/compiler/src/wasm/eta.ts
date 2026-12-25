@@ -1,14 +1,16 @@
-import type { Expr, TypeExpr } from "../ast/ast";
-import type { SpanAt, Ty, TypeAt } from "../infer/types";
+import type { Expr, LamParam, TypeExpr } from "../ast/ast";
+import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
+  _Array_contains,
   _Array_flatMap,
   _Array_get,
   _Array_range,
+  _List_concat,
   _Map_get,
   _Option_exists,
   _Option_flatMap,
@@ -20,15 +22,20 @@ import {
   _Str_split,
   _curry,
   _keyOf,
+  _list,
   _setAdd,
+  _tuple,
+  concat,
+  gt,
   length,
   map,
+  reduce,
   show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { spanKey } from "../ast/spans";
-import { freeRefs } from "../ast/names";
+import { spanKey, synSpan } from "../ast/spans";
+import { freeRefs, groupLambda, localGroup, withGroup } from "../ast/names";
 import { children, mapChildren } from "../ast/walk";
 import * as Types from "../infer/types";
 import { resultOf } from "./keys";
@@ -197,3 +204,391 @@ const etaTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] =>
  * the result of the constructor at its lambda's span.
  */
 export const etaTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(2, etaTys$);
+const valueRefs: (e: Expr) => [string, SpanAt][] = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name: n, span: sp } = $match;
+    return [_tuple(n, sp)];
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const { args } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return _Array_flatMap(valueRefs, args);
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+    const { left } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+    };
+    return valueRefs(left);
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.fn._tag === "ERef") {
+    const {
+      left,
+      right: { args },
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+      };
+    };
+    return concat(valueRefs(left), _Array_flatMap(valueRefs, args));
+  }
+  return _Array_flatMap(valueRefs, children(e));
+};
+const paramsOfTy: (ty: Ty) => Ty[] = (ty: Ty) => {
+  const $match = ty;
+  switch ($match._tag) {
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return [a, ...paramsOfTy(b)];
+    }
+    default: {
+      return [] as Ty[];
+    }
+  }
+};
+const fnTys: (ty: Ty) => Ty[] = (ty: Ty) => {
+  const $match = ty;
+  switch ($match._tag) {
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return concat(concat([ty], fnTys(a)), fnTys(b));
+    }
+    case "TyCon": {
+      const { args: xs } = $match;
+      return _Array_flatMap(fnTys, xs);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowFnTys(row);
+    }
+    default: {
+      return [] as Ty[];
+    }
+  }
+};
+const rowFnTys: (row: Row) => Ty[] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return concat(fnTys(t), rowFnTys(rest));
+    }
+    default: {
+      return [] as Ty[];
+    }
+  }
+};
+/**
+ * The function types that an extern of type `ty` gives to JS.
+ */
+export const givenFnTys: (ty: Ty) => Ty[] = (ty: Ty) => _Array_flatMap(fnTys, paramsOfTy(ty));
+const ownValues: <A, B>(
+  group: ({ fn: { body: Expr; sp: SpanAt } & A; name: string } & B)[],
+  tyAt: Map<string, Ty>,
+  given: Ty[],
+) => [{ fn: { sp: SpanAt; body: Expr } & A; name: string } & B, Ty][] = _curry(
+  3,
+  <A, B>(
+    group: ({ fn: { body: Expr; sp: SpanAt } & A; name: string } & B)[],
+    tyAt: Map<string, Ty>,
+    given: Ty[],
+  ) => {
+    const used: Set<string> = _Set_fromArray(
+      map(
+        (r: [string, SpanAt]) => {
+          const [n, ,] = r;
+          return n;
+        },
+        _Array_flatMap(
+          (g: { fn: { body: Expr; sp: SpanAt } & A; name: string } & B) => valueRefs(g.fn.body),
+          group,
+        ),
+      ),
+    );
+    return _Array_flatMap((g: { fn: { sp: SpanAt; body: Expr } & A; name: string } & B) => {
+      const $match = _Map_get(spanKey(g.fn.sp), tyAt);
+      if ($match._tag === "Some") {
+        const { value: ty } = $match;
+        if (_Set_has(g.name, used) && _Array_contains(ty, given)) {
+          return [_tuple(g, ty)];
+        }
+      }
+      return [] as [{ fn: { sp: SpanAt; body: Expr } & A; name: string } & B, Ty][];
+    }, group);
+  },
+);
+const selfName: (n: string) => string = (n: string) => `$self_${n}`;
+const selfAt = (n: string, sp: SpanAt): Expr =>
+  Ast.ECall(
+    Ast.ERef("prelude:$selfAt", synSpan(sp, 1)),
+    [Ast.ERef(selfName(n), synSpan(sp, 2))],
+    None as Option<string>,
+    sp,
+  );
+const readSelf = (e: Expr, own: Set<string>): Expr => {
+  const go: (a: Expr) => Expr = (x: Expr) => readSelf(x, own);
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name: n, span: sp } = $match;
+    return _Set_has(n, own) ? selfAt(n, sp) : e;
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+    const {
+      fn: { name: n, span: nsp },
+      args,
+      origin,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    return Ast.ECall(Ast.ERef(n, nsp), map(go, args), origin, sp);
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+    const {
+      left,
+      right: { name: n, span: nsp },
+      fast,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+    };
+    return Ast.EPipe(go(left), Ast.ERef(n, nsp), fast, sp);
+  }
+  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.fn._tag === "ERef") {
+    const {
+      left,
+      right: {
+        fn: { name: n, span: nsp },
+        args,
+        origin,
+        span: csp,
+      },
+      fast,
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "EPipe" }> & {
+      right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
+        fn: Extract<
+          Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
+          { _tag: "ERef" }
+        >;
+      };
+    };
+    return Ast.EPipe(go(left), Ast.ECall(Ast.ERef(n, nsp), map(go, args), origin, csp), fast, sp);
+  }
+  return mapChildren(e, go);
+};
+const holdSelves$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): Expr => {
+  const go: (a: Expr) => Expr = (x: Expr) => holdSelves$(x, tyAt, given);
+  const $match = e;
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+    const [group, rest] = localGroup(e);
+    const own: {
+      fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+      name: string;
+      ns: SpanAt;
+      annot: Option<TypeExpr>;
+      sp: SpanAt;
+    }[] = map(
+      (
+        gt: [
+          {
+            fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          },
+          Ty,
+        ],
+      ) => {
+        const [g, ,] = gt;
+        return g;
+      },
+      ownValues(group, tyAt, given),
+    );
+    const names: Set<string> = _Set_fromArray(
+      map(
+        (g: {
+          name: string;
+          fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+          ns: SpanAt;
+          annot: Option<TypeExpr>;
+          sp: SpanAt;
+        }) => g.name,
+        own,
+      ),
+    );
+    const lambdas: Expr[] = map(
+      (g: {
+        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+        name: string;
+        ns: SpanAt;
+        annot: Option<TypeExpr>;
+        sp: SpanAt;
+      }) => Ast.ELambda(g.fn.params, readSelf(go(g.fn.body), names), g.fn.sp),
+      group,
+    );
+    const held: Expr = reduce(
+      _curry(
+        2,
+        (
+          acc: Expr,
+          g: {
+            name: string;
+            sp: SpanAt;
+            fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+          },
+        ) =>
+          Ast.ELetIn(
+            `$set_${g.name}`,
+            synSpan(g.sp, 1),
+            None as Option<TypeExpr>,
+            Ast.ECall(
+              Ast.ERef("prelude:$selfSet", synSpan(g.sp, 2)),
+              [Ast.ERef(selfName(g.name), synSpan(g.sp, 3)), Ast.ERef(g.name, g.fn.sp)],
+              None as Option<string>,
+              synSpan(g.sp, 4),
+            ),
+            acc,
+            g.sp,
+          ),
+      ),
+      go(rest),
+      own,
+    );
+    return reduce(
+      _curry(
+        2,
+        (
+          acc: Expr,
+          g: {
+            name: string;
+            sp: SpanAt;
+            fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+          },
+        ) =>
+          Ast.ELetIn(
+            selfName(g.name),
+            synSpan(g.sp, 5),
+            None as Option<TypeExpr>,
+            Ast.ECall(
+              Ast.ERef("prelude:$selfNew", synSpan(g.sp, 6)),
+              [Ast.ENum(1, "1", synSpan(g.sp, 7))],
+              None as Option<string>,
+              synSpan(g.sp, 8),
+            ),
+            acc,
+            g.sp,
+          ),
+      ),
+      withGroup(group, lambdas, held),
+      own,
+    );
+  }
+  return mapChildren(e, go);
+};
+/**
+ * `e` with one closure for a local function that uses its own name as a value, as a
+ * listener that removes itself does. A lifted lambda has its captures and not its
+ * closure, so the name would make a new one, and JS would not find the listener. An
+ * array of one element, made before the lambda, holds the closure. Only a function of
+ * a type in `given` needs this: no other one goes to an extern. Each local name in
+ * `e` is unique.
+ */
+export const holdSelves: _Curry<[e: Expr, tyAt: Map<string, Ty>, given: Ty[]], Expr> = _curry(
+  3,
+  holdSelves$,
+);
+const selfTys$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): TypeAt[] => {
+  const mine = ((_v) =>
+    _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+      ? (([group, ,]: [
+          {
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            sp: SpanAt;
+          }[],
+          Expr,
+        ]) => {
+          const own: [
+            {
+              fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            },
+            Ty,
+          ][] = ownValues(group, tyAt, given);
+          const refs: [string, SpanAt][] = _Array_flatMap(
+            (g: {
+              fn: { body: Expr; params: LamParam[]; sp: SpanAt };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            }) => valueRefs(g.fn.body),
+            group,
+          );
+          return _Array_flatMap(
+            (
+              gt: [
+                {
+                  sp: SpanAt;
+                  name: string;
+                  fn: { sp: SpanAt; body: Expr; params: LamParam[] };
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                },
+                Ty,
+              ],
+            ) => {
+              const [g, ty] = gt;
+              const arr: Ty = Types.TyCon("Array", [ty]);
+              const num: Ty = Types.tPrim("number");
+              return concat(
+                [
+                  { span: synSpan(g.sp, 2), ty: Types.TyFn(arr, Types.TyFn(ty, arr)), sym: None },
+                  { span: synSpan(g.sp, 3), ty: arr, sym: None },
+                  { span: synSpan(g.sp, 4), ty: arr, sym: None },
+                  { span: synSpan(g.sp, 6), ty: Types.TyFn(num, arr), sym: None },
+                  { span: synSpan(g.sp, 7), ty: num, sym: None },
+                  { span: synSpan(g.sp, 8), ty: arr, sym: None },
+                ],
+                _Array_flatMap((r: [string, SpanAt]) => {
+                  const [n, sp] = r;
+                  return n === g.name
+                    ? [
+                        { span: synSpan(sp, 1), ty: Types.TyFn(arr, ty), sym: None },
+                        { span: synSpan(sp, 2), ty: arr, sym: None },
+                      ]
+                    : [];
+                }, refs),
+              );
+            },
+            own,
+          );
+        })(localGroup(e))
+      : [])(e);
+  return concat(
+    mine,
+    _Array_flatMap((c: Expr) => selfTys$(c, tyAt, given) as TypeAt[], children(e)),
+  );
+};
+/**
+ * The types of the nodes that `holdSelves` makes for `e`.
+ */
+export const selfTys: _Curry<[e: Expr, tyAt: Map<string, Ty>, given: Ty[]], TypeAt[]> = _curry(
+  3,
+  selfTys$,
+);

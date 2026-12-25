@@ -24,14 +24,16 @@ import { arrowsOf } from "./layout.mochi"
 
 /// One partial application of `f` to its first `k` arguments (ADR 0168): the
 /// struct type (a final subtype of the remaining arrow's closure struct that
-/// adds those arguments), and the stub that takes argument `k + 1`.
+/// adds those arguments), and the stub that takes argument `k + 1`. `held` is
+/// whether one closure serves every use of `f` as a value (ADR 0296).
 type WasmStub = {
   name: string,
   index: number,
   f: Context.WasmFn,
   k: number,
   env: number,
-  arrow: Layout.WasmArrow
+  arrow: Layout.WasmArrow,
+  held: bool
 }
 
 // 0x4F sub final of the closure struct: the code, then the arguments so far.
@@ -112,7 +114,11 @@ export let stubsOf = (fns: [Context.WasmFn], values, env: Map<string, Schemes.Sc
                               f,
                               k,
                               env: envBase + at + k,
-                              arrow
+                              arrow,
+                              held: k == 0 && Map.get(
+                                f.name,
+                                fewest
+                              ) == Some(-1) && !Str.contains("#lam", f.name)
                             }))
                   }
               | None => {
@@ -139,24 +145,38 @@ export let stubFns = (stubs: [WasmStub]) =>
           )
         })
 
+/// The functions whose name has one closure. JS compares a listener by identity, and a
+/// name is the same function at each use. A lifted lambda is a new one at each run.
+export let heldStubs = (stubs: [WasmStub]) => stubs |> Array.filter(s => s.held)
+
+/// Such a closure as a constant global: its type, not null, and 0xD2 ref.func in
+/// a new struct.
+export let heldGlobal = (s: WasmStub) =>
+  { ty: valType(RRef(s.env)), init: [210] ++ uleb(s.index) ++ structNew(s.env) }
+
 /// Each function used as a value, with its closure types. A function's stubs
 /// are next to each other, one per parameter, and the first of all stubs is
-/// function `first`.
-export let papsOf = (stubs: [WasmStub], first) =>
-  Map.fromEntries(
-    stubs
-      |> Array.filter(st => st.k == 0)
-      |> map(st =>
-        let own = upTo(Array.length(st.f.sig.params))
-          |> Array.flatMap(k =>
-            Array.get(st.index - first + k, stubs)
-              |> Option.mapOr([], x => [x])) in
-          (
-            st.f.name,
-            {
-              first: st.index,
-              envs: own |> map(x => x.env),
-              clos: own |> map(x => x.arrow.clo)
-            }
-          ))
-  )
+/// function `first`. The globals of `heldStubs` start at `firstHeld`.
+export let papsOf = (stubs: [WasmStub], first, firstHeld) =>
+  let heldAt = Map.fromEntries(
+    indexed(heldStubs(stubs))
+      |> map(js => let (j, s) = js in (s.f.name, firstHeld + j))
+  ) in
+    Map.fromEntries(
+      stubs
+        |> Array.filter(st => st.k == 0)
+        |> map(st =>
+          let own = upTo(Array.length(st.f.sig.params))
+            |> Array.flatMap(k =>
+              Array.get(st.index - first + k, stubs)
+                |> Option.mapOr([], x => [x])) in
+            (
+              st.f.name,
+              {
+                first: st.index,
+                envs: own |> map(x => x.env),
+                clos: own |> map(x => x.arrow.clo),
+                held: Map.get(st.f.name, heldAt)
+              }
+            ))
+    )

@@ -101,7 +101,7 @@ const globalInit: (rep: WasmRep) => number[] = (rep: WasmRep) => {
  * name with a function index and `values` with a global's, `start` runs first,
  * and `refs` are the functions that `ref.func` names.
  */
-export const encodeModule: <A, B, C>(
+export const encodeModule: <A, B, C, D>(
   m: {
     types: number[][];
     imports: WasmImport[];
@@ -109,12 +109,13 @@ export const encodeModule: <A, B, C>(
     vals: ({ module: string; name: string; ty: number[] } & B)[];
     strs: string[];
     globals: WasmRep[];
+    consts: ({ ty: number[]; init: number[] } & C)[];
     exports: [string, number][];
     values: [string, number][];
     start: Option<number>;
     refs: number[];
-  } & C,
-) => number[] = <A, B, C>(
+  } & D,
+) => number[] = <A, B, C, D>(
   m: {
     types: number[][];
     imports: WasmImport[];
@@ -122,11 +123,12 @@ export const encodeModule: <A, B, C>(
     vals: ({ module: string; name: string; ty: number[] } & B)[];
     strs: string[];
     globals: WasmRep[];
+    consts: ({ ty: number[]; init: number[] } & C)[];
     exports: [string, number][];
     values: [string, number][];
     start: Option<number>;
     refs: number[];
-  } & C,
+  } & D,
 ) => {
   const structs: number = length(m.types);
   const firstFn: number = length(m.imports);
@@ -254,15 +256,22 @@ export const encodeModule: <A, B, C>(
                   ),
                 ),
               ),
-              length(m.globals) === 0
+              length(m.globals) + length(m.consts) === 0
                 ? ([] as number[])
                 : section$(
                     6,
                     vec(
-                      map(
-                        (rep: WasmRep) =>
-                          concat(concat(concat(globalType(rep), [1]), globalInit(rep)), [11]),
-                        m.globals,
+                      concat(
+                        map(
+                          (rep: WasmRep) =>
+                            concat(concat(concat(globalType(rep), [1]), globalInit(rep)), [11]),
+                          m.globals,
+                        ),
+                        map(
+                          (c: { ty: number[]; init: number[] } & C) =>
+                            concat(concat(concat(c.ty, [0]), c.init), [11]),
+                          m.consts,
+                        ),
                       ),
                     ),
                   ),

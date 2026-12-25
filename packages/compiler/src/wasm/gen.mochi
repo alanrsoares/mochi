@@ -1106,10 +1106,13 @@ let genFnCall = (ctx: Context.WasmCtx, name, args, s, sp) => switch Map.get(name
 // the struct type for that many.
 let genPap = (ctx: Context.WasmCtx, f: Context.WasmFn, s, sp) =>
   let k = Array.length(s.codes) in
-    switch Map.get(f.name, ctx.paps) |> Option.flatMap(p => switch (Array.get(k, p.envs), Array.get(k, p.clos)) { | (Some(env), Some(clo)) => Some((p.first + k, env, clo)) | _ => None }) {
-      | Some((stub, env, clo)) => Ok(
+    switch Map.get(f.name, ctx.paps) |> Option.flatMap(p => switch (Array.get(k, p.envs), Array.get(k, p.clos)) { | (Some(env), Some(clo)) => Some((p.first + k, env, clo, k == 0 ? p.held : None)) | _ => None }) {
+      | Some((stub, env, clo, held)) => Ok(
           {
-            code: [210] ++ uleb(stub) ++ flat(s.codes) ++ structNew(env),
+            code: switch held {
+              | Some(g) => [35] ++ uleb(g)
+              | None => [210] ++ uleb(stub) ++ flat(s.codes) ++ structNew(env)
+            },
             rep: RRef(clo),
             extra: s.extra
           }
