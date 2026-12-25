@@ -18,6 +18,15 @@ let a = older.age // => 37
 let b = ada.age // => 36
 ```
 
+A copy can also have new fields, when the type of the record is known:
+
+```mochi
+let ada = { name: "Ada", age: 36 }
+let member = { ...ada, role: "admin" }
+
+let a = member.role // => "admin"
+```
+
 When a field and a variable have the same name, write it once:
 
 ```mochi

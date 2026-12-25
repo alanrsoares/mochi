@@ -1410,18 +1410,63 @@ let paramsOf = (ctx: Context.WasmCtx, rep) => switch recOfArrow(ctx, rep) {
 // The build order `labels` of record `r`: each label's index in the struct
 // plus 1, as base-16 digits with the first label lowest (ADR 0239).
 let ordCode = (r: Code.WasmRec, labels: [string]) =>
+  r.ord ? [68] ++ f64Bytes(ordNumber(r, labels)) : []
+
+let ordNumber = (r: Code.WasmRec, labels: [string]) =>
   let digit = l =>
     indexed(r.labels)
       |> Array.find(jl => let (_, m) = jl in m == l)
       |> Option.mapOr(0, jl => let (j, _) = jl in j + 1) in
-    r.ord
-      ? [68]
-        ++ f64Bytes(
-          labels
-            |> Array.reverse
-            |> Array.reduce((n, l) => n * 16 + digit(l), 0)
-        )
-      : []
+    labels |> Array.reverse |> Array.reduce((n, l) => n * 16 + digit(l), 0)
+
+// True when one of `labels` is not in the record `base` (ADR 0292).
+let grows = (base: Option<Code.WasmRec>, labels: [string]) =>
+  base
+    |> Option.mapOr(false, r =>
+      labels |> Array.some(l => !Array.contains(l, r.labels)))
+
+// The build order of `r`, which has the fields of the record `from` that `code` loads and
+// then the new ones of `labels`. A new field moves the later ones in the struct, so each
+// digit of the old order grows by the number of new labels that sort before its label.
+let grownOrd = (from: Code.WasmRec, r: Code.WasmRec, labels: [string], code) =>
+  let added = labels |> Array.filter(l => !Array.contains(l, from.labels)) in
+  let count = Array.length(from.labels) in
+  let zeros = Array.range(0, count) |> Array.reduce((n, _) => n * 16, 1) in
+  let last = ordNumber(r, added) * zeros in
+  let before = added
+    |> map(a =>
+      Array.take(
+        Option.mapOr(0, jr => let (j, _) = jr in j, fieldOf(r, a)),
+        r.labels
+      )
+        |> Array.filter(l => Array.contains(l, from.labels))
+        |> Array.length) in
+    added == [] || !r.ord
+      ? ordGet(r, code)
+      : count < 2
+      ? [68] ++ f64Bytes(ordNumber(r, from.labels) + last)
+      :
+        // 0xB1 i64.trunc_f64_u, 0x88 shr_u, 0x83 and, 0x56 gt_u, 0xAD extend_i32_u,
+        // 0x7C add, 0x86 shl, 0xBA f64.convert_i64_u, 0xA0 f64.add.
+        let long = n => [66] ++ sleb(n) in
+        let digit = k =>
+          ordGet(from, code)
+            ++ [177]
+            ++ long(4 * k)
+            ++ [136]
+            ++ long(15)
+            ++ [131] in
+        let moved = k =>
+          digit(k)
+            ++ (before
+              |> Array.flatMap(n => digit(k) ++ long(n) ++ [86, 173, 124]))
+            ++ long(4 * k)
+            ++ [134] in
+          (Array.range(0, count)
+            |> Array.flatMap(k => moved(k) ++ (k == 0 ? [] : [124])))
+            ++ [186, 68]
+            ++ f64Bytes(last)
+            ++ [160]
 
 // A record literal, or `{ ...base, f: e }` (ADR 0167). The base, then the
 // fields, evaluate in source order; the struct takes the fields in sorted
@@ -1440,7 +1485,9 @@ let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code
   let vals = genSeq(ctx, fields |> map(f => f.value), be) in
     switch (gb, vals) {
       | (Ok(b), Ok(s0)) => let found = switch b {
-          | Some(g) => recOf(ctx, g.rep)
+          | Some(g) => grows(recOf(ctx, g.rep), labels)
+              ? recOf(ctx, repAt(ctx, sp))
+              : recOf(ctx, g.rep)
           | None =>
             // The literal's type first: unit and bool share the i32 rep.
             recOf(ctx, repAt(ctx, sp))
@@ -1469,7 +1516,10 @@ let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code
                   extra: s.extra
                 }
               )
-            | Some(r) => let first = ctx.base + Array.length(s.extra) in
+            | Some(r) => let from = b
+                |> Option.flatMap(g => recOf(ctx, g.rep))
+                |> Option.unwrapOr(r) in
+              let first = ctx.base + Array.length(s.extra) in
               let bslot = first + Array.length(labels) in
               let slots = indexed(labels)
                 |> map(il => let (i, _) = il in first + i) in
@@ -1478,9 +1528,9 @@ let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code
                   | Some((i, _)) => [32] ++ uleb(first + i)
                   | None => [32]
                       ++ uleb(bslot)
-                      ++ (fieldOf(r, l)
+                      ++ (fieldOf(from, l)
                         |> Option.mapOr([], jr =>
-                          let (j, _) = jr in structGet(r.idx, j)))
+                          let (j, _) = jr in structGet(from.idx, j)))
                 }) in
                 Ok(
                   {
@@ -1490,7 +1540,7 @@ let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code
                       ++ (b |> Option.mapOr([], _ => [33] ++ uleb(bslot)))
                       ++ load
                       ++ (Option.isSome(b)
-                        ? ordGet(r, get(bslot))
+                        ? grownOrd(from, r, labels, get(bslot))
                         : ordCode(r, labels))
                       ++ structNew(r.idx),
                     rep: RRef(r.idx),

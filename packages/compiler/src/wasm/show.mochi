@@ -89,9 +89,40 @@ let showable = (all, i) =>
       | _ => true
     }
 
+// The struct types of the base and the result of each spread that can add a field.
+let spreadsIn = (e, tys: Map<string, Types.Ty>, all) =>
+  let idxOf = sp =>
+    Map.get(spanKey(sp), tys)
+      |> Option.flatMap(t => repOf(t, all.bases))
+      |> Option.mapOr([], r => switch r { | RRef(i) => [i] | _ => [] }) in
+  let own = switch e {
+    | Ast.ERecord(_, Some(base), sp) => idxOf(exprSpan(base))
+        |> Array.flatMap(from =>
+          idxOf(sp) |> Array.flatMap(to => from == to ? [] : [(from, to)]))
+    | _ => []
+  } in
+    own ++ (children(e) |> Array.flatMap(c => spreadsIn(c, tys, all)))
+
+/// The base and the result of each spread in the program that adds fields (ADR 0292).
+export let growths = (items, tys) =>
+  items
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, value, _, _, _) => spreadsIn(value, it.tys, tys)
+      | _ => []
+    })
+
+// The label keys `wanted`, and those of the base of each spread that gives one.
+let withBases = (wanted: Set<string>, pairs: [(string, string)]) =>
+  let more = pairs
+    |> Array.flatMap(((from, to)) =>
+      Set.has(to, wanted) && !Set.has(from, wanted) ? [from] : []) in
+    more == []
+      ? wanted
+      : withBases(Array.reduce((s, k) => Set.add(k, s), wanted, more), pairs)
+
 // `tys` with a build order in each record of two or more fields in `shown`,
 // and in each one with the same labels, which may stand for it (ADR 0239).
-export let withOrd = (tys, shown: [number]) =>
+export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
   let recs = Map.keys(tys.recs)
     |> Array.flatMap(k =>
       Map.get(k, tys.recs) |> Option.mapOr([], r => [(k, r)])) in
@@ -100,11 +131,20 @@ export let withOrd = (tys, shown: [number]) =>
     Array.length(
       r.labels
     ) > 1 && !isTupleRec(r) && !isColl(r) && !Str.contains("?:", k) in
-  let wanted = Set.fromArray(
-    recs
-      |> Array.flatMap(kr =>
-        let (k, r) = kr in
-          plain(k, r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
+  let keyOf = Map.fromEntries(
+    recs |> map(kr => let (_, r) = kr in (r.idx, sameKey(r)))
+  ) in
+  let pairs = grown
+    |> map(((from, to)) =>
+      (Map.getOr("", from, keyOf), Map.getOr("", to, keyOf))) in
+  let wanted = withBases(
+    Set.fromArray(
+      recs
+        |> Array.flatMap(kr =>
+          let (k, r) = kr in
+            plain(k, r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
+    ),
+    pairs
   ) in
     Set.size(wanted) == 0
       ? tys

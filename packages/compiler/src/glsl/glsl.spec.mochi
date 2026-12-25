@@ -997,3 +997,13 @@ testEach("the result of a vertex shader must fit GLSL", [
       |> Array.get(0)
       |> assertEq(Some(c.error))
 })
+
+test("a spread that adds a field makes another struct", () =>
+  assertEq(
+    Ok(
+      "#version 300 es\nprecision highp float;\nprecision highp int;\n\nstruct Record { vec4 position; vec2 vAt; float vFar; };\nstruct Base { vec4 position; vec2 vAt; };\n\nuniform float uTime;\nuniform bool uOn;\nuniform vec3 uAt;\nuniform float uPosts[3];\n\nout vec2 vAt;\nout float vFar;\n\nBase base() {\n  vec2 p = vec2(float(gl_VertexID), 0.0);\n  return Base(vec4(p.x, p.y, 0.0, 1.0), p);\n}\n\nRecord corner() {\n  Base b = base();\n  Base result = b;\n  return Record(result.position, b.vAt * 2.0, uTime);\n}\n\nvoid main() {\n  Record corner_2 = corner();\n  gl_Position = corner_2.position;\n  vAt = corner_2.vAt;\n  vFar = corner_2.vFar;\n}\n"
+    ),
+    vertexOf(
+      "type Base = { position: Vec4, vAt: Vec2 }\nlet base = (at: At) => let p = v2(at.vertex, 0) in { position: v4(p.x, p.y, 0, 1), vAt: p }\nexport let corner = (u: U, at: At) => let b : Base = base(at) in { ...b, vAt: b.vAt * 2, vFar: u.uTime }"
+    )
+  ))

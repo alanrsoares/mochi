@@ -43,7 +43,7 @@ import {
 } from "./compare.mochi"
 import { hostImports } from "./imports.mochi"
 import { crossings, crossText, crossSlots, crossFns } from "./boundary.mochi"
-import { withOrd, showText, showTypes, showFns } from "./show.mochi"
+import { growths, withOrd, showText, showTypes, showFns } from "./show.mochi"
 import {
   externsOf,
   externImports,
@@ -397,7 +397,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     low.dicts
   ) in
   let showIds = showTypes(low.items, laid) in
-  let tys = withOrd(laid, showIds) in
+  let tys = withOrd(laid, showIds, growths(low.items, laid)) in
   let ext = externsOf(stmts, low, tys) in
   let cross = crossings(low, ext.ok, tys) in
   let strs = stringsOf(

@@ -125,6 +125,9 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       letters: []
     }
   );
+  /// The uniforms of each piece that the water shows.
+  let sea = () =>
+    { uWorld: at.value.world, uRings: at.value.rings, uPosts: at.value.posts };
   let draw = (piece, uniforms) => {
     piece.setUniforms(uniforms);
     Webgl.drawQuad(gl)
@@ -217,9 +220,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       draw(
         pieces.scene,
         {
-          uWorld: at.value.world,
-          uRings: at.value.rings,
-          uPosts: at.value.posts,
+          ...sea(),
           uCenter: { x: width / 2, y: water - height / 2, z: 0 },
           uHalf: { x: width / 2 / 1.06, y: height / 2 / 1.06 },
           uMirror: 0
@@ -230,9 +231,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       place(
         pieces.gate,
         {
-          uWorld: at.value.world,
-          uRings: at.value.rings,
-          uPosts: at.value.posts,
+          ...sea(),
           uCenter: { x, y: 75, z },
           uHalf: { x: 104, y: 100 },
           uDepth: 14,
@@ -243,9 +242,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       place(
         pieces.lantern,
         {
-          uWorld: at.value.world,
-          uRings: at.value.rings,
-          uPosts: at.value.posts,
+          ...sea(),
           uCenter: { x, y: 14, z },
           uHalf: { x: 22, y: 22 },
           uDepth: 22,
@@ -257,9 +254,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       place(
         pieces.skewer,
         {
-          uWorld: at.value.world,
-          uRings: at.value.rings,
-          uPosts: at.value.posts,
+          ...sea(),
           uCenter: { x, y: water - height / 2, z: 0 },
           uHalf: { x: 34, y: height / 2 },
           uDepth: 30,
@@ -280,9 +275,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       place(
         pieces.mochi,
         {
-          uWorld: at.value.world,
-          uRings: at.value.rings,
-          uPosts: at.value.posts,
+          ...sea(),
           uCenter: { x, y: water - y, z: 0 },
           uHalf: { x: 66, y: 62 },
           uDepth: 58,
@@ -309,9 +302,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       draw(
         pieces.star,
         {
-          uWorld: at.value.world,
-          uRings: at.value.rings,
-          uPosts: at.value.posts,
+          ...sea(),
           uCenter: { x, y: water - y, z },
           uHalf: { x: size * 1.1, y: size * 1.1 },
           uDepth: size,
