@@ -2,6 +2,7 @@
 // other, so they stay in one module.
 
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan } from "../ast/spans.mochi"
 import { paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
@@ -395,7 +396,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // plain arg-application is enough; nested let-ins chain as curried IIFEs.
     // Annotating the param flows contextual types into `v`'s empty collections
     // through the IIFE, which arg-based inference alone cannot do (ADR 0035).
-    let param = suffixOr(name, hook1(ctx.annotateLetin, value)) in
+    let param = suffixOr(name, hook1(ctx.annotateLetin, exprSpan(value))) in
       "((${param}) => ${ctx->genLetBody(body)})(${ctx->genExpr(value)})"
   | Ast.ELetBind(param, _, monad, value, body, _) =>
     // let? / let! p = v in b -> `_Option_flatMap` / `_Result_flatMap` /
@@ -693,7 +694,7 @@ let genRecurTemps = (ctx: Gen.GCtx, args, params, i) => switch (Array.get(i, arg
       | None => let name = ctx->tempName("$recur${show(i)}") in
           // Reuse the loop parameter's monomorphic annotation to break TS
           // inference cycles through the subsequent assignment.
-          "const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${ctx->genExpr(a)};"
+          "const ${suffixOr(name, hook1(ctx.annotateLetin, exprSpan(p.init)))} = ${ctx->genExpr(a)};"
     } in
       "${step} ${ctx->genRecurTemps(args, params, i + 1)}"
   | _ => ""
@@ -760,7 +761,7 @@ let genLetBlock = (ctx: Gen.GCtx, name, value, rest) =>
   ) && Set.has(name, ctx->exprRefs(value, Set.fromArray([]))) in
   let first = hides ? ctx->tempName("$let") : name in
   let inner = hides ? "{ const ${name} = ${first}; ${rest} }" : rest in
-    "{ const ${suffixOr(first, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)}; ${inner} }"
+    "{ const ${suffixOr(first, hook1(ctx.annotateLetin, exprSpan(value)))} = ${ctx->genExpr(value)}; ${inner} }"
 
 let genDoLoopTail = (ctx: Gen.GCtx, exprs, params) => switch exprs {
   | [last] => ctx->genLoopTail(last, params)
@@ -789,7 +790,7 @@ let genLoopBlock = (ctx: Gen.GCtx, params, body) =>
   let typed = p =>
     kind.identity
       ? p.name
-      : suffixOr(p.name, hook1(ctx.annotateLetin, p.init)) in
+      : suffixOr(p.name, hook1(ctx.annotateLetin, exprSpan(p.init))) in
   let decls = kind.identity && !kind.snapshot
     ? ""
     : Str.join(
@@ -986,7 +987,7 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
 }
 
 let genConst = (ctx: Gen.GCtx, target, value) =>
-  "const ${suffixOr(target, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};"
+  "const ${suffixOr(target, hook1(ctx.annotateLetin, exprSpan(value)))} = ${ctx->genExpr(value)};"
 
 // A let-chain directly under a lambda lowers to a block body of `const`s
 // rather than nested IIFEs, so the emitted JS reads like the source instead

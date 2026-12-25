@@ -2476,9 +2476,8 @@ const matchAny = (
     const [first, ...rest] = $match;
     const a: { conds: GlslValue[]; cx: GlslCtx; st: GlslState } = matchPattern(first, v, cx, st);
     const b: { conds: GlslValue[]; cx: GlslCtx; st: GlslState } = matchAny(rest, v, cx, sp, a.st);
-    const placeOf: (a: string, b: Map<string, GlslValue>) => string = _curry(2, (name, env) =>
-      textOf(_Map_getOr(GlslBad as GlslValue, name, env)),
-    );
+    const placeOf: (a: string, b: Map<string, GlslValue>) => string = (name, env) =>
+      textOf(_Map_getOr(GlslBad as GlslValue, name, env));
     const moved: Option<string> = _Array_find(
       (name: string) => placeOf(name, a.cx.env) !== placeOf(name, b.cx.env),
       patBinds(first),

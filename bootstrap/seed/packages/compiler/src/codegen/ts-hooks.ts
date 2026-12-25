@@ -253,11 +253,8 @@ export const tsGenOpts: <A, B, C>(
       const key: string = spanKey(exprSpan(e));
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
     };
-    const letTypeAt: (a: Expr) => Option<string> = (value: Expr) =>
-      _Option_flatMap(
-        (t: Ty) => nameable(t, concrete),
-        _Map_get(spanKey(exprSpan(value)), letParamAt),
-      );
+    const letTypeAt: (a: SpanAt) => Option<string> = (sp: SpanAt) =>
+      _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
     return {
       ...jsGenOpts,
       annotateLet: Some(
@@ -274,7 +271,7 @@ export const tsGenOpts: <A, B, C>(
                 );
               }
               default: {
-                return _Option_map((ts: string) => `: ${ts}`, letTypeAt(value));
+                return _Option_map((ts: string) => `: ${ts}`, letTypeAt(exprSpan(value)));
               }
             }
           }
@@ -345,7 +342,7 @@ export const tsGenOpts: <A, B, C>(
         }),
       ) as Option<(a: SpanAt, b: number) => ParamAnnots>,
       annotateEmpty: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
-      annotateLetin: Some(letTypeAt) as Option<(a: Expr) => Option<string>>,
+      annotateLetin: Some(letTypeAt) as Option<(a: SpanAt) => Option<string>>,
       annotateCall: Some((e: Expr) => {
         const $match = e;
         if (

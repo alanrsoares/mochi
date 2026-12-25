@@ -14,6 +14,14 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // ADR 0300: a local function is a plain arrow only if its `let` gets a type. `deep`,
+  // `count` and `both` use a type variable and call themselves (TS7006, TS7023).
+  localFunctions: `
+export let deep = (x, n: number) => let go = (i, y) => i == 0 ? y : Array.length([go(i - 1, y)]) == 1 ? y : x in go(n, x)
+export let count = (x, n: number) => let go = (i, y) => i == 0 ? 0 : 1 + go(i - 1, y) in go(n, x)
+export let both = (x, n: number) => let ev = (i, y) => i == 0 ? [y] : Array.append(y, od(i - 1, y)) in let od = (i, y) => i == 0 ? [y] : Array.append(y, ev(i - 1, y)) in ev(n, x)
+export let first = (x, n: number) => let pick = (a, b) => n > 0 ? a : b in pick(x, x)
+export let sum = (n: number) => let go = (i, acc) => i == 0 ? acc : 1 + go(i - 1, acc) in n |> go(n)`,
   // A parameter that hides an outer one keeps its own arrow, and each `_` but the
   // last gets a name.
   hiddenParams: `

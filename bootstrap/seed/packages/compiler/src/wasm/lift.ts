@@ -221,7 +221,7 @@ const liftFns = (
     b: string,
     c: { params: LamParam[]; body: Expr; sp: SpanAt },
     d: Ty,
-  ) => LiftSt = _curry(4, (s: LiftSt, name: string, f, lamTy: Ty) => {
+  ) => LiftSt = (s: LiftSt, name: string, f, lamTy: Ty) => {
     const capsAt: Map<string, string> = _Map_fromEntries(
       _Array_flatMap(
         (r: [string, SpanAt]) => {
@@ -264,7 +264,7 @@ const liftFns = (
       tys: o.tys,
     };
     return { next: s2.next, out: concat(s2.out, [lifted]) };
-  });
+  };
   return length(lamTys) === length(fns) && length(capTys) === length(caps)
     ? (Some({
         values: map(

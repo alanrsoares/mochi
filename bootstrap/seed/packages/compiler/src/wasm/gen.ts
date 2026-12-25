@@ -1784,39 +1784,36 @@ const genMixed = (
   extra: WasmRep[],
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
-  const host: (a: string, b: WasmRep) => Result<WasmGen, HookErr[]> = _curry(
-    2,
-    (imp: string, rep) =>
-      _Result_flatMap(
-        (s) =>
-          ((codes: number[][]) => {
-            const $match = _Map_get(imp, ctx.imports);
-            switch ($match._tag) {
-              case "Some": {
-                const { value: i } = $match;
-                return Ok({
-                  code: concat(concat(flat(codes), [16]), uleb(i)),
-                  rep: rep,
-                  extra: s.extra,
-                });
-              }
-              case "None": {
-                return unsupported(`'${name}' on a union (import missing)`, sp);
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
+  const host: (a: string, b: WasmRep) => Result<WasmGen, HookErr[]> = (imp: string, rep) =>
+    _Result_flatMap(
+      (s) =>
+        ((codes: number[][]) => {
+          const $match = _Map_get(imp, ctx.imports);
+          switch ($match._tag) {
+            case "Some": {
+              const { value: i } = $match;
+              return Ok({
+                code: concat(concat(flat(codes), [16]), uleb(i)),
+                rep: rep,
+                extra: s.extra,
+              });
             }
-          })(
-            map((ic: [number, number[]]) => {
-              const [i, c] = ic;
-              const r: WasmRep = _Option_unwrapOr(RStr as WasmRep, _Array_get(i, s.reps));
-              return fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr as WasmRep).code;
-            }, indexed(s.codes)),
-          ),
-        genSeq(ctx, args, extra),
-      ),
-  );
+            case "None": {
+              return unsupported(`'${name}' on a union (import missing)`, sp);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        })(
+          map((ic: [number, number[]]) => {
+            const [i, c] = ic;
+            const r: WasmRep = _Option_unwrapOr(RStr as WasmRep, _Array_get(i, s.reps));
+            return fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr as WasmRep).code;
+          }, indexed(s.codes)),
+        ),
+      genSeq(ctx, args, extra),
+    );
   const $match = _tuple(name, args);
   if ($match[0] === "eq" && $match[1].length === 2) {
     return host("eqAny", RI32 as WasmRep);

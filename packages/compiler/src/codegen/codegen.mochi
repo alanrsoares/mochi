@@ -297,7 +297,7 @@ export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, opts: H
       {
         ...jsGenOpts,
         guardBaseType: opts.guardBaseType,
-        annotateParams: opts.annotateParams
+        annotateLetin: opts.annotateLetin
       },
       false
     )->runtimeImports(stmts, jsDefs, runtimeDeps)

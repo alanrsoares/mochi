@@ -127,8 +127,8 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
     let key = spanKey(exprSpan(e)) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
   // A polymorphic value that is used at one concrete type (ADR 0035).
-  let letTypeAt = value =>
-    Map.get(spanKey(exprSpan(value)), letParamAt)
+  let letTypeAt = sp =>
+    Map.get(spanKey(sp), letParamAt)
       |> Option.flatMap(t => nameable(t, concrete)) in
     {
       ...jsGenOpts,
@@ -139,7 +139,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
             | Ast.ELambda(_, _, _) => Map.get(name, env)
                 |> Option.map(sc =>
                   ": ${bindingTsType(sc, value, recs, bindingHooks)}")
-            | _ => letTypeAt(value) |> Option.map(ts => ": ${ts}")
+            | _ => letTypeAt(exprSpan(value)) |> Option.map(ts => ": ${ts}")
           }),
       annotateRaw: Some((name, value) =>
         Str.startsWith("$", name)

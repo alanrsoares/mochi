@@ -659,13 +659,9 @@ testEach("a local function whose uses are all complete calls is a plain arrow (A
   }
 ], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
 
-test("a local function with a parameter of no known type keeps the wrapper (ADR 0300)", () =>
+test("a local function without a written type keeps the wrapper (ADR 0300)", () =>
   emitted(
-    {
-      ...jsGenOpts,
-      annotateParams: Some((_sp, _n) =>
-        { generics: "", params: [Some("number"), None] })
-    },
+    { ...jsGenOpts, annotateLetin: Some(_ => None) },
     "let g = n => let f = (a, b) => a + 1 in f(1, 2)"
   )
     |> Str.contains("const f = _curry(2, ")

@@ -9,7 +9,7 @@ import type {
   TypeExpr,
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
-import type { EqField, ParamAnnots } from "./gen-opts";
+import type { EqField } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 
 /**
@@ -731,7 +731,7 @@ export const twinName: _Curry<[ctx: GCtx, fn: Expr, argc: number], Option<string
 const curries$ = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
   (arity >= 2 ||
     (arity <= 1 && _Option_exists((f: (a: SpanAt) => boolean) => f(sp), ctx.fnResult))) &&
-  !(_Set_has(spanKey(sp), ctx.bareFns) && typesParams(ctx, arity, sp));
+  !(_Set_has(spanKey(sp), ctx.bareFns) && typesLet(ctx, sp));
 /**
  * Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
  * arity 0 or 1 when its result is a function, so an over-application through
@@ -740,17 +740,15 @@ const curries$ = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
  */
 export const curries: _Curry<[ctx: GCtx, arity: number, sp: SpanAt], boolean> = _curry(3, curries$);
 /**
- * Does each parameter of a lambda get its type? TypeScript gives `any` to one without
- * a type inside `_curry(…)`, and reports it in a bare arrow (TS7006).
+ * Does a `let` of the lambda at `sp` get a type? Without one, a plain arrow can fail
+ * `tsc --strict`: a parameter is an implicit `any` (TS7006), and so is the result of a
+ * function that calls itself (TS7023). `_curry(…)` hides both.
  */
-const typesParams = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
+const typesLet = (ctx: GCtx, sp: SpanAt): boolean =>
   _Option_mapOr(
     true,
-    (hook: (a: SpanAt, b: number) => ParamAnnots) => {
-      const annots: ParamAnnots = hook(sp, arity);
-      return length(annots.params) >= arity && allOf(_Option_isSome, annots.params);
-    },
-    ctx.annotateParams,
+    (hook: (a: SpanAt) => Option<string>) => _Option_isSome(hook(sp)),
+    ctx.annotateLetin,
   );
 
 /**

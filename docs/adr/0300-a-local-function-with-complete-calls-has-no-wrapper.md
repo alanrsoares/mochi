@@ -36,9 +36,10 @@ const go = (i, acc) => (i === 0 ? acc : 1 + go(i - 1, acc));
   and a function with labels. One such use is enough.
 - The walk identifies a function by the span of its lambda. `curries` is the one place that decides
   on `_curry`, for the printer and for the list of helpers.
-- TypeScript output follows the same rule, with one exception. A parameter whose type has no name in
-  TypeScript keeps the wrapper: `_curry` gives it `any`, and `tsc --strict` reports it in a plain
-  arrow.
+- TypeScript output follows the same rule, but only if the `let` gets a written type. Without one,
+  `tsc --strict` can report the plain arrow: a parameter is an implicit `any` (TS7006), and so is the
+  result of a function that calls itself (TS7023). `_curry` hides both. So a local function that uses
+  a type variable of the function around it keeps the wrapper in TypeScript.
 
 ## Consequences
 

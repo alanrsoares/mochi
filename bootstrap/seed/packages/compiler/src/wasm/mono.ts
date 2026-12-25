@@ -2758,12 +2758,11 @@ const monomorphize$ = (
       insts: Map<string, string>;
       errs: HookErr[];
     },
-  ) => Option<string> = _curry(2, (vals, st) =>
+  ) => Option<string> = (vals, st) =>
     _Array_find(
       (n: string) => !_Map_has(n, vals) && !_Map_has(n, st.made),
       _Set_toArray(effectful),
-    ),
-  );
+    );
   const resultOnly: (a: string, b: number) => boolean = (n: string, arity: number) => {
     const $match = _Map_get(n, env);
     switch ($match._tag) {
@@ -2819,7 +2818,7 @@ const monomorphize$ = (
     made: Map<string, string[]>;
     insts: Map<string, string>;
     errs: HookErr[];
-  } = _curry(3, (n: string, own: boolean, st) => {
+  } = (n: string, own: boolean, st) => {
     const $match = _Map_get(n, env);
     switch ($match._tag) {
       case "Some": {
@@ -2855,7 +2854,7 @@ const monomorphize$ = (
         throw new Error("non-exhaustive match");
       }
     }
-  });
+  };
   const roots: [
     { stmt: Stmt; tys: Map<string, Ty> }[],
     {

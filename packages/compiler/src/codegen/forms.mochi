@@ -315,22 +315,13 @@ export let twinName = (ctx: Gen.GCtx, fn, argc) => switch fn {
 export let curries = (ctx: Gen.GCtx, arity, sp) =>
   arity >= 2 || (arity <= 1 && (ctx.fnResult
     |> Option.exists(f =>
-      f(
-        sp
-      )))) && !(Set.has(
-    spanKey(sp),
-    ctx.bareFns
-  ) && ctx->typesParams(arity, sp))
+      f(sp)))) && !(Set.has(spanKey(sp), ctx.bareFns) && ctx->typesLet(sp))
 
-/// Does each parameter of a lambda get its type? TypeScript gives `any` to one without
-/// a type inside `_curry(…)`, and reports it in a bare arrow (TS7006).
-let typesParams = (ctx: Gen.GCtx, arity, sp) =>
-  ctx.annotateParams
-    |> Option.mapOr(true, hook =>
-      let annots : Hooks.ParamAnnots = hook(sp, arity) in
-        Array.length(
-          annots.params
-        ) >= arity && allOf(Option.isSome, annots.params))
+/// Does a `let` of the lambda at `sp` get a type? Without one, a plain arrow can fail
+/// `tsc --strict`: a parameter is an implicit `any` (TS7006), and so is the result of a
+/// function that calls itself (TS7023). `_curry(…)` hides both.
+let typesLet = (ctx: Gen.GCtx, sp) =>
+  ctx.annotateLetin |> Option.mapOr(true, hook => Option.isSome(hook(sp)))
 
 /// A local function in scope: the span of its lambda, and its JS arity.
 type LocalFn = { key: string, arity: number }

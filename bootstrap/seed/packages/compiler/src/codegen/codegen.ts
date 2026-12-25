@@ -472,7 +472,7 @@ export const runtimeDepNames: <A>(
         ns,
         jsDefs,
         runtimeDeps,
-        { ...jsGenOpts, guardBaseType: opts.guardBaseType, annotateParams: opts.annotateParams },
+        { ...jsGenOpts, guardBaseType: opts.guardBaseType, annotateLetin: opts.annotateLetin },
         false,
       ),
       stmts,

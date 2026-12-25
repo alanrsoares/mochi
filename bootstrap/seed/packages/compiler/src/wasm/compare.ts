@@ -1561,12 +1561,12 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
   const slot: number = ctx.base + length(extra);
   const ex0: WasmRep[] = concat(extra, [RRef(i), RI32 as WasmRep]);
   const start: number[] = concat(concat(concat(x, set(slot)), [65, 0]), set(slot + 1));
-  const done: (a: number[], b: WasmRep[]) => WasmGen = _curry(2, (code: number[], ex) => ({
+  const done: (a: number[], b: WasmRep[]) => WasmGen = (code: number[], ex) => ({
     code: concat(concat(code, get(slot + 1)), [184]),
     rep: RF64 as WasmRep,
     extra: ex,
-  }));
-  const mix: (a: WasmGen, b: WasmGen) => WasmGen = _curry(2, (acc, h: WasmGen) => ({
+  });
+  const mix: (a: WasmGen, b: WasmGen) => WasmGen = (acc, h: WasmGen) => ({
     code: concat(
       concat(
         concat(
@@ -1582,7 +1582,7 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
     ),
     rep: RF64 as WasmRep,
     extra: h.extra,
-  }));
+  });
   const $match = eqShape(ctx, i);
   switch ($match._tag) {
     case "EqRecord": {
