@@ -1,0 +1,190 @@
+/// The far stage: a painted sunset, hills in the mist and the lake below them.
+import {
+  abs,
+  atan,
+  clamp,
+  dot,
+  exp,
+  floor,
+  fract,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  normalize,
+  pow,
+  reflect,
+  shader,
+  sin,
+  smoothstep,
+  v2,
+  v3,
+  v4,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { Varyings } from "./solid.mochi"
+import {
+  backLight,
+  caustic,
+  display,
+  eye,
+  fbm,
+  hash,
+  noise,
+  rgb,
+  rings,
+  skyGlow,
+  sun,
+  water,
+  waterNormal,
+  World
+} from "./world.mochi"
+
+export type Uniforms = {
+  uWorld: World,
+  uRings: [Vec3; 10],
+  uPosts: [number; 3],
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uMirror: number
+}
+
+/// Painted ribbons round the sun. They wobble as they spread, and each hands off softly to the
+/// next. `v` is from the sun, and `at` moves with the sky.
+let ribbons = (u: Uniforms, c: Vec3, v: Vec2, at: Vec2) =>
+  let d = length(v) in
+  let warp = fbm(
+    at * 0.0065 + v2(u.uWorld.time * 0.02, -u.uWorld.time * 0.015)
+  ) - 0.5 in
+  let wobble = warp * 2.2 + 0.2 * sin(
+    atan(v.y, v.x) * 5 + d * 0.012 + u.uWorld.time * 0.15
+  ) in
+  let phase = d / 58 + wobble * smoothstep(
+    20,
+    150,
+    d
+  ) - u.uWorld.time * 0.045 in
+  let f = fract(phase) in
+  let parity = mod(floor(phase), 2) in
+  let band = mix(parity, 1 - parity, smoothstep(0.62, 0.98, f)) in
+  let lit = c * (0.90 + 0.22 * band) in
+    mix(
+      lit,
+      lit * v3(1.12, 0.92, 1.04),
+      band * 0.7
+    ) * (0.95 + 0.10 * sin(3.14159 * f)) * (0.95 + 0.10 * fbm(at * 0.09))
+
+/// Stars, at most one to a cell, where the sky is dark.
+let stars = (u: Uniforms, at: Vec2, high: number) =>
+  let g = at / 21 in
+  let id = floor(g) in
+  let seed = hash(id) in
+    seed < 0.4
+      ? let place = 0.2 + 0.6 * v2(hash(id + 7.1), hash(id + 3.7)) in
+      let off = (g - id - place) * 21 in
+      let size = mix(0.5, 1.4, pow(hash(id + 1.3), 2.5)) in
+      let twinkle = 0.6 + 0.4 * sin(
+        u.uWorld.time * (0.8 + 2 * hash(id + 9.2)) + seed * 40
+      ) in
+      let rays = exp(
+        -abs(off.x) * 2.2 / size
+      ) * exp(-abs(off.y) * 2.2 / size) in
+        rgb(1, 0.92, 0.82) * rays * twinkle * 1.6 * smoothstep(150, 330, high)
+      : v3(0, 0, 0)
+
+/// The sun, split by thin bands of haze.
+let sunOver = (u: Uniforms, c: Vec3, q: Vec2, v: Vec2, softness: number) =>
+  let disc = 1 - smoothstep(-softness, softness, length(v) - sun.z) in
+  let thin = noise(v2(q.x * 0.012 + u.uWorld.time * 0.03, q.y * 0.16)) in
+  let haze = smoothstep(0.30, 0.55, thin) * smoothstep(20, -40, v.y) in
+  let light = mix(
+    rgb(1, 0.70, 0.45),
+    rgb(1, 0.95, 0.80),
+    smoothstep(-sun.z, sun.z, v.y)
+  ) in
+    mix(c, light * 1.25, disc * (1 - haze * 0.7))
+
+/// The height of a ridge of hills, `size` for its waves and `rough` for its trees.
+let ridge = (x: number, size: number, rough: number) =>
+  noise(
+    v2(x / size, 3.1)
+  ) + 0.45 * noise(v2(x / size * 2.3, 7.7)) + rough * noise(v2(x * 0.32, 1.3))
+
+/// The ridge number `near` over `c`. The far ones take the colour of the air.
+let ridgeOver = (u: Uniforms, c: Vec3, q: Vec2, near: number, softness: number) =>
+  let x = q.x + u.uWorld.travel * (0.03 + near * 0.045) + near * 331 in
+  let top = (ridge(
+    x,
+    96 - near * 16,
+    0.03 + near * 0.05
+  ) - 0.42) * (62 - near * 13) in
+  let cover = 1 - smoothstep(-softness, softness, q.y - top) in
+  let bare = mix(rgb(0.80, 0.47, 0.60), rgb(0.33, 0.24, 0.47), near / 2) in
+  let misty = mix(
+    bare,
+    skyGlow(v2(q.x, 6)),
+    0.6 * exp(-max(q.y, 0) / (13 - near * 2))
+  ) in
+  // The sun catches the ridge.
+  let edge = smoothstep(-5, 0, q.y - top) * exp(-abs(q.x - sun.x) / 90) in
+    mix(c, misty + backLight * 0.35 * edge, cover)
+
+/// The sky at `q`, in units from the middle of the horizon.
+let sky = (u: Uniforms, q: Vec2, softness: number) =>
+  let v = q - sun.xy in
+  let at = q + v2(u.uWorld.travel * 0.02, 0) in
+  let air = ribbons(u, skyGlow(q), v, at) + stars(u, at, q.y) in
+    loop (near = 0, c = sunOver(u, air, q, v, softness)) {
+      near == 3 ? c : recur(near + 1, ridgeOver(u, c, q, near, softness))
+    }
+
+/// The lake where the ray `rd` meets it.
+let lake = (u: Uniforms, rd: Vec3, q: Vec2) =>
+  let p = eye + rd * (-eye.y / min(rd.y, -0.00001)) in
+  let wave = water(u, p.xz) in
+  let n = waterNormal(wave) in
+  let r = reflect(rd, n) in
+  let up = v2(r.x, abs(r.y)) / max(-r.z, 0.05) * eye.z in
+  let fresnel = 0.10 + 0.90 * pow(1 - clamp(dot(-rd, n), 0, 1), 4) in
+  let deep = mix(
+    rgb(0.16, 0.17, 0.42),
+    rgb(0.20, 0.42, 0.55),
+    clamp(-q.y / 210, 0, 1)
+  ) in
+  // Each crest gathers light on what is under it, and each trough spreads it.
+  let net = caustic(
+    u,
+    p.xz * 0.6 + v2(u.uWorld.travel * 0.6, 0)
+  ) * 0.22 * smoothstep(-20, -200, q.y) in
+  let under = deep * (1 + 0.5 * clamp(
+    wave.z,
+    -1,
+    1
+  )) + rgb(0.35, 0.62, 0.66) * net in
+  let mirror = mix(
+    under,
+    sky(u, up, u.uWorld.pixel * 3),
+    clamp(fresnel + 0.12, 0, 1)
+  ) in
+  // The path of the sun: the faces of the waves that lean to it.
+  let toSun = normalize(v3(sun.x, sun.y + 10, -eye.z)) in
+  let glint = pow(clamp(dot(r, toSun), 0, 1), 260) * 1.5 in
+  let tilt = max(dot(rings(u, p.xz).xy, normalize(v2(-0.6, -0.8))), 0) in
+  let crest = tilt * 0.10 + pow(tilt, 4) * 0.7 in
+  let lit = mirror + rgb(1, 0.80, 0.55) * glint + v3(1, 0.93, 0.85) * crest in
+    // Mist where the lake meets the hills.
+    mix(lit, skyGlow(v2(q.x, 8)), 0.75 * exp(q.y / 9))
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let q = io.vPlane - eye.xy in
+  let rd = normalize(v3(io.vPlane.x, io.vPlane.y, 0) - eye) in
+  let color = q.y > 0 ? sky(u, q, u.uWorld.pixel) : lake(u, rd, q) in
+  let dim = 1 - 0.22 * smoothstep(0.55, 1.5, dot(io.vLocal, io.vLocal)) in
+  // A little grain hides the steps between two colours.
+  let pixel = floor((io.vPlane + v2(0, 80)) / u.uWorld.pixel) + 0.5 in
+  let grain = (hash(pixel + fract(u.uWorld.time) * 60) - 0.5) * 0.022 in
+  let c = display(color * dim) + grain in Some(v4(c.x, c.y, c.z, 1))
+
+export let scene = shader(fragment)

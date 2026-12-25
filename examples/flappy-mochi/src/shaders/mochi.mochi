@@ -1,0 +1,434 @@
+/// Mochi, the corgi with a rocket. The model looks along +x, with y up.
+import {
+  abs,
+  atan,
+  clamp,
+  cos,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  normalize,
+  shader,
+  sin,
+  smoothstep,
+  sqrt,
+  step,
+  v2,
+  v3,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+import { capsule, carve, corner, ellipsoid, join } from "./shapes.mochi"
+import { sculpt, Varyings } from "./solid.mochi"
+import { noise, rgb, shade, Spot, tau, turn, World } from "./world.mochi"
+
+/// `game.mochi` gives the pose, one number for each joint:
+///
+/// - `uPitch`: nose up, in radians.
+/// - `uStretch`: 1 at rest; more is longer and thinner.
+/// - `uNod`: the head against the body, nose up. `uTilt`: the head to one side, in radians.
+/// - `uEars`: 0 up, 1 folded back. `uFlop`: 0 up, 1 out to the sides. `uTwitch`: the near ear
+///   alone, 0 to 1.
+/// - `uReach`: the front legs, 0 forward, less is down. `uTrail`: the hind legs, 0 straight
+///   back, more is down. `uSpread`: the four legs out to the sides. All in radians.
+/// - `uPaddle`: the legs of the two sides apart, -1 to 1.
+/// - `uTail`: 0 level, 1 up. `uWag`: -1 to 1.
+/// - `uBlink`: 1 is closed. `uMouth`: 0 closed, 1 open.
+export type Uniforms = {
+  uWorld: World,
+  uRings: [Vec3; 10],
+  uPosts: [number; 3],
+  uCenter: Vec3,
+  uHalf: Vec2,
+  uDepth: number,
+  uMirror: number,
+  uPitch: number,
+  uStretch: number,
+  uNod: number,
+  uTilt: number,
+  uEars: number,
+  uFlop: number,
+  uTwitch: number,
+  uReach: number,
+  uTrail: number,
+  uSpread: number,
+  uPaddle: number,
+  uTail: number,
+  uWag: number,
+  uBlink: number,
+  uMouth: number
+}
+
+let headSize = 1.12
+
+/// More than any distance in the box of Mochi.
+let nowhere = 1000
+
+/// The far side as the near side.
+let folded = (p: Vec3) => { ...p, z: abs(p.z) }
+let sideOf = (b: Vec3) => b.z > 0 ? 1 : -1
+
+let toBody = (u: Uniforms, p: Vec3) =>
+  let a = p - u.uCenter in
+  let b = { ...a, xy: turn(u.uPitch, a.xy) } in
+  let c = { ...b, xz: turn(0.66, b.xz) } in
+  let thin = sqrt(u.uStretch) in
+    v3(c.x / u.uStretch, c.y * thin, c.z * thin) + v3(2, 3, 0)
+
+let toHead = (u: Uniforms, b: Vec3) =>
+  let a = (b - v3(20, 17, 0)) / headSize in
+  let h = { ...a, xy: turn(u.uNod, a.xy) } in
+  let k = { ...h, xz: turn(0.46, h.xz) } in { ...k, zy: turn(u.uTilt, k.zy) }
+
+/// How far an ear folds back.
+let foldOf = (u: Uniforms, h: Vec3) => u.uEars + (h.z > 0 ? u.uTwitch * 0.5 : 0)
+
+/// An ear: y to the tip, x out of its open side, z to the outer edge.
+let toEar = (u: Uniforms, h: Vec3) =>
+  let fold = foldOf(u, h) in
+  let a = folded(h) - v3(-2, 11, 11.5) in
+  let b = { ...a, zy: turn(-0.34 - 0.95 * u.uFlop, a.zy) } in
+  let c = { ...b, xy: turn(0.06 + 0.95 * fold, b.xy) } in
+  let e = { ...c, xz: turn(0.30, c.xz) } in
+  // The tip is soft, so it lags behind the root.
+  let up = max(e.y, 0) in { ...e, x: e.x + 0.012 * fold * up * up }
+
+/// A leg: x to the toes, y to the back of the paw. The front legs and the hind legs are the
+/// same leg, and the hind ones look back.
+let toArm = (u: Uniforms, b: Vec3) =>
+  let a = folded(b) - v3(11, -9, 10.5) in
+  let l = { ...a, xy: turn(u.uReach + u.uPaddle * sideOf(b) * 0.22, a.xy) } in
+    { ...l, xz: turn(0.10 + u.uSpread, l.xz) }
+let toLeg = (u: Uniforms, b: Vec3) =>
+  let a = (folded(b) - v3(-22, -11, 10)) * v3(-1, 1, 1) in
+  let l = { ...a, xy: turn(u.uPaddle * sideOf(b) * 0.22 - u.uTrail, a.xy) } in
+    { ...l, xz: turn(0.06 + u.uSpread * 0.7, l.xz) }
+
+/// The rocket: x to its nose.
+let toRocket = (b: Vec3) =>
+  let r = b - v3(-14, 21, 0) in { ...r, xy: turn(0.20, r.xy) }
+
+let headPart = (h: Vec3) =>
+  let m = folded(h) in
+  let skull = ellipsoid(h, v3(18.5, 17, 19.5)) in
+  let cheeks = join(
+    skull,
+    ellipsoid(m - v3(3, -6.5, 9.5), v3(12.5, 10.5, 11)),
+    6
+  ) in
+  let snout = join(
+    cheeks,
+    ellipsoid(h - v3(14.5, -5.5, 0), v3(8.6, 6.8, 9)),
+    5
+  ) in
+    // Tufts at the cheeks.
+    join(snout, capsule(m, v3(-2, -7, 17), v3(-6.5, -10.5, 20.5), 4, 1), 4)
+
+/// The outline of an ear: a leaf between two arcs, with a rounder outer edge.
+let earLeaf = (e: Vec3) =>
+  let v = v2(e.z, e.y - 9.5) in
+  let outer = length(v + v2(8.6, 0)) - 18.4 in
+  let inner = length(v - v2(13.2, 0)) - 21 in -join(-outer, -inner, 1.8)
+
+/// The edges of an ear curl to the front.
+let earFront = (e: Vec3) => e.x - 0.030 * e.z * e.z
+
+let earPart = (e: Vec3) =>
+  let leaf = earLeaf(e) in
+  let x = earFront(e) in
+  // The root is thicker than the tip.
+  let thick = mix(2.4, 0.5, clamp(e.y / 24, 0, 1)) in
+  let d = corner(v2(leaf + 1.6, abs(x) - thick)) - 1.6 in
+    carve(d, max(leaf + 2.6, 1 - x), 1.6) * 0.8
+
+let tailPart = (u: Uniforms, b: Vec3) =>
+  let bend = v3(-41, -3 + u.uTail * 6, u.uWag * 4) in
+  let tip = v3(-52, 3 + u.uTail * 17, u.uWag * 11) in
+    join(
+      capsule(b, v3(-30, -2, 0), bend, 5, 7.4),
+      capsule(b, bend, tip, 7.4, 1.6),
+      3
+    )
+
+let legPart = (l: Vec3, reach: number) =>
+  let bone = capsule(l, v3(-1, 0, 0), v3(reach, 0, 0), 7, 5.2) in
+  let paw = l - v3(reach + 3.5, 0, 0) in
+  // Three toes, with a groove between them.
+  let toe = v3(paw.x - 4.2, paw.y + 0.6, abs(paw.z)) in
+  let toes = min(
+    length(toe - v3(0.9, 0, 0)) - 3,
+    length(toe - v3(0, 0, 3.9)) - 2.7
+  ) in
+    join(join(bone, ellipsoid(paw, v3(6, 5, 6.2)), 2.5), toes, 0.9)
+
+let armReach = 13
+let legReach = 9
+let limbPart = (u: Uniforms, b: Vec3) =>
+  min(legPart(toArm(u, b), armReach), legPart(toLeg(u, b), legReach))
+
+let torsoPart = (b: Vec3) =>
+  let hips = ellipsoid(b - v3(-8, -3, 0), v3(26, 16, 16)) in
+  let chest = ellipsoid(b - v3(10, -3, 0), v3(16, 16.5, 16)) in
+  let thighs = ellipsoid(folded(b) - v3(-19, -6, 8.5), v3(12.5, 12, 9.5)) in
+    join(join(hips, chest, 8), thighs, 4)
+
+/// A point of the rocket as x and the distance from its axis. The next parts take it.
+let aroundAxis = (r: Vec3) => v2(r.x, length(r.yz))
+
+let shellPart = (q: Vec2) =>
+  let bend = q.x > 0 ? 8.5 : 4 in
+    corner(v2(abs(q.x) - 16, q.y - 10.5) + bend) - bend
+let tipPart = (q: Vec2) => length(v2(q.x - 16.5, q.y)) - 3.4
+let bandPart = (q: Vec2) =>
+  corner(abs(v2(abs(q.x + 1) - 8, q.y - 10.4)) - v2(0.9, 0.3)) - 0.6
+let bellPart = (q: Vec2) =>
+  let wide = mix(4.6, 7.6, clamp((-q.x - 15) / 7, 0, 1)) in
+    max(abs(q.y - wide) - 1, abs(q.x + 19) - 4) * 0.9
+
+/// Three swept fins with round edges: one to the viewer, one up, one hidden.
+let finPart = (r: Vec3) =>
+  let at = mod(atan(r.z, r.y) - 1.72 + tau / 6, tau / 3) - tau / 6 in
+  let f = length(r.yz) * v2(cos(at), sin(at)) in
+  let plan = abs(
+    v2(r.x + 10 + (f.x - 10) * 0.75, f.x - 12.5)
+  ) - v2(5.2, 7.5) + 3.4 in
+  let leaf = corner(plan) - 3.4 in
+    (corner(v2(leaf + 1.3, abs(f.y) - 0.2)) - 1.3) * 0.75
+
+let rocketPart = (r: Vec3) =>
+  // Far from the rocket, a ball round it is enough.
+  let ball = length(r + v3(3, 0, 0)) - 26 in
+    ball > 4
+      ? ball
+      : let q = aroundAxis(r) in
+      let shell = shellPart(q) in
+      let hull = min(shell, min(bandPart(q), bellPart(q))) in
+        min(min(hull, join(tipPart(q), shell, 1)), finPart(r))
+
+/// The harness: over the shoulder, behind the front leg, and round the belly.
+let strapPart = (b: Vec3, torso: number) =>
+  let shoulder = abs(b.x - 3.5 + 0.40 * b.y) in
+  let leg = abs(b.x - 15 + 0.85 * b.y) in
+  let belly = abs(b.x + 5 - 0.45 * b.y) in
+  let band = min(shoulder, min(leg, belly)) in
+    max(torso - 1.1, (band - 1.8) * 0.75)
+
+let eyePart = (u: Uniforms, h: Vec3) =>
+  let m = folded(h) - v3(15, 1.6, 8.6) in
+  // A closed eye is a happy arc.
+  let arc = u.uBlink * (m.z * m.z * 0.16 - 0.8) in
+    ellipsoid({ ...m, y: m.y + arc }, v3(2.6, mix(5, 0.8, u.uBlink), 3.9))
+let nosePart = (h: Vec3) => ellipsoid(h - v3(22.8, -2.4, 0), v3(2.8, 2.4, 3.6))
+
+let mouthPart = (u: Uniforms, h: Vec3) =>
+  u.uMouth < 0.05
+    ? nowhere
+    :
+      // The corners go up, so that an open mouth is a smile.
+      let y = -9.3 - 1.3 * u.uMouth + min(h.z * h.z, 30) * 0.07 in
+        ellipsoid(
+          h - v3(19.5, y, 0),
+          v3(6, 0.7 + 3 * u.uMouth, 2.8 + 2.4 * u.uMouth)
+        )
+let tonguePart = (u: Uniforms, h: Vec3) =>
+  u.uMouth < 0.05
+    ? nowhere
+    : ellipsoid(h - v3(15.4, -10.2 - 3.2 * u.uMouth, 0), v3(5.4, 1.7, 3.2))
+
+let distance = (u: Uniforms, p: Vec3) =>
+  let b = toBody(u, p) in
+  let h = toHead(u, b) in
+  let torso = torsoPart(b) in
+  let body = join(join(torso, limbPart(u, b), 5), tailPart(u, b), 4) in
+  let head = join(headPart(h), earPart(toEar(u, h)), 3) in
+  let fur = join(body, carve(head, mouthPart(u, h), 1) * headSize, 5) in
+  let gear = min(strapPart(b, torso), rocketPart(toRocket(b))) in
+  let face = min(min(eyePart(u, h), nosePart(h)), tonguePart(u, h)) in
+    min(min(fur, gear), face) / max(u.uStretch, 1)
+
+let orange = v3(0.84, 0.30, 0.065)
+let cream = v3(0.97, 0.84, 0.70)
+
+/// 1 below `low`, and 0 from `high`.
+let below = (low: number, high: number, x: number) =>
+  1 - smoothstep(low, high, x)
+
+let paintEye = (u: Uniforms, at: Spot, h: Vec3, isEye: number) =>
+  // Two lights in each eye keep it alive.
+  let m = folded(h) - v3(17, 3.6, h.z > 0 ? 7.4 : 9.6) in
+  let small = 0.7 * below(0.6, 1, length(m.yz + v2(4.2, -1.8))) in
+  let spark = max(below(1.3, 1.7, length(m.yz)), small) in
+    shade(
+      u,
+      rgb(0.13, 0.07, 0.11),
+      at,
+      1,
+      0.1
+    ) + 1.1 * spark * (1 - u.uBlink) * isEye
+
+/// The steamed bun on the side to the viewer, over the colour `c`: a round body, a knot, three
+/// folds.
+let bunOver = (c: Vec3, r: Vec3) =>
+  let q = v2(r.x - 0.5, 10.5 * (1.08 - atan(r.z, r.y))) in
+  let round = length(q * v2(0.92, q.y > 0 ? 1 : 1.18)) - 4.9 in
+  let body = join(round, length(q - v2(0, 4.9)) - 1.3, 1.6) in
+  let sides = abs(abs(q.x) - 0.42 * (4.6 - q.y)) * step(0.3, q.y) in
+  let fold = min(sides, abs(q.x)) + 9 * step(q.y, 1.2) in
+  let dough = mix(
+    rgb(0.72, 0.56, 0.56),
+    rgb(1, 0.96, 0.89),
+    smoothstep(0.25, 0.65, fold)
+  ) in
+  let edged = mix(dough, rgb(0.62, 0.50, 0.62), smoothstep(-0.9, -0.3, body)) in
+    mix(c, edged, below(-0.2, 0.3, body))
+
+let paintRocket = (u: Uniforms, at: Spot, r: Vec3) =>
+  let q = aroundAxis(r) in
+  let shell = min(shellPart(q), tipPart(q)) in
+  let band = bandPart(q) in
+  let fin = finPart(r) in
+  let copper = rgb(0.95, 0.63, 0.44) in
+  let hull = min(shell, fin) in
+  let c = bellPart(q) < hull
+    ? r.x < -21.4 ? copper : rgb(0.44, 0.38, 0.58)
+    : band < hull
+    ? copper
+    : fin < shell
+    ? rgb(0.58, 0.51, 0.78)
+    : r.x > 15.2
+    ? rgb(0.90, 0.87, 0.95)
+    : rgb(0.76, 0.75, 0.89) in
+  let lit = shade(
+    u,
+    shell < min(fin, band) ? bunOver(c, r) : c,
+    at,
+    0.75,
+    0.1
+  ) in
+    r.x < -17 && q.y < 6.6 ? lit + rgb(1, 0.55, 0.2) * 1.2 : lit
+
+let paintMouth = (u: Uniforms, at: Spot, h: Vec3) =>
+  let c = mix(
+    rgb(0.38, 0.10, 0.16),
+    rgb(0.95, 0.47, 0.50),
+    below(0.1, 0.5, tonguePart(u, h))
+  ) in
+    shade(u, c, { ...at, open: 0.8 }, 0.4, 0.3)
+
+let paintEar = (u: Uniforms, at: Spot, e: Vec3) =>
+  let front = step(0, earFront(e)) in
+  let c = mix(
+    orange,
+    rgb(0.98, 0.64, 0.62),
+    smoothstep(-2, -3, earLeaf(e)) * front
+  ) in
+  // Fluff grows out of the root of the ear.
+  let tuft = noise(
+    v2(e.z * 1.1 + e.y * 0.25, e.y * 0.12)
+  ) * 7 + noise(v2(e.z * 3, 4)) * 2 in
+  let fluff = front * below(-1.4, 1.4, e.y - 1.5 - tuft + abs(e.z + 1) * 0.5) in
+    shade(u, mix(c, cream, fluff), at, 0.04, 0.5)
+
+/// `bend` turns the normal, as hairs do.
+let paintFur = (u: Uniforms, at: Spot, c: Vec3, bend: number) =>
+  shade(u, c, { ...at, n: normalize(at.n + bend) }, 0.05, 0.45)
+
+let paintFace = (u: Uniforms, at: Spot, h: Vec3, hair: number) =>
+  let ragged = hair * 2.4 in
+  let side = abs(h.z) in
+  let front = step(0, h.x) in
+  let wide = mix(2.4, 5.5, smoothstep(15, -2, h.y)) in
+  let blaze = below(-0.7, 0.7, side - wide - ragged * 0.3) * front in
+  let low = h.y + 3.4 + ragged * 0.5 - 4 * smoothstep(
+    9,
+    2,
+    side
+  ) + side * 0.10 in
+  let brow = below(
+    -0.4,
+    0.4,
+    length((v2(side, h.y) - v2(8.4, 9.8)) * v2(0.7, 1.1)) - 1.7
+  ) in
+  let pale = max(max(blaze, below(-0.9, 0.9, low)), brow * front) in
+  let blush = below(
+    1.5,
+    4.8,
+    length(v2(side, h.y) - v2(13.6, -4.6))
+  ) * 0.75 * front in
+  let warm = mix(mix(orange, cream, pale), rgb(0.99, 0.55, 0.52), blush) in
+  // The line of a smile, up to the nose in the middle.
+  let smile = abs(h.y + 8.6 - (side - 3.2) * (side - 3.2) * 0.12) - 0.30 in
+  let line = 0.9 * below(0, 0.5, smile) * step(side, 7.4) * step(10, h.x) in
+  let c = mix(warm, rgb(0.34, 0.15, 0.19), line) in
+    paintFur(u, at, c * (1 + hair * 0.16), hair * 0.10)
+
+let paintLimb = (u: Uniforms, at: Spot, b: Vec3, hair: number) =>
+  let arm = toArm(u, b) in
+  let leg = toLeg(u, b) in
+  let isArm = legPart(arm, armReach) < legPart(leg, legReach) in
+  let paw = (isArm
+    ? arm
+    : leg) - v3((isArm ? armReach : legReach) + 3.5, 0, 0) in
+  let coat = mix(orange, cream, smoothstep(-1, 1, paw.x + 6.5 + hair * 2.4)) in
+    paw.y < -2
+      ?
+        // The pads below the paw: a big one, and one on each toe.
+        let big = length((paw.xz - v2(-0.4, 0)) * v2(1, 0.8)) - 2.3 in
+        let toes = length(v2(paw.x - 5.6, abs(abs(paw.z) - 1.9) - 1.9)) - 1.3 in
+        let pad = below(-0.3, 0.3, min(big, toes)) in
+          shade(u, mix(coat, rgb(0.97, 0.58, 0.58), pad), at, 0.05, 0.45)
+      : paintFur(u, at, coat * (1 + hair * 0.18), hair * 0.12)
+
+let paint = (u: Uniforms, at: Spot) =>
+  let b = toBody(u, at.p) in
+  let h = toHead(u, b) in
+  let r = toRocket(b) in
+  let e = toEar(u, h) in
+  let torso = torsoPart(b) in
+  let limb = limbPart(u, b) in
+  let tail = tailPart(u, b) in
+  let ear = earPart(e) in
+  let head = headPart(h) in
+  let eye = eyePart(u, h) in
+  let nose = nosePart(h) in
+  let strap = strapPart(b, torso) in
+  let skull = min(ear, head) in
+  let trunk = min(torso, min(limb, tail)) in
+    min(eye, nose) < 0.3
+      ? paintEye(u, at, h, step(eye, nose))
+      : rocketPart(r) < min(min(trunk, skull), strap) - 0.05
+      ? paintRocket(u, at, r)
+      : strap < min(torso, min(limb, skull)) - 0.4
+      ? shade(u, rgb(0.62, 0.55, 0.81), at, 0.3, 0.2)
+      : mouthPart(u, h) < 0.4
+      ? paintMouth(u, at, h)
+      : skull < trunk && ear < head
+      ? paintEar(u, at, e)
+      :
+        // The coat: orange, with a cream face, belly, paws and tip of the tail.
+        let hair = noise(
+          v2(b.x * 0.9 + b.z * 0.5, b.y * 0.9 - b.z * 0.4) * v2(0.7, 1.6)
+        ) - 0.5 in
+        let ragged = hair * 2.4 in
+          skull < trunk
+            ? paintFace(u, at, h, hair)
+            : limb < torso && limb <= tail
+            ? paintLimb(u, at, b, hair)
+            : let pale = tail < min(torso, limb)
+              ? smoothstep(-1, 1, -b.x - 45 + ragged)
+              : max(
+                below(-1.2, 1.2, b.y + 11 + ragged),
+                smoothstep(-1.2, 1.2, b.x - 14 + ragged)
+              ) in
+              paintFur(
+                u,
+                at,
+                mix(orange, cream, pale) * (1 + hair * 0.18),
+                hair * 0.12
+              )
+
+let fragment = (u: Uniforms, io: Varyings) => sculpt({ distance, paint }, u, io)
+
+export let mochi = shader(fragment)

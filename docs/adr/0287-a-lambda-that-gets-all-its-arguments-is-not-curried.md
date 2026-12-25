@@ -25,7 +25,7 @@ const placed = (points) => points.map((p, i) => (p.x * i));
 - `a => x => …` is a lambda of two parameters too. A lambda that has one parameter and gives a
   function, a lambda of three parameters, and a callback with a name keep the helper.
 - `Array.reduce` evaluates its start value before its array, and the native method does not. So
-  one of the two has to be a name, a literal, or an empty `Map` or `Set`. This is the rule that a
+  one of the two has to be a name, a literal with no spread, or an empty `Map` or `Set`. This is the rule that a
   fold in place already had (ADR 0254). `Array.reduce(f, o.start, source())` keeps the helper.
 - A module that binds the name `reduce` keeps its own function.
 
