@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "d8ac90835216800756bf1a3cc16f401ca257bd6d",
+  "sourceRevision": "57a9c0fc3820f857f99178ba4250dac333745181",
   "emitted": {
     "compile-host-types.d.ts": "e8d40ebdf1da4f0484bced06bb07e57bf45d6710488ab0bf09b51da1e45b200f",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -66,7 +66,7 @@
     "packages/compiler/src/glsl/glsl-expr.ts": "83dac5f86214124ff47d693fcff2e6aa68227f2c24c0f1336a6c2d95ff774dd1",
     "packages/compiler/src/glsl/glsl-names.ts": "3f7e43b5c65f5d48c4b53200cf1a9c2318debbb9902e9e2f0014bf681b099ff1",
     "packages/compiler/src/glsl/glsl-state.ts": "725cc9443df68475c42677079ed67b36fb162dd009216947eb31d44a34c2c290",
-    "packages/compiler/src/glsl/glsl.ts": "29889ac107a37f3fde50e08da61835a2dfb55e1907ee583d15e135dd8682488c",
+    "packages/compiler/src/glsl/glsl.ts": "53d0ee594c7fd67986ad0451bde67f33867e1d28701b3b317f29b220ddbd2526",
     "packages/compiler/src/infer/infer-ctx.ts": "86e1ff97e1a2d20e50251c5819010f21901bf3a0cebd74dfa9633e1be0765c54",
     "packages/compiler/src/infer/infer-err.ts": "95a3a03d300aee6f52580d5312de5cc011a76103af215bffac215d6e05318e11",
     "packages/compiler/src/infer/infer-expr.ts": "450caa13186b04c806e4bef99d847bcc1330f6f9cace35ec29ded2b55c64913e",
@@ -204,7 +204,7 @@
     "packages/compiler/src/glsl/glsl-expr.ts": "a9bff93925f98a977fcfc082a6870b2eae97ed88e7c45bf26f088b3e3290d9f9",
     "packages/compiler/src/glsl/glsl-names.ts": "1288924866d45654a4bf75876c3f5c33e21358d912a3ef9b753358c06b2b426b",
     "packages/compiler/src/glsl/glsl-state.ts": "d46d10127e57b2873253469dfa81687192c16b3d40981303d64ecbf567ab8bf9",
-    "packages/compiler/src/glsl/glsl.ts": "e46109cc65da5088e034e401a7124c0aa5a5c3f074b1b704bef78dc19ee72a63",
+    "packages/compiler/src/glsl/glsl.ts": "1c2d5af13f5b72e4ce2e1e7ff308a78662be8a7b387b40ca9b490250046ab800",
     "packages/compiler/src/infer/infer-ctx.ts": "2264ba8f82e31d9eb40429a80c88078b69cd846e5302a0b1df3ae44defd86a6d",
     "packages/compiler/src/infer/infer-err.ts": "f6cbbbf199124c930f8927f3ea380ee4095bb1945b15e67a9949c2c993818c09",
     "packages/compiler/src/infer/infer-expr.ts": "866d364f648aacd43edef17912f021bea857218da571dcfb621cff6fdf575900",

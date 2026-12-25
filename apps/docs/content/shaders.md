@@ -23,7 +23,7 @@ export let glow = (u: Uniforms, io: Varyings) =>
 ```
 
 - **Uniforms** are the values that the page gives to the shader. Each field is one uniform with the same name. It is a number, a `bool`, a record of them, or an array of them.
-- **Varyings** come from the vertex shader. Each one is a number or a vector.
+- **Varyings** come from the vertex shader. Each one is a number or a vector. A field `fragCoord: Vec4` is different: it is the position of the pixel on the canvas, `gl_FragCoord` in GLSL.
 - **The result** is the colour of the pixel, or `None` to draw no pixel.
 
 `[Vec3; 2]` is an array with a size, which GLSL needs. In the rest of the program it is `[Vec3]`.

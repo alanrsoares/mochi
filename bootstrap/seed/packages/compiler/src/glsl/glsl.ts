@@ -453,20 +453,32 @@ const addVarying = (
   const isNumbers: boolean = _Option_isSome(vectorFields(t)) || showType(t) === "number";
   return _Map_has(name, uniforms.values)
     ? { ...host, st: cannotUse(`'${name}' as a uniform and also as a varying`, path, sp, host.st) }
-    : isNumbers
-      ? ((type_: { name: string; zero: string; st: GlslState }) =>
-          withHost(host, name, pathCode(name, 1), `in ${type_.name} ${name};`, type_.st))(
-          glslType(t, path, sp, host.st),
-        )
-      : {
-          ...host,
-          st: cannotUse(
-            `the varying '${name}': a varying is a number or a vector`,
-            path,
-            sp,
-            host.st,
-          ),
-        };
+    : name === "fragCoord"
+      ? eq(vectorFields(t), Some("xyzw") as Option<string>)
+        ? { ...host, values: _Map_set(name, pathCode("gl_FragCoord", 1), host.values) }
+        : {
+            ...host,
+            st: cannotUse(
+              "'fragCoord' with another type: it is the position of the pixel, a Vec4",
+              path,
+              sp,
+              host.st,
+            ),
+          }
+      : isNumbers
+        ? ((type_: { name: string; zero: string; st: GlslState }) =>
+            withHost(host, name, pathCode(name, 1), `in ${type_.name} ${name};`, type_.st))(
+            glslType(t, path, sp, host.st),
+          )
+        : {
+            ...host,
+            st: cannotUse(
+              `the varying '${name}': a varying is a number or a vector`,
+              path,
+              sp,
+              host.st,
+            ),
+          };
 };
 const section: (lines: string[]) => string[] = (lines: string[]) =>
   eq(lines, [] as string[]) ? ([] as string[]) : ["", ...lines];
