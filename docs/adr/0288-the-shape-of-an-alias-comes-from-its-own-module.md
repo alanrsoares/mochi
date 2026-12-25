@@ -45,5 +45,9 @@ output then had the name of the wrong alias, and `tsc` gave a TS2322.
 
 ## Left
 
-- An alias `One.Foo` counts as `Foo`, also in a module that declares its own `Foo`. A row with
-  the shape of `One.Foo` then prints the wrong name there, as before.
+- An alias `One.Foo` counts as `Foo`, also in a module where `Foo` is another type: one that it
+  declares, or one that it imports from a third module. A row with the shape of `One.Foo` then
+  prints the wrong name there, as before.
+- The old build sometimes hid this error by chance: a second shared name gave `One.Foo` a shape
+  that no row had, so the row itself printed. Such a graph can now have a TS2322 that it did not
+  have before.
