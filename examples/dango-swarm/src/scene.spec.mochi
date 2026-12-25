@@ -1,0 +1,41 @@
+import { check, nat, ok, pair, test } from "@mochi/test"
+import { Vec2, v2 } from "mochi:gpu"
+import * as Motion from "./motion.mochi"
+import * as Scene from "./scene.mochi"
+
+let corners = [
+  v2(0, 0),
+  v2(Motion.width, 0),
+  v2(0, Motion.height),
+  v2(Motion.width, Motion.height)
+]
+
+let sees = (camera: Scene.Camera, at: Vec2) =>
+  abs(
+    at.x - camera.middle.x
+  ) <= camera.reach.x && abs(at.y - camera.middle.y) <= camera.reach.y
+
+check("a wide screen shows the whole field", pair(nat, nat), ((more, high)) => {
+  let height = 200 + high;
+  let camera = Scene.cameraOn(height + more, height, Motion.middle);
+  ok(Array.every((at: Vec2) => sees(camera, at), corners))
+})
+
+check("a tall screen shows Mochi, and keeps the field above the thumbs", pair(
+  nat,
+  nat
+), ((x, y)) => {
+  let mochi = v2(x * 37 % Motion.width, y * 41 % Motion.height);
+  let camera = Scene.cameraOn(390, 844, mochi);
+  let end = (Motion.height - camera.middle.y) / camera.reach.y;
+  ok(sees(camera, mochi) && end < 0.4)
+})
+
+test("one unit has the same size in both directions", () =>
+  ok(
+    [(1280, 720), (844, 390), (390, 844)]
+      |> Array.every(((width, height)) => {
+        let { reach } = Scene.cameraOn(width, height, Motion.middle);
+        abs(reach.x / reach.y - width / height) < 0.0001
+      })
+  ))

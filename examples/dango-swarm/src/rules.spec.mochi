@@ -324,3 +324,39 @@ testEach("what flies over an edge goes away", [
     crumbs: [{ at, v, from: Chaser, left: 40 }]
   } in
     assertEq(2, Rules.countObjects(steps(8, s, Rules.still))))
+
+test("a dango warns before it attacks", () => {
+  let calm = (e: Enemy) => Enemies.warning(3, e) == 0;
+  let at : Kind -> number -> Enemy = (kind, clock) =>
+    { at: Motion.middle, v: v2(0, 0), kind, health: 1, clock };
+  ok(calm(at(Charger, 10)));
+  ok(Enemies.warning(3, at(Charger, 60)) > 0.5);
+  // It dashes now, so the warning is over.
+  ok(calm(at(Charger, 80)));
+  ok(calm(at(Circler(1), 1)));
+  ok(Enemies.warning(3, at(Circler(1), 117)) > 0.5);
+  ok(calm(at(Chaser, 117)))
+})
+
+test("a shot reaches a dango that waits outside the field", () => {
+  let first = Rules.start(1);
+  let outside : Enemy = {
+    at: v2(-Motion.margin, 360),
+    v: v2(0, 0),
+    kind: Chaser,
+    health: 1,
+    clock: 1
+  };
+  let state : State = {
+    ...first,
+    phase: Wave(1, 1000),
+    player: { ...first.player, at: v2(0, 360), aim: v2(-1, 0) },
+    enemies: [outside]
+  };
+  let after = Array.reduce(
+    (s: State, _) => Rules.step(s, Rules.still),
+    Rules.step(state, { ...Rules.still, fire: true }),
+    Array.range(0, 8)
+  );
+  assertEq(after.enemies, [])
+})

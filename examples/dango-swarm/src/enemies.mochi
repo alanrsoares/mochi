@@ -65,6 +65,16 @@ export let isDashing = (e: Enemy) => switch e.kind {
   | Spinner(_) => false
 }
 
+/// How near an enemy is to its attack, for the picture: 0, and then up to 1 in the last ticks
+/// before a circler shoots or a charger dashes.
+export let warning = (wave: number, e: Enemy) => switch e.kind {
+  | Chaser => 0
+  | Circler(_) => let reload = circlerReload(wave) in
+      max(0, 1 - (reload - e.clock % reload) / 26)
+  | Charger => isDashing(e) ? 0 : max(0, 1 - (dashAt - e.clock) / 40)
+  | Spinner(_) => 0
+}
+
 let steer = (part: number, wanted: Vec2, v: Vec2) => v + (wanted - v) * part
 
 /// The next speed of an enemy that hunts `target`.

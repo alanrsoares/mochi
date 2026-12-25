@@ -1,0 +1,17 @@
+/// A wave that does not end, to measure the game. `scripts/bench-swarm.ts` and the address
+/// `?swarm=8` use it.
+import * as Rules from "./rules.mochi"
+import { Wave } from "./rules.mochi"
+
+let sinceMany = 1000000
+
+/// The start of wave `wave` with enemies that do not run out.
+export let endless = (seed: number, wave: number) =>
+  { ...Rules.start(seed), wave, phase: Wave(sinceMany, 0) }
+
+/// Mochi with all of its health and power, so that it does not lose.
+export let unhurt = (s: Rules.State) =>
+  {
+    ...s,
+    player: { ...s.player, health: Rules.maxHealth, power: Rules.maxPower }
+  }

@@ -6,6 +6,7 @@ const root = join(import.meta.dirname, "../../..");
 /** Folder in `examples/` to title. An app here must run without a server. */
 export const exampleTitles: Readonly<Record<string, string>> = {
   "flappy-mochi": "Flappy Mochi",
+  "dango-swarm": "Dango Swarm",
 };
 
 if (import.meta.main)

@@ -1,0 +1,198 @@
+/// The picture of a state: which sprites it has, in which order, and where the camera looks.
+import { Vec2, v2 } from "mochi:gpu"
+import {
+  Charger,
+  Chaser,
+  Circler,
+  Enemy,
+  Kind,
+  Shot,
+  Spinner,
+  isDashing,
+  radius,
+  warning
+} from "./enemies.mochi"
+import * as Look from "./look.mochi"
+import * as Motion from "./motion.mochi"
+import { Heart, Over, Ready, Star, State, Tea } from "./rules.mochi"
+import * as Rules from "./rules.mochi"
+
+extern sin : number -> number = global "Math" "sin"
+extern cos : number -> number = global "Math" "cos"
+
+/// The shader of a layer.
+export type Piece = "bits" | "dango" | "mochi"
+
+/// The GPU of the page: `stage.mochi` makes it.
+export extern type Stage
+/// Adds a sprite: x, y, its direction in x and y, kind, size, and two numbers of `look.mochi`.
+extern put : Stage -> number -> number -> number -> number -> number -> number -> number -> number -> () = send "put"
+/// All sprites since the last layer are drawn with this shader.
+extern layer : Stage -> Piece -> () = send "layer"
+/// Draws the garden and the layers: the middle and the reach of the camera, the time in
+/// seconds, the place of Mochi, and how much the edge is red.
+extern show : Stage -> number -> number -> number -> number -> number -> number -> number -> number -> () = send "show"
+
+/// A ring that grows where something happened. `tone` is a kind of dango, or 4 for gold and 5
+/// for red.
+export type Flare = { at: Vec2, size: number, tone: number, since: number }
+export let gold = 4
+export let red = 5
+export let flareTime = 24
+
+/// What the screen shows, in units of the field. `scale` is the CSS pixels for one unit.
+export type Camera = { middle: Vec2, reach: Vec2 }
+
+/// How much a wide screen shows of the ground outside the field, with its lanterns.
+let edge = 34
+
+/// The whole field fits on a wide screen. A tall screen shows a part of it that goes with
+/// Mochi, and leaves the lower end to the thumbs.
+export let cameraOn = (width: number, height: number, mochi: Vec2) =>
+  width >= height
+    ? let scale = min(
+      width / (Motion.width + 2 * edge),
+      height / (Motion.height + 2 * edge)
+    ) in
+      { middle: Motion.middle, reach: v2(width, height) / (scale * 2) }
+    : let scale = min(width / 640, height * 0.62 / Motion.height) in
+    let reach = v2(width, height) / (scale * 2) in
+    let far = min(reach.x - 24, Motion.width / 2) in
+      {
+        middle: v2(
+          max(far, min(Motion.width - far, mochi.x)),
+          reach.y - 64 / scale
+        ),
+        reach
+      }
+
+let numberOf = (kind: Kind) => switch kind {
+  | Chaser => Look.chaser
+  | Circler(_) => Look.circler
+  | Charger => Look.charger
+  | Spinner(_) => Look.spinner
+}
+
+/// The tone of a ring for what Mochi hit.
+export let toneOf = numberOf
+
+let drawEnemy = (stage, s: State, e: Enemy, at: Vec2) =>
+  let mad = warning(s.wave, e) in
+  let hop = switch e.kind {
+    | Spinner(_) => 0.4
+    | Charger => 0.4
+    | _ => abs(sin(e.clock * 0.16))
+  } in
+  let way = switch e.kind {
+    | Spinner(aim) => aim
+    | _ => Motion.toward(e.at, s.player.at)
+  } in
+    // A charger shakes before it dashes.
+    put(
+      stage,
+      at.x + mad * sin(e.clock * 2.4) * 2,
+      at.y,
+      way.x,
+      way.y,
+      numberOf(e.kind),
+      radius(e.kind),
+      isDashing(e) ? 1 : mad,
+      hop
+    )
+
+let drawMochi = (stage, s: State, at: Vec2, calm: bool) =>
+  let p = s.player in
+  let isOver = switch s.phase { | Over(_) => true | _ => false } in
+  let isPale = p.safe > 0 && !isOver && (calm || s.time % 12 < 6) in
+  // The legs step with the way that Mochi went.
+  let walk = (at.x + at.y) * 0.16 in
+  let kick = p.aim * (max(0, p.reload - 3) * 0.5) in
+    put(
+      stage,
+      at.x - kick.x,
+      at.y - kick.y,
+      p.aim.x,
+      p.aim.y,
+      isOver ? 1 : 0,
+      Rules.playerRadius * 1.15,
+      walk,
+      isPale ? 0.45 : 1
+    )
+
+/// The dango walk around Mochi before the game starts.
+let parade = (stage, time: number) =>
+  Array.range(0, 18)
+    |> Array.forEach(i => {
+      let turn = i * 0.3491 + time * 0.004;
+      let out = v2(cos(turn), sin(turn));
+      let at = Motion.middle + out * 150;
+      let kind = i % 3;
+      let hop = abs(sin(time * 0.08 + i));
+      put(stage, at.x, at.y, -out.x, -out.y, kind, 15, 0, kind == 2 ? 0.4 : hop)
+    })
+
+/// Draws `s`. `part` is how much of the time to this tick is over, so an object is `1 - part`
+/// steps behind its place.
+export let draw = (stage, s: State, flares: [Flare], camera: Camera, part: number, alarm: number, calm: bool) => {
+  let back = part - 1;
+  let mochi = s.player.at + s.player.v * back;
+  let small = (at: Vec2, kind: number, size: number, a: number, b: number) =>
+    put(stage, at.x, at.y, 1, 0, kind, size, a, b);
+  s.crumbs
+    |> Array.forEach((c: Rules.Crumb) =>
+      small(
+        c.at + c.v * back,
+        Look.crumb,
+        1.5 + c.left * 0.06,
+        numberOf(c.from),
+        min(1, c.left / 20) * 0.8
+      ));
+  flares
+    |> Array.forEach((f: Flare) =>
+      small(f.at, Look.ring, f.size, (f.since + part) / flareTime, f.tone));
+  s.pickups
+    |> Array.forEach((p: Rules.Pickup) =>
+      let kind = switch p.treat {
+        | Heart => Look.heart
+        | Tea => Look.tea
+        | Star => Look.star
+      } in
+      // It blinks in its last two seconds.
+      let shown = p.left < 120 && p.left % 16 < 7 ? 0.3 : 1 in
+        small(
+          p.at + p.v * back,
+          kind,
+          Rules.pickupRadius * 1.25,
+          s.time / 60,
+          shown
+        ));
+  layer(stage, "bits");
+  s.enemies
+    |> Array.forEach((e: Enemy) => drawEnemy(stage, s, e, e.at + e.v * back));
+  s.phase == Ready ? parade(stage, s.time + part) : ();
+  layer(stage, "dango");
+  s.shots
+    |> Array.forEach((shot: Shot) => {
+      let at = shot.at + shot.v * back;
+      let way = shot.v / 11;
+      put(stage, at.x, at.y, way.x, way.y, Look.rice, Rules.shotRadius, 0, 0)
+    });
+  layer(stage, "bits");
+  drawMochi(stage, s, mochi, calm);
+  layer(stage, "mochi");
+  s.enemyShots
+    |> Array.forEach((shot: Shot) =>
+      small(shot.at + shot.v * back, Look.ember, Rules.enemyShotRadius, 0, 0));
+  layer(stage, "bits");
+  show(
+    stage,
+    camera.middle.x,
+    camera.middle.y,
+    camera.reach.x,
+    camera.reach.y,
+    (s.time + part) / 60,
+    mochi.x,
+    mochi.y,
+    alarm
+  )
+}

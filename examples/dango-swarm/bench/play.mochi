@@ -2,43 +2,32 @@
 /// its aim, always shoots and is never hurt for long, so about 1,000 objects stay on the field.
 import { Cell, cell, change, write } from "@mochi/web/cell"
 import { v2 } from "mochi:gpu"
+import { endless, unhurt } from "../src/endless.mochi"
 import * as Motion from "../src/motion.mochi"
 import * as Rules from "../src/rules.mochi"
-import { Wave } from "../src/rules.mochi"
 
 type Scene = { state: Rules.State, input: Rules.Input }
 
 let scene : Cell<Scene> = cell({ state: Rules.start(1), input: Rules.still })
 
-let sinceMany = 1000000
-
 export let playStart : number -> () = wave =>
-  let state = Rules.start(2) in
-    write(
-      scene,
-      {
-        state: { ...state, wave, phase: Wave(sinceMany, 0) },
-        input: { move: v2(1, 0), aim: v2(1, 0), fire: true, start: false }
-      }
-    )
+  write(
+    scene,
+    {
+      state: endless(2, wave),
+      input: { move: v2(1, 0), aim: v2(1, 0), fire: true, start: false }
+    }
+  )
 
 let next = ({ state, input }: Scene) =>
-  let after = Rules.step(state, input) in
-    {
-      state: {
-        ...after,
-        player: {
-          ...after.player,
-          health: Rules.maxHealth,
-          power: Rules.maxPower
-        }
-      },
-      input: {
-        ...input,
-        move: Motion.turn(v2(0.9998, 0.02), input.move),
-        aim: Motion.turn(v2(0.998, 0.0632), input.aim)
-      }
+  {
+    state: unhurt(Rules.step(state, input)),
+    input: {
+      ...input,
+      move: Motion.turn(v2(0.9998, 0.02), input.move),
+      aim: Motion.turn(v2(0.998, 0.0632), input.aim)
     }
+  }
 
 export let playStep : () -> () = () => change(scene, next)
 export let playCount : () -> number = () =>

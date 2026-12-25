@@ -1,0 +1,116 @@
+/// The field: a garden of raked sand at night, with paper lanterns on its edge.
+import {
+  abs,
+  clamp,
+  cos,
+  exp,
+  floor,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  shader,
+  sin,
+  smoothstep,
+  v2,
+  v3,
+  v4,
+  Vec2,
+  Vec3,
+  VertexAt,
+  vertexShader,
+  withW
+} from "mochi:gpu"
+import { cover, display, hash, noise, rgb, View } from "./light.mochi"
+
+/// `uAlarm` is from 0 to 1, for the moment when Mochi is hurt.
+export type Uniforms = { uView: View, uAlarm: number }
+
+type Varyings = { vAt: Vec2 }
+
+let size = v2(1280, 720)
+let glow = rgb(1, 0.60, 0.28)
+
+/// How far `p` is outside the field. It is negative inside.
+let outside = (p: Vec2) =>
+  let q = abs(p - size * 0.5) - size * 0.5 in
+    length(max(q, 0)) + min(max(q.x, q.y), 0)
+
+/// The height of the sand. The rake went round the middle, and in soft waves beside it.
+let lines = (p: Vec2) =>
+  let r = length(p - size * 0.5) in
+  let bow = p.y + 15 * sin(p.x * 0.011) + 7 * sin(p.x * 0.027 + 2) in
+  let part = smoothstep(150, 156, r) in
+    mix(
+      cos(r * 0.5236),
+      cos(bow * 0.5236),
+      part
+    ) * mix(1, smoothstep(156, 166, r), part)
+
+let sand = (view: View, p: Vec2) =>
+  let e = 1.5 in
+  let slope = lines(p + v2(e, e)) - lines(p - v2(e, e)) in
+  // Lines that are thinner than two pixels become one tone.
+  let clear = 1 - smoothstep(2.5, 5, view.pixel) in
+  let grain = hash(floor(p * 1.4)) - 0.5 in
+  let patch = noise(p * 0.012) in
+    rgb(
+      0.200,
+      0.185,
+      0.345
+    ) * (0.82 + 0.35 * patch + 0.09 * slope * clear + 0.07 * grain)
+
+let moss = (p: Vec2) =>
+  let n = noise(p * 0.09) + 0.5 * noise(p * 0.31) in
+    mix(rgb(0.07, 0.10, 0.16), rgb(0.14, 0.21, 0.25), n / 1.5)
+
+/// The nearest of the lanterns, which stand each 320 units on the edge.
+let nearLantern = (p: Vec2) =>
+  let x = clamp(floor(p.x / 320 + 0.5), 0, 4) * 320 in
+  let y = p.y < size.y * 0.5 ? -26 : size.y + 26 in v2(x, y)
+
+let lantern = (under: Vec3, view: View, p: Vec2) =>
+  let at = nearLantern(p) in
+  let q = p - at in
+  let r = length(q) in
+  let beat = 0.94 + 0.06 * sin(view.time * 2.3 + at.x * 0.7 + at.y) in
+  let ribs = 0.82 + 0.18 * cos(r * 1.5) in
+  let paper = mix(
+    rgb(1, 0.90, 0.60),
+    rgb(1, 0.46, 0.20),
+    r / 17
+  ) * ribs * 1.15 in
+  let pool = glow * (0.55 * exp(-r / 60) + 0.17 * exp(-r / 150)) * beat in
+    mix(
+      mix(
+        under + under * pool * 9 + pool * 0.10,
+        rgb(0.13, 0.05, 0.10),
+        cover(r - 19, view.pixel)
+      ),
+      paper * beat,
+      cover(r - 16.5, view.pixel)
+    )
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let p = io.vAt in
+  let d = outside(p) in
+  let edge = u.uView.pixel in
+  let kerb = rgb(0.40, 0.37, 0.55) * (0.75 + 0.3 * hash(floor(p / 16))) in
+  let ground = mix(sand(u.uView, p), moss(p), cover(9 - d, edge))
+    |> mix(_, kerb, cover(abs(d - 5) - 4, edge)) in
+  // The kerb throws a shadow on the sand.
+  let dark = 1 - 0.35 * (1 - smoothstep(0, 16, -d)) * (d < 1 ? 1 : 0) in
+  let toMochi = length(p - u.uView.mochi) in
+  let warm = glow * (0.8 * exp(-toMochi / 90)) in
+  let night = ground * dark * (1 + warm * 1.6) in
+  let lit = lantern(night, u.uView, p) in
+  let alarm = u.uAlarm * smoothstep(-260, 40, d) in
+    Some(display(mix(lit, rgb(0.9, 0.12, 0.16), alarm * 0.55))->withW(1))
+
+let corner = (u: Uniforms, at: VertexAt) =>
+  let c = v2(mod(at.vertex, 2), floor(at.vertex / 2)) * 2 - 1 in
+    { position: v4(c.x, -c.y, 0, 1), vAt: u.uView.middle + c * u.uView.reach }
+
+export let vertex = vertexShader(corner)
+export let garden = shader(fragment)

@@ -230,10 +230,11 @@ let play = (s: State, input: Input) =>
 
 // What flies.
 
-let fly = (shots: [Shot]) =>
+/// `more` is how far a shot flies out of the field.
+let fly = (more: number, shots: [Shot]) =>
   shots
     |> map((shot: Shot) => { at: shot.at + shot.v, v: shot.v })
-    |> filter((shot: Shot) => Motion.inside(20, shot.at))
+    |> filter((shot: Shot) => Motion.inside(more, shot.at))
 
 let scatter = (crumbs: [Crumb]) =>
   crumbs
@@ -289,8 +290,9 @@ let hunt = (s: State) =>
     {
       ...s,
       enemies,
-      enemyShots: [...fly(s.enemyShots), ...shots],
-      shots: fly(s.shots),
+      enemyShots: [...fly(20, s.enemyShots), ...shots],
+      // They reach a dango that waits outside.
+      shots: fly(Motion.margin, s.shots),
       crumbs: [...scatter(s.crumbs), ...trail],
       pickups: drift(s.pickups, target)
     }

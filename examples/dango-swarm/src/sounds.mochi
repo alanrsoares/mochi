@@ -1,0 +1,114 @@
+/// The sounds of the game, each made from tones and noise.
+import {
+  Audio,
+  Effect,
+  Noise,
+  openAudio,
+  play,
+  resumeAudio,
+  setMasterVolume,
+  Tone
+} from "@mochi/web/audio"
+import { Cell, cell, change, write } from "@mochi/web/cell"
+import { Sound } from "./game.mochi"
+
+/// An effect, and the seconds until it starts.
+type Note = { delay: number, effect: Effect }
+
+let tone = (delay, wave, from, to, decay, volume) =>
+  {
+    delay,
+    effect: { source: Tone({ wave, from, to }), attack: 0.004, decay, volume }
+  }
+let puff = (delay, decay, volume) =>
+  { delay, effect: { source: Noise, attack: 0.002, decay, volume } }
+
+let notesOf : Sound -> [Note] = sound => switch sound {
+  | "shot" => [tone(0, "triangle", 920, 320, 0.09, 0.10)]
+  | "hit" => [tone(0, "square", 260, 170, 0.05, 0.04)]
+  | "pop" => [puff(0, 0.10, 0.09), tone(0, "sine", 420, 110, 0.16, 0.22)]
+  | "bigPop" => [
+      puff(0, 0.45, 0.22),
+      tone(0, "sine", 240, 40, 0.5, 0.40),
+      tone(0.05, "triangle", 620, 150, 0.35, 0.16)
+    ]
+  | "hurt" => [puff(0, 0.25, 0.22), tone(0, "sawtooth", 330, 70, 0.35, 0.22)]
+  | "treat" => [
+      tone(0, "triangle", 523, 523, 0.12, 0.20),
+      tone(0.08, "triangle", 784, 784, 0.22, 0.20)
+    ]
+  | "star" => [
+      tone(0, "sine", 1047, 1047, 0.10, 0.16),
+      tone(0.06, "sine", 1568, 1568, 0.25, 0.16)
+    ]
+  | "wave" => [
+      tone(0, "sine", 98, 82, 0.7, 0.34),
+      tone(0.22, "sine", 98, 82, 0.8, 0.34)
+    ]
+  | "cleared" => [
+      tone(0, "triangle", 392, 392, 0.16, 0.18),
+      tone(0.12, "triangle", 494, 494, 0.16, 0.18),
+      tone(0.24, "triangle", 587, 587, 0.40, 0.20)
+    ]
+  | "over" => [
+      tone(0, "triangle", 392, 370, 0.35, 0.24),
+      tone(0.30, "triangle", 311, 294, 0.40, 0.24),
+      tone(0.65, "triangle", 233, 110, 1.10, 0.26)
+    ]
+}
+
+/// The same sound does not start again before this time, in milliseconds. A swarm can lose ten
+/// dango in one tick, and ten equal sounds are only a louder one.
+let gapOf = (sound: Sound) => switch sound {
+  | "hit" => 70
+  | "pop" => 55
+  | _ => 30
+}
+
+/// `audio` is `None` until the first gesture, and in a browser without sound.
+export type Sounds = {
+  audio: Option<Audio>,
+  isMuted: bool,
+  last: Map<Sound, number>
+}
+
+export let silent : () -> Cell<Sounds> = () =>
+  cell({ audio: None, isMuted: false, last: Map.empty })
+
+let volumeOf = isMuted => isMuted ? 0 : 0.8
+
+/// Opens the sound, or turns it on again. Call it in the listener of each key and tap.
+export let wake : Cell<Sounds> -> () = at => {
+  Option.isNone(at.value.audio)
+    ? change(at, now =>
+      {
+        ...now,
+        audio: openAudio() |> Result.map(a => Some(a)) |> Result.unwrapOr(None)
+      })
+    : ();
+  at.value.audio
+    |> Option.mapOr((), audio => {
+      setMasterVolume(audio, volumeOf(at.value.isMuted));
+      resumeAudio(audio) |> Task.run |> ignore
+    })
+}
+
+export let mute : Cell<Sounds> -> bool -> () = (at, isMuted) => {
+  change(at, now => { ...now, isMuted });
+  at.value.audio
+    |> Option.mapOr((), audio => setMasterVolume(audio, volumeOf(isMuted)))
+}
+
+/// Plays a sound at `time`, in milliseconds, unless the same one started just before.
+export let hear : Cell<Sounds> -> number -> Sound -> () = (at, time, sound) => {
+  let { audio, isMuted, last } = at.value;
+  let since = time - (Map.get(sound, last) |> Option.unwrapOr(-1000));
+  switch audio {
+    | Some(audio) when !isMuted && since >= gapOf(sound) => do {
+        change(at, now => { ...now, last: Map.set(sound, time, last) });
+        notesOf(sound)
+          |> Array.forEach((n: Note) => ignore(play(audio, n.delay, n.effect)))
+      }
+    | _ => ()
+  }
+}

@@ -15,6 +15,7 @@
       "apps/docs/src/**/*.tsx",
       "apps/docs/*.ts",
       "packages/*/src/**/*.ts",
+      "examples/dango-swarm/*.ts",
       "examples/flappy-mochi/src/**/*.ts",
       "examples/flappy-mochi/*.ts",
       "examples/snake/src/**/*.ts",
