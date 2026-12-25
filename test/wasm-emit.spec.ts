@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildWasmCached, buildWasmWith, emptyWasmCache } from "@mochi/compiler/module";
-import { newImports, wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { newImports, wasmImports, wasmImportsSource, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
 import { match } from "@onrails/pattern";
 import fc from "fast-check";
@@ -4101,5 +4101,50 @@ extern rec : number -> Promise<{ a: number, b: [string] }> = global "testLater" 
     });
     await onBoth(`${LATER}export let f = (n: number) => Task.run(${task})`, [1]);
     Reflect.deleteProperty(globalThis, "testLater");
+  });
+});
+
+describe("a Regex on wasm (ADR 0299)", () => {
+  const TOP = `let word = Regex.make("[a-z]+", "")
+let pair = Regex.make("(\\\\w)=(\\\\d)?", "g")
+extern source : Regex -> string = get "source"
+extern move : Regex -> number -> () = set "lastIndex"
+`;
+  const f = (code: string, imports: (m: WebAssembly.Module) => WebAssembly.Imports): AnyFn => {
+    const mod = new WebAssembly.Module(bytesOf(code));
+    return new WebAssembly.Instance(mod, imports(mod)).exports.f as AnyFn;
+  };
+  test.each([
+    ["test", "[Regex.test(word, s), Regex.test(pair, s)]"],
+    ["test keeps no state", "[s, s, s] |> map(Regex.test(word))"],
+    ["find", '[Regex.find(word, s), Regex.find(pair, s), Regex.find(pair, "-- b=")]'],
+    ["findAll", "Regex.findAll(word, s)"],
+    ["replace", 's |> Regex.replace(word, "$&")'],
+    [
+      "replaceWith",
+      "{ let n = 10; s |> Regex.replaceWith(word, m => Str.toUpper(m.text) ++ show(m.index + n)) }",
+    ],
+    ["parse", 'Regex.parse("b", "") |> Result.map(r => Regex.test(r, s))'],
+    ["parse of a wrong pattern", 'Regex.parse("(", "") |> Result.map(source)'],
+    ["==", '[word == Regex.make("[a-z]+", ""), word == pair, Some(word) == Some(word)]'],
+    ["show", "show(word)"],
+    ["a partial make", '["", "i"] |> map(Regex.make("AB")) |> map(r => Regex.test(r, s))'],
+    ["in a record", "[{ r: word }, { r: pair }] |> map(x => source(x.r))"],
+    ["to JS", "(pair, source(pair))"],
+    [
+      "all the matches after a host moved it",
+      '{ move(pair, 2); (Regex.findAll(pair, "a=1 b=2"), Regex.replace(pair, "x", "a=1 b=2")) }',
+    ],
+  ])("%s", (_, body) => {
+    const code = `${TOP}export let f = (s: string) => ${body}`;
+    const js = compileAndEval(code.replace("export let", "let"), "f") as AnyFn;
+    expect(f(code, wasmImports)("ab 1 cd")).toEqual(js("ab 1 cd"));
+  });
+
+  test("make throws for a wrong pattern, and the imports as source have Regex", () => {
+    const code = 'export let f = (p: string) => Regex.test(Regex.make(p, ""), "abc")';
+    const fromSource = new Function(`return ${wasmImportsSource}`)() as typeof wasmImports;
+    expect(f(code, fromSource)("b")).toBe(1);
+    expect(() => f(code, wasmImports)("(")).toThrow(SyntaxError);
   });
 });

@@ -305,6 +305,10 @@ export const aliasTys: (ty: Ty) => Ty = (ty: Ty) => {
     return t;
   }
 };
+/**
+ * The type names of the prelude whose values are host values: no program can declare one.
+ */
+export const hostNames = ["Regex"];
 const opaqueTys$ = (names: Set<string>, ty: Ty): Ty => {
   const $match = ty;
   if ($match._tag === "TyCon") {

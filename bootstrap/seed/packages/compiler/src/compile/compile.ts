@@ -55,10 +55,13 @@ import {
   _List_concat,
   _Map_get,
   _Map_keys,
+  _Map_set,
   _Option_flatMap,
   _Option_map,
   _Option_match,
   _Option_unwrapOr,
+  _PMap,
+  _P_MIN,
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
@@ -66,8 +69,23 @@ import {
   _Str_join,
   _Str_length,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
   _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
   _setAdd,
   _tuple,
   concat,
@@ -105,6 +123,7 @@ import * as Mono from "../wasm/mono";
 import { runtimeSrc } from "../wasm/runtime";
 import { arraysSrc } from "../wasm/arrays";
 import { stringsSrc } from "../wasm/strings";
+import { hostNames, opaqueTys } from "../wasm/keys";
 import {
   builtins,
   namespaces,
@@ -748,11 +767,36 @@ export const wasmPrelude: () => Result<WasmPrelude, Stamped[]> = () =>
     ([rtStmts, rt]) =>
       _Result_flatMap(
         ([libStmts, lib]) =>
-          Ok({
-            rtStmts: rtStmts,
-            rtEnv: rt.env,
-            lib: { stmts: libStmts, env: lib.env, typed: lib.types },
-          }) as Result<WasmPrelude, Stamped[]>,
+          ((hosted: (a: Ty) => Ty) =>
+            Ok({
+              rtStmts: rtStmts,
+              rtEnv: rt.env,
+              lib: {
+                stmts: libStmts,
+                env: reduce(
+                  _curry(2, (env: Map<string, Scheme>, n: string) => {
+                    const $match = _Map_get(n, env);
+                    switch ($match._tag) {
+                      case "Some": {
+                        const { value: sc } = $match;
+                        return _Map_set(n, { ...sc, ty: hosted(sc.ty) }, env);
+                      }
+                      case "None": {
+                        return env;
+                      }
+                      default: {
+                        throw new Error("non-exhaustive match");
+                      }
+                    }
+                  }),
+                  lib.env,
+                  _Map_keys(lib.env),
+                ),
+                typed: map((t: TypeAt) => ({ ...t, ty: hosted(t.ty) }), lib.types),
+              },
+            }) as Result<WasmPrelude, Stamped[]>)((ty: Ty) =>
+            opaqueTys(_Set_fromArray(hostNames), ty),
+          ),
         typedProgramWith$(
           `${arraysSrc}
 ${stringsSrc}`,

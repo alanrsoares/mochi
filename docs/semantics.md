@@ -320,7 +320,6 @@ Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
   `match`, `delay`, `all`, `race`, `traverse` and `fromPromise` behave as on JS. `all` settles
   `Err` on the first failure, keeps input order, and aborts the other
   children's signal. `race` settles on the first task to settle.
-- `Regex` is a diagnostic on wasm ([ADR 0279](adr/0279-regular-expressions-in-the-prelude.md)).
 - An extern with `meta` or `lazy` is a diagnostic on wasm
   ([ADR 0278](adr/0278-an-extern-says-how-its-host-fails.md)).
 - An extern that returns a `Task` gives the JS backend's thunk. The task
@@ -342,6 +341,17 @@ Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
 - The host needs JSPI (`WebAssembly.Suspending` and `WebAssembly.promising`).
   Bun 1.5 and Node 26 have it. Without it, a `Task` that waits on the host
   throws when it runs.
+
+## `Regex`
+
+Backed by `test/wasm-emit.spec.ts` ("a Regex on wasm (ADR 0299)") and
+[ADR 0279](adr/0279-regular-expressions-in-the-prelude.md).
+
+- A `Regex` is a `RegExp` of the host on both backends, and each function of
+  `Regex` runs the runtime's function on the host
+  ([ADR 0299](adr/0299-a-wasm-regex-is-a-regexp-of-the-host.md)). So the results, `==`,
+  `show` and a wrong pattern in `Regex.make` are the same.
+- A program that uses `Regex` has no portable build.
 
 ## Unit and nullary functions
 

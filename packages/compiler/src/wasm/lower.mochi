@@ -23,6 +23,7 @@ import { arity, unsupportedAt, indexed } from "./code.mochi"
 import {
   distinctTys,
   aliasTys,
+  hostNames,
   opaqueTys,
   mentions,
   aliasNames
@@ -169,7 +170,7 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
   // `List` the helpers' variant (ADR 0212).
   // Each `extern type`: a type with no constructors and no alias.
   // The JSX plugin's `VNode` is a host value too (ADR 0228), unless the
-  // program declares a type of that name.
+  // program declares a type of that name. So is a `Regex`, a reserved name.
   let declared = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(n, _, _, _, _, _, _, _, _) => [n]
@@ -182,6 +183,7 @@ export let lowerProgram = (stmts0, env0: Map<string, Schemes.Scheme>, typedIn0: 
         | _ => []
       }))
       ++ (Array.contains("VNode", declared) ? [] : ["VNode"])
+      ++ hostNames
   ) in
   let replaced = Set.union(opaque, Set.fromArray(aliasNames)) in
   let typed0 = typedIn

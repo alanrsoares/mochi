@@ -2618,20 +2618,26 @@ const monomorphize$ = (
                               ),
                               _Option_orElse(
                                 _Option_map(
-                                  (m: string) => `__wasm_Str_${m}`,
-                                  memberOf("Str", Strings.members, g),
+                                  (m: string) => `__wasm_Regex_${m}`,
+                                  memberOf("Regex", Strings.regexMembers, g),
                                 ),
                                 _Option_orElse(
                                   _Option_map(
-                                    (m: string) => `__wasm_Array_${m}`,
-                                    memberOf("Array", arrayMembers, g),
+                                    (m: string) => `__wasm_Str_${m}`,
+                                    memberOf("Str", Strings.members, g),
                                   ),
-                                  _Option_flatMap(
-                                    (m: string) =>
-                                      arrayOk(m, ty)
-                                        ? (Some(`__wasm_${m}`) as Option<string>)
-                                        : (None as Option<string>),
-                                    memberOf("Array", members, g),
+                                  _Option_orElse(
+                                    _Option_map(
+                                      (m: string) => `__wasm_Array_${m}`,
+                                      memberOf("Array", arrayMembers, g),
+                                    ),
+                                    _Option_flatMap(
+                                      (m: string) =>
+                                        arrayOk(m, ty)
+                                          ? (Some(`__wasm_${m}`) as Option<string>)
+                                          : (None as Option<string>),
+                                      memberOf("Array", members, g),
+                                    ),
                                   ),
                                 ),
                               ),

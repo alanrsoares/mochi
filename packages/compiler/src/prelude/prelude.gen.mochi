@@ -1463,7 +1463,7 @@ export let preludeJsDefs : Map<string, string> = #{
   "_Regex_test$": "const _Regex_test$ = (r, s) => s.search(r) >= 0;",
   "_Regex_test": "const _Regex_test = _curry(2, _Regex_test$);",
   "_regexMatch": "const _regexMatch = (m) => ({\n  text: m[0],\n  index: m.index,\n  groups: m.slice(1).map(_opt)\n});",
-  "_regexAll": "const _regexAll = (r, s) => [\n  ...s.matchAll(r.global ? r : new RegExp(r.source, `\${r.flags}g`))\n];",
+  "_regexAll": "const _regexAll = (r, s) => [\n  ...s.matchAll(new RegExp(r.source, r.global ? r.flags : `\${r.flags}g`))\n];",
   "_Regex_findAll$": "const _Regex_findAll$ = (r, s) => _regexAll(r, s).map(_regexMatch);",
   "_Regex_findAll": "const _Regex_findAll = _curry(2, _Regex_findAll$);",
   "_Regex_find$": "const _Regex_find$ = (r, s) => {\n  const at = s.search(r);\n  if (at < 0)\n    return None;\n  const y = new RegExp(r.source, `\${r.flags.replace(/[gy]/g, \"\")}y`);\n  y.lastIndex = at;\n  return Some(_regexMatch(y.exec(s)));\n};",

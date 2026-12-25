@@ -33,6 +33,7 @@ import * as Mono from "../wasm/mono.mochi"
 import { runtimeSrc } from "../wasm/runtime.mochi"
 import { arraysSrc } from "../wasm/arrays.mochi"
 import { stringsSrc } from "../wasm/strings.mochi"
+import { hostNames, opaqueTys } from "../wasm/keys.mochi"
 
 // Prelude tables, generated as Mochi data from prelude.ts (ADR 0205).
 import {
@@ -365,11 +366,23 @@ export let wasmPrelude = () =>
   let? (libStmts, lib) = "${arraysSrc}\n${stringsSrc}"->typedProgramWith(
     defaultOpts
   ) in
+  let hosted = ty => opaqueTys(Set.fromArray(hostNames), ty) in
     Ok(
       {
         rtStmts,
         rtEnv: rt.env,
-        lib: { stmts: libStmts, env: lib.env, typed: lib.types }
+        lib: {
+          stmts: libStmts,
+          env: Map.keys(lib.env)
+            |> Array.reduce(
+              (env, n) => switch Map.get(n, env) {
+                | Some(sc) => Map.set(n, { ...sc, ty: hosted(sc.ty) }, env)
+                | None => env
+              },
+              lib.env
+            ),
+          typed: lib.types |> map(t => { ...t, ty: hosted(t.ty) })
+        }
       }
     )
 

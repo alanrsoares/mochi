@@ -20,12 +20,18 @@ import { preludeJsDefs, runtimeDeps } from "../prelude/js-defs.gen.ts";
 import {
   _compare,
   _opt,
+  _Regex_find,
+  _Regex_findAll,
+  _Regex_make,
+  _Regex_parse,
+  _Regex_replace,
+  _Regex_replaceWith,
+  _Regex_test,
   _Task_all,
   _Task_fromPromise,
   _Task_race,
   _try,
   eq,
-  Ok,
   show,
 } from "../prelude/runtime.ts";
 
@@ -191,6 +197,14 @@ export const wasmImports = (
       indexOf: (s: string, p: string, from: number) => s.indexOf(p, from),
       replaceAll: (s: string, find: string, repl: string) => s.replaceAll(find, () => repl),
       toNumber: (s: string) => Number(s),
+      // A `Regex` is a `RegExp` of the host (ADR 0299).
+      regexMake: _Regex_make,
+      regexParse: _Regex_parse,
+      regexTest: _Regex_test,
+      regexFind: _Regex_find,
+      regexFindAll: _Regex_findAll,
+      regexReplace: _Regex_replace,
+      regexReplaceWith: _Regex_replaceWith,
       // An export's values cross as the JS backend's values (ADR 0180).
       objNew: () => ({}),
       objSet: (o: Record<string, unknown>, k: string, v: unknown) => {
@@ -302,7 +316,7 @@ const runtimeDefs = (names: readonly string[]): string => {
  * definitions it uses bound inside it, for a host that runs elsewhere (a Worker) to embed.
  */
 export const wasmImportsSource = `(() => {
-  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_opt", "_try", "_Task_all", "_Task_race", "_Task_fromPromise"])}
+  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_opt", "_try", "_Task_all", "_Task_race", "_Task_fromPromise", "_Regex_make", "_Regex_parse", "_Regex_test", "_Regex_find", "_Regex_findAll", "_Regex_replace", "_Regex_replaceWith"])}
   const externImport = ${externImport.toString()};
   const wordedImport = ${wordedImport.toString()};
   return ${wasmImports.toString()};

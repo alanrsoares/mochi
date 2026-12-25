@@ -169,6 +169,9 @@ export let aliasTys = ty => switch ty {
   | t => t
 }
 
+/// The type names of the prelude whose values are host values: no program can declare one.
+export let hostNames = ["Regex"]
+
 /// A type with each name in `names`, an `extern type` (ADR 0216), as
 /// `hostTy`: a host value travels as an `externref`, as a string does, and
 /// its `==`, `compare` and `show` run the runtime's (ADR 0219).
