@@ -1,4 +1,5 @@
-// Record destructuring: `({ x, y }) =>` parameters and `let { x, y } = p`.
+// Destructuring: `({ x, y }) =>` parameters, `let { x, y } = p` and
+// `let { x, y } = p in …`, and the type written on a pattern (ADR 0301).
 import {
   array,
   assertEq,
@@ -11,7 +12,15 @@ import {
   test,
   testEach
 } from "@mochi/test"
-import { errorOf, has, js, typeOf, valueOf } from "./support.mochi"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  typeOf,
+  valueOf
+} from "./support.mochi"
 
 let point = { x: 3, y: 4, label: 9 }
 let { x, y } = point
@@ -62,6 +71,98 @@ testEach("destructuring lowers to plain JS", [
 
 test("a missing field is a type error", () =>
   has("type: ", errorOf("let p = { x: 1 }\nlet { x, y } = p")))
+
+type Point = { x: number, y: number }
+
+test("a local let binds the matching fields", () => {
+  let inner = at => let { x, y } = at in x - y;
+  let block = (at: Point) => {
+    let { x } = at;
+    let (a, b) : (number, number) = (x, at.y);
+    a * b
+  };
+  assertEq((-1, 12), (inner({ x: 3, y: 4 }), block({ x: 3, y: 4 })))
+})
+
+test("a pattern can have a type, in each place that binds one", () => {
+  let area = ({ x, y }: Point) => x * y;
+  let turned = ((a, b): (number, string)) => (b, a);
+  let summed = (o: Option<Point>) => let? { x, y }: Point = o in Some(x + y);
+  let one = (at: Point) => let { y } : Point = at in y;
+  assertEq(12, area({ x: 3, y: 4 }));
+  assertEq(("a", 1), turned((1, "a")));
+  assertEq(Some(7), summed(Some({ x: 3, y: 4 })));
+  assertEq(4, one({ x: 3, y: 4 }))
+})
+
+testEach("the type of a pattern closes the record and shares its variables", [
+  {
+    label: "a record",
+    src: "let f = ({ x }: { x: number, y: string }) => x",
+    want: "{ x: number, y: string } -> number"
+  },
+  {
+    label: "a tuple",
+    src: "let f = ((a, b): (number, string)) => b",
+    want: "(number, string) -> string"
+  },
+  {
+    label: "one variable in two patterns",
+    src: "let f = ({ x }: { x: a }, (y, _): (a, b)) => [x, y]",
+    want: "{ x: 'a } -> ('a, 'b) -> ['a]"
+  }
+], c => assertEq(c.want, typeOf("f", c.src)))
+
+testEach("a pattern and its type must agree", [
+  {
+    label: "a field that the type does not have",
+    src: "let f = ({ x, z }: { x: number }) => x",
+    want: "type: record missing field 'z'"
+  },
+  {
+    label: "an optional field, which the pattern reads as it is",
+    src: "type Q = { q?: string }\nlet f = ({ q }: Q) => q",
+    want: "type: record field 'q' is required but optional on the other side"
+  },
+  {
+    label: "a tuple of another length",
+    src: "let f = ((a, b): (number, number, number)) => a",
+    want: "type: "
+  },
+  {
+    label: "the value of a let",
+    src: "let f = let { x }: { x: string } = { x: 1 } in x",
+    want: "type: "
+  },
+  {
+    label: "the value of a let?",
+    src: "let f = (o: Option<number>) => let? x: string = o in Some(x)",
+    want: "type: cannot unify number with string"
+  },
+  {
+    label: "a repeated type argument",
+    src: "let f = ({ x }: { x: number, x: number }) => x",
+    want: "check: "
+  }
+], c => has(c.want, errorOf(c.src)))
+
+// The formatter wrote this `let` for a call of a lambda before the parser could read it.
+test("mochi fmt prints a call of a record lambda as a let", () => {
+  let out = formatted("let f = at => (({ x, y }) => x + y)(at)");
+  assertEq("let f = at => let { x, y } = at in x + y\n", out);
+  assertEq("", errorOf(out))
+})
+
+testEach(
+  "mochi fmt keeps the type of a pattern",
+  [
+    "let f = ({ x, y }: Point) => x + y\n",
+    "let f = ((a, b): (number, string)) => a\n",
+    "let f = at => let { x } : Point = at in x\n",
+    "let f = o => let? { x }: Point = o in Some(x)\n"
+  ],
+  isFormatted
+)
 
 // One to six fields with different names, and the number of the one to read.
 let fields = pair(

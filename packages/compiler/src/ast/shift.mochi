@@ -102,8 +102,14 @@ let shPat = (p, d) => switch p {
 
 let shParam = (p, d) => switch p {
   | Ast.LPName(n, annot) => Ast.LPName(n, annot |> Option.map(t => shTy(t, d)))
-  | Ast.LPRecord(fs) => Ast.LPRecord(fs)
-  | Ast.LPTuple(ns) => Ast.LPTuple(ns)
+  | Ast.LPRecord(fs, annot) => Ast.LPRecord(
+      fs,
+      annot |> Option.map(t => shTy(t, d))
+    )
+  | Ast.LPTuple(ns, annot) => Ast.LPTuple(
+      ns,
+      annot |> Option.map(t => shTy(t, d))
+    )
   | Ast.LPLabeled(n, annot, opt, dv) => Ast.LPLabeled(
       n,
       annot |> Option.map(t => shTy(t, d)),

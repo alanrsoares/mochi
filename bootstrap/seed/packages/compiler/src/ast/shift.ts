@@ -201,12 +201,18 @@ const shParam = (p: LamParam, d: number): LamParam => {
       );
     }
     case "LPRecord": {
-      const { fields: fs } = $match;
-      return Ast.LPRecord(fs);
+      const { fields: fs, annot } = $match;
+      return Ast.LPRecord(
+        fs,
+        _Option_map((t: TypeExpr) => shTy(t, d), annot),
+      );
     }
     case "LPTuple": {
-      const { names: ns } = $match;
-      return Ast.LPTuple(ns);
+      const { names: ns, annot } = $match;
+      return Ast.LPTuple(
+        ns,
+        _Option_map((t: TypeExpr) => shTy(t, d), annot),
+      );
     }
     case "LPLabeled": {
       const { name: n, annot, optional: opt, defaultValue: dv } = $match;

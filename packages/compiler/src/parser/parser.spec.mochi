@@ -197,6 +197,11 @@ testEach("each form parses to a tree that prints back", [
     src: "let f = x => let y : number = x in y\n"
   },
   { label: "a local tuple", src: "let f = p => let (a, b) = p in a + b\n" },
+  {
+    label: "a local record",
+    src: "let f = p => let { a, b } : P = p in a + b\n"
+  },
+  { label: "typed patterns", src: "let f = ({ a }: P, (b, c): (Q, R)) => a\n" },
   { label: "a Task bind", src: "let f = t => let! x = t in Task.of(x)\n" },
   {
     label: "type operators",

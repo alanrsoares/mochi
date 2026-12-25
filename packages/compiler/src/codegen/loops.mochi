@@ -697,13 +697,13 @@ let ownedAt = (own, held, k, xs, next) =>
 let holdBy = (held, p, path) => switch p {
   | Ast.LPSpanned(inner, _) => holdBy(held, inner, path)
   | Ast.LPName(n, _) => Some(Map.set(n, path, held))
-  | Ast.LPRecord(fields) => switch path {
+  | Ast.LPRecord(fields, _) => switch path {
       | [f, ...rest] => Some(
           Array.contains(f, fields) ? Map.set(f, rest, held) : held
         )
       | [] => None
     }
-  | Ast.LPTuple(names) => switch path {
+  | Ast.LPTuple(names, _) => switch path {
       | [i, ...rest] => Some(
           Array.range(0, Array.length(names))
             |> Array.filter(k => show(k) == i)

@@ -15,8 +15,8 @@ type Name = { name: string, span: Span }
 
 export type LamParam =
   | LPName(name: string, annot: Option<TypeExpr>)
-  | LPRecord(fields: [string])
-  | LPTuple(names: [string])
+  | LPRecord(fields: [string], annot: Option<TypeExpr>)
+  | LPTuple(names: [string], annot: Option<TypeExpr>)
   | LPLabeled(name: string, annot: Option<TypeExpr>, optional: bool, defaultValue: Option<Expr>)
   // Source-authored parameters retain one exact span per bound name. Keeping
   // the legacy shapes inside the wrapper lets synthetic compiler parameters

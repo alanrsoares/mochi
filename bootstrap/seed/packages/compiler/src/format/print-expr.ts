@@ -377,20 +377,21 @@ const annotText = (sep: string, annot: Option<TypeExpr>): string => {
     }
   }
 };
-const paramText = (ctx: FmtCtx, p: LamParam): string => {
+const paramText = (ctx: FmtCtx, p: LamParam): string => paramTextWith(ctx, ": ", p);
+const paramTextWith = (ctx: FmtCtx, sep: string, p: LamParam): string => {
   const $match = p;
   switch ($match._tag) {
     case "LPName": {
       const { name, annot } = $match;
-      return `${name}${annotText(": ", annot)}`;
+      return `${name}${annotText(sep, annot)}`;
     }
     case "LPTuple": {
-      const { names } = $match;
-      return `(${_Str_join(", ", names)})`;
+      const { names, annot } = $match;
+      return `(${_Str_join(", ", names)})${annotText(sep, annot)}`;
     }
     case "LPRecord": {
-      const { fields } = $match;
-      return `{ ${_Str_join(", ", fields)} }`;
+      const { fields, annot } = $match;
+      return `{ ${_Str_join(", ", fields)} }${annotText(sep, annot)}`;
     }
     case "LPLabeled": {
       const { name, annot, optional, defaultValue: dflt } = $match;
@@ -399,11 +400,11 @@ const paramText = (ctx: FmtCtx, p: LamParam): string => {
         () => "",
         (d) => ` = ${flat(exprD$(ctx, d))}`,
       );
-      return `~${name}${optional ? "?" : ""}${annotText(": ", annot)}${value}`;
+      return `~${name}${optional ? "?" : ""}${annotText(sep, annot)}${value}`;
     }
     case "LPSpanned": {
       const { param: inner } = $match;
-      return paramText(ctx, inner);
+      return paramTextWith(ctx, sep, inner);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -438,7 +439,7 @@ const letHeadText = (ctx: FmtCtx, head: LetHead): string => {
     }
     case "LhPattern": {
       const { _0: p } = $match;
-      return `let ${paramText(ctx, p)}`;
+      return `let ${paramTextWith(ctx, " : ", p)}`;
     }
     case "LhBind": {
       const { _0: monad, _1: p } = $match;

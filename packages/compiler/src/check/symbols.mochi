@@ -306,6 +306,15 @@ let walkLabeled = (env: SymEnv, annot: Option<Ast.TypeExpr>, defaultValue: Optio
     | None => none(fs)
   })
 
+let bindPattern = (env: SymEnv, names: [string], annot: Option<Ast.TypeExpr>, spans: [Ast.Span], fields: Map<string, Loc>) =>
+  boundThen(bindNames(
+    env,
+    names,
+    spans,
+    0,
+    fields
+  ), (e, fs) => let a = walkAnnot(e, annot, fs) in boundWith(e, a.occs, a))
+
 let bindParam = (env: SymEnv, param: Ast.LamParam, fields: Map<string, Loc>) => switch param {
   | Ast.LPSpanned(Ast.LPName(name, annot), [span]) => let a = walkAnnot(
       env,
@@ -326,18 +335,16 @@ let bindParam = (env: SymEnv, param: Ast.LamParam, fields: Map<string, Loc>) => 
         ? boundWith(env, w.occs, w)
         : let b = bindLocal(env, name, span) in
           boundWith(b.env, Array.append(b.occ, w.occs), w)
-  | Ast.LPSpanned(Ast.LPTuple(names), spans) => bindNames(
-      env,
+  | Ast.LPSpanned(Ast.LPTuple(names, annot), spans) => env->bindPattern(
       names,
+      annot,
       spans,
-      0,
       fields
     )
-  | Ast.LPSpanned(Ast.LPRecord(names), spans) => bindNames(
-      env,
+  | Ast.LPSpanned(Ast.LPRecord(names, annot), spans) => env->bindPattern(
       names,
+      annot,
       spans,
-      0,
       fields
     )
   | Ast.LPName(_, annot) =>

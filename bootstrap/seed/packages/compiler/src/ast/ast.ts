@@ -2,8 +2,8 @@ export type Span = { start: number; end: number };
 export type Name = { name: string; span: Span };
 export type LamParam =
   | { _tag: "LPName"; name: string; annot: Option<TypeExpr> }
-  | { _tag: "LPRecord"; fields: string[] }
-  | { _tag: "LPTuple"; names: string[] }
+  | { _tag: "LPRecord"; fields: string[]; annot: Option<TypeExpr> }
+  | { _tag: "LPTuple"; names: string[]; annot: Option<TypeExpr> }
   | {
       _tag: "LPLabeled";
       name: string;
@@ -155,8 +155,14 @@ export const LPName = _curry(2, (name, annot) => ({ _tag: "LPName", name, annot 
   name: string,
   annot: Option<TypeExpr>,
 ) => LamParam;
-export const LPRecord = (fields: string[]): LamParam => ({ _tag: "LPRecord", fields });
-export const LPTuple = (names: string[]): LamParam => ({ _tag: "LPTuple", names });
+export const LPRecord = _curry(2, (fields, annot) => ({ _tag: "LPRecord", fields, annot })) as (
+  fields: string[],
+  annot: Option<TypeExpr>,
+) => LamParam;
+export const LPTuple = _curry(2, (names, annot) => ({ _tag: "LPTuple", names, annot })) as (
+  names: string[],
+  annot: Option<TypeExpr>,
+) => LamParam;
 export const LPLabeled = _curry(4, (name, annot, optional, defaultValue) => ({
   _tag: "LPLabeled",
   name,

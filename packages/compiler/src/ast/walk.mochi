@@ -50,6 +50,15 @@ export let labelOf = p => switch p {
   | _ => None
 }
 
+/// The type written on a parameter.
+export let annotOf = p => switch p {
+  | Ast.LPSpanned(inner, _) => annotOf(inner)
+  | Ast.LPName(_, annot) => annot
+  | Ast.LPRecord(_, annot) => annot
+  | Ast.LPTuple(_, annot) => annot
+  | Ast.LPLabeled(_, annot, _, _) => annot
+}
+
 /// The defaults of a lambda's labeled parameters, in order.
 export let paramDefaults = params =>
   params

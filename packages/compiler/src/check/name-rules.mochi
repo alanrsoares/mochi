@@ -5,7 +5,7 @@ import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
 import { paramBinds } from "../ast/names.mochi"
 import { typeSpan } from "../ast/spans.mochi"
-import { children, stmtExprs, typeChildren } from "../ast/walk.mochi"
+import { annotOf, children, stmtExprs, typeChildren } from "../ast/walk.mochi"
 import { writtenTypeExprs } from "./type-rules.mochi"
 
 // Collection namespaces are built-in; binding one would shadow `List.map` and
@@ -226,15 +226,10 @@ let repeatErrs = (what, names) =>
 let repeatsInParams = (params, sp) =>
   [
     ...repeatErrs("parameter", Array.flatMap(p => paramNames(sp, p), params)),
-    ...params |> Array.flatMap(paramAnnots) |> Array.flatMap(writtenErrs)
+    ...params
+      |> Array.flatMap(p => annotOf(p) |> Option.mapOr([], te => [te]))
+      |> Array.flatMap(writtenErrs)
   ]
-
-let paramAnnots = p => switch p {
-  | Ast.LPSpanned(inner, _) => paramAnnots(inner)
-  | Ast.LPName(_, Some(te)) => [te]
-  | Ast.LPLabeled(_, Some(te), _, _) => [te]
-  | _ => []
-}
 
 let repeatsInExpr = e =>
   [
