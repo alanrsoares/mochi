@@ -1,6 +1,15 @@
 // The text between two JSX tags (ADR 0268). `mochi fmt` keeps the text of a case
 // but not its line breaks, so every case is source text.
-import { assertEq, test, testEach } from "@mochi/test"
+import {
+  array,
+  assertEq,
+  checkRuns,
+  constant,
+  mapArb,
+  oneof,
+  test,
+  testEach
+} from "@mochi/test"
 import { errorOf, formatted, has, js, ts } from "./support.mochi"
 
 // The children that `h` gets for `<p>…</p>`, as JS.
@@ -113,3 +122,46 @@ test("a long text wraps between two words", () =>
       "let el = <p>A text that is too long for one line of eighty columns wraps at a space,\n{name}, and no space is lost.</p>"
     )
   ))
+
+let pieces = [
+  "word",
+  "a-rather-long-word-that-fills-the-line",
+  "it's",
+  "\"",
+  "//",
+  "&amp;",
+  "&",
+  ".",
+  "\t",
+  " ",
+  " ",
+  "  ",
+  "\n",
+  "\n    ",
+  " \n ",
+  "{x}",
+  "{\"s \"}",
+  "{f(x, y)}",
+  "{...xs}",
+  "{\n// why\nx\n}",
+  "{x // why\n}",
+  "{\n// why\n<i />\n}",
+  "<br />",
+  "<b>bold text</b>",
+  "<a href=\"/\">\n  link\n</a>"
+]
+  |> map(constant)
+  |> oneof
+  |> array
+
+let comments = src => Array.length(Str.split("why", src))
+
+// A line break in the wrong place adds or removes a space. So the formatted source must
+// compile to the same JS, and a second pass must change nothing.
+checkRuns(400, "formatting JSX keeps its text", pieces, parts => {
+  let src = "let el = <p>${Str.join("", parts)}</p>\nlet after = 1 // end\n";
+  let once = formatted(src);
+  assertEq(js(src), js(once));
+  assertEq(once, formatted(once));
+  assertEq(comments(src), comments(once))
+})

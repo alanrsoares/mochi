@@ -1,5 +1,15 @@
-import { assertEq, ok, test, testEach } from "@mochi/test"
-import { lex } from "./lexer.mochi"
+import {
+  array,
+  assertEq,
+  check,
+  constant,
+  mapArb,
+  ok,
+  oneof,
+  test,
+  testEach
+} from "@mochi/test"
+import { lex, TEof, TId, TNum } from "./lexer.mochi"
 
 testEach("lex token count", [
   { label: "empty", src: "", n: 1 },
@@ -104,3 +114,68 @@ test("a large source lexes", () => switch lex(Array.range(0, 20000) |> map(_ => 
   | Ok(toks) => Array.length(toks) |> assertEq(40001)
   | Err(_) => false |> ok
 })
+
+// Valid lexemes joined by spaces, so every source lexes.
+let sources = [
+  "foo",
+  "bar",
+  "x1",
+  "Circle",
+  "let",
+  "type",
+  "switch",
+  "123",
+  "4.5",
+  "0",
+  "(",
+  ")",
+  "{",
+  "}",
+  ".",
+  ":",
+  ",",
+  "|",
+  "=",
+  "~",
+  "|>",
+  "=>"
+]
+  |> map(constant)
+  |> oneof
+  |> array
+  |> mapArb(Str.join(" "))
+
+let tokens = src => lex(src) |> Result.unwrapOr([])
+
+check("token spans are ordered, in bounds, and do not overlap", sources, src =>
+  let stop = tokens(src)
+    |> Array.reduce(
+      (prev, t) => {
+        ok(prev <= t.start && t.start <= t.end);
+        t.end
+      },
+      0
+    ) in
+    ok(stop <= Str.length(src)))
+
+check("the last token is eof, at the end of the source", sources, src =>
+  let toks = tokens(src) in
+  let n = Str.length(src) in
+    assertEq(
+      Some((TEof, n, n)),
+      Array.get(Array.length(toks) - 1, toks)
+        |> Option.map(t => (t.tok, t.start, t.end))
+    ))
+
+check("id and num spans slice back to their lexeme", sources, src =>
+  tokens(src)
+    |> Array.forEach(t =>
+      let lexeme = Str.slice(t.start, t.end, src) in
+        switch t.tok {
+          | TId(name) => assertEq(name, lexeme)
+          | TNum(n, raw) => assertEq(
+              (Some(n), raw),
+              (Str.toNumber(lexeme), lexeme)
+            )
+          | _ => ()
+        }))

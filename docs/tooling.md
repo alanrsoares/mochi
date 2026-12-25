@@ -214,7 +214,8 @@ actual last, so `got |> assertEq(want)`.
 Table tests are `testEach(title, rows, fn)` — one test per row, row passed as a
 single argument (not bun `test.each`, which spreads; Mochi tuples are arrays).
 Property tests are `check(title, arb, fn)` over `fast-check` combinators
-(`int` / `pair` / `mapArb` / …) ([ADR 0088](adr/0088-table-and-pbt.md)).
+(`int` / `pair` / `mapArb` / …) ([ADR 0088](adr/0088-table-and-pbt.md)). `check` runs
+100 cases; `checkRuns(400, title, arb, fn)` runs as many as you say.
 Async Task tests are `testTask(title, task)` — bun waits on the Task thunk;
 `Err` fails. Table form is `testEachTask`. Property form is `checkTask`.
 Timeouts take milliseconds first: `testTimeout` / `testTaskTimeout` / …

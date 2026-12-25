@@ -95,8 +95,8 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 ## Definition of done
 
 1. `bun run qa:full` green.
-2. Language-visible change adds a guard: a case in `test/*.spec.mochi` and/or a
-   `*.pbt.spec.ts` invariant (fast-check).
+2. Language-visible change adds a guard: a case in `test/*.spec.mochi`, and/or a
+   property with `check` from `@mochi/test` (`*.pbt.spec.ts` only when it needs the host).
 3. A decision (not just an impl) gets an ADR in `docs/adr/`.
 
 ## Tests

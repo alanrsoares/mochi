@@ -1,6 +1,17 @@
 // Record destructuring: `({ x, y }) =>` parameters and `let { x, y } = p`.
-import { assertEq, test, testEach } from "@mochi/test"
-import { errorOf, has, js, typeOf } from "./support.mochi"
+import {
+  array,
+  assertEq,
+  checkTimeout,
+  constant,
+  mapArb,
+  nat,
+  oneof,
+  pair,
+  test,
+  testEach
+} from "@mochi/test"
+import { errorOf, has, js, typeOf, valueOf } from "./support.mochi"
 
 let point = { x: 3, y: 4, label: 9 }
 let { x, y } = point
@@ -51,3 +62,27 @@ testEach("destructuring lowers to plain JS", [
 
 test("a missing field is a type error", () =>
   has("type: ", errorOf("let p = { x: 1 }\nlet { x, y } = p")))
+
+// One to six fields with different names, and the number of the one to read.
+let fields = pair(
+  pair(["a", "b", "c", "d", "e", "f"] |> map(constant) |> oneof, nat),
+  array(pair(["a", "b", "c", "d", "e", "f"] |> map(constant) |> oneof, nat))
+)
+  |> mapArb(((first, rest)) =>
+    [first, ...rest] |> Array.dedupeBy(((name, _)) => name))
+
+checkTimeout(15000, "each destructured name binds the matching field value", pair(
+  fields,
+  nat
+), ((fs, pick)) =>
+  let record = fs
+    |> map(((name, v)) => "${name}: ${show(v)}")
+    |> Str.join(", ") in
+  let names = fs |> map(((name, _)) => name) |> Str.join(", ") in
+    switch Array.get(pick % Array.length(fs), fs) {
+      | Some((name, v)) => assertEq(
+          v,
+          valueOf(name, "let r = { ${record} }\nlet { ${names} } = r")
+        )
+      | None => assertEq("a field", "none")
+    })

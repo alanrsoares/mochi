@@ -3,6 +3,7 @@ import {
   assertEq,
   bool,
   check,
+  checkRuns,
   checkTask,
   checkTaskTimeout,
   checkTimeout,
@@ -46,6 +47,7 @@ describe("testEach", () => {
 
 describe("check", () => {
   check("addition commutes", pair(int, int), ((a, b)) => a + b == b + a |> ok);
+  checkRuns(500, "a run count comes first", nat, n => n >= 0 |> ok);
   check("nat is non-negative", nat, n => n >= 0 |> ok);
   check("bool is bool", bool, b => b == true || b == false |> ok);
   check("filterArb keeps predicate", filterArb(

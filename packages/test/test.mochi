@@ -42,6 +42,7 @@ export extern filterArb : (a -> bool) -> Arbitrary<a> -> Arbitrary<a> = "@mochi/
 export extern option : Arbitrary<a> -> Arbitrary<Option<a>> = "@mochi/test/runtime" "option"
 export extern result : Arbitrary<a> -> Arbitrary<e> -> Arbitrary<Result<a, e>> = "@mochi/test/runtime" "result"
 export extern check : string -> Arbitrary<a> -> (a -> ()) -> () = "@mochi/test/runtime" "check"
+export extern checkRuns : number -> string -> Arbitrary<a> -> (a -> ()) -> () = "@mochi/test/runtime" "checkRuns"
 export extern checkTimeout : number -> string -> Arbitrary<a> -> (a -> ()) -> () = "@mochi/test/runtime" "checkTimeout"
 export extern checkTask : string -> Arbitrary<a> -> (a -> Task<(), e>) -> () = "@mochi/test/runtime" "checkTask"
 export extern checkTaskTimeout : number -> string -> Arbitrary<a> -> (a -> Task<(), e>) -> () = "@mochi/test/runtime" "checkTaskTimeout"

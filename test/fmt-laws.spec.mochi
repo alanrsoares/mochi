@@ -1,0 +1,83 @@
+// Two laws of `mochi fmt`: its output is a fixed point, and it copies what it cannot
+// parse (ADR 0045).
+import {
+  array,
+  assertEq,
+  check,
+  constant,
+  mapArb,
+  nat,
+  oneof,
+  pair,
+  triple
+} from "@mochi/test"
+import { formatted, has } from "./support.mochi"
+
+let among = texts => texts |> map(constant) |> oneof
+let ident = among(["a", "b", "foo", "x"])
+let number = nat |> mapArb(show)
+
+let leaf = oneof(
+  [
+    number,
+    ident,
+    pair(ident, among(["x", "y", "z"]))
+      |> mapArb(((target, field)) => "${target}.${field}"),
+    pair(ident, ident) |> mapArb(((a, b)) => "${a} |> ${b}")
+  ]
+)
+
+// The binders and blocks carry the layout choices most likely to drift. `let _ = … in`
+// prints as a `do` block, unlike every other binder.
+let nested = sub =>
+  let pairOf = pair(sub, sub) in
+  let tripleOf = triple(sub, sub, sub) in
+  let args = oneof(
+    [
+      sub,
+      pairOf |> mapArb(((a, b)) => "${a}, ${b}"),
+      tripleOf |> mapArb(((a, b, c)) => "${a}, ${b}, ${c}")
+    ]
+  ) in
+  let field = pair(among(["a", "b", "c"]), sub)
+    |> mapArb(((k, v)) => "${k}: ${v}") in
+    oneof(
+      [
+        leaf,
+        pair(ident, args) |> mapArb(((f, xs)) => "${f}(${xs})"),
+        field |> mapArb(f => "{ ${f} }"),
+        pair(field, field) |> mapArb(((f, g)) => "{ ${f}, ${g} }"),
+        triple(among(["a", "b", "foo", "x", "_"]), sub, sub)
+          |> mapArb(((n, v, b)) => "let ${n} = ${v} in ${b}"),
+        pairOf |> mapArb(((a, b)) => "do { ${a}; ${b} }"),
+        tripleOf |> mapArb(((a, b, c)) => "do { ${a}; ${b}; ${c} }"),
+        pair(ident, sub) |> mapArb(((p, b)) => "${p} => ${b}"),
+        tripleOf |> mapArb(((c, t, e)) => "${c} ? ${t} : ${e}"),
+        triple(ident, sub, sub)
+          |> mapArb(((s, a, b)) =>
+            "switch ${s} { | Some(inner) => ${a} | _ => ${b} }"),
+        pair(ident, sub)
+          |> mapArb(((t, b)) => "<${t} onClick={${b}}>{\"k\"}</${t}>")
+      ]
+    )
+
+let expr = leaf |> nested |> nested |> nested
+
+check("format is a fixed point", expr, body =>
+  let once = formatted("let v = ${body}") in assertEq(once, formatted(once)))
+
+let stmt = pair(ident, nat) |> mapArb(((name, n)) => "let ${name} = ${show(n)}")
+
+// Closing brackets and operators with no start. The parser skips them up to the next
+// `let` at column 0.
+let junk = among([")(", "}{", "]]", "+*", "==>"])
+
+let some = pair(stmt, array(stmt))
+  |> mapArb(((first, rest)) => [first, ...rest])
+
+check("formatting keeps a line of junk between statements", triple(
+  array(stmt),
+  junk,
+  some
+), ((before, bad, after)) =>
+  has(bad, formatted("${Str.join("\n", [...before, bad, ...after])}\n")))

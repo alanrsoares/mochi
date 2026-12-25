@@ -1,5 +1,16 @@
 // Structural `==` and `compare`, and the Array operations that use them.
-import { assertEq, ok, test } from "@mochi/test"
+import {
+  array,
+  assertEq,
+  check,
+  int,
+  mapArb,
+  nat,
+  ok,
+  pair,
+  test,
+  text
+} from "@mochi/test"
 import { has, js, lacks, typeOf } from "./support.mochi"
 
 test("eq is polymorphic", () =>
@@ -49,3 +60,61 @@ test("no dictionary argument reaches the output", () =>
       has("_Array_contains(1", out);
       lacks("dict", out)
     })
+
+// One to eleven entries with different keys, and as many different numbers. `eq`,
+// `compare` and `show` once saw every Map and every Set as the same empty object.
+let entriesOf = (key, value) =>
+  pair(pair(key, value), array(pair(key, value)))
+    |> mapArb(((first, rest)) =>
+      [first, ...rest] |> Array.dedupeBy(((k, _)) => k))
+let numbersOf = n =>
+  pair(n, array(n))
+    |> mapArb(((first, rest)) => [first, ...rest] |> Array.dedupe)
+
+// Few keys and values, so two Maps often have the same keys and differ in one value.
+let few = nat |> mapArb(n => n % 3)
+let fewEntries = entriesOf(few, few)
+let fewNumbers = numbersOf(few)
+
+check("two Maps are equal when they have the same entries", pair(
+  fewEntries,
+  fewEntries
+), ((xs, ys)) =>
+  let (a, b) = (Map.fromEntries(xs), Map.fromEntries(ys)) in
+  let within = (m, es) =>
+    es |> Array.every(((k, v)) => Map.get(k, m) == Some(v)) in
+  let same = within(b, xs) && within(a, ys) in
+    assertEq((same, same), (a == b, compare(a, b) == 0)))
+
+check("two Sets are equal when they have the same elements", pair(
+  fewNumbers,
+  fewNumbers
+), ((xs, ys)) =>
+  let (a, b) = (Set.fromArray(xs), Set.fromArray(ys)) in
+  let within = (s, ns) => ns |> Array.every(n => Set.has(n, s)) in
+  let same = within(b, xs) && within(a, ys) in
+    assertEq((same, same), (a == b, compare(a, b) == 0)))
+
+let entries = entriesOf(text, int)
+let numbers = numbersOf(int)
+
+check("the order of insertion does not matter", pair(
+  entries,
+  numbers
+), ((es, ns)) => {
+  let (m, turnedMap) = (
+    Map.fromEntries(es),
+    Map.fromEntries(Array.reverse(es))
+  );
+  let (s, turnedSet) = (Set.fromArray(ns), Set.fromArray(Array.reverse(ns)));
+  assertEq((true, 0), (m == turnedMap, compare(m, turnedMap)));
+  assertEq((true, 0), (s == turnedSet, compare(s, turnedSet)))
+})
+
+check("show prints the elements of a Map and a Set", pair(
+  entries,
+  numbers
+), ((es, ns)) => {
+  assertEq("#{", Str.slice(0, 2, show(Map.fromEntries(es))));
+  assertEq("#{", Str.slice(0, 2, show(Set.fromArray(ns))))
+})
