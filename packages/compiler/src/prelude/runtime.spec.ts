@@ -4,6 +4,7 @@
 // that matter: currying, structural eq, collection ops, Option ctors.
 import { expect, test } from "bun:test";
 import {
+  _Array_contains,
   _Array_dedupe,
   _Array_dedupeBy,
   _built,
@@ -235,6 +236,49 @@ test("builtin match helpers dispatch only the selected callback and payload", ()
   ).toBe(0);
   expect(_Option_match(Some(3), () => 0, success)).toBe("success");
   expect(events).toEqual(["error:oops", "value:2", "none", "value:3"]);
+});
+
+test("contains agrees with an eq scan, with holes and values of any type", () => {
+  const f = () => 1;
+  const special = [undefined, null, NaN, -0, 0, "", "0", "a", false, 1n, f, Symbol.iterator];
+  const leaf = fc.oneof(fc.constantFrom<unknown>(...special), fc.jsonValue());
+  const value = fc.oneof(leaf, fc.array(leaf, { maxLength: 2 }), fc.record({ a: leaf }));
+  fc.assert(
+    fc.property(fc.array(value, { maxLength: 12 }), fc.nat(12), value, (xs, hole, other) => {
+      delete xs[hole];
+      for (const x of [...xs, ...special, other]) {
+        expect(_Array_contains(x, xs)).toBe(xs.some((y) => eq(x, y)));
+      }
+    }),
+    { numRuns: 300 },
+  );
+});
+
+test("contains uses === for an item that is no object", () => {
+  expect(_Array_contains(1, [])).toBe(false);
+  expect(_Array_contains(NaN, [NaN])).toBe(false);
+  expect(_Array_contains(-0, [0])).toBe(true);
+  expect(_Array_contains<unknown>("1", [1])).toBe(false);
+  expect(_Array_contains(undefined, new Array(1))).toBe(false);
+  expect(_Array_contains(undefined, [undefined])).toBe(true);
+  expect(_Array_contains<unknown>(undefined, [null])).toBe(false);
+  expect(_Array_contains<unknown>(null, [undefined])).toBe(false);
+  expect(_Array_contains(null, [null])).toBe(true);
+  const f = () => 1;
+  expect(_Array_contains(f, [() => 1, f])).toBe(true);
+  expect(_Array_contains(f, [() => 1])).toBe(false);
+});
+
+test("contains compares objects by structure and stops at the first match", () => {
+  const boom = {
+    get id(): number {
+      throw new Error("read");
+    },
+  };
+  expect(_Array_contains({ id: 2 }, [{ id: 1 }, { id: 2 }, boom])).toBe(true);
+  expect(() => _Array_contains({ id: 2 }, [{ id: 1 }, boom])).toThrow("read");
+  // No field is read when the item is no object.
+  expect(_Array_contains<unknown>(2, [boom])).toBe(false);
 });
 
 test("dedupeBy preserves the previous equality model for mixed keys", () => {

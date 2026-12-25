@@ -336,6 +336,22 @@ let run = (points: Array<Point>) => points |> Array.mapIndexed((p, i) => p.x * i
     batch: 16,
   },
   {
+    name: "array-contains",
+    title: "Find words in a list",
+    size: "2,000 words, a list of 8",
+    source: `let keywords = ["let", "type", "switch", "loop", "recur", "import", "export", "extern"]
+let run = (words: Array<string>) =>
+  words |> Array.filter(w => Array.contains(w, keywords)) |> Array.length`,
+    javascript: `const keywords = ["let", "type", "switch", "loop", "recur", "import", "export", "extern"];
+const run = words => words.filter(w => keywords.includes(w)).length;`,
+    input: `(() => {
+  const words = ["let", "type", "switch", "loop", "recur", "import", "export", "extern"];
+  return Array.from({ length: 2000 }, (_, i) => (i % 2 ? words[(i >> 1) % 8] : \`w\${i % 97}\`));
+})()`,
+    expected: "1000",
+    batch: 16,
+  },
+  {
     name: "record-equality",
     title: "Compare records with ==",
     size: "20,000 comparisons",
