@@ -1946,13 +1946,8 @@ const elementSwitch = (
   present: MatchArm[],
   sp: SpanAt,
 ): Option<Expr> => {
-  const split: (a: Expr, b: MatchArm[]) => Option<Expr> = _curry(
-    2,
-    (body: Expr, some: MatchArm[]) =>
-      Some(
-        Ast.ETernary(read(hasMark), Ast.EMatch(read(atMark), some, sp), body, sp),
-      ) as Option<Expr>,
-  );
+  const split: (a: Expr, b: MatchArm[]) => Option<Expr> = (body: Expr, some: MatchArm[]) =>
+    Some(Ast.ETernary(read(hasMark), Ast.EMatch(read(atMark), some, sp), body, sp)) as Option<Expr>;
   const $match = arms;
   if ($match.length === 0) {
     return _Option_flatMap((body: Expr) => split(body, present), absent);
@@ -2421,26 +2416,28 @@ const ownFold = (own: Own, e: Expr): Expr => {
   return e;
 };
 const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] => {
-  const given: (a: string, b: (a: Expr) => boolean, c: number, d: number) => boolean = _curry(
-    4,
-    (name: string, isNew: (a: Expr) => boolean, n: number, k: number) =>
-      allOf((s: Stmt) => {
-        const $match = s;
-        switch ($match._tag) {
-          case "SLet": {
-            const { name: other, value, exported } = $match;
-            return other === name ? !exported : givesNew(isNew, name, n, k, value);
-          }
-          case "SExpr": {
-            const { value } = $match;
-            return givesNew(isNew, name, n, k, value);
-          }
-          default: {
-            return true;
-          }
+  const given: (a: string, b: (a: Expr) => boolean, c: number, d: number) => boolean = (
+    name: string,
+    isNew: (a: Expr) => boolean,
+    n: number,
+    k: number,
+  ) =>
+    allOf((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name: other, value, exported } = $match;
+          return other === name ? !exported : givesNew(isNew, name, n, k, value);
         }
-      }, stmts),
-  );
+        case "SExpr": {
+          const { value } = $match;
+          return givesNew(isNew, name, n, k, value);
+        }
+        default: {
+          return true;
+        }
+      }
+    }, stmts);
   return map((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {

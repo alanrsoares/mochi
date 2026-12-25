@@ -178,11 +178,8 @@ const liftFns = (
   o: LiftOwner,
   st: LiftSt,
 ): Option<{ values: Expr[]; st: LiftSt }> => {
-  const refsIn: (a: LamParam[], b: Expr) => [string, SpanAt][] = _curry(
-    2,
-    (params: LamParam[], body: Expr) =>
-      freeRefs(body, _Set_fromArray(concat(group, paramNames(params)))),
-  );
+  const refsIn: (a: LamParam[], b: Expr) => [string, SpanAt][] = (params: LamParam[], body: Expr) =>
+    freeRefs(body, _Set_fromArray(concat(group, paramNames(params))));
   const caps: [string, SpanAt][] = filter(
     (r: [string, SpanAt]) => {
       const [n, ,] = r;
@@ -224,7 +221,7 @@ const liftFns = (
     b: string,
     c: { params: LamParam[]; body: Expr; sp: SpanAt },
     d: Ty,
-  ) => LiftSt = _curry(4, (s: LiftSt, name: string, f, lamTy: Ty) => {
+  ) => LiftSt = (s: LiftSt, name: string, f, lamTy: Ty) => {
     const capsAt: Map<string, string> = _Map_fromEntries(
       _Array_flatMap(
         (r: [string, SpanAt]) => {
@@ -267,7 +264,7 @@ const liftFns = (
       tys: o.tys,
     };
     return { next: s2.next, out: concat(s2.out, [lifted]) };
-  });
+  };
   return length(lamTys) === length(fns) && length(capTys) === length(caps)
     ? (Some({
         values: map(

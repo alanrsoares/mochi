@@ -4,7 +4,7 @@
 - **Date:** 2026-10-04
 - **Source:** [#163](https://github.com/alanrsoares/mochi/issues/163) slice; [ADR 0115](0115-curry-fast-paths-and-exact-comparisons.md) (`_curry` fast paths)
 - **Amends:** [ADR 0037](0037-curried-function-partial-application-overloads.md) (call-shape contract is unchanged)
-- **Amended by:** [ADR 0258](0258-a-saturated-helper-call-skips-curry.md) (twins for prelude helpers, and pipes), [ADR 0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) (twins for externs)
+- **Amended by:** [ADR 0258](0258-a-saturated-helper-call-skips-curry.md) (twins for prelude helpers, and pipes), [ADR 0294](0294-a-complete-call-of-an-extern-goes-to-the-host.md) (twins for externs), [ADR 0300](0300-a-local-function-with-complete-calls-has-no-wrapper.md) (local functions)
 
 ## Context
 

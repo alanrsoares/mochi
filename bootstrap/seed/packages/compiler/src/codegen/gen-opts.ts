@@ -40,7 +40,7 @@ export type GenOpts = {
   annotateCtor: Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>;
   annotateParams: Option<(a: SpanAt, b: number) => ParamAnnots>;
   annotateEmpty: Option<(a: Expr) => Option<string>>;
-  annotateLetin: Option<(a: Expr) => Option<string>>;
+  annotateLetin: Option<(a: SpanAt) => Option<string>>;
   annotateCall: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
@@ -103,7 +103,7 @@ export const jsGenOpts: GenOpts = {
   annotateCtor: None as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
   annotateParams: None as Option<(a: SpanAt, b: number) => ParamAnnots>,
   annotateEmpty: None as Option<(a: Expr) => Option<string>>,
-  annotateLetin: None as Option<(a: Expr) => Option<string>>,
+  annotateLetin: None as Option<(a: SpanAt) => Option<string>>,
   annotateCall: None as Option<(a: Expr) => Option<string>>,
   guardBaseType: None as Option<(a: Expr) => Option<string>>,
   flattenPipe: false,

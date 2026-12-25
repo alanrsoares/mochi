@@ -1340,11 +1340,10 @@ const emitWasm$ = (
     fromJs: slots.fromJs,
     clos: slots.clos,
   };
-  const convertersOf: (a: number[], b: Map<number, number>) => Map<number, number> = _curry(
-    2,
-    (ids: number[], m: Map<number, number>) =>
-      _Map_fromEntries(map((i: number) => _tuple(i, _Option_unwrapOr(0, _Map_get(i, m))), ids)),
-  );
+  const convertersOf: (a: number[], b: Map<number, number>) => Map<number, number> = (
+    ids: number[],
+    m: Map<number, number>,
+  ) => _Map_fromEntries(map((i: number) => _tuple(i, _Option_unwrapOr(0, _Map_get(i, m))), ids));
   const given: WasmGiven[] = filter((g: WasmGiven) => length(g.calls) === 0, cross.given);
   const firstGiven: number = firstGlobal + length(globals);
   const shared: {
@@ -1436,7 +1435,7 @@ const emitWasm$ = (
     ],
     _Array_head(parts),
   );
-  const anyImport: (a: string, b: string) => number = _curry(2, (any: string, str: string) => {
+  const anyImport: (a: string, b: string) => number = (any: string, str: string) => {
     const $match = _Map_get(any, bnd.imports);
     switch ($match._tag) {
       case "Some": {
@@ -1450,7 +1449,7 @@ const emitWasm$ = (
         throw new Error("non-exhaustive match");
       }
     }
-  });
+  };
   const roots: Map<number, number> = collRoots(user.fns);
   const $match = concat(
     concat(

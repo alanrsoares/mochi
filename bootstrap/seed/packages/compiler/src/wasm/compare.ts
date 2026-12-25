@@ -712,9 +712,8 @@ const cmpBody = (
   if ($match._tag === "EqVariant") {
     const { base, ctors: cs } = $match;
     if (ownTag(cs)) {
-      const isTag: (a: number, b: WasmCtor) => number[] = _curry(2, (s: number, c: WasmCtor) =>
-        concat(concat(concat(concat(get(s), structGet(base, 0)), [65]), sleb(c.tag)), [70, 4, 64]),
-      );
+      const isTag: (a: number, b: WasmCtor) => number[] = (s: number, c: WasmCtor) =>
+        concat(concat(concat(concat(get(s), structGet(base, 0)), [65]), sleb(c.tag)), [70, 4, 64]);
       return entry(
         [RI32 as WasmRep],
         concat(
@@ -967,19 +966,15 @@ const cmpColl = (
   strCmp: number,
   roots: Map<number, number>,
 ): number[] => {
-  const at: (a: number, b: number, c: number) => number[] = _curry(
-    3,
-    (arr: number, i: number, j: number) =>
-      concat(
-        concat(concat(get(arr), get(i)), arrGet(a)),
-        _Option_unwrapOr([] as number[], _Array_get(j, parts)),
-      ),
-  );
+  const at: (a: number, b: number, c: number) => number[] = (arr: number, i: number, j: number) =>
+    concat(
+      concat(concat(get(arr), get(i)), arrGet(a)),
+      _Option_unwrapOr([] as number[], _Array_get(j, parts)),
+    );
   const keyRep: WasmRep = _Option_unwrapOr(RF64 as WasmRep, _Array_head(reps));
   const inc: (a: number) => number[] = (i: number) => concat(concat(get(i), [65, 1, 106]), set(i));
-  const copy: (a: number, b: number, c: number) => number[] = _curry(
-    3,
-    (p: number, arr: number, n: number) =>
+  const copy: (a: number, b: number, c: number) => number[] = (p: number, arr: number, n: number) =>
+    concat(
       concat(
         concat(
           concat(
@@ -990,32 +985,30 @@ const cmpColl = (
                     concat(
                       concat(
                         concat(
-                          concat(
-                            concat(concat(get(p), rootCall(roots, r.idx)), tee(p)),
-                            structGet(r.idx, 1),
-                          ),
-                          [171],
+                          concat(concat(get(p), rootCall(roots, r.idx)), tee(p)),
+                          structGet(r.idx, 1),
                         ),
-                        tee(n),
+                        [171],
                       ),
-                      arrNewDefault(a.idx),
+                      tee(n),
                     ),
-                    tee(arr),
+                    arrNewDefault(a.idx),
                   ),
-                  [65, 0],
+                  tee(arr),
                 ),
-                get(p),
+                [65, 0],
               ),
-              structGet(r.idx, 0),
+              get(p),
             ),
-            [65, 0],
+            structGet(r.idx, 0),
           ),
-          get(n),
+          [65, 0],
         ),
-        arrCopy(a.idx),
+        get(n),
       ),
-  );
-  const least: (a: number, b: number) => number[] = _curry(2, (arr: number, n: number) =>
+      arrCopy(a.idx),
+    );
+  const least: (a: number, b: number) => number[] = (arr: number, n: number) =>
     concat(
       concat(
         concat(
@@ -1103,8 +1096,7 @@ const cmpColl = (
         get(10),
       ),
       arrSet(a.idx),
-    ),
-  );
+    );
   return entry(
     [
       RRef(a.idx),
@@ -1358,21 +1350,17 @@ const eqBody = (
     }
     case "EqSet": {
       const { r, arr: a } = $match;
-      const at: (a: number, b: number) => number[] = _curry(2, (s: number, j: number) =>
-        concat(concat(concat(get(s), structGet(r.idx, 0)), get(j)), arrGet(a)),
-      );
+      const at: (a: number, b: number) => number[] = (s: number, j: number) =>
+        concat(concat(concat(get(s), structGet(r.idx, 0)), get(j)), arrGet(a));
       return unordered(r, keyCmp(a.elem, at(0, 3), at(1, 4), eqs, equals), [65, 1], rooted(r));
     }
     case "EqMap": {
       const { r, arr: a, entry: e } = $match;
-      const at: (a: number, b: number, c: number) => number[] = _curry(
-        3,
-        (s: number, j: number, f: number) =>
-          concat(
-            concat(concat(concat(get(s), structGet(r.idx, 0)), get(j)), arrGet(a)),
-            structGet(e.idx, f),
-          ),
-      );
+      const at: (a: number, b: number, c: number) => number[] = (s: number, j: number, f: number) =>
+        concat(
+          concat(concat(concat(get(s), structGet(r.idx, 0)), get(j)), arrGet(a)),
+          structGet(e.idx, f),
+        );
       const rep: (a: number) => WasmRep = (f: number) =>
         _Option_unwrapOr(RF64 as WasmRep, _Array_get(f, e.fields));
       return unordered(
@@ -1573,12 +1561,12 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
   const slot: number = ctx.base + length(extra);
   const ex0: WasmRep[] = concat(extra, [RRef(i), RI32 as WasmRep]);
   const start: number[] = concat(concat(concat(x, set(slot)), [65, 0]), set(slot + 1));
-  const done: (a: number[], b: WasmRep[]) => WasmGen = _curry(2, (code: number[], ex) => ({
+  const done: (a: number[], b: WasmRep[]) => WasmGen = (code: number[], ex) => ({
     code: concat(concat(code, get(slot + 1)), [184]),
     rep: RF64 as WasmRep,
     extra: ex,
-  }));
-  const mix: (a: WasmGen, b: WasmGen) => WasmGen = _curry(2, (acc, h: WasmGen) => ({
+  });
+  const mix: (a: WasmGen, b: WasmGen) => WasmGen = (acc, h: WasmGen) => ({
     code: concat(
       concat(
         concat(
@@ -1594,7 +1582,7 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
     ),
     rep: RF64 as WasmRep,
     extra: h.extra,
-  }));
+  });
   const $match = eqShape(ctx, i);
   switch ($match._tag) {
     case "EqRecord": {

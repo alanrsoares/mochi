@@ -3,9 +3,15 @@
 // printed is always counted (ADR 0242).
 
 import * as Ast from "../ast/ast.mochi"
-import { patternLet } from "../ast/names.mochi"
+import {
+  groupLambda,
+  localGroup,
+  patternLet,
+  scopedChildren
+} from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
-import { unblocked } from "../ast/walk.mochi"
+import { spanKey } from "../ast/spans.mochi"
+import { children, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
@@ -304,9 +310,138 @@ export let twinName = (ctx: Gen.GCtx, fn, argc) => switch fn {
 
 /// Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
 /// arity 0 or 1 when its result is a function, so an over-application through
-/// an unknown callee still applies the result (ADR 0200).
+/// an unknown callee still applies the result (ADR 0200). A local function whose
+/// uses are all complete calls needs none (ADR 0300).
 export let curries = (ctx: Gen.GCtx, arity, sp) =>
-  arity >= 2 || (arity <= 1 && (ctx.fnResult |> Option.exists(f => f(sp))))
+  arity >= 2 || (arity <= 1 && (ctx.fnResult
+    |> Option.exists(f =>
+      f(sp)))) && !(Set.has(spanKey(sp), ctx.bareFns) && ctx->typesLet(sp))
+
+/// Does a `let` of the lambda at `sp` get a type? Without one, a plain arrow can fail
+/// `tsc --strict`: a parameter is an implicit `any` (TS7006), and so is the result of a
+/// function that calls itself (TS7023). `_curry(…)` hides both.
+let typesLet = (ctx: Gen.GCtx, sp) =>
+  ctx.annotateLetin |> Option.mapOr(true, hook => Option.isSome(hook(sp)))
+
+/// A local function in scope: the span of its lambda, and its JS arity.
+type LocalFn = { key: string, arity: number }
+
+/// What a walk over the local functions finds (ADR 0300), by span. `bound`: the
+/// lambdas that a `let … in` binds. `curried`: the lambdas that a caller can give
+/// some of the arguments. `calls`: the callees of the pipes that are complete calls.
+type LocalUses = {
+  bound: Set<string>,
+  curried: Set<string>,
+  calls: Set<string>
+}
+
+/// The local function that `fn` names, when `argc` arguments are all it takes.
+let completeCall = (scope: Map<string, LocalFn>, fn, argc) => switch fn {
+  | Ast.ERef(name, _) => Map.get(name, scope)
+      |> Option.exists((f: LocalFn) => f.arity == argc)
+  | _ => false
+}
+
+/// A lambda as a local function. One with labels keeps its wrapper, so no number of
+/// arguments is a complete call of it.
+let localFn = (params, body, sp) =>
+  let (cparams, _, fills) = collapseLambda(params, body) in
+  let f : LocalFn = {
+    key: spanKey(sp),
+    arity: Array.length(fills) == 0 ? Array.length(cparams) : -1
+  } in
+    f
+
+let usesIn = (scope: Map<string, LocalFn>, es, acc: LocalUses) =>
+  Array.reduce((a: LocalUses, e) => localUses(scope, e, a), acc, es)
+
+/// `usesIn` for the children of `e`, each in its own scope.
+let usesBelow = (scope: Map<string, LocalFn>, e, acc: LocalUses) =>
+  Map.size(scope) == 0
+    ? usesIn(scope, children(e), acc)
+    : Array.reduce(
+      (a: LocalUses, c) =>
+        localUses(
+          Array.reduce((m, n) => Map.delete(n, m), scope, c.names),
+          c.expr,
+          a
+        ),
+      acc,
+      scopedChildren(e)
+    )
+
+let localUses = (scope: Map<string, LocalFn>, e, acc: LocalUses) => switch e {
+  | Ast.ERef(name, _) => switch Map.get(name, scope) {
+      | Some(f) => { ...acc, curried: Set.add(f.key, acc.curried) }
+      | None => acc
+    }
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+      e
+    ) in
+    let inner = Array.reduce(
+      (m, g) => Map.set(g.name, localFn(g.fn.params, g.fn.body, g.fn.sp), m),
+      scope,
+      group
+    ) in
+    let bound = {
+      ...acc,
+      bound: Array.reduce(
+        (s, g) => Set.add(spanKey(g.fn.sp), s),
+        acc.bound,
+        group
+      )
+    } in
+      localUses(
+        inner,
+        rest,
+        Array.reduce(
+          (a: LocalUses, g) => usesBelow(inner, groupLambda(g), a),
+          bound,
+          group
+        )
+      )
+  | Ast.ELambda(_, _, sp) => usesBelow(
+      scope,
+      e,
+      { ...acc, curried: Set.add(spanKey(sp), acc.curried) }
+    )
+  | Ast.ECall(fn, args, None, _) when completeCall(scope, fn, Array.length(args)) => usesIn(
+      scope,
+      args,
+      acc
+    )
+  | Ast.EPipe(left, right, fast, sp) when fast || hasPipeHole(right) => localUses(
+      scope,
+      pipeAsCall(left, right, fast, sp),
+      acc
+    )
+  | Ast.EPipe(left, Ast.ECall(Ast.ERef(name, rsp), args, None, _), _, _) when Array.length(args) > 0 && completeCall(scope, Ast.ERef(name, rsp), Array.length(args) + 1) =>
+    // `f()` passes the unit, so `a |> f()` applies the result.
+    usesIn(
+      scope,
+      Array.append(left, args),
+      { ...acc, calls: Set.add(spanKey(rsp), acc.calls) }
+    )
+  | _ => usesBelow(scope, e, acc)
+}
+
+/// The local functions that need no `_curry`, because each use is a call with all the
+/// arguments, and the callees of the pipes that are such calls (ADR 0300). A span
+/// that two lambdas share is in `curried` when one of them needs the wrapper.
+export let bareLocals = stmts =>
+  let uses = usesIn(
+    #{},
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) =>
+          // The lambda of a top-level `let` is not local.
+          [value]
+        | Ast.SExpr(value, _) => [value]
+        | _ => []
+      }),
+    { bound: Set.empty, curried: Set.empty, calls: Set.empty }
+  ) in
+    (Set.diff(uses.bound, uses.curried), uses.calls)
 
 /// How a pipe prints.
 export type PipeForm =
@@ -319,6 +454,12 @@ export type PipeForm =
   /// `a |> f` as `f(a)`.
   | PfApply
 
+/// Is `fn` a local function that a pipe gives all its arguments (ADR 0300)?
+let isBareCallee = (ctx: Gen.GCtx, fn) => switch fn {
+  | Ast.ERef(_, sp) => Set.has(spanKey(sp), ctx.bareCallees)
+  | _ => false
+}
+
 export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
   fast || hasPipeHole(right)
     ? PfCall(pipeAsCall(left, right, fast, sp))
@@ -326,9 +467,9 @@ export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
       | Ast.ECall(fn, args, origin, _) => let all = Array.append(left, args) in
           Option.isSome(ctx->walkForm(fn, all))
             ? PfCall(Ast.ECall(fn, all, origin, sp))
-            : ctx.flattenPipe || (origin == None && Option.isSome(
+            : ctx.flattenPipe || (origin == None && (Option.isSome(
               ctx->twinName(fn, Array.length(all))
-            ))
+            ) || ctx->isBareCallee(fn)))
             ? PfFlat(fn, all)
             : PfApply
       | _ => PfApply

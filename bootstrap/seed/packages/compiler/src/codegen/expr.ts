@@ -83,6 +83,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { exprSpan } from "../ast/spans";
 import { paramDefaults, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
@@ -718,7 +719,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
   }
   if ($match._tag === "ELetIn") {
     const { name, value, body } = $match;
-    const param: string = suffixOr(name, hook1(ctx.annotateLetin, value));
+    const param: string = suffixOr(name, hook1(ctx.annotateLetin, exprSpan(value)));
     return `((${param}) => ${genLetBody(ctx, body)})(${genExpr$(ctx, value)})`;
   }
   if ($match._tag === "ELetBind") {
@@ -1327,7 +1328,7 @@ const genRecurTemps = (ctx: GCtx, args: Expr[], params: LoopParam[], i: number):
       growOf(a),
       () => {
         const name: string = tempName(ctx, `$recur${show(i)}`);
-        return `const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${genExpr$(ctx, a)};`;
+        return `const ${suffixOr(name, hook1(ctx.annotateLetin, exprSpan(p.init)))} = ${genExpr$(ctx, a)};`;
       },
       (grow) => genGrow(ctx, p.name, grow),
     );
@@ -1434,7 +1435,7 @@ const genLetBlock = (ctx: GCtx, name: string, value: Expr, rest: string): string
     !isLambdaExpr(value) && _Set_has(name, exprRefs(ctx, value, _Set_fromArray([] as string[])));
   const first: string = hides ? tempName(ctx, "$let") : name;
   const inner: string = hides ? `{ const ${name} = ${first}; ${rest} }` : rest;
-  return `{ const ${suffixOr(first, hook1(ctx.annotateLetin, value))} = ${genExpr$(ctx, value)}; ${inner} }`;
+  return `{ const ${suffixOr(first, hook1(ctx.annotateLetin, exprSpan(value)))} = ${genExpr$(ctx, value)}; ${inner} }`;
 };
 const genDoLoopTail = (ctx: GCtx, exprs: Expr[], params: LoopParam[]): string => {
   const $match = exprs;
@@ -1463,7 +1464,7 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
       }
     : ctx;
   const typed: (a: LoopParam) => string = (p) =>
-    kind.identity ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, p.init));
+    kind.identity ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, exprSpan(p.init)));
   const decls: string =
     kind.identity && !kind.snapshot
       ? ""
@@ -1807,7 +1808,7 @@ const letBlockGo = (
   }
 };
 const genConst = (ctx: GCtx, target: string, value: Expr): string =>
-  `const ${suffixOr(target, hook1(ctx.annotateLetin, value))} = ${genExpr$(ctx, value)};`;
+  `const ${suffixOr(target, hook1(ctx.annotateLetin, exprSpan(value)))} = ${genExpr$(ctx, value)};`;
 const genLambdaBodyIn = (ctx: GCtx, e: Expr, bound: Set<string>, prefix: string): string => {
   const [decls, rest, seen] = letBlockLoop(ctx, e, bound, [] as string[]);
   const block: string = `${prefix}${_Str_join(" ", decls)}${length(decls) === 0 ? "" : " "}`;

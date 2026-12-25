@@ -309,9 +309,8 @@ const lazyArm: <A>(
       const k: number = length(ps);
       const want: number = _Option_isSome(rest) ? k : k + 1;
       const b: number = 12 * i;
-      const num: (a: number, b: number) => Expr = _curry(2, (x: number, j: number) =>
-        Ast.ENum(x, show(x), synSpan(sp, b + j)),
-      );
+      const num: (a: number, b: number) => Expr = (x: number, j: number) =>
+        Ast.ENum(x, show(x), synSpan(sp, b + j));
       const rsp: SpanAt = exprSpan(ref0);
       const v: string = `$lb${show(sp.start)}_${show(i)}`;
       const ref: Expr = Ast.ERef(v, rsp);

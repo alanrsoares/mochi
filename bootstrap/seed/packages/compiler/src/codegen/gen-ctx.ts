@@ -22,7 +22,7 @@ export type GCtx = {
   annotateCtor: Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>;
   annotateParams: Option<(a: SpanAt, b: number) => ParamAnnots>;
   annotateEmpty: Option<(a: Expr) => Option<string>>;
-  annotateLetin: Option<(a: Expr) => Option<string>>;
+  annotateLetin: Option<(a: SpanAt) => Option<string>>;
   annotateCall: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
@@ -36,6 +36,8 @@ export type GCtx = {
   rawNames: Map<string, string>;
   rawArity: Map<string, number>;
   arity: Map<string, number>;
+  bareFns: Set<string>;
+  bareCallees: Set<string>;
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;

@@ -334,11 +334,8 @@ export const withOrd: <A>(
       _Map_keys(tys.recs),
     );
     const sameKey: (a: WasmRec) => string = (r: WasmRec) => _Str_join("\n", r.labels);
-    const plain: (a: string, b: WasmRec) => boolean = _curry(
-      2,
-      (k: string, r: WasmRec) =>
-        length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && !_Str_contains("?:", k),
-    );
+    const plain: (a: string, b: WasmRec) => boolean = (k: string, r: WasmRec) =>
+      length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && !_Str_contains("?:", k);
     const keyOf: Map<number, string> = _Map_fromEntries(
       map((kr: [string, WasmRec]) => {
         const [, r] = kr;

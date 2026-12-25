@@ -40,9 +40,8 @@ import * as Types from "../infer/types";
 import { indexed } from "./code";
 const startOf: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.start, end: sp.start });
 const paramPat = (p: LamParam, spans: SpanAt[], at: SpanAt): Option<Pattern> => {
-  const bind: (a: number, b: string) => Pattern = _curry(2, (i: number, n: string) =>
-    Ast.PBind(n, _Option_unwrapOr(at, _Array_get(i, spans))),
-  );
+  const bind: (a: number, b: string) => Pattern = (i: number, n: string) =>
+    Ast.PBind(n, _Option_unwrapOr(at, _Array_get(i, spans)));
   const $match = p;
   switch ($match._tag) {
     case "LPRecord": {

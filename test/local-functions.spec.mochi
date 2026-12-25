@@ -1,0 +1,55 @@
+// A local function drops `_curry` when each use is a call with all the arguments
+// (ADR 0300). The result must be the same as with the wrapper, which a partial call
+// or a use as a value keeps.
+
+import { assertEq, check, int, nat, ok, pair, test, triple } from "@mochi/test"
+
+let mixed = (a, b, c) => a * 100 + b * 10 - c
+
+let bare = (a, b, c) =>
+  let mix = (x, y, z) => x * 100 + y * 10 - z in
+  let swap = (x, y) => c |> mix(y, x) in
+    mix(a, b, c) + swap(a, b) + a->mix(b, c)
+
+let wrapped = (a, b, c) =>
+  let mix = (x, y, z) => x * 100 + y * 10 - z in
+  let swap = (x, y) => c |> mix(y, x) in
+  let half = mix(a) in
+  let turned = [b] |> map(swap(a)) |> Array.reduce((acc, n) => acc + n, 0) in
+    half(b, c) + turned + a->mix(b, c)
+
+check("a local function gives the same result with and without its wrapper", triple(
+  int,
+  int,
+  int
+), ((a, b, c)) => {
+  bare(a, b, c) |> assertEq(mixed(a, b, c) * 2 + mixed(b, a, c));
+  wrapped(a, b, c) |> assertEq(bare(a, b, c))
+})
+
+let product = (n, k) =>
+  let go = (i, acc) => i == 0 ? acc : k + go(i - 1, acc) in go(n, 0)
+
+let small = (n: number) => n % 200
+
+// `==` and not `assertEq`, because `0 * -1` is `-0`.
+check("a local function that calls itself agrees with the closed form", pair(
+  nat,
+  int
+), ((n, k)) => product(small(n), k) == small(n) * k |> ok)
+
+let isEven = n =>
+  let even = (k, yes) => k == 0 ? yes : odd(k - 1, yes) in
+  let odd = (k, yes) => k == 0 ? !yes : even(k - 1, yes) in even(n, true)
+
+check("two local functions that call each other agree with mod", nat, n =>
+  isEven(small(n)) |> assertEq(n % 2 == 0))
+
+test("a unit call in a pipe is a call of its own", () =>
+  let add = n =>
+    let inc = x => x + n in let pick = _ => n > 0 ? inc : inc in n |> pick() in
+    add(3) |> assertEq(6))
+
+test("a parameter with the name of a local function is another function", () =>
+  let f = (a, b) => a - b in
+  let twice = f => f(1) + f(2) in f(9, 1) + twice(x => x) |> assertEq(11))

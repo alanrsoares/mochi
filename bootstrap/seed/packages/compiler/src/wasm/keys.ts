@@ -75,9 +75,8 @@ export const allSome: <A>(os: Option<A>[]) => Option<A[]> = <A>(os: Option<A>[])
 export const setLabel: string = "#set";
 export const mapLabel: string = "#map";
 const collRec = (label: string, elem: Ty, key: Ty): Ty => {
-  const ext: (a: string, b: Ty, c: Row) => Row = _curry(3, (l: string, t: Ty, rest: Row) =>
-    Types.RowExtend(l, t, false, rest),
-  );
+  const ext: (a: string, b: Ty, c: Row) => Row = (l: string, t: Ty, rest: Row) =>
+    Types.RowExtend(l, t, false, rest);
   return Types.TyRecord(
     ext(
       label,

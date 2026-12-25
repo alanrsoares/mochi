@@ -292,29 +292,26 @@ const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, n
                       }
                     }
                   })(
-                    _curry(
-                      4,
-                      (
-                        ctors: Ctor[],
-                        alias: Option<AliasField[]>,
-                        synonym: Option<TypeExpr>,
-                        end: number,
-                      ) =>
-                        _tuple(
-                          Ast.SType(
-                            nm.name,
-                            nm.span,
-                            params,
-                            ctors,
-                            alias,
-                            synonym,
-                            head.exported,
-                            head.doc,
-                            toEnd(head.start, toks, end),
-                          ),
-                          end,
+                    (
+                      ctors: Ctor[],
+                      alias: Option<AliasField[]>,
+                      synonym: Option<TypeExpr>,
+                      end: number,
+                    ) =>
+                      _tuple(
+                        Ast.SType(
+                          nm.name,
+                          nm.span,
+                          params,
+                          ctors,
+                          alias,
+                          synonym,
+                          head.exported,
+                          head.doc,
+                          toEnd(head.start, toks, end),
                         ),
-                    ),
+                        end,
+                      ),
                   ),
                 expectTok(TEq as Tok, toks, p2),
               ),
@@ -625,19 +622,21 @@ const parseRecordDestructure = (
                 ([value, p3]) =>
                   ((tmpName: string) =>
                     (() => {
-                      const bind: (a: string, b: SpanAt, c: Expr, d: SpanAt) => Stmt = _curry(
-                        4,
-                        (name: string, nameSpan: SpanAt, init: Expr, span: SpanAt) =>
-                          Ast.SLet(
-                            name,
-                            nameSpan,
-                            None as Option<TypeExpr>,
-                            init,
-                            head.exported,
-                            head.doc,
-                            span,
-                          ),
-                      );
+                      const bind: (a: string, b: SpanAt, c: Expr, d: SpanAt) => Stmt = (
+                        name: string,
+                        nameSpan: SpanAt,
+                        init: Expr,
+                        span: SpanAt,
+                      ) =>
+                        Ast.SLet(
+                          name,
+                          nameSpan,
+                          None as Option<TypeExpr>,
+                          init,
+                          head.exported,
+                          head.doc,
+                          span,
+                        );
                       const access: (a: Name) => Stmt = (f) =>
                         bind(
                           f.name,

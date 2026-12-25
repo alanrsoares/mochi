@@ -827,21 +827,22 @@ const converts: (shape: WasmEqShape) => boolean = (shape: WasmEqShape) => {
 };
 export const outerRep: (r: WasmRep) => WasmRep = (r: WasmRep) => (isRef(r) ? (RStr as WasmRep) : r);
 const wrapBody = (f: WasmFn, b: WasmBnd): number[] => {
-  const conv: (a: Map<number, number>, b: WasmRep, c: number[]) => number[] = _curry(
-    3,
-    (m: Map<number, number>, r: WasmRep, code: number[]) => {
-      const $match = r;
-      switch ($match._tag) {
-        case "RRef": {
-          const { base: i } = $match;
-          return concat(code, fnCall$(m, i));
-        }
-        default: {
-          return code;
-        }
+  const conv: (a: Map<number, number>, b: WasmRep, c: number[]) => number[] = (
+    m: Map<number, number>,
+    r: WasmRep,
+    code: number[],
+  ) => {
+    const $match = r;
+    switch ($match._tag) {
+      case "RRef": {
+        const { base: i } = $match;
+        return concat(code, fnCall$(m, i));
       }
-    },
-  );
+      default: {
+        return code;
+      }
+    }
+  };
   return entry(
     [] as WasmRep[],
     concat(

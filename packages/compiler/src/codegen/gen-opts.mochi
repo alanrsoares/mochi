@@ -69,7 +69,7 @@ export type GenOpts = {
   annotateCtor: Option<Ast.Stmt -> CtorLike -> Option<CtorFactoryTs>>,
   annotateParams: Option<Ast.Span -> number -> ParamAnnots>,
   annotateEmpty: Option<Ast.Expr -> Option<string>>,
-  annotateLetin: Option<Ast.Expr -> Option<string>>,
+  annotateLetin: Option<Ast.Span -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,

@@ -19,7 +19,7 @@ import {
 import { hook2, tempName, throwError } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { rewriteLoops } from "./loops.mochi"
-import { matchLib } from "./forms.mochi"
+import { bareLocals, matchLib } from "./forms.mochi"
 import {
   externText,
   externTwin,
@@ -177,6 +177,7 @@ let genStmtAllFrom = (ctx: Gen.GCtx, stmts, i) => switch Array.get(i, stmts) {
 let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, caller) =>
   let customCtorKeys = ctorKeysFromStmts(stmts, imported) in
   let localBinders = localBinderNames(stmts) in
+  let (bareFns, bareCallees) = bareLocals(stmts) in
   let ctx : Gen.GCtx = {
     annotateLet: opts.annotateLet,
     annotateRaw: opts.annotateRaw,
@@ -201,6 +202,8 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     rawNames: #{},
     rawArity: #{},
     arity: arityTable(localBinders, stmts),
+    bareFns,
+    bareCallees,
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: Set.union(boundNames(Set.fromArray([]), stmts), localBinders),
@@ -291,7 +294,11 @@ export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, opts: H
       ns,
       jsDefs,
       runtimeDeps,
-      { ...jsGenOpts, guardBaseType: opts.guardBaseType },
+      {
+        ...jsGenOpts,
+        guardBaseType: opts.guardBaseType,
+        annotateLetin: opts.annotateLetin
+      },
       false
     )->runtimeImports(stmts, jsDefs, runtimeDeps)
 
