@@ -1,31 +1,37 @@
-# Mochi Canvas Snake
+# Mochi Snake
 
-A Canvas Snake game written in [Mochi](https://github.com/alanrsoares/mochi), served with real-time WebSockets and REST persistence via `Bun.serve`.
-
-## Quick Start
+The snake game, and the snake is a corgi. It eats dango in a garden that has no end, and each
+dango makes it one cell longer. It must not run into itself or into a stone. When it goes away from
+the dango, the garden becomes dark, lights fly to the dango, and low knocks warn the player.
+Everything is Mochi: the rules, the page and the WebGL 2 shaders. Play it in the
+[docs](https://alanrsoares.github.io/mochi/docs/examples/), or run it here:
 
 ```bash
 bun run example:snake
 ```
 
-This builds the production app into `examples/snake/dist`, starts the local
-game server, and serves it at `http://localhost:3000`.
+| | Turn | Start and pause |
+|---|---|---|
+| Keys | Arrow keys, or `W` `A` `S` `D` | `Space` |
+| Touch | Swipe | Tap |
+| Gamepad | Left stick or D-pad | A or Start |
 
-## Features
+The best score stays in the storage of the browser. When the system asks for less motion, the
+corgi does not wiggle, and nothing shakes or flies.
 
-- **Pure Functional Logic**: Game state, collision detection, and step logic are written in pure Mochi (`snake.mochi`).
-- **re-reduced container**: `App.mochi` `defineContainer` wraps those reducers; tick/keyboard/persist/WS are effects over `store.actions`.
-- **Buffered Direction Queue**: FIFO input queueing guarantees ordered handling of rapid keypresses (e.g. sharp diagonal turns) without accidental self-reversal.
-- **`Bun.serve` Backend**: `server.mts` auto-compiles on boot, serves static assets, WebSockets (`/ws`) for live leaderboard sync, and score persistence (`POST /api/score`).
-- **Canvas Visuals**: `CanvasBoard.mochi` owns motion and every rendered pixel; `@mochi/web/canvas` provides the Canvas2D and rAF capability boundary.
-
-## Architecture
-
-| File / Dir | Purpose |
+| File | Purpose |
 |---|---|
-| `snake.mochi` | Pure functional game logic: direction queue, step tick & collision checks |
-| `src/App.mochi` | Container + Preact UI (chrome, overlay, leaderboard) |
-| `src/components/CanvasBoard.mochi` | Board component; animation, particles, and Canvas2D drawing |
-| `@mochi/web/{dom,storage,time,canvas}` | Typed browser capabilities: input, storage, timers, Canvas2D, rAF |
-| `src/host/leaderboard.host.ts` | REST + WebSocket client |
-| `server.mts` | `Bun.serve` backend (build, static, WS, REST) |
+| `src/rules.mochi` | The state of a game, and one step of it |
+| `src/garden.mochi` | Where the trees and the stones are, in a garden with no end |
+| `src/store.mochi` | The [re-reduced](https://github.com/alanrsoares/re-reduced) store: the actions of the player and the clock, and what the page does after them |
+| `src/keys.mochi` | What a key, a button or a stick means |
+| `src/sound.mochi` | The sounds of the game, each one a list of tones and noises |
+| `src/main.mochi` | The page: keys, touches, the best score and the frame loop |
+| `src/scene.mochi` | Turns a state into objects: the walk of the corgi, the crash, the trees and the camera |
+| `src/look.mochi` | The numbers of an object that the scene and the shaders agree on |
+| `src/stage.mochi` | The GPU: all objects go there in one table, and each layer is one draw call |
+| `src/shaders/*.mochi` | The look: `garden` is the moss, `body` is the fur along the spine, `things` are the head, the feet, the dango and the stones, and `trees` are the crowns, in the light of `light.mochi` |
+| `src/*.spec.mochi` | Tests for the rules, the keys, the sounds and the scene |
+
+The body is one band along a smooth line through the cells, so it bends without seams, however
+long it is. A crown of a tree becomes clear when the corgi or the dango is below it.

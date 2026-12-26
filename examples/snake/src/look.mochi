@@ -1,0 +1,42 @@
+/// What the scene and the shaders agree on. The table on the GPU has eight numbers for each
+/// object. A sprite has its place, its direction, its kind, its size, and two numbers with a
+/// meaning for each kind. A point of the spine has its place, the direction to its left side,
+/// how far it is from the nose and from the tail, half its
+/// width, and which side of the seat carries the weight, from -1 at the right to 1 at the left.
+
+/// Two points for each object, and 128 objects in a row.
+export let tableWidth = 256
+export let tableHeight = 32
+export let objectsInRow = 128
+export let maxObjects = 4096
+
+/// The head: how far the eyes are closed, and how far the ears are back.
+export let head = 0
+/// A paw: how far it is off the ground, and how much of its pads shows.
+export let paw = 1
+export let tail = 2
+/// A dango: its colour, and the time for its light.
+export let dango = 3
+/// A crumb of a dango: its colour, and how much of it is left.
+export let crumb = 4
+/// A puff of dust: how thick it is.
+export let dust = 5
+/// The light of a blow: how much of it is left.
+export let blow = 6
+/// A rock: how high it is for its width, and a number for its shape. It lies along its direction.
+export let rock = 7
+/// A stone lantern: a number for its moss, and the time for its light.
+export let lantern = 8
+/// A light that flies to the dango: how bright it is.
+export let mote = 9
+/// The colours of a crumb that is a tuft of fur.
+export let whiteFur = 3
+export let redFur = 4
+
+/// The trees have their own shader. Each one has its kind, its size, how much of it covers the
+/// ground, and a number for its shape.
+export let sakura = 0
+export let ginkgo = 1
+export let maple = 2
+/// A leaf that falls has the kind of its tree plus this. Its last number is its height.
+export let falling = 3

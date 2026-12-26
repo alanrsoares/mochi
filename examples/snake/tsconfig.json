@@ -3,12 +3,10 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "allowArbitraryExtensions": true,
-    "jsx": "react-jsx",
-    "jsxImportSource": "preact",
+    "allowImportingTsExtensions": true,
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*"]
+  "include": ["vite.config.ts"]
 }

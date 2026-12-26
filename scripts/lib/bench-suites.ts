@@ -37,7 +37,7 @@ export type BenchSuite = {
 const FORMAT_FILES = [
   "packages/compiler/src/parser/parser.mochi",
   "packages/compiler/src/infer/infer-expr.mochi",
-  "examples/snake/src/App.mochi",
+  "test/fixtures/snake/src/App.mochi",
 ];
 
 const SKIP_DIRS = new Set(["node_modules", "dist"]);
@@ -181,7 +181,7 @@ export const CODSPEED_SUITES: Record<string, BenchSuite> = {
     describe: "format a compiler module and a JSX component",
     cases: async (root) => [
       fmtCase(root, "packages/compiler/src/infer/scc.mochi"),
-      fmtCase(root, "examples/snake/src/App.mochi"),
+      fmtCase(root, "test/fixtures/snake/src/App.mochi"),
     ],
   },
   compile: {

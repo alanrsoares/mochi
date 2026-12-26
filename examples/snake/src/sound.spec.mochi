@@ -1,0 +1,23 @@
+import { Tone } from "@mochi/web/audio"
+import { ok, test } from "@mochi/test"
+import { Ate, Away, soundsOf } from "./sound.mochi"
+
+/// The pitch at the start of the first tone of a cue.
+let pitchOf = cue =>
+  soundsOf(cue)
+    |> Array.flatMap(((_, effect)) => switch effect.source {
+      | Tone({ from }) => [from]
+      | _ => []
+    })
+    |> Array.head
+    |> Option.unwrapOr(0)
+
+test("the warning is lower with each step away", () => {
+  let pitch = n => pitchOf(Away(n));
+  ok(pitch(1) > pitch(2) && pitch(2) > pitch(3))
+})
+
+test("each fifth dango has more notes", () => {
+  let count = score => Array.length(soundsOf(Ate(score)));
+  ok(count(50) > count(40) && count(40) == count(10))
+})

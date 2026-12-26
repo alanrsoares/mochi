@@ -1,0 +1,131 @@
+/// The ground: a garden of moss in the evening, with fallen petals. It has no end.
+import {
+  abs,
+  cos,
+  dot,
+  exp,
+  floor,
+  fract,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  shader,
+  sin,
+  smoothstep,
+  v2,
+  v3,
+  v4,
+  Vec2,
+  Vec3,
+  VertexAt,
+  vertexShader,
+  withW
+} from "mochi:gpu"
+import {
+  along,
+  cover,
+  display,
+  hash,
+  noise,
+  oval,
+  rgb,
+  View
+} from "./light.mochi"
+
+/// `uDim` is from 0 to 1, for a game that waits or is over. `uPull` is the way to the dango, and it
+/// is as long as the warning is strong.
+export type Uniforms = { uView: View, uDim: number, uPull: Vec2 }
+
+type Varyings = { vAt: Vec2 }
+
+/// Noise has a grid, so each layer of it lies in another direction.
+let turned = (p: Vec2) => v2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80)
+
+/// The height of the moss: soft cushions with a rough skin.
+let height = (p: Vec2) =>
+  noise(
+    p * 0.62
+  ) * 0.55 + noise(
+    turned(p) * 1.7 + 9
+  ) * 0.28 + noise(turned(p.yx) * 4.3) * 0.12
+
+/// A petal can lie in each square of 2 by 2 cells.
+let petal = (ground: Vec3, p: Vec2, soft: number) =>
+  let square = floor(p / 2) in
+  let luck = hash(square * 0.731) in
+  let spot = v2(hash(square + 3.7), hash(square + 8.1)) * 1.5 + 0.25 in
+  let angle = luck * 90 in
+  let way = v2(cos(angle), sin(angle)) in
+  let q = along(way, p - square * 2 - spot) in
+  let shape = q => oval(q, v2(0.12, max(0.075 - q.x * 0.22, 0.02))) in
+  let shadow = cover(
+    shape(along(way, p - square * 2 - spot - v2(0.025, 0.035))),
+    0.035
+  ) in
+  let tone = mix(
+    rgb(0.90, 0.70, 0.71),
+    rgb(0.80, 0.52, 0.56),
+    smoothstep(-0.02, 0.12, -q.x)
+  ) in
+    luck > 0.10
+      ? ground
+      : mix(
+        ground * (1 - 0.5 * shadow),
+        tone * (0.75 + luck * 1.5),
+        cover(shape(q), soft)
+      )
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let p = io.vAt in
+  let view = u.uView in
+  let h = height(p) in
+  // A slope that looks to the sun is bright, and one that looks away is dark.
+  let slope = h - height(p - v2(0.10, 0.12)) in
+  let tips = noise(
+    turned(p) * 12
+  ) * 0.55 + noise(turned(turned(p)) * 27 + 4) * 0.45 in
+  let old = noise(p * 0.23 + 40) in
+  let moss = mix(
+    rgb(0.135, 0.175, 0.115),
+    rgb(0.215, 0.27, 0.155),
+    smoothstep(0.2, 0.85, h + (tips - 0.5) * 0.35)
+  )
+    |> mix(_, rgb(0.33, 0.30, 0.15), smoothstep(0.55, 0.85, old) * 0.12) in
+  let relief = 1 + slope * 2.6 + (tips - 0.5) * 0.45 in
+  // The cells of the game show as faint lines in the moss.
+  let q = abs(fract(p + 0.5) - 0.5) in
+  let line = exp(-min(q.x, q.y) * 26) * 0.13 in
+  let ground = petal(moss * max(relief, 0.2) * (1 - line), p, view.pixel) in
+  // Light comes through leaves, which move slowly.
+  let way = v2(view.time * 0.07, view.time * 0.04) in
+  let leaves = noise(p * 0.19 + way) * 0.6 + noise(p * 0.5 - way) * 0.4 in
+  let light = mix(
+    v3(0.62, 0.72, 0.80),
+    v3(1.22, 1.14, 0.94),
+    smoothstep(0.35, 0.68, leaves)
+  ) in
+  let away = length(u.uPull) in
+  let far = (p - view.middle) / view.reach - u.uPull * 0.75 in
+  let edge = 1.7 - 0.75 * away in
+  let pool = mix(
+    1.12 + 0.25 * away,
+    0.42 - 0.24 * away,
+    smoothstep(0.05, edge, dot(far, far))
+  ) in
+  let cold = mix(
+    v3(1, 1, 1),
+    v3(0.62, 0.80, 1.15),
+    away * smoothstep(0.1, edge, dot(far, far))
+  ) in
+    Some(
+      display(ground * light * cold * (pool * (1 - 0.45 * u.uDim)))->withW(1)
+    )
+
+let corner = (u: Uniforms, at: VertexAt) =>
+  let c = v2(mod(at.vertex, 2), floor(at.vertex / 2)) * 2 - 1 in
+    { position: v4(c.x, -c.y, 0, 1), vAt: u.uView.middle + c * u.uView.reach }
+
+export let vertex = vertexShader(corner)
+export let garden = shader(fragment)

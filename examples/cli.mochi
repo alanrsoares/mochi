@@ -28,13 +28,13 @@ let parseExample = name => switch name {
 
 let getInfo = ex => switch ex {
   | Life => "  [life]      Animated Conway's Game of Life in terminal\n  Run command: bun run example:life"
-  | Snake => "  [snake]     Interactive HTML5 Canvas Snake Game\n  Run command: bun run example:snake"
+  | Snake => "  [snake]     Snake with a corgi, on WebGL 2\n  Run command: bun run example:snake"
   | AsyncDemo => "  [async]     Async concurrency & Task delay pipeline\n  Run command: bun run example:async"
   | ModulesDemo => "  [modules]   Multi-file module graph and imports\n  Run command: bun run example:modules"
   | PipelinesDemo => "  [pipelines] Expressive pipeline operators (|>) showcase\n  Run command: bun run example:pipelines"
   | Showcase => "  [showcase]  Full Mochi language feature tour\n  Run command: bun run example:showcase"
   | Unknown(name) => "Unknown example '${name}'. Available: life, snake, async, modules, pipelines, showcase."
-  | Help => "=== Mochi Examples CLI Router (Written in Mochi) ===\n\nUsage: bun run example [name]\n\nAvailable examples:\n  • life      - Conway's Game of Life (Terminal animation)\n  • snake     - Canvas Snake Game (Web UI on http://localhost:3000)\n  • async     - Async Task monad & delay pipeline\n  • modules   - Multi-module import/export graph\n  • pipelines - Functional pipeline operator (|>) demo\n  • showcase  - Comprehensive Mochi language tour\n\nRun 'bun run example:<name>' or pass the name as an argument!"
+  | Help => "=== Mochi Examples CLI Router (Written in Mochi) ===\n\nUsage: bun run example [name]\n\nAvailable examples:\n  • life      - Conway's Game of Life (Terminal animation)\n  • snake     - Snake with a corgi (web page)\n  • async     - Async Task monad & delay pipeline\n  • modules   - Multi-module import/export graph\n  • pipelines - Functional pipeline operator (|>) demo\n  • showcase  - Comprehensive Mochi language tour\n\nRun 'bun run example:<name>' or pass the name as an argument!"
 }
 
 let arg = args() |> Array.get(0) |> Option.unwrapOr("")

@@ -25,6 +25,7 @@
         "@mochi/test": "workspace:*",
         "@mochi/test-support": "workspace:*",
         "@mochi/vite-plugin": "workspace:*",
+        "@mochi/web": "workspace:*",
         "@types/bun": "latest",
         "esbuild": "^0.28.2",
         "fast-check": "^4.10.2",
@@ -70,19 +71,6 @@
         "vite": "catalog:",
       },
     },
-    "examples/dango-swarm": {
-      "name": "@mochi/example-dango-swarm",
-      "version": "0.1.0",
-      "dependencies": {
-        "@mochi/web": "workspace:*",
-      },
-      "devDependencies": {
-        "@mochi/test": "workspace:*",
-        "@mochi/vite-plugin": "workspace:*",
-        "typescript": "catalog:",
-        "vite": "catalog:",
-      },
-    },
     "examples/flappy-mochi": {
       "name": "@mochi/example-flappy-mochi",
       "version": "0.1.0",
@@ -100,22 +88,14 @@
       "name": "@mochi/example-snake",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/plugin-preact": "workspace:*",
         "@mochi/plugin-re-reduced": "workspace:*",
-        "@mochi/plugin-styled-cva": "workspace:*",
-        "@mochi/vite-plugin": "workspace:*",
         "@mochi/web": "workspace:*",
-        "@onrails/pattern": "^0.3.5",
+        "@onrails/result": "^0.4.2",
         "@re-reduced/core": "^0.4.1",
-        "@re-reduced/preact": "^0.2.5",
-        "@styled-cva/react": "^0.7.3",
-        "preact": "^11.0.0",
       },
       "devDependencies": {
-        "@preact/preset-vite": "^2.10.6",
-        "@tailwindcss/vite": "^4.3.3",
-        "tailwindcss": "^4.3.3",
+        "@mochi/test": "workspace:*",
+        "@mochi/vite-plugin": "workspace:*",
         "typescript": "catalog:",
         "vite": "catalog:",
       },
@@ -507,8 +487,6 @@
     "@mochi/docs": ["@mochi/docs@workspace:apps/docs"],
 
     "@mochi/dx": ["@mochi/dx@workspace:packages/dx"],
-
-    "@mochi/example-dango-swarm": ["@mochi/example-dango-swarm@workspace:examples/dango-swarm"],
 
     "@mochi/example-flappy-mochi": ["@mochi/example-flappy-mochi@workspace:examples/flappy-mochi"],
 

@@ -46,9 +46,8 @@
     "prepare": "bun scripts/setup-hooks.ts && bun run seed:bundle",
     "example": "bun run mochi build examples/cli.mochi && bun --preload @mochi/bun/preload examples/cli.js",
     "example:life": "bun run mochi build examples/life/main.mochi && bun --preload @mochi/bun/preload examples/life/main.js",
-    "example:dango": "bun run --filter @mochi/example-dango-swarm dev",
     "example:flappy": "bun run --filter @mochi/example-flappy-mochi dev",
-    "example:snake": "bun run --filter @mochi/example-snake build && bun run --filter @mochi/example-snake server",
+    "example:snake": "bun run --filter @mochi/example-snake dev",
     "example:async": "bun run mochi build examples/async/main.mochi && bun examples/async/demo.mjs",
     "example:modules": "bun run mochi build examples/modules/main.mochi && bun examples/modules/main.js",
     "example:pipelines": "bun run mochi build examples/pipelines.mochi && bun examples/pipelines.js",
@@ -64,7 +63,6 @@
     "packages": [
       "apps/*",
       "packages/*",
-      "examples/dango-swarm",
       "examples/flappy-mochi",
       "examples/snake"
     ],
@@ -89,6 +87,7 @@
     "@mochi/test": "workspace:*",
     "@mochi/test-support": "workspace:*",
     "@mochi/vite-plugin": "workspace:*",
+    "@mochi/web": "workspace:*",
     "@types/bun": "latest",
     "esbuild": "^0.28.2",
     "fast-check": "^4.10.2",

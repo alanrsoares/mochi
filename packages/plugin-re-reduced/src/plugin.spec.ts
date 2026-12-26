@@ -81,7 +81,7 @@ let demo = () =>
   const at = src.lastIndexOf("store");
   const hit = typesOf(src, { plugins }).find((t) => t.span.start === at);
   expect(hit?.display).toContain(
-    "{ actions: { increment: () -> (), decrement: () -> () }, $state: { count: { value: number } }, $derived: {} }",
+    "{ actions: { increment: () -> (), decrement: () -> () }, $state: { count: { value: number } }, getState: () -> { count: number }, $derived: {} }",
   );
 });
 

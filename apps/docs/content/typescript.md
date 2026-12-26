@@ -1,6 +1,6 @@
 A Mochi file can be one module in a TypeScript project. The TypeScript side sees normal functions with exact types.
 
-The `@mochi/*` packages are not on npm yet. Until they are, this setup works for an app inside the Mochi repository, such as [the snake example](https://github.com/alanrsoares/mochi/tree/main/examples/snake). In another project, commit the output of `mochi build` or `mochi ts`.
+The `@mochi/*` packages are not on npm yet. Until they are, this setup works for an app inside the Mochi repository, such as [this documentation site](https://github.com/alanrsoares/mochi/tree/main/apps/docs). In another project, commit the output of `mochi build` or `mochi ts`.
 
 ## What TypeScript sees
 

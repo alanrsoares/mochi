@@ -31,46 +31,33 @@ bun install
 bun run example:flappy
 ```
 
-## Dango Swarm
+## Mochi Snake
 
-Walk with `W`, `A`, `S` and `D`. Aim and shoot with the mouse or with the arrow keys. On a phone, use one thumb for each. A gamepad works too.
+Turn with the arrow keys or with `W`, `A`, `S` and `D`. On a phone, swipe. A gamepad works too.
 
 ```example
-dango-swarm
+snake
 ```
 
-It is a shooter with about 1,000 moving objects in its late waves. The rules make a new state 60 times a second and change nothing in place. A dango is a record, and its kind is a variant, so each `switch` says what every kind does:
+The snake is a corgi. Each dango makes it one cell longer, and it must not run into itself or into a stone. When it goes away from the dango, the garden becomes dark, and lights show the way back. The garden has no end, and the trees are not in the way: a tree becomes clear when the corgi goes below it.
+
+All of it is Mochi: the rules, the page and the shaders. The rules know only cells and directions, and each step makes a new state:
 
 ```mochi
-type Kind = | Chaser | Circler(side: number) | Charger | Spinner
+type Direction = | Up | Down | Left | Right
 
-export let points : Kind -> number = kind => switch kind {
-  | Chaser => 10
-  | Circler(_) => 25
-  | Charger => 40
-  | Spinner => 150
+export let nextHead = ((x, y), dir) => switch dir {
+  | Up => (x, y - 1)
+  | Down => (x, y + 1)
+  | Left => (x - 1, y)
+  | Right => (x + 1, y)
 }
 ```
 
-The [source](https://github.com/alanrsoares/mochi/tree/main/examples/dango-swarm) has a computer player and a way to measure the game. Run it from a clone:
+A [re-reduced](https://github.com/alanrsoares/re-reduced) store holds the state. Its actions call the rules, and its effects show the score, play the sounds and keep the best score.
 
-```bash
-bun run example:dango
-```
-
-## Snake
-
-A snake game on a canvas, with [JSX](jsx) components, a store and a live list of high scores. It has its own server, so it does not run on this page. The [source](https://github.com/alanrsoares/mochi/tree/main/examples/snake) is in the repository.
+The scene turns that state into a smooth line through the cells, and the body of the corgi is one band along the line. The [source](https://github.com/alanrsoares/mochi/tree/main/examples/snake) is in the repository. Run it from a clone:
 
 ```bash
 bun run example:snake
 ```
-
-It opens at `http://localhost:3000`.
-
-## Programs for the terminal
-
-- [Game of Life](https://github.com/alanrsoares/mochi/tree/main/examples/life): an animation from pure functions and [tasks](task).
-- [Async](https://github.com/alanrsoares/mochi/tree/main/examples/async): asynchronous steps that can fail, in one pipeline.
-- [Modules](https://github.com/alanrsoares/mochi/tree/main/examples/modules): a program in two files.
-- [Interop](https://github.com/alanrsoares/mochi/tree/main/examples/interop): browser and JavaScript functions with [externs](externs).

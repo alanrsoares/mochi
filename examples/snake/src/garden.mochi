@@ -1,0 +1,73 @@
+/// Where the trees and the stones are. The garden has no end, so nobody keeps a list of them: a
+/// square of the garden always has the same tree, and in one game always the same stone.
+extern sin : number -> number = global "Math" "sin"
+
+/// `(x, y)` is the cell at the top left. A lantern takes one cell, and a rock up to two by two.
+export type Stone = {
+  x: number,
+  y: number,
+  wide: number,
+  high: number,
+  isLantern: bool,
+  luck: number
+}
+
+/// The middle of a tree, and how far its crown goes. `kind` is 0, 1 or 2.
+export type Tree = { x: number, y: number, size: number, kind: number }
+
+/// Each square with this many cells to a side has at most one tree.
+export let treePlot = 13
+
+/// Each square with this many cells to a side has at most one stone. The stone never touches the
+/// edge of its square, so there is always a way around it.
+export let plot = 7
+
+/// A number from 0 to 1 that is always the same for a place in the garden.
+export let luckOf = (x, y, n) =>
+  let v = sin(x * 127.1 + y * 311.7 + n * 74.7) * 43758.5 in v - floor(v)
+
+export let treeIn = (col, row) =>
+  let luck = n => luckOf(col, row, n) in
+    luck(5) > 0.75
+      ? None
+      : Some(
+        {
+          x: col * treePlot + 3 + luck(2) * (treePlot - 6),
+          y: row * treePlot + 3 + luck(3) * (treePlot - 6),
+          size: 2.7 + luck(1) * 1.2,
+          kind: floor(luck(4) * 3)
+        }
+      )
+
+/// A crown would hide a stone, so no stone is below one.
+let isBelowTree = (x, y) =>
+  let col = floor(x / treePlot) in
+  let row = floor(y / treePlot) in
+    [-1, 0, 1]
+      |> Array.some(down =>
+        [-1, 0, 1]
+          |> Array.some(right =>
+            treeIn(col + right, row + down)
+              |> Option.mapOr(false, t =>
+                hypot(t.x - x, t.y - y) < t.size * 1.05 + 1)))
+
+/// The stone in one square. There is none where the corgi starts.
+export let stoneIn = (garden, col, row) => {
+  let luck = n => luckOf(col, row, garden * 10 + n);
+  let isLantern = luck(1) > 0.72;
+  let wide = !isLantern && luck(2) > 0.5 ? 2 : 1;
+  let high = !isLantern && luck(3) > 0.5 ? 2 : 1;
+  let x = col * plot + 1 + floor(luck(4) * (plot - 1 - wide));
+  let y = row * plot + 1 + floor(luck(5) * (plot - 1 - high));
+  let isAtStart = abs(x - 12) < 8 && abs(y - 10) < 5;
+  luck(
+    6
+  ) > 0.72 || isAtStart || isBelowTree(x + (wide - 1) / 2, y + (high - 1) / 2)
+    ? None
+    : Some({ x, y, wide, high, isLantern, luck: luck(7) })
+}
+
+export let isStone = (garden, (x, y)) => switch stoneIn(garden, floor(x / plot), floor(y / plot)) {
+  | None => false
+  | Some(s) => x >= s.x && x < s.x + s.wide && y >= s.y && y < s.y + s.high
+}

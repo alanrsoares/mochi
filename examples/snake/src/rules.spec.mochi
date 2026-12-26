@@ -1,0 +1,77 @@
+import { assertEq, ok, test } from "@mochi/test"
+import * as Rules from "./rules.mochi"
+import { Down, GameOver, Left, Playing, Right, Up } from "./rules.mochi"
+import { isStone, plot, stoneIn } from "./garden.mochi"
+
+let play = Rules.startGame(Rules.initGame(0, 0))
+let steps = (n, state) =>
+  loop (i = 0, s = state) { i >= n ? s : recur(i + 1, Rules.step(s, (99, 99))) }
+
+test("the field has no walls", () => {
+  // The edge of a square never has a stone.
+  let far = steps(40, { ...play, snake: [(10, 14), (9, 14)], food: (0, 0) });
+  assertEq((Playing, Some((50, 14))), (far.status, Array.head(far.snake)))
+})
+
+test("a dango gives ten points and one more cell", () => {
+  let fed = steps(5, play);
+  assertEq((10, 4, (99, 99)), (fed.score, Array.length(fed.snake), fed.food))
+})
+
+test("new food is near the last food and never on the snake", () => {
+  let cells = Rules.freeCells((42, -14), [(42, -13)], 0);
+  ok(Array.contains((42, -14), cells) && !Array.contains((42, -13), cells));
+  ok(Array.length(cells) < 624 && Array.length(cells) > 500);
+  ok(!(cells |> Array.some(cell => isStone(0, cell))))
+})
+
+test("quick turns wait for their step, and the snake cannot turn back", () => {
+  let quick = Rules.changeDir(
+    Rules.changeDir(Rules.changeDir(play, Up), Down),
+    Left
+  );
+  assertEq([Up, Left], quick.dirQueue);
+  assertEq(Some((9, 9)), Array.head(steps(2, quick).snake))
+})
+
+test("its own body stops the snake", () => {
+  let long = {
+    ...play,
+    snake: [(5, 5), (4, 5), (4, 6), (5, 6), (6, 6)],
+    dir: Right
+  };
+  assertEq(GameOver, steps(1, Rules.changeDir(long, Down)).status)
+})
+
+test("a pause holds the snake", () => {
+  let paused = Rules.togglePause(play);
+  assertEq(paused, steps(3, paused));
+  assertEq(play, Rules.togglePause(paused))
+})
+
+/// The stones of a part of the first garden.
+let stones = Array.range(-9, 9)
+  |> Array.flatMap(row =>
+    Array.range(-9, 9)
+      |> Array.flatMap(col => Option.mapOr([], s => [s], stoneIn(0, col, row))))
+
+test("a stone stops the snake", () => {
+  let (x, y) = Array.head(stones) |> Option.mapOr((0, 0), s => (s.x, s.y));
+  let near = { ...play, snake: [(x - 1, y), (x - 2, y)], dir: Right };
+  assertEq(GameOver, steps(1, near).status)
+})
+
+test("there is a way around each stone, and none at the start", () => {
+  let isInside = (at, long) => at % plot != 0 && (at + long) % plot != 0;
+  ok(Array.length(stones) > 100);
+  ok(
+    stones |> Array.every(s => isInside(s.x, s.wide) && isInside(s.y, s.high))
+  );
+  ok(!(Array.range(5, 19) |> Array.some(x => isStone(0, (x, 10)))))
+})
+
+test("steps away from the food count until one goes to it", () => {
+  let away = steps(3, { ...play, food: (0, 10) });
+  assertEq((0, 3), (play.lost, away.lost));
+  assertEq(0, steps(1, { ...away, food: (90, 10) }).lost)
+})

@@ -2,8 +2,8 @@
 //
 // `defineContainer` takes builder lambdas for `actions` and `effects`. Typed as
 // ordinary lambdas, every action would share one reducer type, so each call of
-// the builder is typed on its own here. The other hooks give `useContainer` a
-// structural store, type the `Intent` vocabulary, and print a container as
+// the builder is typed on its own here. The other hooks give `useContainer` and
+// `createContainer` a structural store, type the `Intent` vocabulary, and print a container as
 // `ContainerDef` in declarations. Applications opt in through
 // `@mochi/plugin-re-reduced`.
 
@@ -150,7 +150,7 @@ let signalsOf = (state, st) => switch state {
   | _ => openRecord(st)
 }
 
-// What `useContainer` gives for a definition.
+// What `useContainer` and `createContainer` give for a definition.
 let storeOf = (def, st) => switch def {
   | TyRecord(row) => let (signals, st1) = signalsOf(
       fieldOf(row, "state"),
@@ -165,6 +165,10 @@ let storeOf = (def, st) => switch def {
                 tRecord(mapRow(resultRow(fieldOf(row, "actions")), creatorOf))
               ),
               ("$state", signals),
+              (
+                "getState",
+                tArrow(tUnit, Option.unwrapOr(signals, fieldOf(row, "state")))
+              ),
               (
                 "$derived",
                 tRecord(
@@ -515,6 +519,13 @@ export let inferReReducedCall = (fn, args, _origin, st, api) => switch (fn, args
     )
       |> Result.map(typed => Some(typed))
   | (Ast.ERef("useContainer", _), [def, ...rest]) => inferUseContainer(
+      api,
+      def,
+      rest,
+      st
+    )
+      |> Result.map(typed => Some(typed))
+  | (Ast.ERef("createContainer", _), [def, ...rest]) => inferUseContainer(
       api,
       def,
       rest,

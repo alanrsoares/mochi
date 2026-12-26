@@ -9,7 +9,7 @@ import { reReducedDts, reReducedPlugin } from "./re-reduced.mochi"
 
 // No builtins are in scope, so `+` has no type here: `Intent.timeout` is what
 // checks that a value is a number.
-let externs = "extern defineContainer : a = \"r\" \"defineContainer\"\nextern useContainer : a -> b = \"r\" \"useContainer\"\nextern useSelect : a -> b -> c = \"r\" \"useSelect\"\nextern useWatch : a -> b -> c -> d = \"r\" \"useWatch\"\nextern Intent : a = \"r\" \"Intent\"\nextern useSelectWith : a -> b -> c -> d = \"r\" \"useSelect\"\n"
+let externs = "extern defineContainer : a = \"r\" \"defineContainer\"\nextern useContainer : a -> b = \"r\" \"useContainer\"\nextern createContainer : a -> b -> c = \"r\" \"createContainer\"\nextern useSelect : a -> b -> c = \"r\" \"useSelect\"\nextern useWatch : a -> b -> c -> d = \"r\" \"useWatch\"\nextern Intent : a = \"r\" \"Intent\"\nextern useSelectWith : a -> b -> c -> d = \"r\" \"useSelect\"\n"
 
 let game = more =>
   "let game = defineContainer(\"g\", { state: { count: 0, name: \"\" }, actions: on => { bump: on(s => { count: s.count + 1 }), setName: on((s, n) => { name: n }) }${more} })\n"
@@ -138,6 +138,16 @@ testEach("the hooks read a store", [
   {
     name: "a payload of another type",
     src: inStore("store.actions.setName(1)"),
+    want: "cannot unify"
+  },
+  {
+    name: "a store without a renderer",
+    src: "${game("")}let use = () => let store = createContainer(game, {}) in Intent.timeout(store.getState().count, () => store.actions.setName(\"a\"))\n",
+    want: "no error"
+  },
+  {
+    name: "a field of the state of another type",
+    src: "${game("")}let use = () => let store = createContainer(game, {}) in Intent.timeout(store.getState().name, () => ())\n",
     want: "cannot unify"
   },
   {

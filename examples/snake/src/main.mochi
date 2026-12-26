@@ -1,0 +1,258 @@
+/// The page of Mochi Snake: keys, touches, sounds, the best score, and one picture for each frame.
+import * as Canvas from "@mochi/web/canvas"
+import { Cell, cell, change, write } from "@mochi/web/cell"
+import * as Dom from "@mochi/web/dom"
+import { Gamepad, gamepads } from "@mochi/web/gamepad"
+import { mediaMatches } from "@mochi/web/media"
+import { storedText } from "@mochi/web/storage"
+import { everyFrame, performanceNow } from "@mochi/web/time"
+import { Go, keyOf, padKeys, Restart, Turn } from "./keys.mochi"
+import * as Rules from "./rules.mochi"
+import {
+  Down,
+  GameOver,
+  Left,
+  Paused,
+  Playing,
+  Ready,
+  Right,
+  State,
+  Up
+} from "./rules.mochi"
+import { drawGame } from "./scene.mochi"
+import { createStage } from "./stage.mochi"
+import { speaker } from "./sound.mochi"
+import { bestKey, createGame, farAway } from "./store.mochi"
+
+extern random : () -> number = global "Math" "random"
+extern logError : string -> () = global "console" "error"
+
+/// The snake takes one step in this many milliseconds.
+let stepTime = 120
+
+/// The times that only the picture needs. `before` is the snake one step ago, and `due` is the time since that step. `bite` and `end`
+/// are the times of the last dango and of the crash.
+type Clock = {
+  before: [(number, number)],
+  due: number,
+  last: number,
+  bite: number,
+  eaten: (number, number),
+  end: number,
+  hasGrown: bool,
+  pace: number,
+  away: number
+}
+
+// The browser can refuse the storage, and the game must work without it.
+let readBest = () =>
+  storedText(bestKey)
+    |> Result.unwrapOr(None)
+    |> Option.flatMap(Str.toNumber)
+    |> Option.unwrapOr(0)
+
+let element = id => Dom.getElementById(Dom.document(), id)
+let say = (id, text) =>
+  element(id) |> Option.mapOr((), el => Dom.setTextContent(el, text))
+/// `index.html` shows and hides its parts by this mark.
+let mark = phase =>
+  Dom.setAttribute(Dom.rootElement(Dom.document()), "data-phase", phase)
+
+let phaseOf = status => switch status {
+  | Ready => "ready"
+  | Playing => "play"
+  | Paused => "paused"
+  | GameOver => "over"
+}
+
+// The corgi stands at the end of a step, so the first key starts the next step at once.
+let fresh = (state: State, time) =>
+  let (x, y) = Option.unwrapOr((0, 0), Array.head(state.snake)) in
+    {
+      before: [1, 2, 3, 4, 5] |> Array.map(i => (x - i, y)),
+      due: stepTime,
+      last: time,
+      bite: -9999,
+      eaten: (0, 0),
+      end: 0,
+      hasGrown: false,
+      pace: 0,
+      away: 0
+    }
+
+// The seat is behind the last cell, so the picture needs two cells more than the snake has.
+let trailOf = (snake, before) =>
+  let count = Array.length(snake) in
+    [...snake, ...before |> Array.drop(count - 1) |> Array.take(2)]
+
+let newGarden = () => floor(random() * 1000)
+
+let pickFood = (state: State) =>
+  let free = Rules.freeCells(state.food, state.snake, state.garden) in
+    Array.get(floor(random() * Array.length(free)), free)
+      |> Option.unwrapOr((0, 0))
+
+let run = (canvas, stage) => {
+  let sound = speaker();
+  let game = createGame(
+    readBest(),
+    newGarden(),
+    {
+      showScore: score => say("score", show(score)),
+      showBest: best => say("best", show(best)),
+      showStatus: status => mark(phaseOf(status)),
+      play: sound.play
+    }
+  );
+  let clock : Cell<Clock> = cell(fresh(game.getState(), performanceNow()));
+  // A key that comes just too late for the crash must not start a new game.
+  let canRestart = () =>
+    game.getState().status == GameOver && clock.value.last - clock.value.end > 500;
+  // Another page can have a better score by now.
+  let restart = () => {
+    game.actions.restart(
+      { best: max(game.getState().highScore, readBest()), garden: newGarden() }
+    );
+    change(clock, c => fresh(game.getState(), c.last))
+  };
+  let press = key => {
+    sound.wake();
+    canRestart() ? restart() : ();
+    switch key {
+      | Turn(to) => game.actions.turn(to)
+      | Go => game.actions.go()
+      | Restart => ()
+    }
+  };
+  let listen = (name, run) => ignore(Dom.onEvent(Dom.document(), name, run));
+  listen("keydown", event =>
+    keyOf(Dom.codeOf(event))
+      |> Option.mapOr((), key => {
+        Dom.preventDefault(event);
+        Dom.isRepeat(event) || Dom.hasCommand(event) ? () : press(key)
+      }));
+  // A swipe turns as soon as it is long enough, and the next turn needs no new touch. A touch
+  // that does not move is a tap.
+  let from : Cell<Option<(number, number)>> = cell(None);
+  let isTap = cell(false);
+  listen("pointerdown", event => {
+    let p = Dom.pointerOf(event);
+    write(from, Some((p.x, p.y)));
+    write(isTap, true)
+  });
+  listen("pointerup", _ => {
+    write(from, None);
+    isTap.value ? press(Go) : ();
+    write(isTap, false)
+  });
+  listen("pointercancel", _ => {
+    write(from, None);
+    write(isTap, false)
+  });
+  listen("pointermove", event =>
+    from.value
+      |> Option.mapOr((), ((startX, startY)) => {
+        let p = Dom.pointerOf(event);
+        let x = p.x - startX;
+        let y = p.y - startY;
+        max(abs(x), abs(y)) < 22
+          ? ()
+          : do {
+            write(from, Some((p.x, p.y)));
+            write(isTap, false);
+            press(
+              Turn(abs(x) > abs(y) ? x > 0 ? Right : Left : y > 0 ? Down : Up)
+            )
+          }
+      }));
+  listen("visibilitychange", _ => game.actions.leave());
+  let padBefore : Cell<Option<Gamepad>> = cell(None);
+  // A browser has no events for a gamepad, so each frame reads it.
+  let readPad = () => {
+    let pad = gamepads(0.2) |> Result.unwrapOr([]) |> Array.head;
+    padKeys(padBefore.value, pad) |> Array.forEach(press);
+    write(padBefore, pad)
+  };
+  let stepOnce = (c: Clock, time) => {
+    let old = game.getState();
+    game.actions.step(
+      Rules.nextCell(old) == old.food ? pickFood(old) : old.food
+    );
+    let state = game.getState();
+    let ate = state.score > old.score;
+    let isOver = state.status == GameOver;
+    {
+      before: isOver ? c.before : trailOf(old.snake, c.before),
+      due: c.due - stepTime,
+      last: time,
+      bite: ate ? time : c.bite,
+      eaten: ate ? old.food : c.eaten,
+      end: isOver ? time : c.end,
+      hasGrown: isOver ? c.hasGrown : ate,
+      pace: c.pace,
+      away: c.away
+    }
+  };
+  let isPlaying = () => game.getState().status == Playing;
+  // The corgi does not start or stop its legs at once.
+  let paceAt = time =>
+    let change = (time - clock.value.last) / 180 in
+      isPlaying()
+        ? min(1, clock.value.pace + change)
+        : max(0, clock.value.pace - change);
+  // The warning comes slowly, and it goes fast when the corgi turns to the dango.
+  let awayAt = time =>
+    let lost = game.getState().lost in
+    let want = isPlaying() && lost > farAway ? (lost - farAway) / 4 : 0 in
+    let old = clock.value.away in
+      old + (want - old) * min(
+        1,
+        (time - clock.value.last) / (want > old ? 260 : 120)
+      );
+  let advance = time =>
+    loop (c = {
+      ...clock.value,
+      last: time,
+      pace: paceAt(time),
+      away: awayAt(time),
+      due: clock.value.due + (isPlaying()
+        ? min(time - clock.value.last, 400)
+        : 0)
+    }) {
+      isPlaying() && c.due >= stepTime ? recur(stepOnce(c, time)) : c
+    };
+  let frame = time => {
+    readPad();
+    let c = advance(time);
+    write(clock, c);
+    let state = game.getState();
+    drawGame(
+      stage,
+      state,
+      {
+        before: c.before,
+        hasGrown: c.hasGrown,
+        pace: c.pace,
+        away: c.away,
+        part: state.status == GameOver ? 1 : min(1, c.due / stepTime),
+        bite: (time - c.bite) / 1000,
+        eaten: c.eaten,
+        end: (time - c.end) / 1000,
+        time: time / 1000,
+        isCalm: mediaMatches("(prefers-reduced-motion: reduce)")
+      },
+      Canvas.shownWidth(canvas),
+      Canvas.shownHeight(canvas)
+    )
+  };
+  ignore(everyFrame(frame))
+}
+
+Canvas.canvasById("stage")
+  |> Option.mapOr((), canvas => switch createStage(canvas) {
+    | Err(message) => do {
+        logError(message);
+        mark("broken")
+      }
+    | Ok(stage) => run(canvas, stage)
+  })

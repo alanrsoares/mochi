@@ -1,0 +1,59 @@
+/// What the player can ask for, from a key or from a gamepad.
+import { Button, Gamepad, Stick } from "@mochi/web/gamepad"
+import { Direction, Down, Left, Right, Up } from "./rules.mochi"
+
+export type Key =
+  | Turn(Direction)
+  | Go
+  | Restart
+
+export let keyOf = code => switch code {
+  | "ArrowUp" | "KeyW" => Some(Turn(Up))
+  | "ArrowDown" | "KeyS" => Some(Turn(Down))
+  | "ArrowLeft" | "KeyA" => Some(Turn(Left))
+  | "ArrowRight" | "KeyD" => Some(Turn(Right))
+  | "Space" => Some(Go)
+  | "KeyR" => Some(Restart)
+  | _ => None
+}
+
+let padKeyOf : Button -> Option<Key> = button => switch button {
+  | "up" => Some(Turn(Up))
+  | "down" => Some(Turn(Down))
+  | "left" => Some(Turn(Left))
+  | "right" => Some(Turn(Right))
+  | "south" | "start" => Some(Go)
+  | _ => None
+}
+
+/// The direction of a stick that is far enough from its centre.
+let stickKey = (stick: Stick) =>
+  max(abs(stick.x), abs(stick.y)) < 0.5
+    ? None
+    : Some(
+      Turn(
+        abs(stick.x) > abs(stick.y)
+          ? stick.x > 0 ? Right : Left
+          : stick.y > 0
+          ? Down
+          : Up
+      )
+    )
+
+/// What a gamepad asks for now that it did not ask for one frame before.
+export let padKeys : Option<Gamepad> -> Option<Gamepad> -> [Key] = (before, now) => switch now {
+  | None => []
+  | Some(pad) => do {
+      let old = switch before {
+        | Some(b) when b.index == pad.index => b
+        | _ => { ...pad, left: { x: 0, y: 0 }, down: [] }
+      };
+      let pushed = pad.down
+        |> Array.filter(b => !Array.contains(b, old.down))
+        |> Array.flatMap(b => Option.mapOr([], key => [key], padKeyOf(b)));
+      let stick = stickKey(pad.left);
+      stick == stickKey(old.left)
+        ? pushed
+        : Option.mapOr(pushed, key => [key, ...pushed], stick)
+    }
+}
