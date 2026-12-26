@@ -16,8 +16,10 @@
  *    builtin intents needs no registry of its own.
  */
 
-import type { Task } from "@mochi-lang/compiler/runtime";
+import type { Option, Task } from "@mochi-lang/compiler/runtime";
+import { fromHost, type Json } from "@mochi-lang/json/runtime";
 import {
+  readStored as coreReadStored,
   type InterpCtx,
   makeStorageInterpreter,
   makeStorageRemoveInterpreter,
@@ -67,7 +69,11 @@ export const Intent = {
     }),
   storageSet: (key: string, value: unknown) => storageSet(key, value),
   storageRemove: (key: string) => storageRemove(key),
+  /** An intent of the application; `interpretersWith` runs its value. */
+  custom: <A>(value: A): CustomIntent<A> => ({ kind: "custom", value }),
 };
+
+type CustomIntent<A> = { readonly kind: "custom"; readonly value: A };
 
 /**
  * Interpret a `query` intent: run it under the container's signal and drop the
@@ -94,4 +100,18 @@ export const defaultInterpreters = {
   timeout: timeoutInterpreter,
   storageSet: makeStorageInterpreter(),
   storageRemove: makeStorageRemoveInterpreter(),
+};
+
+/** `defaultInterpreters`, and `run` for the value of each `Intent.custom`. */
+export const interpretersWith = <A>(run: (value: A) => void) => ({
+  ...defaultInterpreters,
+  custom: (intent: CustomIntent<A>): void => {
+    run(intent.value);
+  },
+});
+
+/** The library's `readStored` with a Mochi decoder. */
+export const readStored = <A>(key: string, decode: (json: Json) => Option<A>): Option<A> => {
+  const value = coreReadStored(key);
+  return value === undefined ? { _tag: "None" } : decode(fromHost(value));
 };

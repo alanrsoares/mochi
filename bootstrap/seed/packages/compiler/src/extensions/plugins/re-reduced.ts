@@ -9,13 +9,16 @@ import {
   None,
   Ok,
   Some,
+  _Array_contains,
   _Array_drop,
   _Array_find,
+  _Array_get,
   _Map_fromEntries,
   _Map_get,
   _Option_flatMap,
   _Option_isSome,
   _Option_map,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
@@ -29,26 +32,32 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
+import { mapScoped, paramBinds } from "../../ast/names";
 import { exprSpan } from "../../ast/spans";
 import { typeErr } from "../../infer/infer-err";
+import { isUpper } from "../../parser/cursor";
 import { tBool, tNumber, tString } from "../../infer/schemes";
 import {
   RowEmpty,
   RowExtend,
+  TyCon,
   TyFn,
   TyRecord,
+  TyVar,
   freshRowVar,
   freshVar,
   rExtend,
   tArrow,
   tCon,
+  tLit,
   tRecord,
+  tUnion,
   tUnit,
   zonk,
 } from "../../infer/types";
-const tIntent: Ty = tCon("Intent", [] as Ty[]);
+const intentOf: (own: Ty) => Ty = (own: Ty) => tCon("Intent", [tArrow(own, tUnit)]);
 const tArray: (t: Ty) => Ty = (t: Ty) => tCon("Array", [t]);
-const tEmit: Ty = tArray(tIntent);
+const emitOf: (own: Ty) => Ty = (own: Ty) => tArray(intentOf(own));
 const signalOf: (t: Ty) => Ty = (t: Ty) => tRecord(rExtend("value", t, RowEmpty as Row));
 const fieldOf = (row: Row, label: string): Option<Ty> => {
   while (true) {
@@ -340,6 +349,16 @@ const derivedSignal: (t: Ty) => Ty = (t: Ty) => {
     }
   }
 };
+const actionName: (reducers: Row) => Ty = (reducers: Row) => {
+  const $match = rowFields(reducers);
+  if ($match.length === 0) {
+    return tString;
+  }
+  {
+    const fields = $match;
+    return tUnion(map(([label, ,]: [string, Ty]) => tLit(label), fields));
+  }
+};
 const openRecord: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = <A>(
   st: { next: number } & A,
 ) => {
@@ -373,6 +392,8 @@ const storeOf: <A>(def: Ty, st: { next: number } & A) => [Ty, { next: number } &
               _tuple("actions", tRecord(mapRow(resultRow(fieldOf(row, "actions")), creatorOf))),
               _tuple("$state", signals),
               _tuple("getState", tArrow(tUnit, _Option_unwrapOr(signals, fieldOf(row, "state")))),
+              _tuple("destroyed", tBool),
+              _tuple("destroy", tArrow(tUnit, tUnit)),
               _tuple("$derived", tRecord(mapRow(resultRow(fieldOf(row, "derive")), derivedSignal))),
             ]),
           ),
@@ -466,14 +487,16 @@ const expect: <A, B, C, D, E, F, G>(
 );
 const unifyPatch: <A, B, C>(
   api: { passTo: (a: A, b: Ty, c: B, d: SpanAt) => Result<B, IErr> } & C,
+  what: string,
   patch: [string, A][],
   state: Row,
   span: SpanAt,
   st: B,
 ) => Result<B, IErr> = _curry(
-  5,
+  6,
   <A, B, C>(
     api: { passTo: (a: A, b: Ty, c: B, d: SpanAt) => Result<B, IErr> } & C,
+    what: string,
     patch: [string, A][],
     state: Row,
     span: SpanAt,
@@ -489,13 +512,13 @@ const unifyPatch: <A, B, C>(
       switch ($match$._tag) {
         case "None": {
           return Err(
-            typeErr(`action patch field '${label}' is not in the container state`, span),
+            typeErr(`${what} field '${label}' is not in the container state`, span),
           ) as Result<B, IErr>;
         }
         case "Some": {
           const { value: field } = $match$;
           return _Result_flatMap(
-            (st1: B) => unifyPatch(api, rest, state, span, st1),
+            (st1: B) => unifyPatch(api, what, rest, state, span, st1),
             api.passTo(t, field, st, span),
           );
         }
@@ -545,7 +568,7 @@ const inferReducer: <A, B, C>(
                           value: { row: patch },
                         },
                         { row },
-                      ]) => unifyPatch(api, rowFields(patch), row, span, st3))(
+                      ]) => unifyPatch(api, "action patch", rowFields(patch), row, span, st3))(
                         _v as [
                           Extract<[Option<Ty>, Ty][0], { _tag: "Some" }> & {
                             value: Extract<
@@ -630,6 +653,70 @@ const payloadFor: <A>(
     }
   },
 );
+const readsOf = (ctx: string, e: Expr): Expr => {
+  const $match = e;
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "EField" &&
+    $match.fn.target._tag === "ERef" &&
+    $match.fn.name === "get" &&
+    $match.fn.optional === false &&
+    $match.args.length === 1 &&
+    $match.args[0]._tag === "EStr"
+  ) {
+    const {
+      fn: {
+        target: { name, span: at },
+      },
+      args: [{ value: key }],
+      span: sp,
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "EField" }> & {
+        target: Extract<
+          Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "EField" }>["target"],
+          { _tag: "ERef" }
+        >;
+      };
+      args: [Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "EStr" }>];
+    };
+    if (name === ctx) {
+      return Ast.EField(
+        Ast.ECall(
+          Ast.EField(Ast.ERef(name, at), "getState", false, at),
+          [] as Expr[],
+          None as Option<string>,
+          at,
+        ),
+        key,
+        false,
+        sp,
+      );
+    }
+  }
+  return mapScoped(
+    e,
+    _curry(2, (child: Expr, names: string[]) =>
+      _Array_contains(ctx, names) ? child : readsOf(ctx, child),
+    ),
+  );
+};
+const withReads = (at: number, run: Expr): Expr => {
+  const $match = run;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      const $match$ = _Option_mapOr([] as string[], paramBinds, _Array_get(at, params));
+      if ($match$.length === 1) {
+        const [ctx] = $match$;
+        return Ast.ELambda(params, readsOf(ctx, body), sp);
+      }
+      return run;
+    }
+    default: {
+      return run;
+    }
+  }
+};
 const inferReaction: <A, B, C, D>(
   api: {
     inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
@@ -639,9 +726,10 @@ const inferReaction: <A, B, C, D>(
   signals: Ty,
   reducers: Row,
   ctx: Ty,
+  emit: Ty,
   st: { next: number } & C,
 ) => Result<{ next: number } & C, B> = _curry(
-  6,
+  7,
   <A, B, C, D>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
@@ -651,6 +739,7 @@ const inferReaction: <A, B, C, D>(
     signals: Ty,
     reducers: Row,
     ctx: Ty,
+    emit: Ty,
     st: { next: number } & C,
   ) => {
     const $match = site;
@@ -662,7 +751,7 @@ const inferReaction: <A, B, C, D>(
       return _Result_flatMap(
         (st1: { next: number } & C) =>
           (([payload, st2]: [Ty, { next: number } & C]) =>
-            expect(api, run, tArrow(payload, tArrow(ctx, tEmit)), st2))(
+            expect(api, withReads(1, run), tArrow(payload, tArrow(ctx, emit)), st2))(
             payloadFor(name, reducers, st1),
           ),
         expect(api, name, tString, st),
@@ -676,7 +765,7 @@ const inferReaction: <A, B, C, D>(
       const [watched, st1] = freshVar(st);
       return _Result_flatMap(
         (st2: { next: number } & C) =>
-          expect(api, run, tArrow(watched, tArrow(watched, tArrow(ctx, tEmit))), st2),
+          expect(api, withReads(2, run), tArrow(watched, tArrow(watched, tArrow(ctx, emit))), st2),
         expect(api, select, tArrow(signals, watched), st1),
       );
     }
@@ -686,7 +775,7 @@ const inferReaction: <A, B, C, D>(
         [Option<string>, Expr[]][1],
       ];
       return _Result_flatMap(
-        (st1: { next: number } & C) => expect(api, run, tArrow(ctx, tEmit), st1),
+        (st1: { next: number } & C) => expect(api, withReads(0, run), tArrow(ctx, emit), st1),
         expect(api, pred, tArrow(signals, tBool), st),
       );
     }
@@ -695,7 +784,7 @@ const inferReaction: <A, B, C, D>(
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
       ];
-      return expect(api, run, tArrow(ctx, tEmit), st);
+      return expect(api, withReads(0, run), tArrow(ctx, emit), st);
     }
     {
       const [, args] = $match;
@@ -712,9 +801,10 @@ const inferReactions: <A, B, C, D>(
   signals: Ty,
   reducers: Row,
   ctx: Ty,
+  emit: Ty,
   st: { next: number } & C,
 ) => Result<{ next: number } & C, B> = _curry(
-  6,
+  7,
   <A, B, C, D>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
@@ -724,6 +814,7 @@ const inferReactions: <A, B, C, D>(
     signals: Ty,
     reducers: Row,
     ctx: Ty,
+    emit: Ty,
     st: { next: number } & C,
   ) => {
     const $match = sites;
@@ -733,8 +824,8 @@ const inferReactions: <A, B, C, D>(
     if ($match.length >= 1) {
       const [site, ...rest] = $match;
       return _Result_flatMap(
-        (st1: { next: number } & C) => inferReactions(api, rest, signals, reducers, ctx, st1),
-        inferReaction(api, site, signals, reducers, ctx, st),
+        (st1: { next: number } & C) => inferReactions(api, rest, signals, reducers, ctx, emit, st1),
+        inferReaction(api, site, signals, reducers, ctx, emit, st),
       );
     }
     throw new Error("non-exhaustive match");
@@ -834,36 +925,35 @@ const inferDerive: <A, B, C>(
     }
   },
 );
-const inferEffects: <A, B, C, D>(
+const inferEffects: <A, B, C>(
   api: {
-    inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-    passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
-  } & D,
+    inferExpr: (a: Expr, b: St) => Result<[A, St], B>;
+    passTo: (a: A, b: Ty, c: St, d: SpanAt) => Result<St, B>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, B>;
+  } & C,
   effects: Option<Expr>,
   state: Ty,
   signals: Ty,
   reducers: Row,
-  st: { next: number } & C,
-) => Result<[[string, Ty][], { next: number } & C], B> = _curry(
+  st: St,
+) => Result<[[string, Ty][], St], B> = _curry(
   6,
-  <A, B, C, D>(
+  <A, B, C>(
     api: {
-      inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-      passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
-    } & D,
+      inferExpr: (a: Expr, b: St) => Result<[A, St], B>;
+      passTo: (a: A, b: Ty, c: St, d: SpanAt) => Result<St, B>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, B>;
+    } & C,
     effects: Option<Expr>,
     state: Ty,
     signals: Ty,
     reducers: Row,
-    st: { next: number } & C,
+    st: St,
   ) => {
     const $match = _Option_flatMap(reactionSites, effects);
     switch ($match._tag) {
       case "None": {
-        return Ok(_tuple([] as [string, Ty][], st)) as Result<
-          [[string, Ty][], { next: number } & C],
-          B
-        >;
+        return Ok(_tuple([] as [string, Ty][], st)) as Result<[[string, Ty][], St], B>;
       }
       case "Some": {
         const { value: sites } = $match;
@@ -873,13 +963,24 @@ const inferEffects: <A, B, C, D>(
             _tuple("actions", tRecord(mapRow(reducers, creatorOf))),
           ]),
         );
+        const [own, st0] = freshVar(st);
         return _Result_flatMap(
-          (st1: { next: number } & C) =>
-            (([fx, st2]: [Ty, { next: number } & C]) =>
-              Ok(
-                _tuple([_tuple("effects", tArrow(fx, tArray(tCon("Reaction", [] as Ty[]))))], st2),
-              ) as Result<[[string, Ty][], { next: number } & C], B>)(freshVar(st1)),
-          inferReactions(api, sites, signals, reducers, ctx, st),
+          (st1: St) =>
+            _Result_flatMap(
+              (st2: St) =>
+                (([fx, st3]: [Ty, St]) =>
+                  Ok(
+                    _tuple(
+                      [_tuple("effects", tArrow(fx, tArray(tCon("Reaction", [zonk(own, st2)]))))],
+                      st3,
+                    ),
+                  ) as Result<[[string, Ty][], St], B>)(freshVar(st2)),
+              ((_v) =>
+                _v._tag === "TyVar"
+                  ? api.unify(own, tUnit, st1, { start: 0, end: 0 })
+                  : (Ok(st1) as Result<St, B>))(zonk(own, st1)),
+            ),
+          inferReactions(api, sites, signals, reducers, ctx, emitOf(own), st0),
         );
       }
       default: {
@@ -1052,27 +1153,514 @@ const inferDefineContainer: <A>(
       api.inferExpr(name, st),
     ),
 );
-const inferUseContainer: <A, B, C>(
-  api: { inferExpr: (a: A, b: St) => Result<[Ty, St], B> } & C,
-  def: A,
-  rest: A[],
+const ownIntent: (def: Ty) => Option<Ty> = (def: Ty) => {
+  const $match = def;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      const $match$ = fieldOf(row, "effects");
+      if (
+        $match$._tag === "Some" &&
+        $match$.value._tag === "TyFn" &&
+        $match$.value.to._tag === "TyCon" &&
+        $match$.value.to.name === "Array" &&
+        $match$.value.to.args.length === 1 &&
+        $match$.value.to.args[0]._tag === "TyCon" &&
+        $match$.value.to.args[0].name === "Reaction" &&
+        $match$.value.to.args[0].args.length === 1
+      ) {
+        const {
+          value: {
+            to: {
+              args: [
+                {
+                  args: [own],
+                },
+              ],
+            },
+          },
+        } = $match$ as Extract<Option<Ty>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }> & {
+            to: Extract<
+              Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>["to"],
+              { _tag: "TyCon" }
+            > & {
+              args: [
+                Extract<
+                  Extract<
+                    Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>["to"],
+                    { _tag: "TyCon" }
+                  >["args"][number],
+                  { _tag: "TyCon" }
+                >,
+              ];
+            };
+          };
+        };
+        return Some(own) as Option<Ty>;
+      }
+      return None as Option<Ty>;
+    }
+    default: {
+      return None as Option<Ty>;
+    }
+  }
+};
+const isDefault: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ERef" && $match.name === "defaultInterpreters") {
+    return true;
+  }
+  return false;
+};
+const checkInterpreters: <A, B>(
+  api: { passTo: (a: Ty, b: Ty, c: A, d: SpanAt) => Result<A, IErr> } & B,
+  def: Ty,
+  value: Expr,
+  t: Ty,
+  isTest: boolean,
+  st: A,
+) => Result<A, IErr> = _curry(
+  6,
+  <A, B>(
+    api: { passTo: (a: Ty, b: Ty, c: A, d: SpanAt) => Result<A, IErr> } & B,
+    def: Ty,
+    value: Expr,
+    t: Ty,
+    isTest: boolean,
+    st: A,
+  ) => {
+    const $match = _tuple(ownIntent(def), t);
+    if (
+      $match[0]._tag === "Some" &&
+      $match[1]._tag === "TyCon" &&
+      $match[1].name === "Interpreters" &&
+      $match[1].args.length === 1
+    ) {
+      const [
+        { value: own },
+        {
+          args: [run],
+        },
+      ] = $match as [
+        Extract<[Option<Ty>, Ty][0], { _tag: "Some" }>,
+        Extract<[Option<Ty>, Ty][1], { _tag: "TyCon" }>,
+      ];
+      return api.passTo(own, run, st, exprSpan(value));
+    }
+    if ($match[0]._tag === "Some") {
+      const [{ value: own }] = $match as [
+        Extract<[Option<Ty>, Ty][0], { _tag: "Some" }>,
+        [Option<Ty>, Ty][1],
+      ];
+      return !eq(own, tUnit) && isDefault(value) && !isTest
+        ? (Err(
+            typeErr(
+              "this container emits `Intent.custom`: use `interpretersWith` and not `defaultInterpreters`",
+              exprSpan(value),
+            ),
+          ) as Result<A, IErr>)
+        : (Ok(st) as Result<A, IErr>);
+    }
+    return Ok(st) as Result<A, IErr>;
+  },
+);
+const checkOptions: <A, B>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & A,
+  def: Ty,
+  fields: ({ value: Expr; name: string } & B)[],
+  isTest: boolean,
   st: St,
-) => Result<[Ty, St], B> = _curry(
-  4,
-  <A, B, C>(
-    api: { inferExpr: (a: A, b: St) => Result<[Ty, St], B> } & C,
-    def: A,
-    rest: A[],
+) => Result<St, IErr> = _curry(
+  5,
+  <A, B>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & A,
+    def: Ty,
+    fields: ({ value: Expr; name: string } & B)[],
+    isTest: boolean,
+    st: St,
+  ) => {
+    const $match = fields;
+    if ($match.length === 0) {
+      return Ok(st) as Result<St, IErr>;
+    }
+    if ($match.length >= 1) {
+      const [f, ...rest] = $match;
+      return _Result_flatMap(
+        ([t, st1]) =>
+          _Result_flatMap(
+            (st2: St) => checkOptions(api, def, rest, isTest, st2),
+            ((_v) =>
+              _v[0] === "init" && _v[1]._tag === "TyRecord" && _v[2]._tag === "TyRecord"
+                ? (([, { row }, { row: init }]) =>
+                    ((_v) =>
+                      _v._tag === "Some" && _v.value._tag === "TyRecord"
+                        ? (({ value: { row: state } }) =>
+                            unifyPatch(
+                              api,
+                              "init",
+                              rowFields(init),
+                              state,
+                              exprSpan(f.value),
+                              st1,
+                            ))(
+                            _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                              value: Extract<
+                                Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                                { _tag: "TyRecord" }
+                              >;
+                            },
+                          )
+                        : (Ok(st1) as Result<St, IErr>))(fieldOf(row, "state")))(
+                    _v as [
+                      [string, Ty, Ty][0],
+                      Extract<[string, Ty, Ty][1], { _tag: "TyRecord" }>,
+                      Extract<[string, Ty, Ty][2], { _tag: "TyRecord" }>,
+                    ],
+                  )
+                : _v[0] === "interpreters"
+                  ? (([, , interpreters]) =>
+                      checkInterpreters(api, def, f.value, interpreters, isTest, st1))(_v)
+                  : (Ok(st1) as Result<St, IErr>))(_tuple(f.name, def, zonk(t, st1))),
+          ),
+        api.inferExpr(f.value, st),
+      );
+    }
+    throw new Error("non-exhaustive match");
+  },
+);
+const inferStore: <A>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & A,
+  def: Expr,
+  rest: Expr[],
+  isTest: boolean,
+  st: St,
+) => Result<[Ty, [Ty, St]], IErr> = _curry(
+  5,
+  <A>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & A,
+    def: Expr,
+    rest: Expr[],
+    isTest: boolean,
     st: St,
   ) =>
     _Result_flatMap(
       ([t, st1]) =>
-        _Result_flatMap(
-          ([, st2]) => Ok(storeOf(zonk(t, st2), st2)) as Result<[Ty, St], B>,
-          inferAll(api, rest, st1),
-        ),
+        ((defT: Ty) =>
+          _Result_flatMap(
+            (st2: St) =>
+              Ok(_tuple(defT, storeOf(zonk(defT, st2), st2))) as Result<[Ty, [Ty, St]], IErr>,
+            ((_v) =>
+              _v.length === 1 && _v[0]._tag === "ERecord" && _v[0].spread._tag === "None"
+                ? (([{ fields }]) => checkOptions(api, defT, fields, isTest, st1))(
+                    _v as [
+                      Extract<Expr[][number], { _tag: "ERecord" }> & {
+                        spread: Extract<
+                          Extract<Expr[][number], { _tag: "ERecord" }>["spread"],
+                          { _tag: "None" }
+                        >;
+                      },
+                    ],
+                  )
+                : _Result_map(([, s]: [Ty[], St]) => s, inferAll(api, rest, st1)))(rest),
+          ))(zonk(t, st1)),
       api.inferExpr(def, st),
     ),
+);
+const inferUseContainer: <A>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & A,
+  def: Expr,
+  rest: Expr[],
+  st: St,
+) => Result<[Ty, St], IErr> = _curry(
+  4,
+  <A>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & A,
+    def: Expr,
+    rest: Expr[],
+    st: St,
+  ) => _Result_map(([, store]: [Ty, [Ty, St]]) => store, inferStore(api, def, rest, false, st)),
+);
+const inferTestStore: <A>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & A,
+  def: Expr,
+  rest: Expr[],
+  st: St,
+) => Result<[Ty, St], IErr> = _curry(
+  4,
+  <A>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & A,
+    def: Expr,
+    rest: Expr[],
+    st: St,
+  ) =>
+    _Result_flatMap(
+      ([defT, $·store·st1]) =>
+        (([store, st1]: [Ty, St]) =>
+          Ok(
+            ((_v) =>
+              _v._tag === "TyRecord"
+                ? (({ row }) =>
+                    _tuple(
+                      tRecord(
+                        rExtend(
+                          "intents",
+                          emitOf(_Option_unwrapOr(tUnit, ownIntent(defT))),
+                          rExtend("clearIntents", tArrow(tUnit, tUnit), row),
+                        ),
+                      ),
+                      st1,
+                    ))(_v)
+                : _tuple(store, st1))(store),
+          ) as Result<[Ty, St], IErr>)($·store·st1),
+      inferStore(api, def, rest, true, st),
+    ),
+);
+const stateOf: (t: Ty) => Option<[Row, Row]> = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      const $match$ = fieldOf(row, "getState");
+      if (
+        $match$._tag === "Some" &&
+        $match$.value._tag === "TyFn" &&
+        $match$.value.to._tag === "TyRecord"
+      ) {
+        const {
+          value: {
+            to: { row: state },
+          },
+        } = $match$ as Extract<Option<Ty>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }> & {
+            to: Extract<
+              Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>["to"],
+              { _tag: "TyRecord" }
+            >;
+          };
+        };
+        return Some(_tuple(row, state)) as Option<[Row, Row]>;
+      }
+      return None as Option<[Row, Row]>;
+    }
+    default: {
+      return None as Option<[Row, Row]>;
+    }
+  }
+};
+const isNamespace: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return isUpper(name);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const inferGet: <A, B, C, D>(
+  api: { inferExpr: (a: Expr, b: A) => Result<[B, C], IErr> } & D,
+  state: Row,
+  key: Expr,
+  st: A,
+) => Result<[Ty, C], IErr> = _curry(
+  4,
+  <A, B, C, D>(
+    api: { inferExpr: (a: Expr, b: A) => Result<[B, C], IErr> } & D,
+    state: Row,
+    key: Expr,
+    st: A,
+  ) => {
+    const $match = key;
+    switch ($match._tag) {
+      case "EStr": {
+        const { value: name, span: sp } = $match;
+        return _Result_flatMap(
+          ([, st1]) => {
+            const $match$ = fieldOf(state, name);
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: t } = $match$;
+                return Ok(_tuple(t, st1)) as Result<[Ty, C], IErr>;
+              }
+              case "None": {
+                return Err(typeErr(`the state has no field '${name}'`, sp)) as Result<
+                  [Ty, C],
+                  IErr
+                >;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          },
+          api.inferExpr(key, st),
+        );
+      }
+      default: {
+        return Err(
+          typeErr("`get` takes the name of a field as a literal", exprSpan(key)),
+        ) as Result<[Ty, C], IErr>;
+      }
+    }
+  },
+);
+const actionNameOf: (row: Row) => Ty = (row: Row) => {
+  const $match = fieldOf(row, "actions");
+  if ($match._tag === "Some" && $match.value._tag === "TyRecord") {
+    const {
+      value: { row: actions },
+    } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyRecord" }>;
+    };
+    return actionName(actions);
+  }
+  return tString;
+};
+const inferMethod: <A>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & A,
+  method: string,
+  store: Ty,
+  row: Row,
+  state: Row,
+  args: Expr[],
+  st: St,
+) => Result<Option<[Ty, St]>, IErr> = _curry(
+  7,
+  <A>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & A,
+    method: string,
+    store: Ty,
+    row: Row,
+    state: Row,
+    args: Expr[],
+    st: St,
+  ) => {
+    const $match = _tuple(method, args);
+    if ($match[0] === "get" && $match[1].length === 1) {
+      const [, [key]] = $match;
+      return _Result_map(
+        (typed: [Ty, St]) => Some(typed) as Option<[Ty, St]>,
+        inferGet(api, state, key, st),
+      );
+    }
+    if ($match[0] === "onAction" && $match[1].length === 1) {
+      const [, [listener]] = $match;
+      const [payload, st1] = freshVar(st);
+      const [out, st2] = freshVar(st1);
+      return _Result_flatMap(
+        ([t, st3]) =>
+          ((name: Ty) =>
+            _Result_map(
+              (st4: St) => Some(_tuple(tArrow(tUnit, tUnit), st4)) as Option<[Ty, St]>,
+              api.passTo(t, tArrow(name, tArrow(payload, out)), st3, exprSpan(listener)),
+            ))(
+            ((_v) =>
+              _v._tag === "TyFn" && _v.from._tag === "TyCon" && _v.from.name === "string"
+                ? tString
+                : actionNameOf(row))(zonk(t, st3)),
+          ),
+        api.inferExpr(listener, st2),
+      );
+    }
+    if ($match[0] === "select" && $match[1].length === 1) {
+      const [, [selector]] = $match;
+      const [result, st1] = freshVar(st);
+      return _Result_map(
+        (st2: St) => Some(_tuple(signalOf(zonk(result, st2)), st2)) as Option<[Ty, St]>,
+        inferSelector(api, selector, store, result, st1),
+      );
+    }
+    if ($match[0] === "select" && $match[1].length === 2) {
+      const [, [selector, equals]] = $match;
+      const [result, st1] = freshVar(st);
+      return _Result_flatMap(
+        (st2: St) =>
+          _Result_map(
+            (st3: St) => Some(_tuple(signalOf(zonk(result, st3)), st3)) as Option<[Ty, St]>,
+            expect(api, equals, tArrow(result, tArrow(result, tBool)), st2),
+          ),
+        inferSelector(api, selector, store, result, st1),
+      );
+    }
+    return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, IErr>;
+  },
+);
+const inferStoreMethod: <A>(
+  api: {
+    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & A,
+  target: Expr,
+  method: string,
+  args: Expr[],
+  st: St,
+) => Result<Option<[Ty, St]>, IErr> = _curry(
+  5,
+  <A>(
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & A,
+    target: Expr,
+    method: string,
+    args: Expr[],
+    st: St,
+  ) =>
+    isNamespace(target)
+      ? (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, IErr>)
+      : _Result_flatMap(
+          ([t, st1]) =>
+            ((store: Ty) => {
+              const $match = stateOf(store);
+              if ($match._tag === "Some") {
+                const {
+                  value: [row, state],
+                } = $match as Extract<Option<[Row, Row]>, { _tag: "Some" }>;
+                if (method === "get" || _Option_isSome(fieldOf(row, "$state"))) {
+                  return inferMethod(api, method, store, row, state, args, st1);
+                }
+              }
+              return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, IErr>;
+            })(zonk(t, st1)),
+          api.inferExpr(target, st),
+        ),
 );
 const inferSelector: <A, B, C, D, E, F>(
   api: {
@@ -1251,6 +1839,7 @@ const querySpec: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = <
 const inferIntent: <A, B, C, D>(
   api: {
     inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
+    passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
     unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
   } & D,
   method: string,
@@ -1261,13 +1850,49 @@ const inferIntent: <A, B, C, D>(
   <A, B, C, D>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
+      passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
       unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
     } & D,
     method: string,
     args: Expr[],
     st: { next: number } & C,
   ) => {
+    const [own, st1] = freshVar(st);
+    return inferIntentOf(api, method, args, own, st1);
+  },
+);
+const inferIntentOf: <A, B, C, D>(
+  api: {
+    inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
+    passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+    unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+  } & D,
+  method: string,
+  args: Expr[],
+  own: Ty,
+  st: { next: number } & C,
+) => Result<Option<[Ty, { next: number } & C]>, B> = _curry(
+  5,
+  <A, B, C, D>(
+    api: {
+      inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
+      passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+      unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+    } & D,
+    method: string,
+    args: Expr[],
+    own: Ty,
+    st: { next: number } & C,
+  ) => {
     const $match = _tuple(method, args);
+    if ($match[0] === "custom" && $match[1].length === 1) {
+      const [, [value]] = $match;
+      return _Result_map(
+        (st1: { next: number } & C) =>
+          Some(_tuple(intentOf(own), st1)) as Option<[Ty, { next: number } & C]>,
+        expect(api, value, own, st),
+      );
+    }
     if ($match[0] === "query" && $match[1].length >= 1) {
       const [, [spec]] = $match;
       return _Result_flatMap(
@@ -1275,7 +1900,7 @@ const inferIntent: <A, B, C, D>(
           (([expected, st2]: [Ty, { next: number } & C]) =>
             _Result_map(
               (st3: { next: number } & C) =>
-                Some(_tuple(tIntent, st3)) as Option<[Ty, { next: number } & C]>,
+                Some(_tuple(intentOf(own), st3)) as Option<[Ty, { next: number } & C]>,
               unifyFirst(api, ts, expected, st2, exprSpan(spec)),
             ))(querySpec(st1)),
         inferAll(api, args, st),
@@ -1290,7 +1915,7 @@ const inferIntent: <A, B, C, D>(
               (([out, st3]: [Ty, { next: number } & C]) =>
                 _Result_map(
                   (st4: { next: number } & C) =>
-                    Some(_tuple(tIntent, st4)) as Option<[Ty, { next: number } & C]>,
+                    Some(_tuple(intentOf(own), st4)) as Option<[Ty, { next: number } & C]>,
                   unifyFirst(api, _Array_drop(1, ts), tArrow(tUnit, out), st3, exprSpan(run)),
                 ))(freshVar(st2)),
             unifyFirst(api, ts, tNumber, st1, exprSpan(ms)),
@@ -1304,7 +1929,7 @@ const inferIntent: <A, B, C, D>(
         ([ts, st1]) =>
           _Result_map(
             (st2: { next: number } & C) =>
-              Some(_tuple(tIntent, st2)) as Option<[Ty, { next: number } & C]>,
+              Some(_tuple(intentOf(own), st2)) as Option<[Ty, { next: number } & C]>,
             unifyFirst(api, ts, tString, st1, exprSpan(key)),
           ),
         inferAll(api, args, st),
@@ -1316,7 +1941,7 @@ const inferIntent: <A, B, C, D>(
         ([ts, st1]) =>
           _Result_map(
             (st2: { next: number } & C) =>
-              Some(_tuple(tIntent, st2)) as Option<[Ty, { next: number } & C]>,
+              Some(_tuple(intentOf(own), st2)) as Option<[Ty, { next: number } & C]>,
             unifyFirst(api, ts, tString, st1, exprSpan(key)),
           ),
         inferAll(api, args, st),
@@ -1416,6 +2041,20 @@ export const inferReReducedCall: <A, B>(
         inferUseContainer(api, def, rest, st),
       );
     }
+    if (
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "createTestStore" &&
+      $match[1].length >= 1
+    ) {
+      const [, [def, ...rest]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return _Result_map(
+        (typed: [Ty, St]) => Some(typed) as Option<[Ty, St]>,
+        inferTestStore(api, def, rest, st),
+      );
+    }
     if ($match[0]._tag === "ERef" && $match[0].name === "useSelect" && $match[1].length >= 2) {
       const [, [store, selector, ...rest]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
@@ -1462,6 +2101,27 @@ export const inferReReducedCall: <A, B>(
       ];
       return inferIntent(api, method, args, st);
     }
+    if ($match[0]._tag === "EField" && $match[0].name === "get" && $match[1].length === 1) {
+      const [{ target }] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "EField" }>,
+        [Expr, Expr[]][1],
+      ];
+      return inferStoreMethod(api, target, "get", args, st);
+    }
+    if ($match[0]._tag === "EField" && $match[0].name === "onAction" && $match[1].length === 1) {
+      const [{ target }] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "EField" }>,
+        [Expr, Expr[]][1],
+      ];
+      return inferStoreMethod(api, target, "onAction", args, st);
+    }
+    if ($match[0]._tag === "EField" && $match[0].name === "select" && $match[1].length >= 1) {
+      const [{ target }] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "EField" }>,
+        [Expr, Expr[]][1],
+      ];
+      return inferStoreMethod(api, target, "select", args, st);
+    }
     return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, IErr>;
   },
 );
@@ -1490,9 +2150,24 @@ const containerDts: <A>(row: Row, api: { tsType: (a: Ty) => string } & A) => str
     const thunks: Row = resultRow(fieldOf(row, "derive"));
     const derived: string = ((_v) =>
       _v.length === 0 ? "Record<string, never>" : api.tsType(tRecord(thunks)))(rowFields(thunks));
-    const intents: string = _Option_isSome(fieldOf(row, "effects"))
-      ? `${host}.BuiltinIntent`
-      : "never";
+    const intents: string = ((_v) =>
+      _v[0]._tag === "None"
+        ? "never"
+        : _v[1]._tag === "Some" &&
+            (([, { value: own }]) => !eq(own, tUnit))(
+              _v as [
+                [Option<Ty>, Option<Ty>][0],
+                Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+              ],
+            )
+          ? (([, { value: own }]) =>
+              `${host}.BuiltinIntent | { kind: "custom"; value: ${api.tsType(own)} }`)(
+              _v as [
+                [Option<Ty>, Option<Ty>][0],
+                Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+              ],
+            )
+          : `${host}.BuiltinIntent`)(_tuple(fieldOf(row, "effects"), ownIntent(tRecord(row))));
     return `${host}.ContainerDef<${state}, ${actions}, ${derived}, ${intents}> & { name: string }`;
   },
 );

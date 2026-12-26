@@ -41,7 +41,8 @@ type Manifest = Record<string, unknown> & {
   readonly dependencies?: Readonly<Record<string, string>>;
 };
 
-const isTest = (path: string): boolean => /\.spec\.|\.bench\.|\/fixtures\//.test(path);
+const isTest = (path: string): boolean =>
+  /\.spec\.|\/mochi\.plugins\.|\.bench\.|\/fixtures\//.test(path);
 
 const readManifest = (name: string): Manifest =>
   JSON.parse(readFileSync(join(REPO_ROOT, "packages", name, "package.json"), "utf8"));

@@ -19,10 +19,15 @@ export extern shallow<A> : A -> A -> bool = "@re-reduced/preact" "shallow"
 export extern useWatch<A, B, C, D> : A -> B -> C -> D = "@re-reduced/preact" "useWatch"
 
 /// Effect intent constructors — `Intent.query`, `Intent.timeout`,
-/// `Intent.storageSet`, `Intent.storageRemove`. Opaque: the plugin claims `Intent` as a member target
-/// and types each call.
+/// `Intent.storageSet`, `Intent.storageRemove`, and `Intent.custom(value)` for an intent of the
+/// application. Opaque: the plugin claims `Intent` as a member target and types each call.
 export extern Intent<A> : A = "./src/runtime" "Intent"
 
 /// Interpreters for every builtin intent kind, including the `query` one the
 /// library does not ship. Pass as `useContainer(def, { interpreters })`.
 export extern defaultInterpreters<A> : A = "./src/runtime" "defaultInterpreters"
+
+export extern type Interpreters<A>
+/// `defaultInterpreters` and one more: `run` gets each value that a reaction gave to
+/// `Intent.custom`.
+export extern interpretersWith<A> : (A -> ()) -> Interpreters<A> = "./src/runtime" "interpretersWith"

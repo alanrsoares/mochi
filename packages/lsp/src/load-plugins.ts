@@ -1,14 +1,12 @@
-import {
-  accessSync,
-  constants,
-  readFileSync,
-  realpathSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import {
+  assertProjectPlugins,
+  findPluginsFile,
+  type ManifestModule,
+  type ProjectPlugins,
+} from "@mochi-lang/compiler/extensions/manifest";
 import {
   type ComponentHost,
   capability,
@@ -19,13 +17,11 @@ import {
 } from "@mochi-lang/runtime-components";
 import { isErr, ResultAsync } from "@onrails/result";
 
-/**
- * Filenames searched upward from each `.mochi` file. Prefer the typed
- * source; `.mjs` remains a fallback for older workspaces. Vendor packages
- * already export `.ts`, so the editor Node must strip types either way
- * (Node 22+ / Bun).
- */
-export const PLUGIN_FILENAMES = ["mochi.plugins.ts", "mochi.plugins.mjs"] as const;
+export {
+  findPluginsFile,
+  PLUGIN_FILENAMES,
+  type ProjectPlugins,
+} from "@mochi-lang/compiler/extensions/manifest";
 
 export type PluginLoadOptions = {
   /** Absolute workspace folder roots — manifests outside these paths are ignored. */
@@ -37,15 +33,6 @@ export type PluginLoadOptions = {
    * path fall back to builtins silently until {@link clearPluginsCache} runs.
    */
   onError?: (file: string, error: unknown) => void;
-};
-
-/**
- * What a manifest supplies: `plugins` (the `default` or named `plugins`
- * export), run on the self-hosted core by every editor query (ADR 0109, 0123).
- * A legacy `dxPlugins` export is ignored.
- */
-export type ProjectPlugins = {
-  readonly plugins: readonly CompilerPlugin[];
 };
 
 const cache = new Map<string, Promise<ProjectPlugins | undefined>>();
@@ -71,15 +58,6 @@ const manifestHosts = new Map<string, ComponentHost>();
  * loaders see a cache miss.
  */
 let generation = 0;
-
-const exists = (path: string): boolean => {
-  try {
-    accessSync(path, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /** `realpathSync`d root, `undefined` when the root no longer exists. */
 const rootPrefix = (root: string): string | undefined => {
@@ -109,67 +87,6 @@ export const isPathUnderRoots = (file: string, roots: readonly string[]): boolea
     return prefix !== undefined && resolved.startsWith(prefix);
   });
 };
-
-/** Walk parents from `startDir` until root (or `stopAt`) for a plugin manifest. */
-export const findPluginsFile = (startDir: string, stopAt?: string): string | null => {
-  let dir = startDir;
-  for (;;) {
-    for (const name of PLUGIN_FILENAMES) {
-      const candidate = join(dir, name);
-      if (exists(candidate)) return candidate;
-    }
-    if (stopAt && dir === stopAt) break;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return null;
-};
-
-/** Compiler hooks are plain functions; TypeScript-core `inferCall` is a `{ refs, hook }` record. */
-const BOOTSTRAP_HOOKS = ["parse", "inferCall", "format", "dtsBinding", "completeMembers"] as const;
-
-const assertNamedList = (plugins: unknown, file: string, exportName: string): unknown[] => {
-  if (!Array.isArray(plugins)) {
-    throw new Error(`${file} must export ${exportName} array`);
-  }
-  const seenNames = new Set<string>();
-  for (const plugin of plugins) {
-    if (typeof plugin !== "object" || plugin === null) {
-      throw new Error(`${file}: plugin entries must be objects`);
-    }
-    const name = (plugin as { name?: unknown }).name;
-    if (typeof name !== "string") {
-      throw new Error(`${file}: each plugin needs a string \`name\``);
-    }
-    if (seenNames.has(name)) {
-      throw new Error(`${file}: duplicate plugin name "${name}"`);
-    }
-    seenNames.add(name);
-  }
-  return plugins;
-};
-
-const assertPlugins = (plugins: unknown, file: string): CompilerPlugin[] => {
-  const list = assertNamedList(plugins, file, "default or named `plugins`");
-  for (const plugin of list as Record<string, unknown>[]) {
-    for (const hook of BOOTSTRAP_HOOKS) {
-      if (plugin[hook] !== undefined && typeof plugin[hook] !== "function") {
-        throw new Error(
-          `${file}: plugin "${String(plugin.name)}" \`${hook}\` must be a function — \`plugins\` takes self-hosted-core plugins, from each vendor's \`/bootstrap\` entry (ADR 0109)`,
-        );
-      }
-    }
-  }
-  return list as CompilerPlugin[];
-};
-
-/** A manifest module's exports, before validation. */
-type ManifestModule = { default?: unknown; plugins?: unknown };
-
-const assertProjectPlugins = (mod: ManifestModule, file: string): ProjectPlugins => ({
-  plugins: assertPlugins(mod.default ?? mod.plugins, file),
-});
 
 /** Shadow-copy path for `file` at the current cache `generation` (same dir, so relative imports inside the manifest still resolve). */
 const shadowPathFor = (file: string, gen: number): string => {

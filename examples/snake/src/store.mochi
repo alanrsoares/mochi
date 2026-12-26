@@ -74,63 +74,65 @@ let cueOfSpirit = (spirit, before) =>
     ? Some(Fading)
     : None
 
-export let createGame = (best: number, garden: number, page: Page) =>
+/// The rules of the store. A test makes its own store of them.
+export let gameOf = (best: number, garden: number, page: Page) =>
   let play = cue => {
     Option.mapOr((), page.play, cue);
     []
   } in
-    createContainer(
-      defineContainer(
-        "mochi-snake",
-        {
-          state: initGame(best, garden),
-          actions: on =>
-            {
-              turn: on((s, to) => turn(s, to)),
-              go: on((s: State) =>
-                s.status == Ready ? startGame(s) : togglePause(s)),
-              leave: on((s: State) => s.status == Playing ? togglePause(s) : s),
-              step: on((s, food) => step(s, food)),
-              restart: on((_, next) => initGame(next.best, next.garden))
-            },
-          effects: fx =>
-            [
-              fx.onMount(ctx => {
-                let s = ctx.getState();
-                page.showScore(s.score);
-                page.showBest(s.highScore);
-                page.showStatus(s.status);
-                []
-              }),
-              fx.onChange(s => s.score.value, (score, before, ctx) => {
-                page.showScore(score);
-                play(score > before ? Some(Ate(eatenBy(ctx.getState()))) : None)
-              }),
-              fx.onChange(s =>
-                s.dirQueue.value, (queue, before, _) =>
-                play(
-                  Array.length(queue) > Array.length(before)
-                    ? Some(Turned)
-                    : None
-                )),
-              fx.onChange(s => s.spirit.value, (spirit, before, _) => {
-                spirit > 0 != (before > 0) ? page.showSpirit(spirit > 0) : ();
-                play(cueOfSpirit(spirit, before))
-              }),
-              fx.onChange(s =>
-                s.shrine.value, (shrine, _, _) =>
-                play(Option.isSome(shrine) ? Some(ShrineCame) : None)),
-              fx.onChange(s => s.highScore.value, (highScore, _, _) => {
-                page.showBest(highScore);
-                [Intent.storageSet(bestKey, highScore)]
-              }),
-              fx.onChange(s => s.status.value, (status, _, ctx) => {
-                status == GameOver ? page.showEnd(endOf(ctx.getState())) : ();
-                page.showStatus(status);
-                play(cueOfStatus(ctx.getState()))
-              })
-            ]
-        }
-      ),
-      { interpreters: defaultInterpreters }
+    defineContainer(
+      "mochi-snake",
+      {
+        state: initGame(best, garden),
+        actions: on =>
+          {
+            turn: on((s, to) => turn(s, to)),
+            go: on((s: State) =>
+              s.status == Ready ? startGame(s) : togglePause(s)),
+            leave: on((s: State) => s.status == Playing ? togglePause(s) : s),
+            step: on((s, food) => step(s, food)),
+            restart: on((_, next) => initGame(next.best, next.garden))
+          },
+        effects: fx =>
+          [
+            fx.onMount(ctx => {
+              let s = ctx.getState();
+              page.showScore(s.score);
+              page.showBest(s.highScore);
+              page.showStatus(s.status);
+              []
+            }),
+            fx.onChange(s => s.score.value, (score, before, ctx) => {
+              page.showScore(score);
+              play(score > before ? Some(Ate(eatenBy(ctx.getState()))) : None)
+            }),
+            fx.onChange(s =>
+              s.dirQueue.value, (queue, before, _) =>
+              play(
+                Array.length(queue) > Array.length(before) ? Some(Turned) : None
+              )),
+            fx.onChange(s => s.spirit.value, (spirit, before, _) => {
+              spirit > 0 != (before > 0) ? page.showSpirit(spirit > 0) : ();
+              play(cueOfSpirit(spirit, before))
+            }),
+            fx.onChange(s =>
+              s.shrine.value, (shrine, _, _) =>
+              play(Option.isSome(shrine) ? Some(ShrineCame) : None)),
+            fx.onChange(s => s.highScore.value, (highScore, _, _) => {
+              page.showBest(highScore);
+              [Intent.storageSet(bestKey, highScore)]
+            }),
+            fx.onChange(s => s.status.value, (status, _, ctx) => {
+              status == GameOver ? page.showEnd(endOf(ctx.getState())) : ();
+              page.showStatus(status);
+              play(cueOfStatus(ctx.getState()))
+            })
+          ]
+      }
     )
+
+export let createGame = (best: number, garden: number, page: Page) =>
+  createContainer(
+    gameOf(best, garden, page),
+    { interpreters: defaultInterpreters }
+  )
