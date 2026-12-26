@@ -83,8 +83,9 @@ npm drops a trusted publisher that publishes nothing within 2 days, so do this j
 
 ## Mochi in a Bun TypeScript codebase
 
-The `@mochi-lang/*` packages are not on npm yet, so this setup works only for apps inside
-this repo's workspace.
+`mochi init <folder>` makes a project with the **Run** part below and a test. It makes no
+`tsconfig.json`, so the **Type-check** part is for a project that has TypeScript. In a project
+that exists, add `@mochi-lang/bun`, `@mochi-lang/cli` and `@mochi-lang/test`.
 
 Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
 
@@ -94,8 +95,8 @@ Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
   the frozen seed and checked against every module's source hash, so isolated
   processes (`bun test --parallel`) stop recompiling shared imports.
   `MOCHI_BUN_CACHE_DIR` moves it; `MOCHI_BUN_CACHE=0` turns it off.
-- **Type-check** — `mochi dts --write src` writes an `X.d.mochi.ts` sidecar beside each
-  module; with `allowArbitraryExtensions: true`, `tsc` checks `import … from "./X.mochi"`
+- **Type-check** — `mochi dts --write <file|dir>` writes an `X.d.mochi.ts` sidecar beside each
+  module; with `allowArbitraryExtensions: true` in `tsconfig.json`, `tsc` checks `import … from "./X.mochi"`
   against Mochi's inferred types. Rerun it after editing a `.mochi` export.
 - **Bundle** — pass the loader to Bun's bundler:
   `Bun.build({ entrypoints, plugins: [mochiPlugin] })` with `mochiPlugin` from

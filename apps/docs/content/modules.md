@@ -74,5 +74,5 @@ TypeScript checks these imports too. With Vite, `vite/client` has the types for 
 Give the compiler the first file. It finds the others:
 
 ```bash
-bun run mochi build main.mochi
+bunx mochi build main.mochi
 ```

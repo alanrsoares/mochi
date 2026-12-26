@@ -1,6 +1,8 @@
 Mochi has an extension for VS Code, and for editors that take VS Code extensions. It is not in the marketplace yet, so you build it from the repository.
 
 ```bash
+git clone https://github.com/alanrsoares/mochi
+cd mochi
 bun install
 bun run build:ext
 ```

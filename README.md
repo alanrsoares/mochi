@@ -96,25 +96,30 @@ that signature. It fell out of inference.
 
 ## Quick start
 
-Clone the repo and save the source above as `app.mochi` in its root:
+With [Bun](https://bun.sh) 1.5 or later:
 
 ```bash
-git clone https://github.com/alanrsoares/mochi.git
-cd mochi
-bun install
-bun run mochi app.mochi          # compile to JS on stdout
-bun run mochi ts app.mochi       # compile to strict-clean TypeScript
-bun run mochi build app.mochi    # compile a whole module graph
-bun run mochi build --emit=wasm app.mochi  # or one WebAssembly module
-bun run mochi fmt --write app.mochi
+bunx @mochi-lang/cli init my-app
+cd my-app && bun install
+bun start                    # run main.mochi
+bun test                     # run the .spec.mochi files
+```
+
+Save the source above as `app.mochi` in the project, and compile it:
+
+```bash
+bunx mochi app.mochi          # compile to JS on stdout
+bunx mochi ts app.mochi       # compile to strict-clean TypeScript
+bunx mochi build app.mochi    # compile a whole module graph
+bunx mochi build --emit=wasm app.mochi  # or one WebAssembly module
+bunx mochi fmt --write app.mochi
 ```
 
 The WebAssembly backend uses WasmGC and runs on current Bun, Node and browsers;
 [`docs/wasm.md`](docs/wasm.md) lists what it needs and its limits.
 
-There is no release yet, so a clone is the only way to run mochi today. From the first
-release on, the `mochi` and `mochi-lsp` binaries will need no Bun or clone. Each
-[release](https://github.com/alanrsoares/mochi/releases) will have one archive per
+The `mochi` and `mochi-lsp` binaries need no Bun. Each
+[release](https://github.com/alanrsoares/mochi/releases) has one archive per
 platform (`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`, `windows-x64`):
 
 ```bash
@@ -195,14 +200,13 @@ real programs — a CLI, Game of Life, Snake, async, multi-file module graphs.
 
 - **Call any npm package.** Declare an `extern` with a type signature and use it.
 - **React and Preact hooks** work inside mochi components — call them directly.
-- **Export to TypeScript.** Run `bun run mochi dts --write src` to generate
+- **Export to TypeScript.** Run `bunx mochi dts --write src` to generate
   `.d.mochi.ts` sidecars, and enable `allowArbitraryExtensions` in `tsconfig.json`.
   Use the Bun preload or Vite plugin to run `.mochi` imports
   ([setup](docs/tooling.md#mochi-in-a-bun-typescript-codebase)).
 - **Vite plugin** for `.mochi` files in an app.
 
-The `@mochi-lang/*` packages are not on npm yet, so the Bun preload, the Vite plugin and the
-vendor plugins work only for apps inside this repo's workspace, such as
+The `@mochi-lang/*` packages are on npm and need Bun. For apps that use them, see
 [`apps/docs`](apps/docs), [`examples/snake`](examples/snake) and
 [`examples/flappy-mochi`](examples/flappy-mochi).
 

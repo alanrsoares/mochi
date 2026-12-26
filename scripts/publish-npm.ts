@@ -17,5 +17,9 @@ for (const file of [...new Bun.Glob("*.tgz").scanSync(folder)].sort()) {
     continue;
   }
   if (known.status !== 404) throw new Error(`npm answered ${known.status} for ${name}`);
-  await $`npm publish ${path} --access public ${flags}`;
+  // npm asks for the second factor only when it has the terminal, and `$` does not give it.
+  const done = Bun.spawnSync(["npm", "publish", path, "--access", "public", ...flags], {
+    stdio: ["inherit", "inherit", "inherit"],
+  });
+  if (!done.success) process.exit(done.exitCode ?? 1);
 }

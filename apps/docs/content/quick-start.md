@@ -1,18 +1,21 @@
 The fastest way to try Mochi is the [playground](https://alanrsoares.github.io/mochi/playground.html). It needs no installation. To compile files on your machine, follow the steps below.
 
-## Clone the repository
+## Make a project
 
-You need [Bun](https://bun.sh). This way gives you everything: the compiler, the formatter, the examples and the editor extension.
+You need [Bun](https://bun.sh) 1.5 or later.
 
 ```bash
-git clone https://github.com/alanrsoares/mochi
-cd mochi
+bunx @mochi-lang/cli init my-app
+cd my-app
 bun install
+bun start
 ```
+
+`bun start` runs `main.mochi`, and `bun test` runs the tests in the `.spec.mochi` files.
 
 ## Write a program
 
-Make a file with the name `hello.mochi`:
+Make a file with the name `hello.mochi` in the project:
 
 ```mochi:hello.mochi
 let greet = name => "Hello, ${name}!"
@@ -23,7 +26,7 @@ export let message = greet("Mochi")
 Compile it. The JavaScript goes to the terminal:
 
 ```bash
-bun run mochi hello.mochi
+bunx mochi hello.mochi
 ```
 
 ```js
@@ -36,7 +39,7 @@ export const message = greet("Mochi");
 `build` compiles a file and all the files it imports. It writes each `.js` file beside its source.
 
 ```bash
-bun run mochi build hello.mochi
+bunx mochi build hello.mochi
 ```
 
 Now any JavaScript can import it:
@@ -52,14 +55,14 @@ console.log(message);
 `ts` prints TypeScript, and `dts` prints only the declarations:
 
 ```bash
-bun run mochi ts hello.mochi
-bun run mochi dts hello.mochi
+bunx mochi ts hello.mochi
+bunx mochi dts hello.mochi
 ```
 
 ## Format
 
 ```bash
-bun run mochi fmt --write hello.mochi
+bunx mochi fmt --write hello.mochi
 ```
 
 The formatter has no options, so there is one style.
