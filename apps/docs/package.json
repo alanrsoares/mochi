@@ -22,6 +22,7 @@
     "@mochi/plugin-preact": "workspace:*",
     "@mochi/plugin-re-reduced": "workspace:*",
     "@mochi/plugin-styled-cva": "workspace:*",
+    "@mochi/query": "workspace:*",
     "@mochi/vite-plugin": "workspace:*",
     "@mochi/web": "workspace:*",
     "@preact/signals": "^2.11.3",

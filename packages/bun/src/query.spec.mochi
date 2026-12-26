@@ -1,0 +1,158 @@
+import { assertEq, ok, test, testEach } from "@mochi/test"
+import * as Q from "@mochi/query"
+import { Column, column, get, is, pick, Table, table, to } from "@mochi/query"
+import { all, change, first, selectOf } from "../query.mochi"
+import { close, open, run } from "../sqlite.mochi"
+
+type Notes =
+  | Notes
+let notes : Table<Notes> = table("notes")
+let id = notes->column("id", Q.number)
+let body = notes->column("body", Q.text)
+let due = notes->column("due", Q.optional(Q.number))
+let isDone = notes->column("is \"done\"", Q.bool)
+
+let note = pick((id, body, due, isDone) =>
+  { id, body, due, isDone })->get(id)->get(body)->get(due)->get(isDone)
+
+let add = (db, text, day, done) =>
+  db->change(notes->Q.insert([body->to(text), due->to(day), isDone->to(done)]))
+
+// A new database with four notes, and what `work` gives for it.
+let withNotes = work =>
+  let? db = open(":memory:") in
+  let? _ = run(
+    db,
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, due REAL, \"is \"\"done\"\"\" INTEGER DEFAULT 0)",
+    []
+  ) in
+  let? _ = add(db, "milk", Some(3), false) in
+  let? _ = add(db, "it's", None, true) in
+  let? _ = add(db, "tea", Some(1), false) in
+  let? _ = add(db, "rice", Some(3), true) in
+  let result = work(db) in
+    do {
+      close(db);
+      result
+    }
+
+let ids = pick(n => n)->get(id)
+let idsWhere = test =>
+  withNotes(db =>
+    db->all(notes->Q.find(ids)->Q.where(test)->Q.orderBy([Q.up(id)])))
+
+test("a row is the record that the query makes", () =>
+  assertEq(
+    Ok(Some({ id: 2, body: "it's", due: None, isDone: true })),
+    withNotes(db => db->first(notes->Q.find(note)->Q.where(body->is("it's"))))
+  ))
+
+testEach("a test keeps the rows that pass", [
+  ("equal", due->is(Some(3)), [1, 4]),
+  ("empty is equal to empty", due->is(None), [2]),
+  ("not equal keeps the empty ones", due->Q.isNot(Some(3)), [2, 3]),
+  ("above", id->Q.above(2), [3, 4]),
+  ("at least", id->Q.atLeast(2), [2, 3, 4]),
+  ("below", id->Q.below(2), [1]),
+  ("at most", id->Q.atMost(2), [1, 2]),
+  ("a list", due->Q.oneOf([None, Some(1)]), [2, 3]),
+  ("an empty list", id->Q.oneOf([]), []),
+  ("both", Q.both(due->is(Some(3)), isDone->is(true)), [4]),
+  (
+    "either in both",
+    Q.both(Q.either(id->is(1), id->is(2)), isDone->is(true)),
+    [2]
+  ),
+  (
+    "the opposite of a test with an empty value",
+    Q.opposite(due->Q.above(Some(2))),
+    [2, 3]
+  ),
+  ("each row", Q.everyRow, [1, 2, 3, 4])
+], ((_, test, want)) => assertEq(Ok(want), idsWhere(test)))
+
+test("a list can be long", () =>
+  assertEq(Ok([2, 3, 4]), idsWhere(id->Q.oneOf(Array.range(2, 2000)))))
+
+test("a second `where` is one more test", () =>
+  assertEq(
+    Ok([4]),
+    withNotes(db =>
+      db->all(
+        notes->Q.find(ids)->Q.where(due->is(Some(3)))->Q.where(isDone->is(true))
+      ))
+  ))
+
+test("a query sorts and has a limit", () =>
+  assertEq(
+    Ok([1, 4, 3]),
+    withNotes(db =>
+      db->all(
+        notes->Q.find(ids)->Q.orderBy([Q.down(due), Q.up(id)])->Q.limit(3)
+      ))
+  ))
+
+test("a change says how many rows it changed, and keeps the others", () => {
+  let renamed = withNotes(db =>
+    let? done = db->change(
+      notes->Q.update([body->to("x"), due->to(None)], due->is(Some(3)))
+    ) in
+    let? left = db->all(notes->Q.find(ids)->Q.where(body->is("x"))) in
+      Ok((done.changes, left)));
+  let removed = withNotes(db =>
+    let? done = db->change(notes->Q.remove(isDone->is(true))) in
+    let? left = db->all(notes->Q.find(ids)) in Ok((done.changes, left)));
+  assertEq(Ok((2, [1, 4])), renamed);
+  assertEq(Ok((2, [1, 3])), removed)
+})
+
+test("an insert with no values has the defaults", () =>
+  assertEq(
+    Ok(Some((5, None, false))),
+    withNotes(db =>
+      let? _ = db->change(notes->Q.insert([])) in
+        db->first(
+          notes->Q.find(
+            pick((id, due, isDone) =>
+              (id, due, isDone))->get(id)->get(due)->get(isDone)
+          )->Q.where(id->is(5))
+        ))
+  ))
+
+let messageOf = result => switch result {
+  | Ok(_) => ""
+  | Err(error) => error.message
+}
+
+test("a value that does not fit its column is an error", () =>
+  assertEq(
+    "table 'notes': column 'due' has a value that does not fit",
+    messageOf(
+      withNotes(db =>
+        db->all(
+          notes->Q.find(pick(d => d)->get(notes->column("due", Q.number)))
+        ))
+    )
+  ))
+
+test("a column that the table does not have is an error", () => {
+  let wrong = notes->column("dew", Q.text);
+  let read = pick(d => d)->get(wrong);
+  ok(
+    messageOf(withNotes(db => db->all(notes->Q.find(read))))
+      |> Str.contains("dew")
+  );
+  ok(
+    messageOf(
+      withNotes(db => db->all(notes->Q.find(ids)->Q.where(wrong->is("x"))))
+    )
+      |> Str.contains("dew")
+  )
+})
+
+test("a value never goes into the statement", () =>
+  assertEq(
+    false,
+    selectOf(notes->Q.find(ids)->Q.where(body->is("'; --"))).sql
+      |> Str.contains("--")
+  ))

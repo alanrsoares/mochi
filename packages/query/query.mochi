@@ -1,0 +1,207 @@
+/// Queries with types, as data. A module such as `@mochi/bun/query` runs them on a database.
+///
+/// A program names each table with a type of its own, `type Notes = Notes`, and then a column of
+/// one table does not fit a query of another one.
+
+import {
+  asNumber,
+  asString,
+  field,
+  JBool,
+  JNull,
+  JNum,
+  Json,
+  JStr
+} from "@mochi/json"
+
+export type Table<t> =
+  | Table(name: string)
+
+/// How a value of a program is stored. `read` gives `None` when the stored value does not fit.
+/// A program can make its own kinds, as for a variant that is stored as text.
+export type Kind<a> =
+  | Kind({ read: Json -> Option<a>, write: a -> Json })
+
+/// A column of the table `t` with values of the type `a`.
+export type Column<t, a> =
+  | Column({ name: string, kind: Kind<a> })
+
+export type Order =
+  | Equal
+  | NotEqual
+  | Above
+  | AtLeast
+  | Below
+  | AtMost
+
+/// What must be true of a row.
+export type Test<t> =
+  | EveryRow
+  | Compare({ column: string, order: Order, value: Json })
+  | OneOf({ column: string, values: [Json] })
+  | Both(Test<t>, Test<t>)
+  | Either(Test<t>, Test<t>)
+  | Not(Test<t>)
+
+/// A value for a column, in an insert or an update.
+export type Value<t> =
+  | Value({ column: string, value: Json })
+
+/// The columns that a query reads, and the value that it makes of a row.
+export type Pick<t, a> =
+  | Pick({ columns: [string], read: Json -> Result<a, string> })
+
+export type Sort<t> =
+  | Sort({ column: string, isDown: bool })
+
+export type Query<t, a> =
+  | Query({ table: string, pick: Pick<t, a>, test: Test<t>, sorts: [Sort<t>], limit: Option<number> })
+
+/// What a program does to the rows of a table.
+export type Change<t> =
+  | Insert({ table: string, values: [Value<t>] })
+  | Update({ table: string, values: [Value<t>], test: Test<t> })
+  | Remove({ table: string, test: Test<t> })
+
+// --- tables and columns ---
+
+export let table : string -> Table<t> = name => Table(name)
+
+export let number : Kind<number> = Kind({ read: asNumber, write: JNum })
+export let text : Kind<string> = Kind({ read: asString, write: JStr })
+
+/// A database without booleans, such as SQLite, gives 1 or 0.
+export let bool : Kind<bool> = Kind(
+  {
+    read: json => switch json {
+      | JBool(value) => Some(value)
+      | JNum(1) => Some(true)
+      | JNum(0) => Some(false)
+      | _ => None
+    },
+    write: JBool
+  }
+)
+
+/// A column that can be empty, which SQL calls `NULL`.
+export let optional : Kind<a> -> Kind<Option<a>> = kind => switch kind {
+  | Kind({ read, write }) => Kind(
+      {
+        read: json => switch json {
+          | JNull => Some(None)
+          | _ => read(json) |> Option.map(value => Some(value))
+        },
+        write: Option.mapOr(JNull, write)
+      }
+    )
+}
+
+export let column : Table<t> -> string -> Kind<a> -> Column<t, a> = (_, name, kind) =>
+  Column({ name, kind })
+
+// --- tests ---
+
+let compare : Order -> Column<t, a> -> a -> Test<t> = (order, col, value) => switch col {
+  | Column({ name, kind: Kind({ write }) }) => Compare(
+      { column: name, order, value: write(value) }
+    )
+}
+
+/// The two values are equal. `None` is equal to `None`, unlike a `NULL` in SQL.
+export let is : Column<t, a> -> a -> Test<t> = (col, value) =>
+  compare(Equal, col, value)
+export let isNot : Column<t, a> -> a -> Test<t> = (col, value) =>
+  compare(NotEqual, col, value)
+/// An empty column is not above, below or at any value.
+export let above : Column<t, a> -> a -> Test<t> = (col, value) =>
+  compare(Above, col, value)
+export let atLeast : Column<t, a> -> a -> Test<t> = (col, value) =>
+  compare(AtLeast, col, value)
+export let below : Column<t, a> -> a -> Test<t> = (col, value) =>
+  compare(Below, col, value)
+export let atMost : Column<t, a> -> a -> Test<t> = (col, value) =>
+  compare(AtMost, col, value)
+
+/// The value is in the list. No value is in an empty list.
+export let oneOf : Column<t, a> -> [a] -> Test<t> = (col, values) => switch col {
+  | Column({ name, kind: Kind({ write }) }) => OneOf(
+      { column: name, values: Array.map(write, values) }
+    )
+}
+
+export let both : Test<t> -> Test<t> -> Test<t> = (a, b) => Both(a, b)
+export let either : Test<t> -> Test<t> -> Test<t> = (a, b) => Either(a, b)
+export let opposite : Test<t> -> Test<t> = test => Not(test)
+/// Is true for each row. An update or a removal of all rows says it with this.
+export let everyRow : Test<t> = EveryRow
+
+// --- queries ---
+
+/// Starts a choice of columns. `make` gets the value of each column, in the order of the `get`s.
+export let pick : f -> Pick<t, f> = make =>
+  Pick({ columns: [], read: _ => Ok(make) })
+
+/// Reads one more column.
+export let get : Pick<t, a -> b> -> Column<t, a> -> Pick<t, b> = (choice, col) => switch (choice, col) {
+  | (Pick({ columns, read }), Column({ name, kind: Kind(kind) })) => Pick(
+      {
+        columns: Array.append(name, columns),
+        read: row =>
+          let? make = read(row) in
+            field(name, row)
+              |> Option.flatMap(kind.read)
+              |> Option.mapOr(Err(
+                "column '${name}' has a value that does not fit"
+              ), value => Ok(make(value)))
+      }
+    )
+}
+
+export let find : Table<t> -> Pick<t, a> -> Query<t, a> = (from, choice) => switch from {
+  | Table(name) => Query(
+      { table: name, pick: choice, test: EveryRow, sorts: [], limit: None }
+    )
+}
+
+/// Keeps the rows that pass. A second `where` is one more test, and not another choice.
+export let where : Query<t, a> -> Test<t> -> Query<t, a> = (query, test) => switch query {
+  | Query(q) => Query(
+      { ...q, test: q.test == EveryRow ? test : Both(q.test, test) }
+    )
+}
+
+export let up : Column<t, a> -> Sort<t> = col => switch col {
+  | Column({ name }) => Sort({ column: name, isDown: false })
+}
+export let down : Column<t, a> -> Sort<t> = col => switch col {
+  | Column({ name }) => Sort({ column: name, isDown: true })
+}
+
+/// Sorts by the first one, and rows that are equal there by the next one.
+export let orderBy : Query<t, a> -> [Sort<t>] -> Query<t, a> = (query, sorts) => switch query {
+  | Query(q) => Query({ ...q, sorts })
+}
+
+/// Gives no more than `count` rows.
+export let limit : Query<t, a> -> number -> Query<t, a> = (query, count) => switch query {
+  | Query(q) => Query({ ...q, limit: Some(count) })
+}
+
+// --- changes ---
+
+export let to : Column<t, a> -> a -> Value<t> = (col, value) => switch col {
+  | Column({ name, kind: Kind({ write }) }) => Value(
+      { column: name, value: write(value) }
+    )
+}
+
+/// Adds a row. A column that is not in the list gets its default from the database.
+export let insert : Table<t> -> [Value<t>] -> Change<t> = (into, values) => switch into {
+  | Table(name) => Insert({ table: name, values })
+}
+export let update : Table<t> -> [Value<t>] -> Test<t> -> Change<t> = (rows, values, test) => switch rows {
+  | Table(name) => Update({ table: name, values, test })
+}
+export let remove : Table<t> -> Test<t> -> Change<t> = (rows, test) => switch rows {
+  | Table(name) => Remove({ table: name, test })
+}

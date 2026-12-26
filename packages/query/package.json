@@ -1,0 +1,15 @@
+{
+  "name": "@mochi/query",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./query.mochi"
+  },
+  "dependencies": {
+    "@mochi/json": "workspace:*"
+  },
+  "devDependencies": {
+    "@mochi/compiler": "workspace:*"
+  }
+}
