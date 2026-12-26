@@ -23,6 +23,7 @@ import {
   runFormatDocHooks,
   runFormatHooks
 } from "../extensions/extensions.mochi"
+import { lex } from "../lexer/lexer.mochi"
 import { escStrBody, strLit } from "../lexer/str-scan.mochi"
 import * as Arity from "./arity.mochi"
 import * as Comments from "./comments.mochi"
@@ -33,7 +34,7 @@ import {
   EXPR,
   FRONT,
   hasCommentIn,
-  hasHoleComment,
+  holeTexts,
   hasLead,
   hasNotes,
   parensAfter,
@@ -265,12 +266,13 @@ let calleeD = (ctx, e) => switch ctx->formOf(e) {
       true,
       ctx->footD(")", e)
     )
-  | _ => switch e {
-      | Ast.EField(Ast.ERef(alias, _), name, _, _) =>
-        // A comment on the alias would split the name.
-        txt("${alias}.${name}")
-      | _ => ctx->targetD(e)
-    }
+  | _ => let node = ctx->hooked(e) in
+      switch node {
+        | Ast.EField(Ast.ERef(alias, _), name, _, _) =>
+          // A comment on the alias would split the name.
+          ctx->pluginD(node) |> Option.unwrapOr(txt("${alias}.${name}"))
+        | _ => ctx->targetD(e)
+      }
 }
 
 // --- parameters and `let` ----------------------------------------------------
@@ -474,14 +476,38 @@ let lambdaD = (ctx: FmtCtx, params, body) =>
 
 /// `"…${x}…"` (ADR 0023) — holes render flat. The body is escaped per part, so it
 /// wraps in quotes directly rather than through `strLit`.
-/// A string with a comment in a hole keeps its source text: a hole is on one line.
-let interpText = (ctx, parts) =>
-  let texts = parts
-    |> map(p => switch p {
-      | Ast.IPLit(value) => escStrBody(value)
-      | Ast.IPExpr(x) => "$" ++ "{" ++ flat(ctx->exprD(x)) ++ "}"
-    }) in
+let interpText = (ctx: FmtCtx, parts, sp: Ast.Span) =>
+  let (texts, _) = parts
+    |> Array.reduce(
+      ((texts, holes), p) => switch p {
+        | Ast.IPLit(value) => (Array.append(escStrBody(value), texts), holes)
+        | Ast.IPExpr(x) => let hole = holeText(
+            Array.get(0, holes) |> Option.unwrapOr(""),
+            flat(ctx->exprD(x))
+          ) in
+            (
+              Array.append("$" ++ "{" ++ hole ++ "}", texts),
+              Array.drop(1, holes)
+            )
+      },
+      ([], holeTexts(ctx.src, sp))
+    ) in
     "\"" ++ Str.join("", texts) ++ "\""
+
+/// Do the two texts have the same tokens? A text that does not lex has none.
+let sameTokens = (a, b) => switch (lex(a), lex(b)) {
+  | (Ok(xs), Ok(ys)) => (xs |> map(t => t.tok)) == (ys |> map(t => t.tok))
+  | _ => false
+}
+
+/// A hole that prints as `text`. `source` is what it was: a hole is on one line, so one
+/// with a comment stays as it was. If a codemod changed the code in it, the comments come
+/// first.
+let holeText = (source, text) => switch Comments.collectComments(source, []) {
+  | [] => text
+  | _ when sameTokens(source, text) => source
+  | notes => Str.join("\n", [...notes |> map(c => c.text), text])
+}
 
 // --- branches ----------------------------------------------------------------
 
@@ -619,11 +645,7 @@ let nodeD = (ctx, e) => switch e {
   | Ast.EUnit(_) => txt("()")
   | Ast.EBool(value, _) => txt(show(value))
   | Ast.EStr(value, _) => txt(strLit(value))
-  | Ast.EInterp(parts, sp) => txt(
-      hasHoleComment(ctx.src, sp)
-        ? Str.slice(sp.start, sp.end, ctx.src)
-        : ctx->interpText(parts)
-    )
+  | Ast.EInterp(parts, sp) => txt(ctx->interpText(parts, sp))
   | Ast.ERef(name, _) => txt(name)
   | Ast.ERecord(fields, spread, _) => ctx->recordD(
       fields,
@@ -739,11 +761,17 @@ let formatApi = (ctx: FmtCtx) =>
     commented: e => ctx->isLed(e) || hasNotes(ctx.notes, EXPR, exprSpan(e))
   }
 
+/// How a plugin lays `node` out, if one does.
+let pluginD = (ctx: FmtCtx, node) =>
+  Array.length(ctx.hooks.layout) == 0
+    ? None
+    : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx))
+
 /// An expression without its own comments. Every path sees the hooks; a
 /// `formatDoc` hook sees the node after any `format` rewrite.
 let bareD = (ctx: FmtCtx, e) =>
   let node = ctx->hooked(e) in
-    switch Array.length(ctx.hooks.layout) == 0 ? None : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx)) {
+    switch ctx->pluginD(node) {
       | Some(doc) => doc
       | None => ctx->formD(node, surfaceOf(ctx.names, node))
     }

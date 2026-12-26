@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
 import { isErr, isOk, unwrapOk } from "@onrails/result";
 import { transformSource } from "./transform.ts";
 import { mapProgramExprs } from "./walk.ts";
@@ -55,4 +56,31 @@ test("renaming a prelude function leaves its operator alone", () => {
     ),
   );
   expect(unwrapOk(r)).toBe("let a = b + c\nlet d = sum(b, c)\n");
+});
+
+test("an edit in a string with a comment in a hole is kept, and so is the comment", () => {
+  const rename = (src: string): string =>
+    unwrapOk(
+      transformSource(src, (prog) =>
+        mapProgramExprs(prog, (e) =>
+          e._tag === "ERef" && e.name === "x" ? { ...e, name: "n" } : e,
+        ),
+      ),
+    );
+  // biome-ignore-start lint/suspicious/noTemplateCurlyInString: Mochi source
+  // The edit is in another hole.
+  expect(rename('let y = "${x} ${f(1) // why\n}"\n')).toBe('let y = "${n} ${f(1) // why\n}"\n');
+  // The edit is in the hole with the comment.
+  expect(rename('let y = "a ${f(x) // why\n} b"\n')).toBe('let y = "a ${// why\nf(n)} b"\n');
+  // biome-ignore-end lint/suspicious/noTemplateCurlyInString: Mochi source
+});
+
+test("a format hook of a plugin sees the function of a call", () => {
+  const toG: CompilerPlugin = {
+    name: "to-g",
+    format: (e) =>
+      e._tag === "EField" && e.name === "f" ? { _tag: "ERef", name: "g", span: e.span } : null,
+  };
+  const r = transformSource("let a = M.f(x)\n", (p) => p, { plugins: [toG] });
+  expect(unwrapOk(r)).toBe("let a = g(x)\n");
 });

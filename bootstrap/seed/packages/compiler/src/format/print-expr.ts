@@ -1,3 +1,4 @@
+import type { LocTok } from "../lexer/lexer";
 import type {
   Expr,
   Field,
@@ -13,6 +14,7 @@ import type { SpanAt } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi, FormatHooks } from "./format-api";
 import type { OperatorInfo } from "../ast/operators";
+import type { StageErr } from "../compile/compile";
 import type { FmtNames } from "./arity";
 import type { FmtNotes } from "./comments";
 import type { LetHead, Surface, TernaryArm } from "./surface";
@@ -34,12 +36,13 @@ export type FmtCtx = {
  */
 export type LastArg = { _tag: "LaLambda"; _0: boolean } | { _tag: "LaOther" };
 
-import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_concat,
+  _Array_drop,
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
@@ -57,6 +60,7 @@ import {
   _curry,
   _keyOf,
   _list,
+  _push,
   _tuple,
   concat,
   eq,
@@ -85,6 +89,7 @@ import {
   txt,
 } from "../doc/doc";
 import { runFormatDocHooks, runFormatHooks } from "../extensions/extensions";
+import { lex } from "../lexer/lexer";
 import { escStrBody, strLit } from "../lexer/str-scan";
 import * as Arity from "./arity";
 import * as Comments from "./comments";
@@ -95,7 +100,7 @@ import {
   EXPR,
   FRONT,
   hasCommentIn,
-  hasHoleComment,
+  holeTexts,
   hasLead,
   hasNotes,
   parensAfter,
@@ -401,17 +406,20 @@ const calleeD = (ctx: FmtCtx, e: Expr): Doc => {
       return callD(ctx, noted(ctx, fn, calleeD(ctx, fn)), args, origin, true, footD(ctx, ")", e));
     }
   }
-  const $match$ = e;
-  if ($match$._tag === "EField" && $match$.target._tag === "ERef") {
-    const {
-      target: { name: alias },
-      name,
-    } = $match$ as Extract<Expr, { _tag: "EField" }> & {
-      target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-    };
-    return txt(`${alias}.${name}`);
+  {
+    const node: Expr = hooked(ctx, e);
+    const $match$ = node;
+    if ($match$._tag === "EField" && $match$.target._tag === "ERef") {
+      const {
+        target: { name: alias },
+        name,
+      } = $match$ as Extract<Expr, { _tag: "EField" }> & {
+        target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+      };
+      return _Option_unwrapOr(txt(`${alias}.${name}`), pluginD(ctx, node));
+    }
+    return targetD(ctx, e);
   }
-  return targetD(ctx, e);
 };
 const typedD$ = (ctx: FmtCtx, head: Doc, colon: string, annot: Option<TypeExpr>): Doc => {
   const $match = annot;
@@ -719,26 +727,79 @@ const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
 /**
  * `"…${x}…"` (ADR 0023) — holes render flat. The body is escaped per part, so it
  * wraps in quotes directly rather than through `strLit`.
- * A string with a comment in a hole keeps its source text: a hole is on one line.
  */
-const interpText = (ctx: FmtCtx, parts: InterpPart[]): string => {
-  const texts: string[] = map((p: InterpPart) => {
-    const $match = p;
-    switch ($match._tag) {
-      case "IPLit": {
-        const { value } = $match;
-        return escStrBody(value);
-      }
-      case "IPExpr": {
-        const { expr: x } = $match;
-        return concat(concat(concat("$", "{"), flat(exprD$(ctx, x))), "}");
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
+const interpText = (ctx: FmtCtx, parts: InterpPart[], sp: SpanAt): string =>
+  (([texts, ,]: [string[], string[]]) => concat(concat('"', _Str_join("", texts)), '"'))(
+    parts.reduce(
+      ([texts, holes]: [string[], string[]], p: InterpPart) => {
+        const $match = p;
+        switch ($match._tag) {
+          case "IPLit": {
+            const { value } = $match;
+            return _tuple(_push(texts, escStrBody(value)), holes);
+          }
+          case "IPExpr": {
+            const { expr: x } = $match;
+            const hole: string = holeText(
+              _Option_unwrapOr("", _Array_get(0, holes)),
+              flat(exprD$(ctx, x)),
+            );
+            return _tuple(
+              _push(texts, concat(concat(concat("$", "{"), hole), "}")),
+              _Array_drop(1, holes),
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      },
+      _tuple([] as string[], holeTexts(ctx.src, sp)),
+    ),
+  );
+/**
+ * Do the two texts have the same tokens? A text that does not lex has none.
+ */
+const sameTokens = (a: string, b: string): boolean => {
+  const $match = _tuple(lex(a), lex(b));
+  if ($match[0]._tag === "Ok" && $match[1]._tag === "Ok") {
+    const [{ value: xs }, { value: ys }] = $match as [
+      Extract<[Result<LocTok[], StageErr>, Result<LocTok[], StageErr>][0], { _tag: "Ok" }>,
+      Extract<[Result<LocTok[], StageErr>, Result<LocTok[], StageErr>][1], { _tag: "Ok" }>,
+    ];
+    return eq(
+      map((t: LocTok) => t.tok, xs),
+      map((t: LocTok) => t.tok, ys),
+    );
+  }
+  return false;
+};
+/**
+ * A hole that prints as `text`. `source` is what it was: a hole is on one line, so one
+ * with a comment stays as it was. If a codemod changed the code in it, the comments come
+ * first.
+ */
+const holeText = (source: string, text: string): string => {
+  const $match = Comments.collectComments(source, [] as SpanAt[]);
+  if ($match.length === 0) {
+    return text;
+  }
+  {
+    if (sameTokens(source, text)) {
+      return source;
     }
-  }, parts);
-  return concat(concat('"', _Str_join("", texts)), '"');
+  }
+  {
+    const notes = $match;
+    return _Str_join("\n", [
+      ...map(
+        (c: { text: string; start: number; end: number; blankAfter: boolean; trailing: boolean }) =>
+          c.text,
+        notes,
+      ),
+      text,
+    ]);
+  }
 };
 /**
  * A ternary's condition, without its comments.
@@ -896,11 +957,7 @@ const nodeD = (ctx: FmtCtx, e: Expr): Doc => {
     }
     case "EInterp": {
       const { parts, span: sp } = $match;
-      return txt(
-        hasHoleComment(ctx.src, sp)
-          ? _Str_slice(sp.start, sp.end, ctx.src)
-          : interpText(ctx, parts),
-      );
+      return txt(interpText(ctx, parts, sp));
     }
     case "ERef": {
       const { name } = $match;
@@ -1044,15 +1101,19 @@ const formatApi: (ctx: FmtCtx) => FormatApi = (ctx: FmtCtx) => ({
   commented: (e: Expr) => isLed(ctx, e) || hasNotes(ctx.notes, EXPR, exprSpan(e)),
 });
 /**
+ * How a plugin lays `node` out, if one does.
+ */
+const pluginD = (ctx: FmtCtx, node: Expr): Option<Doc> =>
+  length(ctx.hooks.layout) === 0
+    ? (None as Option<Doc>)
+    : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx));
+/**
  * An expression without its own comments. Every path sees the hooks; a
  * `formatDoc` hook sees the node after any `format` rewrite.
  */
 const bareD = (ctx: FmtCtx, e: Expr): Doc => {
   const node: Expr = hooked(ctx, e);
-  const $match =
-    length(ctx.hooks.layout) === 0
-      ? (None as Option<Doc>)
-      : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx));
+  const $match = pluginD(ctx, node);
   switch ($match._tag) {
     case "Some": {
       const { value: doc } = $match;

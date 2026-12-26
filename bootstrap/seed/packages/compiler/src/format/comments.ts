@@ -345,40 +345,34 @@ const lowerBound: <A>(
   },
 );
 const commentStart: (c: Comment) => number = (c: Comment) => c.start;
-const hasHoleComment$ = (src: string, sp: SpanAt): boolean => {
+const holeTexts$ = (src: string, sp: SpanAt): string[] => {
   let i: number = sp.start + 1;
+  let acc: string[] = [] as string[];
   while (true) {
-    if (i >= sp.end) {
-      return false;
+    if (i >= sp.end || !eq(_Str_get(sp.start, src), Some('"') as Option<string>)) {
+      return acc;
     } else {
       const _step = ((_v) =>
         _v[0]._tag === "Some" && _v[0].value === "\\"
-          ? _recur(i + 2)
+          ? _recur(i + 2, acc)
           : _v[0]._tag === "Some" &&
               _v[0].value === "$" &&
               _v[1]._tag === "Some" &&
               _v[1].value === "{"
-            ? ((end: number) =>
-                eq(collectComments$(_Str_slice(i + 2, end, src), [] as SpanAt[]), [] as Comment[])
-                  ? _recur(end)
-                  : _done(true))(_Option_unwrapOr(sp.end, findHoleEnd(src, i + 2)))
-            : _recur(i + 1))(_tuple(_Str_get(i, src), _Str_get(i + 1, src)));
-      if (_step._tag === "recur") {
-        i = _step.args[0];
-        continue;
-      }
-      return _step.value;
+            ? ((end: number) => _recur(end, _Array_append(_Str_slice(i + 2, end - 1, src), acc)))(
+                _Option_unwrapOr(sp.end, findHoleEnd(src, i + 2)),
+              )
+            : _recur(i + 1, acc))(_tuple(_Str_get(i, src), _Str_get(i + 1, src)));
+      [i, acc] = _step.args;
+      continue;
     }
   }
 };
 /**
- * Does a `${…}` hole of the string at `sp` have a comment? A comment in a string that is
- * in the hole counts for that string only.
+ * The source text of each `${…}` hole of the string at `sp`, in order. A node that a
+ * codemod made has no string there.
  */
-export const hasHoleComment: _Curry<[src: string, sp: SpanAt], boolean> = _curry(
-  2,
-  hasHoleComment$,
-);
+export const holeTexts: _Curry<[src: string, sp: SpanAt], string[]> = _curry(2, holeTexts$);
 const hasCommentIn$ = (comments: Comment[], sp: SpanAt): boolean => {
   const n: number = length(comments);
   return (

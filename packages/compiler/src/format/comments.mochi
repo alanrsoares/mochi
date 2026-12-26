@@ -163,20 +163,18 @@ let lowerBound = (xs, key, target, lo, hi) =>
 
 let commentStart = (c: Comment) => c.start
 
-/// Does a `${…}` hole of the string at `sp` have a comment? A comment in a string that is
-/// in the hole counts for that string only.
-export let hasHoleComment = (src, sp: Ast.Span) =>
-  loop (i = sp.start + 1) {
-    i >= sp.end
-      ? false
+/// The source text of each `${…}` hole of the string at `sp`, in order. A node that a
+/// codemod made has no string there.
+export let holeTexts = (src, sp: Ast.Span) =>
+  loop (i = sp.start + 1, acc = []) {
+    i >= sp.end || Str.get(sp.start, src) != Some("\"")
+      ? acc
       : switch (Str.get(i, src), Str.get(i + 1, src)) {
-        | (Some("\\"), _) => recur(i + 2)
+        | (Some("\\"), _) => recur(i + 2, acc)
         | (Some("$"), Some("{")) => let end = findHoleEnd(src, i + 2)
             |> Option.unwrapOr(sp.end) in
-            collectComments(Str.slice(i + 2, end, src), []) == []
-              ? recur(end)
-              : true
-        | _ => recur(i + 1)
+            recur(end, Array.append(Str.slice(i + 2, end - 1, src), acc))
+        | _ => recur(i + 1, acc)
       }
   }
 
