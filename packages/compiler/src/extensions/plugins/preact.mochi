@@ -237,5 +237,6 @@ export let preactPlugin = {
   format: None,
   formatDoc: None,
   dtsBinding: None,
-  bindingType: None
+  bindingType: None,
+  typeNames: []
 }

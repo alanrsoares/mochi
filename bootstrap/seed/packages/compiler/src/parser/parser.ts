@@ -359,6 +359,7 @@ export const parseRecovering: <A, B, C, D, E>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & E,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => { stmts: Stmt[]; diagnostics: PErr[] } = _curry(
@@ -398,6 +399,7 @@ export const parseRecovering: <A, B, C, D, E>(
             c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & E,
           ) => Option<string>
         >;
+        typeNames: [string, string][];
       }[]
     >,
   ) => {
@@ -451,6 +453,7 @@ export const parseWith: <A, B, C, D, E>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & E,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => Result<Stmt[], PErr> = _curry(
@@ -490,6 +493,7 @@ export const parseWith: <A, B, C, D, E>(
             c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & E,
           ) => Option<string>
         >;
+        typeNames: [string, string][];
       }[]
     >,
   ) => {

@@ -823,6 +823,7 @@ const initialCtx$ = (
         ) => Result<[Expr, number], { message: string; start: number; end: number }>,
       ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
     >;
+    typeNames: [string, string][];
   }[],
 ): [Ctx, St] => {
   const st0: St = mkSt(1000);
@@ -1239,6 +1240,7 @@ export const initialCtx: _Curry<
           ) => Result<[Expr, number], { message: string; start: number; end: number }>,
         ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
       >;
+      typeNames: [string, string][];
     }[],
   ],
   [Ctx, St]

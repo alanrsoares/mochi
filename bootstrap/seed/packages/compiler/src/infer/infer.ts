@@ -271,6 +271,7 @@ const inferProgram$ = (
         formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
         dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
         bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+        typeNames: [string, string][];
       }[];
       ops: Map<string, Scheme>;
       loopStack: Ty[][];

@@ -100,7 +100,7 @@ import { scanPrologue } from "../lexer/str-scan";
 import * as Ast from "../ast/ast";
 import { stmtSpan } from "../ast/ast";
 import { gpuModule } from "../ast/externs";
-import { freeRefs } from "../ast/names";
+import { declaredTypeNames, freeRefs } from "../ast/names";
 import { stmtExprs } from "../ast/walk";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
@@ -113,7 +113,7 @@ import * as Errors from "../infer/infer-err";
 import { helperType } from "../codegen/ts-externs";
 import { aliasNames } from "../codegen/ts-aliases";
 import { emitTsModule } from "../codegen/typescript";
-import { bindingHooksFor } from "../extensions/extensions";
+import { bindingHooksFor, withPluginTypes } from "../extensions/extensions";
 import { showType } from "../infer/types";
 import { widenLits } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
@@ -712,7 +712,7 @@ export const emitTsWith: <A, B, C>(
     emitTsModule(
       stmts,
       r,
-      aliasNames(stmts, r.aliases),
+      withPluginTypes(opts.plugins, declaredTypeNames(stmts), aliasNames(stmts, r.aliases)),
       noImportedKeys,
       runtimeImport,
       opts.docs,

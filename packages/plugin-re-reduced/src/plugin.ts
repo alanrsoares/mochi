@@ -8,6 +8,10 @@ import { inferReReducedCall, reReducedDts } from "@mochi-lang/compiler/extension
 export const reReducedPlugin: CompilerPlugin = {
   name: "re-reduced",
   inferCall: inferReReducedCall,
+  typeNames: {
+    Intent: 'import("@mochi-lang/plugin-re-reduced/runtime").Intent',
+    Reaction: 'import("@mochi-lang/plugin-re-reduced/runtime").Reaction',
+  },
   dtsBinding: (name, value, ty, api) => {
     const text = reReducedDts(name, value, ty, api);
     return text._tag === "Some" ? text.value : null;

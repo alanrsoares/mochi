@@ -16,14 +16,36 @@ import {
   _Array_append,
   _Array_concat,
   _Array_find,
+  _Array_flatMap,
   _Array_get,
   _Array_some,
+  _Map_has,
+  _Map_set,
+  _PMap,
+  _P_MIN,
+  _Set_has,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
   eq,
   filter,
   length,
   map,
+  reduce,
 } from "@mochi-lang/compiler/runtime";
 
 import { jsxPlugin } from "./plugins/jsx";
@@ -129,6 +151,7 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => {
@@ -163,6 +186,7 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
       c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
     ) => Option<string>
   >;
+  typeNames: [string, string][];
 }[] = <B, C, D, E, F>(
   pluginsOpt: Option<
     {
@@ -197,6 +221,7 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => resolvePlugins(pluginsOpt, DEFAULT_PLUGINS);
@@ -527,6 +552,7 @@ export const formatHooksFor: <B, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => FormatHooks = <B, D, E, F>(
@@ -563,6 +589,7 @@ export const formatHooksFor: <B, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => formatHooksOf(resolvePluginsDefault(pluginsOpt));
@@ -628,6 +655,7 @@ export const dtsHooksFor: <B, C, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => D[] = <B, C, D, E, F>(
@@ -664,6 +692,7 @@ export const dtsHooksFor: <B, C, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => dtsHooksFrom(resolvePluginsDefault(pluginsOpt), 0, [] as D[]);
@@ -798,6 +827,136 @@ const bindingHooksFrom: <A, B>(
     }
   }
 });
+/**
+ * `names` with the TypeScript of each type that the plugins make. A name in
+ * `declared` is left out: a module declares a type of that name too, and inference
+ * does not keep which one a value has (ADR 0326). The first plugin wins, as for a hook.
+ */
+export const withPluginTypes: <B, C, D, E, F>(
+  pluginsOpt: Option<
+    {
+      name: string;
+      parse: Option<
+        (
+          a: LocTok[],
+          b: number,
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
+      >;
+      inferCall: Option<
+        (
+          a: B,
+          b: Expr[],
+          c: Option<string>,
+          d: St,
+          e: {
+            passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+            inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
+          } & E,
+        ) => Result<Option<[Ty, St]>, IErr>
+      >;
+      format: Option<C>;
+      formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
+      dtsBinding: Option<D>;
+      bindingType: Option<
+        (
+          a: Expr,
+          b: Ty,
+          c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
+        ) => Option<string>
+      >;
+      typeNames: [string, string][];
+    }[]
+  >,
+  declared: Set<string>,
+  names: Map<string, string>,
+) => Map<string, string> = _curry(
+  3,
+  <B, C, D, E, F>(
+    pluginsOpt: Option<
+      {
+        name: string;
+        parse: Option<
+          (
+            a: LocTok[],
+            b: number,
+            c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+          ) => Result<Option<[Expr, number]>, PErr>
+        >;
+        inferCall: Option<
+          (
+            a: B,
+            b: Expr[],
+            c: Option<string>,
+            d: St,
+            e: {
+              passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+              inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+              inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
+            } & E,
+          ) => Result<Option<[Ty, St]>, IErr>
+        >;
+        format: Option<C>;
+        formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
+        dtsBinding: Option<D>;
+        bindingType: Option<
+          (
+            a: Expr,
+            b: Ty,
+            c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
+          ) => Option<string>
+        >;
+        typeNames: [string, string][];
+      }[]
+    >,
+    declared: Set<string>,
+    names: Map<string, string>,
+  ) =>
+    reduce(
+      _curry(2, (acc: Map<string, string>, [name, text]: [string, string]) =>
+        _Set_has(name, declared) || _Map_has(name, acc) ? acc : _Map_set(name, text, acc),
+      ),
+      names,
+      _Array_flatMap(
+        (p: {
+          typeNames: [string, string][];
+          name: string;
+          parse: Option<
+            (
+              a: LocTok[],
+              b: number,
+              c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+            ) => Result<Option<[Expr, number]>, PErr>
+          >;
+          inferCall: Option<
+            (
+              a: B,
+              b: Expr[],
+              c: Option<string>,
+              d: St,
+              e: {
+                passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+                inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+                inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
+              } & E,
+            ) => Result<Option<[Ty, St]>, IErr>
+          >;
+          format: Option<C>;
+          formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
+          dtsBinding: Option<D>;
+          bindingType: Option<
+            (
+              a: Expr,
+              b: Ty,
+              c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
+            ) => Option<string>
+          >;
+        }) => p.typeNames,
+        resolvePluginsDefault(pluginsOpt),
+      ),
+    ),
+);
 export const bindingHooksFor: <B, C, D, E, F>(
   pluginsOpt: Option<
     {
@@ -832,6 +991,7 @@ export const bindingHooksFor: <B, C, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) => ((
@@ -872,6 +1032,7 @@ export const bindingHooksFor: <B, C, D, E, F>(
           c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
         ) => Option<string>
       >;
+      typeNames: [string, string][];
     }[]
   >,
 ) =>

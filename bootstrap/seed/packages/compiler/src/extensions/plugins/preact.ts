@@ -634,4 +634,5 @@ export const preactPlugin = {
   formatDoc: None,
   dtsBinding: None,
   bindingType: None,
+  typeNames: [],
 };

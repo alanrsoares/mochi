@@ -28,6 +28,7 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_toArray,
   _Set_union,
   _Str_codeAt,
   _Str_get,
@@ -77,10 +78,11 @@ import { builtinTypeDecls } from "../ast/ctors";
 import { hostArity } from "../ast/externs";
 import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases";
 import { externModuleDts } from "../codegen/ts-externs";
+import { qualifyTy } from "../dts/ts-types";
 import { declaredTypeNames } from "../ast/names";
 import { emitTsModule } from "../codegen/typescript";
 import * as Compile from "../compile/compile";
-import { bindingHooksFor } from "../extensions/extensions";
+import { bindingHooksFor, withPluginTypes } from "../extensions/extensions";
 import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope";
 import { resolveImport } from "./load";
 import { mergeMap, withoutTypeImports } from "./type-module";
@@ -233,6 +235,21 @@ const typeOwnerOf: <A, B, C>(
     ),
     { owner: new Map<string, A>(), dups: _Set_fromArray([] as string[]), dupNames: [] as string[] },
     mods,
+  );
+/**
+ * Every type name that a module of the graph declares.
+ */
+export const typeNamesOf: <A, B>(mods: ({ loaded: { stmts: Stmt[] } & A } & B)[]) => Set<string> = <
+  A,
+  B,
+>(
+  mods: ({ loaded: { stmts: Stmt[] } & A } & B)[],
+) =>
+  _Set_fromArray(
+    _Array_flatMap(
+      (m: { loaded: { stmts: Stmt[] } & A } & B) => _Set_toArray(declaredTypeNames(m.loaded.stmts)),
+      mods,
+    ),
   );
 /**
  * A bare name declared in two modules (`LocTok` in lexer and `HookTok<t>` in
@@ -407,72 +424,86 @@ const crossModuleTypeImports = (
 const externBindingsInto: <A>(
   stmts: Stmt[],
   path: string,
-  env: Map<string, A>,
-  acc: Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]>,
-) => Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]> = _curry(
-  4,
-  <A>(
-    stmts: Stmt[],
-    path: string,
-    env: Map<string, A>,
-    acc: Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]>,
-  ) =>
-    reduce(
-      _curry(
-        2,
-        (
-          a: Map<string, { imported: string; scheme: A; words: string[]; arity: number }[]>,
-          s: Stmt,
-        ) => {
-          const $match = s;
-          switch ($match._tag) {
-            case "SExtern": {
-              const { name, typeExpr, module: hostModule, imported, hostWords: words } = $match;
-              if (_Str_startsWith("mochi:", hostModule)) {
-                return a;
-              } else {
-                const $match$ = _Map_get(name, env);
-                switch ($match$._tag) {
-                  case "None": {
-                    return a;
-                  }
-                  case "Some": {
-                    const { value: sc } = $match$;
-                    const dp: string = externDtsPath(path, hostModule);
-                    return _Map_set(
-                      dp,
-                      _Array_append(
-                        {
-                          imported: imported,
-                          scheme: sc,
-                          words: words,
-                          arity: hostArity(hostModule, typeExpr),
-                        },
-                        _Map_getOr(
-                          [] as { imported: string; scheme: A; words: string[]; arity: number }[],
-                          dp,
-                          a,
+  env: Map<string, { ty: Ty } & A>,
+  pluginTypes: Map<string, string>,
+  acc: Map<string, { imported: string; scheme: { ty: Ty } & A; words: string[]; arity: number }[]>,
+) => Map<string, { imported: string; scheme: { ty: Ty } & A; words: string[]; arity: number }[]> =
+  _curry(
+    5,
+    <A>(
+      stmts: Stmt[],
+      path: string,
+      env: Map<string, { ty: Ty } & A>,
+      pluginTypes: Map<string, string>,
+      acc: Map<
+        string,
+        { imported: string; scheme: { ty: Ty } & A; words: string[]; arity: number }[]
+      >,
+    ) =>
+      reduce(
+        _curry(
+          2,
+          (
+            a: Map<
+              string,
+              { imported: string; scheme: { ty: Ty } & A; words: string[]; arity: number }[]
+            >,
+            s: Stmt,
+          ) => {
+            const $match = s;
+            switch ($match._tag) {
+              case "SExtern": {
+                const { name, typeExpr, module: hostModule, imported, hostWords: words } = $match;
+                if (_Str_startsWith("mochi:", hostModule)) {
+                  return a;
+                } else {
+                  const $match$ = _Map_get(name, env);
+                  switch ($match$._tag) {
+                    case "None": {
+                      return a;
+                    }
+                    case "Some": {
+                      const { value: sc } = $match$;
+                      const dp: string = externDtsPath(path, hostModule);
+                      return _Map_set(
+                        dp,
+                        _Array_append(
+                          {
+                            imported: imported,
+                            scheme: { ...sc, ty: qualifyTy(sc.ty, pluginTypes) },
+                            words: words,
+                            arity: hostArity(hostModule, typeExpr),
+                          },
+                          _Map_getOr(
+                            [] as {
+                              imported: string;
+                              scheme: { ty: Ty } & A;
+                              words: string[];
+                              arity: number;
+                            }[],
+                            dp,
+                            a,
+                          ),
                         ),
-                      ),
-                      a,
-                    );
-                  }
-                  default: {
-                    throw new Error("non-exhaustive match");
+                        a,
+                      );
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
                   }
                 }
               }
+              default: {
+                return a;
+              }
             }
-            default: {
-              return a;
-            }
-          }
-        },
+          },
+        ),
+        acc,
+        stmts,
       ),
-      acc,
-      stmts,
-    ),
-);
+  );
 const emitTs: <A, B, C, D, E, F, G, H, I>(
   m: {
     loaded: { stmts: Stmt[]; path: string; src: string } & B;
@@ -491,10 +522,11 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
   } & G,
   names: { aliases: Map<string, AliasInfo>; shapes: Map<string, Option<string>> } & H,
   owners: { dupNames: string[]; owner: Map<string, string> } & I,
+  pluginTypes: Map<string, string>,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
-  5,
+  6,
   <A, B, C, D, E, F, G, H, I>(
     m: {
       loaded: { stmts: Stmt[]; path: string; src: string } & B;
@@ -513,6 +545,7 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
     } & G,
     names: { aliases: Map<string, AliasInfo>; shapes: Map<string, Option<string>> } & H,
     owners: { dupNames: string[]; owner: Map<string, string> } & I,
+    pluginTypes: Map<string, string>,
     runtimeImport: string,
     opts: Opts,
   ) => {
@@ -520,10 +553,17 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
     const body: string = emitTsModule(
       withoutTypeImports(m),
       m.program,
-      aliasNamesFrom(
-        m.program.stmts,
-        aliasesForTs(names.aliases, scopeAliases(stmts, noQuals, m.imports.named), owners.dupNames),
-        names.shapes,
+      mergeMap(
+        pluginTypes,
+        aliasNamesFrom(
+          m.program.stmts,
+          aliasesForTs(
+            names.aliases,
+            scopeAliases(stmts, noQuals, m.imports.named),
+            owners.dupNames,
+          ),
+          names.shapes,
+        ),
       ),
       m.keys,
       runtimeImport,
@@ -646,6 +686,11 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
   ) => {
     const owners: { owner: Map<string, string>; dups: Set<string>; dupNames: string[] } =
       typeOwnerOf(mods);
+    const pluginTypes: Map<string, string> = withPluginTypes(
+      opts.plugins,
+      typeNamesOf(mods),
+      new Map<string, string>(),
+    );
     const done: {
       aliases: Map<string, AliasInfo>;
       shapes: Map<string, Option<string>>;
@@ -686,10 +731,23 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         return {
           aliases: aliases,
           shapes: shapes,
-          externs: externBindingsInto(m.loaded.stmts, m.loaded.path, m.program.env, st.externs),
+          externs: externBindingsInto(
+            m.loaded.stmts,
+            m.loaded.path,
+            m.program.env,
+            pluginTypes,
+            st.externs,
+          ),
           outputs: _push(st.outputs, {
             path: m.loaded.path,
-            js: emitTs(m, { aliases: aliases, shapes: shapes }, owners, runtimeImport, opts),
+            js: emitTs(
+              m,
+              { aliases: aliases, shapes: shapes },
+              owners,
+              pluginTypes,
+              runtimeImport,
+              opts,
+            ),
           }),
         };
       },

@@ -12,7 +12,11 @@ import {
   qualifierMapOf,
   withInferredTypes
 } from "../dts/dts.mochi"
-import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions.mochi"
+import {
+  bindingHooksFor,
+  dtsHooksFor,
+  withPluginTypes
+} from "../extensions/extensions.mochi"
 import {
   namespaceRuntime,
   preludeJsDefs,
@@ -22,7 +26,7 @@ import { checkGraph } from "./check-graph.mochi"
 import { GlslFragment } from "../glsl/glsl.mochi"
 import { compileGraphGlsl } from "./glsl-graph.mochi"
 import { loadGraphWith } from "./load.mochi"
-import { emitTsGraph } from "./ts-graph.mochi"
+import { emitTsGraph, typeNamesOf } from "./ts-graph.mochi"
 import {
   mergeMap,
   typeGraphFrom,
@@ -146,7 +150,11 @@ export let emitDtsForFileWith = (entry, runtimeImport, opts: Compile.Opts) =>
               opts.docs,
               dtsHooksFor(opts.plugins),
               bindingHooksFor(opts.plugins),
-              opts.dtsTypeNames
+              withPluginTypes(
+                opts.plugins,
+                typeNamesOf(typed.mods),
+                opts.dtsTypeNames
+              )
             ))
     )
 

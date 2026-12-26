@@ -19,12 +19,15 @@
 import type { Option, Task } from "@mochi-lang/compiler/runtime";
 import { fromHost, type Json } from "@mochi-lang/json/runtime";
 import {
+  type BuiltinIntent,
+  type Reaction as CoreReaction,
   readStored as coreReadStored,
   type InterpCtx,
   makeStorageInterpreter,
   makeStorageRemoveInterpreter,
   type QueryIntent,
   query,
+  type StorageRemoveIntent,
   storageRemove,
   storageSet,
   timeout,
@@ -74,6 +77,23 @@ export const Intent = {
 };
 
 type CustomIntent<A> = { readonly kind: "custom"; readonly value: A };
+
+/** `Intent` in the declaration of a Mochi module. `Run` takes the value of `Intent.custom`. */
+export type Intent<Run extends (value: never) => void> =
+  | BuiltinIntent
+  | StorageRemoveIntent
+  | CustomIntent<OwnValue<Parameters<Run>[0]>>;
+
+/** An intent of the library has the value `unknown`, and it must fit where a `Sound` can be. */
+// biome-ignore lint/suspicious/noExplicitAny: `never` here refuses a generic value
+type OwnValue<A> = unknown extends A ? any : A;
+
+/** One reaction of a container, as a declaration names it; `Own` is `undefined` for none. */
+export type Reaction<Own> = CoreReaction<
+  unknown,
+  unknown,
+  BuiltinIntent | StorageRemoveIntent | ([Own] extends [undefined] ? never : CustomIntent<Own>)
+>;
 
 /**
  * Interpret a `query` intent: run it under the container's signal and drop the
