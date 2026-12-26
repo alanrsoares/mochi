@@ -125,6 +125,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 
 ## Docs
 
+`skills/mochi-bindings/SKILL.md` (read it before you write or review a binding of a library or a host API) ·
 `CONTEXT.md` (domain model) · `docs/README.md` (index) · `docs/language.md` (the surface
 language) · `docs/compiler.md` (pipeline, backends, self-hosting) · `docs/tooling.md`
 (CLI/LSP/formatter/dts) · `docs/adr/` (decisions, going forward).
