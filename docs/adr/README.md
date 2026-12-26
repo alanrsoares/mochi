@@ -352,6 +352,8 @@ What else was on the table and why not.
 | [0318](0318-wasm-a-value-that-holds-a-member-converts.md) | Wasm: a value that holds a member converts to one that holds its union | Accepted |
 | [0319](0319-a-package-for-what-games-share.md) | A package for what games share | Accepted |
 | [0320](0320-new-code-gets-the-state-of-the-page.md) | New code gets the state of the page | Accepted |
+| [0321](0321-made-up-names-have-a-mark.md) | Names that the compiler makes up have a mark | Accepted |
+| [0322](0322-an-open-record-takes-an-optional-field.md) | An open record takes an optional field | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

@@ -126,6 +126,7 @@ import {
   _P_MIN,
   _Result_flatMap,
   _Result_map,
+  _Result_mapErr,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -2295,10 +2296,16 @@ const bindFree = (id: number, t: Ty, st: St): Result<St, TypeErr> => {
   }
 };
 /**
- * Bring `label` to the head of a row, extending an open tail if needed.
+ * Bring `label` to the head of a row, extending an open tail if needed. A field that an
+ * open tail gets is optional when `opt` says so: it is the field of the other row.
  * Returns the field's type, optionality, the remaining row, and state.
  */
-const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, St], TypeErr> => {
+const rewriteRow = (
+  row: Row,
+  label: string,
+  opt: boolean,
+  st: St,
+): Result<[Ty, boolean, Row, St], TypeErr> => {
   const $match = resolveRow(row, st);
   switch ($match._tag) {
     case "RowEmpty": {
@@ -2311,7 +2318,7 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
         : _Result_map(
             ([subType, subOpt, subRest, subSt]: [Ty, boolean, Row, St]) =>
               _tuple(subType, subOpt, rField$(rlabel, rtype, subRest, ropt), subSt),
-            rewriteRow(rrest, label, st),
+            rewriteRow(rrest, label, opt, st),
           );
     }
     case "RowVar": {
@@ -2320,9 +2327,9 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
       const [freshTail, st2] = freshRowVar(st1);
       const st3: St = carryRowFlags(rid, freshT, freshTail, st2);
       return Ok(
-        _tuple(freshT, false, freshTail, {
+        _tuple(freshT, opt, freshTail, {
           ...st3,
-          rv: idSet(rid, rExtend$(label, freshT, freshTail), st3.rv),
+          rv: idSet(rid, rField$(label, freshT, freshTail, opt), st3.rv),
         }),
       ) as Result<[Ty, boolean, Row, St], TypeErr>;
     }
@@ -2332,7 +2339,8 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
   }
 };
 /**
- * both rows extend: pull a's label out of b, unify the field types, recurse
+ * Both rows extend: pull a's label out of b, unify the field types, recurse. `r1` is the
+ * row of the value, so an error says what is wrong with that one.
  */
 const unifyRows = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
   const a: Row = resolveRow(r1, st);
@@ -2383,7 +2391,10 @@ const unifyRows = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
                       ? `record field '${alabel}' is optional but required on the other side`
                       : `record field '${alabel}' is required but optional on the other side`,
                   ) as Result<St, TypeErr>),
-            rewriteRow(b, alabel, st),
+            _Result_mapErr(
+              (_: TypeErr) => ({ message: `record has extra field '${alabel}'` }),
+              rewriteRow(b, alabel, aopt, st),
+            ),
           );
         }
         default: {
@@ -2656,7 +2667,12 @@ const fitsRows = (actual: Row, expected: Row, exact: boolean, st: St): Result<St
           if ($loopMatch._tag === "RowExtend") {
             const { label: elabel, fieldType: etype, optional: eopt, rest: erest } = $loopMatch;
             {
-              const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(act, elabel, st);
+              const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(
+                act,
+                elabel,
+                exact && eopt,
+                st,
+              );
               {
                 const $loopMatch = rw;
                 if ($loopMatch._tag === "Err") {

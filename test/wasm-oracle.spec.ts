@@ -641,6 +641,14 @@ let out = (compare(x, y), compare(y, x), compare(z, w), Array.sort([y, x, z, w])
 let out = (Array.length(xs), Array.get(10000, xs), Array.get(0, xs))`,
   ),
   inline(
+    "a function that does not read an optional field fits",
+    `type R = { a?: number, b: number }
+let x : R = { b: 5 }
+let y : R = { a: 1, b: 6 }
+let each : (R -> number) -> (number, number) = f => (f(x), f(y))
+let out = (each(r => r.b), [(_r: R) => 1, r => r.b] |> map(f => f(y)))`,
+  ),
+  inline(
     "set literals keep distinct elements in order",
     `let s = #{1, 2, 1}
 let t = #{...s, 5, 2}

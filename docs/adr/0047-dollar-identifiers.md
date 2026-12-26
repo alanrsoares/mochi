@@ -49,6 +49,7 @@ Consequences:
   not export, and `$`-named bindings stay out of hover/completion. This is a wart we
   accept for now: the alternative is renaming the temps to a sigil users cannot type,
   which is a mechanical follow-up, not a language decision.
+  *[ADR 0321](0321-made-up-names-have-a-mark.md) did this: `$` names export and show.*
 
 ## Alternatives rejected
 

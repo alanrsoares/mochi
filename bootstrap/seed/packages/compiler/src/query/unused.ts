@@ -29,10 +29,11 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isInner } from "../ast/names";
 import { index } from "../check/symbols";
 
 const parked: (name: string) => boolean = (name: string) =>
-  _Str_startsWith("_", name) || _Str_startsWith("$", name);
+  _Str_startsWith("_", name) || isInner(name);
 const topLevelOf: (stmts: Stmt[]) => Map<number, TopLevel> = (stmts: Stmt[]) =>
   _Map_fromEntries(
     _Array_flatMap((s: Stmt) => {

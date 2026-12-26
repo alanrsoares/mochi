@@ -1,6 +1,7 @@
 // Prints statements, with the blank lines and comments between them.
 
 import * as Ast from "../ast/ast.mochi"
+import { isInner } from "../ast/names.mochi"
 import { showAliasField, showTypeExpr } from "../ast/show-type-expr.mochi"
 import {
   cat,
@@ -47,7 +48,7 @@ let unitsOf = stmts =>
     switch Array.get(i, stmts) {
       | None => units
       | Some(stmt) => let fields = switch stmt {
-          | Ast.SLet(name, _, _, _, _, _, _) when Str.startsWith("$", name) => destructured(
+          | Ast.SLet(name, _, _, _, _, _, _) when isInner(name) => destructured(
               stmts,
               i + 1,
               name
@@ -156,7 +157,7 @@ let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
       | Some(te) => " : ${showTypeExpr(te)}"
       | None => ""
     } in
-    let binder = Str.startsWith("$", name)
+    let binder = isInner(name)
       ? "{ ${Str.join(", ", unit.fields)} }"
       : "${name}${ann}" in
       ctx->assignD("${exported(isExported)}let ${binder} =", value)

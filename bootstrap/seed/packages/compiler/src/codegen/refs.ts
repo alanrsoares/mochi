@@ -12,7 +12,7 @@ import type {
 } from "../ast/ast";
 import type { EqField } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
-import type { CallForm, FusedMatch, MatchForm } from "./forms";
+import type { CallForm, FieldForm, FusedMatch, MatchForm } from "./forms";
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -404,22 +404,20 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     case "EField": {
       const { target, name, optional } = $match;
       const $match$ = fieldForm(ctx, target, name);
-      switch ($match$._tag) {
-        case "FfEmpty": {
-          const { _0: ns } = $match$;
-          return ns === "List" ? _Set_add("_list", acc) : acc;
-        }
-        case "FfRuntime": {
-          const { _0: rt } = $match$;
-          return _Set_add(rt, acc);
-        }
-        case "FfMember": {
-          return exprRefs$(ctx, target, optional ? _Set_add("_opt", acc) : acc);
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
+      if ($match$._tag === "FfEmpty") {
+        const { _0: ns } = $match$;
+        return ns === "List" ? _Set_add("_list", acc) : acc;
       }
+      if ($match$._tag === "FfRuntime") {
+        const {
+          _1: [, ref],
+        } = $match$ as Extract<FieldForm, { _tag: "FfRuntime" }>;
+        return _Set_add(ref, acc);
+      }
+      if ($match$._tag === "FfMember") {
+        return exprRefs$(ctx, target, optional ? _Set_add("_opt", acc) : acc);
+      }
+      throw new Error("non-exhaustive match");
     }
     case "ELoop": {
       const { params, body } = $match;

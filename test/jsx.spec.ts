@@ -294,7 +294,7 @@ describe("branches of a child (ADR 0271)", () => {
     // A variable takes the type of the first branch, not every type of a child.
     [
       'let g = y => <p>{switch n { | 0 => "" | 1 => <b /> | _ => y }}{Str.toUpper(y)}</p> in g(<i />)',
-      "cannot unify string with VNode",
+      "cannot unify VNode with string",
     ],
   ])("one type elsewhere: %s", (body, message) => {
     expect(errorsIn(body).join("\n")).toContain(message);

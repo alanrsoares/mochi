@@ -55,7 +55,7 @@ test("it can take the fields of another type", () =>
 
 testEach("a wrong record is an error", [
   (
-    "type: record missing field 'x'",
+    "type: record has extra field 'y'",
     "let f = (p: { x: number }) => p.x\nlet a = f({ y: 1 })"
   ),
   ("check: duplicate field 'x'", "let f = (p: { x: number, x: string }) => 1"),
@@ -94,3 +94,33 @@ test("the formatter keeps a comment that is inside it", () =>
     "// the x\n",
     formatted("let f : {\n  // the x\n  x: number\n} -> number = p => p.x\n")
   ))
+
+// `r => r.b` takes any record with `b`, also one with an optional field (ADR 0322).
+type Opt = { a?: number, b: number }
+let opt : Opt = { b: 5 }
+let each : (Opt -> number) -> number = f => f(opt)
+
+test("a function that does not read an optional field fits", () => {
+  assertEq(5, each(r => r.b));
+  assertEq([1, 5], [(_r: Opt) => 1, r => r.b] |> map(f => f(opt)));
+  assertEq([5], Array.sort([opt]) |> map(r => r.b))
+})
+
+testEach("an error is about the value, not the parameter", [
+  (
+    "let f = (p: { x: number }) => p.x\nlet a = f({ x: 1, y: 2 })",
+    "record has extra field 'y'"
+  ),
+  (
+    "let f = (p: { x: number, y: number }) => p.x\nlet a = f({ x: 1 })",
+    "record missing field 'y'"
+  ),
+  (
+    "let f = (p: number) => p\nlet a = f(\"s\")",
+    "cannot unify \"s\" with number"
+  ),
+  (
+    "type O = { a?: number }\nlet g : (O -> number) -> number = _ => 1\nlet b = g(r => r.a)",
+    "optional"
+  )
+], ((src, want)) => has(want, errorOf(src)))

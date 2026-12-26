@@ -67,7 +67,7 @@ test("a false comment, a broken sample and a fail sample that compiles are probl
   expect((await mochi("let a = 1", "mochi,fail")).problems).toHaveLength(1);
   const failed = await mochi('let a = 1 + "1"', "mochi,fail");
   expect(failed.problems).toEqual([]);
-  expect(failed.sample.lines[0]?.note).toBe('cannot unify number with "1"');
+  expect(failed.sample.lines[0]?.note).toBe('cannot unify "1" with number');
 });
 
 test("a message is below its line, and marks the code that it is about", async () => {

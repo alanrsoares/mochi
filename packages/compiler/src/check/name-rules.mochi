@@ -130,8 +130,28 @@ let jsReserved = [
   "globalThis"
 ]
 
+// The runtime helpers that the emitted code calls under their own name. Every other
+// helper has an alias when the program binds its name (ADR 0321).
+let helperNames = [
+  "_curry",
+  "_opt",
+  "_list",
+  "_host",
+  "_try",
+  "_recur",
+  "_done",
+  "_Task_fromPromise"
+]
+
 let reservedWord = (name, sp) =>
-  Array.contains(name, jsReserved)
+  Array.contains(name, helperNames)
+    ? [
+      checkErr(
+        "the emitted code uses the name '${name}'; choose another one",
+        sp
+      )
+    ]
+    : Array.contains(name, jsReserved)
     ? [
       checkErr(
         "'${name}' is a JavaScript reserved word and can't be used as a binding name; rename it",

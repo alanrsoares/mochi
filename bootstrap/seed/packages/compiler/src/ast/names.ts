@@ -145,7 +145,21 @@ export const patternLet: (e: Expr) => Option<[LamParam, Expr, Expr]> = (e: Expr)
   }
   return None as Option<[LamParam, Expr, Expr]>;
 };
-const innerMark: string = "$·";
+/**
+ * The start of each name that the compiler makes up. The source cannot write it, so such a
+ * name never takes the place of one in the program (ADR 0321).
+ */
+export const innerMark: string = "$·";
+/**
+ * Whether the compiler made `name` up.
+ */
+export const isInner: (name: string) => boolean = (name: string) =>
+  _Str_startsWith(innerMark, name);
+/**
+ * The parameter of an operator section, `(+ 1)`, and the one of `f >> g`.
+ */
+export const sectionName = concat(innerMark, "s");
+export const composeName = concat(innerMark, "x");
 /**
  * The name that holds the value of a pattern in a tuple (ADR 0309), from the names in the
  * pattern and its place in the source. Two patterns with no names have different places.
@@ -175,7 +189,7 @@ export const innerPattern: (e: Expr) => Option<[string, LamParam, Expr]> = (e: E
         Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][2],
       ];
     };
-    if (_Str_startsWith(innerMark, name)) {
+    if (isInner(name)) {
       return Some(_tuple(name, p, body)) as Option<[string, LamParam, Expr]>;
     }
   }

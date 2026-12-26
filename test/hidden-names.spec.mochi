@@ -1,7 +1,16 @@
 // A module may bind a name that the emitted code reads: a host global or a prelude
 // helper. The emitted code keeps its own meaning of the name (ADR 0256).
 import { assertEq, test, testEach } from "@mochi-lang/test"
-import { errorOf, has, js, lacks, program, ts, valueOf } from "./support.mochi"
+import {
+  dts,
+  errorOf,
+  has,
+  js,
+  lacks,
+  program,
+  ts,
+  valueOf
+} from "./support.mochi"
 
 testEach("a constructor named like a host global does not reach a helper", [
   { name: "Number", use: "Str.codeAt(0, \"A\") == Some(65)" },
@@ -73,3 +82,69 @@ testEach("a module cannot bind globalThis", [
   "import * as globalThis from \"./x.mochi\"",
   "import { globalThis } from \"./x.mochi\""
 ], src => has("'globalThis' is a JavaScript reserved word", errorOf(src)))
+
+// Names that the compiler makes up (ADR 0321).
+testEach("a `$` name of the source is not a name of the compiler", [
+  ("$s", "let f = $s => (+ $s)\nlet r = f(1)(2)", 3),
+  ("$x", "let f = $x => add($x) >> add($x)\nlet r = f(1)(5)", 7),
+  ("$d0", "let $d0 = 4\nlet { x } = { x: 3 }\nlet r = x + $d0", 7)
+], ((_, src, want)) => assertEq(want, valueOf("r", src)))
+
+test("a `$` name is exported", () => {
+  has("export const $tone = ", js("export let $tone = 1"));
+  has("$tone: number", dts("export let $tone = 1"))
+})
+
+testEach("a temporary of a match does not hide a name of the source", [
+  "_v",
+  "_b",
+  "_it",
+  "_ended",
+  "_pull"
+], name =>
+  assertEq(
+    [12, 15, 10, 15],
+    valueOf(
+      "r",
+      "let f = (${name}: number, n: number) => {\n  let a = 0 + (switch n { | 1 => ${name} + 2 | _ => ${name} });\n  let b = switch @{5, 6} { | @{h, ...t} => ${name} + h | _ => 0 };\n  [a, b]\n}\nlet r = [...f(10, 1), ...f(10, 2)]"
+    )
+  ))
+
+testEach("a name of a namespace helper does not hide the helper", [
+  "let _Str_length = 0\nlet r = Str.length(\"abc\")",
+  "let f = _Str_length => Str.length(\"ab\") + _Str_length\nlet r = f(1)",
+  "let f = _Str_split => [\"a,b,c\"] |> map(Str.split(\",\")) |> Array.flatMap(xs => xs) |> Array.length\nlet r = f(1)"
+], src => assertEq(3, valueOf("r", src)))
+
+test("TypeScript imports a hidden helper under its alias", () =>
+  has(
+    "_Str_length as _op__Str_length",
+    ts("let _Str_length = 0\nlet r = Str.length(\"abc\")")
+  ))
+
+testEach("a helper that the emitted code calls by name is reserved", [
+  "_curry",
+  "_opt",
+  "_list",
+  "_host",
+  "_try",
+  "_recur",
+  "_done",
+  "_Task_fromPromise"
+], name => {
+  has("the emitted code uses the name '${name}'", errorOf("let ${name} = 1"));
+  has(
+    "the emitted code uses the name '${name}'",
+    errorOf("let f = ${name} => 1")
+  )
+})
+
+test("a field `__proto__` is a field", () => {
+  let r = { __proto__: 1, a: 2 };
+  let f = __proto__ => { __proto__, a: 1 };
+  assertEq(
+    (1, 1, 4),
+    (r.__proto__, ({ ...r, a: 3 }).__proto__, f(4).__proto__)
+  );
+  assertEq(false, { __proto__: 1 } == { __proto__: 2 })
+})

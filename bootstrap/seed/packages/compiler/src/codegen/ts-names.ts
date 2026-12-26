@@ -14,7 +14,6 @@ import {
   _Set_fromArray,
   _Set_has,
   _Str_contains,
-  _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -41,7 +40,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";
-import { declaredTypeNames } from "../ast/names";
+import { declaredTypeNames, isInner } from "../ast/names";
 import { RowExtend, TyCon, TyFn, TyOneOf, TyRecord } from "../infer/types";
 const namesInAll = (ts: Ty[], acc: Set<string>): Set<string> =>
   reduce(
@@ -122,7 +121,7 @@ export const builtinTypesUsed: <A>(
         const $match = s;
         if ($match._tag === "SLet") {
           const { name } = $match;
-          if (!_Str_startsWith("$", name)) {
+          if (!isInner(name)) {
             const $match$ = _Map_get(name, env);
             switch ($match$._tag) {
               case "Some": {

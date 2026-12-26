@@ -60,12 +60,12 @@ testEach("destructuring lowers to plain JS", [
   {
     label: "one temp for the source",
     src: "let p = { a: 1 }\nlet { a } = p",
-    want: "const $d0 = p;"
+    want: "const $·d0 = p;"
   },
   {
     label: "a field read per name",
     src: "let p = { a: 1 }\nlet { a } = p",
-    want: "const a = $d0.a;"
+    want: "const a = $·d0.a;"
   }
 ], c => has(c.want, js(c.src)))
 
@@ -117,7 +117,7 @@ testEach("a pattern and its type must agree", [
   {
     label: "a field that the type does not have",
     src: "let f = ({ x, z }: { x: number }) => x",
-    want: "type: record missing field 'z'"
+    want: "type: record has extra field 'z'"
   },
   {
     label: "an optional field, which the pattern reads as it is",

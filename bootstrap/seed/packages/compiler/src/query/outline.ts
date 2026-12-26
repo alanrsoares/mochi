@@ -15,12 +15,12 @@ import {
   _Array_flatMap,
   _Array_prepend,
   _Str_length,
-  _Str_startsWith,
   _curry,
   map,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isInner } from "../ast/names";
 import { lex } from "../lexer/lexer";
 import { parseRecovering } from "../parser/parser";
 
@@ -35,7 +35,7 @@ const stmtSyms: (s: Stmt) => DocSym[] = (s: Stmt) => {
   switch ($match._tag) {
     case "SLet": {
       const { name, nameSpan: span } = $match;
-      return _Str_startsWith("$", name)
+      return isInner(name)
         ? ([] as DocSym[])
         : [{ name: name, kind: "let", span: span, detail: None as Option<string> }];
     }

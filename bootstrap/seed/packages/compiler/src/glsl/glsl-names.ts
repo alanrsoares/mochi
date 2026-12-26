@@ -51,7 +51,9 @@ const withoutTail: (name: string) => string = (name: string) => {
   }
 };
 const cleanName: (name: string) => string = (name: string) => {
-  const plain: string = withoutTail(singleUnderscores(_Str_replace("$", "", name)));
+  const plain: string = withoutTail(
+    singleUnderscores(_Str_replace("·", "_", _Str_replace("$", "", name))),
+  );
   return plain === ""
     ? "v"
     : _Array_some((start: string) => _Str_startsWith(start, plain), ["gl_", "webgl_", "_webgl_"])

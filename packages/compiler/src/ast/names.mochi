@@ -32,8 +32,16 @@ export let patternLet = e => switch e {
   | _ => None
 }
 
-// The source cannot write a name with this in it.
-let innerMark = "$·"
+/// The start of each name that the compiler makes up. The source cannot write it, so such a
+/// name never takes the place of one in the program (ADR 0321).
+export let innerMark = "$·"
+
+/// Whether the compiler made `name` up.
+export let isInner = (name: string) => Str.startsWith(innerMark, name)
+
+/// The parameter of an operator section, `(+ 1)`, and the one of `f >> g`.
+export let sectionName = innerMark ++ "s"
+export let composeName = innerMark ++ "x"
 
 /// The name that holds the value of a pattern in a tuple (ADR 0309), from the names in the
 /// pattern and its place in the source. Two patterns with no names have different places.
@@ -43,7 +51,7 @@ export let innerName = (names, start) =>
 
 /// A pattern that the parser took out of a tuple: `(name, pattern, body)`.
 export let innerPattern = e => switch patternLet(e) {
-  | Some((p, Ast.ERef(name, _), body)) when Str.startsWith(innerMark, name) => Some((
+  | Some((p, Ast.ERef(name, _), body)) when isInner(name) => Some((
       name,
       p,
       body

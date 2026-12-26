@@ -26,7 +26,6 @@ import {
   _Set_size,
   _Set_toArray,
   _Set_union,
-  _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -56,7 +55,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { freeRefs } from "../ast/names";
+import { freeRefs, isInner } from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan } from "../ast/spans";
 import { children } from "../ast/walk";
@@ -527,7 +526,7 @@ const noteGroupLets = (
     const $match$ = s;
     if ($match$._tag === "SLet") {
       const { name, value } = $match$;
-      if (!_Str_startsWith("$", name)) {
+      if (!isInner(name)) {
         const sp: SpanAt = exprSpan(value);
         return noteGroupLets(rest, _Map_set(name, sp, letOwner), noteLet(sp, st));
       }

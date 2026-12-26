@@ -4,7 +4,7 @@
 // conformance snapshots, and fixpoint pin its output (ADR 0131 / 0135).
 
 import * as Ast from "../ast/ast.mochi"
-import { localBinderNames } from "../ast/names.mochi"
+import { isInner, localBinderNames } from "../ast/names.mochi"
 import { lowerStmtVectors } from "../infer/vectors.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
@@ -42,7 +42,7 @@ let exportLine = l => "export ${l}"
 /// collapsed spine has >= 2 plain params, bound under a name no local binder
 /// reuses anywhere in the module (so a call by that name is always this one).
 let rawArityOf = (locals, s) => switch s {
-  | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
+  | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !isInner(name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
       params,
       body
     ) in
@@ -61,14 +61,14 @@ let rawArityOf = (locals, s) => switch s {
 let arityTable = (locals, stmts) =>
   Array.reduce(
     (acc, s) => switch s {
-      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
+      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !isInner(name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
           params,
           body
         ) in
           Array.length(fills) == 0
             ? Map.set(name, Array.length(cparams), acc)
             : acc
-      | Ast.SLet(name, _, _, Ast.ERef(target, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => switch Map.get(target, acc) {
+      | Ast.SLet(name, _, _, Ast.ERef(target, _), _, _, _) when !isInner(name) && !Set.has(name, locals) => switch Map.get(target, acc) {
           | Some(n) => Map.set(name, n, acc)
           | None => acc
         }
@@ -136,11 +136,10 @@ let genStmt = (ctx: Gen.GCtx, s) => switch s {
       exported
         ? "${docComment}${ctx->externText(s)}\nexport { ${name} };"
         : "${docComment}${ctx->externText(s)}"
-  | Ast.SLet(name, _, _, value, exported, doc, _) => let doExport = exported && !Str.startsWith(
-      "$",
+  | Ast.SLet(name, _, _, value, exported, doc, _) => let doExport = exported && !isInner(
       name
     ) in // never export destructure temps
-    let docComment = ctx.docs && !Str.startsWith("$", name) ? jsDoc(doc) : "" in
+    let docComment = ctx.docs && !isInner(name) ? jsDoc(doc) : "" in
     // TS backend annotates; the JS backend leaves the binding bare.
     let annot = Option.unwrapOr("", hook2(ctx.annotateLet, name, value)) in
     let head = "${docComment}${doExport ? "export " : ""}const ${name}${annot} = " in

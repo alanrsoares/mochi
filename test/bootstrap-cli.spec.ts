@@ -141,7 +141,7 @@ test("mochic build places an error in the imported module that has it", () => {
   writeFileSync(join(dir, "dep-type.mochi"), '// one\nexport let bad = (x: number) => x + "s"\n');
   writeFileSync(join(dir, "dep-parse.mochi"), "// one\nexport let bad = (x: number => x\n");
   for (const [dep, want] of [
-    ["dep-type", 'dep-type.mochi:2:37: cannot unify number with "s"'],
+    ["dep-type", 'dep-type.mochi:2:37: cannot unify "s" with number'],
     ["dep-parse", "dep-parse.mochi:2:20: expected rparen, got colon"],
   ] as const) {
     const entry = join(dir, `${dep}-entry.mochi`);

@@ -124,7 +124,6 @@ import {
   _P_MIN,
   _Str_codeAt,
   _Str_length,
-  _Str_startsWith,
   _built,
   _curry,
   _eqHash,
@@ -151,6 +150,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isInner } from "../ast/names";
 import { exprSpan, patSpan } from "../ast/spans";
 import { typeChildren } from "../ast/walk";
 
@@ -189,7 +189,6 @@ const upperStart: (s: string) => boolean = (s: string) => {
     }
   }
 };
-const parked: (a: string) => boolean = _Str_startsWith("$");
 const orElse = (first: Option<Loc>, second: () => Option<Loc>): Option<Loc> => {
   const $match = first;
   switch ($match._tag) {
@@ -275,7 +274,7 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean => {
 const newBinds = (outer: SymEnv, inner: SymEnv): Map<string, Loc> =>
   _built(
     _Map_keys(inner.locals).reduce((acc: Map<string, Loc>, name: string) => {
-      if (sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)) || parked(name)) {
+      if (sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)) || isInner(name)) {
         return acc;
       } else {
         const $match = _Map_get(name, inner.locals);
@@ -538,7 +537,7 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
       param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
     };
     const a: Walked = walkAnnot(env, annot, fields);
-    if (parked(name)) {
+    if (isInner(name)) {
       return boundWith(env, a.occs, a);
     } else {
       const b: { env: SymEnv; occ: SymOccurrence } = bindLocal(env, name, span);
@@ -557,7 +556,7 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
       param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPLabeled" }>;
     };
     const w: Walked = walkLabeled(env, annot, defaultValue, fields);
-    if (parked(name)) {
+    if (isInner(name)) {
       return boundWith(env, w.occs, w);
     } else {
       const b: { env: SymEnv; occ: SymOccurrence } = bindLocal(env, name, span);
@@ -1208,7 +1207,7 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
   const $match = expr;
   if ($match._tag === "ERef") {
     const { name, span } = $match;
-    return parked(name)
+    return isInner(name)
       ? none(fields)
       : upperStart(name) && lookup(env, "ctor", name)._tag !== "None"
         ? walked(use(env, "ctor", name, span), fields)
@@ -1638,7 +1637,7 @@ const bindTopLevels = (
                         ))(locOf(env, nameSpan)))(_v)
                   : _v._tag === "SLet"
                     ? (({ name, nameSpan }) =>
-                        parked(name) ? acc : bindTopValue(env, acc, name, nameSpan))(_v)
+                        isInner(name) ? acc : bindTopValue(env, acc, name, nameSpan))(_v)
                     : _v._tag === "SExtern"
                       ? (({ name, nameSpan }) => bindTopValue(env, acc, name, nameSpan))(_v)
                       : acc)(stmt);

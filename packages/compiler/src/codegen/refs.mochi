@@ -216,7 +216,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
     )
   | Ast.EField(target, name, optional, _) => switch ctx->fieldForm(target, name) {
       | FfEmpty(ns) => ns == "List" ? Set.add("_list", acc) : acc
-      | FfRuntime(rt) => Set.add(rt, acc)
+      | FfRuntime(_, (_, ref)) => Set.add(ref, acc)
       | FfMember => ctx->exprRefs(target, optional ? Set.add("_opt", acc) : acc)
     }
   | Ast.ELoop(params, body, _) => let inits = params |> map(p => p.init) in

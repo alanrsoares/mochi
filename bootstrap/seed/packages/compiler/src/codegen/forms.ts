@@ -59,7 +59,7 @@ export type PipeForm =
  */
 export type FieldForm =
   | { _tag: "FfEmpty"; _0: string }
-  | { _tag: "FfRuntime"; _0: string }
+  | { _tag: "FfRuntime"; _0: string; _1: [string, string] }
   | { _tag: "FfMember" };
 /**
  * `switch rec.field { | Some(x) => … | None => … }` over an optional field:
@@ -1098,7 +1098,10 @@ export const pipeForm: _Curry<
   PipeForm
 > = _curry(5, pipeForm$);
 export const FfEmpty = (_0: string): FieldForm => ({ _tag: "FfEmpty", _0 });
-export const FfRuntime = (_0: string): FieldForm => ({ _tag: "FfRuntime", _0 });
+export const FfRuntime = _curry(2, (_0, _1) => ({ _tag: "FfRuntime", _0, _1 })) as (
+  _0: string,
+  _1: [string, string],
+) => FieldForm;
 export const FfMember: FieldForm = { _tag: "FfMember" };
 const fieldForm$ = (ctx: GCtx, target: Expr, name: string): FieldForm => {
   const $match = target;
@@ -1116,7 +1119,10 @@ const fieldForm$ = (ctx: GCtx, target: Expr, name: string): FieldForm => {
             switch ($match$$._tag) {
               case "Some": {
                 const { value: rt } = $match$$;
-                return FfRuntime(rt);
+                return FfRuntime(
+                  rt,
+                  _Set_has(rt, ctx.userNames) ? helperUse(ctx, rt) : _tuple(rt, rt),
+                );
               }
               case "None": {
                 return FfMember as FieldForm;

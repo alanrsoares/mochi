@@ -322,7 +322,7 @@ test("recovery stops after a hundred errors", () => switch lex(Str.join("\n", Ar
 })
 
 test("an exported destructure spans the keyword once", () => switch parseSrc("export let { a, b } = r") {
-  | Ok([Ast.SLet("$d0", _, _, _, true, _, whole), Ast.SLet("a", _, _, _, true, _, first), Ast.SLet("b", _, _, _, true, _, _)]) => assertEq(
+  | Ok([Ast.SLet("$·d0", _, _, _, true, _, whole), Ast.SLet("a", _, _, _, true, _, first), Ast.SLet("b", _, _, _, true, _, _)]) => assertEq(
       ({ start: 0, end: 23 }, { start: 13, end: 14 }),
       (whole, first)
     )

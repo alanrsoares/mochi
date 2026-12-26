@@ -56,12 +56,12 @@ testEach("what is not a vector", [
   {
     label: "other fields",
     src: "let f = (c: { r: number, g: number }) => c + c",
-    want: "type: cannot unify number with { r: number, g: number }"
+    want: "type: cannot unify { r: number, g: number } with number"
   },
   {
     label: "a field that is not a number",
     src: "let f = (c: { x: number, y: string }) => c + c",
-    want: "type: cannot unify number with { x: number, y: string }"
+    want: "type: cannot unify { x: number, y: string } with number"
   }
 ], c => assertEq(c.want, errorOf(c.src)))
 

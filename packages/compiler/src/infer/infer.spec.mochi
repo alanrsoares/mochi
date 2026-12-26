@@ -154,8 +154,8 @@ test("an imported variant payload rejects List (ADR 0138)", () => switch lex("le
 test("collected type errors keep source order and spans", () => switch inferErrs("let a = add(1, true)\nlet b = mul(\"x\", 2)") {
   | Err(es) => assertEq(
       [
-        { message: "cannot unify number with bool", start: 15, end: 19 },
-        { message: "cannot unify number with \"x\"", start: 33, end: 36 }
+        { message: "cannot unify bool with number", start: 15, end: 19 },
+        { message: "cannot unify \"x\" with number", start: 33, end: 36 }
       ],
       es
     )

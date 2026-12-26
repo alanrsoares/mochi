@@ -7,6 +7,7 @@
 // own body (ADR 0042). Elsewhere only a concrete type is written.
 
 import * as Ast from "../ast/ast.mochi"
+import { isInner } from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
@@ -75,8 +76,7 @@ let genericFns = (stmts, env: Map<string, Schemes.Scheme>, recs) =>
   stmts
     |> Array.flatMap(s => switch s {
       | Ast.SLet(name, _, annot, value, _, _, _) => switch (value, Map.get(name, env)) {
-          | (Ast.ELambda(_, _, _), Some(sc)) => Str.startsWith(
-              "$",
+          | (Ast.ELambda(_, _, _), Some(sc)) => isInner(
               name
             ) || Array.length(sc.vars) + Array.length(sc.rvars) == 0
               ? []
@@ -144,7 +144,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
     {
       ...jsGenOpts,
       annotateLet: Some((name, value) =>
-        Str.startsWith("$", name)
+        isInner(name)
           ? None
           : switch value {
             | Ast.ELambda(_, _, _) => Map.get(name, env)
@@ -153,7 +153,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
             | _ => letTypeAt(exprSpan(value)) |> Option.map(ts => ": ${ts}")
           }),
       annotateRaw: Some((name, value) =>
-        Str.startsWith("$", name)
+        isInner(name)
           ? None
           : switch value {
             | Ast.ELambda(_, _, _) => Map.get(name, env)

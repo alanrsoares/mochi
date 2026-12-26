@@ -28,6 +28,7 @@ let withoutTail = name =>
 let cleanName = name =>
   let plain = name
     |> Str.replace("$", "")
+    |> Str.replace("·", "_")
     |> singleUnderscores
     |> withoutTail in
     plain == ""

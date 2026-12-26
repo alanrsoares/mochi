@@ -11,6 +11,7 @@
 // the host's virtual prelude through `prelude`. symbols.spec.mochi and the DX
 // façade specs pin the behavior directly.
 import * as Ast from "../ast/ast.mochi"
+import { isInner } from "../ast/names.mochi"
 import { exprSpan, patSpan } from "../ast/spans.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 
@@ -112,8 +113,6 @@ let upperStart = s => switch Str.codeAt(0, s) {
   | None => false
 }
 
-let parked = Str.startsWith("$")
-
 let orElse = (first: Option<Loc>, second: () -> Option<Loc>) => switch first {
   | Some(loc) => Some(loc)
   | None => second()
@@ -174,7 +173,7 @@ let newBinds = (outer: SymEnv, inner: SymEnv) =>
         sameLoc(
           Map.get(name, outer.locals),
           Map.get(name, inner.locals)
-        ) || parked(name)
+        ) || isInner(name)
           ? acc
           : switch Map.get(name, inner.locals) {
             | Some(def) => Map.set(name, def, acc)
@@ -321,7 +320,7 @@ let bindParam = (env: SymEnv, param: Ast.LamParam, fields: Map<string, Loc>) => 
       annot,
       fields
     ) in
-      parked(name)
+      isInner(name)
         ? boundWith(env, a.occs, a)
         : let b = bindLocal(env, name, span) in
           boundWith(b.env, Array.append(b.occ, a.occs), a)
@@ -331,7 +330,7 @@ let bindParam = (env: SymEnv, param: Ast.LamParam, fields: Map<string, Loc>) => 
       defaultValue,
       fields
     ) in
-      parked(name)
+      isInner(name)
         ? boundWith(env, w.occs, w)
         : let b = bindLocal(env, name, span) in
           boundWith(b.env, Array.append(b.occ, w.occs), w)
@@ -669,7 +668,7 @@ let walkFieldAccess = (env: SymEnv, target: Ast.Expr, name: string, span: Ast.Sp
     })
 
 let walkExpr = (env: SymEnv, expr: Ast.Expr, fields: Map<string, Loc>) => switch expr {
-  | Ast.ERef(name, span) => parked(name)
+  | Ast.ERef(name, span) => isInner(name)
       ? none(fields)
       : upperStart(name) && lookup(env, "ctor", name) != None
       ? walked(use(env, "ctor", name, span), fields)
@@ -935,7 +934,7 @@ let bindTopLevels = (env: SymEnv, origins: Origins, stmts: [Ast.Stmt], i: number
               | Some(afs) => touchAliasFields(env, withCtors, afs, 0)
               | None => withCtors
             }
-        | Ast.SLet(name, nameSpan, _, _, _, _, _) => parked(name)
+        | Ast.SLet(name, nameSpan, _, _, _, _, _) => isInner(name)
             ? acc
             : bindTopValue(env, acc, name, nameSpan)
         | Ast.SExtern(name, nameSpan, _, _, _, _, _, _, _, _) => bindTopValue(
