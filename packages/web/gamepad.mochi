@@ -26,7 +26,23 @@ export type Stick = { x: number, y: number }
 
 /// The buttons of the standard layout. `south` is A on an Xbox pad and the cross on a
 /// PlayStation pad.
-export type Button = "south" | "east" | "west" | "north" | "leftBumper" | "rightBumper" | "leftTrigger" | "rightTrigger" | "select" | "start" | "leftStick" | "rightStick" | "up" | "down" | "left" | "right"
+export type Button =
+  | "south"
+  | "east"
+  | "west"
+  | "north"
+  | "leftBumper"
+  | "rightBumper"
+  | "leftTrigger"
+  | "rightTrigger"
+  | "select"
+  | "start"
+  | "leftStick"
+  | "rightStick"
+  | "up"
+  | "down"
+  | "left"
+  | "right"
 
 /// A gamepad in one frame. `index` stays the same while the pad is connected, and `down` has
 /// the buttons that are down.

@@ -42,7 +42,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { children, stmtExprs } from "../ast/walk";
-import { render } from "../doc/doc";
+import { render, WIDTH } from "../doc/doc";
 import { formatHooksFor } from "../extensions/extensions";
 import { lex, TJsxText } from "../lexer/lexer";
 import { scanPrologue } from "../lexer/str-scan";
@@ -51,7 +51,6 @@ import * as Comments from "./comments";
 import { collectComments, noNotes, trimEnd } from "./comments";
 import * as Fmt from "./format-api";
 import { programDoc } from "./print-stmt";
-const WIDTH: number = 80;
 /**
  * A comment inside an unparsable region is part of the bytes `SError` re-emits
  * verbatim; attaching it too would print it twice.

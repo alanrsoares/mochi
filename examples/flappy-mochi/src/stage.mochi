@@ -143,7 +143,10 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
     );
     Webgl.drawQuads(gl, count)
   };
-  let drawLetters = startLetters();
+  // The texts of `game.mochi` that a flight shows for the first time.
+  let drawLetters = startLetters(
+    ["0123456789", "Splash!", "1 skewer", "2 skewers", "Tap to fly again"]
+  );
   // The score makes a new text for each point, so the oldest text goes.
   let keep = (made: Letters) => {
     let all = Array.append(made, at.value.letters);

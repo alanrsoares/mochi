@@ -2,7 +2,24 @@
 
 // The icons of the site. Each one is a named import, so the build keeps only these.
 
-export type IconName = "play" | "share-2" | "check" | "copy" | "align-left" | "refresh-cw" | "pause" | "github" | "external-link" | "code" | "panel-right" | "circle-alert" | "loader-2" | "menu" | "sun" | "moon" | "monitor"
+export type IconName =
+  | "play"
+  | "share-2"
+  | "check"
+  | "copy"
+  | "align-left"
+  | "refresh-cw"
+  | "pause"
+  | "github"
+  | "external-link"
+  | "code"
+  | "panel-right"
+  | "circle-alert"
+  | "loader-2"
+  | "menu"
+  | "sun"
+  | "moon"
+  | "monitor"
 
 export type IconProps = { name: IconName, className: string }
 

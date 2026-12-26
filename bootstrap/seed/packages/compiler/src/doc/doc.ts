@@ -40,6 +40,10 @@ import {
   length,
 } from "@mochi/compiler/runtime";
 
+/**
+ * The columns of formatted code.
+ */
+export const WIDTH = 80;
 export const DText = (s: string): Doc => ({ _tag: "DText", s });
 export const DVerbatim = (s: string): Doc => ({ _tag: "DVerbatim", s });
 export const DLine = _curry(2, (hard, soft) => ({ _tag: "DLine", hard, soft })) as (

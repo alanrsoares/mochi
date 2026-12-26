@@ -37,7 +37,9 @@ jobs:
           BELT_VERSION: fanout-v0.11.0
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/alanrsoares/belt/$BELT_VERSION/install.sh" | sh -s -- fanout
+          # `pipefail`: without it a failed download passes here, and the gate fails later.
+          set -o pipefail
+          curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/alanrsoares/belt/$BELT_VERSION/install.sh" | sh -s -- fanout
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # Content-addressed graph caches. Key patterns match BOOTSTRAP_CACHE_GLOBS

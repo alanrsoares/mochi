@@ -338,6 +338,7 @@ What else was on the table and why not.
 | [0304](0304-a-string-literal-takes-its-union-from-its-use.md) | A string literal takes its union from its use | Accepted |
 | [0305](0305-a-host-calls-a-callback-with-all-its-arguments.md) | A host calls a callback with all its arguments | Accepted |
 | [0306](0306-arithmetic-runs-as-it-is-written.md) | Arithmetic runs as it is written | Accepted |
+| [0307](0307-a-template-hole-takes-a-string-union.md) | A template hole takes a string union | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

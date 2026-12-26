@@ -78,6 +78,7 @@ import {
   TyCon,
   TyFn,
   TyOneOf,
+  TySingleton,
   TyRecord,
   TyVar,
   zonk
@@ -921,13 +922,27 @@ let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.g
   | None => Err(typeErr("'${tname}' has no member '${name}'", sp))
 }
 
+let isStringLit = t => switch t {
+  | TySingleton("string", _) => true
+  | _ => false
+}
+
+/// Whether each value of `t` is one of some written strings.
+let isStringUnion = t => switch t {
+  | TyOneOf(members) => Array.every(isStringLit, members)
+  | _ => isStringLit(t)
+}
+
 // Every hole of a "…${x}…" unifies with `string` (ADR 0023) — no implicit
-// `show`. Literal chunks carry no type information to infer.
+// `show`. A union of strings is a string already (ADR 0307). Literal chunks carry no
+// type information to infer.
 let inferInterpParts = (ctx: Env.Ctx, parts, st: Types.St) => switch parts {
   | [] => Ok(st)
   | [Ast.IPLit(_), ...rest] => ctx->inferInterpParts(rest, st)
   | [Ast.IPExpr(ex), ...rest] => let? (t, st1) = ctx->inferExpr(ex, st) in
-    let? st2 = ctx->unifyAt(t, tString, st1, exprSpan(ex)) in
+    let? st2 = isStringUnion(zonk(t, st1))
+      ? Ok(st1)
+      : ctx->unifyAt(t, tString, st1, exprSpan(ex)) in
       ctx->inferInterpParts(rest, st2)
 }
 
