@@ -1603,7 +1603,7 @@ const genLabeledFill = (ctx: GCtx, labVar: string, hoist: boolean, lab: LamParam
     }
   }
 };
-const genFillDecls = (ctx: GCtx, fills: { labs: LamParam[]; labVar: string }[]): string => {
+const genFillDecls = (ctx: GCtx, fills: { labVar: string; labs: LamParam[] }[]): string => {
   const $match = fills;
   if ($match.length === 0) {
     return "";
@@ -1611,7 +1611,7 @@ const genFillDecls = (ctx: GCtx, fills: { labs: LamParam[]; labVar: string }[]):
   return `${_Str_join(
     " ",
     map(
-      (g: { labs: LamParam[]; labVar: string }) =>
+      (g: { labVar: string; labs: LamParam[] }) =>
         _Str_join(
           " ",
           map((lab: LamParam) => genLabeledFill(ctx, g.labVar, false, lab), g.labs),
@@ -1679,7 +1679,7 @@ const hoistsDefaults: <A>(ctx: GCtx, fills: ({ labs: LamParam[] } & A)[], body: 
   });
 const genHoistedBody = (
   ctx: GCtx,
-  fills: { labs: LamParam[]; labVar: string }[],
+  fills: { labVar: string; labs: LamParam[] }[],
   body: Expr,
   bound: Set<string>,
   prefix: string,

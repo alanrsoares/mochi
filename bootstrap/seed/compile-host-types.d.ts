@@ -336,6 +336,7 @@ export type SymOccurrence = {
   role: string;
 };
 export type ScopeFrame = { start: number; end: number; binds: Map<string, Loc> };
+export type StageErr = { message: string; start: number; end: number };
 export type SeedCompile = {
   compile: (src: string) => Result<string, Stamped[]>;
   compileTs: HostFn<[src: string, runtimeImport: string], Result<string, Stamped[]>>;
@@ -385,11 +386,83 @@ export type SeedCompile = {
   >;
   runtimeAnnotation: HostFn<[name: string, arity: number], Option<string>>;
   compileTargetsWith: HostFn<
-    [src: string, runtimeImport: string, opts: Opts],
+    [
+      src: string,
+      runtimeImport: string,
+      opts: {
+        docs: boolean;
+        plugins: Option<
+          {
+            name: string;
+            parse: Option<
+              (
+                a: LocTok[],
+                b: number,
+                c: (a: LocTok[], b: number) => Result<[Expr, number], StageErr>,
+              ) => Result<Option<[Expr, number]>, StageErr>
+            >;
+            inferCall: Option<
+              (
+                a: Expr,
+                b: Expr[],
+                c: Option<string>,
+                d: St,
+                e: InferApi,
+              ) => Result<Option<[Ty, St]>, IErr>
+            >;
+            format: Option<(a: Expr) => Option<Expr>>;
+            formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
+            dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
+            bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+          }[]
+        >;
+        dtsTypeNames: Map<string, string>;
+        open: boolean;
+        runtime: boolean;
+        moduleExt: string;
+        strictEntry: boolean;
+      },
+    ],
     Result<{ js: string; ts: string; dts: string }, Stamped[]>
   >;
   emitDtsTextWith: HostFn<
-    [src: string, runtimeImport: string, opts: Opts],
+    [
+      src: string,
+      runtimeImport: string,
+      opts: {
+        docs: boolean;
+        plugins: Option<
+          {
+            name: string;
+            parse: Option<
+              (
+                a: LocTok[],
+                b: number,
+                c: (a: LocTok[], b: number) => Result<[Expr, number], StageErr>,
+              ) => Result<Option<[Expr, number]>, StageErr>
+            >;
+            inferCall: Option<
+              (
+                a: Expr,
+                b: Expr[],
+                c: Option<string>,
+                d: St,
+                e: InferApi,
+              ) => Result<Option<[Ty, St]>, IErr>
+            >;
+            format: Option<(a: Expr) => Option<Expr>>;
+            formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
+            dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
+            bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+          }[]
+        >;
+        dtsTypeNames: Map<string, string>;
+        open: boolean;
+        runtime: boolean;
+        moduleExt: string;
+        strictEntry: boolean;
+      },
+    ],
     Result<string, Stamped[]>
   >;
   portableStrings: () => number[];

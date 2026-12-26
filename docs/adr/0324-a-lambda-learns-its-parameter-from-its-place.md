@@ -30,8 +30,12 @@ message did not say so.
     types that are now known. `xs |> map(f)` is the call `map(f)(xs)`, and both parts are one call
     here.
 - A parameter gets a type only when it is a plain name without a written type.
-- If the second reading also fails, the message is the first one, except when the new error is inside
-  a lambda. That error is more exact: `o.size + 1` is now an error at `o.size`.
+- If the second reading of a call also fails, the message is the first one, except when the new error
+  is inside a lambda. That error is more exact: `o.size + 1` is now an error at `o.size`. A binding
+  with a written type always gives the message of the second reading: in
+  `let f : Opts -> number = o => o.size`, the lambda does not have the written type.
+- A plugin that gives a type or an error for a call has the last word. The second reading does not
+  join that call with the rest of a pipe.
 
 ## Consequences
 
@@ -41,6 +45,9 @@ message did not say so.
 - The emitted code is the same as with a written type on the parameter.
 - The type of an argument that is not a lambda is found once, and each reading uses it. Without this,
   a chain of `n` piped calls would need `3 ^ n` steps, because each argument is itself such a call.
+- The first reading keeps the order of the text when an argument and a lambda of the same call both use
+  a name with an open type, such as a parameter without a type. The first read of such a name can set
+  its type. Such an argument is found again for the second reading.
 - A lambda inside a lambda can be read twice at each level, so ten levels that all read an optional
   field need about 60 ms.
 - When a lambda and another argument of the same call each have an error inside them, the message is

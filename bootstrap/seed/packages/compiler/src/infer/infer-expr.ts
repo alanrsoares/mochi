@@ -36,6 +36,7 @@ import {
   _Array_dedupeBy,
   _Array_every,
   _Array_find,
+  _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Array_reverse,
@@ -57,7 +58,9 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
+  _Set_fromArray,
   _Set_has,
+  _Set_size,
   _Str_contains,
   _Str_length,
   _Str_split,
@@ -79,6 +82,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _setAdd,
   _tuple,
   concat,
   eq,
@@ -91,7 +95,14 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { groupLambda, isInner, isPatternParam, localGroup, splitParams } from "../ast/names";
+import {
+  freeRefs,
+  groupLambda,
+  isInner,
+  isPatternParam,
+  localGroup,
+  splitParams,
+} from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan, patSpan, typeSpan } from "../ast/spans";
 import { slotExpr } from "../ast/walk";
@@ -126,6 +137,7 @@ import {
   heldVars,
   instantiate,
   mono,
+  openVars,
   tBool,
   tNumber,
   tString,
@@ -665,30 +677,58 @@ const inferLambdasLast = (
       )
     : (Err(err) as Result<[Ty, St], IErr>);
 };
+const usesOpen = (ctx: Ctx, exprs: Expr[], st: St): boolean => {
+  const isOpen: (a: [string, SpanAt]) => boolean = ([name, ,]) => {
+    const $match = _Map_get(name, ctx.env);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: sc } = $match;
+        const vars: VarSets = openVars(sc, st);
+        return _Set_size(vars.tv) + _Set_size(vars.rv) > 0;
+      }
+      case "None": {
+        return false;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  };
+  return _Array_some(
+    isOpen,
+    _Array_flatMap((e: Expr) => freeRefs(e, _Set_fromArray([] as string[])), exprs),
+  );
+};
+const canGoFirst = (ctx: Ctx, args: Expr[], exprs: Expr[], st: St): boolean =>
+  !usesOpen(ctx, args, st) || !usesOpen(ctx, exprs, st);
+const inferKnownAfter = (
+  ctx: Ctx,
+  args: Expr[],
+  st: St,
+  err: IErr,
+): Result<[Option<Ty>[], St], IErr> => _Result_mapErr((_: IErr) => err, inferKnown(ctx, args, st));
 const inferWithLambda = (
   ctx: Ctx,
+  fn: Expr,
   fnT: Ty,
   args: Expr[],
   st: St,
-  callSpan: SpanAt,
-): Result<[Ty, St], IErr> =>
-  _Result_flatMap(
+): Result<[Ty, St], IErr> => {
+  const callSpan: SpanAt = exprSpan(fn);
+  const plain: Expr[] = filter((arg: Expr) => !isLambda(arg), args);
+  const early: boolean = canGoFirst(ctx, plain, [fn, ...filter(isLambda, args)], st);
+  return _Result_flatMap(
     ([known, st1]) => {
       const $match = inferCallArgs(ctx, fnT, args, known, st1, callSpan);
       switch ($match._tag) {
         case "Err": {
           const { error: err } = $match;
-          const $match$ = inferLambdasLast(ctx, fnT, args, known, st1, err);
-          if ($match$._tag === "Err") {
-            const { error: e } = $match$;
-            if (isAtArg(e, args)) {
-              return inferCallArgs(ctx, fnT, args, [] as Option<Ty>[], st, callSpan);
-            }
-          }
-          {
-            const done = $match$;
-            return done;
-          }
+          return _Result_flatMap(
+            ([found, st2]) => inferLambdasLast(ctx, fnT, args, found, st2, err),
+            early
+              ? (Ok(_tuple(known, st1)) as Result<[Option<Ty>[], St], IErr>)
+              : inferKnownAfter(ctx, args, st, err),
+          );
         }
         default: {
           const done = $match;
@@ -696,8 +736,32 @@ const inferWithLambda = (
         }
       }
     },
-    inferKnown(ctx, args, st),
+    early
+      ? inferKnown(ctx, args, st)
+      : (Ok(_tuple([] as Option<Ty>[], st)) as Result<[Option<Ty>[], St], IErr>),
   );
+};
+const askPlugins = (
+  ctx: Ctx,
+  fn: Expr,
+  args: Expr[],
+  origin: Option<string>,
+  st: St,
+): Result<Option<[Ty, St]>, IErr> => {
+  const api: InferApi = {
+    inferExpr: _curry(2, (e: Expr, st0: St) => inferExpr$(ctx, e, st0)),
+    inferMixed: _curry(3, (e: Expr, mayMix: (a: Ty) => boolean, st0: St) =>
+      inferMixed(ctx, e, mayMix, st0),
+    ),
+    unify: _curry(4, (left: Ty, right: Ty, st0: St, sp: SpanAt) =>
+      unifyAt(ctx, left, right, st0, sp),
+    ),
+    passTo: _curry(4, (argT: Ty, paramT: Ty, st0: St, sp: SpanAt) =>
+      passTo(ctx, argT, paramT, st0, sp),
+    ),
+  };
+  return runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api);
+};
 const inferPiped = (
   ctx: Ctx,
   fn: Expr,
@@ -705,52 +769,81 @@ const inferPiped = (
   firstArgs: Expr[],
   args: Expr[],
   st: St,
-): Result<[Ty, St], IErr> =>
-  _Result_flatMap(
+): Result<[Ty, St], IErr> => {
+  const early: boolean = canGoFirst(ctx, args, [fn], st);
+  return _Result_flatMap(
     ([known, st1]) =>
-      ((inOrder: () => Result<[Ty, St], IErr>) =>
-        ((isLooseArg: (a: Option<Ty>) => boolean) => {
-          const $match = inOrder();
-          if ($match._tag === "Err") {
+      ((inOrder: () => Result<[Ty, St], IErr>) => {
+        const $match = inOrder();
+        switch ($match._tag) {
+          case "Err": {
             const { error: err } = $match;
-            if (_Array_some(isLooseArg, known)) {
-              return _Result_flatMap(
-                ([innerT, st2]) =>
-                  _Result_flatMap(
-                    ([firstKnown, st3]) =>
-                      _Result_flatMap(
-                        ([ret, st4]) =>
-                          (([, partT]: [Ty[], Ty]) =>
-                            Ok(_tuple(ret, recordNode(fn, partT, st4))) as Result<[Ty, St], IErr>)(
-                            takeArrows(innerT, length(firstArgs)),
-                          ),
-                        inferLambdasLast(
-                          ctx,
-                          innerT,
-                          concat(firstArgs, args),
-                          concat(firstKnown, known),
-                          st3,
-                          err,
-                        ),
-                      ),
-                    inferKnown(ctx, firstArgs, st2),
-                  ),
-                inferExpr$(ctx, inner, st1),
-              );
-            }
+            return _Result_flatMap(
+              ([found, st2]) =>
+                ((isLooseArg: (a: Option<Ty>) => boolean) =>
+                  !_Array_some(isLooseArg, found)
+                    ? (Err(err) as Result<[Ty, St], IErr>)
+                    : _Result_flatMap(
+                        (claimed: Option<[Ty, St]>) => {
+                          const $match$ = claimed;
+                          switch ($match$._tag) {
+                            case "Some": {
+                              return Err(err) as Result<[Ty, St], IErr>;
+                            }
+                            case "None": {
+                              return _Result_flatMap(
+                                ([innerT, st3]) =>
+                                  _Result_flatMap(
+                                    ([firstKnown, st4]) =>
+                                      _Result_flatMap(
+                                        ([ret, st5]) =>
+                                          (([, partT]: [Ty[], Ty]) =>
+                                            Ok(_tuple(ret, recordNode(fn, partT, st5))) as Result<
+                                              [Ty, St],
+                                              IErr
+                                            >)(takeArrows(innerT, length(firstArgs))),
+                                        inferLambdasLast(
+                                          ctx,
+                                          innerT,
+                                          concat(firstArgs, args),
+                                          concat(firstKnown, found),
+                                          st4,
+                                          err,
+                                        ),
+                                      ),
+                                    inferKnown(ctx, firstArgs, st3),
+                                  ),
+                                inferExpr$(ctx, inner, st2),
+                              );
+                            }
+                            default: {
+                              throw new Error("non-exhaustive match");
+                            }
+                          }
+                        },
+                        askPlugins(ctx, inner, firstArgs, None as Option<string>, st2),
+                      ))((t: Option<Ty>) => _Option_exists((ty: Ty) => isLoose(zonk(ty, st2)), t)),
+              early
+                ? (Ok(_tuple(known, st1)) as Result<[Option<Ty>[], St], IErr>)
+                : inferKnownAfter(ctx, args, st, err),
+            );
           }
-          {
+          default: {
             const done = $match;
             return done;
           }
-        })((found: Option<Ty>) => _Option_exists((t: Ty) => isLoose(zonk(t, st1)), found)))(() =>
+        }
+      })(() =>
         _Result_flatMap(
           ([fnT, st2]) => inferCallArgs(ctx, fnT, args, known, st2, exprSpan(fn)),
           inferExpr$(ctx, fn, st1),
         ),
       ),
-    inferKnown(ctx, args, st),
+    early
+      ? inferKnown(ctx, args, st)
+      : (Ok(_tuple([] as Option<Ty>[], st)) as Result<[Option<Ty>[], St], IErr>),
   );
+};
 const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
   _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) => {
@@ -892,7 +985,7 @@ const inferAppliedAt = (
         ? (({ error: e }) => inferUnionsFirst(ctx, fnT, args, st1, e))(_v)
         : ((done) => done)(_v))(
       hasLambda(args)
-        ? inferWithLambda(ctx, fnT, args, st1, exprSpan(fn))
+        ? inferWithLambda(ctx, fn, fnT, args, st1)
         : inferCallArgs(ctx, fnT, args, [] as Option<Ty>[], st1, exprSpan(fn)),
     ),
   );
@@ -2516,18 +2609,6 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
     case "ECall": {
       const { fn, args, origin } = $match;
-      const api: InferApi = {
-        inferExpr: _curry(2, (e: Expr, st0: St) => inferExpr$(ctx, e, st0)),
-        inferMixed: _curry(3, (e: Expr, mayMix: (a: Ty) => boolean, st0: St) =>
-          inferMixed(ctx, e, mayMix, st0),
-        ),
-        unify: _curry(4, (left: Ty, right: Ty, st0: St, sp: SpanAt) =>
-          unifyAt(ctx, left, right, st0, sp),
-        ),
-        passTo: _curry(4, (argT: Ty, paramT: Ty, st0: St, sp: SpanAt) =>
-          passTo(ctx, argT, paramT, st0, sp),
-        ),
-      };
       return _Result_flatMap(
         (claimed: Option<[Ty, St]>) => {
           const $match$ = claimed;
@@ -2546,7 +2627,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
             }
           }
         },
-        runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api),
+        askPlugins(ctx, fn, args, origin, st),
       );
     }
     case "EPipe": {

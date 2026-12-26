@@ -98,8 +98,8 @@ const defaultOpts: Opts = {
 };
 const emitJs: <A, B, C, D, E, F, G>(
   m: {
-    program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & C)[] } & D;
-    imports: { values: Map<string, A> } & E;
+    imports: { values: Map<string, A> } & C;
+    program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & D)[] } & E;
     keys: Map<string, string[]>;
     loaded: { src: string; stmts: Stmt[]; path: B } & F;
   } & G,
@@ -108,8 +108,8 @@ const emitJs: <A, B, C, D, E, F, G>(
   2,
   <A, B, C, D, E, F, G>(
     m: {
-      program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & C)[] } & D;
-      imports: { values: Map<string, A> } & E;
+      imports: { values: Map<string, A> } & C;
+      program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & D)[] } & E;
       keys: Map<string, string[]>;
       loaded: { src: string; stmts: Stmt[]; path: B } & F;
     } & G,
@@ -156,6 +156,7 @@ const compileGraphWith$ = (
     ? (Ok(
         map(
           (m: {
+            imports: ModuleImports;
             program: {
               stmts: Stmt[];
               types: TypeAt[];
@@ -164,7 +165,6 @@ const compileGraphWith$ = (
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
             };
-            imports: ModuleImports;
             keys: Map<string, string[]>;
             loaded: Loaded;
             published: Published;

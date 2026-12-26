@@ -36,6 +36,28 @@ test("a host inferCall plugin types calls the core cannot", () => {
   if (res._tag === "Ok") expect(res.value).toContain('magic("x")');
 });
 
+test("a plugin that refuses a call in a pipe has the last word (ADR 0324)", () => {
+  const src = `type O = { a?: number }
+let pick = (f, os) => Array.map(f, os)
+let xs : [O] = [{ a: 1 }]
+export let r = xs |> pick(o => o.a)
+`;
+  const noPick = {
+    message: "no pick here",
+    start: 0,
+    end: 1,
+    help: { _tag: "None" as const },
+    suggestions: [],
+  };
+  const refusePick: CompilerInferCallHook = (fn, _args, _origin, _st) =>
+    fn._tag === "ERef" && fn.name === "pick"
+      ? { _tag: "Err", error: noPick }
+      : { _tag: "Ok", value: { _tag: "None" } };
+  expect(compileSyncWith(src, withPlugins())._tag).toBe("Ok");
+  const res = compileSyncWith(src, withPlugins([{ name: "strict", inferCall: refusePick }]));
+  expect(res._tag === "Err" && res.error[0]?.message).toBe("no pick here");
+});
+
 test("an empty plugin list opts out of the builtin JSX plugin", () => {
   const src = "export let v = <div />\n";
   expect(compileSyncWith(src, { ...withPlugins(), open: true })._tag).toBe("Ok");

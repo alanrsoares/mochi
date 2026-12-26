@@ -105,32 +105,32 @@ const xSig = (ps: WasmXPos[], r: WasmXPos): WasmSig => {
   };
 };
 const recField: <A, B, C, D, E>(
-  tys: { names: Map<number, A>; recs: Map<A, { labels: B[]; fields: C[] } & D> } & E,
+  tys: { recs: Map<A, { fields: B[]; labels: C[] } & D>; names: Map<number, A> } & E,
   r: WasmRep,
-  label: B,
-  field: C,
+  label: C,
+  field: B,
 ) => Option<[number, number]> = _curry(
   4,
   <A, B, C, D, E>(
-    tys: { names: Map<number, A>; recs: Map<A, { labels: B[]; fields: C[] } & D> } & E,
+    tys: { recs: Map<A, { fields: B[]; labels: C[] } & D>; names: Map<number, A> } & E,
     r: WasmRep,
-    label: B,
-    field: C,
+    label: C,
+    field: B,
   ) => {
     const $match = r;
     switch ($match._tag) {
       case "RRef": {
         const { base: i } = $match;
         return _Option_flatMap(
-          (rec: { labels: B[]; fields: C[] } & D) =>
+          (rec: { fields: B[]; labels: C[] } & D) =>
             _Option_map(
-              (jl: [number, B]) => {
+              (jl: [number, C]) => {
                 const [j, ,] = jl;
                 return _tuple(i, j);
               },
-              _Array_find((jl: [number, B]) => {
+              _Array_find((jl: [number, C]) => {
                 const [j, l] = jl;
-                return eq(l, label) && eq(_Array_get(j, rec.fields), Some(field) as Option<C>);
+                return eq(l, label) && eq(_Array_get(j, rec.fields), Some(field) as Option<B>);
               }, indexed(rec.labels)),
             ),
           _Option_flatMap((k: A) => _Map_get(k, tys.recs), _Map_get(i, tys.names)),
@@ -146,14 +146,14 @@ const inlineOp: <A, B, C>(
   modName: string,
   ps: WasmXPos[],
   r: WasmXPos,
-  tys: { names: Map<number, A>; recs: Map<A, { labels: string[]; fields: WasmRep[] } & B> } & C,
+  tys: { recs: Map<A, { fields: WasmRep[]; labels: string[] } & B>; names: Map<number, A> } & C,
 ) => Option<number[]> = _curry(
   4,
   <A, B, C>(
     modName: string,
     ps: WasmXPos[],
     r: WasmXPos,
-    tys: { names: Map<number, A>; recs: Map<A, { labels: string[]; fields: WasmRep[] } & B> } & C,
+    tys: { recs: Map<A, { fields: WasmRep[]; labels: string[] } & B>; names: Map<number, A> } & C,
   ) => {
     const $match = _tuple(conventionOf(modName), ps, r);
     if (
@@ -677,7 +677,7 @@ export const externsOf: <A, B, C, D, E>(
   low: {
     items: ({ stmt: Stmt } & A)[];
     declEnv: Map<string, Scheme>;
-    lib: { stmts: Stmt[]; env: Map<string, Scheme> } & B;
+    lib: { env: Map<string, Scheme>; stmts: Stmt[] } & B;
   } & C,
   tys: {
     bases: Map<string, number>;
@@ -709,7 +709,7 @@ export const externsOf: <A, B, C, D, E>(
     low: {
       items: ({ stmt: Stmt } & A)[];
       declEnv: Map<string, Scheme>;
-      lib: { stmts: Stmt[]; env: Map<string, Scheme> } & B;
+      lib: { env: Map<string, Scheme>; stmts: Stmt[] } & B;
     } & C,
     tys: {
       bases: Map<string, number>;
@@ -989,24 +989,24 @@ export const externsOf: <A, B, C, D, E>(
  * The imported functions, and the imported values, which are globals. Each
  * comes with its extern's name.
  */
-export const externImports: <A, B, C>(xs: ({ imp: Option<A>; name: B } & C)[]) => [B, A][] = <
+export const externImports: <A, B, C>(xs: ({ name: A; imp: Option<B> } & C)[]) => [A, B][] = <
   A,
   B,
   C,
 >(
-  xs: ({ imp: Option<A>; name: B } & C)[],
+  xs: ({ name: A; imp: Option<B> } & C)[],
 ) =>
   _Array_flatMap(
-    (x: { imp: Option<A>; name: B } & C) =>
-      _Option_mapOr([] as [B, A][], (i: A) => [_tuple(x.name, i)], x.imp),
+    (x: { name: A; imp: Option<B> } & C) =>
+      _Option_mapOr([] as [A, B][], (i: B) => [_tuple(x.name, i)], x.imp),
     xs,
   );
-export const externVals: <A, B, C>(xs: ({ val: Option<A>; name: B } & C)[]) => [B, A][] = <A, B, C>(
-  xs: ({ val: Option<A>; name: B } & C)[],
+export const externVals: <A, B, C>(xs: ({ name: A; val: Option<B> } & C)[]) => [A, B][] = <A, B, C>(
+  xs: ({ name: A; val: Option<B> } & C)[],
 ) =>
   _Array_flatMap(
-    (x: { val: Option<A>; name: B } & C) =>
-      _Option_mapOr([] as [B, A][], (v: A) => [_tuple(x.name, v)], x.val),
+    (x: { name: A; val: Option<B> } & C) =>
+      _Option_mapOr([] as [A, B][], (v: B) => [_tuple(x.name, v)], x.val),
     xs,
   );
 const placeOf: <A, B>(name: A, first: number, entries: [A, B][]) => Option<number> = _curry(
@@ -1032,28 +1032,28 @@ const hostFn = (given: number, bnd: WasmBnd): number[] =>
  */
 export const externCalls: <A, B, C, E>(
   xs: ({
-    imp: Option<A>;
-    name: B;
+    name: A;
+    imp: Option<B>;
     val: Option<C>;
     result: WasmXPos;
-    params: WasmXPos[];
     callbacks: number[];
+    params: WasmXPos[];
     field: Option<string>;
     op: number[];
   } & E)[],
   bnd: WasmBnd,
   firstFn: number,
   firstGlobal: number,
-) => Map<B, WasmExtern> = _curry(
+) => Map<A, WasmExtern> = _curry(
   4,
   <A, B, C, E>(
     xs: ({
-      imp: Option<A>;
-      name: B;
+      name: A;
+      imp: Option<B>;
       val: Option<C>;
       result: WasmXPos;
-      params: WasmXPos[];
       callbacks: number[];
+      params: WasmXPos[];
       field: Option<string>;
       op: number[];
     } & E)[],
@@ -1067,13 +1067,13 @@ export const externCalls: <A, B, C, E>(
       map(
         (
           x: {
-            name: B;
+            name: A;
             result: WasmXPos;
-            params: WasmXPos[];
             callbacks: number[];
+            params: WasmXPos[];
             field: Option<string>;
             op: number[];
-            imp: Option<A>;
+            imp: Option<B>;
             val: Option<C>;
           } & E,
         ) => {

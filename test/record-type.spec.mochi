@@ -223,6 +223,18 @@ testEach("a lambda with an error inside is read again with its type (ADR 0324)",
     )
   ))
 
+testEach("a call reads its arguments in the order of the text (ADR 0324)", [
+  "second(_ => use(o), o.a)",
+  "o.a |> second(_ => use(o))"
+], body =>
+  assertEq(
+    None,
+    valueOf(
+      "x",
+      "type O = { a?: number }\nlet use = (o: O) => ()\nlet second = (f, x) => x\nlet read = o => ${body}\nlet x = read({})"
+    )
+  ))
+
 test("a long chain of lambdas without types is read once (ADR 0324)", () =>
   let chain = wrap =>
     Array.reduce((inner, _) => wrap(inner), "xs", Array.range(0, 16)) in
