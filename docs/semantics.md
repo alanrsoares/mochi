@@ -241,6 +241,9 @@ contains agree with the JS backend") and
   order by UTF-16 code units, so `"\u{1F600}"` is before `"\uFFFF"`.
   `compare` with `NaN` is `0`, and `0` and `-0` compare equal. `false` is
   before `true`.
+- `compare` on a number and a string of one mixed union has no fixed order: `"2" < 3`, `3 < "10"` and
+  `"10" < "2"`. Do not depend on the result of `Array.sort` on such an array: it can change with the order of
+  the elements, and between JS and wasm.
 - `compare` on records, tuples, variants and arrays is structural
   ([ADR 0193](adr/0193-wasm-structural-compare-and-sort.md)). A record
   compares its fields by label, in code-unit order. A tuple compares its
