@@ -1,6 +1,13 @@
 A Mochi file can be one module in a TypeScript project. The TypeScript side sees normal functions with exact types.
 
-The `@mochi-lang/*` packages are not on npm yet. Until they are, this setup works for an app inside the Mochi repository, such as [this documentation site](https://github.com/alanrsoares/mochi/tree/main/apps/docs). In another project, commit the output of `mochi build` or `mochi ts`.
+Add the packages to the project. They need [Bun](https://bun.sh):
+
+```bash
+bun add @mochi-lang/bun
+bun add -d @mochi-lang/cli @mochi-lang/test @mochi-lang/vite-plugin
+```
+
+With Vite, start it as `bunx --bun vite`. A project that does not use Bun can commit the output of `mochi build`.
 
 ## What TypeScript sees
 
@@ -41,7 +48,7 @@ export declare const cheapest: (items: Item[]) => Option<Item>;
 Write a declaration beside each module:
 
 ```bash
-bun run mochi dts --write src
+bunx mochi dts --write src
 ```
 
 Let TypeScript read them, in `tsconfig.json`:

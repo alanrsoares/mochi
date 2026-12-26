@@ -14,7 +14,7 @@ export let label = (shape: Shape) => "area ${show(area(shape))}"
 ```
 
 ```bash
-bun run mochi build --emit=wasm area.mochi
+bunx mochi build --emit=wasm area.mochi
 ```
 
 This writes `area.wasm`. Add `--watch` to build again after each change.

@@ -29,7 +29,7 @@ This site is an example. Its pages are written in Mochi and use Preact and Tailw
 
 ## Before you use it
 
-Mochi is a pre-release. The syntax can change, and the packages are not on npm yet. The compiler is a binary that you download, or a clone of the repository. See the [quick start](quick-start).
+Mochi is a pre-release. The syntax can change. The packages are on npm and need [Bun](https://bun.sh). See the [quick start](quick-start).
 
 ## How to read this manual
 

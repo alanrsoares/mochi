@@ -83,8 +83,8 @@ npm drops a trusted publisher that publishes nothing within 2 days, so do this j
 
 ## Mochi in a Bun TypeScript codebase
 
-The `@mochi-lang/*` packages are not on npm yet, so this setup works only for apps inside
-this repo's workspace.
+`mochi init <folder>` makes a project with this setup. In a project that exists, add
+`@mochi-lang/bun`, `@mochi-lang/cli` and `@mochi-lang/test`.
 
 Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
 

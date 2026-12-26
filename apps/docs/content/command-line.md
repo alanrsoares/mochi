@@ -1,4 +1,4 @@
-Run the commands from the root of the repository with `bun run mochi`.
+In a project that has `@mochi-lang/cli`, run the commands with `bunx mochi`. Without a project, `bunx @mochi-lang/cli` does the same.
 
 | Command | What it does |
 |---|---|
