@@ -357,6 +357,7 @@ What else was on the table and why not.
 | [0323](0323-an-optional-field-can-be-absent-inside-a-type.md) | An optional field can be absent inside a type | Accepted |
 | [0324](0324-a-lambda-learns-its-parameter-from-its-place.md) | A lambda learns its parameter from its place | Accepted |
 | [0325](0325-a-literal-takes-the-type-of-its-place.md) | A literal takes the type of its place | Accepted |
+| [0328](0328-compare-orders-the-kinds-of-values.md) | `compare` orders the kinds of values | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

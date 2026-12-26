@@ -59,3 +59,24 @@ test("structural ordering laws hold for finite records and variants", () => {
     );
   }
 });
+
+// Each kind of value that a mixed union can hold (ADR 0328).
+const mixedFixture = fc.oneof(
+  fc.integer(),
+  fc.boolean(),
+  fc.constantFrom("2", "10", "", "x", "true"),
+  fc.array(fc.integer(), { maxLength: 2 }),
+  rowFixture,
+  variantFixture,
+);
+
+test("compare is a total order on values of different kinds", () => {
+  fc.assert(
+    fc.property(mixedFixture, mixedFixture, mixedFixture, (a, b, c) => {
+      expect(compare(a, b) === 0).toBe(eq(a, b));
+      expect(Math.sign(compare(a, b)) + Math.sign(compare(b, a))).toBe(0);
+      if (compare(a, b) <= 0 && compare(b, c) <= 0) expect(compare(a, c)).toBeLessThanOrEqual(0);
+    }),
+    { numRuns: 2000 },
+  );
+});

@@ -391,7 +391,10 @@ export const _compare: (a: unknown, b: unknown) => number = (x: any, y: any) => 
   // distinct from each other and from populated values (ADR 0145).
   if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
   if (x === null || y === null) return x === null ? -1 : 1;
-  const t = typeof x;
+  // `"10" < "2"`, `"2" < 3` and `3 < "10"`: values of two kinds need an order of the kinds (ADR 0328).
+  const t = typeof x,
+    u = typeof y;
+  if (t !== u) return t < u ? -1 : 1;
   if (t === "number" || t === "string" || t === "boolean") return x < y ? -1 : x > y ? 1 : 0;
   if (Array.isArray(x) && Array.isArray(y)) {
     const n = Math.min(x.length, y.length);

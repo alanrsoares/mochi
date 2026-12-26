@@ -3871,7 +3871,8 @@ describe("mixed unions (ADR 0217)", () => {
     [
       "== and compare on a record that holds a mixed union",
       `type R = { v: number | string }\nlet a: R = { v: 1 }\nlet b: R = { v: "x" }\nexport let out = () => (a == a ? 10 : 0) + (a == b ? 100 : 0) + compare(a, b)`,
-      10,
+      // `1` is before `"x"` (ADR 0328).
+      9,
     ],
     [
       "show as a value on a mixed union",
@@ -3915,6 +3916,11 @@ describe("mixed unions (ADR 0217)", () => {
         [-0, 1, 2],
         ["1", "x"],
       ],
+    ],
+    [
+      "a sort in each order of the elements (ADR 0328)",
+      `let a: number | string = 3\nlet b: number | string = "2"\nlet c: number | string = "10"\nlet out = [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]] |> map(xs => Array.sort(xs))`,
+      Array.from({ length: 6 }, () => [3, "10", "2"]),
     ],
     [
       "a string pattern",
