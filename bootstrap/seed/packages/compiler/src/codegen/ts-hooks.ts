@@ -17,6 +17,7 @@ import {
   None,
   Some,
   _Array_every,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_range,
@@ -29,7 +30,9 @@ import {
   _Option_exists,
   _Option_flatMap,
   _Option_map,
+  _Option_mapOr,
   _Option_match,
+  _Option_unwrapOr,
   _Set_has,
   _Set_toArray,
   _Set_union,
@@ -39,6 +42,7 @@ import {
   _setAdd,
   _tuple,
   concat,
+  eq,
   length,
   map,
   reduce,
@@ -112,12 +116,40 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
   },
 );
 /**
+ * The function that a lambda of type `t` is: a union can have one as a member.
+ */
+const fnOf: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members: ms } = $match;
+      return _Option_unwrapOr(
+        t,
+        _Array_find((m: Ty) => {
+          const $match$ = m;
+          switch ($match$._tag) {
+            case "TyFn": {
+              return true;
+            }
+            default: {
+              return false;
+            }
+          }
+        }, ms),
+      );
+    }
+    default: {
+      return t;
+    }
+  }
+};
+/**
  * One annotation for each of a lambda's `arity` parameters.
  */
 const paramTypes: <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) => Option<A>[] = _curry(
   3,
   <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) => {
-    const [args, _ret] = takeArrows(t, arity);
+    const [args, _ret] = takeArrows(fnOf(t), arity);
     return map((i: number) => _Option_flatMap(textOf, _Array_get(i, args)), _Array_range(0, arity));
   },
 );
@@ -216,6 +248,91 @@ const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
 const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
   concat(askedSpans(e), _Array_flatMap(askedSpansIn, children(e)));
 /**
+ * The type that a call to a generic function wants for each lambda it gets, by the
+ * span of the lambda. The lambda can give a narrower type, which leaves an optional
+ * field out (ADR 0323), and `tsc` would take that one for the function's variable.
+ */
+const wantedIn = (
+  e: Expr,
+  typeAt: Map<string, Ty>,
+  isGeneric: (a: string) => boolean,
+): [string, Ty][] => {
+  const here: [string, Ty][] = ((_v) =>
+    _v._tag === "ECall" &&
+    _v.fn._tag === "ERef" &&
+    (({ fn: { name, span: fnSpan }, args }) => isGeneric(name))(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      },
+    )
+      ? (({ fn: { name, span: fnSpan }, args }) =>
+          ((want: Ty[]) =>
+            _Array_flatMap(
+              (i: number) => {
+                const $match = _tuple(_Array_get(i, args), _Array_get(i, want));
+                if (
+                  $match[0]._tag === "Some" &&
+                  $match[0].value._tag === "ELambda" &&
+                  $match[1]._tag === "Some"
+                ) {
+                  const [
+                    {
+                      value: { span: sp },
+                    },
+                    { value: t },
+                  ] = $match as [
+                    Extract<[Option<Expr>, Option<Ty>][0], { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<[Option<Expr>, Option<Ty>][0], { _tag: "Some" }>["value"],
+                        { _tag: "ELambda" }
+                      >;
+                    },
+                    Extract<[Option<Expr>, Option<Ty>][1], { _tag: "Some" }>,
+                  ];
+                  return [_tuple(spanKey(sp), t)];
+                }
+                return [] as [string, Ty][];
+              },
+              _Array_range(0, length(args)),
+            ))(
+            _Option_mapOr(
+              [] as Ty[],
+              (t: Ty) => {
+                const [params, _ret] = takeArrows(t, length(args));
+                return params;
+              },
+              _Map_get(spanKey(fnSpan), typeAt),
+            ),
+          ))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          },
+        )
+      : ([] as [string, Ty][]))(e);
+  return concat(
+    here,
+    _Array_flatMap((c: Expr) => wantedIn(c, typeAt, isGeneric), children(e)),
+  );
+};
+/**
+ * Whether `tsc` can narrow a union that starts with this value. A literal or a generic
+ * call can have the type of the union here, and a narrower one in `tsc`.
+ */
+const narrows: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      return false;
+    }
+    case "EField": {
+      return false;
+    }
+    default: {
+      return true;
+    }
+  }
+};
+/**
  * The TypeScript backend's options, from the results of inference. Letters go by
  * position, so one variable can have two letters in two bindings: each binding's
  * nodes keep its own map.
@@ -275,6 +392,42 @@ export const tsGenOpts: <A, B, C>(
       ),
     );
     const envAt: (a: string) => TsEnv = (key: string) => _Map_getOr(concrete, key, lettersAt);
+    const isGeneric: (a: string) => boolean = (name: string) =>
+      _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
+    const wantedAt: Map<string, Ty> = _Map_fromEntries(
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SLet": {
+            const { value } = $match;
+            return wantedIn(value, typeAt, isGeneric);
+          }
+          case "SExpr": {
+            const { value } = $match;
+            return wantedIn(value, typeAt, isGeneric);
+          }
+          default: {
+            return [] as [string, Ty][];
+          }
+        }
+      }, stmts),
+    );
+    const resultOf: (a: Ty, b: number) => Ty = (t: Ty, arity: number) => {
+      const [, ret] = takeArrows(t, arity);
+      return ret;
+    };
+    const resultAt: (a: string, b: number) => Option<string> = (key: string, arity: number) => {
+      const $match = _tuple(_Map_get(key, wantedAt), _Map_get(key, typeAt));
+      if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+        const [{ value: want }, { value: own }] = $match as [
+          Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+          Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+        ];
+        const ret: Ty = resultOf(want, arity);
+        return eq(ret, resultOf(own, arity)) ? (None as Option<string>) : nameable(ret, envAt(key));
+      }
+      return None as Option<string>;
+    };
     const spanTextAt: (a: SpanAt) => Option<string> = (sp: SpanAt) => {
       const key: string = spanKey(sp);
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
@@ -354,6 +507,7 @@ export const tsGenOpts: <A, B, C>(
               return {
                 generics: g.head,
                 params: paramTypes(g.ty, arity, (t: Ty) => Some(tsOf(t, g.env)) as Option<string>),
+                result: None as Option<string>,
               };
             }
             case "None": {
@@ -364,6 +518,7 @@ export const tsGenOpts: <A, B, C>(
                   () => [] as Option<string>[],
                   (t) => paramTypes(t, arity, (p: Ty) => nameable(p, envAt(key))),
                 ),
+                result: resultAt(key, arity),
               };
             }
             default: {
@@ -375,6 +530,25 @@ export const tsGenOpts: <A, B, C>(
       annotateEmpty: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
       annotateLetin: Some(letTypeAt) as Option<(a: SpanAt) => Option<string>>,
       annotateBind: Some(spanTextAt) as Option<(a: SpanAt) => Option<string>>,
+      annotateUnion: Some(
+        _curry(2, (nameSpan: SpanAt, value: Expr) => {
+          const key: string = spanKey(nameSpan);
+          const $match = _Map_get(key, typeAt);
+          if ($match._tag === "Some" && $match.value._tag === "TyOneOf") {
+            const {
+              value: { members: ms },
+            } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+              value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyOneOf" }>;
+            };
+            const union: Ty = Types.TyOneOf(ms);
+            return narrows(value) ||
+              !eq(_Map_get(spanKey(exprSpan(value)), typeAt), Some(union) as Option<Ty>)
+              ? nameable(union, envAt(key))
+              : (None as Option<string>);
+          }
+          return None as Option<string>;
+        }),
+      ) as Option<(a: SpanAt, b: Expr) => Option<string>>,
       annotateCall: Some((e: Expr) => {
         const $match = e;
         if (

@@ -92,7 +92,7 @@ import { paramBinds, patBinds, patternLet } from "../ast/names";
 import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
-import { hook1, hostName, tempName, throwError } from "./gen-ctx";
+import { hook1, hook2, hostName, tempName, throwError } from "./gen-ctx";
 import { collapseLambda, fillNames, genParam, paramNameSet } from "./lam-params";
 import {
   GrowAll,
@@ -226,7 +226,11 @@ const suffixOr = (name: string, ann: Option<string>): string => {
 /**
  * No annotations at all — the JS backend's shape for every lambda.
  */
-const bareParamAnnots: ParamAnnots = { generics: "", params: [] as Option<string>[] };
+const bareParamAnnots: ParamAnnots = {
+  generics: "",
+  params: [] as Option<string>[],
+  result: None as Option<string>,
+};
 const paramAnnotsFor: <A, B>(
   h: Option<(a: A, b: B) => ParamAnnots>,
   sp: A,
@@ -575,7 +579,7 @@ const genArrow$ = (
     ? genHoistedBody(ctx, fills, cbody, bound, "")
     : genLambdaBodyIn(ctx, cbody, bound, genFillDecls(ctx, fills));
   return _tuple(
-    `${annots.generics}(${_Str_join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${bodyJs}`,
+    `${annots.generics}(${_Str_join(", ", annotatedParams(cparams, annots.params, 0))})${ret === "" ? suffixOr("", annots.result) : ret} => ${bodyJs}`,
     length(cparams),
   );
 };
@@ -1399,6 +1403,7 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
         ? genLetBlock(
             ctx,
             name,
+            nameSpan,
             letTypeText(ctx, nameSpan, annot, value),
             value,
             genLoopTail(ctx, body, params),
@@ -1445,6 +1450,7 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
 const genLetBlock = (
   ctx: GCtx,
   name: string,
+  nameSpan: SpanAt,
   ann: Option<string>,
   value: Expr,
   rest: string,
@@ -1453,7 +1459,7 @@ const genLetBlock = (
     !isLambdaExpr(value) && _Set_has(name, exprRefs(ctx, value, _Set_fromArray([] as string[])));
   const first: string = hides ? tempName(ctx, "$let") : name;
   const inner: string = hides ? `{ const ${name} = ${first}; ${rest} }` : rest;
-  return `{ const ${suffixOr(first, ann)} = ${genExpr$(ctx, value)}; ${inner} }`;
+  return `{ ${genConst(first, ann, genLetValue$(ctx, nameSpan, value))} ${inner} }`;
 };
 const genDoLoopTail = (ctx: GCtx, exprs: Expr[], params: LoopParam[]): string => {
   const $match = exprs;
@@ -1783,7 +1789,11 @@ const letBlockGo = (
             body,
             _Set_add(name, seen),
             _Array_append(
-              genConst(ctx, name, letTypeText(ctx, nameSpan, annot, value), value),
+              genConst(
+                name,
+                letTypeText(ctx, nameSpan, annot, value),
+                genLetValue$(ctx, nameSpan, value),
+              ),
               decls,
             ),
             joins
@@ -1819,7 +1829,11 @@ const letBlockGo = (
               body,
               _Set_union(seen, names),
               _Array_append(
-                genConst(ctx, genParam(param), hook1(ctx.annotateLetin, exprSpan(value)), value),
+                genConst(
+                  genParam(param),
+                  hook1(ctx.annotateLetin, exprSpan(value)),
+                  genExpr$(ctx, value),
+                ),
                 decls,
               ),
               before,
@@ -1853,8 +1867,21 @@ const letTypeText: <A>(
     }
   }
 });
-const genConst = (ctx: GCtx, target: string, ann: Option<string>, value: Expr): string =>
-  `const ${suffixOr(target, ann)} = ${genExpr$(ctx, value)};`;
+const genConst = (target: string, ann: Option<string>, valueJs: string): string =>
+  `const ${suffixOr(target, ann)} = ${valueJs};`;
+const genLetValue$ = (ctx: GCtx, nameSpan: SpanAt, value: Expr): string => {
+  const js: string = genExpr$(ctx, value);
+  const cast: Option<string> = hook2(ctx.annotateUnion, nameSpan, value);
+  return castOr(_Option_isSome(cast) && isLambdaExpr(value) ? `(${js})` : js, cast);
+};
+/**
+ * The value of a `let` whose name is at `nameSpan`. Without the parentheses, `as`
+ * would go to the body of an arrow.
+ */
+export const genLetValue: _Curry<[ctx: GCtx, nameSpan: SpanAt, value: Expr], string> = _curry(
+  3,
+  genLetValue$,
+);
 const genLambdaBodyIn = (ctx: GCtx, e: Expr, bound: Set<string>, prefix: string): string => {
   const [decls, rest, seen] = letBlockLoop(ctx, e, bound, [] as string[]);
   const block: string = `${prefix}${_Str_join(" ", decls)}${length(decls) === 0 ? "" : " "}`;

@@ -34,7 +34,7 @@ import {
   runtimeImports,
   withOpAliases
 } from "./helpers.mochi"
-import { genArrow, genExpr } from "./expr.mochi"
+import { genArrow, genExpr, genLetValue } from "./expr.mochi"
 
 let exportLine = l => "export ${l}"
 
@@ -138,7 +138,7 @@ let genStmt = (ctx: Gen.GCtx, s) => switch s {
       exported
         ? "${docComment}${ctx->externText(s)}\nexport { ${name} };"
         : "${docComment}${ctx->externText(s)}"
-  | Ast.SLet(name, _, _, value, exported, doc, _) => let doExport = exported && !isInner(
+  | Ast.SLet(name, nameSpan, _, value, exported, doc, _) => let doExport = exported && !isInner(
       name
     ) in // never export destructure temps
     let docComment = ctx.docs && !isInner(name) ? jsDoc(doc) : "" in
@@ -160,7 +160,7 @@ let genStmt = (ctx: Gen.GCtx, s) => switch s {
             !exported && !Set.has(name, ctx.publicRefs)
               ? "${docComment}const ${raw} = ${arrow};"
               : "const ${raw} = ${arrow};\n${head}_curry(${show(arity)}, ${raw});"
-        | _ => "${head}${ctx->genExpr(value)};"
+        | _ => "${head}${ctx->genLetValue(nameSpan, value)};"
       }
   | Ast.SExpr(value, _) => "${ctx->genExpr(value)};"
 }
@@ -188,6 +188,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     annotateEmpty: opts.annotateEmpty,
     annotateLetin: opts.annotateLetin,
     annotateBind: opts.annotateBind,
+    annotateUnion: opts.annotateUnion,
     annotateCall: opts.annotateCall,
     guardBaseType: opts.guardBaseType,
     flattenPipe: opts.flattenPipe,

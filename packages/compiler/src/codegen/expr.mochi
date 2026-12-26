@@ -18,7 +18,7 @@ import {
 } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { ctorKeyOf, tagOf } from "../ast/ctors.mochi"
-import { hook1, hostName, tempName, throwError } from "./gen-ctx.mochi"
+import { hook1, hook2, hostName, tempName, throwError } from "./gen-ctx.mochi"
 import {
   collapseLambda,
   fillNames,
@@ -113,7 +113,11 @@ let suffixOr = (name, ann) => switch ann {
 }
 
 /// No annotations at all — the JS backend's shape for every lambda.
-let bareParamAnnots : Hooks.ParamAnnots = { generics: "", params: [] }
+let bareParamAnnots : Hooks.ParamAnnots = {
+  generics: "",
+  params: [],
+  result: None
+}
 
 let paramAnnotsFor = (h, sp, arity) => switch h {
   | None => bareParamAnnots
@@ -314,7 +318,7 @@ export let genArrow = (ctx: Gen.GCtx, params, body, sp, ret) =>
     ? ctx->genHoistedBody(fills, cbody, bound, "")
     : ctx->genLambdaBodyIn(cbody, bound, ctx->genFillDecls(fills)) in
     (
-      "${annots.generics}(${Str.join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${bodyJs}",
+      "${annots.generics}(${Str.join(", ", annotatedParams(cparams, annots.params, 0))})${ret == "" ? suffixOr("", annots.result) : ret} => ${bodyJs}",
       Array.length(cparams)
     )
 
@@ -743,6 +747,7 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
         // rebinds would otherwise redeclare the same `const`.
         ctx->genLetBlock(
           name,
+          nameSpan,
           ctx->letTypeText(nameSpan, annot, value),
           value,
           ctx->genLoopTail(body, params)
@@ -771,13 +776,13 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
 // A let-in as a block around the statements `rest`, with the ADR 0035 annotation
 // the IIFE form has. In `let b = b + 1` the value reads the outer `b`, so the
 // new `b` goes in an inner block.
-let genLetBlock = (ctx: Gen.GCtx, name, ann, value, rest) =>
+let genLetBlock = (ctx: Gen.GCtx, name, nameSpan, ann, value, rest) =>
   let hides = !isLambdaExpr(
     value
   ) && Set.has(name, ctx->exprRefs(value, Set.fromArray([]))) in
   let first = hides ? ctx->tempName("$let") : name in
   let inner = hides ? "{ const ${name} = ${first}; ${rest} }" : rest in
-    "{ const ${suffixOr(first, ann)} = ${ctx->genExpr(value)}; ${inner} }"
+    "{ ${genConst(first, ann, ctx->genLetValue(nameSpan, value))} ${inner} }"
 
 let genDoLoopTail = (ctx: Gen.GCtx, exprs, params) => switch exprs {
   | [last] => ctx->genLoopTail(last, params)
@@ -969,10 +974,10 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
           body,
           Set.add(name, seen),
           Array.append(
-            ctx->genConst(
+            genConst(
               name,
               ctx->letTypeText(nameSpan, annot, value),
-              value
+              ctx->genLetValue(nameSpan, value)
             ),
             decls
           ),
@@ -1002,10 +1007,10 @@ let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switc
               body,
               Set.union(seen, names),
               Array.append(
-                ctx->genConst(
+                genConst(
                   genParam(param),
                   hook1(ctx.annotateLetin, exprSpan(value)),
-                  value
+                  ctx->genExpr(value)
                 ),
                 decls
               ),
@@ -1025,8 +1030,15 @@ let letTypeText = (ctx: Gen.GCtx, nameSpan, annot, value) => switch hook1(ctx.an
       : None
 }
 
-let genConst = (ctx: Gen.GCtx, target, ann, value) =>
-  "const ${suffixOr(target, ann)} = ${ctx->genExpr(value)};"
+let genConst = (target, ann, valueJs) =>
+  "const ${suffixOr(target, ann)} = ${valueJs};"
+
+/// The value of a `let` whose name is at `nameSpan`. Without the parentheses, `as`
+/// would go to the body of an arrow.
+export let genLetValue = (ctx: Gen.GCtx, nameSpan, value) =>
+  let js = ctx->genExpr(value) in
+  let cast = hook2(ctx.annotateUnion, nameSpan, value) in
+    castOr(Option.isSome(cast) && isLambdaExpr(value) ? "(${js})" : js, cast)
 
 // A let-chain directly under a lambda lowers to a block body of `const`s
 // rather than nested IIFEs, so the emitted JS reads like the source instead

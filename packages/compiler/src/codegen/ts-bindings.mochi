@@ -133,8 +133,10 @@ export let bindingRender = (sc, annot, value, recs) =>
 export let bindingTsType = (sc, annot, value, recs, bindingHooks) => switch runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs)) {
   | Some(ts) => ts
   | None => let rendered = bindingRender(sc, annot, value, recs) in
-      switch value {
-        | Ast.ELambda(_, _, _) => rendered.head == ""
+      switch (value, sc.ty) {
+        | (Ast.ELambda(_, _, _), TyFn(_, _)) =>
+          // A union that has a function as a member is no arrow.
+          rendered.head == ""
             ? let (params, ret) = flatFn(sc.ty, value, rendered.env) in
               curriedFnType(params, ret)
             : "${rendered.head}${nestedFn(sc.ty, value, rendered.env)}"
@@ -142,12 +144,15 @@ export let bindingTsType = (sc, annot, value, recs, bindingHooks) => switch runB
       }
 }
 
+let isFn = t => switch t { | TyFn(_, _) => true | _ => false }
+
 /// The result annotation of a concrete function's raw twin (ADR 0149), or `None`
-/// for no twin. A recursive arrow needs it (TS7023). A generic one gets none: a
-/// written result shows `Result<unknown, E>` gaps that `_curry` hides.
+/// for no twin, as for a function in a union. A recursive arrow needs it (TS7023). A
+/// generic one gets none: a written result shows `Result<unknown, E>` gaps that `_curry`
+/// hides.
 export let rawReturnTs = (sc, annot, value, recs) =>
   let rendered = bindingRender(sc, annot, value, recs) in
-    rendered.head == ""
+    rendered.head == "" && isFn(sc.ty)
       ? let (_params, ret) = flatFn(sc.ty, value, rendered.env) in
         Some(": ${ret}")
       : None
