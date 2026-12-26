@@ -11,8 +11,8 @@
 // annotation gives importers real types; the body's own params are `any` (the
 // annotation is the contract, and the JS-backend differential tests are what
 // prove the body correct).
-import { runtimeAnnotationSync } from "@mochi/compiler/compile/sync";
-import { runtimeArity } from "@mochi/compiler/prelude";
+import { runtimeAnnotationSync } from "@mochi-lang/compiler/compile/sync";
+import { runtimeArity } from "@mochi-lang/compiler/prelude";
 
 // Builtin ctor factory types — stable (4 entries), hardcoded like infer.mochi's
 // `builtinTypeDecls` precedent rather than derived.

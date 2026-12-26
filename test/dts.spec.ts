@@ -1,6 +1,6 @@
 // TypeScript declaration emission.
 import { expect, test } from "bun:test";
-import { emitDts } from "@mochi/compiler";
+import { emitDts } from "@mochi-lang/compiler";
 import { unwrapOk } from "@onrails/result";
 
 const dts = (src: string): string => unwrapOk(emitDts(src)).trim();
@@ -25,7 +25,7 @@ let nodes = [app, child]
   expect(out).toContain('body: import("preact").VNode');
   expect(out).toContain('_Curry<[props: Props, _1: string], import("preact").VNode>');
   expect(out).toContain('const nodes: import("preact").VNode[];');
-  expect(out).toContain('import type { _Curry } from "@mochi/runtime";');
+  expect(out).toContain('import type { _Curry } from "@mochi-lang/runtime";');
   expect(out).not.toContain("body: unknown");
   expect(out).not.toMatch(/=> any|const \w+: any/);
 });
@@ -94,7 +94,7 @@ test("a concrete multi-param lambda declares a curry-compatible type (ADR 0093)"
 
 test("a .d.ts naming _Curry imports it from the runtime, not redeclares it", () => {
   expect(dts("let sum = (a, b) => add(a, b)")).toContain(
-    'import type { _Curry } from "@mochi/runtime";',
+    'import type { _Curry } from "@mochi-lang/runtime";',
   );
 });
 

@@ -8,7 +8,7 @@ import type { GlslErr } from "../glsl/glsl-state";
 import type { GlslSource, GlslStage } from "../glsl/glsl";
 import type { Published } from "./type-module";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -20,7 +20,7 @@ import {
   _tuple,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Compile from "../compile/compile";
 import { glslShader } from "../glsl/glsl";

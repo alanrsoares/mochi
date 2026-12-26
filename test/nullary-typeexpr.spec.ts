@@ -1,9 +1,9 @@
 // `() -> T` in TypeExpr / extern signatures (ADR 0014 surface + ADR 0015).
 import { expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
-import type { Stmt } from "@mochi/compiler/infer/types";
-import { lex, parse } from "@mochi/compiler/syntax";
-import { hoverAt } from "@mochi/dx/hover";
+import { compile } from "@mochi-lang/compiler";
+import type { Stmt } from "@mochi-lang/compiler/infer/types";
+import { lex, parse } from "@mochi-lang/compiler/syntax";
+import { hoverAt } from "@mochi-lang/dx/hover";
 import { isOk, unwrapOk } from "@onrails/result";
 
 type Lexed = { _tag: "Ok"; value: unknown } | { _tag: "Err"; error: unknown };

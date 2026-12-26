@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { definitionAt, highlightsAt, prepareRenameAt, referencesAt } from "@mochi/dx/nav";
-import { pos } from "@mochi/test-support";
+import { definitionAt, highlightsAt, prepareRenameAt, referencesAt } from "@mochi-lang/dx/nav";
+import { pos } from "@mochi-lang/test-support";
 
 test("definitionAt on p.x jumps to the record-alias field", () => {
   const src = "type Point = { x: number, y: number }\nlet p = { x: 1, y: 2 }\nlet d = p.x";

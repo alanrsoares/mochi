@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/compiler",
+  "name": "@mochi-lang/compiler",
   "version": "0.1.0",
+  "description": "The compiler of Mochi, a small functional language with full type inference, to JavaScript, TypeScript, WebAssembly and GLSL.",
   "private": true,
   "type": "module",
   "exports": {
@@ -32,6 +33,6 @@
     "@onrails/result": "^0.4.2"
   },
   "devDependencies": {
-    "@mochi/test-support": "workspace:*"
+    "@mochi-lang/test-support": "workspace:*"
   }
 }

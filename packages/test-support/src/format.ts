@@ -1,4 +1,4 @@
-import { format } from "@mochi/dx/format";
+import { format } from "@mochi-lang/dx/format";
 import { unwrapOk } from "@onrails/result";
 
 /** Format source, unwrapping the railway. */

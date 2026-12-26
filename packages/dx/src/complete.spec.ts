@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { completeAt, moduleCompleteAt } from "@mochi/dx/complete";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import { completeAt, moduleCompleteAt } from "@mochi-lang/dx/complete";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 
 test("Task. lists prelude namespace members", () => {
   const src = "let x = Task.";

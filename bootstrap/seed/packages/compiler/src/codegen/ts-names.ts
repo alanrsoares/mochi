@@ -1,7 +1,7 @@
 import type { Ctor, Stmt } from "../ast/ast";
 import type { Row, Ty } from "../infer/types";
 
-import type { Result } from "@mochi/compiler/runtime";
+import type { Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -37,7 +37,7 @@ import {
   filter,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";

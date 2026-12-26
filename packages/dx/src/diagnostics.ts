@@ -6,8 +6,8 @@
  * wire-shaped DTO only (ADR 0003).
  */
 import { resolve } from "node:path";
-import { type Diagnostic, diagnosticFromSeed } from "@mochi/compiler/errors";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
+import { type Diagnostic, diagnosticFromSeed } from "@mochi-lang/compiler/errors";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
 import {
   type CompilerDiagnostic,
   type CompilerRecoveryGraphCache,
@@ -15,10 +15,10 @@ import {
   checkSync,
   decodeModulePath,
   resolveImport,
-} from "@mochi/compiler/graph";
-import { unusedBindings } from "@mochi/compiler/query";
-import { lineCol } from "@mochi/compiler/span";
-import { parseProgram } from "@mochi/compiler/syntax";
+} from "@mochi-lang/compiler/graph";
+import { unusedBindings } from "@mochi-lang/compiler/query";
+import { lineCol } from "@mochi-lang/compiler/span";
+import { parseProgram } from "@mochi-lang/compiler/syntax";
 
 /** 0-based line/character — matches the LSP `Position` shape. */
 export type Position = { line: number; character: number };

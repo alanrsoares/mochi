@@ -1,4 +1,4 @@
-import { ok, test } from "@mochi/test"
+import { ok, test } from "@mochi-lang/test"
 import { Ate, Gust, soundsOf } from "./sound.mochi"
 
 test("each gust in a row is stronger", () => {

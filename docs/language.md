@@ -44,7 +44,7 @@ so they give an error for `shader`.
 `vertexShader(corner)` is the text of a vertex shader
 ([ADR 0291](adr/0291-a-vertex-shader-is-a-function-to-a-record.md)). The function takes the uniforms
 and a `VertexAt`, the numbers `vertex` and `instance`. It gives a record with `position: Vec4`, and
-each other field is a varying. `shaderProgram(gl, vertex, text)` in `@mochi/web/webgl` makes a
+each other field is a varying. `shaderProgram(gl, vertex, text)` in `@mochi-lang/web/webgl` makes a
 program from the two shaders, which take the same uniforms. The program has `setUniforms`. It takes only a record of the type `Uniforms`, and fills the missing
 items of an array with zeros.
 

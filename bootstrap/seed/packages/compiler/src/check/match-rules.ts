@@ -7,7 +7,7 @@ import type { StrDomain } from "./usefulness";
 export type CErr = { message: string; start: number; end: number };
 export type SeqCheck = { _tag: "SeqNotSeq" } | { _tag: "SeqTotal" } | { _tag: "SeqFail"; e: PErr };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -64,7 +64,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, patSpan } from "../ast/spans";

@@ -27,7 +27,7 @@ const emitted = (src: string): string => {
   return [
     show(compileSyncWith(src, defaultOptions)),
     show(compileSyncWith(src, { ...open, runtime: false })),
-    show(compileTsSyncWith(src, "@mochi/runtime", open)),
+    show(compileTsSyncWith(src, "@mochi-lang/runtime", open)),
   ]
     .join("\n")
     .replaceAll("\\n", "\n");

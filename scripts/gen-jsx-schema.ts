@@ -1,7 +1,7 @@
 // Generate `packages/compiler/src/extensions/plugins/jsx-schema.gen.mochi` — the
 // self-hosted plugin's view of the intrinsic JSX element schema (ADR 0097). The
 // SOURCE OF TRUTH is `packages/compiler/src/extensions/plugins/jsx-schema.ts`,
-// which `@mochi/dx` reads directly.
+// which `@mochi-lang/dx` reads directly.
 //
 // The tables are Mochi data in the compiler graph, like the prelude tables
 // (ADR 0205): an extern would keep the graph off the wasm backend.
@@ -13,7 +13,7 @@
 // Regenerate with `bun run gen:jsx-schema`; `--check` verifies the checked-in
 // file matches (also guarded by `test/jsx-schema.spec.ts`).
 
-import { format } from "@mochi/dx/format";
+import { format } from "@mochi-lang/dx/format";
 import { isErr, unwrapOk } from "@onrails/result";
 import {
   type ElementSchema,

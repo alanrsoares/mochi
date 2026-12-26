@@ -7,7 +7,7 @@ import type { SpanAt } from "../infer/types";
  */
 export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -18,7 +18,7 @@ import {
   _Str_startsWith,
   _curry,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { lex } from "../lexer/lexer";

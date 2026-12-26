@@ -11,15 +11,15 @@ import {
   setMasterVolume,
   Tone,
   Wind
-} from "@mochi/web/audio"
+} from "@mochi-lang/web/audio"
 import {
   canvasById,
   context2d,
   setFillStyle,
   shownWidth
-} from "@mochi/web/canvas"
-import { Cell, cell, change, write } from "@mochi/web/cell"
-import { copyText } from "@mochi/web/clipboard"
+} from "@mochi-lang/web/canvas"
+import { Cell, cell, change, write } from "@mochi-lang/web/cell"
+import { copyText } from "@mochi-lang/web/clipboard"
 import {
   codeOf,
   document,
@@ -33,12 +33,12 @@ import {
   setTextContent,
   textContent,
   window
-} from "@mochi/web/dom"
-import { gamepads, isDown } from "@mochi/web/gamepad"
-import { urlParam } from "@mochi/web/location"
-import { mediaMatches, onMediaChange } from "@mochi/web/media"
-import { storedText } from "@mochi/web/storage"
-import { after, every, everyFrame } from "@mochi/web/time"
+} from "@mochi-lang/web/dom"
+import { gamepads, isDown } from "@mochi-lang/web/gamepad"
+import { urlParam } from "@mochi-lang/web/location"
+import { mediaMatches, onMediaChange } from "@mochi-lang/web/media"
+import { storedText } from "@mochi-lang/web/storage"
+import { after, every, everyFrame } from "@mochi-lang/web/time"
 import {
   compileProgram,
   newTable,
@@ -48,7 +48,7 @@ import {
   useProgram,
   Vec2,
   Vec3s
-} from "@mochi/web/webgl"
+} from "@mochi-lang/web/webgl"
 import { glow } from "./glow.mochi"
 
 let log : Cell<[string]> = cell([])

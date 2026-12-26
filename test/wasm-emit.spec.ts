@@ -4,10 +4,15 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { buildWasmCached, buildWasmWith, emptyWasmCache } from "@mochi/compiler/module";
-import { newImports, wasmImports, wasmImportsSource, wasmModule } from "@mochi/compiler/wasm/host";
-import { compileAndEval, repoPath } from "@mochi/test-support";
+import { compileWasmSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { buildWasmCached, buildWasmWith, emptyWasmCache } from "@mochi-lang/compiler/module";
+import {
+  newImports,
+  wasmImports,
+  wasmImportsSource,
+  wasmModule,
+} from "@mochi-lang/compiler/wasm/host";
+import { compileAndEval, repoPath } from "@mochi-lang/test-support";
 import { match } from "@onrails/pattern";
 import fc from "fast-check";
 

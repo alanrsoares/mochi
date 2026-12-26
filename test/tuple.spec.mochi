@@ -1,6 +1,6 @@
 // Tuples `(a, b)`: values, patterns, `((a, b)) =>` parameters and
 // `let (a, b) = v in body` (ADR 0011, 0025, 0083).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

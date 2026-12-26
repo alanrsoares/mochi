@@ -1,4 +1,4 @@
-import { assertEq, testEach } from "@mochi/test"
+import { assertEq, testEach } from "@mochi-lang/test"
 import * as Ast from "../../ast/ast.mochi"
 import { inferProgram } from "../../infer/infer.mochi"
 import { noImports } from "../../infer/initial-env.mochi"

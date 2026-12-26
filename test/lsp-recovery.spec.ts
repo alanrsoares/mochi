@@ -9,10 +9,10 @@
  * would be a silent lie. `diagnostics` therefore still reports every error.
  */
 import { expect, test } from "bun:test";
-import { completeAt } from "@mochi/dx/complete";
-import { diagnostics } from "@mochi/dx/diagnostics";
-import { hoverAt } from "@mochi/dx/hover";
-import { definitionAt, documentSymbolsAt } from "@mochi/dx/nav";
+import { completeAt } from "@mochi-lang/dx/complete";
+import { diagnostics } from "@mochi-lang/dx/diagnostics";
+import { hoverAt } from "@mochi-lang/dx/hover";
+import { definitionAt, documentSymbolsAt } from "@mochi-lang/dx/nav";
 
 /** Two unparsable regions (`)` and `*` in expression position) around intact decls. */
 const SRC = 'let x = )\nlet greeting = "hello"\nlet z = *\nlet n = 1 + 2\nlet m = n + 3\n';

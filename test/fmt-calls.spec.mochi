@@ -2,7 +2,7 @@
 // knows the arity of `f` (ADR 0065), and drops the lambda from
 // `x => f(a, x)` when `f` is a builtin (ADR 0091). It knows no types and no
 // scopes, so it leaves any other callee as it is.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { formatted, has, isFormatted, valueOf } from "./support.mochi"
 
 let join2 = "let join2 = a => b => a\n"

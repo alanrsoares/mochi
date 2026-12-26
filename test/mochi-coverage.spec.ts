@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { preludeJsDefs } from "@mochi/compiler/prelude";
+import { preludeJsDefs } from "@mochi-lang/compiler/prelude";
 import { bootstrapMochiCoverage, preambleLineCount } from "../scripts/mochi-coverage";
 
 describe("preambleLineCount", () => {

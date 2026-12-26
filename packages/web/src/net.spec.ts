@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { buildWasmWith } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { buildWasmWith } from "@mochi-lang/compiler/module";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 // The exports of `net.mochi`.
 type Net = {

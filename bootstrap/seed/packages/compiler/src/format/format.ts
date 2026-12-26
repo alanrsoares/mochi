@@ -5,7 +5,7 @@ import type { SpanAt } from "../infer/types";
 import type { FormatHooks } from "./format-api";
 import type { FmtCtx } from "./print-expr";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -38,7 +38,7 @@ import {
   lt,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { children, stmtExprs } from "../ast/walk";

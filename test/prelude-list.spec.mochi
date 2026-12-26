@@ -1,6 +1,6 @@
 // The unqualified prelude functions: map, filter, reduce, length, compose,
 // always, identity and capitalize.
-import { assertEq, test } from "@mochi/test"
+import { assertEq, test } from "@mochi-lang/test"
 import { typeOf } from "./support.mochi"
 
 let double = x => x * 2

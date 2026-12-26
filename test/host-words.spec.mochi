@@ -1,5 +1,5 @@
 // The words before a host: `nullable`, `try`, `meta` and `lazy` (ADR 0278).
-import { assertEq, test, testEach, testTask } from "@mochi/test"
+import { assertEq, test, testEach, testTask } from "@mochi-lang/test"
 import { errorOf, formatted, has, js, ts, typeOf } from "./support.mochi"
 
 extern type Url

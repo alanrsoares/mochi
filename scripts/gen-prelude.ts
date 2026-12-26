@@ -15,7 +15,7 @@
 // differential test does) so the embedded data can never drift from the shape
 // the bootstrap inferrer expects.
 
-import { compileSync } from "@mochi/compiler/compile/sync";
+import { compileSync } from "@mochi-lang/compiler/compile/sync";
 import {
   namespaceRuntime,
   preludeEnv,
@@ -23,9 +23,9 @@ import {
   preludeNamespaces,
   runtimeArity,
   runtimeDeps,
-} from "@mochi/compiler/prelude";
-import type { Row, Type } from "@mochi/compiler/types";
-import { format } from "@mochi/dx/format";
+} from "@mochi-lang/compiler/prelude";
+import type { Row, Type } from "@mochi-lang/compiler/types";
+import { format } from "@mochi-lang/dx/format";
 import { match } from "@onrails/pattern";
 import { isErr, unwrapOk } from "@onrails/result";
 import { repoPath, syncGeneratedFile } from "./lib";

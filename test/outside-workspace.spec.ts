@@ -5,34 +5,34 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repoPath } from "@mochi/test-support";
+import { repoPath } from "@mochi-lang/test-support";
 
 // Each test starts a process, which is slow on a loaded CI runner.
 setDefaultTimeout(60_000);
 
 const LINKS: Record<string, string> = {
-  "@mochi/bun": "packages/bun",
-  "@mochi/compiler": "packages/compiler",
-  "@mochi/json": "packages/json",
-  "@mochi/test": "packages/test",
-  "@mochi/vite-plugin": "packages/vite-plugin",
+  "@mochi-lang/bun": "packages/bun",
+  "@mochi-lang/compiler": "packages/compiler",
+  "@mochi-lang/json": "packages/json",
+  "@mochi-lang/test": "packages/test",
+  "@mochi-lang/vite-plugin": "packages/vite-plugin",
   vite: "packages/vite-plugin/node_modules/vite",
 };
 
 const FILES: Record<string, string> = {
   "package.json": '{"type":"module"}',
-  "bunfig.toml": '[loader]\n".mochi" = "js"\n\n[test]\npreload = ["@mochi/test/preload"]\n',
+  "bunfig.toml": '[loader]\n".mochi" = "js"\n\n[test]\npreload = ["@mochi-lang/test/preload"]\n',
   "area.mochi": "export let area = (w: number, h: number) => w * h\n",
   "main.mochi": `import { area } from "./area.mochi"
-import { parse } from "@mochi/json"
+import { parse } from "@mochi-lang/json"
 export let total = [1, 2, 3] |> map(n => area(n, 2)) |> Array.reduce((a, b) => a + b, 0)
 export let bad = parse("{") |> Result.isErr
 `,
-  "main.spec.mochi": `import { assertEq, test } from "@mochi/test"
+  "main.spec.mochi": `import { assertEq, test } from "@mochi-lang/test"
 import { bad, total } from "./main.mochi"
 test("the total", () => assertEq((total, bad), (12, true)))
 `,
-  "vite.config.js": `import { mochiPlugin } from "@mochi/vite-plugin"
+  "vite.config.js": `import { mochiPlugin } from "@mochi-lang/vite-plugin"
 export default {
   plugins: [mochiPlugin()],
   logLevel: "error",

@@ -9,7 +9,7 @@ import {
   oneof,
   test,
   testEach
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import { errorOf, formatted, has, js, ts } from "./support.mochi"
 
 // The children that `h` gets for `<p>…</p>`, as JS.

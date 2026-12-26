@@ -1,6 +1,6 @@
 // Nested patterns: `Sm(Sm(n))`, `B((a, b))`, constructors inside tuples and
 // arrays (ADR 0012), and the coverage they leave (ADR 0066).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, formatted, has } from "./support.mochi"
 
 type Opt =

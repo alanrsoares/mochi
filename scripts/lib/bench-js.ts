@@ -2,7 +2,7 @@
 // `scripts/bench-runtime-comparison.ts` (recorded runs), `bun run bench js` and
 // the CodSpeed Node job. Runtime-neutral, like `bench-suites.ts`.
 // Order: the README chart and tables list the workloads as they stand here.
-import { compileJs } from "@mochi/test-support";
+import { compileJs } from "@mochi-lang/test-support";
 import type { BenchCase } from "./bench-suites";
 
 export type JsWorkload = {

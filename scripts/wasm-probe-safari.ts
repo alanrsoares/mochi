@@ -13,8 +13,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { compileWasmSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 const { values: args } = parseArgs({
   options: {

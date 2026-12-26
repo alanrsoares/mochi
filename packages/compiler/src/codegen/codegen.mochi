@@ -280,7 +280,7 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     "${header}${helpers}${body}\n"
 
 /// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi/runtime"` line. `opts` are the options that the module
+/// `import { … } from "@mochi-lang/runtime"` line. `opts` are the options that the module
 /// is emitted with: the two must rewrite the same folds, and give each match the
 /// same form.
 export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts) =>

@@ -1,6 +1,6 @@
 // A module may declare `Option` or `Result` again. The prelude makes and reads
 // values of these types, so the shape must be the builtin's (ADR 0257).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, lacks, ts, valueOf } from "./support.mochi"
 
 let get = "Map.get(\"a\", #{ \"a\": 1 })"

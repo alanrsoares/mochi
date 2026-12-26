@@ -3,11 +3,11 @@
 All tooling is driven from the compiler itself — the LSP, formatter, and `.d.ts`
 generator are surfaces over the same passes, not separate reimplementations.
 
-Package boundary ([ADR 0048](adr/0048-core-dx-package-boundary.md)): **`@mochi/compiler`**
-provides the self-hosted core's host façades and foundation (`packages/compiler`); **`@mochi/dx`** owns format + IDE
-queries; **`@mochi/cli`** composes compiler + DX for the `mochi` binary; **`@mochi/codemod`**
-runs parse → transform → format over `.mochi` globs; **`@mochi/lsp`** is the protocol adapter;
-**`@mochi/vite-plugin`** is the Vite transform; an import with `?wasm` gives the module as
+Package boundary ([ADR 0048](adr/0048-core-dx-package-boundary.md)): **`@mochi-lang/compiler`**
+provides the self-hosted core's host façades and foundation (`packages/compiler`); **`@mochi-lang/dx`** owns format + IDE
+queries; **`@mochi-lang/cli`** composes compiler + DX for the `mochi` binary; **`@mochi-lang/codemod`**
+runs parse → transform → format over `.mochi` globs; **`@mochi-lang/lsp`** is the protocol adapter;
+**`@mochi-lang/vite-plugin`** is the Vite transform; an import with `?wasm` gives the module as
 WebAssembly ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)). Core must not import DX.
 
 ## CLI
@@ -44,7 +44,7 @@ paths ([ADR 0148](adr/0148-format-emitted-output-at-host-boundaries.md)).
 
 A codemod transform module exports `(prog, ctx) => prog`, where `prog` is the bootstrap
 parser's `readonly Stmt[]` ([ADR 0109](adr/0109-bootstrap-ast-is-the-public-ast.md)).
-`mapProgramExprs` from `@mochi/codemod` maps every expression. Output goes through the
+`mapProgramExprs` from `@mochi-lang/codemod` maps every expression. Output goes through the
 bootstrap formatter, so comments, JSX, and unparsable regions come back as written.
 
 ## Releases
@@ -60,18 +60,36 @@ The workflow stops if the tag and the version differ. To test the binaries local
 `bun scripts/build-release.ts --outdir=out && scripts/smoke-release.sh out 0.1.0`.
 
 JavaScript and wasm output from a binary needs nothing else from this repo.
-TypeScript output that uses the prelude imports `@mochi/runtime`, which is not on
-npm, so it type-checks and runs only inside this workspace.
+TypeScript output that uses the prelude imports the package `@mochi-lang/runtime`.
+
+### npm packages
+
+The same tag publishes the packages to npm ([ADR 0313](adr/0313-packages-on-npm-for-bun.md)).
+They are `private` in the repository: `bun scripts/pack-npm.ts` makes the tarballs, without tests,
+with the seed bundles in the compiler, and all with the version of `@mochi-lang/cli`.
+A new public package goes into the list in that script.
+
+- `bun scripts/smoke-npm.ts` installs the tarballs in an empty folder and uses them. CI runs it.
+- `bun scripts/publish-npm.ts out/npm --dry-run` shows what npm would get.
+
+npm needs a package to exist before it can trust the workflow. So the owner publishes a new package
+by hand once (`npm login`, then `publish-npm.ts` with no flag), and then trusts the workflow:
+
+```bash
+npm trust github @mochi-lang/web --file release.yml --repo alanrsoares/mochi --allow-publish
+```
+
+npm drops a trusted publisher that publishes nothing within 2 days, so do this just before a release.
 
 ## Mochi in a Bun TypeScript codebase
 
-The `@mochi/*` packages are not on npm yet, so this setup works only for apps inside
+The `@mochi-lang/*` packages are not on npm yet, so this setup works only for apps inside
 this repo's workspace.
 
 Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
 
-- **Run** — bunfig `preload = ["@mochi/bun/preload"]` (or `bun --preload
-  @mochi/bun/preload`) compiles every `.mochi` import, direct or via a package export.
+- **Run** — bunfig `preload = ["@mochi-lang/bun/preload"]` (or `bun --preload
+  @mochi-lang/bun/preload`) compiles every `.mochi` import, direct or via a package export.
   Each entry's compiled graph is cached in `node_modules/.cache/mochi-bun`, keyed by
   the frozen seed and checked against every module's source hash, so isolated
   processes (`bun test --parallel`) stop recompiling shared imports.
@@ -81,7 +99,7 @@ Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
   against Mochi's inferred types. Rerun it after editing a `.mochi` export.
 - **Bundle** — pass the loader to Bun's bundler:
   `Bun.build({ entrypoints, plugins: [mochiPlugin] })` with `mochiPlugin` from
-  `@mochi/bun/plugin`. The bundle runs with no preload.
+  `@mochi-lang/bun/plugin`. The bundle runs with no preload.
 
 Compiled JavaScript has no match-library import. Typed TypeScript output can import `@onrails/pattern` for a nested `switch` arm on a generic scrutinee ([ADR 0113](adr/0113-switch-lowers-to-ternaries.md)), so a host that type-checks emitted `.ts` keeps it as a dependency.
 
@@ -207,7 +225,7 @@ comments on pull requests. Two sets of cases feed one report:
 
 ## Mochi specs (`*.spec.mochi`)
 
-`@mochi/test` binds `bun:test` as typed `extern`s (`test`, `describe`,
+`@mochi-lang/test` binds `bun:test` as typed `extern`s (`test`, `describe`,
 `assertEq` / `ok` / `throws` — ReScript's mocha helpers, with `assertEq` instead
 of `eq` so prelude `eq` / `==` stay intact). `assertEq` is expected-first,
 actual last, so `got |> assertEq(want)`.
@@ -221,10 +239,10 @@ Async Task tests are `testTask(title, task)` — bun waits on the Task thunk;
 Timeouts take milliseconds first: `testTimeout` / `testTaskTimeout` / …
 ([ADR 0089](adr/0089-task-tests.md)). Specs do not call `Task.run`.
 `bunfig.toml` maps `.mochi` to the JS loader so `bun test` discovers
-`*.spec.mochi` the same way it discovers `*.spec.ts`; `@mochi/test/preload`
+`*.spec.mochi` the same way it discovers `*.spec.ts`; `@mochi-lang/test/preload`
 compiles them through the module graph ([ADR 0086](adr/0086-bun-test-bindings.md)).
-It re-exports `@mochi/bun/preload`, the same loader any Bun process that imports
-`.mochi` runs with: `bun --preload @mochi/bun/preload app.ts` ([ADR 0108](adr/0108-bun-mochi-loader.md)).
+It re-exports `@mochi-lang/bun/preload`, the same loader any Bun process that imports
+`.mochi` runs with: `bun --preload @mochi-lang/bun/preload app.ts` ([ADR 0108](adr/0108-bun-mochi-loader.md)).
 
 A spec file is top-level `test(...)` / `describe(...)` / `testEach(...)` /
 `check(...)` / `testTask(...)` / `testEachTask(...)` / `checkTask(...)`
@@ -274,7 +292,7 @@ extension).
   Otherwise-unhoverable syntax such as `let`, `extern`, `loop`, and collection sigils has a
   concise fallback hint rather than competing with a more-specific semantic hover.
   Hover runs on the self-hosted core: `hoverAt` (browser-safe, the docs site uses it) and the
-  graph-aware `moduleHoverAt` in `@mochi/dx/hover-query`
+  graph-aware `moduleHoverAt` in `@mochi-lang/dx/hover-query`
   ([ADR 0122](adr/0122-bootstrap-hover.md)).
 - **Go to definition / document highlight** — lexical symbol index (values, types, ctors,
   same-file record fields); works when typecheck fails. Prelude / builtins (including

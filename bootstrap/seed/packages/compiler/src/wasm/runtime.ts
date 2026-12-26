@@ -1,4 +1,4 @@
-import { _Str_join, _curry } from "@mochi/compiler/runtime";
+import { _Str_join, _curry } from "@mochi-lang/compiler/runtime";
 
 /**
  * The runtime helpers' source. A function here may use only the wasm slice.

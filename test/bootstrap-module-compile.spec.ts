@@ -8,9 +8,12 @@ import { beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { buildModulesTs } from "@mochi/compiler/module";
-import { repoRoot } from "@mochi/test-support";
-import { BOOTSTRAP_BUILD_HOOK_MS, ensureInTreeBootstrapBuild } from "@mochi/test-support/bootstrap";
+import { buildModulesTs } from "@mochi-lang/compiler/module";
+import { repoRoot } from "@mochi-lang/test-support";
+import {
+  BOOTSTRAP_BUILD_HOOK_MS,
+  ensureInTreeBootstrapBuild,
+} from "@mochi-lang/test-support/bootstrap";
 
 const root = repoRoot(import.meta.url);
 
@@ -150,7 +153,7 @@ test("a nested alias resolves in the DECLARING module, not the importer", () => 
 
 test("same-shaped aliases in different modules do not fold into a cycle", () => {
   const dir = writeFixture(TWIN_ALIAS);
-  const built = buildModulesTs(join(dir, "b.mochi"), "@mochi/runtime");
+  const built = buildModulesTs(join(dir, "b.mochi"), "@mochi-lang/runtime");
   expect(built._tag).toBe("Ok");
   if (built._tag !== "Ok") return;
   const byName = new Map(built.value.map((o) => [basename(o.path), o.js]));

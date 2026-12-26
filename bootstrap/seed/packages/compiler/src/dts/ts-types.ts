@@ -11,7 +11,7 @@ import type { Row, Ty } from "../infer/types";
  */
 export type TsEnv = { vars: Map<number, string>; recs: Map<string, string> };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -77,7 +77,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import {
   TyVar,

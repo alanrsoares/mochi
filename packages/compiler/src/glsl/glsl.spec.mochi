@@ -1,6 +1,6 @@
 // The GLSL text of small shaders, and each error (ADR 0282). To add a case, compile its
 // text with a real WebGL 2 context first.
-import { assertEq, ok, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import * as Compile from "../compile/compile.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { compileGraphGlsl } from "../module/glsl-graph.mochi"

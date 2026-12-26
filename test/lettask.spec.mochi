@@ -1,5 +1,5 @@
 // `let! param = value in body`: monadic bind on Task (ADR 0005).
-import { assertEq, test, testEach, testTask } from "@mochi/test"
+import { assertEq, test, testEach, testTask } from "@mochi-lang/test"
 import { errorOf, formatted, has, isFormatted, program } from "./support.mochi"
 
 testTask(

@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/cli",
+  "name": "@mochi-lang/cli",
   "version": "0.1.0",
+  "description": "The mochi command: compile, build, format and start a project.",
   "private": true,
   "type": "module",
   "bin": {
@@ -11,9 +12,9 @@
   },
   "dependencies": {
     "@biomejs/biome": "^2.5.15",
-    "@mochi/codemod": "workspace:*",
-    "@mochi/compiler": "workspace:*",
-    "@mochi/dx": "workspace:*",
+    "@mochi-lang/codemod": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
+    "@mochi-lang/dx": "workspace:*",
     "@onrails/pattern": "^0.3.5",
     "@onrails/result": "^0.4.2"
   }

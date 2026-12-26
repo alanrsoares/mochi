@@ -1,5 +1,5 @@
 /**
- * Runtime seam for `@mochi/plugin-re-reduced` — the JS side of
+ * Runtime seam for `@mochi-lang/plugin-re-reduced` — the JS side of
  * `container.mochi`.
  *
  * Two jobs the host library cannot do for us:
@@ -16,7 +16,7 @@
  *    builtin intents needs no registry of its own.
  */
 
-import type { Task } from "@mochi/compiler/runtime";
+import type { Task } from "@mochi-lang/compiler/runtime";
 import {
   type InterpCtx,
   makeStorageInterpreter,

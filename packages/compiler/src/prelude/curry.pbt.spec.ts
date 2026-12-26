@@ -3,7 +3,7 @@
 // every split of the arguments into calls, over-application included, and
 // `undefined` arguments (unit) counted as arguments rather than as gaps.
 import { expect, test } from "bun:test";
-import { _curry } from "@mochi/compiler/runtime";
+import { _curry } from "@mochi-lang/compiler/runtime";
 import fc from "fast-check";
 
 type Fn = (...args: unknown[]) => unknown;

@@ -67,7 +67,7 @@ export let gpuModule = "mochi:gpu"
 /// The specifier that an output has for the package or the module `from`. A host finds
 /// the compiler's own module in the compiler's package.
 export let packageSpec = from =>
-  from == gpuModule ? "@mochi/compiler/gpu" : from
+  from == gpuModule ? "@mochi-lang/compiler/gpu" : from
 
 /// The number of arrows in a signature (`a -> b -> c` has 2).
 export let arrowArity = te => switch te {

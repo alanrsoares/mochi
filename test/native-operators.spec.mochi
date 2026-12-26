@@ -10,7 +10,7 @@ import {
   test,
   testEach,
   text
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import { has, js, valueOf } from "./support.mochi"
 
 type Flag =

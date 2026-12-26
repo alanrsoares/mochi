@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/test",
+  "name": "@mochi-lang/test",
   "version": "0.1.0",
+  "description": "Tests and property tests in Mochi, for bun test.",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,8 +11,8 @@
     "./preload": "./src/preload.ts"
   },
   "dependencies": {
-    "@mochi/bun": "workspace:*",
-    "@mochi/compiler": "workspace:*",
+    "@mochi-lang/bun": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
     "@onrails/result": "^0.4.2",
     "fast-check": "^4.10.2"
   }

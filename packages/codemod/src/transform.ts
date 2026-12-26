@@ -1,7 +1,7 @@
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import type { Stmt } from "@mochi/compiler/infer/types";
-import { formatStmts, parseProgram } from "@mochi/compiler/syntax";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import type { Stmt } from "@mochi-lang/compiler/infer/types";
+import { formatStmts, parseProgram } from "@mochi-lang/compiler/syntax";
 import { err, ok, type Result } from "@onrails/result";
 
 /** A module's statements, as the bootstrap parser builds them (ADR 0109). */

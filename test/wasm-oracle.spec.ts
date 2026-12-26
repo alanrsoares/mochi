@@ -38,10 +38,10 @@
 import { describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { buildModulesWith, buildWasmWith } from "@mochi/compiler/module";
-import { newImports, wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
-import { compileAndEval, readRepo, repoPath } from "@mochi/test-support";
+import { compileWasmSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { buildModulesWith, buildWasmWith } from "@mochi-lang/compiler/module";
+import { newImports, wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
+import { compileAndEval, readRepo, repoPath } from "@mochi-lang/test-support";
 
 const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
 

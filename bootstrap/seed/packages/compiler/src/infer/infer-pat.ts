@@ -4,7 +4,7 @@ import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { Ctx } from "./infer-ctx";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -39,7 +39,7 @@ import {
   _pSame,
   _tuple,
   eq,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { patSpan } from "../ast/spans";

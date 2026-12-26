@@ -1,8 +1,8 @@
 // Made by `mochi-drizzle` from the Drizzle schema. Do not edit it.
 
-import { Json } from "@mochi/json"
-import * as Q from "@mochi/query"
-import { Change, Column, Kind, Pick, Table } from "@mochi/query"
+import { Json } from "@mochi-lang/json"
+import * as Q from "@mochi-lang/query"
+import { Change, Column, Kind, Pick, Table } from "@mochi-lang/query"
 
 export type NotesLevel = "low" | "high"
 let notesLevelKind : Kind<NotesLevel> = Q.choice([

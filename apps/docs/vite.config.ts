@@ -7,8 +7,8 @@ import {
   languagePluginsComponent,
   mochiPlugin,
   type RuntimePluginSource,
-} from "@mochi/vite-plugin";
-import { mochiWorkspaceAliases } from "@mochi/vite-plugin/workspace-aliases";
+} from "@mochi-lang/vite-plugin";
+import { mochiWorkspaceAliases } from "@mochi-lang/vite-plugin/workspace-aliases";
 import { ResultAsync } from "@onrails/result";
 import preact from "@preact/preset-vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -26,7 +26,7 @@ type DocsPluginModule = { readonly docsVendorPlugins: typeof docsVendorPlugins }
  * Bun's module cache is path-keyed, so reload a generation-suffixed sibling
  * rather than importing the manifest path again. Keeping it beside the source
  * preserves relative-import resolution for future local docs plugins. The pid
- * keeps two processes (the root test run and `@mochi/docs:check`, in parallel)
+ * keeps two processes (the root test run and `@mochi-lang/docs:check`, in parallel)
  * from writing and deleting the same shadow.
  */
 export const shadowPrefix = `.mochi.plugins.runtime-${process.pid}-`;
@@ -111,7 +111,7 @@ export default defineConfig({
     alias: [
       ...mochiWorkspaceAliases(repoRoot),
       {
-        find: "@mochi/plugin-preact/hooks",
+        find: "@mochi-lang/plugin-preact/hooks",
         replacement: path.resolve(repoRoot, "packages/plugin-preact/hooks.mochi"),
       },
       {

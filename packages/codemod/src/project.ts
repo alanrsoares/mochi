@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
 import { isErr } from "@onrails/result";
 import { type CodemodOptions, type CodemodTransform, transformSource } from "./transform.ts";
 

@@ -1,6 +1,6 @@
 A Mochi file can be one module in a TypeScript project. The TypeScript side sees normal functions with exact types.
 
-The `@mochi/*` packages are not on npm yet. Until they are, this setup works for an app inside the Mochi repository, such as [this documentation site](https://github.com/alanrsoares/mochi/tree/main/apps/docs). In another project, commit the output of `mochi build` or `mochi ts`.
+The `@mochi-lang/*` packages are not on npm yet. Until they are, this setup works for an app inside the Mochi repository, such as [this documentation site](https://github.com/alanrsoares/mochi/tree/main/apps/docs). In another project, commit the output of `mochi build` or `mochi ts`.
 
 ## What TypeScript sees
 
@@ -67,7 +67,7 @@ Write the declarations again after you change what a module exports.
 ## With Vite
 
 ```ts
-import { mochiPlugin } from "@mochi/vite-plugin";
+import { mochiPlugin } from "@mochi-lang/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({
@@ -82,7 +82,7 @@ export default defineConfig({
 Put the loader in `bunfig.toml`, and Bun runs a `.mochi` import directly:
 
 ```bash
-preload = ["@mochi/bun/preload"]
+preload = ["@mochi-lang/bun/preload"]
 ```
 
 ## Or generate TypeScript

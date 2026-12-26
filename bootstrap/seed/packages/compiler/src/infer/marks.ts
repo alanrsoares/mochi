@@ -1,7 +1,7 @@
 import type { Expr, Stmt } from "../ast/ast";
 import type { St } from "./types";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -31,7 +31,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { pipeAsCall } from "../ast/pipe";

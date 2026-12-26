@@ -1,7 +1,7 @@
 // Animated Conway's Game of Life — frames repaint in place in the terminal.
 //
 // The simulation is pure (`at`/`neighbours`/`step`/`render`). Sequencing uses
-// prelude `Task.*` (ADR 0005 / 0006); terminal effects come from @mochi/bun.
+// prelude `Task.*` (ADR 0005 / 0006); terminal effects come from @mochi-lang/bun.
 // A failed draw is recovered (skip
 // frame); `Task.run` at the very end is the only place an effect fires. Build +
 // run:
@@ -9,10 +9,10 @@
 //   bun run example:life
 //   MOCHI_BUN_FAIL_ONCE=1 bun run example:life   # force one Err draw
 //
-// `@mochi/bun/terminal` resolves to `.mochi` source, so the run preloads
-// `@mochi/bun/preload` to compile it on import (ADR 0108).
+// `@mochi-lang/bun/terminal` resolves to `.mochi` source, so the run preloads
+// `@mochi-lang/bun/preload` to compile it on import (ADR 0108).
 
-import { enter, draw, leave } from "@mochi/bun/terminal"
+import { enter, draw, leave } from "@mochi-lang/bun/terminal"
 
 // Host failures are plain strings; fold them onto a domain error once at the
 // boundary so the animation loop can recover a skipped frame without aborting.

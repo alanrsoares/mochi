@@ -48,7 +48,7 @@ import {
   eq,
   length,
   min,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 const hasIndex: <A, B, C>(v: A, st: { index: Map<A, B> } & C) => boolean = _curry(
   2,

@@ -13,30 +13,30 @@ const compilerAliases = (root: string): WorkspaceAlias[] => {
   for (const [key, rel] of Object.entries(pkg.exports)) {
     const abs = path.join(root, "packages/compiler", rel.replace(/^\.\//, ""));
     if (key === ".") {
-      out.push({ find: "@mochi/compiler", replacement: abs });
+      out.push({ find: "@mochi-lang/compiler", replacement: abs });
     } else {
-      out.push({ find: `@mochi/compiler${key.slice(1)}`, replacement: abs });
+      out.push({ find: `@mochi-lang/compiler${key.slice(1)}`, replacement: abs });
     }
   }
   // Longest subpaths first so `plugins/jsx` wins over shorter prefixes.
   return out.toSorted((a, b) => String(b.find).length - String(a.find).length);
 };
 
-/** Map `@mochi/{compiler,dx,vite-plugin}` to repo TypeScript sources Vite can resolve. */
+/** Map `@mochi-lang/{compiler,dx,vite-plugin}` to repo TypeScript sources Vite can resolve. */
 export function mochiWorkspaceAliases(repoRoot: string): WorkspaceAlias[] {
   const root = path.resolve(repoRoot);
   return [
     ...compilerAliases(root),
     {
-      find: /^@mochi\/dx\/(.+)$/,
+      find: /^@mochi-lang\/dx\/(.+)$/,
       replacement: path.join(root, "packages/dx/src/$1.ts"),
     },
     {
-      find: "@mochi/dx",
+      find: "@mochi-lang/dx",
       replacement: path.join(root, "packages/dx/src/index.ts"),
     },
     {
-      find: "@mochi/vite-plugin",
+      find: "@mochi-lang/vite-plugin",
       replacement: path.join(root, "packages/vite-plugin/src/index.ts"),
     },
   ];

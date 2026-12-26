@@ -1,27 +1,27 @@
-# `@mochi/plugin-preact`
+# `@mochi-lang/plugin-preact`
 
 Preact host adapter for Mochi (ADR 0015).
 
 ## Use
 
 ```mochi
-import { useState, useEffect, hookDeps } from "@mochi/plugin-preact/hooks"
+import { useState, useEffect, hookDeps } from "@mochi-lang/plugin-preact/hooks"
 ```
 
 Register on the project plugin list (required for call-site hook shapes):
 
 ```ts
-import { preactPlugin } from "@mochi/plugin-preact";
+import { preactPlugin } from "@mochi-lang/plugin-preact";
 ```
 
-Vite: alias `@mochi/plugin-preact/hooks` → the package `hooks.mochi` (or rely on
+Vite: alias `@mochi-lang/plugin-preact/hooks` → the package `hooks.mochi` (or rely on
 package `exports`).
 
 For declarations, pass the host's type spellings to the compiler:
 
 ```ts
-import { compileTargets } from "@mochi/compiler";
-import { preactDtsTypeNames } from "@mochi/plugin-preact";
+import { compileTargets } from "@mochi-lang/compiler";
+import { preactDtsTypeNames } from "@mochi-lang/plugin-preact";
 
 compileTargets(source, { dtsTypeNames: preactDtsTypeNames });
 ```
@@ -41,5 +41,5 @@ in declarations. JS and typed TypeScript emit are unchanged (ADR 0144).
 | `hookDeps*` | pack heterogeneous deps | `Array<'a>` (element opaque) |
 
 Without the plugin on the project list, extern schemes alone are polymorphic —
-anything goes. Register `preactPlugin` (from `@mochi/plugin-preact`) in
+anything goes. Register `preactPlugin` (from `@mochi-lang/plugin-preact`) in
 `mochi.plugins.ts` (ADR 0110, 0123).

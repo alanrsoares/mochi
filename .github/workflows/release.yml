@@ -91,3 +91,27 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --title "mochi $GITHUB_REF_NAME" --generate-notes dist/*
+
+  # npm knows this workflow as the publisher of each package, so there is no token (ADR 0313).
+  npm:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1.
+      - run: npm install --global npm@11
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/smoke-npm.ts
+      - run: bun scripts/pack-npm.ts out/npm
+      - run: bun scripts/publish-npm.ts out/npm

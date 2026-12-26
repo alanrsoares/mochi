@@ -21,7 +21,7 @@ export type DeclScope = {
  */
 export type AliasParts = { spreads: string[]; own: string[]; labels: string[]; spreadIn: string[] };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -70,7 +70,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls, keysOf } from "../ast/ctors";

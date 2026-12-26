@@ -1,4 +1,4 @@
-/** DX query + format surfaces over `@mochi/compiler` (ADR 0048). */
+/** DX query + format surfaces over `@mochi-lang/compiler` (ADR 0048). */
 
 export { type CompletionItem, type CompletionKind, completeAt, moduleCompleteAt } from "./complete";
 export {

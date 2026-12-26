@@ -7,8 +7,8 @@ import {
   useEffect,
   hookDeps2,
   setRef
-} from "@mochi/plugin-preact/hooks"
-import { performanceNow } from "@mochi/web/time"
+} from "@mochi-lang/plugin-preact/hooks"
+import { performanceNow } from "@mochi-lang/web/time"
 import {
   beginPath,
   moveTo,
@@ -29,7 +29,7 @@ import {
   setLineCap,
   setLineJoin,
   setGlobalAlpha
-} from "@mochi/web/canvas"
+} from "@mochi-lang/web/canvas"
 
 extern type CanvasElement
 extern type Context2D

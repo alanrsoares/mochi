@@ -2,10 +2,10 @@
 // `moduleCompleteAt` route here; these pin what that path adds beyond the
 // shared complete.spec.ts cases.
 import { expect, test } from "bun:test";
-import type { CompletionItem } from "@mochi/dx/complete";
-import { completeAt, moduleCompleteAt } from "@mochi/dx/completion-query";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
-import { memRead } from "@mochi/test-support";
+import type { CompletionItem } from "@mochi-lang/dx/complete";
+import { completeAt, moduleCompleteAt } from "@mochi-lang/dx/completion-query";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
+import { memRead } from "@mochi-lang/test-support";
 
 const labels = (items: readonly CompletionItem[]) => items.map((i) => i.label);
 

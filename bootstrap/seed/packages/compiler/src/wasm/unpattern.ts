@@ -1,7 +1,7 @@
 import type { Expr, LamParam, MatchArm, Pattern, SeqElem, TypeExpr } from "../ast/ast";
 import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -29,7 +29,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey, synSpan } from "../ast/spans";

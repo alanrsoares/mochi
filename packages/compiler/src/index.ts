@@ -1,6 +1,6 @@
 /**
- * Public barrel for `@mochi/compiler` (ADR 0048, 0127).
- * Compile / emit surfaces over the self-hosted core — DX lives in `@mochi/dx`.
+ * Public barrel for `@mochi-lang/compiler` (ADR 0048, 0127).
+ * Compile / emit surfaces over the self-hosted core — DX lives in `@mochi-lang/dx`.
  */
 export {
   type CompileOptions,

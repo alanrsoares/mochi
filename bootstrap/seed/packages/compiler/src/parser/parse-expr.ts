@@ -32,7 +32,7 @@ export type CallPart =
   | { _tag: "CPPos"; value: Expr }
   | { _tag: "CPLab"; name: string; value: Expr; labelSpan: SpanAt };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -56,7 +56,7 @@ import {
   length,
   lt,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Operators from "../ast/operators";

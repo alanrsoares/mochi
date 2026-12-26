@@ -1,8 +1,8 @@
-// The server of `@mochi/bun/server`, and the requests and sockets of `@mochi/web` to it.
-import { assertEq, ok, test, testTask } from "@mochi/test"
-import { get, request } from "@mochi/web/http"
-import { Closed, connect, Opened, Received } from "@mochi/web/socket"
-import { Cell, cell, change } from "@mochi/web/cell"
+// The server of `@mochi-lang/bun/server`, and the requests and sockets of `@mochi-lang/web` to it.
+import { assertEq, ok, test, testTask } from "@mochi-lang/test"
+import { get, request } from "@mochi-lang/web/http"
+import { Closed, connect, Opened, Received } from "@mochi-lang/web/socket"
+import { Cell, cell, change } from "@mochi-lang/web/cell"
 import * as Server from "../server.mochi"
 
 let answer = (ask: Server.Request) => switch (ask.method, ask.path) {

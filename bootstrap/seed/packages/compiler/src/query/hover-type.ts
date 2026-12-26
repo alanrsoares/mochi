@@ -2,7 +2,7 @@ import type { AliasField, Ctor, CtorField, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   _Array_prepend,
@@ -18,7 +18,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";

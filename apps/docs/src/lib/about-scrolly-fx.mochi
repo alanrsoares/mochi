@@ -1,7 +1,12 @@
 // The scroll effects of the about page. One plate shows for the chapter in view, and the parts
 // of a chapter come in one after the other. A person who asked for less motion gets the right
 // plate at once, and no effect on the text.
-import { document, elementId, selectAll, selectAllIn } from "@mochi/web/dom"
+import {
+  document,
+  elementId,
+  selectAll,
+  selectAllIn
+} from "@mochi-lang/web/dom"
 
 extern type Gsap
 extern type ScrollTrigger

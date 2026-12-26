@@ -1,4 +1,4 @@
-import { ok, test } from "@mochi/test"
+import { ok, test } from "@mochi-lang/test"
 import { closestName } from "./suggest.mochi"
 
 test("picks the nearest same-case name", () => switch closestName("coun", ["color", "count"]) {

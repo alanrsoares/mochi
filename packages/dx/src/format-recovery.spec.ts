@@ -10,8 +10,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { repoRoot } from "@mochi/test-support";
-import { formatSrc as fmt } from "@mochi/test-support/format";
+import { repoRoot } from "@mochi-lang/test-support";
+import { formatSrc as fmt } from "@mochi-lang/test-support/format";
 
 // --- 1. Idempotency on broken sources ---------------------------------
 

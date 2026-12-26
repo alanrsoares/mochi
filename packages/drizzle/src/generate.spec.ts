@@ -1,7 +1,7 @@
 // The Mochi module that the generator makes, and the mistakes that the compiler finds with it.
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { checkGraph } from "@mochi/compiler/graph";
+import { checkGraph } from "@mochi-lang/compiler/graph";
 import { bigint, pgSchema, pgTable, text as pgText } from "drizzle-orm/pg-core";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { generate } from "./generate";
@@ -100,8 +100,8 @@ test("names that Mochi or the generated file also uses", async () => {
   expect(await checkGraph(here("./made.mochi"), source, read)).toMatchObject({ _tag: "Ok" });
 });
 
-const HEAD = `import * as Q from "@mochi/query"
-import { is } from "@mochi/query"
+const HEAD = `import * as Q from "@mochi-lang/query"
+import { is } from "@mochi-lang/query"
 import { addNotes, notes, notesRow, notesTable, people } from "./fixtures/schema.mochi"
 `;
 

@@ -25,10 +25,10 @@ import {
 import { hostTypesDts } from "./lib/host-types";
 import { buildSeedBundles } from "./lib/seed-bundles";
 
-// Package export, not `@mochi/runtime`: the latter is the published name the
+// Package export, not `@mochi-lang/runtime`: the latter is the published name the
 // CLI writes into *user* TS emit, and it does not resolve in-repo. Nested
 // seed modules (`plugins/jsx.ts`) cannot share one relative path.
-const RUNTIME = "@mochi/compiler/runtime";
+const RUNTIME = "@mochi-lang/compiler/runtime";
 /** What `syntax-entry.ts` re-exports; the ESM twin's `.d.mts` declares these. */
 const SYNTAX_EXPORTS = [
   "lex",

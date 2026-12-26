@@ -3,7 +3,7 @@
 // random keys. The laws of Map and Set are in `structural.spec.mochi`. This reads the
 // runtime text, the one source of the JS and the typed TS backends.
 import { expect, test } from "bun:test";
-import { preludeJs } from "@mochi/compiler/prelude";
+import { preludeJs } from "@mochi-lang/compiler/prelude";
 import fc from "fast-check";
 
 type Runtime = {

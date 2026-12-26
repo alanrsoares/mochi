@@ -4,7 +4,7 @@ import type { WasmArr, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
 import type { WasmBind, WasmCtx, WasmPlan, WasmSlice } from "./context";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -34,7 +34,7 @@ import {
   map,
   reduce,
   sub,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { patSpan } from "../ast/spans";

@@ -2,11 +2,11 @@
 // must produce its documented results — a guard against language regressions.
 
 import { expect, test } from "bun:test";
-import { compile, compileTargets, emitDts } from "@mochi/compiler";
-import type { CompilerModuleOutput } from "@mochi/compiler/graph";
-import { buildModulesWith, defaultOptions } from "@mochi/compiler/module";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
-import { compileAndEval, compileJs, readRepo, repoPath, typesOf } from "@mochi/test-support";
+import { compile, compileTargets, emitDts } from "@mochi-lang/compiler";
+import type { CompilerModuleOutput } from "@mochi-lang/compiler/graph";
+import { buildModulesWith, defaultOptions } from "@mochi-lang/compiler/module";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
+import { compileAndEval, compileJs, readRepo, repoPath, typesOf } from "@mochi-lang/test-support";
 import { match } from "@onrails/pattern";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 
@@ -721,7 +721,7 @@ test("examples/life/main.mochi builds with the Bun terminal bindings", () => {
 });
 
 test("Bun terminal binding settles Err on a forced write failure", async () => {
-  const host = await import("@mochi/bun/runtime");
+  const host = await import("@mochi-lang/bun/runtime");
   const writes: string[] = [];
   const orig = process.stdout.write;
   process.stdout.write = ((chunk: string | Uint8Array) => {

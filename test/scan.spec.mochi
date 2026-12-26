@@ -8,7 +8,7 @@ import {
   mapArb,
   test,
   testEach
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import { has, js, lacks, ts, valueOf } from "./support.mochi"
 
 let spaces = (s: string) =>

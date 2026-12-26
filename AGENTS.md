@@ -52,10 +52,10 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/check/check.mochi` · `packages/compiler/src/check/symbols.mochi` | runs the rules in order: `name-rules`, `type-rules`, `loop-rules`, `match-rules`, one collector per rule (ADR 0246); symbol index for IDE |
 | `packages/compiler/src/infer/infer.mochi` | Algorithm W (SCC), unification, schemes, type display; one entry, `inferProgram`; `infer-expr.mochi` infers expressions and groups, `initial-env.mochi` seeds the scope (ADR 0243) |
 | `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS; `forms.mochi` picks each node's form, `expr.mochi` prints it, `refs.mochi` counts its names (ADR 0242); `ts-hooks` types the nodes for TS, and `ts-decls`, `ts-bindings`, `ts-aliases`, `ts-names` and `ts-externs` print types, also for `.d.ts` (ADR 0248) |
-| `packages/compiler/src/extensions/extensions.mochi` | `CompilerPlugin` seam, typed in `plugin.mochi`; `packages/compiler/src/extensions/plugins/jsx.mochi` builtin; packages take vendor hooks (`plugins/preact.mochi`, `plugins/re-reduced.mochi`, `plugins/styled-cva.mochi`) from `@mochi/compiler/extensions/vendor` |
+| `packages/compiler/src/extensions/extensions.mochi` | `CompilerPlugin` seam, typed in `plugin.mochi`; `packages/compiler/src/extensions/plugins/jsx.mochi` builtin; packages take vendor hooks (`plugins/preact.mochi`, `plugins/re-reduced.mochi`, `plugins/styled-cva.mochi`) from `@mochi-lang/compiler/extensions/vendor` |
 | `packages/compiler/src/format/format.mochi` | the formatter (ADR 0114): `surface.mochi` says how a node prints, `print-expr` and `print-stmt` lay it out, `comments` attaches comments to the nodes that print (ADR 0245) |
 | `packages/compiler/src/doc/doc.mochi` | Wadler-style `Doc` IR + layout engine, for the formatter and hover type text |
-| `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, rename rules, module specifiers, completion triggers and items; hosts import `@mochi/compiler/query` (ADR 0240) |
+| `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, rename rules, module specifiers, completion triggers and items; hosts import `@mochi-lang/compiler/query` (ADR 0240) |
 | `packages/compiler/src/module/module.mochi` | builds a graph from its entry, one function per output; `load` parses it in dependency order and finds cycles, `type-module` types each module once, `shaders` puts the text of `shader(…)` in its place (ADR 0284), `check-graph` collects every error, `infer-graph`, `ts-graph`, `wasm-graph` and `glsl-graph` make the other outputs (ADR 0247); host façade returns `ResultAsync` |
 | `prelude/` | builtin HM signatures + namespace tables; `runtime.ts` is the runtime source of truth, `js-defs.gen.ts` its stripped JS view (ADR 0075) |
 | `packages/compiler/src/gpu/gpu.mochi` | the module `mochi:gpu`: vectors and the functions of a shader, also on the CPU; it is not in the compiler's own graph (ADR 0283) |
@@ -63,8 +63,8 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/wasm/emit.mochi` | wasm backend, a stack of passes from `lower.mochi` to `binary.mochi` (`docs/compiler.md`): number/bool functions, module variants (generic ones per instance), closed records, tuples, closures, generic functions, arrays and strings → module bytes; `unpattern.mochi`, `collections.mochi` and `eta.mochi` write out surface syntax and type the nodes they make (ADR 0249); `mono.mochi` monomorphization; `lift.mochi` closure conversion; `link.mochi` links a module graph into one module; top-level values are globals; `runtime.mochi` helpers; `arrays.mochi` (arrays, `Set`, `Map`, `Dict`, `List`, `Option`, `Result`, `Task`) and `strings.mochi` helpers in Mochi; `portable-strings.mochi` the string imports as wasm, for a build without a JS host; `host.ts` string, `mochi:host` and extern convention imports (ADR 0163, 0166, 0167, 0168, 0169, 0170, 0172, 0173, 0175, 0176, 0177, 0178, 0179, 0180, 0181, 0182, 0183, 0184, 0185, 0186, 0187, 0188, 0189, 0190, 0191, 0192, 0193, 0194, 0195, 0196, 0197, 0198, 0199, 0200, 0201, 0206, 0207, 0208, 0209, 0210, 0211, 0212, 0213, 0215, 0216, 0217, 0218, 0219, 0238, 0239, 0241; `docs/semantics.md`; `test/wasm-oracle.spec.ts` is the differential oracle) |
 | `packages/compiler/src/glsl/glsl.mochi` | GLSL backend (ADR 0282, `docs/compiler.md`): one function of a graph as a fragment shader; `glsl-expr.mochi` walks the code and runs what it knows at build time, `glsl-state` holds what it made, `glsl-code` prints expressions, `glsl-names` picks names; it reads the vector marks before a pass writes them out |
 | `packages/compiler/src/compile/compile.mochi` · `packages/compiler/src/compile/` | single-file railway and host compile/emit façades |
-| `@mochi/cli` | host CLI — composes compiler + `@mochi/dx` (`fmt`) + `@mochi/codemod` |
-| `@mochi/codemod` · `@mochi/dx` · `@mochi/lsp` · `@mochi/vite-plugin` | codemods; format + IDE queries; LSP adapter; Vite (ADR 0048) |
+| `@mochi-lang/cli` | host CLI — composes compiler + `@mochi-lang/dx` (`fmt`) + `@mochi-lang/codemod` |
+| `@mochi-lang/codemod` · `@mochi-lang/dx` · `@mochi-lang/lsp` · `@mochi-lang/vite-plugin` | codemods; format + IDE queries; LSP adapter; Vite (ADR 0048) |
 
 ## Conventions
 
@@ -96,14 +96,14 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 
 1. `bun run qa:full` green.
 2. Language-visible change adds a guard: a case in `test/*.spec.mochi`, and/or a
-   property with `check` from `@mochi/test` (`*.pbt.spec.ts` only when it needs the host).
+   property with `check` from `@mochi-lang/test` (`*.pbt.spec.ts` only when it needs the host).
 3. A decision (not just an impl) gets an ADR in `docs/adr/`.
 
 ## Tests
 
 - **Unit / package specs** — colocated as `packages/<pkg>/src/**/*.spec.ts` (compiler
   passes, DX queries, plugins). Test one module or package surface in isolation.
-  Mochi specs are `*.spec.mochi` (`import { test, testEach, testTask, check, checkTask, assertEq, ok } from "@mochi/test"`,
+  Mochi specs are `*.spec.mochi` (`import { test, testEach, testTask, check, checkTask, assertEq, ok } from "@mochi-lang/test"`,
   ADR 0086 / 0088 / 0089) — `bun test` discovers them via bunfig `[loader] ".mochi" = "js"`.
   Compiler unit specs colocate as `packages/compiler/src/**/*.spec.mochi` and `packages/cli/src/driver.spec.mochi`; black-box compiler
   contracts live in the ADR 0105 conformance corpus.
@@ -114,7 +114,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   `mochi fmt` rewrites some syntax (`f(1)(2)` to `f(1, 2)`), so keep a case about that
   syntax as source text and read it with `valueOf`. Use TypeScript only when a test
   needs a host callback, the AST, files or a process.
-- **Shared harness** — `@mochi/test-support` (`compileJs`, `compileAndEval`, `pos`,
+- **Shared harness** — `@mochi-lang/test-support` (`compileJs`, `compileAndEval`, `pos`,
   `memRead`, `repoRoot`/`readRepo`, `formatSrc`; `./bootstrap` for self-host diffs).
   Dev-only; not published.
 

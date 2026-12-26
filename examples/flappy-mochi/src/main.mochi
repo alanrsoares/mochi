@@ -1,6 +1,6 @@
 /// Starts the game: loads it as WebAssembly, sends it taps, and asks it for frames.
-import { canvasById } from "@mochi/web/canvas"
-import { cell, change } from "@mochi/web/cell"
+import { canvasById } from "@mochi-lang/web/canvas"
+import { cell, change } from "@mochi-lang/web/cell"
 import {
   document,
   focusPage,
@@ -11,9 +11,9 @@ import {
   onKeyEvent,
   preventDefault,
   setTextContent
-} from "@mochi/web/dom"
-import { storedText, storeText } from "@mochi/web/storage"
-import { everyFrame, performanceNow } from "@mochi/web/time"
+} from "@mochi-lang/web/dom"
+import { storedText, storeText } from "@mochi-lang/web/storage"
+import { everyFrame, performanceNow } from "@mochi-lang/web/time"
 import { createStage } from "./stage.mochi"
 
 /// A state of the game lives in WebAssembly; the page only passes it back.

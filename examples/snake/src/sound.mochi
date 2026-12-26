@@ -1,7 +1,14 @@
 /// The sounds of the game. Each one is a list of tones and noises with their start times.
-import * as Audio from "@mochi/web/audio"
-import { Effect, isAudioOn, Noise, Tone, Wave, Wind } from "@mochi/web/audio"
-import { cell, write } from "@mochi/web/cell"
+import * as Audio from "@mochi-lang/web/audio"
+import {
+  Effect,
+  isAudioOn,
+  Noise,
+  Tone,
+  Wave,
+  Wind
+} from "@mochi-lang/web/audio"
+import { cell, write } from "@mochi-lang/web/cell"
 
 /// What the player can hear. `Gust` says how many gusts of wind came in a
 /// row, and `Ate` how many dangos the snake has now.

@@ -9,9 +9,9 @@ import {
   type CompilerModuleOutput,
   type CompilerRecoveryGraphCache,
   createRecoveryGraphCache,
-} from "@mochi/compiler/graph";
-import { buildModulesWith, defaultOptions } from "@mochi/compiler/module";
-import { moduleDiagnostics } from "@mochi/dx/diagnostics";
+} from "@mochi-lang/compiler/graph";
+import { buildModulesWith, defaultOptions } from "@mochi-lang/compiler/module";
+import { moduleDiagnostics } from "@mochi-lang/dx/diagnostics";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 
 const root = mkdtempSync(join(tmpdir(), "mochi-module-spec-"));

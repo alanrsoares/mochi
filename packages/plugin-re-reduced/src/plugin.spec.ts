@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { completeAt } from "@mochi/dx/complete";
-import { schemeOf, typesOf } from "@mochi/test-support";
+import { completeAt } from "@mochi-lang/dx/complete";
+import { schemeOf, typesOf } from "@mochi-lang/test-support";
 import { ok } from "@onrails/result";
 import { reReducedPlugin } from "./plugin";
 import { defaultInterpreters, Intent } from "./runtime";

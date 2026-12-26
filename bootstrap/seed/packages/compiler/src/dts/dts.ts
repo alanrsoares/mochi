@@ -8,7 +8,7 @@ import type { IErr } from "../infer/infer-err";
 import type { InferApi, TsApi } from "../extensions/plugin";
 import type { StageErr, Stamped } from "../compile/compile";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -76,7 +76,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { localAliasNames } from "../codegen/ts-aliases";

@@ -14,7 +14,7 @@ export type LiftItem = { stmt: Stmt; tys: Map<string, Ty> };
 export type LiftOwner = { owner: string; tys: Map<string, Ty> };
 export type LiftSt = { next: number; out: Lifted[] };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -45,7 +45,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { spanKey } from "../ast/spans";

@@ -1,11 +1,11 @@
 // styled-cva class-string reflow (ADR 0057) — the vendor plugin's format hook
 // splits over-width class strings in `tw.*` calls into a `++` chain and
 // re-fills existing pure-string chains canonically. Cross-package seam
-// (plugin hook + @mochi/dx formatter), so it lives in test/.
+// (plugin hook + @mochi-lang/dx formatter), so it lives in test/.
 
 import { describe, expect, it } from "bun:test";
-import { format } from "@mochi/dx/format";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import { format } from "@mochi-lang/dx/format";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 import { unwrapOk } from "@onrails/result";
 
 const fmt = (src: string): string => unwrapOk(format(src, { plugins: [styledCvaPlugin] }));

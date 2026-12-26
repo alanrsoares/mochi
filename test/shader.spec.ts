@@ -8,20 +8,20 @@ import {
   compileSyncWith,
   compileTargetsSyncWith,
   compileTsSyncWith,
-} from "@mochi/compiler/compile/sync";
+} from "@mochi-lang/compiler/compile/sync";
 import {
   checkGraph,
   checkGraphRecovering,
   createRecoveryGraphCache,
   decodeModulePath,
-} from "@mochi/compiler/graph";
+} from "@mochi-lang/compiler/graph";
 import {
   buildModulesTsWith,
   buildModulesWith,
   buildWasmCached,
   emptyWasmCache,
-} from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+} from "@mochi-lang/compiler/module";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 const FIXTURES = `${import.meta.dir}/fixtures/lantern`;
 const PAGE = `${FIXTURES}/page.mochi`;
@@ -57,7 +57,7 @@ describe("each place of the call gets the text", () => {
   });
 
   test("TypeScript, with the type of the uniforms", () => {
-    const built = buildModulesTsWith(PAGE, "@mochi/runtime", opts);
+    const built = buildModulesTsWith(PAGE, "@mochi-lang/runtime", opts);
     if (built._tag === "Err") throw new Error(built.error[0]?.message);
     const ts = built.value.at(-1)?.js ?? "";
     expect(ts.match(/as unknown as Shader<Uniforms>/g)).toHaveLength(4);
@@ -158,8 +158,8 @@ describe("errors", () => {
     const open = { ...opts, open: true };
     for (const out of [
       compileSyncWith(src, open),
-      compileTsSyncWith(src, "@mochi/runtime", open),
-      compileTargetsSyncWith(src, "@mochi/runtime", open),
+      compileTsSyncWith(src, "@mochi-lang/runtime", open),
+      compileTargetsSyncWith(src, "@mochi-lang/runtime", open),
     ]) {
       if (out._tag === "Ok") throw new Error("no error");
       expect(JSON.stringify(out.error)).toContain("this command compiles one file");

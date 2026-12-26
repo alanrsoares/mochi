@@ -8,8 +8,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { CompilerModuleOutput } from "@mochi/compiler/graph";
-import { buildModulesTsWith, defaultOptions } from "@mochi/compiler/module";
+import type { CompilerModuleOutput } from "@mochi-lang/compiler/graph";
+import { buildModulesTsWith, defaultOptions } from "@mochi-lang/compiler/module";
 
 const DIR = new URL("./.tsgen-graph/", import.meta.url).pathname;
 // From test/.tsgen-graph/<file>.ts back to src/runtime.

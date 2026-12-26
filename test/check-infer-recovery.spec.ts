@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { inferTypesRecoveringSync } from "@mochi/compiler/compile/sync";
-import { parseProgram } from "@mochi/compiler/syntax";
+import { inferTypesRecoveringSync } from "@mochi-lang/compiler/compile/sync";
+import { parseProgram } from "@mochi-lang/compiler/syntax";
 import { unwrapErr, unwrapOk } from "@onrails/result";
 
 test("recovered declarations report their type errors without cascading from parse holes", () => {

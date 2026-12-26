@@ -42,7 +42,7 @@ export type Stamped = {
  */
 export type WasmPrelude = { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -93,7 +93,7 @@ import {
   filter,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { lex } from "../lexer/lexer";
 import { scanPrologue } from "../lexer/str-scan";

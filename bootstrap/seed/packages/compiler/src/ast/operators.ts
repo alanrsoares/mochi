@@ -3,9 +3,9 @@
  */
 export type OperatorInfo = { fnName: string; symbol: string; prec: number };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
-import { None, Some } from "@mochi/compiler/runtime";
+import { None, Some } from "@mochi-lang/compiler/runtime";
 
 export const PIPE_PREC = 5;
 export const COMPOSE_PREC = 6;

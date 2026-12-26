@@ -1,4 +1,4 @@
-# `@mochi/plugin-styled-cva`
+# `@mochi-lang/plugin-styled-cva`
 
 Vendor plugin (not language core) that teaches the Mochi compiler about
 [`@styled-cva/react`](https://www.npmjs.com/package/@styled-cva/react) `tw.*`
@@ -20,8 +20,8 @@ bullet #20) — one array that Vite, `.d.mochi.ts` generation and the LSP entry
 all read. For the docs app that is `apps/docs/mochi.plugins.ts`:
 
 ```ts
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 
 export const docsVendorPlugins: CompilerPlugin[] = [styledCvaPlugin];
 export const plugins = docsVendorPlugins;

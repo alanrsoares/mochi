@@ -1,6 +1,6 @@
 // Which words can name what: JavaScript reserved words (ADR 0020), Mochi
 // keywords as labels (ADR 0077), `$` (ADR 0047), and scope in open mode.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, errorSpan, has, isFormatted, js, ts } from "./support.mochi"
 
 testEach("a JavaScript reserved word cannot be bound", [

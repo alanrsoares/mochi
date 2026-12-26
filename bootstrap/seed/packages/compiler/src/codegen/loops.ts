@@ -42,7 +42,7 @@ export type Grow =
  */
 export type LoopState = { identity: boolean; snapshot: boolean; outer: boolean };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -102,7 +102,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { binders, paramBinds } from "../ast/names";

@@ -1,5 +1,5 @@
 // `import "./x"`: an import that binds no name (ADR 0273).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { dts, formatted, has, isFormatted, js, ts } from "./support.mochi"
 
 let src = "import \"./start\"\nimport \"./index.css\"\n\nexport let a = 1\n"

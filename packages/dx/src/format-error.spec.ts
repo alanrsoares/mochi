@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { type Diagnostic, formatError } from "@mochi/compiler/errors";
-import { toPublish } from "@mochi/dx/diagnostics";
+import { type Diagnostic, formatError } from "@mochi-lang/compiler/errors";
+import { toPublish } from "@mochi-lang/dx/diagnostics";
 
 const rich: Diagnostic = {
   kind: "type",

@@ -1,6 +1,6 @@
 // `let? param = value in body`: monadic bind on Option or Result, by the
 // value's head constructor (ADR 0017, 0079).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

@@ -5,10 +5,10 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compile } from "@mochi/compiler";
-import { buildModulesWith, defaultOptions, emitDtsForFileWith } from "@mochi/compiler/module";
-import { parseProgram } from "@mochi/compiler/syntax";
-import { format } from "@mochi/dx/format";
+import { compile } from "@mochi-lang/compiler";
+import { buildModulesWith, defaultOptions, emitDtsForFileWith } from "@mochi-lang/compiler/module";
+import { parseProgram } from "@mochi-lang/compiler/syntax";
+import { format } from "@mochi-lang/dx/format";
 import { isErr, unwrapOk } from "@onrails/result";
 
 const root = mkdtempSync(join(tmpdir(), "mochi-qualified-type-names-"));
@@ -224,7 +224,11 @@ test("dts qualifies an inferred imported variant (C5 dts)", () => {
       "",
     ].join("\n"),
   };
-  const r = emitDtsForFileWith(writeGraph(files, "main.mochi"), "@mochi/runtime", defaultOptions);
+  const r = emitDtsForFileWith(
+    writeGraph(files, "main.mochi"),
+    "@mochi-lang/runtime",
+    defaultOptions,
+  );
   if (r._tag === "Err") throw new Error(r.error.message);
   const dts = r.value;
   expect(dts).toContain('import type * as D from "./shapes.mochi";');
@@ -242,7 +246,11 @@ export let x = (s: S.Shape) => s.at.from.x
 export let kind = (p: { of: S.Kind }) => p.of
 `,
   };
-  const r = emitDtsForFileWith(writeGraph(files, "main.mochi"), "@mochi/runtime", defaultOptions);
+  const r = emitDtsForFileWith(
+    writeGraph(files, "main.mochi"),
+    "@mochi-lang/runtime",
+    defaultOptions,
+  );
   const out = unwrapOk(r);
   expect(out).toContain("export declare const kind: (p: { of: S.Kind }) => S.Kind;");
   expect(out).toContain("export declare const x:");
@@ -264,7 +272,7 @@ export let at = (h: M.Holder) => h.tree
 `,
   };
   const dtsOf = (entry: string) =>
-    unwrapOk(emitDtsForFileWith(writeGraph(files, entry), "@mochi/runtime", defaultOptions));
+    unwrapOk(emitDtsForFileWith(writeGraph(files, entry), "@mochi-lang/runtime", defaultOptions));
   expect(dtsOf("main.mochi")).toBe(`import type { Shape, Point, Tree } from "./shapes.mochi";
 export type Holder = { shape: Shape; at: Point; tree?: { v: number; kids: Tree[] } };
 export declare const x: (p: Point) => number;
@@ -289,9 +297,13 @@ export let at = origin
 export let text = shader(fragment)
 `,
   };
-  const r = emitDtsForFileWith(writeGraph(files, "main.mochi"), "@mochi/runtime", defaultOptions);
+  const r = emitDtsForFileWith(
+    writeGraph(files, "main.mochi"),
+    "@mochi-lang/runtime",
+    defaultOptions,
+  );
   const out = unwrapOk(r);
-  expect(out).toContain('import type { Shader } from "@mochi/compiler/gpu";\n');
+  expect(out).toContain('import type { Shader } from "@mochi-lang/compiler/gpu";\n');
   expect(out).toContain('import type { Shape } from "./shapes.mochi";\n');
   expect(out).toContain("export declare const one: Shape;\n");
   expect(out).toContain("export declare const at: { x: number };\n");

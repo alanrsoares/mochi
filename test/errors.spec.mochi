@@ -1,5 +1,5 @@
 // How many diagnostics a program gets, and how a mismatch names a type.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, errorsOf, has, lacks } from "./support.mochi"
 
 test("check reports each switch that is not exhaustive", () => switch errorsOf("type C = | A | B\nlet f = c => switch c { | A => 1 }\nlet g = c => switch c { | B => 2 }") {

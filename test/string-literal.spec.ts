@@ -1,10 +1,10 @@
 // ADR 0081 — string literals and finite unions in type position.
 import { expect, test } from "bun:test";
-import { compile, emitDts } from "@mochi/compiler";
-import { parseProgram } from "@mochi/compiler/syntax";
-import { format } from "@mochi/dx/format";
-import { hoverAt } from "@mochi/dx/hover";
-import { schemeOf, typeOf } from "@mochi/test-support";
+import { compile, emitDts } from "@mochi-lang/compiler";
+import { parseProgram } from "@mochi-lang/compiler/syntax";
+import { format } from "@mochi-lang/dx/format";
+import { hoverAt } from "@mochi-lang/dx/hover";
+import { schemeOf, typeOf } from "@mochi-lang/test-support";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 
 /** Closed-world type of `let name`, from the self-hosted core. */

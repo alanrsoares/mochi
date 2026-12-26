@@ -1,6 +1,10 @@
 "use open"
 
-import { useLazyState, useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
+import {
+  useLazyState,
+  useEffect,
+  hookDeps0
+} from "@mochi-lang/plugin-preact/hooks"
 import { ThemeToggleBtn } from "../ui/primitives"
 import { Icon } from "./Icon"
 

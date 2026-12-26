@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/web",
+  "name": "@mochi-lang/web",
   "version": "0.1.0",
+  "description": "The browser for Mochi: the page, canvas, WebGL, sound, storage and more.",
   "private": true,
   "type": "module",
   "exports": {

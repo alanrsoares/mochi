@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/codemod",
+  "name": "@mochi-lang/codemod",
   "version": "0.1.0",
+  "description": "Changes Mochi source files with a program.",
   "private": true,
   "type": "module",
   "exports": {
@@ -8,10 +9,10 @@
     "./project": "./src/project.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
     "@onrails/result": "^0.4.2"
   },
   "devDependencies": {
-    "@mochi/test-support": "workspace:*"
+    "@mochi-lang/test-support": "workspace:*"
   }
 }

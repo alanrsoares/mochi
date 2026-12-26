@@ -203,7 +203,7 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
   `h(tag, props, children)`, JSX inference, the formatter's `<tag>` re-fold, and
   `VNode` component dts. The lexer stays generic — `<` is a plain `lt` token.
 - **Vendor plugin** — a library-owned adapter a project opts into, not part of
-  the compiler (`@mochi/plugin-styled-cva`, `@mochi/plugin-re-reduced`). Thin
+  the compiler (`@mochi-lang/plugin-styled-cva`, `@mochi-lang/plugin-re-reduced`). Thin
   **sugar** only: derive what a typed `extern` cannot name (e.g. CVA variant
   keys → core literal unions). Not a per-kit reverse typechecker
   ([ADR 0012](docs/adr/0012-host-interop-end-state.md)).

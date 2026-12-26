@@ -1,5 +1,5 @@
 // Prelude values: numbers, `Str`, `Array`, `show`, `Option`, `Result`, `Task`.
-import { assertEq, test, testTask } from "@mochi/test"
+import { assertEq, test, testTask } from "@mochi-lang/test"
 import { errorOf } from "./support.mochi"
 
 type Tree =

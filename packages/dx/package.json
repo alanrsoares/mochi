@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/dx",
+  "name": "@mochi-lang/dx",
   "version": "0.1.0",
+  "description": "The formatter of Mochi, and the answers for an editor.",
   "private": true,
   "type": "module",
   "exports": {
@@ -17,11 +18,11 @@
     "./diagnostics": "./src/diagnostics.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
     "@onrails/maybe": "^0.2.5",
     "@onrails/result": "^0.4.2"
   },
   "devDependencies": {
-    "@mochi/test-support": "workspace:*"
+    "@mochi-lang/test-support": "workspace:*"
   }
 }

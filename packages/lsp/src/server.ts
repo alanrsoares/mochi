@@ -6,13 +6,20 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type CompilerRecoveryGraphCache, createRecoveryGraphCache } from "@mochi/compiler/graph";
-import { isPreludePath, PRELUDE_PATH, preludeVirtualSource } from "@mochi/compiler/prelude-virtual";
-import type { Span } from "@mochi/compiler/span";
-import { type CompletionItem as MochiCompletion, moduleCompleteAt } from "@mochi/dx/complete";
-import { documentDiagnostics, type PublishDiagnostic } from "@mochi/dx/diagnostics";
-import { format } from "@mochi/dx/format";
-import { moduleHoverAt } from "@mochi/dx/hover-query";
+import {
+  type CompilerRecoveryGraphCache,
+  createRecoveryGraphCache,
+} from "@mochi-lang/compiler/graph";
+import {
+  isPreludePath,
+  PRELUDE_PATH,
+  preludeVirtualSource,
+} from "@mochi-lang/compiler/prelude-virtual";
+import type { Span } from "@mochi-lang/compiler/span";
+import { type CompletionItem as MochiCompletion, moduleCompleteAt } from "@mochi-lang/dx/complete";
+import { documentDiagnostics, type PublishDiagnostic } from "@mochi-lang/dx/diagnostics";
+import { format } from "@mochi-lang/dx/format";
+import { moduleHoverAt } from "@mochi-lang/dx/hover-query";
 import {
   documentSymbolsAt,
   moduleDefinitionAt,
@@ -23,7 +30,7 @@ import {
   moduleRenameAt,
   moduleTypeDefinitionAt,
   workspaceSymbolsAt,
-} from "@mochi/dx/nav";
+} from "@mochi-lang/dx/nav";
 import { isOk } from "@onrails/result";
 import {
   type CodeAction,

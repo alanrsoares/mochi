@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { compileTargets } from "@mochi/compiler";
-import { preactDtsTypeNames } from "@mochi/plugin-preact";
-import { readRepo } from "@mochi/test-support";
+import { compileTargets } from "@mochi-lang/compiler";
+import { preactDtsTypeNames } from "@mochi-lang/plugin-preact";
+import { readRepo } from "@mochi-lang/test-support";
 import { unwrapOk } from "@onrails/result";
 import { pretty } from "../pretty.mochi";
 import { compileSource } from "./compile.mochi";
@@ -15,7 +15,7 @@ describe("playground compile Task (ADR 0006)", () => {
   test("playground uses the complete single-pass emit with its runtime path", async () => {
     const source = "let values = Array.map(x => x + 1, [1, 2])";
     const expected = compileTargets(source, {
-      runtimeImport: "@mochi/compiler/runtime",
+      runtimeImport: "@mochi-lang/compiler/runtime",
       dtsTypeNames: preactDtsTypeNames,
     });
     const result = await compile(source);
@@ -27,7 +27,7 @@ describe("playground compile Task (ADR 0006)", () => {
       ts: unwrapOk(await pretty(expected.value.ts)()),
       dts: unwrapOk(await pretty(expected.value.dts)()),
     });
-    expect(result.value.ts).toContain('from "@mochi/compiler/runtime"');
+    expect(result.value.ts).toContain('from "@mochi-lang/compiler/runtime"');
   });
   test("playground declarations preserve checked props and Preact results", async () => {
     const source = read("apps/docs/src/examples/presets/jsx.mochi");

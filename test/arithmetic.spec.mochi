@@ -2,7 +2,15 @@
 // `(a + b) + c` and `a + (b + c)` can differ in the last bit, so a program that must give
 // the same numbers on each run and in each version needs this.
 
-import { array, assertEq, check, nat, ok, test, testEach } from "@mochi/test"
+import {
+  array,
+  assertEq,
+  check,
+  nat,
+  ok,
+  test,
+  testEach
+} from "@mochi-lang/test"
 import { formatted, has, js, valueOf } from "./support.mochi"
 
 type Sum =

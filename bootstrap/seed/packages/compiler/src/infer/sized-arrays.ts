@@ -4,7 +4,7 @@ import type { AliasInfo } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { ModuleImports } from "./initial-env";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -40,7 +40,7 @@ import {
   _setAdd,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { showTypeExpr } from "../ast/show-type-expr";

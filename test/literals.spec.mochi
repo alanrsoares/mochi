@@ -1,5 +1,5 @@
 // Literals: strings, booleans, arrays and `()`, their types and their patterns.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

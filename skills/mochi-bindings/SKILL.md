@@ -1,6 +1,6 @@
 ---
 name: mochi-bindings
-description: Write idiomatic Mochi bindings for a JavaScript library, a host API or a tool. Use when a Mochi program needs an npm package, a browser, Bun or Node API that has no `@mochi/*` module, when raw `extern` lines spread through a program, or when reviewing a binding.
+description: Write idiomatic Mochi bindings for a JavaScript library, a host API or a tool. Use when a Mochi program needs an npm package, a browser, Bun or Node API that has no `@mochi-lang/*` module, when raw `extern` lines spread through a program, or when reviewing a binding.
 ---
 
 # Mochi bindings
@@ -45,7 +45,7 @@ copy of the whole API. Then give each host shape its Mochi shape:
 | an object of options | a record type with optional fields: `{ url: string, method?: string }` |
 | an object with some fields missing | a private record type with optional fields; `answer.field` reads as an `Option` |
 | a `Date` | a number of milliseconds; the `Date` stays private |
-| data whose shape the library does not know | `Json` from `@mochi/json`, never a type variable |
+| data whose shape the library does not know | `Json` from `@mochi-lang/json`, never a type variable |
 | a listener, a timer or a subscription | a function that gives its cleanup: `() -> ()` |
 | a unit such as milliseconds or pixels | the same number, with the unit in the doc comment |
 
@@ -98,11 +98,11 @@ Check `docs/semantics.md` for what an `extern` can carry. Bindings meet these li
 Test the exported functions with the **real library**. A fake proves only that you agree with
 yourself. Use one only for what the test machine does not have, such as a sound card.
 
-Write the test as `*.spec.mochi` with `@mochi/test`. Cover each row of the table that you used: one
+Write the test as `*.spec.mochi` with `@mochi-lang/test`. Cover each row of the table that you used: one
 `Err` that the host really gives, one `None`, one callback, and the cleanup. If the module runs on
 WebAssembly, run the same assertions there too (`packages/web/src/web.spec.ts` shows how).
 
-A test of a callback keeps what it heard in a `cell` from `@mochi/web/cell`, and waits with `testTask`
+A test of a callback keeps what it heard in a `cell` from `@mochi-lang/web/cell`, and waits with `testTask`
 and `Task.delay`.
 
 Then break one `extern` on purpose, for example by removing `try` or `nullable`. A test must fail, or
@@ -116,7 +116,7 @@ Done when each exported function has run against the real host, and each failure
 ## 5. Show it
 
 Write one short program that a reader would want, and run it exactly as it is written, with
-`bun --preload @mochi/bun/preload <file>.mochi`. In the Mochi
+`bun --preload @mochi-lang/bun/preload <file>.mochi`. In the Mochi
 repository it goes into a page of `apps/docs/content` as a `mochi:<file>.mochi` block, because only
 those can import a package, and `apps/docs/package.json` must depend on that package. Say in the text
 what you left out of the surface.

@@ -23,7 +23,7 @@ import type { Ctx } from "./infer-ctx";
  */
 export type MemberErr = { err: IErr; st: St };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -88,7 +88,7 @@ import {
   max,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { groupLambda, isPatternParam, localGroup, splitParams } from "../ast/names";

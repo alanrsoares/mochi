@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { preludeEnv } from "@mochi/compiler/prelude";
+import { preludeEnv } from "@mochi-lang/compiler/prelude";
 import {
   PRELUDE_PATH,
   preludeDoc,
   preludeOrigins,
   preludeVirtualSource,
-} from "@mochi/compiler/prelude-virtual";
-import { definitionAt, prepareRenameAt, referencesAt, renameAt } from "@mochi/dx/nav";
-import { pos } from "@mochi/test-support";
+} from "@mochi-lang/compiler/prelude-virtual";
+import { definitionAt, prepareRenameAt, referencesAt, renameAt } from "@mochi-lang/dx/nav";
+import { pos } from "@mochi-lang/test-support";
 
 test("prelude virtual spans cover the declared names", () => {
   const { source, origins } = {

@@ -1,10 +1,10 @@
 // The module `mochi:gpu` (ADR 0283): its types and errors, and the same values as JS and as wasm.
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { emitDts } from "@mochi/compiler";
-import { checkGraph, inferEntryGraphTypes } from "@mochi/compiler/graph";
-import { buildModulesTsWith, buildModulesWith, buildWasmWith } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { emitDts } from "@mochi-lang/compiler";
+import { checkGraph, inferEntryGraphTypes } from "@mochi-lang/compiler/graph";
+import { buildModulesTsWith, buildModulesWith, buildWasmWith } from "@mochi-lang/compiler/module";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 const ENTRY = `${import.meta.dir}/gpu-case.mochi`;
 const SHAPES = `${import.meta.dir}/gpu-shapes.mochi`;
@@ -117,15 +117,15 @@ test("a call on vectors is one record, and the output names the compiler's packa
   const built = buildModulesWith(SHAPES, opts);
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
   const js = built.value.at(-1)?.js ?? "";
-  expect(js).toContain('from "@mochi/compiler/gpu"');
+  expect(js).toContain('from "@mochi-lang/compiler/gpu"');
   expect(js).toContain("x: clamp(mix($v");
 });
 
 test("TypeScript output imports the types from the package", () => {
-  const built = buildModulesTsWith(SHAPES, "@mochi/runtime", opts);
+  const built = buildModulesTsWith(SHAPES, "@mochi-lang/runtime", opts);
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
   expect(built.value.at(-1)?.js).toContain(
-    'import type { Vec2, Vec3, Vec4 } from "@mochi/compiler/gpu"',
+    'import type { Vec2, Vec3, Vec4 } from "@mochi-lang/compiler/gpu"',
   );
 });
 

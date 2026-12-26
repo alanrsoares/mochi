@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import type { LocTok, Tok } from "@mochi/compiler/infer/types";
-import { lex as seedLex } from "@mochi/compiler/syntax";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import type { LocTok, Tok } from "@mochi-lang/compiler/infer/types";
+import { lex as seedLex } from "@mochi-lang/compiler/syntax";
 import type { Result } from "@onrails/result";
 import { unwrapOk } from "@onrails/result";
 

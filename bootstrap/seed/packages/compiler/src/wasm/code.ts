@@ -33,7 +33,7 @@ export type WasmArr = { idx: number; elem: WasmRep };
  */
 export type WasmFnTy = { _tag: "OwnTy"; ty: number[] } | { _tag: "TyIndex"; index: number };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -60,7 +60,7 @@ import {
   length,
   map,
   mod,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";

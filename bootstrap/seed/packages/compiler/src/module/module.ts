@@ -10,7 +10,7 @@ import type { GlslStage } from "../glsl/glsl";
 import type { Published } from "./type-module";
 import type { WasmCache } from "./wasm-graph";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -25,7 +25,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { index, indexWith, originsOf } from "../check/symbols";
 import { codegenWith } from "../codegen/codegen";

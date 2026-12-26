@@ -2,9 +2,9 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { wasmModule } from "@mochi/compiler/wasm/host";
-import { repoPath } from "@mochi/test-support";
-import { mochiPlugin } from "@mochi/vite-plugin";
+import { wasmModule } from "@mochi-lang/compiler/wasm/host";
+import { repoPath } from "@mochi-lang/test-support";
+import { mochiPlugin } from "@mochi-lang/vite-plugin";
 import { build, createServer, type InlineConfig, loadConfigFromFile, type Rolldown } from "vite";
 
 // Inside the repo, so that Vite may serve the wasm host glue.

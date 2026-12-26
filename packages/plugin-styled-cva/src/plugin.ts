@@ -8,12 +8,12 @@ import type {
   CompilerOption,
   CompilerPlugin,
   CompleteMemberHook,
-} from "@mochi/compiler/extensions";
+} from "@mochi-lang/compiler/extensions";
 import {
   inferStyledCvaCall,
   reflowClassStrings,
   styledCvaDts,
-} from "@mochi/compiler/extensions/vendor";
+} from "@mochi-lang/compiler/extensions/vendor";
 
 /**
  * HTML element factories `tw.div` / `tw.button` / … — opaque `extern tw : a`

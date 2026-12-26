@@ -5,7 +5,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { repoRoot } from "@mochi/test-support";
+import { repoRoot } from "@mochi-lang/test-support";
 
 const root = repoRoot(import.meta.url);
 

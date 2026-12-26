@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hoverAt, hoverAtOption } from "@mochi/dx/hover";
+import { hoverAt, hoverAtOption } from "@mochi-lang/dx/hover";
 
 test("hover on a ref reports its inferred type", () => {
   //                 0123456789

@@ -1,4 +1,4 @@
-import { assertEq, testEach } from "@mochi/test"
+import { assertEq, testEach } from "@mochi-lang/test"
 import { stronglyConnected } from "./scc.mochi"
 
 testEach("stronglyConnected", [

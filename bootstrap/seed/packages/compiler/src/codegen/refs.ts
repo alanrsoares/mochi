@@ -14,7 +14,7 @@ import type { EqField } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 import type { CallForm, FusedMatch, MatchForm } from "./forms";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -55,7 +55,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { elemExprs, paramDefaults, unblocked } from "../ast/walk";

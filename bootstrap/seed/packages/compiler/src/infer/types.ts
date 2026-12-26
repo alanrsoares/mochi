@@ -95,7 +95,7 @@ export type St = {
  */
 export type TypeErr = { message: string };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -159,7 +159,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 export const TyVar = (id: number): Ty => ({ _tag: "TyVar", id });
 export const TyCon = _curry(2, (name, args) => ({ _tag: "TyCon", name, args })) as (

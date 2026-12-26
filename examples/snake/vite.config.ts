@@ -1,5 +1,5 @@
-import { reReducedPlugin } from "@mochi/plugin-re-reduced";
-import { mochiPlugin } from "@mochi/vite-plugin";
+import { reReducedPlugin } from "@mochi-lang/plugin-re-reduced";
+import { mochiPlugin } from "@mochi-lang/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({

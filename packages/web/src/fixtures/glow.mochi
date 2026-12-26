@@ -11,7 +11,7 @@ import {
   VertexAt,
   vertexShader
 } from "mochi:gpu"
-import { shaderProgram } from "@mochi/web/webgl"
+import { shaderProgram } from "@mochi-lang/web/webgl"
 
 export type Light = { pos: Vec3, power: number }
 export type Uniforms = {

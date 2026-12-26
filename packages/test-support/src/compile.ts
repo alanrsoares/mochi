@@ -1,5 +1,5 @@
-import { compileSyncWith } from "@mochi/compiler/compile/sync";
-import type { CompilerOptions } from "@mochi/compiler/module";
+import { compileSyncWith } from "@mochi-lang/compiler/compile/sync";
+import type { CompilerOptions } from "@mochi-lang/compiler/module";
 import { unwrapOk } from "@onrails/result";
 
 export type CompileJsOpts = Partial<Pick<CompilerOptions, "runtime" | "moduleExt" | "open">> & {

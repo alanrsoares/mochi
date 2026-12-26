@@ -1,7 +1,7 @@
 import type { WasmFnTy, WasmRep } from "./code";
 import type { WasmImport } from "./imports";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -21,7 +21,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Imports from "./imports";
 import {

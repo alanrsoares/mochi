@@ -1,7 +1,7 @@
 "use open"
 
 // The bar between the editor and the result. A pointer or the arrow keys move it.
-import { eventElement, keyOf, preventDefault } from "@mochi/web/dom"
+import { eventElement, keyOf, preventDefault } from "@mochi-lang/web/dom"
 
 /// The part of the width that the editor has, in percent.
 export type Props = { percent: number, onPercent: number -> () }

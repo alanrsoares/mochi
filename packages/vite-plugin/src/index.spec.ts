@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import { tString } from "@mochi/compiler/infer/types";
-import { repoRoot } from "@mochi/test-support";
-import { languagePluginsComponent, mochiPlugin } from "@mochi/vite-plugin";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import { tString } from "@mochi-lang/compiler/infer/types";
+import { repoRoot } from "@mochi-lang/test-support";
+import { languagePluginsComponent, mochiPlugin } from "@mochi-lang/vite-plugin";
 import { ResultAsync } from "@onrails/result";
 import type { HmrContext, Plugin, ViteDevServer } from "vite";
 
@@ -38,7 +38,7 @@ const runtimeLanguagePlugin: CompilerPlugin = {
 describe("vite-plugin-mochi", () => {
   it("finds the compiler's own `mochi:gpu` for an app without the package (ADR 0283)", () => {
     const { resolveId } = testPlugin();
-    expect(resolveId("@mochi/compiler/gpu")).toBe(
+    expect(resolveId("@mochi-lang/compiler/gpu")).toBe(
       join(repoRoot(import.meta.url), "packages/compiler/src/gpu/gpu.mochi"),
     );
     expect(resolveId("./gpu")).toBeNull();
@@ -119,11 +119,11 @@ let HeaderBadge = props => <BadgeShell>{props.label}</BadgeShell>`;
 
   it("keeps bare package import specs (ADR 0015)", () => {
     const plugin = testPlugin({ open: true });
-    const code = `import { useState } from "@mochi/plugin-preact/hooks"
+    const code = `import { useState } from "@mochi-lang/plugin-preact/hooks"
 let x = useState`;
     const result = plugin.transform(code, "src/Comp.mochi");
-    expect(result?.code).toContain('import { useState } from "@mochi/plugin-preact/hooks";');
-    expect(result?.code).not.toContain("@mochi/plugin-preact/hooks.mochi");
+    expect(result?.code).toContain('import { useState } from "@mochi-lang/plugin-preact/hooks";');
+    expect(result?.code).not.toContain("@mochi-lang/plugin-preact/hooks.mochi");
   });
 
   it("still prepends h when emit text mentions import { h } in a string", () => {

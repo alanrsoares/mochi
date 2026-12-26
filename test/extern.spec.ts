@@ -1,8 +1,8 @@
 // Gleam-style external bindings: `extern name : type = "module" "export"`.
 import { expect, test } from "bun:test";
-import { compile, compileTargets } from "@mochi/compiler";
-import { format } from "@mochi/dx/format";
-import { compileAndEval, compileJs, typeOf } from "@mochi/test-support";
+import { compile, compileTargets } from "@mochi-lang/compiler";
+import { format } from "@mochi-lang/dx/format";
+import { compileAndEval, compileJs, typeOf } from "@mochi-lang/test-support";
 import { isErr, isOk, unwrapOk } from "@onrails/result";
 
 const js = (src: string) => compileJs(src, { runtime: true });

@@ -24,7 +24,7 @@ export type Mark = { kind: string; start: number; end: number };
 export type Item = { i: number; m: string; d: Doc };
 export type Work = { _tag: "WNil" } | { _tag: "WCons"; head: Item; tail: Work };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -38,7 +38,7 @@ import {
   _curry,
   _push,
   length,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 /**
  * The columns of formatted code.

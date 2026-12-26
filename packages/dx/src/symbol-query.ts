@@ -1,6 +1,6 @@
 /** Node-only outline queries over the self-hosted `documentSymbols`. */
-import { loadGraph } from "@mochi/compiler/graph";
-import { documentSymbols } from "@mochi/compiler/query";
+import { loadGraph } from "@mochi-lang/compiler/graph";
+import { documentSymbols } from "@mochi-lang/compiler/query";
 import type { DocSymbol, WorkspaceSymbol } from "./nav";
 
 /** Top-level outline from the bootstrap parser, including variant constructors. */

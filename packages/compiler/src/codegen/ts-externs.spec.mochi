@@ -1,4 +1,4 @@
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { tArrow, tCon, tPrim, tVar } from "../infer/types.mochi"
 import { externModuleDts, helperType } from "./ts-externs.mochi"
 

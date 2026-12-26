@@ -1,6 +1,6 @@
-/** Runtime adapter: JSON text <-> the `Json` variant of `@mochi/json` (ADR 0151). */
+/** Runtime adapter: JSON text <-> the `Json` variant of `@mochi-lang/json` (ADR 0151). */
 
-import type { Result } from "@mochi/compiler/runtime";
+import type { Result } from "@mochi-lang/compiler/runtime";
 
 /** Mirrors `json.mochi`'s `Json`; objects are null-prototype `Dict`s (ADR 0150). */
 export type Json =

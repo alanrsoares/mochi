@@ -1,6 +1,6 @@
 // String interpolation (ADR 0023). `\${` is a literal `${`, so the sources
 // below escape their holes.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, js } from "./support.mochi"
 
 test("holes and nested holes fill in, and escapes stay literal", () => {

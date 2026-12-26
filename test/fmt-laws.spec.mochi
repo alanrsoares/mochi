@@ -10,7 +10,7 @@ import {
   oneof,
   pair,
   triple
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import { formatted, has } from "./support.mochi"
 
 let among = texts => texts |> map(constant) |> oneof

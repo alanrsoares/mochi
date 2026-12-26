@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import { lex, parse } from "@mochi/compiler/syntax";
-import { hoverAt } from "@mochi/dx/hover";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import { lex, parse } from "@mochi-lang/compiler/syntax";
+import { hoverAt } from "@mochi-lang/dx/hover";
 import type { Result } from "@onrails/result";
 
 type Front<A> = Result<A, CompilerDiagnostic>;

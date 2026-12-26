@@ -72,7 +72,7 @@ export const resolveImport = (importer, spec) => {
 // imported from `from`, extension stripped and `./`-prefixed. The emitted TS
 // graph's cross-module `import type` lines are written with it (ADR 0090).
 export const relSpec = (from, to) => {
-  if (to === gpuPath()) return "@mochi/compiler/gpu";
+  if (to === gpuPath()) return "@mochi-lang/compiler/gpu";
   // Windows gives backslashes, which an import specifier reads as escapes.
   const rel = relative(dirname(from), to)
     .replaceAll(sep, "/")

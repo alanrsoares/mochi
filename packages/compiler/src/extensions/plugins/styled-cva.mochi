@@ -3,7 +3,7 @@
 // `tw` is an opaque extern, because its factories are overloaded. The hooks
 // type each `tw.tag` call as props to VNode, keep the variant keys as literal
 // unions in declarations, and reflow class strings (ADR 0057). Applications opt
-// in through `@mochi/plugin-styled-cva`.
+// in through `@mochi-lang/plugin-styled-cva`.
 
 import * as Ast from "../../ast/ast.mochi"
 import { exprSpan } from "../../ast/spans.mochi"

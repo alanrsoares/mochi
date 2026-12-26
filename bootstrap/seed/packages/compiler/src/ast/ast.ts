@@ -147,9 +147,9 @@ export type Stmt =
   | { _tag: "SExpr"; value: Expr; span: Span }
   | { _tag: "SError"; span: Span };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
-import { _curry } from "@mochi/compiler/runtime";
+import { _curry } from "@mochi-lang/compiler/runtime";
 
 export const LPName = _curry(2, (name, annot) => ({ _tag: "LPName", name, annot })) as (
   name: string,

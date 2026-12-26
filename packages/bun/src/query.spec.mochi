@@ -1,6 +1,15 @@
-import { assertEq, ok, test, testEach } from "@mochi/test"
-import * as Q from "@mochi/query"
-import { Column, column, get, is, pick, Table, table, to } from "@mochi/query"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
+import * as Q from "@mochi-lang/query"
+import {
+  Column,
+  column,
+  get,
+  is,
+  pick,
+  Table,
+  table,
+  to
+} from "@mochi-lang/query"
 import { all, change, first, selectOf } from "../query.mochi"
 import { close, open, run } from "../sqlite.mochi"
 

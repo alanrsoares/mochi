@@ -1,4 +1,4 @@
-import type { _Curry } from "@mochi/runtime";
+import type { _Curry } from "@mochi-lang/runtime";
 export type Props = { title: string };
 export declare const el: any;
 export declare const Card: (props: Props) => any;

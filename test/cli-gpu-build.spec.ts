@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repoPath } from "@mochi/test-support";
+import { repoPath } from "@mochi-lang/test-support";
 
 const CLI = repoPath(import.meta.url, "packages/cli/src/cli.ts");
 const COMPILER = repoPath(import.meta.url, "packages/compiler");
@@ -52,7 +52,7 @@ const typeErrors = (file: string): string => {
         allowArbitraryExtensions: true,
         allowImportingTsExtensions: true,
         skipLibCheck: true,
-        paths: { "@mochi/runtime": [RUNTIME] },
+        paths: { "@mochi-lang/runtime": [RUNTIME] },
       },
       files: [file],
     }),
@@ -76,8 +76,8 @@ test("TypeScript output has no strict error", () => {
 
 test("a sidecar finds the types in the package", () => {
   expect(run(process.execPath, CLI, "dts", "--write", ".")).toBe("");
-  mkdirSync(join(dir, "node_modules/@mochi"), { recursive: true });
-  symlinkSync(COMPILER, join(dir, "node_modules/@mochi/compiler"), "dir");
+  mkdirSync(join(dir, "node_modules/@mochi-lang"), { recursive: true });
+  symlinkSync(COMPILER, join(dir, "node_modules/@mochi-lang/compiler"), "dir");
   // `y` is missing, so an unresolved type, which is `any`, gives no error here.
   writeFileSync(
     join(dir, "app.ts"),
@@ -87,7 +87,7 @@ test("a sidecar finds the types in the package", () => {
   // The declaration keeps the type of the uniforms.
   writeFileSync(
     join(dir, "app.ts"),
-    'import type { Shader } from "@mochi/compiler/gpu";\nimport { red } from "./main.mochi";\nexport const same: Shader<{ uTime: number }> = red;\nexport const other: Shader<{ uTime: string }> = red;\n',
+    'import type { Shader } from "@mochi-lang/compiler/gpu";\nimport { red } from "./main.mochi";\nexport const same: Shader<{ uTime: number }> = red;\nexport const other: Shader<{ uTime: string }> = red;\n',
   );
   expect(typeErrors("app.ts").match(/app.ts\(\d+/g)).toEqual(["app.ts(4"]);
 });

@@ -5,7 +5,7 @@ import {
   defaultInterpreters,
   defineContainer,
   Intent
-} from "@mochi/plugin-re-reduced/store"
+} from "@mochi-lang/plugin-re-reduced/store"
 import {
   changeDir,
   Direction,

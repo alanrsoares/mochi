@@ -10,7 +10,7 @@ import {
   pair,
   test,
   text
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import { has, js, lacks, typeOf } from "./support.mochi"
 
 test("eq is polymorphic", () =>

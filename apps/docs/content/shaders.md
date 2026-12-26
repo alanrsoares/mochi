@@ -63,10 +63,10 @@ export let vertex = vertexShader(corner)
 
 ## Use it on a page
 
-`shaderProgram` in `@mochi/web/webgl` makes a WebGL program from the two shaders. Both must take the same uniforms:
+`shaderProgram` in `@mochi-lang/web/webgl` makes a WebGL program from the two shaders. Both must take the same uniforms:
 
 ```mochi:page.mochi
-import { drawQuad, shaderProgram } from "@mochi/web/webgl"
+import { drawQuad, shaderProgram } from "@mochi-lang/web/webgl"
 import { vertex } from "./corner"
 import { text } from "./text"
 

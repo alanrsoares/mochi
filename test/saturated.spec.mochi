@@ -1,7 +1,7 @@
 // Saturated calls to a top-level function lower to its raw twin (ADR 0149).
 // Whatever the call shape, the result must equal the one curried-path call: the
 // twin is an optimisation, never a different function.
-import { assertEq, check, mapArb, nat, triple } from "@mochi/test"
+import { assertEq, check, mapArb, nat, triple } from "@mochi-lang/test"
 import { valueOf } from "./support.mochi"
 
 let mix = (a, b, c) => a * 100 + b * 10 - c

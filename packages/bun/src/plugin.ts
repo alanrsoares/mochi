@@ -3,7 +3,7 @@
  * names keep their inferred schemes (single-file `compile` would treat them as
  * unbound in strict mode). Relative imports stay `.mochi` so Bun re-enters here.
  *
- * Any Bun process that imports `.mochi` registers it via `@mochi/bun/preload`
+ * Any Bun process that imports `.mochi` registers it via `@mochi-lang/bun/preload`
  * (ADR 0108). Pair with bunfig `[loader] ".mochi" = "js"` so `bun test` treats `*.spec.mochi`
  * as test files (scanner requires a JS-like extension). This plugin is what
  * actually compiles — the loader mapping is discovery-only.
@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildModulesWith, compilerSeedId } from "@mochi/compiler/module";
+import { buildModulesWith, compilerSeedId } from "@mochi-lang/compiler/module";
 import { isErr } from "@onrails/result";
 import type { BunPlugin } from "bun";
 

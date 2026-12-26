@@ -3,7 +3,7 @@
  * dependency graph, loaded through the frozen bootstrap graph (ADR 0118).
  */
 import { resolve } from "node:path";
-import { type CompilerExportOrigins, loadGraph } from "@mochi/compiler/graph";
+import { type CompilerExportOrigins, loadGraph } from "@mochi-lang/compiler/graph";
 import { emptyOrigins, type FileIndex, indexStmts, mergeOrigins, parseStmts } from "./file-index";
 
 type ReadFile = (path: string) => Promise<string>;

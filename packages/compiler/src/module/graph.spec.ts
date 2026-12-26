@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { basename, join } from "node:path";
-import { repoRoot } from "@mochi/test-support";
+import { repoRoot } from "@mochi-lang/test-support";
 import { compileSync, compileTsSync, inferTypesSync } from "../compile/sync.ts";
 import {
   checkGraph,
@@ -21,7 +21,7 @@ test("bootstrap runtime loads the manifest-verified seed compiler", async () => 
 });
 
 test("bootstrap runtime emits typed TypeScript", async () => {
-  expect(compileTsSync("let answer = 42", "@mochi/runtime")).toEqual({
+  expect(compileTsSync("let answer = 42", "@mochi-lang/runtime")).toEqual({
     _tag: "Ok",
     value: expect.stringContaining("const answer"),
   });

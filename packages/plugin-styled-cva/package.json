@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/plugin-styled-cva",
+  "name": "@mochi-lang/plugin-styled-cva",
   "version": "0.1.0",
+  "description": "Styled components with styled-cva in Mochi.",
   "private": true,
   "type": "module",
   "exports": {
@@ -8,7 +9,7 @@
     "./tw": "./tw.mochi"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*"
+    "@mochi-lang/compiler": "workspace:*"
   },
   "peerDependencies": {
     "@onrails/result": "^0.4.0",

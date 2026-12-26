@@ -11,7 +11,7 @@ import type { FmtCtx } from "./print-expr";
  */
 export type StmtUnit = { stmt: Stmt; fields: string[]; span: SpanAt };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -37,7 +37,7 @@ import {
   _tuple,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { showAliasField, showTypeExpr } from "../ast/show-type-expr";

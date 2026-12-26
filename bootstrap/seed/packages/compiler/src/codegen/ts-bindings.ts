@@ -3,7 +3,7 @@ import type { Row, SpanAt, Ty } from "../infer/types";
 import type { TsApi } from "../extensions/plugin";
 import type { TsEnv } from "../dts/ts-types";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -19,7 +19,7 @@ import {
   length,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { annotOf, strayTypeVars } from "../ast/walk";

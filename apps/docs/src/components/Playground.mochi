@@ -7,8 +7,8 @@ import {
   useEffect,
   useLazyState,
   useState
-} from "@mochi/plugin-preact/hooks"
-import { copyText } from "@mochi/web/clipboard"
+} from "@mochi-lang/plugin-preact/hooks"
+import { copyText } from "@mochi-lang/web/clipboard"
 import {
   document,
   eventElement,
@@ -17,10 +17,10 @@ import {
   keyOf,
   onKeyEvent,
   preventDefault
-} from "@mochi/web/dom"
-import { pageUrl } from "@mochi/web/location"
-import { mediaMatches } from "@mochi/web/media"
-import { after, requestFrame } from "@mochi/web/time"
+} from "@mochi-lang/web/dom"
+import { pageUrl } from "@mochi-lang/web/location"
+import { mediaMatches } from "@mochi-lang/web/media"
+import { after, requestFrame } from "@mochi-lang/web/time"
 import { Emit } from "../lib/playground/compile.mochi"
 import { presetEntries } from "../lib/playground/presets"
 import { Problem } from "../lib/playground/problem.mochi"
@@ -44,7 +44,7 @@ import { usePlaygroundEditor } from "./use-playground-editor"
 import { usePlaygroundSource } from "./use-playground-source"
 
 extern type Diagnostic
-extern format : Task<string -> Result<string, [Diagnostic]>, HostError> = lazy "@mochi/dx/format" "format"
+extern format : Task<string -> Result<string, [Diagnostic]>, HostError> = lazy "@mochi-lang/dx/format" "format"
 extern toFixed : number -> number -> string = send "toFixed"
 
 /// A message over the result.

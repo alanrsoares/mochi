@@ -1,6 +1,6 @@
 import { join, relative } from "node:path";
-import { compileMochiGraph } from "@mochi/bun/plugin";
-import { preludeJsDefs } from "@mochi/compiler/prelude";
+import { compileMochiGraph } from "@mochi-lang/bun/plugin";
+import { preludeJsDefs } from "@mochi-lang/compiler/prelude";
 import { REPO_ROOT } from "./lib";
 
 type Coverage = {

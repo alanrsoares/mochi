@@ -6,10 +6,10 @@
  * for the build and every editor query (ADR 0123).
  */
 
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import { preactPlugin } from "@mochi/plugin-preact";
-import { reReducedPlugin } from "@mochi/plugin-re-reduced";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import { preactPlugin } from "@mochi-lang/plugin-preact";
+import { reReducedPlugin } from "@mochi-lang/plugin-re-reduced";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 
 export const snakeVendorPlugins: CompilerPlugin[] = [
   styledCvaPlugin,

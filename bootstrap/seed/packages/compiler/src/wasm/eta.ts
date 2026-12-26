@@ -4,7 +4,7 @@ import type { Scheme } from "../infer/schemes";
 
 export type ExternFn = { name: string; scheme: Scheme; stmt: Stmt; tys: TypeAt[] };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -35,7 +35,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { spanKey, synSpan } from "../ast/spans";

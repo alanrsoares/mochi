@@ -1,6 +1,6 @@
 // A match at the end of a function prints as statements (ADR 0285). Each case is
 // one that a wrong scope, order or reference would break.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { has, js, lacks, program, ts } from "./support.mochi"
 
 type E =

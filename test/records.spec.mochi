@@ -1,6 +1,6 @@
 // Record update `{ ...base, f: v }` (ADR 0021), field puns (ADR 0068), and
 // record patterns in `switch`.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

@@ -2,7 +2,7 @@
 // `content/<slug>.md`, and the landing page, from `content/home.md`.
 //
 // A sample that does not compile, a false `// =>` comment or a link to nowhere is a problem.
-import { readText, removeFolder, writeText } from "@mochi/node/files"
+import { readText, removeFolder, writeText } from "@mochi-lang/node/files"
 import { highlightMochiCode } from "../src/lib/highlight"
 import { casesOf } from "./cases"
 import { Landing } from "./landing"

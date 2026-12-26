@@ -6,9 +6,9 @@ import {
   setAttribute,
   setProperty,
   styleOf
-} from "@mochi/web/dom"
-import { mediaMatches, onMediaChange } from "@mochi/web/media"
-import { onStorage, storedText, storeText } from "@mochi/web/storage"
+} from "@mochi-lang/web/dom"
+import { mediaMatches, onMediaChange } from "@mochi-lang/web/media"
+import { onStorage, storedText, storeText } from "@mochi-lang/web/storage"
 import { IconName } from "../components/Icon.mochi"
 
 export let COLOR_SCHEME_KEY = "mochi-color-scheme"

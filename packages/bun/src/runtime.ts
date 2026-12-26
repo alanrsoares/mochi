@@ -1,6 +1,6 @@
 /** Runtime adapter for the typed Mochi-facing Bun modules. */
 
-import { Err, Ok, type Result, type Task } from "@mochi/compiler/runtime";
+import { Err, Ok, type Result, type Task } from "@mochi-lang/compiler/runtime";
 
 let failNextWrite = process.env.MOCHI_BUN_FAIL_ONCE === "1";
 let active = false;

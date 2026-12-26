@@ -1,4 +1,4 @@
-import { assertEq, test } from "@mochi/test"
+import { assertEq, test } from "@mochi-lang/test"
 import * as Ast from "../ast/ast.mochi"
 import { children } from "../ast/walk.mochi"
 import { typedProgram } from "../compile/compile.mochi"

@@ -11,7 +11,7 @@ import type { TsEnv } from "../dts/ts-types";
  */
 export type GenericFn = { value: Expr; ty: Ty; head: string; env: TsEnv };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -43,7 +43,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";

@@ -4,8 +4,8 @@ import {
   documentDiagnostics,
   moduleDiagnostics,
   unusedBindingDiagnostics,
-} from "@mochi/dx/diagnostics";
-import { memRead } from "@mochi/test-support";
+} from "@mochi-lang/dx/diagnostics";
+import { memRead } from "@mochi-lang/test-support";
 
 test("clean source produces no diagnostics", () => {
   expect(diagnostics("let n = add(mul(2, 3), 4)")).toEqual([]);

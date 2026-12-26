@@ -4,7 +4,7 @@ import type { Row, SpanAt, Ty, TypeAt } from "./types";
 export type Mark = { origin: Option<string>; fields: string[]; operands: string[] };
 export type Pad = { fields: string[]; toVector: boolean };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -43,7 +43,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, synSpan } from "../ast/spans";

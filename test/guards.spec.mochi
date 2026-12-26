@@ -1,6 +1,6 @@
 // Guards, `| pattern when cond => body` (ADR 0013). A guard sees the pattern's
 // names, runs after the structural tests, and never counts as coverage.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, formatted, has, isFormatted } from "./support.mochi"
 
 type Opt =

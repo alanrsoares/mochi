@@ -2,7 +2,7 @@ import type { Expr } from "../../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../../infer/types";
 import type { BoundErr } from "./jsx";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -16,7 +16,7 @@ import {
   _keyOf,
   _tuple,
   length,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
 import { exprSpan } from "../../ast/spans";

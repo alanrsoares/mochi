@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
-import { readRepo } from "@mochi/test-support";
+import { compile } from "@mochi-lang/compiler";
+import { readRepo } from "@mochi-lang/test-support";
 import { unwrapOk } from "@onrails/result";
 
 const read = (path: string): string => readRepo(import.meta.url, path);

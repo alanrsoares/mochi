@@ -12,7 +12,7 @@ import type { Published } from "./type-module";
  */
 export type RecoveryGraphState = { scope: Map<string, Published>; errors: MErr[] };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -45,7 +45,7 @@ import {
   concat,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Compile from "../compile/compile";
 import { openMode } from "../compile/compile";

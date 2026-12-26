@@ -10,19 +10,19 @@
  * `moduleHoverAt` is Node-only and lives in `hover-query.ts`.
  */
 import { resolve } from "node:path";
-import { inferTypesRecoveringSync } from "@mochi/compiler/compile/sync";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import type { CompilerScheme, CompilerTypeAt } from "@mochi/compiler/graph";
-import type { AliasInfo, LocTok, Stmt, Tok } from "@mochi/compiler/infer/types";
-import { preludeDocForBinding } from "@mochi/compiler/prelude-virtual";
+import { inferTypesRecoveringSync } from "@mochi-lang/compiler/compile/sync";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import type { CompilerScheme, CompilerTypeAt } from "@mochi-lang/compiler/graph";
+import type { AliasInfo, LocTok, Stmt, Tok } from "@mochi-lang/compiler/infer/types";
+import { preludeDocForBinding } from "@mochi-lang/compiler/prelude-virtual";
 import {
   type Hover,
   importHoverAt as importHover,
   syntaxHoverAt as syntaxHover,
   tokenHoverAt as tokenHover,
   typeHoverAt as typeHover,
-} from "@mochi/compiler/query";
-import { lex, parseProgram } from "@mochi/compiler/syntax";
+} from "@mochi-lang/compiler/query";
+import { lex, parseProgram } from "@mochi-lang/compiler/syntax";
 import { type Maybe, none, some } from "@onrails/maybe";
 import { indexSource } from "./file-index";
 

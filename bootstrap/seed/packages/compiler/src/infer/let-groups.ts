@@ -4,7 +4,7 @@ import type { Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { Ctx } from "./infer-ctx";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -53,7 +53,7 @@ import {
   eq,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { freeRefs } from "../ast/names";

@@ -3,8 +3,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { repoPath } from "@mochi/test-support";
-import { mochiPlugin } from "@mochi/vite-plugin";
+import { repoPath } from "@mochi-lang/test-support";
+import { mochiPlugin } from "@mochi-lang/vite-plugin";
 import { createServer } from "vite";
 
 const cache = repoPath(import.meta.url, "node_modules/.cache");

@@ -3,7 +3,7 @@ import type { MErr } from "../../compiler/src/module/load";
 
 export type Diag = { message: string; start: number; end: number };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -26,7 +26,7 @@ import {
   _done,
   _recur,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { compile, compileTs } from "../../compiler/src/compile/compile";
 import { formatProgram } from "../../compiler/src/format/format";
@@ -278,7 +278,7 @@ const _runEntry = isCliEntry(undefined)
                 _Array_get(1, argv),
                 () => die("usage: mochic ts <file.mochi>"),
                 (path) => {
-                  const $match = buildOneTs(path, "@mochi/runtime");
+                  const $match = buildOneTs(path, "@mochi-lang/runtime");
                   switch ($match._tag) {
                     case "Ok": {
                       const { value: out } = $match;
@@ -299,7 +299,7 @@ const _runEntry = isCliEntry(undefined)
                   _Array_get(1, argv),
                   () => die("usage: mochic dts <file.mochi>"),
                   (path) => {
-                    const $match = buildOneDts(path, "@mochi/runtime");
+                    const $match = buildOneDts(path, "@mochi-lang/runtime");
                     switch ($match._tag) {
                       case "Ok": {
                         const { value: out } = $match;
@@ -324,7 +324,7 @@ const _runEntry = isCliEntry(undefined)
                             _Array_get(2, argv),
                             () => die("usage: mochic build --emit=ts <entry.mochi>"),
                             (entry) => {
-                              const $match = buildMultiTs(entry, "@mochi/runtime");
+                              const $match = buildMultiTs(entry, "@mochi-lang/runtime");
                               switch ($match._tag) {
                                 case "Ok": {
                                   return print("build ok");

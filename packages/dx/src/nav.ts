@@ -5,7 +5,7 @@
  * infer table when typecheck succeeds (ADR 0119).
  */
 import { dirname, resolve } from "node:path";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
 import {
   type CompilerGraphCache,
   type CompilerTypeAt,
@@ -14,13 +14,13 @@ import {
   loadGraph,
   nominalTypeName,
   resolveImport,
-} from "@mochi/compiler/graph";
-import type { AliasInfo, Stmt } from "@mochi/compiler/infer/types";
-import { isPreludePath } from "@mochi/compiler/prelude-virtual";
-import { canRename, isRenameable, moduleSpecifiers } from "@mochi/compiler/query";
-import type { Location, Span } from "@mochi/compiler/span";
-import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
-import { lex } from "@mochi/compiler/syntax";
+} from "@mochi-lang/compiler/graph";
+import type { AliasInfo, Stmt } from "@mochi-lang/compiler/infer/types";
+import { isPreludePath } from "@mochi-lang/compiler/prelude-virtual";
+import { canRename, isRenameable, moduleSpecifiers } from "@mochi-lang/compiler/query";
+import type { Location, Span } from "@mochi-lang/compiler/span";
+import { spanContainsClosed, tightestHit } from "@mochi-lang/compiler/span";
+import { lex } from "@mochi-lang/compiler/syntax";
 import {
   type Binding,
   emptyOrigins,

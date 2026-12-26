@@ -70,7 +70,7 @@ export type Mode =
   | { _tag: "MText"; rest: Mode }
   | { _tag: "MHole"; depth: number; rest: Mode };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -104,7 +104,7 @@ import {
   eq,
   length,
   lt,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { findHoleEnd, skipLineCommentTo, skipStringLiteral } from "./str-scan";
 export const TLet: Tok = { _tag: "TLet" };

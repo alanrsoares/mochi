@@ -11,8 +11,8 @@
 // exemption at root granularity means no suppression comments scatter through
 // the sources we do hold to zero.
 import { expect, test } from "bun:test";
-import { unusedBindingDiagnostics } from "@mochi/dx/diagnostics";
-import { repoRoot } from "@mochi/test-support";
+import { unusedBindingDiagnostics } from "@mochi-lang/dx/diagnostics";
+import { repoRoot } from "@mochi-lang/test-support";
 
 const root = repoRoot(import.meta.url);
 

@@ -25,7 +25,7 @@ export type WasmEqShape =
  */
 export type WasmStrHashImports = { len: number; code: number; isStr: number };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -71,7 +71,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { match } from "@onrails/pattern";
 

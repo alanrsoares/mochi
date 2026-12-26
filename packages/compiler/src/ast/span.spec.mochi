@@ -1,9 +1,9 @@
 // Property-based tests for the offset → line/col machinery.
-import { assertEq, check, nat, ok, pair, text, triple } from "@mochi/test"
+import { assertEq, check, nat, ok, pair, text, triple } from "@mochi-lang/test"
 
 type Pos = { line: number, col: number }
 
-extern lineCol : string -> number -> Pos = "@mochi/compiler/span" "lineCol"
+extern lineCol : string -> number -> Pos = "@mochi-lang/compiler/span" "lineCol"
 
 check("line and col are always >= 1", pair(
   text,

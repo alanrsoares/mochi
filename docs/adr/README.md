@@ -152,7 +152,7 @@ What else was on the table and why not.
 | [0105](0105-bootstrap-conformance-oracle.md) | Bootstrap conformance corpus replaces the TS core oracle | Accepted |
 | [0106](0106-pin-record-alias-vars.md) | Pin scheme variables that one record alias explains | Accepted |
 | [0107](0107-prefer-printable-record-alias.md) | Prefer a printable alias when the winning name is ambiguous | Accepted |
-| [0108](0108-bun-mochi-loader.md) | The Bun `.mochi` loader ships in `@mochi/bun` | Accepted |
+| [0108](0108-bun-mochi-loader.md) | The Bun `.mochi` loader ships in `@mochi-lang/bun` | Accepted |
 | [0109](0109-bootstrap-ast-is-the-public-ast.md) | The bootstrap AST is the public AST | Accepted |
 | [0110](0110-plugin-manifest-bootstrap-first.md) | Plugin manifests list self-hosted-core plugins first | Accepted |
 | [0111](0111-bootstrap-graph-per-module-slices.md) | Bootstrap graph caches hold one slice per module | Accepted |
@@ -187,7 +187,7 @@ What else was on the table and why not.
 | [0148](0148-format-emitted-output-at-host-boundaries.md) | Format emitted output at host boundaries | Accepted |
 | [0149](0149-saturated-direct-calls.md) | Saturated calls go direct to a raw twin | Accepted |
 | [0150](0150-dict-string-keyed-dictionary.md) | `Dict<a>`: uniform string-keyed dictionary | Accepted |
-| [0151](0151-json-ast-package.md) | `@mochi/json`: first-class `Json` AST | Accepted |
+| [0151](0151-json-ast-package.md) | `@mochi-lang/json`: first-class `Json` AST | Accepted |
 | [0152](0152-structural-map-set-keys.md) | Structural keys for `Map` and `Set` | Accepted |
 | [0153](0153-pipe-placeholder.md) | Pipe placeholder `_` | Accepted |
 | [0154](0154-record-type-spread.md) | Record type spread | Accepted |
@@ -345,6 +345,7 @@ What else was on the table and why not.
 | [0310](0310-bindings-for-a-server-and-a-database.md) | Bindings for a server and a database | Accepted |
 | [0311](0311-typed-queries-as-data.md) | Typed queries, as data that a database or Drizzle can run | Accepted |
 | [0312](0312-drizzle-keeps-the-schema.md) | Drizzle keeps the schema, and Mochi gets its columns from it | Accepted |
+| [0313](0313-packages-on-npm-for-bun.md) | The packages are on npm, for Bun | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

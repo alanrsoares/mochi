@@ -8,8 +8,11 @@
 
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { repoRoot } from "@mochi/test-support";
-import { BOOTSTRAP_BUILD_HOOK_MS, ensureInTreeBootstrapBuild } from "@mochi/test-support/bootstrap";
+import { repoRoot } from "@mochi-lang/test-support";
+import {
+  BOOTSTRAP_BUILD_HOOK_MS,
+  ensureInTreeBootstrapBuild,
+} from "@mochi-lang/test-support/bootstrap";
 
 const root = repoRoot(import.meta.url);
 const bs = (owner: string, file: string) => join(root, "packages/compiler/src", owner, file);

@@ -1,19 +1,19 @@
-/// Runs the queries of `@mochi/query` with Drizzle, on SQLite or Postgres (ADR 0312).
+/// Runs the queries of `@mochi-lang/query` with Drizzle, on SQLite or Postgres (ADR 0312).
 ///
 /// `mochi-drizzle schema.ts schema.mochi` makes the tables and columns from a Drizzle schema.
 
-import { Json } from "@mochi/json"
-import { Change, limit, Pick, Query, Sort, Test } from "@mochi/query"
+import { Json } from "@mochi-lang/json"
+import { Change, limit, Pick, Query, Sort, Test } from "@mochi-lang/query"
 
 /// A database that Drizzle made with its schema: `drizzle(client, { schema })`.
 export extern type Database
 
 /// A change of any table. Changes of two tables have two types, and a list has one.
 export extern type Step
-export extern step : Change<t> -> Step = "@mochi/drizzle/host" "step"
+export extern step : Change<t> -> Step = "@mochi-lang/drizzle/host" "step"
 
-extern hostRows : Database -> string -> [string] -> Test<t> -> [Sort<t>] -> number -> Promise<[Json]> = "@mochi/drizzle/host" "rows"
-extern hostChange : Database -> [Step] -> Promise<number> = "@mochi/drizzle/host" "change"
+extern hostRows : Database -> string -> [string] -> Test<t> -> [Sort<t>] -> number -> Promise<[Json]> = "@mochi-lang/drizzle/host" "rows"
+extern hostChange : Database -> [Step] -> Promise<number> = "@mochi-lang/drizzle/host" "change"
 
 /// All rows of a query. A row that does not fit the columns fails the task.
 export let all : Database -> Query<t, a> -> Task<[a], HostError> = (db, query) => switch query {

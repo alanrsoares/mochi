@@ -32,7 +32,7 @@ output. `load.mochi` parses the graph in dependency order and finds import cycle
 and the namespace tables; its `runtime.ts` is the runtime itself — TypeScript source
 both backends share, with `js-defs.gen.ts` the type-stripped view the JS backend
 inlines from ([ADR 0075](adr/0075-runtime-source-of-truth.md)). `packages/compiler/src/compile/compile.mochi` is the single-file
-railway; `@mochi/cli` is the host CLI; `@mochi/lsp` is a thin adapter over `@mochi/dx`
+railway; `@mochi-lang/cli` is the host CLI; `@mochi-lang/lsp` is a thin adapter over `@mochi-lang/dx`
 surfaces ([ADR 0048](adr/0048-core-dx-package-boundary.md)).
 
 ## The plugin seam
@@ -43,13 +43,13 @@ defines the `CompilerPlugin` protocol, exposed by the host options façade, and
 `extensions.mochi` runs the hooks.
 Parse, inference, formatting, binding-type, and completion hooks are
 consulted at their pass seams. `resolvePlugins` implements the opt-in/opt-out rule
-every entry point (`compile`, the module graph, `dts`, `@mochi/vite-plugin`, the LSP) uses:
+every entry point (`compile`, the module graph, `dts`, `@mochi-lang/vite-plugin`, the LSP) uses:
 a caller's `plugins` list omitted resolves to the builtin list; `[]` is a hard opt-out
 (no plugins, not even builtins); a non-empty list gets builtins **prepended**. JSX is
 the first builtin, `packages/compiler/src/extensions/plugins/jsx.mochi`'s plugin — parsing `<tag/>` into
 `h(tag, props, children)`, its prop-row inference, the formatter's re-fold (as a `Doc`,
 `packages/compiler/src/doc/doc.mochi`), and its component `.d.ts`/TS binding type, all in one file instead of four
-core seams. `@mochi/plugin-styled-cva` is a vendor plugin built the same way, outside
+core seams. `@mochi-lang/plugin-styled-cva` is a vendor plugin built the same way, outside
 the compiler tree. See [ADR 0011](adr/0011-language-plugins.md).
 
 Declaration hosts can supply `dtsTypeNames`, for example
@@ -168,7 +168,7 @@ The self-hosted graph typechecks under
 
 What ships runs `packages/compiler/src/codegen/typescript.mochi` and
 `packages/compiler/src/dts/dts.mochi`. That covers the CLI `ts`/`dts`/`build --emit=ts`
-commands, `gen-mochi-dts`, and the `@mochi/compiler` barrel's `compile`,
+commands, `gen-mochi-dts`, and the `@mochi-lang/compiler` barrel's `compile`,
 `codegenTs`, `emitDts` and `compileTargets`, whose `plugins` are
 `CompilerPlugin`s ([ADR 0125](adr/0125-bootstrap-compile-targets.md),
 [ADR 0126](adr/0126-barrel-typed-emit-on-bootstrap.md),
@@ -252,7 +252,7 @@ that converts to and from the JS backend's values
 
 ## The GLSL printer
 
-`buildGlslWith(entry, name, opts)` from `@mochi/compiler/module` gives one function of a
+`buildGlslWith(entry, name, opts)` from `@mochi-lang/compiler/module` gives one function of a
 module graph as a GLSL ES 3.00 fragment shader
 ([ADR 0282](adr/0282-a-subset-of-mochi-gives-a-shader.md)). The function has the type
 `(uniforms, varyings) => Option<Vec4>`, and `None` discards the pixel. As the wasm backend,

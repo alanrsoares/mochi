@@ -4,7 +4,7 @@ import type { SpanAt } from "../infer/types";
 
 export type PErr = { message: string; start: number; end: number };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -23,7 +23,7 @@ import {
   _tuple,
   eq,
   lt,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import {
   TLet,

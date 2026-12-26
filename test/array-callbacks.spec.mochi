@@ -1,6 +1,6 @@
 // `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters print as the
 // native method of the array, with no `_curry` (ADR 0287).
-import { array, assertEq, check, int, test, testEach } from "@mochi/test"
+import { array, assertEq, check, int, test, testEach } from "@mochi-lang/test"
 import { has, js, lacks, program, ts, valueOf } from "./support.mochi"
 
 testEach("a lambda that gets all its arguments goes to the native method", [

@@ -5,7 +5,7 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HookTok } from "../extensions/plugin";
 import type { Opts } from "../compile/compile";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -68,7 +68,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";

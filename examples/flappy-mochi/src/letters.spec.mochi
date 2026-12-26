@@ -1,4 +1,4 @@
-import { assertEq, testEach } from "@mochi/test"
+import { assertEq, testEach } from "@mochi-lang/test"
 import { partsOf } from "./letters.mochi"
 
 testEach("a new score needs no new part", [

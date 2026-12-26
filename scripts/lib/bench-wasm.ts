@@ -6,9 +6,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { compileTsSync, compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
-import { compileAndEval } from "@mochi/test-support";
+import { compileTsSync, compileWasmSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
+import { compileAndEval } from "@mochi-lang/test-support";
 import type { BenchCase } from "./bench-suites";
 
 type Kernel = (n: number, d: number) => number;
@@ -65,7 +65,7 @@ const importTs = async (
   file: string,
   src: string,
 ): Promise<Record<string, Kernel>> => {
-  const r = compileTsSync(src, "@mochi/compiler/runtime");
+  const r = compileTsSync(src, "@mochi-lang/compiler/runtime");
   if (r._tag === "Err") throw new Error(`ts compile failed: ${JSON.stringify(r.error)}`);
   const dir = join(root, ".cache/bench-wasm");
   mkdirSync(dir, { recursive: true });

@@ -16,7 +16,7 @@ import type { GCtx } from "./gen-ctx";
 import type { Grow, LoopState } from "./loops";
 import type { BuiltinMatchPlan, CallForm, FusedMatch, TailForm } from "./forms";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -80,7 +80,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan } from "../ast/spans";

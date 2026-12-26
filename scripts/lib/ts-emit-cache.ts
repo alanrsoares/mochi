@@ -3,7 +3,7 @@ import type { Result } from "@onrails/result";
 // Those tasks pass different runtime import strings, but the import is only
 // spliced into `from "..."` specifiers, so the compile runs once against a
 // sentinel and each caller rewrites its own specifier. Cross-process: a claim
-// file, same shape as the JS graph cache in `@mochi/test-support/bootstrap`.
+// file, same shape as the JS graph cache in `@mochi-lang/test-support/bootstrap`.
 
 import {
   existsSync,
@@ -15,9 +15,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import type { CompilerDiagnostic, CompilerModuleOutput } from "@mochi/compiler/graph";
-import { buildModulesTs } from "@mochi/compiler/module";
-import { bootstrapCacheHash } from "@mochi/test-support/bootstrap";
+import type { CompilerDiagnostic, CompilerModuleOutput } from "@mochi-lang/compiler/graph";
+import { buildModulesTs } from "@mochi-lang/compiler/module";
+import { bootstrapCacheHash } from "@mochi-lang/test-support/bootstrap";
 import { BOOTSTRAP_CLI, REPO_ROOT, repoPath } from "./repo";
 
 export const RUNTIME_SENTINEL = "__MOCHI_RUNTIME_IMPORT__";

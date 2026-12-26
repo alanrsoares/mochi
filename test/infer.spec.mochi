@@ -1,6 +1,6 @@
 // The type of a whole program. `packages/compiler/src/infer/infer.spec.mochi`
 // tests the pass itself.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, typeOf } from "./support.mochi"
 
 let shape = "type Shape = | Circle(float) | Rect(float, float)\n"

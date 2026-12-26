@@ -4,10 +4,10 @@
  * whose span covers exactly the bytes it skipped.
  */
 import { expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import type { LocTok, Stmt, Tok } from "@mochi/compiler/infer/types";
-import { parseProgram, lex as seedLex, parse as seedParse } from "@mochi/compiler/syntax";
+import { compile } from "@mochi-lang/compiler";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import type { LocTok, Stmt, Tok } from "@mochi-lang/compiler/infer/types";
+import { parseProgram, lex as seedLex, parse as seedParse } from "@mochi-lang/compiler/syntax";
 import type { Result } from "@onrails/result";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 

@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/node",
+  "name": "@mochi-lang/node",
   "version": "0.1.0",
+  "description": "Files for Mochi programs, with the functions of Node.",
   "private": true,
   "type": "module",
   "exports": {

@@ -1,5 +1,5 @@
 {
-  "name": "@mochi/test-support",
+  "name": "@mochi-lang/test-support",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,8 +9,8 @@
     "./format": "./src/format.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
-    "@mochi/dx": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
+    "@mochi-lang/dx": "workspace:*",
     "@onrails/pattern": "^0.3.5",
     "@onrails/result": "^0.4.2"
   }

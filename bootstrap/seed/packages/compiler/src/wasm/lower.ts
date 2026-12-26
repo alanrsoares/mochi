@@ -6,7 +6,7 @@ import type { MonoLib } from "./mono";
 import type { ExternFn } from "./eta";
 import type { LiftItem, Lifted } from "./lift";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -56,7 +56,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { spanKey, synSpan } from "../ast/spans";

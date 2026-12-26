@@ -18,7 +18,7 @@ export type ModuleImports = {
   reg: Registry;
 };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -54,7 +54,7 @@ import {
   _tuple,
   eq,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Ctors from "../ast/ctors";

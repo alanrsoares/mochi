@@ -14,7 +14,7 @@ import type {
   TypeExpr,
 } from "./ast";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -41,7 +41,7 @@ import {
   eq,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 import { primTypeNames } from "./ctors";

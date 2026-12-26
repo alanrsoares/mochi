@@ -4,7 +4,7 @@ import type { HookErr } from "../extensions/plugin";
 import type { GenOpts } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -53,7 +53,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { localBinderNames } from "../ast/names";
@@ -441,7 +441,7 @@ export const codegenWith: _Curry<
 > = _curry(7, codegenWith$);
 /**
  * The runtime helpers a program references, for the TS backend's
- * `import { … } from "@mochi/runtime"` line. `opts` are the options that the module
+ * `import { … } from "@mochi-lang/runtime"` line. `opts` are the options that the module
  * is emitted with: the two must rewrite the same folds, and give each match the
  * same form.
  */

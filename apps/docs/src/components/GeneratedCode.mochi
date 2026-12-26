@@ -7,9 +7,9 @@ import {
   useEffect,
   useRef,
   useState
-} from "@mochi/plugin-preact/hooks"
-import { copyText } from "@mochi/web/clipboard"
-import { eventElement, inputValue } from "@mochi/web/dom"
+} from "@mochi-lang/plugin-preact/hooks"
+import { copyText } from "@mochi-lang/web/clipboard"
+import { eventElement, inputValue } from "@mochi-lang/web/dom"
 import { Emit } from "../lib/playground/compile.mochi"
 import { HighlightedCode } from "./HighlightedCode"
 import { Icon } from "./Icon"

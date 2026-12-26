@@ -7,9 +7,9 @@ import {
   prepareRenameAt,
   referencesAt,
   renameAt,
-} from "@mochi/dx/nav";
-import { documentSymbolsFromSource } from "@mochi/dx/symbol-query";
-import { pos } from "@mochi/test-support";
+} from "@mochi-lang/dx/nav";
+import { documentSymbolsFromSource } from "@mochi-lang/dx/symbol-query";
+import { pos } from "@mochi-lang/test-support";
 
 test("definitionAt jumps from use to def", () => {
   const src = "let x = 1\nlet y = x";

@@ -8,8 +8,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { repoRoot } from "@mochi/test-support";
-import { BOOTSTRAP_BUILD_HOOK_MS, ensureInTreeBootstrapBuild } from "@mochi/test-support/bootstrap";
+import { repoRoot } from "@mochi-lang/test-support";
+import {
+  BOOTSTRAP_BUILD_HOOK_MS,
+  ensureInTreeBootstrapBuild,
+} from "@mochi-lang/test-support/bootstrap";
 
 const root = repoRoot(import.meta.url);
 const cliJs = join(root, "packages/cli/src/driver.js");

@@ -1,7 +1,7 @@
 "use open"
 
 // styled-cva factories (ADR 0009). Call-form only.
-import { tw } from "@mochi/plugin-styled-cva/tw"
+import { tw } from "@mochi-lang/plugin-styled-cva/tw"
 
 export let NavLink = tw.a("hover:text-fur-deep transition-colors")
 

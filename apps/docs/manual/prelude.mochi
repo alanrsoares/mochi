@@ -15,11 +15,11 @@ export type PreludeRow = {
 }
 
 extern type Env
-extern preludeEnv : Env = "@mochi/compiler/prelude" "preludeEnv"
-extern preludeNamespaces : Env = "@mochi/compiler/prelude" "preludeNamespaces"
+extern preludeEnv : Env = "@mochi-lang/compiler/prelude" "preludeEnv"
+extern preludeNamespaces : Env = "@mochi-lang/compiler/prelude" "preludeNamespaces"
 extern namesIn : Env -> [string] = global "Object" "keys"
 extern spaces : Env -> [(string, Env)] = global "Object" "entries"
-extern hoverAt : string -> number -> Option<{ code: string }> = nullable "@mochi/dx" "hoverAt"
+extern hoverAt : string -> number -> Option<{ code: string }> = nullable "@mochi-lang/dx" "hoverAt"
 
 let NAMES = [
   ...namesIn(preludeEnv),

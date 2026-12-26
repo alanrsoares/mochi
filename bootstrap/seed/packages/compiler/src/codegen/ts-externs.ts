@@ -7,7 +7,7 @@ import type { TsEnv } from "../dts/ts-types";
  */
 export type HostParam = { text: string; alone: string };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -64,7 +64,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { letterAt, paramLetter, plainEnv, tsOf } from "../dts/ts-types";
 import {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { codegenTs, compile, compileTargets, emitDts } from "@mochi/compiler";
-import { compileTsSync, emitDtsSyncWith } from "@mochi/compiler/compile/sync";
-import { defaultOptions } from "@mochi/compiler/extensions";
+import { codegenTs, compile, compileTargets, emitDts } from "@mochi-lang/compiler";
+import { compileTsSync, emitDtsSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { defaultOptions } from "@mochi-lang/compiler/extensions";
 import { isErr, unwrapOk } from "@onrails/result";
 
 const src = `
@@ -32,8 +32,8 @@ describe("compileTargets", () => {
   // #102: the barrel's typed emit is the self-hosted core's, not the TS core's.
   test("typed TS and .d.ts come from the bootstrap seed", () => {
     const multi = unwrapOk(compileTargets(src));
-    expect(compileTsSync(src, "@mochi/runtime")).toEqual({ _tag: "Ok", value: multi.ts });
-    expect(emitDtsSyncWith(src, "@mochi/runtime", defaultOptions)).toEqual({
+    expect(compileTsSync(src, "@mochi-lang/runtime")).toEqual({ _tag: "Ok", value: multi.ts });
+    expect(emitDtsSyncWith(src, "@mochi-lang/runtime", defaultOptions)).toEqual({
       _tag: "Ok",
       value: multi.dts,
     });
