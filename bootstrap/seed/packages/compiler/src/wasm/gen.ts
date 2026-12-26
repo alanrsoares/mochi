@@ -2651,6 +2651,10 @@ const fitField = (
       value: [j, have],
     } = $match as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
     const get: number[] = concat(concat([32], uleb(slot)), structGet(a.idx, j));
+    const fitted: (a: WasmRep) => Option<number[]> = (target: WasmRep) => {
+      const g = fitUnion(ctx, { code: get, rep: have, extra: [] }, target);
+      return eq(g.rep, target) ? (Some(g.code) as Option<number[]>) : (None as Option<number[]>);
+    };
     const $match$ = ctorAt(ctx, have._tag === "RUnit" ? "None" : "Some", want);
     if ($match$._tag === "Some") {
       if (have._tag === "RUnit") {
@@ -2662,11 +2666,13 @@ const fitField = (
     }
     if ($match$._tag === "Some") {
       const { value: c } = $match$;
-      return Some(newCtor(c, get, [] as WasmRep[]).code) as Option<number[]>;
+      const payload: WasmRep = _Option_unwrapOr(have, _Array_get(0, c.fields));
+      return !eq(payload, have) && _Option_isSome(ctorAt(ctx, "Some", have))
+        ? fitted(want)
+        : _Option_map((code: number[]) => newCtor(c, code, [] as WasmRep[]).code, fitted(payload));
     }
     if ($match$._tag === "None") {
-      const g = fitUnion(ctx, { code: get, rep: have, extra: [] }, want);
-      return eq(g.rep, want) ? (Some(g.code) as Option<number[]>) : (None as Option<number[]>);
+      return fitted(want);
     }
     throw new Error("non-exhaustive match");
   }

@@ -3768,6 +3768,16 @@ describe("mixed unions (ADR 0217)", () => {
       `let f = (xs: [string | number]) => xs\nlet ns = Array.filter(n => n > 5, [1])\nexport let out = () => f(ns)`,
       [],
     ],
+    [
+      "an option in a field",
+      `let f = (p: { o: Option<string | number> }) => p.o\nlet p = { o: Some(1) }\nexport let out = () => switch f(p) { | None => "none" | Some(x) => "\${x}!" }`,
+      "1!",
+    ],
+    [
+      "an optional field",
+      `type P = { a?: string | number }\nlet f = (p: P) => p.a\nlet p = { a: 1 }\nexport let out = () => switch f(p) { | None => "none" | Some(x) => "\${x}!" }`,
+      "1!",
+    ],
   ])("%s that holds a member (ADR 0318)", (_, code, want) => {
     expect(run(code)).toEqual(want);
   });

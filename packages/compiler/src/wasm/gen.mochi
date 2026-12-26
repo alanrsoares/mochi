@@ -1390,19 +1390,21 @@ let fitField = (ctx: Context.WasmCtx, a: Code.WasmRec, slot, l, want) => switch 
     )
   | Some((j, have)) =>
     // An optional field takes `Some`; a union field boxes the member
-    // (ADR 0217).
+    // (ADR 0217). An option of a member converts as a whole (ADR 0318).
     let get = [32] ++ uleb(slot) ++ structGet(a.idx, j) in
+    let fitted = target =>
+      let g = fitUnion(ctx, { code: get, rep: have, extra: [] }, target) in
+        g.rep == target ? Some(g.code) : None in
       switch ctorAt(ctx, have == RUnit ? "None" : "Some", want) {
         | Some(_) when have == RUnit =>
           // Present unit is `undefined` in JS, which reads as absent.
           ctorAt(ctx, "None", want) |> Option.map(c => newCtor(c, [], []).code)
-        | Some(c) => Some(newCtor(c, get, []).code)
-        | None => let g = fitUnion(
-            ctx,
-            { code: get, rep: have, extra: [] },
-            want
-          ) in
-            g.rep == want ? Some(g.code) : None
+        | Some(c) => let payload = Array.get(0, c.fields)
+            |> Option.unwrapOr(have) in
+            payload != have && Option.isSome(ctorAt(ctx, "Some", have))
+              ? fitted(want)
+              : fitted(payload) |> Option.map(code => newCtor(c, code, []).code)
+        | None => fitted(want)
       }
   | None => ctorAt(ctx, "None", want)
       |> Option.map(c => newCtor(c, [], []).code)
