@@ -1,17 +1,16 @@
 /// The sounds of the game. Each one is a list of tones and noises with their start times.
 import * as Audio from "@mochi/web/audio"
-import { Effect, isAudioOn, Noise, Tone, Wave } from "@mochi/web/audio"
+import { Effect, isAudioOn, Noise, Tone, Wave, Wind } from "@mochi/web/audio"
 import { cell, write } from "@mochi/web/cell"
 
-/// What the player can hear. `Away` has the number of steps that went away from the dango, and
-/// `Ate` has the new score.
+/// What the player can hear. `Gust` says how many gusts of wind came in a
+/// row, and `Ate` has the new score.
 export type Cue =
   | Start
   | Rest
   | Turned
   | Ate(number)
-  | Away(number)
-  | Back
+  | Gust(number)
   | HitStone
   | HitSelf
   | ShrineCame
@@ -22,6 +21,9 @@ let tone : Wave -> number -> number -> number -> number -> Effect = (wave, from,
   { source: Tone({ wave, from, to }), attack: 0.004, decay, volume }
 let noise : number -> number -> Effect = (decay, volume) =>
   { source: Noise, attack: 0.002, decay, volume }
+
+let wind : number -> number -> number -> number -> number -> Effect = (from, to, attack, decay, volume) =>
+  { source: Wind({ from, to }), attack, decay, volume }
 
 /// A note of a scale of five. They sound well in any order.
 let noteOf = i =>
@@ -57,19 +59,15 @@ export let soundsOf : Cue -> [(number, Effect)] = cue => switch cue {
         ...run
       ]
     }
-  | Away(steps) =>
-    // Two low knocks on wood. They become lower with each step away.
+  | Gust(number) =>
+    // A soft gust rises and falls slowly. Each one in a row is a little stronger.
     do {
-      let low = 330 * pow(0.88, steps);
+      let loud = min(0.4, 0.20 + 0.05 * number);
       [
-        (0, tone("sine", low, low * 0.80, 0.10, 0.20)),
-        (0.07, tone("sine", low * 0.84, low * 0.66, 0.13, 0.16))
+        (0, wind(240, 620, 0.80, 1.00, loud)),
+        (0.80, wind(560, 200, 0.60, 1.60, 0.8 * loud))
       ]
     }
-  | Back => [
-      (0, tone("sine", 440, 560, 0.08, 0.13)),
-      (0.06, tone("sine", 587, 700, 0.12, 0.13))
-    ]
   | HitStone => [
       (0, noise(0.05, 0.30)),
       (0, tone("square", 240, 90, 0.07, 0.16)),

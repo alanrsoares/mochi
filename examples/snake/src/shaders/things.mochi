@@ -404,12 +404,35 @@ let lanternAt = (p: Vec2, luck: number, time: number, soft: number) =>
         cover(r - 0.19, soft + 0.02)
       )
 
-let moteAt = (p: Vec2, bright: number) =>
-  let r = length(p) in
-  let part = (exp(
-    -r * r * 5
-  ) * 0.55 + (1 - smoothstep(0.12, 0.34, r)) * 0.9) * bright in
-    { color: v3(1.0, 0.72, 0.52) * part, alpha: part * 0.6 }
+/// One line of a ribbon of wind. `side` is its place in the ribbon, which is narrow at its front.
+let windLine = (p: Vec2, side: number, luck: number, soft: number) =>
+  let bend = sin(p.x * 2.1 + luck) * 0.11 + sin(p.x * 4.7 + luck * 3) * 0.02 in
+  let from = -1.2 + abs(side) * 0.45 in
+  let end = smoothstep(
+    from,
+    from + 0.7,
+    p.x
+  ) * (1 - smoothstep(0.5, 1.4, p.x)) in
+  let d = abs(p.y - bend - side * (0.085 - p.x * 0.035)) in
+  let wide = 0.012 * end + soft * 0.4 in
+    ((1 - smoothstep(
+      wide * 0.3,
+      wide + soft,
+      d
+    )) * 0.75 + exp(-d * 30) * 0.16) * end
+
+/// Three white lines that go with the wind.
+let windAt = (p: Vec2, bright: number, luck: number, soft: number) =>
+  let part = min(
+    windLine(
+      p,
+      0,
+      luck,
+      soft
+    ) + (windLine(p, 1, luck, soft) + windLine(p, -1, luck, soft)) * 0.55,
+    1
+  ) * bright in
+    { color: v3(0.92, 0.97, 1.0) * part, alpha: part }
 
 /// How far `p` is from the gate of a shrine, in cells. Its feet are at 0.32, and up is less.
 let toriiEdge = (p: Vec2) =>
@@ -563,7 +586,7 @@ let fragment = (u: Uniforms, io: Varyings) =>
     : kind < 8.5
     ? lanternAt(io.vAt, more.x, more.y, soft)
     : kind < 9.5
-    ? moteAt(p, more.x)
+    ? windAt(p, more.x, more.y, u.uView.pixel / io.vSize)
     : kind < 10.5
     ? toriiAt(p * io.vSize, more.x, more.y, u.uView.pixel)
     : kind < 11.5

@@ -29,6 +29,7 @@ import {
 import {
   along,
   cover,
+  gustAt,
   hash,
   lightOn,
   noise,
@@ -48,11 +49,12 @@ type Varyings = {
   vWay: Vec2,
   vKind: number,
   vSize: number,
-  vMore: Vec2
+  vMore: Vec2,
+  vPlace: Vec2
 }
 
 /// What a layer of leaves needs to know. `tree` is the same for all layers of one tree, and
-/// `seed` is not. A higher layer has a larger `high`, so it covers only the tops of the boughs.
+/// `seed` is not. `wind` is the wind at this place, now. A higher layer has a larger `high`, so it covers only the tops of the boughs.
 type Layer = {
   kind: number,
   size: number,
@@ -62,7 +64,8 @@ type Layer = {
   bright: number,
   isFallen: number,
   time: number,
-  soft: number
+  soft: number,
+  wind: Vec2
 }
 
 /// Five petals with a notch.
@@ -137,10 +140,13 @@ let leafAt = (under: Paint, layer: Layer, p: Vec2, square: Vec2) =>
     sin(layer.time * 1.3 + at.x * 1.1 + at.y),
     cos(layer.time * 1.1 + at.y * 1.3)
   ) in
-  let angle = luck * 40 + wind.x * 0.10 * (1 - layer.isFallen) in
+  let blow = length(layer.wind) in
+  // In a gust each leaf shakes fast.
+  let shake = sin(layer.time * 17 + luck * 50) * blow in
+  let angle = luck * 40 + (wind.x * 0.10 + shake * 0.35) * (1 - layer.isFallen) in
   let q = along(
     v2(cos(angle), sin(angle)),
-    p - at - wind * (0.03 * (1 - layer.isFallen))
+    p - at - (wind * 0.03 + layer.wind * (0.05 + 0.03 * shake)) * (1 - layer.isFallen)
   ) in
   // Most leaves are not flat to the eye, so they look narrow.
   let grown = gap * (0.62 + 0.30 * other) in
@@ -197,6 +203,9 @@ let fragment = (u: Uniforms, io: Varyings) =>
   let isFalling = io.vKind > 2.5 in
   let kind = isFalling ? io.vKind - 3 : io.vKind in
   let r = length(p) / size in
+  // The crown leans with the gust, and its edge leans more than its middle.
+  let wind = u.uWind * (0.25 + 0.95 * gustAt(io.vPlace + p, u.uBlown)) in
+  let lean = wind * (0.28 + 0.40 * r) in
   let layer = (high, bright, isFallen, more) =>
     {
       kind,
@@ -207,7 +216,8 @@ let fragment = (u: Uniforms, io: Varyings) =>
       bright,
       isFallen,
       time: u.uView.time,
-      soft
+      soft,
+      wind
     } in
   let q = along(io.vWay, p) / size in
   let d = leafEdge(kind, q) in
@@ -223,14 +233,14 @@ let fragment = (u: Uniforms, io: Varyings) =>
         cover(d, soft / size + 0.04) * io.vMore.x
       )
     : u.uShadow > 0.5
-    ? let shade = boughs(p - v2(0.7, 0.9), size, seed) in
+    ? let shade = boughs(p - v2(0.7, 0.9) - lean, size, seed) in
       { color: v3(0, 0, 0), alpha: smoothstep(0.02, 0.42, shade) * 0.55 }
         |> leaves(_, layer(1, 0.50, 1, 3), p)
-    : let crown = branches(p, size, seed, soft)
-      |> leaves(_, layer(0.24, 0.34, 0, 0), p)
-      |> leaves(_, layer(0.32, 0.58, 0, 7), p)
-      |> leaves(_, layer(0.41, 0.86, 0, 13), p)
-      |> leaves(_, layer(0.51, 1.08, 0, 19), p) in
+    : let crown = branches(p - lean * 0.35, size, seed, soft)
+      |> leaves(_, layer(0.24, 0.34, 0, 0), p - lean * 0.55)
+      |> leaves(_, layer(0.32, 0.58, 0, 7), p - lean * 0.70)
+      |> leaves(_, layer(0.41, 0.86, 0, 13), p - lean * 0.85)
+      |> leaves(_, layer(0.51, 1.08, 0, 19), p - lean) in
       { color: crown.color * io.vMore.x, alpha: crown.alpha * io.vMore.x } in
     paint.alpha < 0.003 ? None : Some(shown(paint))
 
@@ -248,7 +258,8 @@ let corner = (u: Uniforms, at: VertexAt) =>
       vWay: place.zw,
       vKind: more.x,
       vSize: more.y,
-      vMore: more.zw
+      vMore: more.zw,
+      vPlace: place.xy
     }
 
 export let vertex = vertexShader(corner)

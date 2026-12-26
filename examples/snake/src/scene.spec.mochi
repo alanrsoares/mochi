@@ -1,6 +1,13 @@
 import { assertEq, ok, test } from "@mochi/test"
 import * as Rules from "./rules.mochi"
-import { drawGame, foodPlace, footAt, Moment, spineAt } from "./scene.mochi"
+import {
+  drawGame,
+  foodPlace,
+  footAt,
+  isHidden,
+  Moment,
+  spineAt
+} from "./scene.mochi"
 import { cell, change } from "@mochi/web/cell"
 import * as Look from "./look.mochi"
 
@@ -16,7 +23,8 @@ let at : number -> Moment = part =>
     isCalm: true,
     hasGrown: false,
     pace: 1,
-    away: 0,
+    wind: (0, 0),
+    blown: (0, 0),
     came: 99,
     taken: 99,
     gone: (0, 0),
@@ -53,7 +61,7 @@ let pictureOf = (state, m: Moment) => {
     {
       put: (x, y, _wayX, _wayY, kind, _size, a, _b) =>
         change(drawn, all => all |> Array.append({ x, y, kind, a })),
-      show: (_x, _y, _reachX, _reachY, _time, _dim, _pullX, _pullY, _spirit, _trees, _under, _points) =>
+      show: (_x, _y, _reachX, _reachY, _time, _dim, _wind, _blown, _spirit, _trees, _under, _points) =>
         ()
     },
     state,
@@ -99,4 +107,9 @@ test("a foot goes back on the ground, and to the front in the air", () => {
   ok(foot(0.4).along < -0.7 && foot(0.4).up == 0);
   ok(kick.along < -1 && kick.up > 0.4);
   ok(end.along > 0.9 && end.up < 0.01)
+})
+
+test("a high screen hides a dango at the side that a wide one shows", () => {
+  let side = { ...state, snake: [(10, 10), (9, 10)], food: (24, 10) };
+  assertEq((true, false), (isHidden(side, 400, 900), isHidden(side, 1800, 900)))
 })

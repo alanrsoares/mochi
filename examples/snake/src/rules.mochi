@@ -13,8 +13,7 @@ export type Status =
   | Paused
   | GameOver
 
-/// `garden` says which stones there are, and `lost` counts the steps in a row that went away from
-/// the food. `shrine` is the place of a gate, and `spirit` is how many steps the snake is still a
+/// `garden` says which stones there are. `shrine` is the place of a gate, and `spirit` is how many steps the snake is still a
 /// fox spirit, which nothing stops.
 export type State = {
   snake: [(number, number)],
@@ -25,7 +24,6 @@ export type State = {
   highScore: number,
   status: Status,
   garden: number,
-  lost: number,
   shrine: Option<(number, number)>,
   spirit: number
 }
@@ -144,7 +142,6 @@ export let initGame : number -> number -> State = (highScore, garden) =>
       highScore,
       status: Ready,
       garden,
-      lost: 0,
       shrine: None,
       spirit: 0
     }
@@ -179,13 +176,14 @@ export let togglePause = state => switch state.status {
   | _ => state
 }
 
-/// More steps than this do not count, so that a long way around has an end to its warning.
-let mostLost = 6
-
-let lostAfter = (state: State, (x, y), (newX, newY)) =>
-  let (foodX, foodY) = state.food in
-  let farOf = (x, y) => abs(foodX - x) + abs(foodY - y) in
-    farOf(newX, newY) > farOf(x, y) ? min(mostLost, state.lost + 1) : 0
+/// Whether the last step went away from the food.
+export let isLeaving = (state: State) => switch state.snake {
+  | [head, neck, ..._] => farBetween(
+      head,
+      state.food
+    ) > farBetween(neck, state.food)
+  | _ => false
+}
 
 /// Advance game state by one frame tick
 export let step = (state, randomFood) => switch state.status {
@@ -227,7 +225,6 @@ export let step = (state, randomFood) => switch state.status {
             dirQueue: remainingQueue,
             score: newScore,
             highScore: newHigh,
-            lost: lostAfter(state, head, newHead),
             shrine: isThrough ? None : state.shrine,
             spirit
           } in

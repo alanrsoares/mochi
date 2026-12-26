@@ -89,6 +89,14 @@ export let noise = (p: Vec2) =>
       s.y
     )
 
+/// How strong a gust is at the place `at`, from 0 to 1. The gusts go over the garden with the wind.
+export let gustAt = (at: Vec2, blown: Vec2) =>
+  smoothstep(
+    0.25,
+    0.75,
+    noise((at - blown) * 0.21) * 0.7 + noise((at - blown) * 0.63 + 5) * 0.3
+  )
+
 /// `v` seen from an object that points along `by`.
 export let along = (by: Vec2, v: Vec2) =>
   v2(v.x * by.x + v.y * by.y, v.y * by.x - v.x * by.y)

@@ -19,10 +19,10 @@ import {
   State,
   Up
 } from "./rules.mochi"
-import { drawGame } from "./scene.mochi"
+import { drawGame, isHidden } from "./scene.mochi"
 import { createStage } from "./stage.mochi"
-import { speaker } from "./sound.mochi"
-import { bestKey, createGame, farAway } from "./store.mochi"
+import { Gust, speaker } from "./sound.mochi"
+import { bestKey, createGame } from "./store.mochi"
 
 extern random : () -> number = global "Math" "random"
 extern logError : string -> () = global "console" "error"
@@ -32,7 +32,9 @@ let stepTime = 120
 
 /// The times that only the picture needs. `before` is the snake one step ago, and `due` is the time since that step. `bite` and `end`
 /// are the times of the last dango and of the crash. `came` and `taken` are the times of the last
-/// shrine and of the last way through one, and `gone` is the place of that one.
+/// shrine and of the last way through one, and `gone` is the place of that one. `wind` is the way
+/// and the strength of the wind to the dango, and `blown` is how far it went. `gusts` counts the
+/// sounds of this wind, and `nextGust` is the time for the next one.
 type Clock = {
   before: [(number, number)],
   due: number,
@@ -42,7 +44,10 @@ type Clock = {
   end: number,
   hasGrown: bool,
   pace: number,
-  away: number,
+  wind: (number, number),
+  blown: (number, number),
+  gusts: number,
+  nextGust: number,
   came: number,
   taken: number,
   gone: (number, number),
@@ -82,7 +87,10 @@ let fresh = (state: State, time) =>
       end: 0,
       hasGrown: false,
       pace: 0,
-      away: 0,
+      wind: (0, 0),
+      blown: (0, 0),
+      gusts: 0,
+      nextGust: 0,
       came: -9999,
       taken: -9999,
       gone: (0, 0),
@@ -200,7 +208,10 @@ let run = (canvas, stage) => {
       end: isOver ? time : c.end,
       hasGrown: isOver ? c.hasGrown : ate,
       pace: c.pace,
-      away: c.away,
+      wind: c.wind,
+      blown: c.blown,
+      gusts: c.gusts,
+      nextGust: c.nextGust,
       came: Option.isSome(state.shrine) && state.shrine != old.shrine
         ? time
         : c.came,
@@ -216,15 +227,35 @@ let run = (canvas, stage) => {
       isPlaying()
         ? min(1, clock.value.pace + change)
         : max(0, clock.value.pace - change);
-  // The warning comes slowly, and it goes fast when the corgi turns to the dango.
-  let awayAt = time =>
-    let lost = game.getState().lost in
-    let want = isPlaying() && lost > farAway ? (lost - farAway) / 4 : 0 in
-    let old = clock.value.away in
-      old + (want - old) * min(
-        1,
-        (time - clock.value.last) / (want > old ? 260 : 120)
+  // A wind blows when the corgi goes away from a dango that the screen does not show.
+  let isWindy = () =>
+    let state = game.getState() in
+      isPlaying() && Rules.isLeaving(
+        state
+      ) && isHidden(
+        state,
+        Canvas.shownWidth(canvas),
+        Canvas.shownHeight(canvas)
       );
+  // It rises and dies slowly.
+  let windAt = time =>
+    let state = game.getState() in
+    let (x, y) = Option.unwrapOr((0, 0), Array.head(state.snake)) in
+    let (foodX, foodY) = state.food in
+    let far = max(1, hypot(foodX - x, foodY - y)) in
+    let want = isWindy() ? 1 : 0 in
+    let (oldX, oldY) = clock.value.wind in
+    let part = min(1, (time - clock.value.last) / (want > 0 ? 500 : 700)) in
+      (
+        oldX + ((foodX - x) / far * want - oldX) * part,
+        oldY + ((foodY - y) / far * want - oldY) * part
+      );
+  // The wind goes this many cells in a second.
+  let blownAt = time =>
+    let (windX, windY) = clock.value.wind in
+    let (x, y) = clock.value.blown in
+    let far = (time - clock.value.last) / 1000 * 13 in
+      (x + windX * far, y + windY * far);
   let spiritAt = time =>
     let want = game.getState().spirit > 0 ? 1 : 0 in
     let old = clock.value.spirit in
@@ -234,7 +265,8 @@ let run = (canvas, stage) => {
       ...clock.value,
       last: time,
       pace: paceAt(time),
-      away: awayAt(time),
+      wind: windAt(time),
+      blown: blownAt(time),
       spirit: spiritAt(time),
       due: clock.value.due + (isPlaying()
         ? min(time - clock.value.last, 400)
@@ -242,9 +274,19 @@ let run = (canvas, stage) => {
     }) {
       isPlaying() && c.due >= stepTime ? recur(stepOnce(c, time)) : c
     };
+  // The sound of a wind has four gusts, so that a long way does not tire the ear.
+  let blow = (c: Clock) =>
+    !isWindy()
+      ? { ...c, gusts: 0 }
+      : c.gusts >= 4 || c.last < c.nextGust
+      ? c
+      : do {
+        sound.play(Gust(c.gusts + 1));
+        { ...c, gusts: c.gusts + 1, nextGust: c.last + 2600 }
+      };
   let frame = time => {
     readPad();
-    let c = advance(time);
+    let c = blow(advance(time));
     write(clock, c);
     let state = game.getState();
     drawGame(
@@ -254,7 +296,8 @@ let run = (canvas, stage) => {
         before: c.before,
         hasGrown: c.hasGrown,
         pace: c.pace,
-        away: c.away,
+        wind: c.wind,
+        blown: c.blown,
         came: (time - c.came) / 1000,
         taken: (time - c.taken) / 1000,
         gone: c.gone,
