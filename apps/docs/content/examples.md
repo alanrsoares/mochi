@@ -39,7 +39,7 @@ Turn with the arrow keys or with `W`, `A`, `S` and `D`. On a phone, swipe. A gam
 snake
 ```
 
-The snake is a corgi. Each dango makes it one cell longer, and it must not run into itself or into a stone. When it goes away from a dango that is not on the screen, a soft wind blows to the dango through the trees and shows the way back. The gate of an Inari shrine makes the corgi a fox spirit for a short time, and then nothing stops it. The garden has no end, and the trees are not in the way: a tree becomes clear when the corgi goes below it.
+The snake is a corgi. Each dango makes it one cell longer, and it must not run into itself or into a stone. When it goes away from a dango that is not on the screen, a soft wind blows to the dango through the trees and shows the way back. The gate of an Inari shrine makes the corgi a fox spirit for a short time: nothing stops it, and each dango counts double. The garden has no end, and the trees are not in the way: a tree becomes clear when the corgi goes below it.
 
 All of it is Mochi: the rules, the page and the shaders. The rules know only cells and directions, and each step makes a new state:
 

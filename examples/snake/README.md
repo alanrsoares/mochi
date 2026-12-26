@@ -1,13 +1,13 @@
 # Mochi Snake
 
 The snake game, and the snake is a corgi. It eats dango in a garden that has no end, and each
-dango makes it one cell longer. It must not run into itself or into a stone. When it goes away from
-a dango that the screen does not show, a soft wind blows to the dango: the trees lean, leaves and
+dango makes it one cell longer. Each five dangos make it a little faster, to a limit. It must not run
+into itself or into a stone. When it goes on away from a dango that the screen does not show, a soft wind blows to the dango: the trees lean, leaves and
 white lines fly, and each gust has its sound.
 
-The third dango brings an Inari shrine, and then each fourth one does. When the corgi goes through
-its red gate, it is a fox spirit for about eight seconds: it goes through stones and through its own
-body. The two stone foxes at the gate stop it, so the way through goes up or down. The spirit
+The eleventh dango brings an Inari shrine, and then each fourth one does. When the corgi goes through
+its red gate, it is a fox spirit for six to eight seconds: it goes through stones and through its own
+body, and each dango counts double. The two stone foxes at the gate stop it, so the way through goes up or down. The spirit
 flickers before its end, and it never ends inside a stone.
 
 Everything is Mochi: the rules, the page and the WebGL 2 shaders. Play it in the
@@ -23,7 +23,8 @@ bun run example:snake
 | Touch | Swipe | Tap |
 | Gamepad | Left stick or D-pad | A or Start |
 
-The best score stays in the storage of the browser. When the system asks for less motion, the
+`M` or the button at the top turns the sound off and on. The best score and this choice stay in the
+storage of the browser. When the system asks for less motion, the
 corgi does not wiggle, and nothing shakes or flies.
 
 | File | Purpose |
@@ -42,3 +43,8 @@ corgi does not wiggle, and nothing shakes or flies.
 
 The body is one band along a smooth line through the cells, so it bends without seams, however
 long it is. A crown of a tree becomes clear when the corgi or the dango is below it.
+
+## The music
+
+`public/music.m4a` is "Mossy Garden Walk", made with [Suno](https://suno.com) for this game. The licence
+of this repository covers the code and not this file. Do not use the music in other work.

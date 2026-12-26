@@ -1,4 +1,5 @@
-/// Short synthesized sounds: a tone or a noise with a volume that rises and falls.
+/// Short synthesized sounds, a tone or a noise with a volume that rises and falls, and
+/// recordings that play again and again.
 ///
 /// A browser keeps the sound off until the user presses a key or taps. So call
 /// `resumeAudio` in the listener of such an event.
@@ -17,6 +18,15 @@ extern sampleRate : AudioContext -> number = get "sampleRate"
 extern speakers : AudioContext -> AudioNode = get "destination"
 extern stateOf : AudioContext -> string = get "state"
 extern resume : AudioContext -> Promise<()> = send "resume"
+extern suspend : AudioContext -> Promise<()> = send "suspend"
+
+extern type Answer
+extern type Bytes
+extern type Window
+extern self : Window = global "globalThis"
+extern fetchFrom : Window -> string -> Promise<Answer> = send "fetch"
+extern bytesOf : Answer -> Promise<Bytes> = send "arrayBuffer"
+extern decode : AudioContext -> Bytes -> Promise<AudioBuffer> = send "decodeAudioData"
 
 extern newGain : AudioContext -> AudioNode = send "createGain"
 extern gainOf : AudioNode -> AudioParam = get "gain"
@@ -37,6 +47,8 @@ extern frequencyOf : Voice -> AudioParam = get "frequency"
 extern newPlayer : AudioContext -> Voice = send "createBufferSource"
 extern setBuffer : Voice -> AudioBuffer -> () = set "buffer"
 extern setLoop : Voice -> bool -> () = set "loop"
+extern setLoopStart : Voice -> number -> () = set "loopStart"
+extern setLoopEnd : Voice -> number -> () = set "loopEnd"
 extern startAt : Voice -> number -> () = send "start"
 extern stopAt : Voice -> number -> () = send "stop"
 extern stopNow : Voice -> () = send "stop"
@@ -93,6 +105,10 @@ export let openAudio : () -> Result<Audio, HostError> = () =>
 /// browser can also turn it off later, as for a phone call, so a game can do this at each tap.
 export let resumeAudio : Audio -> Task<(), HostError> = audio =>
   Task.fromPromise(() => resume(audio.context))
+
+/// Stops all sounds where they are, until `resumeAudio`. So a page that nobody sees is silent.
+export let pauseAudio : Audio -> Task<(), HostError> = audio =>
+  Task.fromPromise(() => suspend(audio.context))
 
 /// Whether the browser plays the sound now. It is false until `resumeAudio` is ready, and when
 /// the browser turns the sound off.
@@ -161,5 +177,36 @@ export let play : Audio -> number -> Effect -> () -> () = (audio, delay, effect)
   connect(gain, audio.output);
   startAt(voice, start);
   stopAt(voice, end);
+  () => stopNow(voice)
+}
+
+/// How a recording plays again and again. It starts at its beginning. At `to` seconds it goes
+/// back to `from`. The volume rises from 0 to `volume` in `fade` seconds.
+///
+/// A file such as an AAC one can have silence at its two ends. So let it be longer than the
+/// part from `from` to `to`, and that silence is never in the loop.
+export type Loop = { from: number, to: number, fade: number, volume: number }
+
+/// Gets a file with music or another sound, and decodes it. The whole recording stays in
+/// memory, about 10 MB for each minute in stereo.
+export let loadRecording : Audio -> string -> Task<AudioBuffer, HostError> = (audio, url) =>
+  let! answer = Task.fromPromise(() => fetchFrom(self, url)) in
+  let! bytes = Task.fromPromise(() => bytesOf(answer)) in
+    Task.fromPromise(() => decode(audio.context, bytes))
+
+/// Plays a recording again and again, until the cleanup stops it.
+export let loopRecording : Audio -> AudioBuffer -> Loop -> () -> () = (audio, recording, part) => {
+  let start = currentTime(audio.context);
+  let gain = newGain(audio.context);
+  let voice = newPlayer(audio.context);
+  setBuffer(voice, recording);
+  setLoop(voice, true);
+  setLoopStart(voice, part.from);
+  setLoopEnd(voice, part.to);
+  setAt(gainOf(gain), 0, start);
+  lineTo(gainOf(gain), part.volume, start + part.fade);
+  connect(voice, gain);
+  connect(gain, audio.output);
+  startAt(voice, start);
   () => stopNow(voice)
 }

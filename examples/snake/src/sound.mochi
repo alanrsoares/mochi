@@ -4,7 +4,7 @@ import { Effect, isAudioOn, Noise, Tone, Wave, Wind } from "@mochi/web/audio"
 import { cell, write } from "@mochi/web/cell"
 
 /// What the player can hear. `Gust` says how many gusts of wind came in a
-/// row, and `Ate` has the new score.
+/// row, and `Ate` how many dangos the snake has now.
 export type Cue =
   | Start
   | Rest
@@ -42,11 +42,11 @@ export let soundsOf : Cue -> [(number, Effect)] = cue => switch cue {
   | Start => [...pluck(0, noteOf(0), 0.20), ...pluck(0.09, noteOf(3), 0.20)]
   | Rest => [...pluck(0, noteOf(3), 0.16), ...pluck(0.09, noteOf(0), 0.16)]
   | Turned => [(0, tone("sine", 210, 150, 0.05, 0.10)), (0, noise(0.03, 0.025))]
-  | Ate(score) =>
+  | Ate(count) =>
     // A soft pop, and two notes that go up. Each fifth dango gets a run of notes.
     do {
-      let i = (score / 10 - 1) % 10;
-      let run = score % 50 == 0
+      let i = (count - 1) % 10;
+      let run = count % 5 == 0
         ? [4, 5, 7]
           |> Array.mapIndexed((up, n) =>
             pluck(0.16 + n * 0.07, noteOf(i % 5 + up), 0.16))
@@ -107,20 +107,47 @@ let yelp = [
   (0.15, tone("triangle", 940, 400, 0.17, 0.22))
 ]
 
-/// Plays the cues of a game. `wake` belongs in the listener of a key or a touch, because a
+/// The music, and the part of it that plays again and again. The file is a second longer.
+let musicFile = "./music.m4a"
+let musicLoop = { from: 0.5, to: 129, fade: 4, volume: 0.22 }
+
+/// Plays the cues of a game, and the music from the first key on. `wake` belongs in the listener of a key or a touch, because a
 /// browser starts the sound only there.
 export let speaker = () => {
   let audio = cell(None);
+  let isOn = cell(true);
+  let withAudio = run => Option.mapOr((), run, audio.value);
+  let setVolume = () =>
+    withAudio(a => Audio.setMasterVolume(a, isOn.value ? 1 : 0));
+  // The game goes on without music when the file does not come.
+  let playMusic = a =>
+    ignore(
+      Task.run(
+        Audio.loadRecording(a, musicFile)
+          |> Task.map(music => ignore(Audio.loopRecording(a, music, musicLoop)))
+      )
+    );
   {
     wake: () => {
       audio.value == None
-        ? write(
-          audio,
-          switch Audio.openAudio() { | Ok(a) => Some(a) | Err(_) => None }
-        )
+        ? do {
+          write(
+            audio,
+            switch Audio.openAudio() { | Ok(a) => Some(a) | Err(_) => None }
+          );
+          setVolume();
+          withAudio(playMusic)
+        }
         : ();
-      audio.value
-        |> Option.mapOr((), a => ignore(Task.run(Audio.resumeAudio(a))))
+      withAudio(a => ignore(Task.run(Audio.resumeAudio(a))))
+    },
+    // A page that nobody sees is silent.
+    show: isShown =>
+      withAudio(a =>
+        ignore(Task.run(isShown ? Audio.resumeAudio(a) : Audio.pauseAudio(a)))),
+    turnOn: on => {
+      write(isOn, on);
+      setVolume()
     },
     // The first key wakes the sound and starts the game, so that cue can wait for the sound. The
     // others would come too late.

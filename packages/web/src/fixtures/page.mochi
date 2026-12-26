@@ -1,8 +1,11 @@
 // A small page for the test that runs the web modules on both backends.
 import {
   isAudioOn,
+  loadRecording,
+  loopRecording,
   Noise,
   openAudio,
+  pauseAudio,
   play,
   resumeAudio,
   setMasterVolume,
@@ -166,6 +169,25 @@ export let shoot = () =>
       stop();
       () => resumeAudio(audio) |> Task.run
     })
+
+/// Gets a file, plays it again and again, and stops it.
+export let music = () =>
+  openAudio()
+    |> Result.map(audio =>
+      () =>
+        loadRecording(audio, "/song.m4a")
+          |> Task.map(song => {
+            let stop = loopRecording(
+              audio,
+              song,
+              { from: 0.5, to: 129, fade: 4, volume: 0.25 }
+            );
+            stop()
+          })
+          |> Task.run)
+
+export let quiet = () =>
+  openAudio() |> Result.map(audio => () => pauseAudio(audio) |> Task.run)
 
 export let hasSound = () =>
   openAudio() |> Result.map(isAudioOn) |> Result.unwrapOr(false)
