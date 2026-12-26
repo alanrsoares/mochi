@@ -1,0 +1,160 @@
+/// Runs the typed queries of `@mochi/query` on SQLite.
+
+import { JNull, Json } from "@mochi/json"
+import {
+  Above,
+  AtLeast,
+  AtMost,
+  Below,
+  Both,
+  Change,
+  Compare,
+  Either,
+  Equal,
+  EveryRow,
+  Insert,
+  limit,
+  Not,
+  NotEqual,
+  OneOf,
+  Order,
+  Pick,
+  Query,
+  Remove,
+  Sort,
+  Test,
+  Update,
+  Value
+} from "@mochi/query"
+import { Database, Done, rows, run } from "./sqlite.mochi"
+
+/// A statement, and the values for each `?` in it.
+export type Statement = { sql: string, values: [Json] }
+
+let quoted = name => "\"${Str.replace("\"", "\"\"", name)}\""
+
+// SQLite reads a quoted name that no table has as a text. With the table in front, it is an error.
+let columnOf = (table, name) => "${quoted(table)}.${quoted(name)}"
+
+// `IS` compares two empty values as equal, and `=` does not.
+let signOf : Order -> string = order => switch order {
+  | Equal => "IS"
+  | NotEqual => "IS NOT"
+  | Above => ">"
+  | AtLeast => ">="
+  | Below => "<"
+  | AtMost => "<="
+}
+
+let testOf : string -> Test<t> -> Statement = (table, test) => switch test {
+  | EveryRow => { sql: "1", values: [] }
+  | Compare({ column, order, value }) => {
+      sql: "${columnOf(table, column)} ${signOf(order)} ?",
+      values: [value]
+    }
+  | OneOf({ column, values }) => do {
+      let col = columnOf(table, column);
+      let given = values |> Array.filter(value => value != JNull);
+      let marks = given |> Array.map(_ => "?") |> Str.join(", ");
+      // `IN` never finds an empty value.
+      let orEmpty = Array.length(given) == Array.length(values)
+        ? ""
+        : " OR ${col} IS NULL";
+      { sql: "(${col} IN (${marks})${orEmpty})", values: given }
+    }
+  | Both(a, b) => joined(" AND ", "1", [testOf(table, a), testOf(table, b)])
+  | Either(a, b) => joined(" OR ", "0", [testOf(table, a), testOf(table, b)])
+  | Not(a) =>
+    // A comparison with an empty value is neither true nor false in SQL. Here it is false.
+    let inner = testOf(table, a) in
+      { ...inner, sql: "(${inner.sql}) IS NOT TRUE" }
+}
+
+let joined = (word, nothing, parts: [Statement]) =>
+  {
+    sql: Array.length(parts) == 0
+      ? nothing
+      : "(${parts |> Array.map(p => p.sql) |> Str.join(word)})",
+    values: parts |> Array.flatMap(p => p.values)
+  }
+
+/// The statement of a query.
+export let selectOf : Query<t, a> -> Statement = query => switch query {
+  | Query({ table, pick: Pick({ columns }), test, sorts, limit: count }) => do {
+      let kept = testOf(table, test);
+      let names = columns
+        |> Array.map(name => "${columnOf(table, name)} AS ${quoted(name)}");
+      let order = sorts
+        |> Array.map(sort => switch sort {
+          | Sort({ column, isDown }) => "${columnOf(table, column)} ${isDown ? "DESC" : "ASC"}"
+        });
+      {
+        sql: Str.join(
+          " ",
+          [
+            "SELECT ${Array.length(names) == 0 ? "1" : Str.join(", ", names)} FROM ${quoted(table)}",
+            "WHERE ${kept.sql}",
+            ...Array.length(order) == 0
+              ? []
+              : ["ORDER BY ${Str.join(", ", order)}"],
+            ...Option.mapOr([], n => ["LIMIT ${show(max(0, floor(n)))}"], count)
+          ]
+        ),
+        values: kept.values
+      }
+    }
+}
+
+let columnsOf : [Value<t>] -> [string] = values =>
+  values |> Array.map(v => switch v { | Value({ column }) => quoted(column) })
+let valuesOf : [Value<t>] -> [Json] = values =>
+  values |> Array.map(v => switch v { | Value({ value }) => value })
+
+/// The statement of a change.
+export let statementOf : Change<t> -> Statement = change => switch change {
+  | Insert({ table, values: [] }) => {
+      sql: "INSERT INTO ${quoted(table)} DEFAULT VALUES",
+      values: []
+    }
+  | Insert({ table, values }) => {
+      sql: "INSERT INTO ${quoted(table)} (${Str.join(", ", columnsOf(values))}) VALUES (${values |> Array.map(_ => "?") |> Str.join(", ")})",
+      values: valuesOf(values)
+    }
+  | Update({ table, values, test }) => let kept = testOf(table, test) in
+      {
+        sql: "UPDATE ${quoted(table)} SET ${columnsOf(values) |> Array.map(name => "${name} = ?") |> Str.join(", ")} WHERE ${kept.sql}",
+        values: Array.concat(valuesOf(values), kept.values)
+      }
+  | Remove({ table, test }) => let kept = testOf(table, test) in
+      {
+        sql: "DELETE FROM ${quoted(table)} WHERE ${kept.sql}",
+        values: kept.values
+      }
+}
+
+/// All rows of a query. A row that does not fit the columns is an `Err`.
+export let all : Database -> Query<t, a> -> Result<[a], HostError> = (db, query) => switch query {
+  | Query({ table, pick: Pick({ read }) }) => do {
+      let { sql, values } = selectOf(query);
+      let? found = rows(db, sql, values);
+      loop (i = 0, out = []) {
+        switch Array.get(i, found) {
+          | None => Ok(out)
+          | Some(row) => switch read(row) {
+              | Ok(value) => recur(i + 1, [...out, value])
+              | Err(message) => Err(
+                  { name: "RowError", message: "table '${table}': ${message}" }
+                )
+            }
+        }
+      }
+    }
+}
+
+/// The first row of a query, or `None` when no row passes.
+export let first : Database -> Query<t, a> -> Result<Option<a>, HostError> = (db, query) =>
+  all(db, query->limit(1)) |> Result.map(Array.head)
+
+/// Does a change, and says how many rows it changed.
+export let change : Database -> Change<t> -> Result<Done, HostError> = (db, what) =>
+  let { sql, values } = statementOf(what) in run(db, sql, values)

@@ -11,11 +11,13 @@
     "./terminal": "./terminal.mochi",
     "./plugin": "./src/plugin.ts",
     "./preload": "./src/preload.ts",
+    "./query": "./query.mochi",
     "./runtime": "./src/runtime.ts"
   },
   "dependencies": {
     "@mochi/compiler": "workspace:*",
     "@mochi/json": "workspace:*",
+    "@mochi/query": "workspace:*",
     "@onrails/result": "^0.4.2"
   }
 }

@@ -1,4 +1,4 @@
-Three packages of the repository give a program a web server, a database and requests: `@mochi/bun`, `@mochi/json` and `@mochi/web`. The server and the database run on [Bun](https://bun.sh). Requests and sockets also work in a browser.
+Four packages of the repository give a program a web server, a database and requests: `@mochi/bun`, `@mochi/json`, `@mochi/query` and `@mochi/web`. The server and the database run on [Bun](https://bun.sh). Requests and sockets also work in a browser.
 
 ## A server with a database
 
@@ -57,6 +57,55 @@ let textOf = row => field("text", row) |> Option.flatMap(asString)
 ```
 
 A column that is not there, or that has another type, is a `None`.
+
+## Queries with types
+
+With `@mochi/query` you say once which columns a table has. The compiler then checks each query, and a row is a record:
+
+```mochi:tasks.mochi
+import { all, change } from "@mochi/bun/query"
+import {
+  column,
+  down,
+  find,
+  get,
+  insert,
+  is,
+  number,
+  optional,
+  orderBy,
+  pick,
+  Table,
+  table,
+  text,
+  to,
+  where
+} from "@mochi/query"
+
+type Tasks = Tasks
+
+let tasks : Table<Tasks> = table("tasks")
+let id = tasks->column("id", number)
+let title = tasks->column("title", text)
+let doneAt = tasks->column("done_at", optional(number))
+
+let task = pick((id, title) => { id, title })->get(id)->get(title)
+
+let open = db => all(db, tasks->find(task)->where(doneAt->is(None))->orderBy([down(id)]))
+
+let add = (db, name) => change(db, tasks->insert([title->to(name)]))
+```
+
+`pick` takes a function, and each `get` reads one more column for it, in the same order. `open` gives a list of `{ id: number, title: string }`, or an `Err`.
+
+- The type `Tasks` belongs to one table, so a column of another table does not compile here.
+- `optional` is a column that can be empty. Its values are `Option`s, and `is(None)` finds the empty ones.
+- `update` and `remove` always take a test. Write `everyRow` when you mean all rows.
+- The compiler does not look at your database. A column that is not there is an `Err` when the query runs, and so is a value of another type.
+
+A query reads one table. For more than one, use `rows` with SQL.
+
+## All or nothing
 
 `atomic` keeps all that a function does, or nothing when it gives an `Err`:
 
