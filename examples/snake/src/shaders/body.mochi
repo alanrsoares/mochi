@@ -21,6 +21,7 @@ import {
 } from "mochi:gpu"
 import {
   cover,
+  ghostly,
   lightOn,
   noise,
   nothing,
@@ -126,13 +127,16 @@ let fragment = (u: Uniforms, io: Varyings) =>
             ? None
             : Some(
               shown(
-                over(
-                  nothing,
-                  color * lightOn(
-                    n,
-                    sun
-                  ) * ((0.50 + 0.56 * n.z) * (1 - 0.60 * fold) * (1 + 0.16 * a * io.vWeight * cheeks)),
-                  part
+                ghostly(
+                  over(
+                    nothing,
+                    color * lightOn(
+                      n,
+                      sun
+                    ) * ((0.50 + 0.56 * n.z) * (1 - 0.60 * fold) * (1 + 0.16 * a * io.vWeight * cheeks)),
+                    part
+                  ),
+                  u.uSpirit
                 )
               )
             )

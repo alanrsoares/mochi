@@ -9,8 +9,10 @@ import {
 import {
   changeDir,
   Direction,
+  fading,
   GameOver,
   initGame,
+  isBlocked,
   nextCell,
   Paused,
   Playing,
@@ -26,13 +28,15 @@ import {
   Away,
   Back,
   Cue,
+  Fading,
   HitSelf,
   HitStone,
   Rest,
+  ShrineCame,
+  Spirit,
   Start,
   Turned
 } from "./sound.mochi"
-import { isStone } from "./garden.mochi"
 
 export let bestKey = "mochi-snake-best"
 
@@ -56,9 +60,7 @@ let cueOfStatus = (state: State) => switch state.status {
   | Ready => None
   | Playing => Some(Start)
   | Paused => Some(Rest)
-  | GameOver => Some(
-      isStone(state.garden, nextCell(state)) ? HitStone : HitSelf
-    )
+  | GameOver => Some(isBlocked(state, nextCell(state)) ? HitStone : HitSelf)
 }
 
 let cueOfWay = (lost, before) =>
@@ -66,6 +68,13 @@ let cueOfWay = (lost, before) =>
     ? Some(Away(lost - farAway))
     : before > farAway && lost == 0
     ? Some(Back)
+    : None
+
+let cueOfSpirit = (spirit, before) =>
+  spirit > before
+    ? Some(Spirit)
+    : spirit > 0 && spirit <= fading && spirit % 8 == 0
+    ? Some(Fading)
     : None
 
 export let createGame = (best: number, garden: number, page: Page) =>
@@ -110,6 +119,12 @@ export let createGame = (best: number, garden: number, page: Page) =>
               fx.onChange(s =>
                 s.lost.value, (lost, before, _) =>
                 play(cueOfWay(lost, before))),
+              fx.onChange(s =>
+                s.spirit.value, (spirit, before, _) =>
+                play(cueOfSpirit(spirit, before))),
+              fx.onChange(s =>
+                s.shrine.value, (shrine, _, _) =>
+                play(Option.isSome(shrine) ? Some(ShrineCame) : None)),
               fx.onChange(s => s.highScore.value, (highScore, _, _) => {
                 page.showBest(highScore);
                 [Intent.storageSet(bestKey, highScore)]

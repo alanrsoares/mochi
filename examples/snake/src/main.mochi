@@ -31,7 +31,8 @@ extern logError : string -> () = global "console" "error"
 let stepTime = 120
 
 /// The times that only the picture needs. `before` is the snake one step ago, and `due` is the time since that step. `bite` and `end`
-/// are the times of the last dango and of the crash.
+/// are the times of the last dango and of the crash. `came` and `taken` are the times of the last
+/// shrine and of the last way through one, and `gone` is the place of that one.
 type Clock = {
   before: [(number, number)],
   due: number,
@@ -41,7 +42,11 @@ type Clock = {
   end: number,
   hasGrown: bool,
   pace: number,
-  away: number
+  away: number,
+  came: number,
+  taken: number,
+  gone: (number, number),
+  spirit: number
 }
 
 // The browser can refuse the storage, and the game must work without it.
@@ -77,7 +82,11 @@ let fresh = (state: State, time) =>
       end: 0,
       hasGrown: false,
       pace: 0,
-      away: 0
+      away: 0,
+      came: -9999,
+      taken: -9999,
+      gone: (0, 0),
+      spirit: 0
     }
 
 // The seat is behind the last cell, so the picture needs two cells more than the snake has.
@@ -88,7 +97,7 @@ let trailOf = (snake, before) =>
 let newGarden = () => floor(random() * 1000)
 
 let pickFood = (state: State) =>
-  let free = Rules.freeCells(state.food, state.snake, state.garden) in
+  let free = Rules.freeCells(state) in
     Array.get(floor(random() * Array.length(free)), free)
       |> Option.unwrapOr((0, 0))
 
@@ -181,6 +190,7 @@ let run = (canvas, stage) => {
     let state = game.getState();
     let ate = state.score > old.score;
     let isOver = state.status == GameOver;
+    let isThrough = state.spirit > old.spirit;
     {
       before: isOver ? c.before : trailOf(old.snake, c.before),
       due: c.due - stepTime,
@@ -190,7 +200,13 @@ let run = (canvas, stage) => {
       end: isOver ? time : c.end,
       hasGrown: isOver ? c.hasGrown : ate,
       pace: c.pace,
-      away: c.away
+      away: c.away,
+      came: Option.isSome(state.shrine) && state.shrine != old.shrine
+        ? time
+        : c.came,
+      taken: isThrough ? time : c.taken,
+      gone: isThrough ? Option.unwrapOr((0, 0), old.shrine) : c.gone,
+      spirit: c.spirit
     }
   };
   let isPlaying = () => game.getState().status == Playing;
@@ -209,12 +225,17 @@ let run = (canvas, stage) => {
         1,
         (time - clock.value.last) / (want > old ? 260 : 120)
       );
+  let spiritAt = time =>
+    let want = game.getState().spirit > 0 ? 1 : 0 in
+    let old = clock.value.spirit in
+      old + (want - old) * min(1, (time - clock.value.last) / 160);
   let advance = time =>
     loop (c = {
       ...clock.value,
       last: time,
       pace: paceAt(time),
       away: awayAt(time),
+      spirit: spiritAt(time),
       due: clock.value.due + (isPlaying()
         ? min(time - clock.value.last, 400)
         : 0)
@@ -234,6 +255,10 @@ let run = (canvas, stage) => {
         hasGrown: c.hasGrown,
         pace: c.pace,
         away: c.away,
+        came: (time - c.came) / 1000,
+        taken: (time - c.taken) / 1000,
+        gone: c.gone,
+        spirit: c.spirit,
         part: state.status == GameOver ? 1 : min(1, c.due / stepTime),
         bite: (time - c.bite) / 1000,
         eaten: c.eaten,

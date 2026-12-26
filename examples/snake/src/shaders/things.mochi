@@ -2,6 +2,7 @@
 import {
   abs,
   atan,
+  clamp,
   cos,
   dot,
   exp,
@@ -27,6 +28,7 @@ import {
 import {
   along,
   cover,
+  ghostly,
   hash,
   lightOn,
   noise,
@@ -409,6 +411,128 @@ let moteAt = (p: Vec2, bright: number) =>
   ) * 0.55 + (1 - smoothstep(0.12, 0.34, r)) * 0.9) * bright in
     { color: v3(1.0, 0.72, 0.52) * part, alpha: part * 0.6 }
 
+/// How far `p` is from the gate of a shrine, in cells. Its feet are at 0.32, and up is less.
+let toriiEdge = (p: Vec2) =>
+  let x = abs(p.x) in
+  let high = (0.32 - p.y) / 1.3 in
+  let post = max(abs(x - 0.66 + 0.05 * high) - 0.075, abs(p.y + 0.28) - 0.60) in
+  let rail = max(x - 0.86, abs(p.y + 0.52) - 0.05) in
+  let roof = max(x - 1.20, abs(p.y + 0.90 + 0.09 * x * x) - 0.105) in
+  let sign = max(x - 0.09, abs(p.y + 0.70) - 0.13) in
+    min(min(post, rail), min(roof, sign))
+
+/// The red gate of a shrine. The corgi goes below its two rails, and a blue light waits there.
+let toriiAt = (p: Vec2, there: number, time: number, soft: number) =>
+  let x = abs(p.x) in
+  let edge = toriiEdge(p) in
+  let fall = (p.y - 0.32) / 0.62 in
+  let shadow = toriiEdge(v2(p.x - fall * 0.62, 0.32 - fall)) in
+  let post = clamp((p.x - (p.x > 0 ? 0.64 : -0.64)) / 0.08, -1, 1) in
+  let top = p.y + 0.90 + 0.09 * x * x in
+  let isRoof = top < 0.105 && x < 1.24 in
+  let isRail = !isRoof && abs(p.y + 0.52) < 0.055 in
+  let isSign = !isRoof && x < 0.10 && p.y < -0.54 in
+  let shape = isRoof || isRail
+    ? 0.85 - (isRoof ? top * 3 : (p.y + 0.52) * 7)
+    : 0.80 - post * 0.42 in
+  let grain = 0.86 + 0.28 * noise(p * v2(9, 40)) in
+  let wood = rgb(0.84, 0.23, 0.12) * shape * grain in
+  let black = rgb(0.17, 0.15, 0.16) * (0.9 + shape * 0.5) in
+  let gold = rgb(0.86, 0.68, 0.30) in
+  let color = isRoof && top < 0
+    ? black
+    : isSign
+    ? mix(gold, black, cover(max(x - 0.055, abs(p.y + 0.67) - 0.09), soft))
+    : p.y > 0.18
+    ? black
+    : wood in
+  let inside = smoothstep(
+    0.62,
+    0.30,
+    x
+  ) * smoothstep(-0.75, -0.2, p.y) * smoothstep(0.55, 0.2, p.y) in
+  let light = inside * (0.30 + 0.12 * sin(time * 2.4)) * there in
+    { color: v3(0.20, 0.58, 1.0) * light, alpha: light * 0.5 }
+      |> over(
+        _,
+        v3(0, 0, 0),
+        fall > 0 ? cover(shadow, 0.05 + fall * 0.05) * 0.50 * there : 0
+      )
+      |> over(_, color, cover(edge, soft + 0.008) * there)
+
+/// A fox of pale stone that sits on a block. It has a red bib, as people give it at a shrine.
+let foxAt = (at: Vec2, there: number, side: number, soft: number) =>
+  let p = v2(at.x * side, at.y) in
+  let x = abs(p.x) in
+  let block = max(x - 0.52, abs(p.y - 0.76) - 0.20) in
+  let body = oval(p - v2(0, 0.18), v2(0.33, 0.46)) in
+  let tail = oval(p - v2(0.40 - p.y * 0.12, 0.10), v2(0.15, 0.44)) in
+  let face = min(
+    oval(p - v2(0, -0.40), v2(0.29, 0.22)),
+    oval(p - v2(0, -0.27), v2(0.14, 0.19))
+  ) in
+  let ear = max(abs(x - 0.19) - (p.y + 1.02) * 0.26, abs(p.y + 0.74) - 0.28) in
+  let bib = max(oval(p - v2(0, -0.12), v2(0.30, 0.22)), -0.18 - p.y) in
+  let eye = oval(v2(x - 0.12, p.y + 0.40 + x * 0.35), v2(0.065, 0.020)) in
+  let stone = rgb(0.86, 0.84, 0.78) * (0.82 + 0.30 * noise(at * 9 + side)) in
+  let lit = 0.80 - p.x * side * 0.55 - p.y * 0.18 in
+  let line = soft + 0.03 in
+    {
+      color: v3(0, 0, 0),
+      alpha: (1 - smoothstep(
+        -0.1,
+        0.35,
+        oval(at - v2(0.30, 0.80), v2(0.75, 0.32))
+      )) * 0.6 * there
+    }
+      |> over(
+        _,
+        stone * 0.55 * (p.y < 0.62 ? 1.35 : 1),
+        cover(block, line) * there
+      )
+      |> over(
+        _,
+        stone * lit * (p.y < -0.18 ? 1.2 : 0.75),
+        cover(tail, line) * there
+      )
+      |> over(
+        _,
+        stone * lit * (1 - 0.35 * smoothstep(-0.12, 0, body)),
+        cover(body, line) * there
+      )
+      |> over(_, stone * lit * 0.9, cover(ear, line) * there)
+      |> over(_, rgb(0.72, 0.16, 0.12) * lit, cover(bib, line) * there)
+      |> over(
+        _,
+        stone * (lit + 0.12) * (1 - 0.30 * smoothstep(-0.10, 0, face)),
+        cover(face, line) * there
+      )
+      |> over(_, dark, cover(eye, soft + 0.02) * there)
+      |> over(
+        _,
+        dark,
+        cover(oval(p - v2(0, -0.13), v2(0.045, 0.035)), soft + 0.02) * there
+      )
+
+/// Fox fire: a small blue flame in the air.
+let fireAt = (p: Vec2, bright: number, time: number) =>
+  let up = max(-p.y, 0) in
+  let sway = (noise(v2(time * 2.2, p.y * 1.6 + time * 3.0)) - 0.5) * up * 1.1 in
+  let q = v2((p.x + sway) * (1 + up * 0.9), p.y * (p.y < 0 ? 0.62 : 1.35)) in
+  let heat = exp(-dot(q, q) * 5.5) * bright in
+    {
+      color: v3(
+        0.16,
+        0.50,
+        1.0
+      ) * heat * 1.3 + v3(0.75, 0.95, 1.0) * smoothstep(0.45, 0.95, heat),
+      alpha: heat * 0.55
+    }
+
+let auraAt = (p: Vec2, bright: number) =>
+  let part = exp(-dot(p, p) * 2.6) * smoothstep(1.5, 1.0, length(p)) * bright in
+    { color: v3(0.12, 0.42, 0.95) * part * 0.6, alpha: part * 0.25 }
+
 let fragment = (u: Uniforms, io: Varyings) =>
   let soft = u.uView.pixel / io.vSize in
   let kind = io.vKind in
@@ -438,8 +562,18 @@ let fragment = (u: Uniforms, io: Varyings) =>
     ? rockAt(p, more.x, more.y, toSun, soft)
     : kind < 8.5
     ? lanternAt(io.vAt, more.x, more.y, soft)
-    : moteAt(p, more.x) in
-    paint.alpha < 0.003 && kind > 3.5 ? None : Some(shown(paint))
+    : kind < 9.5
+    ? moteAt(p, more.x)
+    : kind < 10.5
+    ? toriiAt(p * io.vSize, more.x, more.y, u.uView.pixel)
+    : kind < 11.5
+    ? foxAt(io.vAt, more.x, more.y, soft)
+    : kind < 12.5
+    ? fireAt(p, more.x, more.y)
+    : auraAt(p, more.x) in
+    paint.alpha < 0.003 && kind > 3.5
+      ? None
+      : Some(shown(ghostly(paint, kind < 2.5 ? u.uSpirit : 0)))
 
 let corner = (u: Uniforms, at: VertexAt) =>
   let i = u.uFirst + at.instance in

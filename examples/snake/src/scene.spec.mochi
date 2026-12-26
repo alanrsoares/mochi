@@ -16,7 +16,11 @@ let at : number -> Moment = part =>
     isCalm: true,
     hasGrown: false,
     pace: 1,
-    away: 0
+    away: 0,
+    came: 99,
+    taken: 99,
+    gone: (0, 0),
+    spirit: 0
   }
 
 test("the head and the tail move in a step, and the length stays", () => {
@@ -49,7 +53,7 @@ let pictureOf = (state, m: Moment) => {
     {
       put: (x, y, _wayX, _wayY, kind, _size, a, _b) =>
         change(drawn, all => all |> Array.append({ x, y, kind, a })),
-      show: (_x, _y, _reachX, _reachY, _time, _dim, _pullX, _pullY, _trees, _under, _points) =>
+      show: (_x, _y, _reachX, _reachY, _time, _dim, _pullX, _pullY, _spirit, _trees, _under, _points) =>
         ()
     },
     state,

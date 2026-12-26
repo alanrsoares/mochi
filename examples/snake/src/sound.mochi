@@ -14,6 +14,9 @@ export type Cue =
   | Back
   | HitStone
   | HitSelf
+  | ShrineCame
+  | Spirit
+  | Fading
 
 let tone : Wave -> number -> number -> number -> number -> Effect = (wave, from, to, decay, volume) =>
   { source: Tone({ wave, from, to }), attack: 0.004, decay, volume }
@@ -77,6 +80,27 @@ export let soundsOf : Cue -> [(number, Effect)] = cue => switch cue {
       (0, noise(0.10, 0.10)),
       (0, tone("sine", 170, 44, 0.26, 0.42)),
       ...yelp
+    ]
+  | ShrineCame =>
+    // A small bell of a shrine: high notes that are not quite in tune.
+    [0, 0.11, 0.19, 0.33]
+      |> Array.flatMap(at =>
+        [
+          (at, tone("sine", 2093, 2080, 0.30, 0.07)),
+          (at, tone("sine", 3180, 3160, 0.16, 0.05)),
+          (at, noise(0.02, 0.02))
+        ])
+  | Spirit =>
+    // Five notes go up into the air, over a low breath.
+    [
+      (0, tone("sine", 98, 196, 0.70, 0.28)),
+      ...[0, 2, 4, 5, 7]
+        |> Array.mapIndexed((up, i) => pluck(i * 0.065, noteOf(up + 2), 0.17))
+        |> Array.flatMap(notes => notes)
+    ]
+  | Fading => [
+      (0, tone("triangle", 784, 760, 0.12, 0.12)),
+      (0.10, tone("triangle", 587, 560, 0.18, 0.12))
     ]
 }
 

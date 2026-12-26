@@ -1,7 +1,7 @@
 import { assertEq, ok, test } from "@mochi/test"
 import * as Rules from "./rules.mochi"
 import { Down, GameOver, Left, Playing, Right, Up } from "./rules.mochi"
-import { isStone, plot, stoneIn } from "./garden.mochi"
+import { isBelowTree, isStone, plot, stoneIn } from "./garden.mochi"
 
 let play = Rules.startGame(Rules.initGame(0, 0))
 let steps = (n, state) =>
@@ -19,7 +19,7 @@ test("a dango gives ten points and one more cell", () => {
 })
 
 test("new food is near the last food and never on the snake", () => {
-  let cells = Rules.freeCells((42, -14), [(42, -13)], 0);
+  let cells = Rules.freeCells({ ...play, food: (42, -14), snake: [(42, -13)] });
   ok(Array.contains((42, -14), cells) && !Array.contains((42, -13), cells));
   ok(Array.length(cells) < 624 && Array.length(cells) > 500);
   ok(!(cells |> Array.some(cell => isStone(0, cell))))
@@ -74,4 +74,55 @@ test("steps away from the food count until one goes to it", () => {
   let away = steps(3, { ...play, food: (0, 10) });
   assertEq((0, 3), (play.lost, away.lost));
   assertEq(0, steps(1, { ...away, food: (90, 10) }).lost)
+})
+
+/// The corgi stands below a gate, with room in front of it.
+let atGate = {
+  ...play,
+  snake: [(10, 14), (10, 15), (10, 16)],
+  dir: Up,
+  shrine: Some((10, 13))
+}
+
+test("the way through a gate makes a fox spirit, and the gate goes", () => {
+  let next = steps(1, atGate);
+  assertEq((None, Rules.spiritSteps), (next.shrine, next.spirit))
+})
+
+test("the foxes at a gate stop the snake", () => {
+  let near = { ...atGate, snake: [(11, 14), (11, 15)] };
+  assertEq(GameOver, steps(1, near).status)
+})
+
+test("nothing stops a fox spirit, and it does not end inside a stone", () => {
+  let wide = stones |> Array.filter(s => s.wide == 2) |> Array.head;
+  let (x, y) = wide |> Option.mapOr((0, 0), s => (s.x, s.y));
+  let near = {
+    ...play,
+    snake: [(x - 1, y), (x - 2, y)],
+    dir: Right,
+    spirit: 1
+  };
+  assertEq((Playing, 1), (steps(1, near).status, steps(1, near).spirit));
+  assertEq((Playing, 1), (steps(2, near).status, steps(2, near).spirit));
+  assertEq((Playing, 0), (steps(3, near).status, steps(3, near).spirit))
+})
+
+test("the third dango brings a shrine that the corgi can go through", () => {
+  let gateIn = garden => steps(5, { ...play, garden, score: 20 }).shrine;
+  let gardens = Array.range(0, 30);
+  let isGood = garden =>
+    gateIn(garden)
+      |> Option.mapOr(true, ((x, y)) =>
+        !isBelowTree(
+          x,
+          y
+        ) && !([y - 1, y, y + 1] |> Array.some(y => isStone(garden, (x, y)))));
+  assertEq(None, steps(5, play).shrine);
+  ok(
+    Array.length(
+      gardens |> Array.filter(garden => Option.isSome(gateIn(garden)))
+    ) > 25
+  );
+  ok(gardens |> Array.every(isGood))
 })

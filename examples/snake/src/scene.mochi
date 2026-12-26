@@ -1,6 +1,6 @@
 /// The picture of a game: what is in the garden, and where the camera is.
 import * as Look from "./look.mochi"
-import { GameOver, nextCell, Playing, State } from "./rules.mochi"
+import { fading, GameOver, nextCell, Playing, State } from "./rules.mochi"
 import * as Garden from "./garden.mochi"
 
 extern sin : number -> number = global "Math" "sin"
@@ -10,7 +10,7 @@ extern exp : number -> number = global "Math" "exp"
 
 export type Stage = {
   put: number -> number -> number -> number -> number -> number -> number -> number -> (),
-  show: number -> number -> number -> number -> number -> number -> number -> number -> number -> number -> number -> ()
+  show: number -> number -> number -> number -> number -> number -> number -> number -> number -> number -> number -> number -> ()
 }
 
 type Spot = (number, number)
@@ -19,7 +19,9 @@ type Spot = (number, number)
 /// `end` are the seconds since the last dango and since the crash, and `eaten` is the place of
 /// that dango. `before` goes on with the cells that the snake left, so the seat has a way to follow.
 /// `hasGrown` is true in the step after a dango, and `pace` is 0 for a corgi that stands and 1 for
-/// one that runs. `away` is from 0 to 1 for a corgi that goes away from the dango.
+/// one that runs. `away` is from 0 to 1 for a corgi that goes away from the dango, and `spirit` for
+/// one that is a fox spirit. `came` and `taken` are the seconds since the last shrine came and since
+/// the corgi went through one, and `gone` is the place of that one.
 export type Moment = {
   before: [Spot],
   part: number,
@@ -30,7 +32,11 @@ export type Moment = {
   isCalm: bool,
   hasGrown: bool,
   pace: number,
-  away: number
+  away: number,
+  came: number,
+  taken: number,
+  gone: Spot,
+  spirit: number
 }
 
 /// The smaller side of the screen always shows this many cells.
@@ -533,6 +539,90 @@ let drawMotes = (stage: Stage, m: Moment, (x, y): Spot, (foodX, foodY): Spot) =>
       })
 }
 
+/// The gate that the picture shows. `there` is how much of it is there.
+type Gate = { x: number, y: number, there: number }
+
+let gateOf : State -> Moment -> Gate = (state, m) =>
+  let (x, y) = Option.unwrapOr(m.gone, state.shrine) in
+    {
+      x,
+      y,
+      there: Option.isSome(state.shrine)
+        ? softStep(0, 0.6, m.came)
+        : 1 - softStep(0.1, 0.7, m.taken)
+    }
+
+/// The two foxes of a shrine stand below the corgi. Returns how many there are.
+let drawFoxes = (stage: Stage, { x, y, there }: Gate) =>
+  there < 0.01
+    ? 0
+    : do {
+      [-1, 1]
+        |> Array.forEach(side =>
+          stage.put(x + side, y - 0.12, 1, 0, Look.fox, 0.56, there, side));
+      2
+    }
+
+let drawGate = (stage: Stage, m: Moment, { x, y, there }: Gate) =>
+  there < 0.01
+    ? ()
+    : stage.put(x, y, 1, 0, Look.torii, 1.6, there, m.isCalm ? 0 : m.time)
+
+/// The light of a fox spirit on the grass. Returns how many lights there are.
+let drawAura = (stage: Stage, state: State, m: Moment, spirit) =>
+  let count = spirit < 0.02 ? 0 : min(60, Array.length(state.snake)) in
+    do {
+      range(0, count)
+        |> toArray
+        |> Array.forEach(i => {
+          let (x, y) = bendAt(state, m, i);
+          stage.put(x, y, 1, 0, Look.aura, 1.15, spirit, 0)
+        });
+      count
+    }
+
+/// Small fires go with a fox spirit, and a ring of them leaves the gate.
+let drawFires = (stage: Stage, state: State, m: Moment, spirit) => {
+  let time = m.isCalm ? 0 : m.time;
+  let count = spirit < 0.02 ? 0 : 6;
+  let long = Array.length(state.snake) - 0.4;
+  range(0, count)
+    |> toArray
+    |> Array.forEach(i => {
+      let (x, y) = bendAt(state, m, long * i / 5);
+      let turn = i * 2.4 + time * 1.6;
+      stage.put(
+        x + cos(turn) * 0.72,
+        y + sin(turn) * 0.62 - 0.12,
+        1,
+        0,
+        Look.fire,
+        0.34,
+        spirit * (0.85 + 0.15 * sin(time * 5 + i)),
+        time + i * 7
+      )
+    });
+  let (gateX, gateY) = m.gone;
+  let far = softStep(0, 0.8, m.taken);
+  far >= 1 || m.isCalm
+    ? ()
+    : range(0, 12)
+      |> toArray
+      |> Array.forEach(i => {
+        let turn = i * 0.5236 + far * 0.8;
+        stage.put(
+          gateX + cos(turn) * (0.3 + far * 2.6),
+          gateY + sin(turn) * (0.3 + far * 2.6),
+          1,
+          0,
+          Look.fire,
+          0.42 * (1 - far * 0.5),
+          1 - far,
+          time + i * 3
+        )
+      })
+}
+
 /// Draws the game on a screen of `wide` by `high` pixels.
 export let drawGame = (stage: Stage, state: State, m: Moment, wide, high) => {
   let (x, y) = bendAt(state, m, 0);
@@ -561,7 +651,18 @@ export let drawGame = (stage: Stage, state: State, m: Moment, wide, high) => {
     reachY
   ) + drawDizzy(stage, (x, y), blow);
   let stones = drawStones(stage, state.garden, m, (x, y), reachX, reachY);
+  // A spirit that goes soon is there and not there.
+  let spirit = m.spirit * (state.spirit > fading || state.spirit == 0
+    ? 1
+    : m.isCalm
+    ? 0.55
+    : 0.62 + 0.38 * cos(m.time * 11));
+  let gate = gateOf(state, m);
+  let foxes = drawFoxes(stage, gate);
+  let aura = drawAura(stage, state, m, spirit);
   let { under, points } = drawCorgi(stage, state, m, blow);
+  drawGate(stage, m, gate);
+  drawFires(stage, state, m, spirit);
   stage.put(
     food.x,
     food.y,
@@ -593,8 +694,9 @@ export let drawGame = (stage: Stage, state: State, m: Moment, wide, high) => {
     state.status == Playing ? 0 : isOver ? min(1, m.end * 2) : 0.2,
     pullX,
     pullY,
+    spirit,
     trees,
-    stones + under,
+    stones + foxes + aura + under,
     points
   )
 }
