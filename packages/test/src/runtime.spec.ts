@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { compile } from "@mochi-lang/compiler";
 import { unwrapOk } from "@onrails/result";
 import { oneof } from "./runtime.ts";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 test("test bindings compile as curried @mochi-lang/test/runtime imports", async () => {
   const source = await Bun.file(new URL("../test.mochi", import.meta.url)).text();

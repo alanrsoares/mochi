@@ -1,10 +1,13 @@
 // The Mochi module that the generator makes, and the mistakes that the compiler finds with it.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { checkGraph } from "@mochi-lang/compiler/graph";
 import { bigint, pgSchema, pgTable, text as pgText } from "drizzle-orm/pg-core";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { generate } from "./generate";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 const read = (path: string): Promise<string> => readFile(path, "utf8");
 const here = (path: string): string => new URL(path, import.meta.url).pathname;

@@ -461,7 +461,9 @@ let call : (O -> number) -> number = f => f({ b: 8 })
 let make = (b: number) => { b }
 let made : number -> O = make
 let twice = (os: [O]) => Array.reduce((acc: [O], x) => acc ++ [{ ...x, b: 1 }, x], [], os)
-let more = (made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
+let read : O -> Option<number> = o => o.a
+let reads = (twice(bs) |> map(o => o.a), twice(full) |> filter(o => o.a == Some(1)) |> map(o => o.b), read({ b: 1 }))
+let more = (reads, made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
 let some : [O] = [{ a: 1, b: 1 }]
 let mixed = (bs == [{ b: 1 }, { b: 2 }], full == some, some == full, bs == xs, some == [{ b: 1 }], compare(some, bs), Some(full) == Some(some))
 let joined = (some ++ bs, bs ++ some, true ? some : bs, { ...{ b: 3 }, a: 1 }, xs |> map((o: O) => { ...o, a: 9 }))
