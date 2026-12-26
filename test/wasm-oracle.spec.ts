@@ -461,7 +461,9 @@ let call : (O -> number) -> number = f => f({ b: 8 })
 let make = (b: number) => { b }
 let made : number -> O = make
 let twice = (os: [O]) => Array.reduce((acc: [O], x) => acc ++ [{ ...x, b: 1 }, x], [], os)
-let more = (made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
+let read : O -> Option<number> = o => o.a
+let reads = (twice(bs) |> map(o => o.a), twice(full) |> filter(o => o.a == Some(1)) |> map(o => o.b), read({ b: 1 }))
+let more = (reads, made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
 let some : [O] = [{ a: 1, b: 1 }]
 let mixed = (bs == [{ b: 1 }, { b: 2 }], full == some, some == full, bs == xs, some == [{ b: 1 }], compare(some, bs), Some(full) == Some(some))
 let joined = (some ++ bs, bs ++ some, true ? some : bs, { ...{ b: 3 }, a: 1 }, xs |> map((o: O) => { ...o, a: 9 }))
@@ -489,6 +491,14 @@ let bare = { v: Some(less) }
 let fits : V = bare
 let made : [V] = [{ v: Some(less) }]
 let out = (read({ v: Some(less) }), read({ v: none }), read({}), read(fits), made |> map(read))`,
+  ),
+  inline(
+    "each part of a literal takes the written type (ADR 0325)",
+    `type O = { a?: number, b: number }
+let parts : [O] = [{ b: 1 }, { a: 2, b: 1 }]
+let branch : number -> O = n => n > 1 ? { b: 1 } : switch n { | 1 => { a: 4, b: 1 } | _ => let m = 5 in { a: m, b: 1 } }
+let held : Option<{ os: [O] }> = Some({ os: [{ b: 1 }, { a: 6, b: 1 }] })
+let out = (parts, branch(0), branch(1), branch(2), held)`,
   ),
   inline(
     "a lambda returns a record with an optional field",

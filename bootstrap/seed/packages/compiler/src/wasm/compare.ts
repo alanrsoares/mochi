@@ -23,7 +23,7 @@ export type WasmEqShape =
 /**
  * The `wasm:js-string` imports that `strHash` calls, by function index.
  */
-export type WasmStrHashImports = { len: number; code: number; isStr: number };
+export type WasmStrHashImports = { len: number; code: number; isStr: number; num: Option<number> };
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -44,6 +44,7 @@ import {
   _Map_get,
   _Option_flatMap,
   _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Str_chars,
   _Str_contains,
@@ -1264,6 +1265,7 @@ const eqBody = (
   shape: WasmEqShape,
   eqs: Map<number, number>,
   equals: number,
+  sameKey: number,
   roots: Map<number, number>,
 ): number[] => {
   const same: number[] = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5];
@@ -1378,7 +1380,7 @@ const eqBody = (
       const { r, arr: a } = $match;
       const at: (a: number, b: number) => number[] = (s: number, j: number) =>
         concat(concat(concat(get(s), structGet(r.idx, 0)), get(j)), arrGet(a));
-      return unordered(r, keyCmp(a.elem, at(0, 3), at(1, 4), eqs, equals), [65, 1], rooted(r));
+      return unordered(r, keyCmp(a.elem, at(0, 3), at(1, 4), eqs, sameKey), [65, 1], rooted(r));
     }
     case "EqMap": {
       const { r, arr: a, entry: e } = $match;
@@ -1391,7 +1393,7 @@ const eqBody = (
         _Option_unwrapOr(RF64 as WasmRep, _Array_get(f, e.fields));
       return unordered(
         r,
-        keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, equals),
+        keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, sameKey),
         eqCmp(rep(1), at(0, 3, 1), at(1, 4, 1), eqs, equals),
         rooted(r),
       );
@@ -1472,9 +1474,26 @@ const strHash$ = (
   imps: WasmStrHashImports,
   slot: number,
   extra: WasmRep[],
-): WasmGen => ({
-  code: concat(
-    concat(
+): WasmGen => {
+  const ex: WasmRep[] = concat(extra, [
+    RStr as WasmRep,
+    RI32 as WasmRep,
+    RI32 as WasmRep,
+    RI32 as WasmRep,
+  ]);
+  const other: WasmGen = _Option_match(
+    imps.num,
+    () => ({ code: concat([68], f64Bytes(0)), rep: RF64 as WasmRep, extra: ex }),
+    (i) =>
+      numHash$(
+        Some(RF64 as WasmRep) as Option<WasmRep>,
+        concat(concat(get(slot), [16]), uleb(i)),
+        slot + 4,
+        ex,
+      ),
+  );
+  return {
+    code: concat(
       concat(
         concat(
           concat(
@@ -1507,78 +1526,80 @@ const strHash$ = (
                                                                 concat(
                                                                   concat(
                                                                     concat(
-                                                                      concat(x, set(slot)),
-                                                                      get(slot),
+                                                                      concat(
+                                                                        concat(x, set(slot)),
+                                                                        get(slot),
+                                                                      ),
+                                                                      [16],
                                                                     ),
-                                                                    [16],
+                                                                    uleb(imps.isStr),
                                                                   ),
-                                                                  uleb(imps.isStr),
+                                                                  [4, 124],
                                                                 ),
-                                                                [4, 124],
+                                                                get(slot),
                                                               ),
-                                                              get(slot),
+                                                              [16],
                                                             ),
-                                                            [16],
+                                                            uleb(imps.len),
                                                           ),
-                                                          uleb(imps.len),
+                                                          set(slot + 2),
                                                         ),
-                                                        set(slot + 2),
+                                                        [65, 0],
                                                       ),
-                                                      [65, 0],
+                                                      set(slot + 1),
                                                     ),
-                                                    set(slot + 1),
+                                                    [65, 0],
                                                   ),
-                                                  [65, 0],
+                                                  set(slot + 3),
                                                 ),
-                                                set(slot + 3),
+                                                [2, 64, 3, 64],
                                               ),
-                                              [2, 64, 3, 64],
+                                              get(slot + 1),
                                             ),
-                                            get(slot + 1),
+                                            get(slot + 2),
                                           ),
-                                          get(slot + 2),
+                                          [78, 13, 1],
                                         ),
-                                        [78, 13, 1],
+                                        get(slot + 3),
                                       ),
-                                      get(slot + 3),
+                                      [65, 31, 108],
                                     ),
-                                    [65, 31, 108],
+                                    get(slot),
                                   ),
-                                  get(slot),
+                                  get(slot + 1),
                                 ),
-                                get(slot + 1),
+                                [16],
                               ),
-                              [16],
+                              uleb(imps.code),
                             ),
-                            uleb(imps.code),
+                            [106, 65],
                           ),
-                          [106, 65],
+                          sleb(1073741823),
                         ),
-                        sleb(1073741823),
+                        [113],
                       ),
-                      [113],
+                      set(slot + 3),
                     ),
-                    set(slot + 3),
+                    get(slot + 1),
                   ),
-                  get(slot + 1),
+                  [65, 1, 106],
                 ),
-                [65, 1, 106],
+                set(slot + 1),
               ),
-              set(slot + 1),
+              [12, 0, 11, 11],
             ),
-            [12, 0, 11, 11],
+            get(slot + 3),
           ),
-          get(slot + 3),
+          [184, 5],
         ),
-        [184, 5, 68],
+        other.code,
       ),
-      f64Bytes(0),
+      [11],
     ),
-    [11],
-  ),
-  rep: RF64 as WasmRep,
-  extra: concat(extra, [RStr as WasmRep, RI32 as WasmRep, RI32 as WasmRep, RI32 as WasmRep]),
-});
+    rep: RF64 as WasmRep,
+    extra: other.extra,
+  };
+};
 export const strHash: _Curry<
   [x: number[], imps: WasmStrHashImports, slot: number, extra: WasmRep[]],
   WasmGen
@@ -1638,7 +1659,12 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
                 ];
                 return mix(
                   acc,
-                  strHash$(field, { len: len, code: code, isStr: isStr }, at, acc.extra),
+                  strHash$(
+                    field,
+                    { len: len, code: code, isStr: isStr, num: _Map_get("numOrZero", ctx.imports) },
+                    at,
+                    acc.extra,
+                  ),
                 );
               }
               return acc;
@@ -1924,9 +1950,10 @@ export const eqFns: <A>(
   } & A,
   eqs: Map<number, number>,
   equals: number,
+  sameKey: number,
   roots: Map<number, number>,
 ) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
-  5,
+  6,
   <A>(
     ids: number[],
     tys: {
@@ -1937,11 +1964,12 @@ export const eqFns: <A>(
     } & A,
     eqs: Map<number, number>,
     equals: number,
+    sameKey: number,
     roots: Map<number, number>,
   ) =>
     map(
       (i: number) =>
-        structFn("__eq", tys, i, pairTy(i), eqBody(eqShape(tys, i), eqs, equals, roots)),
+        structFn("__eq", tys, i, pairTy(i), eqBody(eqShape(tys, i), eqs, equals, sameKey, roots)),
       ids,
     ),
 );

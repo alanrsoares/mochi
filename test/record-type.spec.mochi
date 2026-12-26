@@ -4,11 +4,13 @@ import {
   dts,
   errorOf,
   errorSpan,
+  errorsOf,
   formatted,
   has,
   isFormatted,
   js,
-  typeOf
+  typeOf,
+  valueOf
 } from "./support.mochi"
 
 test("a binding, a parameter and a constructor take one", () => {
@@ -158,6 +160,136 @@ test("a pattern can leave out an optional field", () => {
   assertEq((2, 0), (f(Some({ b: 2 })), f(None)))
 })
 
+test("a lambda without a written type reads an optional field of its place", () => {
+  let absent : Opt = { b: 1 };
+  let present : Opt = { a: 5, b: 2 };
+  let xs = [absent, present];
+  let read : Opt -> Option<number> = o => o.a;
+  assertEq([None, Some(5)], xs |> map(o => o.a));
+  assertEq([None, Some(5)], map(o => o.a, xs));
+  assertEq([None, Some(5)], xs |> map(read));
+  assertEq([2], xs |> filter(o => Option.isSome(o.a)) |> map(o => o.b));
+  assertEq(5, Array.reduce((n, o) => n + Option.unwrapOr(0, o.a), 0, xs));
+  assertEq(Some(5), Array.get(1, xs) |> Option.flatMap(o => o.a));
+  assertEq([[None, Some(5)]], [xs] |> map(ys => ys |> map(o => o.a)))
+})
+
+test("an error in such a lambda is about its body", () => {
+  let src = "type O = { a?: number }\nlet f = (xs: [O]) => xs |> map(o => o.a + 1)";
+  has("cannot unify Option<number> with number", errorOf(src));
+  assertEq(Some((60, 63)), errorSpan(src))
+})
+
+test("each part of a literal takes the written type", () => {
+  let a = (o: Opt) => Option.unwrapOr(7, o.a);
+  let all = (xs: [Opt]) => xs |> map(a);
+  let xs : [Opt] = [{ b: 1 }, { a: 2, b: 1 }];
+  let one : bool -> Opt = big => big ? { a: 9, b: 1 } : { b: 1 };
+  let arm : number -> Opt = n => switch n {
+    | 0 => { b: 1 }
+    | _ => let m = n + 1 in { a: m, b: 1 }
+  };
+  let some : Option<[Opt]> = Some([{ b: 1 }, { a: 3, b: 1 }]);
+  let pair : ({ os: [Opt] }, Opt) = (
+    { os: [{ a: 4, b: 1 }, { b: 1 }] },
+    { b: 1 }
+  );
+  let named : Map<string, Opt> = #{ "k": { b: 1 }, "l": { a: 5, b: 1 } };
+  let count : number -> Opt = n => n == 0 ? { b: 0 } : count(n - 1);
+  assertEq([7, 2], all(xs));
+  assertEq([7, 2], all([{ b: 1 }, { a: 2, b: 1 }]));
+  assertEq([7, 2], [{ b: 1 }, { a: 2, b: 1 }] |> all);
+  assertEq((9, 7), (a(one(true)), a(one(false))));
+  assertEq((7, 2), (a(arm(0)), a(arm(1))));
+  assertEq([7, 3], all(Option.unwrapOr([], some)));
+  assertEq(([4, 7], 7), switch pair { | (p, o) => (all(p.os), a(o)) });
+  assertEq([7, 5], all(Map.values(named)));
+  assertEq(7, a(count(2)))
+})
+
+testEach("a wrong part of a literal is an error about that part", [
+  ("record has extra field 'c'", "let xs : [O] = [{ b: 1 }, { c: 2, b: 1 }]"),
+  (
+    "cannot unify \"s\" with number",
+    "let x : O = true ? { b: 1 } : { a: \"s\", b: 1 }"
+  ),
+  ("record missing field 'b'", "let x : Option<O> = Some({ a: 1 })")
+], ((want, src)) =>
+  has(want, errorOf("type O = { a?: number, b: number }\n" ++ src)))
+
+testEach("the type of a place does not change a correct program (ADR 0325)", [
+  "let h : unit -> O = () => t ? { b: 1 } : { b: 2 }\nlet x = h().b",
+  "let h : unit -> O = () => let k = 1 in { b: k }\nlet x = h().b",
+  "let z = q => (show2(t ? q : 1), inc(q))\nlet x = switch z(0) { | (_, n) => n }",
+  "let ns = [{ r: 1 }] |> map(q => (f(t ? q : { r: 1 }), g(q)))\nlet x = Array.length(ns)",
+  "let z = q => let w : [number | string] = [1, q] in inc(q)\nlet x = z(0)",
+  "let pick = (n: a, p: [{ k?: number, v: a }]) => [n, ...(p |> map(q => q.v))]\nlet x = Array.length(pick(1, [{ v: mx }])) - 1",
+  "let gen = (p: { k?: number, v: a }) => p.v\nlet x = gen(t ? { v: 1 } : { v: mx })",
+  "let apps = (h: a -> b, p: [{ k?: number, v: a }]) => p |> map(q => h(q.v))\nlet x = Array.length(apps(u => u.a, [{ v: o }]))"
+], src =>
+  assertEq(
+    1,
+    valueOf(
+      "x",
+      "type O = { a?: number, b: number }\ntype P = { k?: number, r: number }\nlet t = true\nlet mx : number | string = 5\nlet less = { b: 1 }\nlet o : O = { a: 5, b: 1 }\nlet show2 = (x: number | string) => 1\nlet inc = (n: number) => n + 1\nlet f = (p: P) => p.r\nlet g = (p: { r: number }) => p.r\n${src}"
+    )
+  ))
+
+testEach("a call reads two arguments with the same open name in the order of the text (ADR 0324)", [
+  "let x = (k => scale(k, v * k, n => n))(1)",
+  "let x = (k => [v * k] |> map(w => w.x * (k + 1)) |> Array.length)(1)"
+], src =>
+  assertEq(
+    1,
+    valueOf(
+      "x",
+      "let v = { x: 1, y: 1 }\nlet scale = (k: number, w: { x: number, y: number }, f: number -> number) => f(k * w.x)\n${src}"
+    )
+  ))
+
+testEach("a second reading gives each part its type (ADR 0325)", [
+  "let h : unit -> [O] = () => [{ b: 1 }, { a: 1, b: 1 }]\nlet x = all(h())",
+  "let h : number -> O -> [O] = n => q => t ? [q, { b: n }] : [{ a: 1, b: n }, { b: n }]\nlet x = all(h(1, { a: 1, b: 1 }))",
+  "let x = let ys : [O] = [{ b: 1 }, { a: 1, b: 1 }] in all(ys)",
+  "let x = all(t ? [{ a: 1, b: 1 }, { b: 2 }] : [])",
+  "let read : number -> O -> Option<number> = n => q => q.a\nlet x = Option.unwrapOr(0, read(1, { a: 8, b: 1 }))"
+], src =>
+  assertEq(
+    8,
+    valueOf(
+      "x",
+      "type O = { a?: number, b: number }\nlet t = true\nlet all = (xs: [O]) => xs |> Array.reduce((n, o) => n + Option.unwrapOr(7, o.a), 0)\n${src}"
+    )
+  ))
+
+testEach("a binding with a wrong part still has its type (ADR 0325)", [
+  "let f : number -> O = n => t ? { b: \"x\" } : { b: \"y\" }\nlet g : string = f(1)",
+  "let f : [O] = [{ b: \"x\" }]\nlet g = need(f)",
+  "let f : Option<O> = Some({ b: \"x\" })\nlet g = need(f)"
+], src =>
+  assertEq(
+    2,
+    Array.length(
+      errorsOf(
+        "type O = { a?: number, b: number }\nlet t = true\nlet need = (x: number) => x\n${src}"
+      )
+    )
+  ))
+
+test("a long chain of literals is read once (ADR 0325)", () =>
+  let chain = Array.reduce(
+    (inner, _) => "add(${inner}, [{ b: 1 }, { a: 1, b: 1 }])",
+    "0",
+    Array.range(0, 20)
+  ) in
+    assertEq(
+      40,
+      valueOf(
+        "x",
+        "type O = { a?: number, b: number }\nlet add = (n: number, xs: [O]) => n + Array.length(xs)\nlet x = ${chain}"
+      )
+    ))
+
 testEach("a value with an optional field does not fit where it is required", [
   "let f = (xs: [{ a: number }]) => xs\nlet g = (ys: [{ a?: number }]) => f(ys)",
   "type O = { a?: number }\nlet g = (h: O -> number) => 1\nlet f = g((o: { a: number }) => o.a)",
@@ -173,6 +305,68 @@ test("a field that the type does not name is an error inside it too", () =>
     "extra field 'c'",
     errorOf("let xs : [{ a?: number, b: number }] = [{ b: 1, c: 2 }]")
   ))
+
+testEach("a lambda can use its parameter as a wider type than its place (ADR 0324)", [
+  "let f : O -> bool = o => o == w\nlet x = f({ b: 1 })",
+  "let f : [O] -> bool = os => os == [w]\nlet x = f([{ b: 1 }])",
+  "let f : (number | string) -> bool = n => n == m\nlet x = f(1)",
+  "let x = Array.every(o => o == w, xs)",
+  "let x = xs |> Array.every(o => o == w)"
+], src =>
+  assertEq(
+    true,
+    valueOf(
+      "x",
+      "type O = { a?: number, b: number }\ntype W = { a?: number, b: number, c?: number }\nlet less = { b: 1 }\nlet w : W = less\nlet xs : [O] = [less]\nlet m : number | string | bool = 1\n${src}"
+    )
+  ))
+
+testEach("a lambda with an error inside is read again with its type (ADR 0324)", [
+  "xs |> Array.map(o => ({ ...o, a: Option.unwrapOr(0, o.a) + 1 })) |> Array.reduce((n, o) => n + Option.unwrapOr(0, o.a), 0)",
+  "xs |> Array.map(o => Option.unwrapOr(0, o.a) + inc(o)) |> Array.reduce((n, m) => n + m, 0)",
+  "Option.unwrapOr(0, (xs |> Array.reduce((acc, o) => Option.unwrapOr(0, o.a) > Option.unwrapOr(0, acc.a) ? o : acc, first)).a) + 1"
+], call =>
+  assertEq(
+    6,
+    valueOf(
+      "x",
+      "type O = { a?: number, b: number }\nlet less = { b: 1 }\nlet first : O = less\nlet xs : [O] = [{ a: 5, b: 1 }]\nlet inc = (o: O) => o.b\nlet x = ${call}"
+    )
+  ))
+
+testEach("a call reads its arguments in the order of the text (ADR 0324)", [
+  "second(_ => use(o), o.a)",
+  "o.a |> second(_ => use(o))",
+  "after(o, o.a, x => x)"
+], body =>
+  assertEq(
+    None,
+    valueOf(
+      "x",
+      "type O = { a?: number }\nlet use = (o: O) => ()\nlet second = (f, x) => x\nlet after = (o: O, a: Option<number>, f: number -> number) => a\nlet read = o => ${body}\nlet x = read({})"
+    )
+  ))
+
+testEach("an error in a lambda is after one in another argument (ADR 0324)", [
+  "second(_ => use(o) + 1, o.a + true)",
+  "(o.a + true) |> second(_ => use(o) + 1)"
+], body =>
+  assertEq(
+    "type: cannot unify bool with number",
+    errorOf(
+      "type O = { a?: number }\nlet use = (o: O) => ()\nlet second = (f, x) => x\nlet read = o => ${body}"
+    )
+  ))
+
+test("a long chain of lambdas without types has a value (ADR 0324)", () =>
+  let chain = wrap =>
+    Array.reduce((inner, _) => wrap(inner), "xs", Array.range(0, 16)) in
+  let piped = chain(e =>
+    "${e} |> Array.filter(o => Option.unwrapOr(1, o.a) > 0)") in
+  let nested = chain(e =>
+    "Array.filter(o => Option.unwrapOr(1, o.a) > 0, ${e})") in
+  let src = "type O = { a?: number, b: number }\nlet xs : [O] = [{ a: 2, b: 1 }]\nlet x = Array.length(${piped}) + Array.length(${nested})" in
+    assertEq(2, valueOf("x", src)))
 
 testEach("an error is about the value, not the parameter", [
   (

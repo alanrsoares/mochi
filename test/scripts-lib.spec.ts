@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,9 @@ import {
   vendorPluginsFor,
   walkFiles,
 } from "../scripts/lib";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 test("repo paths and hashes", () => {
   expect(existsSync(REPO_ROOT)).toBe(true);

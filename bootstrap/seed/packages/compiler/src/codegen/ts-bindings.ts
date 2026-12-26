@@ -227,20 +227,16 @@ export const bindingTsType: <A>(
           value,
           recs,
         );
-        const $match$ = value;
-        switch ($match$._tag) {
-          case "ELambda": {
-            if (rendered.head === "") {
-              const [params, ret] = flatFn(sc.ty, value, rendered.env);
-              return curriedFnType(params, ret);
-            } else {
-              return `${rendered.head}${nestedFn(sc.ty, value, rendered.env)}`;
-            }
-          }
-          default: {
-            return tsOf(sc.ty, tsEnv(rendered.pins, recs));
+        const $match$ = _tuple(value, sc.ty);
+        if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "TyFn") {
+          if (rendered.head === "") {
+            const [params, ret] = flatFn(sc.ty, value, rendered.env);
+            return curriedFnType(params, ret);
+          } else {
+            return `${rendered.head}${nestedFn(sc.ty, value, rendered.env)}`;
           }
         }
+        return tsOf(sc.ty, tsEnv(rendered.pins, recs));
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -248,10 +244,22 @@ export const bindingTsType: <A>(
     }
   },
 );
+const isFn: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyFn": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
 /**
  * The result annotation of a concrete function's raw twin (ADR 0149), or `None`
- * for no twin. A recursive arrow needs it (TS7023). A generic one gets none: a
- * written result shows `Result<unknown, E>` gaps that `_curry` hides.
+ * for no twin, as for a function in a union. A recursive arrow needs it (TS7023). A
+ * generic one gets none: a written result shows `Result<unknown, E>` gaps that `_curry`
+ * hides.
  */
 export const rawReturnTs: <A>(
   sc: { vars: number[]; rvars: number[]; ty: Ty } & A,
@@ -272,7 +280,7 @@ export const rawReturnTs: <A>(
       value,
       recs,
     );
-    if (rendered.head === "") {
+    if (rendered.head === "" && isFn(sc.ty)) {
       const [_params, ret] = flatFn(sc.ty, value, rendered.env);
       return Some(`: ${ret}`) as Option<string>;
     } else {

@@ -1,5 +1,5 @@
 import { assertEq, test, testEach } from "@mochi-lang/test"
-import { lex } from "../lexer/lexer.mochi"
+import { lex, TJsxText } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import { formatProgram } from "./format.mochi"
 
@@ -285,6 +285,199 @@ testEach("a comment that has no place of its own is not lost", [
   }
 ], row => assertEq(row.want, fmt(row.src)))
 
+/// Lines of source, as one text.
+let lines = Str.join("\n")
+
+testEach("a comment in a list stays beside its item", [
+  ["type P = {", "  // the x", "  x: number,", "  y: number // the y", "}"],
+  [
+    "type P = {",
+    "  /// the x",
+    "  x: number,",
+    "  // one",
+    "  // two",
+    "  ...Q",
+    "}"
+  ],
+  ["type P = {", "  x: {", "    // why", "    y: number", "  }", "}"],
+  ["import {", "  // the a", "  a,", "  b, // the b", "  c", "} from \"./m\""],
+  [
+    "type T =",
+    "  | A(",
+    "    // the x",
+    "    x: number,",
+    "    y: number // the y",
+    "  )",
+    "  | B"
+  ],
+  ["type T =", "  // one", "  | \"a\"", "  | \"b\" // two"],
+  ["type T = (", "  // one", "  number,", "  string // two", ")"],
+  ["type T = [Map<string, {", "  // why", "  x: number", "}>]"],
+  [
+    "extern f :",
+    "  // the url",
+    "  string ->",
+    "  // the size",
+    "  number ->",
+    "  () = \"m\" \"f\""
+  ],
+  ["let f = (", "  // the a", "  a: number,", "  ~b = 1 // the b", ") => a"],
+  ["let f = (", "  a // why", ") => a"],
+  ["let f = ({", "  // the x", "  x,", "  y // the y", "}, z) => x"],
+  ["let {", "  // the x", "  x,", "  y", "} = r"],
+  ["let a = [", "  1,", "  // why", "  ...xs", "]"],
+  ["let a = switch x {", "  // the first", "  | A => 1", "  | B => 2", "}"],
+  ["let a = f(", "  1, // why", "  x => x", ")"]
+], rows => sameText(lines(rows)))
+
+testEach("a comment above a closing bracket stays in the brackets", [
+  ["type P = {", "  x: number", "  // end", "}"],
+  ["type P = {", "  x: number // the x", "  /// one", "  // two", "}"],
+  ["type P = {", "  // empty", "}"],
+  ["type T =", "  | A(", "    number", "    // end", "  )"],
+  ["import {", "  a", "  // end", "} from \"./m\""],
+  ["let f = x => {", "  g(x);", "  h(x)", "  // end", "}"],
+  [
+    "let f = x => {",
+    "  let y = g(x);",
+    "  y // the y",
+    "  /// one",
+    "  // two",
+    "}"
+  ],
+  ["let f = (", "  a: number | (number -> number)", "  // end", ") => a"],
+  ["let a = do {", "  f(1)", "  // end", "}"],
+  ["let a = switch x {", "  | A => 1", "  // end", "}"],
+  ["let a = loop (i = 0) {", "  i", "  // end", "}"],
+  ["let a = [", "  1", "  // end", "]"],
+  ["let a = (", "  1,", "  2", "  // end", ")"],
+  ["let a = #{", "  1: 2", "  // end", "}"],
+  ["let a = {", "  x: 1", "  // end", "}"],
+  ["let a = f(", "  1", "  // end", ")(", "  2", "  // end", ")"],
+  ["let a = x->f(", "  1", "  // end", ")"]
+], rows => sameText("${lines(rows)}\nlet next = 1"))
+
+testEach("a comment that moves stays with its statement", [
+  {
+    label: "no part of the statement comes after it",
+    src: "/// doc\nimport { a } from\n  // why\n  \"./m\"\nlet b = 1",
+    want: "// why\n/// doc\nimport { a } from \"./m\"\nlet b = 1\n"
+  },
+  {
+    label: "it is not about the first item",
+    src: "type P =\n  // why\n  { x: number }",
+    want: "// why\ntype P = { x: number }\n"
+  },
+  {
+    label: "an opening bracket is before it",
+    src: "type P = { // why\n  x: number\n}",
+    want: "type P = {\n  // why\n  x: number\n}\n"
+  },
+  {
+    label: "an empty line is before it",
+    src: "type P = {\n  x: number,\n\n  // why\n  y: number\n\n  // end\n}",
+    want: "type P = {\n  x: number,\n  // why\n  y: number\n  // end\n}\n"
+  }
+], row => {
+  assertEq(row.want, fmt(row.src));
+  assertEq(row.want, fmt(row.want))
+})
+
+let count = src => Array.length(Str.split("// why", src)) - 1
+
+/// `src` with `comment` before each of its tokens, one at a time.
+let commented = (comment, src) =>
+  lex(src)
+    |> Result.unwrapOr([])
+    |> map(t =>
+      Str.slice(0, t.start, src)
+        ++ comment
+        ++ Str.slice(t.start, Str.length(src), src))
+
+testEach("a comment at any place prints once, and the output is stable", [
+  "type P<a> = { f: number -> a, g?: { h: (a, [b]) }, ...M.Q<a> }",
+  "type T = | A(x: number, (a -> b)) | @as(\"b\") B | C",
+  "type T = \"a\" | \"b\"",
+  "import { a, b } from \"./m\"",
+  "extern f<a> : { x: number } -> (a -> a) -> () = curried \"m\" \"f\"",
+  "let f : { x: number } -> number = ({ x, y }, (a, b), ~c?: [number], ~d = 1) => x",
+  "let { x, y } = f(1, g(2), n => { g(n); let (a, b) = n; h(a, b) })",
+  "let f = x => switch x { | A(y) => [1, ...y] | [a, ...b] when b => { ...a, x: 1 } | _ => #{ 1: 2 } }",
+  "let a = loop (i = 0, n = []) { i > 3 ? n : recur(i + 1, x->f(i)->g()) }"
+], src =>
+  ["\n// why\n", " // why\n", "\n\n/// why\n"]
+    |> Array.flatMap(comment => commented(comment, src))
+    |> Array.forEach(text => {
+      let once = fmt(text);
+      assertEq((text, count(text)), (text, count(once)));
+      assertEq(once, fmt(once))
+    }))
+
+/// Whether `// why` is text of an element, which the page shows.
+let isOnPage = src =>
+  lex(src)
+    |> Result.unwrapOr([])
+    |> Array.some(t => switch t.tok {
+      | TJsxText(text) => Str.contains("// why", text)
+      | _ => false
+    })
+
+let isProgram = src => lex(src) |> Result.flatMap(parse) |> Result.isOk
+
+testEach("a comment in a hole of an element does not become text", [
+  "let a = <div>{p.y.z}<b />{f(p.z, 1)} text {...p.xs}</div>",
+  "let a = <div>{a |> f}{x->g(1)}{!(a == b)}{b ? c : d}</div>",
+  "let a = <A.B id={p.x} {...p} isOpen>{p.y}{(n, m) => n}</A.B>",
+  "let a = <>{<b id={p.x}>{a + b}</b>}{[1, a.b]}{{ x: a.b }}</>"
+], src =>
+  ["\n// why\n", " // why\n"]
+    |> Array.flatMap(comment => commented(comment, src))
+    |> filter(isProgram)
+    |> Array.forEach(text => {
+      let once = fmt(text);
+      assertEq(
+        (text, count(text), isOnPage(text)),
+        (text, count(once), isOnPage(once))
+      );
+      assertEq(once, fmt(once))
+    }))
+
+testEach("a comment before an operand keeps its line, in one pass", [
+  {
+    label: "the next operand breaks",
+    src: "let a = b && // why\n  f(n => { g(n); n }, 2)",
+    want: "let a = b && // why\n  f(\n    n => {\n      g(n);\n      n\n    },\n    2\n  )\n"
+  },
+  {
+    label: "the value of a map breaks",
+    src: "let a = #{ 1: // why\n  { x: y => { g(y); y } } }",
+    want: "let a = #{\n  1: // why\n    {\n      x: y => {\n        g(y);\n        y\n      }\n    }\n}\n"
+  },
+  {
+    label: "after `!(`",
+    src: "let c = a || !( // why\n  b == d) ? x : y",
+    want: "let c = a ||\n  // why\n  b != d\n  ? x\n  : y\n"
+  }
+], row => {
+  assertEq(row.want, fmt(row.src));
+  assertEq(row.want, fmt(row.want))
+})
+
+test("a hole with a comment has its own lines", () => {
+  let want = "let a = p =>\n  <div>\n    {\n      p.y // why\n    }\n    <b />\n  </div>\n";
+  assertEq(want, fmt("let a = p => <div>{p // why\n.y}<b /></div>"));
+  assertEq(want, fmt(want))
+})
+
+testEach("a string with a comment in a hole stays as it is", [
+  "let a = \"x \${\n  // why\n  f(1)\n} y\"\n",
+  "let a = \"\\\"\${f(1) // why }\n} y\"\n",
+  "let a = f(\"\${g(\"\${\n  // why\n  b}\")}\")\n"
+], src => assertEq(src, fmt(src)))
+
+test("a `//` in a string of a hole is not a comment", () =>
+  assertEq("let a = \"\${f(\"//\")}\"\n", fmt("let a = \"\${ f( \"//\" ) }\"")))
+
 // --- meaning -----------------------------------------------------------------
 
 testEach(
@@ -310,6 +503,40 @@ testEach(
   ],
   sameText
 )
+
+// `f(a)` reads `a` once, where the lambda is made. `x => f(a, x)` reads it in
+// each call (ADR 0091).
+testEach("a lambda does not become a partial call", [
+  {
+    label: "a name that has no value yet",
+    src: "let hasBig = xs => Array.some(isBig, xs)\nlet isBig = x => x > 1"
+  },
+  {
+    label: "the same in a callback",
+    src: "let r = Array.map(xs => Array.some(isBig, xs), [])\nlet isBig = x => x > 1"
+  },
+  {
+    label: "a local function that the one before it calls",
+    src: "let h = x => x\nlet f = () => let g = () => k([1]) in let k = xs => Array.map(h, xs) in g()"
+  },
+  {
+    label: "a field, which a host can write",
+    src: "let f = (o, xss) => map(xs => Array.append(o.item, xs), xss)"
+  },
+  {
+    label: "a host can call the result with more arguments",
+    src: "let f = (g, os) => map(o => Option.unwrapOr(g, o), os)"
+  },
+  {
+    label: "a value with a type for each use",
+    src: "let empty = { value: None }\nlet ops = { put: xs => Array.append(empty, xs) }"
+  },
+  { label: "an applied lambda", src: "let r = (xs => Array.append(1, xs))(n)" },
+  {
+    label: "a callback, in a pipe",
+    src: "let r = xss |> map(xs => Array.append(1, xs))"
+  }
+], row => sameText(row.src))
 
 testEach("a comment on the line of an arrow leads the body, in one pass", [
   {

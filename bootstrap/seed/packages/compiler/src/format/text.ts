@@ -1,5 +1,13 @@
-import type { Ctor, CtorField, PatField, Pattern, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, CtorField, PatField, Pattern, TypeExpr } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
 import type { Doc } from "../doc/doc";
+import type { FmtNotes } from "./comments";
+
+/**
+ * An item that has no comments of its own yet. A comment on any of `spans`
+ * belongs to it.
+ */
+export type ListPart = { spans: SpanAt[]; doc: Doc };
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -8,20 +16,31 @@ import {
   Some,
   _Array_concat,
   _Array_get,
+  _Array_prepend,
+  _Array_some,
+  _Option_mapOr,
   _Option_match,
   _Str_join,
+  _Str_length,
+  _Str_slice,
   _curry,
   _keyOf,
+  _tuple,
   length,
   map,
+  reduce,
   show,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { conventionOf } from "../ast/externs";
 import { showTypeExpr } from "../ast/show-type-expr";
-import { cat, group, indent, join, line, softline, txt } from "../doc/doc";
+import { typeSpan } from "../ast/spans";
+import { cat, forcesBreak, group, hardline, indent, join, line, softline, txt } from "../doc/doc";
+import * as Layout from "../doc/doc";
 import { strLit } from "../lexer/str-scan";
+import * as Comments from "./comments";
+import { closingDocs, FRONT, hasLead, hasNotes, ITEM, withComments } from "./comments";
 export const commaJoin: <A>(f: (a: A) => string, xs: A[]) => string = _curry(
   2,
   <A>(f: (a: A) => string, xs: A[]) => _Str_join(", ", map(f, xs)),
@@ -117,27 +136,259 @@ export const pattern: (p: Pattern) => string = (p: Pattern) => {
     }
   }
 };
-const ctorField: (f: CtorField) => string = (f: CtorField) => {
-  const $match = f.name;
-  switch ($match._tag) {
-    case "None": {
-      return showTypeExpr(f.fieldType);
+const sepLine: Doc = cat([txt(","), line]);
+/**
+ * `foot` has the comments above the closing bracket.
+ */
+const bracketsWith = (gap: Doc, open: string, close: string, items: Doc[], foot: Doc[]): Doc => {
+  const $match = _tuple(items, foot);
+  if ($match[0].length === 0 && $match[1].length === 0) {
+    return txt(`${open}${close}`);
+  }
+  if ($match[0].length === 0) {
+    return cat([txt(open), indent(cat(foot)), hardline, txt(close)]);
+  }
+  return group(
+    cat([txt(open), indent(cat([gap, join(sepLine, items), ...foot])), gap, txt(close)]),
+  );
+};
+const bracketed$ = (open: string, close: string, items: Doc[], foot: Doc[]): Doc =>
+  bracketsWith(softline, open, close, items, foot);
+/**
+ * `[a, b]` / `(a, b)` — tight brackets; breaks one item per line.
+ */
+export const bracketed: _Curry<[open: string, close: string, items: Doc[], foot: Doc[]], Doc> =
+  _curry(4, bracketed$);
+const braced$ = (open: string, close: string, items: Doc[], foot: Doc[]): Doc =>
+  bracketsWith(line, open, close, items, foot);
+/**
+ * `{ a: 1, b: 2 }` / `#{ k: v }` — padded braces; breaks one entry per line.
+ */
+export const braced: _Curry<[open: string, close: string, items: Doc[], foot: Doc[]], Doc> = _curry(
+  4,
+  braced$,
+);
+
+const isNoted = (notes: FmtNotes, part: ListPart): boolean =>
+  _Array_some((sp: SpanAt) => hasNotes(notes, ITEM, sp), part.spans);
+const partD$ = (notes: FmtNotes, part: ListPart): Doc =>
+  reduce(
+    _curry(2, (doc: Doc, sp: SpanAt) => withComments(notes, ITEM, sp, doc)),
+    part.doc,
+    part.spans,
+  );
+export const partD: _Curry<[notes: FmtNotes, part: ListPart], Doc> = _curry(2, partD$);
+const partsD$ = (
+  notes: FmtNotes,
+  open: string,
+  close: string,
+  parts: ListPart[],
+  end: number,
+): Doc => {
+  const docs: Doc[] = map((p: ListPart) => partD$(notes, p), parts);
+  const foot: Doc[] = closingDocs(
+    notes,
+    _Str_slice(_Str_length(close) - 1, _Str_length(close), close),
+    end,
+  );
+  return length(foot) > 0 || _Array_some((p: ListPart) => isNoted(notes, p), parts)
+    ? bracketed$(open, close, docs, foot)
+    : cat([txt(open), join(txt(", "), docs), txt(close)]);
+};
+/**
+ * `(a, b)` on one line, whatever its width: only a comment on an item, or one
+ * above the closing bracket, puts each item on its own line. `close` ends in
+ * that bracket, which ends at `end` in the source.
+ */
+export const partsD: _Curry<
+  [notes: FmtNotes, open: string, close: string, parts: ListPart[], end: number],
+  Doc
+> = _curry(5, partsD$);
+const bracedPartsD$ = (notes: FmtNotes, parts: ListPart[], end: number): Doc => {
+  const docs: Doc[] = map((p: ListPart) => partD$(notes, p), parts);
+  const foot: Doc[] = closingDocs(notes, "}", end);
+  return length(foot) > 0 || _Array_some(forcesBreak, docs)
+    ? braced$("{", "}", docs, foot)
+    : length(docs) === 0
+      ? txt("{}")
+      : cat([txt("{ "), join(txt(", "), docs), txt(" }")]);
+};
+/**
+ * The same with padded braces. A break in an item breaks these too.
+ */
+export const bracedPartsD: _Curry<[notes: FmtNotes, parts: ListPart[], end: number], Doc> = _curry(
+  3,
+  bracedPartsD$,
+);
+const namePart$ = (name: string, sp: SpanAt): ListPart => ({ spans: [sp], doc: txt(name) });
+export const namePart: _Curry<[name: string, sp: SpanAt], ListPart> = _curry(2, namePart$);
+const typePart = (notes: FmtNotes, te: TypeExpr): ListPart => ({
+  spans: [typeSpan(te)],
+  doc: typeD$(notes, te),
+});
+const typeD$ = (notes: FmtNotes, te: TypeExpr): Doc => {
+  if (notes.src === "") {
+    return txt(showTypeExpr(te));
+  } else {
+    const $match = te;
+    if ($match._tag === "TyApp") {
+      const { ctor, args, span: sp } = $match;
+      return typeListD(notes, `${ctor}<`, ">", args, sp);
     }
-    case "Some": {
-      const { value: name } = $match;
-      return `${name}: ${showTypeExpr(f.fieldType)}`;
+    if ($match._tag === "TyQual") {
+      const { alias, name, args, span: sp } = $match;
+      if (length(args) > 0) {
+        return typeListD(notes, `${alias}.${name}<`, ">", args, sp);
+      }
+    }
+    if ($match._tag === "TyTuple") {
+      const { elems, span: sp } = $match;
+      return typeListD(notes, "(", ")", elems, sp);
+    }
+    if ($match._tag === "TyList") {
+      const { elem, span: sp } = $match;
+      return typeListD(notes, "[", "]", [elem], sp);
+    }
+    if ($match._tag === "TySized") {
+      const { elem, size, span: sp } = $match;
+      return typeListD(notes, "[", `; ${show(size)}]`, [elem], sp);
+    }
+    if ($match._tag === "TyFields") {
+      const { fields, span: sp } = $match;
+      return bracedPartsD$(
+        notes,
+        map((f: AliasField) => aliasFieldPart$(notes, f), fields),
+        sp.end,
+      );
+    }
+    if ($match._tag === "TyArrow" || $match._tag === "TyUnion") {
+      return hasNotedLink(notes, te) ? indent(chainD(notes, te)) : chainD(notes, te);
+    }
+    return txt(showTypeExpr(te));
+  }
+};
+/**
+ * A type on one line, unless a comment is inside it.
+ */
+export const typeD: _Curry<[notes: FmtNotes, te: TypeExpr], Doc> = _curry(2, typeD$);
+const typeListD = (
+  notes: FmtNotes,
+  open: string,
+  close: string,
+  types: TypeExpr[],
+  sp: SpanAt,
+): Doc =>
+  partsD$(
+    notes,
+    open,
+    close,
+    map((t: TypeExpr) => typePart(notes, t), types),
+    sp.end,
+  );
+const arrowParts: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      const { from, to } = $match;
+      return _Array_prepend(from, arrowParts(to));
     }
     default: {
-      throw new Error("non-exhaustive match");
+      return [te];
     }
   }
 };
-export const ctorText: (c: Ctor) => string = (c: Ctor) => {
-  const attr: string = c.tagLit === c.name ? "" : `@as(${strLit(c.tagLit)}) `;
-  return length(c.fields) === 0
-    ? `${attr}${c.name}`
-    : `${attr}${c.name}(${commaJoin(ctorField, c.fields)})`;
+/**
+ * The links of `a -> b -> c` or `"a" | "b"`; no links in another type.
+ */
+const chainOf: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      return arrowParts(te);
+    }
+    case "TyUnion": {
+      const { members } = $match;
+      return members;
+    }
+    default: {
+      return [] as TypeExpr[];
+    }
+  }
 };
+const isArrow: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * The type of a link: an arrow in a link has parentheses.
+ */
+const linkPart = (notes: FmtNotes, te: TypeExpr): ListPart => {
+  const part: ListPart = typePart(notes, te);
+  return isArrow(te) ? { ...part, doc: cat([txt("("), part.doc, txt(")")]) } : part;
+};
+const hasNotedLink = (notes: FmtNotes, te: TypeExpr): boolean =>
+  _Array_some((t: TypeExpr) => hasNotes(notes, ITEM, typeSpan(t)), chainOf(te));
+const chainD = (notes: FmtNotes, te: TypeExpr): Doc => {
+  const gap: Doc = hasNotedLink(notes, te) ? hardline : txt(" ");
+  const sep: Doc[] = isArrow(te) ? [txt(" ->"), gap] : [gap, txt("| ")];
+  return join(
+    cat(sep),
+    map((t: TypeExpr) => partD$(notes, linkPart(notes, t)), chainOf(te)),
+  );
+};
+const typeAfterD$ = (notes: FmtNotes, marker: Doc, te: TypeExpr): Doc => {
+  const sp: SpanAt = typeSpan(te);
+  const isChain: boolean = hasNotedLink(notes, te);
+  const doc: Doc = withComments(notes, FRONT, sp, isChain ? chainD(notes, te) : typeD$(notes, te));
+  return isChain || hasLead(notes, FRONT, sp)
+    ? cat([marker, indent(cat([hardline, doc]))])
+    : cat([marker, txt(" "), doc]);
+};
+/**
+ * `marker`, then a space and the whole type. Its links take their own lines when
+ * one of them has a comment.
+ */
+export const typeAfterD: _Curry<[notes: FmtNotes, marker: Doc, te: TypeExpr], Doc> = _curry(
+  3,
+  typeAfterD$,
+);
+const aliasFieldPart$ = (notes: FmtNotes, f: AliasField): ListPart => {
+  const label: string = f.spread ? "..." : `${f.name}${f.optional ? "?" : ""}: `;
+  return { spans: [typeSpan(f.fieldType)], doc: cat([txt(label), typeD$(notes, f.fieldType)]) };
+};
+/**
+ * One field of a record type: `x: T`, `x?: T` or `...T`. Only its type has a
+ * comment, which prints above the label.
+ */
+export const aliasFieldPart: _Curry<[notes: FmtNotes, f: AliasField], ListPart> = _curry(
+  2,
+  aliasFieldPart$,
+);
+const ctorFieldPart = (notes: FmtNotes, f: CtorField): ListPart => {
+  const label: string = _Option_mapOr("", (name: string) => `${name}: `, f.name);
+  return { spans: [typeSpan(f.fieldType)], doc: cat([txt(label), typeD$(notes, f.fieldType)]) };
+};
+const ctorD$ = (notes: FmtNotes, c: Ctor): Doc => {
+  const attr: string = c.tagLit === c.name ? "" : `@as(${strLit(c.tagLit)}) `;
+  const head: string = `${attr}${c.name}`;
+  return length(c.fields) === 0
+    ? txt(head)
+    : partsD$(
+        notes,
+        `${head}(`,
+        ")",
+        map((f: CtorField) => ctorFieldPart(notes, f), c.fields),
+        c.span.end,
+      );
+};
+export const ctorD: _Curry<[notes: FmtNotes, c: Ctor], Doc> = _curry(2, ctorD$);
 /**
  * `@tag("k")`, the line above a variant whose discriminant key is custom (ADR
  * 0156). The parser stamps the key on every ctor, so the first decides.
@@ -161,44 +412,48 @@ export const typeHeadText: _Curry<[name: string, params: string[]], string> = _c
   2,
   typeHeadText$,
 );
-const externText$ = (
+const externD$ = (
+  notes: FmtNotes,
+  lead: string,
   name: string,
   params: string[],
   typeExpr: TypeExpr,
   module: string,
   imported: string,
   words: string[],
-): string => {
+): Doc => {
   const before: string = _Str_join(
     "",
     map((w: string) => `${w} `, words),
   );
-  const head: string = `extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = ${before}`;
-  const $match = conventionOf(module);
-  if ($match._tag === "None") {
-    return `${head}${strLit(module)} ${strLit(imported)}`;
-  }
-  if ($match._tag === "Some" && $match.value.word === "get_index") {
-    return `${head}get_index`;
-  }
-  if ($match._tag === "Some" && $match.value.word === "set_index") {
-    return `${head}set_index`;
-  }
-  if ($match._tag === "Some") {
-    const {
-      value: { word, target },
-    } = $match as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
-    const second: string = imported === "" ? "" : ` ${strLit(imported)}`;
-    return `${head}${word} ${strLit(target)}${second}`;
-  }
-  throw new Error("non-exhaustive match");
+  const host: string = ((_v) =>
+    _v._tag === "None"
+      ? `${strLit(module)} ${strLit(imported)}`
+      : _v._tag === "Some" && _v.value.word === "get_index"
+        ? "get_index"
+        : _v._tag === "Some" && _v.value.word === "set_index"
+          ? "set_index"
+          : _v._tag === "Some"
+            ? (({ value: { word, target } }) =>
+                ((second: string) => `${word} ${strLit(target)}${second}`)(
+                  imported === "" ? "" : ` ${strLit(imported)}`,
+                ))(_v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(conventionOf(module));
+  return cat([
+    typeAfterD$(notes, txt(`${lead}extern ${name}${generics(params)} :`), typeExpr),
+    txt(` = ${before}${host}`),
+  ]);
 };
 /**
  * `extern x : T = "mod" "name"`, or a JS convention, which prints without the
  * module string.
  */
-export const externText: _Curry<
+export const externD: _Curry<
   [
+    notes: FmtNotes,
+    lead: string,
     name: string,
     params: string[],
     typeExpr: TypeExpr,
@@ -206,25 +461,5 @@ export const externText: _Curry<
     imported: string,
     words: string[],
   ],
-  string
-> = _curry(6, externText$);
-const sepLine: Doc = cat([txt(","), line]);
-const bracketed$ = (open: string, close: string, items: Doc[]): Doc =>
-  length(items) === 0
-    ? txt(`${open}${close}`)
-    : group(cat([txt(open), indent(cat([softline, join(sepLine, items)])), softline, txt(close)]));
-/**
- * `[a, b]` / `(a, b)` — tight brackets; breaks one item per line.
- */
-export const bracketed: _Curry<[open: string, close: string, items: Doc[]], Doc> = _curry(
-  3,
-  bracketed$,
-);
-const braced$ = (open: string, close: string, items: Doc[]): Doc =>
-  length(items) === 0
-    ? txt(`${open}${close}`)
-    : group(cat([txt(open), indent(cat([line, join(sepLine, items)])), line, txt(close)]));
-/**
- * `{ a: 1, b: 2 }` / `#{ k: v }` — padded braces; breaks one entry per line.
- */
-export const braced: _Curry<[open: string, close: string, items: Doc[]], Doc> = _curry(3, braced$);
+  Doc
+> = _curry(8, externD$);

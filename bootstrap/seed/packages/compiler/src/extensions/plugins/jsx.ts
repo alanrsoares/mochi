@@ -97,7 +97,18 @@ import { settledType } from "../../infer/schemes";
 import { closestName } from "../../errors/suggest";
 import * as Fmt from "../../format/format-api";
 import * as Layout from "../../doc/doc";
-import { cat, group, hardline, indent, line, softline, softWrap, txt, wrap } from "../../doc/doc";
+import {
+  cat,
+  endsInSuffix,
+  group,
+  hardline,
+  indent,
+  line,
+  softline,
+  softWrap,
+  txt,
+  wrap,
+} from "../../doc/doc";
 import { intrinsicElements } from "./jsx-schema.gen";
 import {
   tokAt,
@@ -1816,12 +1827,15 @@ const jsxOpenD = (tag: string, attrs: Doc[], selfClosing: boolean): Doc =>
         ]),
       );
 /**
- * A hole between two tags. A comment stays inside it: outside, it is text.
+ * A hole between two tags. A comment stays inside it, also one that is on a part
+ * of `e`: outside, it is text.
  */
-const jsxChildHoleD = (open: string, e: Expr, api: FormatApi): Doc =>
-  api.commented(e)
-    ? cat([txt(open), indent(cat([hardline, api.exprD(e)])), hardline, txt("}")])
-    : jsxHoleD(open, e, api);
+const jsxChildHoleD = (open: string, e: Expr, api: FormatApi): Doc => {
+  const doc: Doc = api.exprD(e);
+  return api.commented(e) || endsInSuffix(doc)
+    ? cat([txt(open), indent(cat([hardline, doc])), hardline, txt("}")])
+    : cat([txt(open), doc, txt("}")]);
+};
 const Blank: Edge = { _tag: "Blank" };
 const Tight: Edge = { _tag: "Tight" };
 const Open: Edge = { _tag: "Open" };

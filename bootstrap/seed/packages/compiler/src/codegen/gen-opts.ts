@@ -11,10 +11,10 @@ export type CtorFactoryTs = {
   retMono: string;
 };
 /**
- * A lambda's generic head plus one annotation per collapsed param (`None` =
- * leave it bare, i.e. generic or JS mode).
+ * A lambda's generic head, one annotation per collapsed param (`None` =
+ * leave it bare, i.e. generic or JS mode), and its result, if it needs one.
  */
-export type ParamAnnots = { generics: string; params: Option<string>[] };
+export type ParamAnnots = { generics: string; params: Option<string>[]; result: Option<string> };
 /**
  * One field of a closed record that `==` compares. `prim`: by `===`, not `eq`.
  */
@@ -43,6 +43,7 @@ export type GenOpts = {
   annotateEmpty: Option<(a: Expr) => Option<string>>;
   annotateLetin: Option<(a: SpanAt) => Option<string>>;
   annotateBind: Option<(a: SpanAt) => Option<string>>;
+  annotateUnion: Option<(a: SpanAt, b: Expr) => Option<string>>;
   annotateCall: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
@@ -108,6 +109,7 @@ export const jsGenOpts: GenOpts = {
   annotateEmpty: None as Option<(a: Expr) => Option<string>>,
   annotateLetin: None as Option<(a: SpanAt) => Option<string>>,
   annotateBind: None as Option<(a: SpanAt) => Option<string>>,
+  annotateUnion: None as Option<(a: SpanAt, b: Expr) => Option<string>>,
   annotateCall: None as Option<(a: Expr) => Option<string>>,
   guardBaseType: None as Option<(a: Expr) => Option<string>>,
   flattenPipe: false,
