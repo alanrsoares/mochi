@@ -104,13 +104,14 @@ import {
   arrSet,
   arrLen,
   get,
+  tee,
   set,
   entry,
   OwnTy,
   TyIndex,
   slotsOf,
 } from "./code";
-import { mixedMembers, isTupleRec, repOf, looseHolders } from "./keys";
+import { mixedMembers, isTupleRec, repOf } from "./keys";
 import { sigIn, structFn } from "./layout";
 import { XRep, XAny, pipeCall } from "./context";
 import {
@@ -541,7 +542,7 @@ const getRecField = (
                 concat(
                   concat(
                     concat(
-                      concat(concat(load, hostCall$(b, "isNil")), [4]),
+                      concat(concat(concat(load, tee(1)), hostCall$(b, "isNil")), [4]),
                       valType(RRef(some.base)),
                     ),
                     [65],
@@ -554,7 +555,7 @@ const getRecField = (
             ),
             sleb(some.tag),
           ),
-          fromJsVal$(b, value, load),
+          fromJsVal$(b, value, get(1)),
         ),
         structNew(some.idx),
       ),
@@ -709,7 +710,7 @@ const fromJsBody = (
     case "EqRecord": {
       const { r } = $match;
       return entry(
-        [] as WasmRep[],
+        length(r.opts) > 0 ? [RStr as WasmRep] : ([] as WasmRep[]),
         concat(
           concat(
             flat(
@@ -1107,8 +1108,8 @@ const outerTy = (params: WasmRep[], result: WasmRep): WasmFnTy =>
  * converter to JS and one from JS, `wrapped` the exports called through a
  * wrapper (ADR 0180) and the exported values, `given` those values, `clos` the closure types among `ids` (ADR 0296),
  * and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
- * result (ADR 0215), a mixed union's member (ADR 0217), a value that holds one
- * or an optional field (ADR 0318, 0323) and a value at an
+ * result (ADR 0215), a mixed union's member (ADR 0217), the `holders` of one
+ * or of an optional field (ADR 0318, 0323) and a value at an
  * extern's type variable. The rest say which imports the values need.
  */
 export const crossings: <A, B, C, D, E, F>(
@@ -1134,6 +1135,7 @@ export const crossings: <A, B, C, D, E, F>(
     bases: Map<string, number>;
     arrows: Map<number, WasmArrow>;
   } & F,
+  holders: Ty[],
 ) => {
   ids: number[];
   wrapped: Set<string>;
@@ -1147,7 +1149,7 @@ export const crossings: <A, B, C, D, E, F>(
   optional: boolean;
   order: boolean;
 } = _curry(
-  3,
+  4,
   <A, B, C, D, E, F>(
     low: {
       env: Map<string, { ty: Ty } & B>;
@@ -1171,6 +1173,7 @@ export const crossings: <A, B, C, D, E, F>(
       bases: Map<string, number>;
       arrows: Map<number, WasmArrow>;
     } & F,
+    holders: Ty[],
   ) => {
     const exportReach: [string, number[]][] = _Array_flatMap(
       (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
@@ -1266,7 +1269,7 @@ export const crossings: <A, B, C, D, E, F>(
       _Array_flatMap((t: Ty) => valueReach(tys, t), members),
     );
     const holderIds: number[] = _Array_dedupe(
-      _Array_flatMap((t: Ty) => valueReach(tys, t), looseHolders(low.types)),
+      _Array_flatMap((t: Ty) => valueReach(tys, t), holders),
     );
     const anyFlags: Map<string, boolean[]> = _Map_fromEntries(
       _Array_flatMap(

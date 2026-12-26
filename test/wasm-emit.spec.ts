@@ -1398,6 +1398,27 @@ export let all = (n: number) => let xs : [O] = [less] in xs`;
     expect(out.id?.({ a: undefined, b: "x", in: null })).toStrictEqual({ b: "x" });
     expect(out.read?.({ b: "x" })).toEqual([{ _tag: "None" }, "x", { _tag: "None" }]);
     expect(out.all?.(1)).toStrictEqual([{ b: "x" }]);
+    let reads = 0;
+    const once = {
+      b: "x",
+      get a() {
+        reads += 1;
+        return reads;
+      },
+    };
+    expect(out.id?.(once)).toStrictEqual({ a: 1, b: "x" });
+  });
+
+  test("a module gets the converters only for a value that needs one (ADR 0323)", () => {
+    const src = `type O = { a?: number, b: number }
+let total = (xs: [O]) => Array.reduce((n: number, o: O) => n + o.b, 0, xs)
+let some : O = { b: 1 }
+let less = [{ b: 1 }]
+export let f = (n: number) => total([some]) + Array.length(less) + n`;
+    const names = (s: string) =>
+      WebAssembly.Module.imports(wasmModule(bytesOf(s))).map((i) => i.name);
+    expect(names(src)).not.toContain("objNew");
+    expect(names(src.replace("[some]", "less"))).toContain("objNew");
   });
 
   test("a scalar export keeps its wasm signature", () => {

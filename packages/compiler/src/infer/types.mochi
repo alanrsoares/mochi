@@ -1069,7 +1069,7 @@ export let fits = (actual, expected, st: St) =>
       | _ => switch rb {
           | TyVar(bid) => bindVar(bid, ra, true, st)
           | TyRecord(erow) => switch ra {
-              | TyRecord(arow) => fitsRows(arow, erow, st)
+              | TyRecord(arow) => fitsRows(arow, erow, false, st)
               | _ => unify(actual, expected, st)
             }
           | TyOneOf(emembers) => switch ra {
@@ -1093,17 +1093,31 @@ export let fits = (actual, expected, st: St) =>
 /// `fits` for a part of a type. A union of strings is exact there, as is each part that
 /// can change.
 export let fitsInside = (actual, expected, st: St) =>
+  fitsPart(actual, expected, false, st)
+
+/// `fitsInside` for a pattern and the type of its value. A pattern reads a field as it is,
+/// so it cannot name an optional field.
+export let fitsPattern = (pattern, value, st: St) =>
+  fitsPart(pattern, value, true, st)
+
+// `exact`: each field that both have is optional on both sides, or on neither.
+let fitsPart = (actual, expected, exact, st: St) =>
   let ra = resolve(actual, st) in
   let rb = resolve(expected, st) in
     switch (ra, rb) {
       | (TyFn(_, _), TyFn(_, _)) => fits(ra, rb, st)
       | _ => isLoose(zonk(rb, st)) || isLoose(zonk(ra, st))
           ? switch (ra, rb) {
-            | (TyRecord(arow), TyRecord(erow)) => fitsRows(arow, erow, st)
+            | (TyRecord(arow), TyRecord(erow)) => fitsRows(
+                arow,
+                erow,
+                exact,
+                st
+              )
             | (TyCon(aname, aargs), TyCon(bname, bargs)) => aname == bname && Array.length(
                 aargs
               ) == Array.length(bargs) && Set.has(aname, READ_ONLY)
-                ? fitsArgs(aargs, bargs, 0, st)
+                ? fitsArgs(aargs, bargs, 0, exact, st)
                 : unify(ra, rb, st)
             | (_, TyOneOf(_)) => fits(ra, rb, st)
             | _ => unify(ra, rb, st)
@@ -1111,13 +1125,13 @@ export let fitsInside = (actual, expected, st: St) =>
           : unify(ra, rb, st)
     }
 
-let fitsArgs = (as_, bs, i, st: St) => switch (Array.get(i, as_), Array.get(i, bs)) {
-  | (Some(a), Some(b)) => fitsInside(a, b, st)
-      |> Result.flatMap(s1 => fitsArgs(as_, bs, i + 1, s1))
+let fitsArgs = (as_, bs, i, exact, st: St) => switch (Array.get(i, as_), Array.get(i, bs)) {
+  | (Some(a), Some(b)) => fitsPart(a, b, exact, st)
+      |> Result.flatMap(s1 => fitsArgs(as_, bs, i + 1, exact, s1))
   | _ => Ok(st)
 }
 
-let fitsRows = (actual, expected, st: St) =>
+let fitsRows = (actual, expected, exact, st: St) =>
   let exp = resolveRow(expected, st) in
   let act = resolveRow(actual, st) in
     switch exp {
@@ -1137,14 +1151,18 @@ let fitsRows = (actual, expected, st: St) =>
         ) in
           switch rw {
             | Err(_) => eopt
-                ? fitsRows(act, erest, st)
+                ? fitsRows(act, erest, exact, st)
                 : fail("record missing field '${elabel}'")
             | Ok(hit) => let (htype, hopt, hrest, s1) = hit in
                 hopt && !eopt
                   ? fail(
                     "record field '${elabel}' is required but missing or optional"
                   )
-                  : fitsInside(htype, etype, s1)
-                    |> Result.flatMap(s2 => fitsRows(hrest, erest, s2))
+                  : exact && hopt != eopt
+                  ? fail(
+                    "record field '${elabel}' is optional but required on the other side"
+                  )
+                  : fitsPart(htype, etype, exact, s1)
+                    |> Result.flatMap(s2 => fitsRows(hrest, erest, exact, s2))
           }
     }

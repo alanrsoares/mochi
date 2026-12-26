@@ -22,6 +22,7 @@ import * as Env from "./infer-ctx.mochi"
 import {
   fitsAt,
   fitsInsideAt,
+  fitsPatternAt,
   lowerAnnot,
   unifyAt,
   withEnv,
@@ -150,9 +151,8 @@ let passTo = (ctx: Env.Ctx, argT, paramT, st: Types.St, sp) =>
     ? ctx->fitsAt(argT, paramT, st, sp)
     : ctx->unifyAt(argT, paramT, st, sp)
 
-// Relates `part` to `whole`: one more element of a literal to the ones before it, a
-// pattern to its value, new fields to their record. `whole` may have a union where
-// `part` has a member.
+// Relates `part` to `whole`: one more element of a literal to the ones before it, or
+// new fields to their record. `whole` may have a union where `part` has a member.
 let takePart = (ctx: Env.Ctx, whole, part, st: Types.St, sp) =>
   isLoose(zonk(whole, st))
     ? ctx->fitsInsideAt(part, whole, st, sp)
@@ -1073,7 +1073,9 @@ let mergeEnvBindings = (bindings, env) =>
 // The scope of an arm's body: its pattern and its guard, typed.
 let inferArmHead = (ctx: Env.Ctx, scrutT, arm: Ast.MatchArm, st: Types.St) =>
   let? (patT, bindings, st1) = ctx->inferPat(arm.pattern, st) in
-  let? st2 = ctx->takePart(scrutT, patT, st1, patSpan(arm.pattern)) in
+  let? st2 = isLoose(zonk(scrutT, st1))
+    ? ctx->fitsPatternAt(patT, scrutT, st1, patSpan(arm.pattern))
+    : ctx->unifyAt(scrutT, patT, st1, patSpan(arm.pattern)) in
   let armCtx = ctx->withEnv(mergeEnvBindings(bindings, ctx.env)) in
   let? st3 = switch arm.guard {
     | None => Ok(st2)

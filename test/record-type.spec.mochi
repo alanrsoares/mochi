@@ -153,10 +153,19 @@ test("a record of unknown type gets the field as an optional one", () => {
   assertEq([1, 5], twice([opt]) |> map((o: Opt) => o.b))
 })
 
+test("a pattern can leave out an optional field", () => {
+  let f = (o: Option<Opt>) => switch o { | Some({ b }) => b | None => 0 };
+  assertEq((2, 0), (f(Some({ b: 2 })), f(None)))
+})
+
 testEach("a value with an optional field does not fit where it is required", [
   "let f = (xs: [{ a: number }]) => xs\nlet g = (ys: [{ a?: number }]) => f(ys)",
   "type O = { a?: number }\nlet g = (h: O -> number) => 1\nlet f = g((o: { a: number }) => o.a)",
-  "let f = (o: Option<{ a: number }>) => o\nlet g = (y: Option<{ a?: number }>) => f(y)"
+  "let f = (o: Option<{ a: number }>) => o\nlet g = (y: Option<{ a?: number }>) => f(y)",
+  "let f = (o: { a?: number }) => switch o { | { a } => a + 1 }",
+  "let f = (o: Option<{ a?: number }>) => switch o { | Some({ a }) => a + 1 | None => 0 }",
+  "let f = (o: ({ a?: number }, number)) => switch o { | ({ a }, _) => a + 1 }",
+  "let f = (o: [{ a?: number }]) => switch o { | [{ a }] => a + 1 | _ => 0 }"
 ], src => has("optional", errorOf(src)))
 
 test("a field that the type does not name is an error inside it too", () =>

@@ -28,7 +28,6 @@ import {
   Some,
   _Array_contains,
   _Array_drop,
-  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -162,7 +161,16 @@ import {
   pipeCall,
 } from "./context";
 import { patPlan, dispatch, bindCode } from "./match";
-import { EqRecord, EqArray, EqVariant, eqShape, numHash, strHash, structHash } from "./compare";
+import {
+  EqRecord,
+  EqArray,
+  EqVariant,
+  eqShape,
+  numHash,
+  strHash,
+  structHash,
+  comparedRep,
+} from "./compare";
 import { jsArrName } from "./boundary";
 import { mathOp } from "./extern";
 const exprKind: (e: Expr) => string = (e: Expr) => {
@@ -1329,12 +1337,18 @@ const genericFieldCall = (
       Extract<[Option<[number, number, WasmRep]>, number[][]][0], { _tag: "Some" }>,
       [Option<[number, number, WasmRep]>, number[][]][1],
     ];
-    const fit: WasmSeq = fitSeq(ctx, s, [RRef(i), rep]);
-    return Ok({
-      code: concat(concat(concat(concat(flat(fit.codes), [251, 5]), uleb(i)), uleb(j)), [65, 0]),
-      rep: RUnit as WasmRep,
-      extra: fit.extra,
-    }) as Result<WasmGen, HookErr[]>;
+    return _Result_flatMap(
+      (fit: WasmSeq) =>
+        Ok({
+          code: concat(
+            concat(concat(concat(flat(fit.codes), [251, 5]), uleb(i)), uleb(j)),
+            [65, 0],
+          ),
+          rep: RUnit as WasmRep,
+          extra: fit.extra,
+        }) as Result<WasmGen, HookErr[]>,
+      fitArgs(ctx, s, [RRef(i), rep], sp),
+    );
   }
   return unsupported(`extern '${name}' on a record without the field '${label}'`, sp) as Result<
     WasmGen,
@@ -1590,6 +1604,7 @@ const genCond = (ctx: WasmCtx, c: Expr, extra: WasmRep[]): Result<WasmGen, HookE
 const genOp = (
   ctx: WasmCtx,
   op: string,
+  fsp: SpanAt,
   args: Expr[],
   extra: WasmRep[],
   sp: SpanAt,
@@ -1682,39 +1697,43 @@ const genOp = (
   }
   if ($match[0] === "concat" && $match[1].length === 2) {
     return _Result_flatMap(
-      (s: WasmSeq) =>
-        ((rep: WasmRep) => {
-          const $match$ = _tuple(s.codes, arrOf(ctx, rep));
-          if ($match$[0].length === 2 && $match$[1]._tag === "Some") {
-            const [[ca, cb], { value: a }] = $match$ as [
-              [number[][], Option<WasmArr>][0],
-              Extract<[number[][], Option<WasmArr>][1], { _tag: "Some" }>,
-            ];
-            return Ok(concatArrs(ctx, a, ca, cb, s.extra)) as Result<WasmGen, HookErr[]>;
-          }
-          {
-            if (rep._tag === "RStr") {
-              return strCall(
-                ctx,
-                "concat",
-                flat(s.codes),
-                [] as number[],
-                RStr as WasmRep,
-                s.extra,
-                sp,
-              );
-            }
-          }
-          return unsupported("operator 'concat' (only on arrays and strings)", sp) as Result<
-            WasmGen,
-            HookErr[]
-          >;
-        })(reduce(join, RNever as WasmRep, s.reps)),
+      (s0: WasmSeq) =>
+        _Result_flatMap(
+          (s: WasmSeq) =>
+            ((rep: WasmRep) => {
+              const $match$ = _tuple(s.codes, arrOf(ctx, rep));
+              if ($match$[0].length === 2 && $match$[1]._tag === "Some") {
+                const [[ca, cb], { value: a }] = $match$ as [
+                  [number[][], Option<WasmArr>][0],
+                  Extract<[number[][], Option<WasmArr>][1], { _tag: "Some" }>,
+                ];
+                return Ok(concatArrs(ctx, a, ca, cb, s.extra)) as Result<WasmGen, HookErr[]>;
+              }
+              {
+                if (rep._tag === "RStr") {
+                  return strCall(
+                    ctx,
+                    "concat",
+                    flat(s.codes),
+                    [] as number[],
+                    RStr as WasmRep,
+                    s.extra,
+                    sp,
+                  );
+                }
+              }
+              return unsupported("operator 'concat' (only on arrays and strings)", sp) as Result<
+                WasmGen,
+                HookErr[]
+              >;
+            })(reduce(join, RNever as WasmRep, s.reps)),
+          fitPair(ctx, s0, repAt(ctx, sp), sp),
+        ),
       genSeq(ctx, args, extra),
     );
   }
   if ($match[0] === "eq" && $match[1].length === 2) {
-    if (argsRep(ctx, args)._tag === "RStr") {
+    if (comparedRep(fsp, args, ctx.tys, ctx.bases)._tag === "RStr") {
       return _Result_flatMap(
         (s: WasmSeq) =>
           strCall(ctx, "equals", flat(s.codes), [] as number[], RI32 as WasmRep, s.extra, sp),
@@ -1723,29 +1742,33 @@ const genOp = (
     }
   }
   if ($match[0] === "eq" && $match[1].length === 2) {
-    if (isRef(argsRep(ctx, args))) {
+    if (isRef(comparedRep(fsp, args, ctx.tys, ctx.bases))) {
       return _Result_flatMap(
         (s0: WasmSeq) =>
-          ((s: WasmSeq) => {
-            const $match$ = reduce(join, RNever as WasmRep, s.reps);
-            if ($match$._tag === "RRef") {
-              const { base: i } = $match$;
-              if (_Map_has(i, ctx.eqs)) {
-                return Ok({
-                  code: concat(
-                    concat(flat(s.codes), [16]),
-                    uleb(_Option_unwrapOr(0, _Map_get(i, ctx.eqs))),
-                  ),
-                  rep: RI32 as WasmRep,
-                  extra: s.extra,
-                }) as Result<WasmGen, HookErr[]>;
-              }
-            }
-            return unsupported(
-              "operator 'eq' on this type (not on functions, or a type that may hold one)",
-              sp,
-            ) as Result<WasmGen, HookErr[]>;
-          })(fitPair(ctx, s0)),
+          ((rep: WasmRep) =>
+            _Result_flatMap(
+              (s: WasmSeq) => {
+                const $match$ = reduce(join, RNever as WasmRep, s.reps);
+                if ($match$._tag === "RRef") {
+                  const { base: i } = $match$;
+                  if (_Map_has(i, ctx.eqs)) {
+                    return Ok({
+                      code: concat(
+                        concat(flat(s.codes), [16]),
+                        uleb(_Option_unwrapOr(0, _Map_get(i, ctx.eqs))),
+                      ),
+                      rep: RI32 as WasmRep,
+                      extra: s.extra,
+                    }) as Result<WasmGen, HookErr[]>;
+                  }
+                }
+                return unsupported(
+                  "operator 'eq' on this type (not on functions, or a type that may hold one)",
+                  sp,
+                ) as Result<WasmGen, HookErr[]>;
+              },
+              fitPair(ctx, s0, rep, sp),
+            ))(comparedRep(fsp, args, ctx.tys, ctx.bases)),
         genSeq(ctx, args, extra),
       );
     }
@@ -1858,15 +1881,10 @@ const isBound = (ctx: WasmCtx, name: string): boolean =>
   _Map_has(name, ctx.fns) ||
   _Map_has(name, ctx.globals) ||
   _Set_has(name, ctx.failed);
-const argsRep = (ctx: WasmCtx, args: Expr[]): WasmRep =>
-  reduce(
-    join,
-    RNever as WasmRep,
-    map((a: Expr) => repAt(ctx, exprSpan(a)), args),
-  );
 const genCall = (
   ctx: WasmCtx,
   spelled: string,
+  fsp: SpanAt,
   args: Expr[],
   extra: WasmRep[],
   sp: SpanAt,
@@ -1966,7 +1984,10 @@ const genCall = (
             sp,
           ) as Result<WasmGen, HookErr[]>;
         },
-        _Result_map((s0: WasmSeq) => fitPair(ctx, s0), s),
+        _Result_flatMap(
+          (s0: WasmSeq) => fitPair(ctx, s0, comparedRep(fsp, args, ctx.tys, ctx.bases), sp),
+          s,
+        ),
       );
     }
   }
@@ -2520,16 +2541,15 @@ const fitArgs: <A>(
     s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
     targets: WasmRep[],
     sp: SpanAt,
-  ) => {
-    const f: WasmSeq = fitSeq(ctx, s, targets);
-    return _Array_some((ir: [number, WasmRep]) => {
-      const [i, rep] = ir;
-      return _Option_mapOr(false, (t: WasmRep) => unfit(rep, t), _Array_get(i, targets));
-    }, indexed(f.reps))
-      ? (unfitAt(sp) as Result<WasmSeq, HookErr[]>)
-      : (Ok(f) as Result<WasmSeq, HookErr[]>);
-  },
+  ) => checkFit(fitSeq(ctx, s, targets), targets, sp),
 );
+const checkFit = (s: WasmSeq, targets: WasmRep[], sp: SpanAt): Result<WasmSeq, HookErr[]> =>
+  _Array_some((ir: [number, WasmRep]) => {
+    const [i, rep] = ir;
+    return _Option_mapOr(false, (t: WasmRep) => unfit(rep, t), _Array_get(i, targets));
+  }, indexed(s.reps))
+    ? (unfitAt(sp) as Result<WasmSeq, HookErr[]>)
+    : (Ok(s) as Result<WasmSeq, HookErr[]>);
 const fitUnion: <A>(
   ctx: WasmCtx,
   g: { code: number[]; rep: WasmRep } & A,
@@ -2652,45 +2672,44 @@ const fitField = (
     const {
       value: [j, have],
     } = $match as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
-    if (eq(have, want)) {
-      return Some(concat(concat([32], uleb(slot)), structGet(a.idx, j))) as Option<number[]>;
-    }
-  }
-  if ($match._tag === "Some") {
-    const {
-      value: [j, have],
-    } = $match as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
-    const get: number[] = concat(concat([32], uleb(slot)), structGet(a.idx, j));
-    const fitted: (a: WasmRep) => Option<number[]> = (target: WasmRep) => {
-      const g = fitUnion(ctx, { code: get, rep: have, extra: [] }, target);
-      return eq(g.rep, target) ? (Some(g.code) as Option<number[]>) : (None as Option<number[]>);
-    };
-    const $match$ = ctorAt(ctx, have._tag === "RUnit" ? "None" : "Some", want);
-    if ($match$._tag === "Some") {
-      if (have._tag === "RUnit") {
-        return _Option_map(
-          (c: WasmCtor) => newCtor(c, [] as number[], [] as WasmRep[]).code,
-          ctorAt(ctx, "None", want),
-        );
-      }
-    }
-    if ($match$._tag === "Some") {
-      const { value: c } = $match$;
-      const payload: WasmRep = _Option_unwrapOr(have, _Array_get(0, c.fields));
-      return !eq(payload, have) && _Option_isSome(ctorAt(ctx, "Some", have))
-        ? fitted(want)
-        : _Option_map((code: number[]) => newCtor(c, code, [] as WasmRep[]).code, fitted(payload));
-    }
-    if ($match$._tag === "None") {
-      return fitted(want);
-    }
-    throw new Error("non-exhaustive match");
+    return fitValue(ctx, concat(concat([32], uleb(slot)), structGet(a.idx, j)), have, want);
   }
   if ($match._tag === "None") {
     return _Option_map(
       (c: WasmCtor) => newCtor(c, [] as number[], [] as WasmRep[]).code,
       ctorAt(ctx, "None", want),
     );
+  }
+  throw new Error("non-exhaustive match");
+};
+const fitValue = (ctx: WasmCtx, code: number[], have: WasmRep, want: WasmRep): Option<number[]> => {
+  const fitted: (a: WasmRep) => Option<number[]> = (target: WasmRep) => {
+    const g = fitUnion(ctx, { code: code, rep: have, extra: [] }, target);
+    return eq(g.rep, target) ? (Some(g.code) as Option<number[]>) : (None as Option<number[]>);
+  };
+  const $match = ctorAt(ctx, have._tag === "RUnit" ? "None" : "Some", want);
+  {
+    if (eq(have, want)) {
+      return Some(code) as Option<number[]>;
+    }
+  }
+  if ($match._tag === "Some") {
+    const { value: c } = $match;
+    if (have._tag === "RUnit") {
+      return Some(
+        concat(concat(code, [26]), newCtor(c, [] as number[], [] as WasmRep[]).code),
+      ) as Option<number[]>;
+    }
+  }
+  if ($match._tag === "Some") {
+    const { value: c } = $match;
+    const payload: WasmRep = _Option_unwrapOr(have, _Array_get(0, c.fields));
+    return !eq(payload, have) && _Option_isSome(ctorAt(ctx, "Some", have))
+      ? fitted(want)
+      : _Option_map((code: number[]) => newCtor(c, code, [] as WasmRep[]).code, fitted(payload));
+  }
+  if ($match._tag === "None") {
+    return fitted(want);
   }
   throw new Error("non-exhaustive match");
 };
@@ -2720,30 +2739,35 @@ const fitSeq: <A>(
       indexed(s.codes),
     ),
 );
-const fitUnions: <B>(
+const fitFields: <A>(
   ctx: WasmCtx,
-  s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B,
+  s: { codes: number[][]; reps: WasmRep[] } & A,
   targets: WasmRep[],
-) => WasmSeq = _curry(
-  3,
-  <B>(
+  sp: SpanAt,
+) => Result<{ codes: number[][]; reps: WasmRep[] } & A, HookErr[]> = _curry(
+  4,
+  <A>(
     ctx: WasmCtx,
-    s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B,
+    s: { codes: number[][]; reps: WasmRep[] } & A,
     targets: WasmRep[],
+    sp: SpanAt,
   ) =>
-    reduce(
-      _curry(2, (acc: WasmSeq, ic: [number, number[]]) => {
-        const [i, code] = ic;
-        const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
-        const g = fitUnion(
-          ctx,
-          { code: code, rep: rep, extra: acc.extra },
-          _Option_unwrapOr(rep, _Array_get(i, targets)),
-        );
-        return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
-      }),
-      { codes: [] as number[][], reps: [] as WasmRep[], extra: s.extra },
-      indexed(s.codes),
+    _Option_mapOr(
+      unfitAt(sp) as Result<{ codes: number[][]; reps: WasmRep[] } & A, HookErr[]>,
+      (codes: number[][]) =>
+        Ok({ ...s, codes: codes, reps: targets }) as Result<
+          { codes: number[][]; reps: WasmRep[] } & A,
+          HookErr[]
+        >,
+      allSome(
+        map((ic: [number, number[]]) => {
+          const [i, code] = ic;
+          const have: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
+          return have._tag === "RNever"
+            ? (Some(code) as Option<number[]>)
+            : fitValue(ctx, code, have, _Option_unwrapOr(have, _Array_get(i, targets)));
+        }, indexed(s.codes)),
+      ),
     ),
 );
 const fieldReps = (r: WasmRec, labels: string[], reps: WasmRep[]): WasmRep[] =>
@@ -2758,27 +2782,10 @@ const fieldReps = (r: WasmRec, labels: string[], reps: WasmRep[]): WasmRep[] =>
       fieldOf(r, l),
     );
   }, indexed(labels));
-const fitPair = (ctx: WasmCtx, s: WasmSeq): WasmSeq => {
-  const $match = s.reps;
-  if ($match.length === 2) {
-    const [ra, rb] = $match;
-    if (!eq(ra, rb)) {
-      const $match$ = _tuple(recOf(ctx, ra), recOf(ctx, rb));
-      if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
-        const [{ value: a }, { value: b }] = $match$ as [
-          Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,
-          Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
-        ];
-        const wide: WasmRep = _Array_every((l: string) => _Array_contains(l, a.labels), b.labels)
-          ? ra
-          : rb;
-        return fitSeq(ctx, s, [wide, wide]);
-      }
-      return s;
-    }
-  }
-  return s;
-};
+const fitPair = (ctx: WasmCtx, s: WasmSeq, rep: WasmRep, sp: SpanAt): Result<WasmSeq, HookErr[]> =>
+  _Array_contains(RNever as WasmRep, s.reps) || !isRef(rep)
+    ? (Ok(s) as Result<WasmSeq, HookErr[]>)
+    : fitArgs(ctx, s, [rep, rep], sp);
 const paramsOf = (ctx: WasmCtx, rep: WasmRep): WasmRep[] => {
   const $match = recOfArrow(ctx, rep);
   switch ($match._tag) {
@@ -2948,94 +2955,98 @@ const genRecord = (
         ),
       (g) => (grows(recOf(ctx, g.rep), labels) ? recOf(ctx, repAt(ctx, sp)) : recOf(ctx, g.rep)),
     );
-    const s: WasmSeq = _Option_mapOr(
-      s0,
-      (r: WasmRec) => fitUnions(ctx, s0, fieldReps(r, labels, s0.reps)),
-      found,
-    );
-    const $match$ = found;
-    if ($match$._tag === "Some") {
-      const { value: r } = $match$;
-      if (_Option_isNone(b) && eq(labels, r.labels)) {
-        return Ok({
-          code: concat(concat(flat(s.codes), ordCode(r, labels)), structNew(r.idx)),
-          rep: RRef(r.idx),
-          extra: s.extra,
-        }) as Result<WasmGen, HookErr[]>;
-      }
-    }
-    if ($match$._tag === "Some") {
-      const { value: r } = $match$;
-      const from: WasmRec = _Option_unwrapOr(
-        r,
-        _Option_flatMap((g: WasmGen) => recOf(ctx, g.rep), b),
-      );
-      const first: number = ctx.base + length(s.extra);
-      const bslot: number = first + length(labels);
-      const slots: number[] = map((il: [number, string]) => {
-        const [i, ,] = il;
-        return first + i;
-      }, indexed(labels));
-      const load: number[] = _Array_flatMap((l: string) => {
-        const $match$$ = _Array_find((il: [number, string]) => {
-          const [, m] = il;
-          return m === l;
-        }, indexed(labels));
-        if ($match$$._tag === "Some") {
-          const {
-            value: [i],
-          } = $match$$ as Extract<Option<[number, string]>, { _tag: "Some" }>;
-          return concat([32], uleb(first + i));
+    return _Result_flatMap(
+      (s: WasmSeq) => {
+        const $match$ = found;
+        if ($match$._tag === "Some") {
+          const { value: r } = $match$;
+          if (_Option_isNone(b) && eq(labels, r.labels)) {
+            return Ok({
+              code: concat(concat(flat(s.codes), ordCode(r, labels)), structNew(r.idx)),
+              rep: RRef(r.idx),
+              extra: s.extra,
+            }) as Result<WasmGen, HookErr[]>;
+          }
         }
-        if ($match$$._tag === "None") {
-          return concat(
-            concat([32], uleb(bslot)),
-            _Option_mapOr(
-              [] as number[],
-              (jr: [number, WasmRep]) => {
-                const [j, ,] = jr;
-                return structGet(from.idx, j);
-              },
-              fieldOf(from, l),
-            ),
+        if ($match$._tag === "Some") {
+          const { value: r } = $match$;
+          const from: WasmRec = _Option_unwrapOr(
+            r,
+            _Option_flatMap((g: WasmGen) => recOf(ctx, g.rep), b),
           );
-        }
-        throw new Error("non-exhaustive match");
-      }, r.labels);
-      return Ok({
-        code: concat(
-          concat(
-            concat(
+          const first: number = ctx.base + length(s.extra);
+          const bslot: number = first + length(labels);
+          const slots: number[] = map((il: [number, string]) => {
+            const [i, ,] = il;
+            return first + i;
+          }, indexed(labels));
+          const load: number[] = _Array_flatMap((l: string) => {
+            const $match$$ = _Array_find((il: [number, string]) => {
+              const [, m] = il;
+              return m === l;
+            }, indexed(labels));
+            if ($match$$._tag === "Some") {
+              const {
+                value: [i],
+              } = $match$$ as Extract<Option<[number, string]>, { _tag: "Some" }>;
+              return concat([32], uleb(first + i));
+            }
+            if ($match$$._tag === "None") {
+              return concat(
+                concat([32], uleb(bslot)),
+                _Option_mapOr(
+                  [] as number[],
+                  (jr: [number, WasmRep]) => {
+                    const [j, ,] = jr;
+                    return structGet(from.idx, j);
+                  },
+                  fieldOf(from, l),
+                ),
+              );
+            }
+            throw new Error("non-exhaustive match");
+          }, r.labels);
+          return Ok({
+            code: concat(
               concat(
                 concat(
                   concat(
-                    _Option_mapOr([] as number[], (g: WasmGen) => g.code, b),
-                    flat(s.codes),
+                    concat(
+                      concat(
+                        _Option_mapOr([] as number[], (g: WasmGen) => g.code, b),
+                        flat(s.codes),
+                      ),
+                      setAll(slots),
+                    ),
+                    _Option_mapOr([] as number[], (_: WasmGen) => concat([33], uleb(bslot)), b),
                   ),
-                  setAll(slots),
+                  load,
                 ),
-                _Option_mapOr([] as number[], (_: WasmGen) => concat([33], uleb(bslot)), b),
+                _Option_isSome(b) ? grownOrd(from, r, labels, get(bslot)) : ordCode(r, labels),
               ),
-              load,
+              structNew(r.idx),
             ),
-            _Option_isSome(b) ? grownOrd(from, r, labels, get(bslot)) : ordCode(r, labels),
-          ),
-          structNew(r.idx),
-        ),
-        rep: RRef(r.idx),
-        extra: concat(
-          concat(s.extra, s.reps),
-          _Option_mapOr([] as WasmRep[], (g: WasmGen) => [g.rep], b),
-        ),
-      }) as Result<WasmGen, HookErr[]>;
-    }
-    if ($match$._tag === "None") {
-      return unsupported(
-        "record (only closed records of number, bool, string, records and variants)",
-        sp,
-      ) as Result<WasmGen, HookErr[]>;
-    }
-    throw new Error("non-exhaustive match");
+            rep: RRef(r.idx),
+            extra: concat(
+              concat(s.extra, s.reps),
+              _Option_mapOr([] as WasmRep[], (g: WasmGen) => [g.rep], b),
+            ),
+          }) as Result<WasmGen, HookErr[]>;
+        }
+        if ($match$._tag === "None") {
+          return unsupported(
+            "record (only closed records of number, bool, string, records and variants)",
+            sp,
+          ) as Result<WasmGen, HookErr[]>;
+        }
+        throw new Error("non-exhaustive match");
+      },
+      _Option_mapOr(
+        Ok(s0) as Result<WasmSeq, HookErr[]>,
+        (r: WasmRec) => fitFields(ctx, s0, fieldReps(r, labels, s0.reps), sp),
+        found,
+      ),
+    );
   }
   return Err(
     concat(
@@ -3516,14 +3527,14 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
     $match.origin.value === "op"
   ) {
     const {
-      fn: { name: op },
+      fn: { name: op, span: fsp },
       args,
       span: sp,
     } = $match as Extract<Expr, { _tag: "ECall" }> & {
       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
     };
-    return genOp(ctx, op, args, extra, sp);
+    return genOp(ctx, op, fsp, args, extra, sp);
   }
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
@@ -3561,7 +3572,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
         ];
       };
       if (n === length(args) && !_Map_has(name, ctx.scope)) {
-        return genOp(ctx, op, args, extra, sp);
+        return genOp(ctx, op, rsp, args, extra, sp);
       }
     }
     if ($match$._tag === "Some" && $match$.value[1]._tag === "InlineCall") {
@@ -3580,7 +3591,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
         return gen$(ctx, Ast.ECall(Ast.ERef(to, rsp), args, None as Option<string>, sp), extra);
       }
     }
-    return genCall(ctx, name, args, extra, sp);
+    return genCall(ctx, name, rsp, args, extra, sp);
   }
   if (
     $match._tag === "ECall" &&

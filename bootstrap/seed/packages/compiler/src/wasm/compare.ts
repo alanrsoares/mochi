@@ -1,5 +1,5 @@
 import type { Expr } from "../ast/ast";
-import type { Row, Ty } from "../infer/types";
+import type { Row, SpanAt, Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
@@ -383,11 +383,60 @@ const rowRoots = (row: Row, bases: Map<string, number>): number[] => {
     }
   }
 };
+const comparedRep$ = (
+  fsp: SpanAt,
+  args: Expr[],
+  tys: Map<string, Ty>,
+  bases: Map<string, number>,
+): WasmRep => {
+  const own: Option<WasmRep> = ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "TyFn" && _v.value.to._tag === "TyFn"
+      ? (({ value: { from: t } }) => repOf(t, bases))(
+          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }> & {
+              to: Extract<
+                Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>["to"],
+                { _tag: "TyFn" }
+              >;
+            };
+          },
+        )
+      : (None as Option<WasmRep>))(_Map_get(spanKey(fsp), tys));
+  const $match = own;
+  if ($match._tag === "Some" && $match.value._tag === "RRef") {
+    const {
+      value: { base: i },
+    } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
+    };
+    return RRef(i);
+  }
+  return reduce(
+    join,
+    RNever as WasmRep,
+    map(
+      (a: Expr) =>
+        _Option_unwrapOr(
+          RNever as WasmRep,
+          _Option_flatMap((t: Ty) => repOf(t, bases), _Map_get(spanKey(exprSpan(a)), tys)),
+        ),
+      args,
+    ),
+  );
+};
+/**
+ * The rep that both operands of a `==` or a `compare` get. The operator at `fsp` has the
+ * type that both fit, so one operand can be without an optional field of it (ADR 0323).
+ */
+export const comparedRep: _Curry<
+  [fsp: SpanAt, args: Expr[], tys: Map<string, Ty>, bases: Map<string, number>],
+  WasmRep
+> = _curry(4, comparedRep$);
 const eqRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): number[] => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
     const {
-      fn: { name: f },
+      fn: { name: f, span: fsp },
       args,
       origin,
     } = $match as Extract<Expr, { _tag: "ECall" }> & {
@@ -397,20 +446,10 @@ const eqRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): nu
       (f === "eq" && eq(origin, Some("op") as Option<string>)) ||
       (helperStem(f) === "__wasm_eqv" && length(args) === 2)
     ) {
-      const rep: WasmRep = reduce(
-        join,
-        RNever as WasmRep,
-        map(
-          (a: Expr) =>
-            _Option_unwrapOr(
-              RNever as WasmRep,
-              _Option_flatMap((t: Ty) => repOf(t, bases), _Map_get(spanKey(exprSpan(a)), tys)),
-            ),
-          args,
-        ),
-      );
       return concat(
-        ((_v) => (_v._tag === "RRef" ? (({ base: i }) => [i])(_v) : ([] as number[])))(rep),
+        ((_v) => (_v._tag === "RRef" ? (({ base: i }) => [i])(_v) : ([] as number[])))(
+          comparedRep$(fsp, args, tys, bases),
+        ),
         _Array_flatMap((c: Expr) => eqRoots$(c, tys, bases), args),
       );
     }
@@ -423,7 +462,7 @@ const cmpRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): n
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 2) {
     const {
-      fn: { name: f },
+      fn: { name: f, span: fsp },
       args: [a, b],
     } = $match as Extract<Expr, { _tag: "ECall" }> & {
       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
@@ -431,21 +470,8 @@ const cmpRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): n
     if (f === "compare" || f === "prelude:compare" || helperStem(f) === "__wasm_compare") {
       return concat(
         concat(
-          _Option_mapOr(
-            [] as number[],
-            (r: WasmRep) => {
-              const $match$ = r;
-              switch ($match$._tag) {
-                case "RRef": {
-                  const { base: i } = $match$;
-                  return [i];
-                }
-                default: {
-                  return [] as number[];
-                }
-              }
-            },
-            _Option_flatMap((t: Ty) => repOf(t, bases), _Map_get(spanKey(exprSpan(a)), tys)),
+          ((_v) => (_v._tag === "RRef" ? (({ base: i }) => [i])(_v) : ([] as number[])))(
+            comparedRep$(fsp, [a, b], tys, bases),
           ),
           cmpRoots$(a, tys, bases),
         ),

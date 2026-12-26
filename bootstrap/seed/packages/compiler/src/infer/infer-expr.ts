@@ -97,7 +97,15 @@ import { slotExpr } from "../ast/walk";
 import { closestName } from "../errors/suggest";
 import { inferCallHooksOf, runInferCallHooks } from "../extensions/extensions";
 import * as Env from "./infer-ctx";
-import { fitsAt, fitsInsideAt, lowerAnnot, unifyAt, withEnv, withLets } from "./infer-ctx";
+import {
+  fitsAt,
+  fitsInsideAt,
+  fitsPatternAt,
+  lowerAnnot,
+  unifyAt,
+  withEnv,
+  withLets,
+} from "./infer-ctx";
 import * as Errors from "./infer-err";
 import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err";
 import {
@@ -2050,7 +2058,9 @@ const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx,
                   ),
               ),
             ))(withEnv(ctx, mergeEnvBindings(bindings, ctx.env))),
-        takePart(ctx, scrutT, patT, st1, patSpan(arm.pattern)),
+        isLoose(zonk(scrutT, st1))
+          ? fitsPatternAt(ctx, patT, scrutT, st1, patSpan(arm.pattern))
+          : unifyAt(ctx, scrutT, patT, st1, patSpan(arm.pattern)),
       ),
     inferPat(ctx, arm.pattern, st),
   );

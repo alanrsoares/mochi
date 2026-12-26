@@ -37,6 +37,10 @@ a union with a member that is not a string.
   A field that the expected type does not name stays an error too.
 - On wasm such a value goes to its JS value and back, as ADR 0318 does for a union. An absent field
   sets no key, and a key that is absent, `undefined` or `null` reads as `None`, as on JS.
+- A pattern still reads a field as it is, so it cannot name an optional field.
+- A wasm module gets these converters only when one of its values needs one. It is made without them
+  first, and a value that does not fit then is a diagnostic; only after such a diagnostic is it
+  made again with them. So a program that does not need the JS host still builds with `--portable`.
 - With that conversion, a wasm export or extern can take and return a record with an optional field.
 
 ## Consequences
@@ -46,8 +50,8 @@ a union with a member that is not a string.
 - On wasm the conversion copies the value, so its cost grows with the size of the value. A value that
   is a record alone still fits without it (ADR 0194).
 - On wasm a `Set`, `Map` or `List` of such a record is a diagnostic, as in ADR 0318.
-- A small wasm program that uses optional fields inside its types can double in size, from 4,037 to
-  8,092 bytes in one test. The formatter, a graph of 509,975 bytes, did not grow.
+- A wasm program that needs a conversion grows by the converters, and its code is generated twice. A
+  program that does not need one keeps its size.
 
 ## Not covered
 

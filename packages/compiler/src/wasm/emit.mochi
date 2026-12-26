@@ -30,7 +30,7 @@ import {
   OwnTy,
   slotsOf
 } from "./code.mochi"
-import { optTy, widenLits, repOf } from "./keys.mochi"
+import { looseHolders, optTy, widenLits, repOf } from "./keys.mochi"
 import { sigOf, sigIn, collectTypes } from "./layout.mochi"
 import { collRoots, globalGet } from "./context.mochi"
 import {
@@ -421,7 +421,19 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     jsArrows: jsArrowsOf(laid.arrows, laid.names, low.tasks)
   } in
   let ext = externsOf(stmts, low, tys) in
-  let cross = crossings(low, ext.ok, tys) in
+  let emit = holders =>
+    emitWith(stmts, low, tys, showIds, ext, rtStmts, rtEnv, holders) in
+    // The converters of the holders need the JS host, and most programs have both types
+    // but no value that goes from one to the other. Without its converter such a value is a
+    // diagnostic, so only then the module gets them.
+    switch emit([]) {
+      | Err(errs) => let holders = looseHolders(low.types) in
+          holders == [] ? Err(errs) : emit(holders)
+      | done => done
+    }
+
+let emitWith = (stmts, low, tys, showIds, ext, rtStmts, rtEnv: Map<string, Schemes.Scheme>, holders) =>
+  let cross = crossings(low, ext.ok, tys, holders) in
   let strs = stringsOf(
     low,
     tys,

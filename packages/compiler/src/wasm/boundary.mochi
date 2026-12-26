@@ -31,13 +31,14 @@ import {
   arrSet,
   arrLen,
   get,
+  tee,
   set,
   entry,
   OwnTy,
   TyIndex,
   slotsOf
 } from "./code.mochi"
-import { mixedMembers, isTupleRec, repOf, looseHolders } from "./keys.mochi"
+import { mixedMembers, isTupleRec, repOf } from "./keys.mochi"
 import { sigIn, structFn } from "./layout.mochi"
 import { XRep, XAny, pipeCall } from "./context.mochi"
 import {
@@ -308,7 +309,8 @@ let setRecField = (b: WasmBnd, shapeOf, r: Code.WasmRec, j, f) =>
       | None => setField(b, labelAt(r.labels, j), f, load)
     }
 
-// Field `j` of the record `r` from the JS object in local 0.
+// Field `j` of the record `r` from the JS object in local 0. Local 1 holds the JS value of
+// an optional field.
 let getRecField = (b: WasmBnd, shapeOf, r: Code.WasmRec, j, f) =>
   let load = get(0)
     ++ keyConst(b, labelAt(r.labels, j))
@@ -316,7 +318,9 @@ let getRecField = (b: WasmBnd, shapeOf, r: Code.WasmRec, j, f) =>
     switch optAt(shapeOf, r, j) {
       | Some({ some, none }) => let value = Array.head(some.fields)
           |> Option.unwrapOr(RNever) in
+          // One read of the key: a getter of JS can give another value the next time.
           load
+            ++ tee(1)
             ++ hostCall(b, "isNil")
             ++ [4]
             ++ valType(RRef(some.base))
@@ -325,7 +329,7 @@ let getRecField = (b: WasmBnd, shapeOf, r: Code.WasmRec, j, f) =>
             ++ structNew(none.idx)
             ++ [5, 65]
             ++ sleb(some.tag)
-            ++ fromJsVal(b, value, load)
+            ++ fromJsVal(b, value, get(1))
             ++ structNew(some.idx)
             ++ [11]
       | None => fromJsVal(b, f, load)
@@ -417,7 +421,7 @@ let toJsBody = (shape, shapeOf, b: WasmBnd) =>
 // tag no constructor has traps (0x00 unreachable).
 let fromJsBody = (shape, shapeOf, b: WasmBnd) => switch shape {
   | EqRecord(r) => entry(
-      [],
+      Array.length(r.opts) > 0 ? [RStr] : [],
       flat(
         indexed(r.fields)
           |> map(jf => let (j, f) = jf in getRecField(b, shapeOf, r, j, f))
@@ -626,10 +630,10 @@ let outerTy = (params: [Code.WasmRep], result) =>
 /// converter to JS and one from JS, `wrapped` the exports called through a
 /// wrapper (ADR 0180) and the exported values, `given` those values, `clos` the closure types among `ids` (ADR 0296),
 /// and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
-/// result (ADR 0215), a mixed union's member (ADR 0217), a value that holds one
-/// or an optional field (ADR 0318, 0323) and a value at an
+/// result (ADR 0215), a mixed union's member (ADR 0217), the `holders` of one
+/// or of an optional field (ADR 0318, 0323) and a value at an
 /// extern's type variable. The rest say which imports the values need.
-export let crossings = (low, externs, tys) =>
+export let crossings = (low, externs, tys, holders: [Types.Ty]) =>
   // An export converts when every struct type its signature reaches is a
   // record, a variant or an array.
   let exportReach = low.items
@@ -683,7 +687,7 @@ export let crossings = (low, externs, tys) =>
   let memberIds = members
     |> Array.flatMap(t => valueReach(tys, t))
     |> Array.dedupe in
-  let holderIds = looseHolders(low.types)
+  let holderIds = holders
     |> Array.flatMap(t => valueReach(tys, t))
     |> Array.dedupe in
   let anyFlags = Map.fromEntries(
