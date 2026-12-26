@@ -16,6 +16,7 @@
     "@mochi/compiler": "workspace:*",
     "@onrails/pattern": "^0.3.5",
     "@onrails/result": "^0.4.2",
+    "@mochi/drizzle": "workspace:*",
     "@mochi/dx": "workspace:*",
     "@mochi/json": "workspace:*",
     "@mochi/node": "workspace:*",

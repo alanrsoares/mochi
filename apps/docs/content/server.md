@@ -1,4 +1,4 @@
-Four packages of the repository give a program a web server, a database and requests: `@mochi/bun`, `@mochi/json`, `@mochi/query` and `@mochi/web`. The server and the database run on [Bun](https://bun.sh). Requests and sockets also work in a browser.
+The packages `@mochi/bun`, `@mochi/json`, `@mochi/query` and `@mochi/web` give a program a web server, a database and requests, and `@mochi/drizzle` adds Postgres. The server and the database run on [Bun](https://bun.sh). Requests and sockets also work in a browser.
 
 ## A server with a database
 
@@ -104,6 +104,96 @@ let add = (db, name) => change(db, tasks->insert([title->to(name)]))
 - The compiler does not look at your database. A column that is not there is an `Err` when the query runs, and so is a value of another type.
 
 A query reads one table. For more than one, use `rows` with SQL.
+
+## Drizzle and Postgres
+
+[Drizzle](https://orm.drizzle.team) keeps the schema of a database in a TypeScript file, and `drizzle-kit` makes the migrations from it. `@mochi/drizzle` reads the same file, and runs the queries of `@mochi/query` on SQLite or Postgres. This is `schema.ts`:
+
+```ts
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+
+export const books = sqliteTable("books", {
+  id: integer("id").primaryKey(),
+  title: text("title").notNull(),
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+})
+```
+
+This is `db.ts`, which makes the connection. Give it the schema:
+
+```ts
+import { drizzle } from "drizzle-orm/bun-sqlite"
+import * as schema from "./schema"
+
+export const db = drizzle("books.sqlite", { schema })
+```
+
+Now make the Mochi side. Do it again after each change of the schema. In a test or in CI, add `--check`: the command then fails when the file is not current.
+
+```bash
+bunx mochi-drizzle schema.ts schema.mochi
+```
+
+The file has a type for each column, each row and each new row:
+
+```mochi:schema.mochi
+// Made by `mochi-drizzle` from the Drizzle schema. Do not edit it.
+
+import * as Q from "@mochi/query"
+import { Change, Column, Pick, Table } from "@mochi/query"
+
+export type BooksTable =
+  | BooksTable
+export let booksTable : Table<BooksTable> = Q.table("books")
+
+export let books : { id: Column<BooksTable, number>, title: Column<BooksTable, string>, readAt: Column<BooksTable, Option<number>> } = {
+  id: booksTable->Q.column("id", Q.number),
+  title: booksTable->Q.column("title", Q.text),
+  readAt: booksTable->Q.column("read_at", Q.optional(Q.number))
+}
+
+export type BooksRow = { id: number, title: string, readAt: Option<number> }
+/// Reads each column.
+export let booksRow : Pick<BooksTable, BooksRow> = Q.pick((c0, c1, c2) =>
+  {
+    id: c0,
+    title: c1,
+    readAt: c2
+  })->Q.get(books.id)->Q.get(books.title)->Q.get(books.readAt)
+
+export type NewBooks = { id?: number, title: string, readAt?: number }
+/// Adds a row. A field that is not there gets the default of its column.
+export let addBooks : NewBooks -> Change<BooksTable> = (row: NewBooks) =>
+  booksTable->Q.insert(
+    [
+      ...Q.toSome(books.id, row.id),
+      books.title->Q.to(row.title),
+      ...Q.toSome(books.readAt, row.readAt |> Option.map(value => Some(value)))
+    ]
+  )
+```
+
+A program uses it like this:
+
+```mochi:books.mochi
+import { all, change, Database } from "@mochi/drizzle"
+import { find, is, orderBy, to, up, update, where } from "@mochi/query"
+import { addBooks, books, booksRow, booksTable } from "./schema.mochi"
+
+extern db : Database = "./db.ts" "db"
+
+let add = title => change(db, addBooks({ title }))
+
+let finish = (id, now) => change(db, booksTable->update([books.readAt->to(Some(now))], books.id->is(id)))
+
+let unread = all(db, booksTable->find(booksRow)->where(books.readAt->is(None))->orderBy([up(books.title)]))
+```
+
+- `all`, `first` and `change` give a `Task`, because Postgres answers later. SQLite has the same functions.
+- `addBooks` does not compile without a `title`. The other fields can stay away, and get their defaults.
+- A date is a number of milliseconds since 1970.
+- `changeAll` takes a list, such as `[step(addBooks({ title })), step(other)]`, and does all of it or nothing.
+- A column that Mochi has no type for, such as a `bigint`, is not in the file. A comment there says so.
 
 ## All or nothing
 
