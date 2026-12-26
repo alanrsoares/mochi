@@ -24,7 +24,7 @@ const _curry = (n, f) => {
       return c(undefined);
     if (a.length < n)
       return (...b) => c(...a, ...b.length === 0 ? [undefined] : b);
-    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));
+    return a.slice(n).reduce((g, x) => typeof g === "function" ? g(x) : g, apply(a.slice(0, n)));
   }
   if (n === 1)
     return (...a) => a.length <= 1 ? f(a[0]) : c(...a);
