@@ -83,7 +83,7 @@ import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
 import { conventionOf, firstCallArity, packageSpec, takesUnit } from "../ast/externs";
-import { declaredTypeNames, isInner } from "../ast/names";
+import { declaredTypeNames, isInner, ownTypeNames } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
 import { TyCon, TyFn, TyRecord, TyVar } from "../infer/types";
@@ -1178,7 +1178,7 @@ const emitDtsTextWith$ = (
         opts.docs,
         dtsHooksFor(opts.plugins),
         bindingHooksFor(opts.plugins),
-        withPluginTypes(opts.plugins, new Set<string>(), opts.dtsTypeNames),
+        withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames),
       ),
     typedProgramWith(src, opts),
   );
@@ -1294,7 +1294,7 @@ const compileTargetsWith$ = (
         opts.docs,
         dtsHooksFor(opts.plugins),
         bindingHooksFor(opts.plugins),
-        withPluginTypes(opts.plugins, new Set<string>(), opts.dtsTypeNames),
+        withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames),
       ),
     }),
     _Result_flatMap(

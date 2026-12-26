@@ -887,7 +887,7 @@ export let reReducedPlugin = {
   dtsBinding: Some(reReducedDts),
   bindingType: None,
   typeNames: [
-    ("Intent", "${runtime}.Intent"),
-    ("Reaction", "${runtime}.Reaction")
+    ("Intent", "${runtime}.IntentOf"),
+    ("Reaction", "${runtime}.ReactionOf")
   ]
 }

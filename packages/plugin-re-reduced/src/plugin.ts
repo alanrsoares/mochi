@@ -9,8 +9,8 @@ export const reReducedPlugin: CompilerPlugin = {
   name: "re-reduced",
   inferCall: inferReReducedCall,
   typeNames: {
-    Intent: 'import("@mochi-lang/plugin-re-reduced/runtime").Intent',
-    Reaction: 'import("@mochi-lang/plugin-re-reduced/runtime").Reaction',
+    Intent: 'import("@mochi-lang/plugin-re-reduced/runtime").IntentOf',
+    Reaction: 'import("@mochi-lang/plugin-re-reduced/runtime").ReactionOf',
   },
   dtsBinding: (name, value, ty, api) => {
     const text = reReducedDts(name, value, ty, api);

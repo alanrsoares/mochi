@@ -100,7 +100,7 @@ import { scanPrologue } from "../lexer/str-scan";
 import * as Ast from "../ast/ast";
 import { stmtSpan } from "../ast/ast";
 import { gpuModule } from "../ast/externs";
-import { declaredTypeNames, freeRefs } from "../ast/names";
+import { ownTypeNames, freeRefs } from "../ast/names";
 import { stmtExprs } from "../ast/walk";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
@@ -712,7 +712,7 @@ export const emitTsWith: <A, B, C>(
     emitTsModule(
       stmts,
       r,
-      withPluginTypes(opts.plugins, declaredTypeNames(stmts), aliasNames(stmts, r.aliases)),
+      withPluginTypes(opts.plugins, ownTypeNames(stmts), aliasNames(stmts, r.aliases)),
       noImportedKeys,
       runtimeImport,
       opts.docs,

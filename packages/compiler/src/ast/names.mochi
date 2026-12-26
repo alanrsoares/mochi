@@ -14,6 +14,17 @@ export let declaredTypeNames = stmts =>
     })
     |> Set.fromArray
 
+/// The names that can be a type from a module: each declared type, and each name that an
+/// import gets. An import does not say if a name is a type.
+export let ownTypeNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(names, _, _) => names |> map((n: Ast.Name) => n.name)
+      | _ => []
+    })
+    |> Set.fromArray
+    |> Set.union(declaredTypeNames(stmts))
+
 /// Every name a parameter binds.
 export let paramBinds = p => switch p {
   | Ast.LPName(name, _) => [name]

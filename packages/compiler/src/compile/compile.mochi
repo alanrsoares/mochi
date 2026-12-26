@@ -10,7 +10,7 @@ import { scanPrologue } from "../lexer/str-scan.mochi"
 import * as Ast from "../ast/ast.mochi"
 import { stmtSpan } from "../ast/ast.mochi"
 import { gpuModule } from "../ast/externs.mochi"
-import { declaredTypeNames, freeRefs } from "../ast/names.mochi"
+import { ownTypeNames, freeRefs } from "../ast/names.mochi"
 import { stmtExprs } from "../ast/walk.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
@@ -333,7 +333,7 @@ export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
     r,
     withPluginTypes(
       opts.plugins,
-      declaredTypeNames(stmts),
+      ownTypeNames(stmts),
       aliasNames(stmts, r.aliases)
     ),
     noImportedKeys,

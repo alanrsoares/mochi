@@ -20,13 +20,13 @@ import type { Option, Task } from "@mochi-lang/compiler/runtime";
 import { fromHost, type Json } from "@mochi-lang/json/runtime";
 import {
   type BuiltinIntent,
-  type Reaction as CoreReaction,
   readStored as coreReadStored,
   type InterpCtx,
   makeStorageInterpreter,
   makeStorageRemoveInterpreter,
   type QueryIntent,
   query,
+  type Reaction,
   type StorageRemoveIntent,
   storageRemove,
   storageSet,
@@ -78,18 +78,23 @@ export const Intent = {
 
 type CustomIntent<A> = { readonly kind: "custom"; readonly value: A };
 
-/** `Intent` in the declaration of a Mochi module. `Run` takes the value of `Intent.custom`. */
-export type Intent<Run extends (value: never) => void> =
+/**
+ * An intent in the declaration of a Mochi module. `Run` takes the value of `Intent.custom`.
+ * The name is not `Intent`: a module that imports that value can declare its own type `Intent`.
+ */
+export type IntentOf<Run> =
   | BuiltinIntent
   | StorageRemoveIntent
-  | CustomIntent<OwnValue<Parameters<Run>[0]>>;
+  | CustomIntent<OwnValue<ValueOf<Run>>>;
+
+type ValueOf<Run> = Run extends (value: infer Value) => void ? Value : never;
 
 /** An intent of the library has the value `unknown`, and it must fit where a `Sound` can be. */
 // biome-ignore lint/suspicious/noExplicitAny: `never` here refuses a generic value
 type OwnValue<A> = unknown extends A ? any : A;
 
 /** One reaction of a container, as a declaration names it; `Own` is `undefined` for none. */
-export type Reaction<Own> = CoreReaction<
+export type ReactionOf<Own> = Reaction<
   unknown,
   unknown,
   BuiltinIntent | StorageRemoveIntent | ([Own] extends [undefined] ? never : CustomIntent<Own>)

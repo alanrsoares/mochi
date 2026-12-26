@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { codegenTs } from "@mochi-lang/compiler";
+import { codegenTs, emitDts } from "@mochi-lang/compiler";
 import {
   buildModulesTsWith,
   type CompilerOptions,
@@ -93,7 +93,13 @@ export let gameOf = (n: number) => defineContainer("game", {
 })`,
   kinds: `
 export extern Intent<A> : A = "@mochi-lang/plugin-re-reduced/runtime" "Intent"
-export let wrap = (x) => Intent.custom(x)`,
+export let wrap = (x) => Intent.custom(x)
+export let same : Intent<a> -> Intent<a> = i => i`,
+  own: `
+extern Intent<A> : A = "@mochi-lang/plugin-re-reduced/runtime" "Intent"
+export type Intent = Go | Stop
+export let go = Go
+export let del = (n: number) => { let _ = Intent.storageRemove("k") in n }`,
   rewrap: `
 import * as Kinds from "./kinds.mochi"
 export let again = Kinds.wrap`,
@@ -130,7 +136,7 @@ test("each type of a plugin has a declaration", () => {
       write(join(dir, `${name}.d.mochi.ts`), dtsOf(dir, name));
     write(join(dir, "consumer.ts"), CONSUMER);
     // A generic wrapper of an intent, as typed TypeScript.
-    for (const m of tsOf(dir, "rewrap"))
+    for (const m of [...tsOf(dir, "rewrap"), ...tsOf(dir, "own")])
       write(join(dir, "ts", `${m.path.slice(dir.length).replace(/\.mochi$/, "")}.ts`), m.js);
     expect(tsc(dir)).toBe("");
   });
@@ -144,10 +150,20 @@ test("the typed TypeScript spells the types of a plugin", () => {
     ts(
       'extern Intent : a = "r" "Intent"\nexport let saves = (n: number) => [Intent.storageSet("k", n)]',
     ),
-  ).toContain('import("@mochi-lang/plugin-re-reduced/runtime").Intent<');
+  ).toContain('import("@mochi-lang/plugin-re-reduced/runtime").IntentOf<');
   expect(ts('export extern row : string -> VNode -> VNode = "./host" "row"')).toContain(
     "_Curry<[a: string, b: any], any>",
   );
+});
+
+test("a single file keeps the name of a type that it imports", () => {
+  const src = (name: string) =>
+    `import { ${name} } from "./own.mochi"\nexport let f = (v: ${name}) => [v]`;
+  for (const name of ["VNode", "Intent"]) {
+    const want = `(v: ${name}) => ${name}[]`;
+    expect(unwrapOk(codegenTs(src(name), { ...options, runtimeImport: RUNTIME }))).toContain(want);
+    expect(unwrapOk(emitDts(src(name), { runtimeImport: RUNTIME }))).toContain(want);
+  }
 });
 
 test("the .d.ts of a JS host spells the types of a plugin", () => {

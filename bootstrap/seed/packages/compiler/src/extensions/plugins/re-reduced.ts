@@ -2210,5 +2210,5 @@ export const reReducedPlugin = {
   formatDoc: None,
   dtsBinding: Some(reReducedDts),
   bindingType: None,
-  typeNames: [_tuple("Intent", `${runtime}.Intent`), _tuple("Reaction", `${runtime}.Reaction`)],
+  typeNames: [_tuple("Intent", `${runtime}.IntentOf`), _tuple("Reaction", `${runtime}.ReactionOf`)],
 };

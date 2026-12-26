@@ -16,7 +16,7 @@ import {
   packageSpec,
   takesUnit
 } from "../ast/externs.mochi"
-import { declaredTypeNames, isInner } from "../ast/names.mochi"
+import { declaredTypeNames, isInner, ownTypeNames } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
 import { TyCon, TyFn, TyRecord, TyVar } from "../infer/types.mochi"
@@ -544,7 +544,7 @@ export let emitDtsTextWith = (src, runtimeImport, opts) =>
         opts.docs,
         dtsHooksFor(opts.plugins),
         bindingHooksFor(opts.plugins),
-        withPluginTypes(opts.plugins, Set.empty, opts.dtsTypeNames)
+        withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames)
       ))
 
 export let emitDtsText = (src, runtimeImport) =>
@@ -576,6 +576,6 @@ export let compileTargetsWith = (src, runtimeImport, opts) =>
           opts.docs,
           dtsHooksFor(opts.plugins),
           bindingHooksFor(opts.plugins),
-          withPluginTypes(opts.plugins, Set.empty, opts.dtsTypeNames)
+          withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames)
         )
       })

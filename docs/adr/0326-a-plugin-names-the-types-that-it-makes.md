@@ -22,8 +22,11 @@ does not tell which of the two made it.
 - The compiler uses `typeNames` only for a name that no module of the graph declares. Then the owner
   is certain. For another name, the output is as it was before this decision.
 - `dtsTypeNames` of the host wins over `typeNames`.
-- `VNode` is `any`, as ADR 0055 decided for a component. `Intent` and `Reaction` are types in
-  `@mochi-lang/plugin-re-reduced/runtime`.
+- A single file does not see the modules that it imports, so there each imported name counts as one that a
+  module declares.
+- `VNode` is `any`, as ADR 0055 decided for a component. `Intent` and `Reaction` are the types
+  `IntentOf` and `ReactionOf` of `@mochi-lang/plugin-re-reduced/runtime`. A type `Intent` there would
+  come with an import of the value `Intent`, and a module can declare its own type of that name.
 
 ## Consequences
 
