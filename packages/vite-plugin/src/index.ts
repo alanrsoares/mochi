@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { basename, resolve } from "node:path";
 import { compileSyncWith } from "@mochi-lang/compiler/compile/sync";
 import type { CompilerOptions, CompilerPlugin } from "@mochi-lang/compiler/extensions";
-import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import { type CompilerDiagnostic, createGraphCache } from "@mochi-lang/compiler/graph";
 import {
   buildModulesWith,
   buildWasmCached,
@@ -26,6 +26,7 @@ import {
 } from "@mochi-lang/runtime-components";
 import { isErr, ResultAsync } from "@onrails/result";
 import type { Plugin, ViteDevServer } from "vite";
+import { isLivePage, stateShape } from "./live.ts";
 
 /** The capability through which a live host supplies compiler plugins. */
 export const languagePluginsCapability =
@@ -120,6 +121,9 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
   let wasmCache = emptyWasmCache;
   /** The files of each module that can hold the text of a shader (ADR 0284). */
   const shaderFiles = new Map<string, readonly string[]>();
+  /** The type of the state that each live page keeps (ADR 0320). */
+  const liveShapes = new Map<string, Promise<string | undefined>>();
+  let liveCache = createGraphCache();
 
   const installRuntimePlugins = async (component: RuntimeComponent): Promise<void> => {
     if (runtimePluginsInstalled) return;
@@ -143,6 +147,20 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
     if (!active) throw new Error("Mochi runtime plugin component did not provide language plugins");
     plugins = [...active];
     wasmCache = emptyWasmCache;
+    liveCache = createGraphCache();
+  };
+
+  /** Whether the change gives a live page another type of state. An error in the code gives none. */
+  const changesState = async (): Promise<boolean> => {
+    let isOther = false;
+    for (const [page, before] of liveShapes) {
+      const now = await stateShape(page, plugins, liveCache);
+      const old = await before;
+      if (now === undefined) continue;
+      liveShapes.set(page, Promise.resolve(now));
+      if (old !== undefined && old !== now) isOther = true;
+    }
+    return isOther;
   };
 
   return {
@@ -168,6 +186,12 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       for (const [id, files] of shaderFiles)
         if (files.includes(ctx.file))
           for (const module of graph.getModulesByFile(id) ?? []) graph.invalidateModule(module);
+      if (ctx.file.endsWith(".mochi") && (await changesState())) {
+        // Vite does not mark the importers as old when a plugin takes the update.
+        graph.invalidateAll();
+        ctx.server.ws.send({ type: "full-reload" });
+        return [];
+      }
       if (!runtimePlugins?.watch?.includes(ctx.file) || !runtimePlugins.reload) return;
       await replaceRuntimePlugins();
       ctx.server.ws.send({ type: "full-reload" });
@@ -255,6 +279,12 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
           /^import\s*\{[^}]*\bh\b[^}]*\}\s*from/m.test(transformedCode) ||
           transformedCode.startsWith(jsxHeader.trim());
         if (!hasH) transformedCode = `${jsxHeader}${transformedCode}`;
+      }
+
+      // The types of an open program are not known here, so its pages load again as before.
+      if (!isBuild && !options.open && isLivePage(code)) {
+        if (!liveShapes.has(id)) liveShapes.set(id, stateShape(id, plugins, liveCache));
+        transformedCode += "\nif (import.meta.hot) import.meta.hot.accept();\n";
       }
 
       return {

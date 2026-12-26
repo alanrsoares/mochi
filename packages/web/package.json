@@ -12,6 +12,7 @@
     "./clipboard": "./clipboard.mochi",
     "./gamepad": "./gamepad.mochi",
     "./http": "./http.mochi",
+    "./live": "./live.mochi",
     "./location": "./location.mochi",
     "./media": "./media.mochi",
     "./socket": "./socket.mochi",
