@@ -1234,6 +1234,7 @@ const ternaryTail = (
   toks: LocTok[],
   cond: Expr,
   pos: number,
+  inGuard: boolean,
   hooks: ((
     a: LocTok[],
     b: number,
@@ -1253,7 +1254,7 @@ const ternaryTail = (
                       p3,
                     ),
                   ) as Result<[Expr, number], PErr>,
-                parseExpr$(toks, p2, hooks),
+                inGuard ? parseGuardExpr(toks, p2, hooks) : parseExpr$(toks, p2, hooks),
               ),
             expectTok(TColon as Tok, toks, p1),
           ),
@@ -1283,7 +1284,7 @@ const parseExprBp = (
               _Result_flatMap(
                 ([left2, p2]) =>
                   minBp === 0
-                    ? ternaryTail(toks, left2, p2, hooks)
+                    ? ternaryTail(toks, left2, p2, false, hooks)
                     : (Ok(_tuple(left2, p2)) as Result<[Expr, number], PErr>),
                 infixLoop(toks, minBp, left, p, hooks),
               ),
@@ -2106,6 +2107,19 @@ const parseHash = (
     expectTok(THash as Tok, toks, pos),
   );
 };
+const parseGuardExpr = (
+  toks: LocTok[],
+  pos: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Expr, number], PErr> =>
+  _Result_flatMap(
+    ([cond, p]) => ternaryTail(toks, cond, p, true, hooks),
+    parseExprBp(toks, 1, pos, hooks),
+  );
 const parseGuard = (
   toks: LocTok[],
   pos: number,
@@ -2119,7 +2133,7 @@ const parseGuard = (
   if ($match._tag === "TId" && $match.value === "when") {
     return _Result_map(
       ([g, p]: [Expr, number]) => _tuple(Some(g) as Option<Expr>, p),
-      parseExpr$(toks, pos + 1, hooks),
+      parseGuardExpr(toks, pos + 1, hooks),
     );
   }
   return Ok(_tuple(None as Option<Expr>, pos)) as Result<[Option<Expr>, number], PErr>;

@@ -621,11 +621,13 @@ let infixLoop = (toks, minBp, left, pos, hooks) => switch infixAt(toks, pos) {
 // branch. `a == b ? x : y` parses as `(a == b) ? x : y`: the `?` after `b`
 // (parsed at minBp CMP_BP+1) is never reached here — only the enclosing
 // minBp-0 call sees it.
-let ternaryTail = (toks, cond, pos, hooks) =>
+let ternaryTail = (toks, cond, pos, inGuard, hooks) =>
   tokAt(toks, pos).tok == TQuestion
     ? let? (thenE, p1) = toks->parseExpr(pos + 1, hooks) in
     let? p2 = expectTok(TColon, toks, p1) in
-    let? (elseE, p3) = toks->parseExpr(p2, hooks) in
+    let? (elseE, p3) = inGuard
+      ? toks->parseGuardExpr(p2, hooks)
+      : toks->parseExpr(p2, hooks) in
       Ok((
         Ast.ETernary(
           cond,
@@ -649,7 +651,9 @@ let parseExprBp = (toks, minBp, pos, hooks) => switch tokAt(toks, pos).tok {
       ? toks->parseLambda(pos, hooks)
       : let? (left, p) = parseAtomOrCall(toks, pos, hooks) in
       let? (left2, p2) = toks->infixLoop(minBp, left, p, hooks) in
-        minBp == 0 ? toks->ternaryTail(left2, p2, hooks) : Ok((left2, p2))
+        minBp == 0
+          ? toks->ternaryTail(left2, p2, false, hooks)
+          : Ok((left2, p2))
 }
 
 export let parseExpr = (toks, pos, hooks) => toks->parseExprBp(0, pos, hooks)
@@ -982,9 +986,15 @@ let parseHash = (toks, pos, hooks) =>
 
 // --- pattern matching ---
 
+// The arrow after a guard belongs to the arm, so `x =>` and `(x) =>` do not start a
+// lambda here. Every operator binds tighter than 1.
+let parseGuardExpr = (toks, pos, hooks) =>
+  let? (cond, p) = toks->parseExprBp(1, pos, hooks) in
+    toks->ternaryTail(cond, p, true, hooks)
+
 // `when <expr>` guard — contextual keyword, like `in`.
 let parseGuard = (toks, pos, hooks) => switch tokAt(toks, pos).tok {
-  | TId("when") => toks->parseExpr(pos + 1, hooks)
+  | TId("when") => toks->parseGuardExpr(pos + 1, hooks)
       |> Result.map(((g, p)) => (Some(g), p))
   | _ => Ok((None, pos))
 }
