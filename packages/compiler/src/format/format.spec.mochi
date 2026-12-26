@@ -469,6 +469,15 @@ test("a hole with a comment has its own lines", () => {
   assertEq(want, fmt(want))
 })
 
+testEach("a string with a comment in a hole stays as it is", [
+  "let a = \"x \${\n  // why\n  f(1)\n} y\"\n",
+  "let a = \"\\\"\${f(1) // why }\n} y\"\n",
+  "let a = f(\"\${g(\"\${\n  // why\n  b}\")}\")\n"
+], src => assertEq(src, fmt(src)))
+
+test("a `//` in a string of a hole is not a comment", () =>
+  assertEq("let a = \"\${f(\"//\")}\"\n", fmt("let a = \"\${ f( \"//\" ) }\"")))
+
 // --- meaning -----------------------------------------------------------------
 
 testEach(

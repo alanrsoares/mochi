@@ -95,6 +95,7 @@ import {
   EXPR,
   FRONT,
   hasCommentIn,
+  hasHoleComment,
   hasLead,
   hasNotes,
   parensAfter,
@@ -718,6 +719,7 @@ const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
 /**
  * `"…${x}…"` (ADR 0023) — holes render flat. The body is escaped per part, so it
  * wraps in quotes directly rather than through `strLit`.
+ * A string with a comment in a hole keeps its source text: a hole is on one line.
  */
 const interpText = (ctx: FmtCtx, parts: InterpPart[]): string => {
   const texts: string[] = map((p: InterpPart) => {
@@ -893,8 +895,12 @@ const nodeD = (ctx: FmtCtx, e: Expr): Doc => {
       return txt(strLit(value));
     }
     case "EInterp": {
-      const { parts } = $match;
-      return txt(interpText(ctx, parts));
+      const { parts, span: sp } = $match;
+      return txt(
+        hasHoleComment(ctx.src, sp)
+          ? _Str_slice(sp.start, sp.end, ctx.src)
+          : interpText(ctx, parts),
+      );
     }
     case "ERef": {
       const { name } = $match;

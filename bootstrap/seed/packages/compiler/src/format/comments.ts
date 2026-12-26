@@ -63,6 +63,7 @@ import {
   _compareRecords,
   _compareSortedKeys,
   _curry,
+  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -79,6 +80,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _recur,
   _tuple,
   compare,
   eq,
@@ -94,7 +96,7 @@ import {
 import * as Ast from "../ast/ast";
 import { breakParent, cat, hardline, lineSuffix, mark, txt } from "../doc/doc";
 import * as Layout from "../doc/doc";
-import { skipLineCommentTo, skipStringLiteral } from "../lexer/str-scan";
+import { findHoleEnd, skipLineCommentTo, skipStringLiteral } from "../lexer/str-scan";
 
 export const noNotes: FmtNotes = {
   marking: false,
@@ -343,6 +345,40 @@ const lowerBound: <A>(
   },
 );
 const commentStart: (c: Comment) => number = (c: Comment) => c.start;
+const hasHoleComment$ = (src: string, sp: SpanAt): boolean => {
+  let i: number = sp.start + 1;
+  while (true) {
+    if (i >= sp.end) {
+      return false;
+    } else {
+      const _step = ((_v) =>
+        _v[0]._tag === "Some" && _v[0].value === "\\"
+          ? _recur(i + 2)
+          : _v[0]._tag === "Some" &&
+              _v[0].value === "$" &&
+              _v[1]._tag === "Some" &&
+              _v[1].value === "{"
+            ? ((end: number) =>
+                eq(collectComments$(_Str_slice(i + 2, end, src), [] as SpanAt[]), [] as Comment[])
+                  ? _recur(end)
+                  : _done(true))(_Option_unwrapOr(sp.end, findHoleEnd(src, i + 2)))
+            : _recur(i + 1))(_tuple(_Str_get(i, src), _Str_get(i + 1, src)));
+      if (_step._tag === "recur") {
+        i = _step.args[0];
+        continue;
+      }
+      return _step.value;
+    }
+  }
+};
+/**
+ * Does a `${…}` hole of the string at `sp` have a comment? A comment in a string that is
+ * in the hole counts for that string only.
+ */
+export const hasHoleComment: _Curry<[src: string, sp: SpanAt], boolean> = _curry(
+  2,
+  hasHoleComment$,
+);
 const hasCommentIn$ = (comments: Comment[], sp: SpanAt): boolean => {
   const n: number = length(comments);
   return (

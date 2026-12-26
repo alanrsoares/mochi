@@ -33,6 +33,7 @@ import {
   EXPR,
   FRONT,
   hasCommentIn,
+  hasHoleComment,
   hasLead,
   hasNotes,
   parensAfter,
@@ -473,6 +474,7 @@ let lambdaD = (ctx: FmtCtx, params, body) =>
 
 /// `"…${x}…"` (ADR 0023) — holes render flat. The body is escaped per part, so it
 /// wraps in quotes directly rather than through `strLit`.
+/// A string with a comment in a hole keeps its source text: a hole is on one line.
 let interpText = (ctx, parts) =>
   let texts = parts
     |> map(p => switch p {
@@ -617,7 +619,11 @@ let nodeD = (ctx, e) => switch e {
   | Ast.EUnit(_) => txt("()")
   | Ast.EBool(value, _) => txt(show(value))
   | Ast.EStr(value, _) => txt(strLit(value))
-  | Ast.EInterp(parts, _) => txt(ctx->interpText(parts))
+  | Ast.EInterp(parts, sp) => txt(
+      hasHoleComment(ctx.src, sp)
+        ? Str.slice(sp.start, sp.end, ctx.src)
+        : ctx->interpText(parts)
+    )
   | Ast.ERef(name, _) => txt(name)
   | Ast.ERecord(fields, spread, _) => ctx->recordD(
       fields,

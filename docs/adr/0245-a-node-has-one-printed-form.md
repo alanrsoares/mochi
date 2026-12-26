@@ -63,8 +63,8 @@ the JS runtime.
 - Some trailing comments inside an expression need two passes to settle: the first
   pass breaks a line that the second one joins, as with a comment between `p` and
   `.x`. No text is lost.
-- A comment inside a `${…}` hole of a string is still lost. The comment scan skips
-  strings.
+- A string with a comment inside a `${…}` hole keeps its source text. A hole prints on one line, so
+  the comment has no place there.
 - An array of a function type that an alias pinned (ADR 0106) printed as
   `(a: T) => U[]` in emitted TypeScript. It has parentheses now.
 

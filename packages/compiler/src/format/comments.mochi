@@ -17,7 +17,11 @@ import {
   txt
 } from "../doc/doc.mochi"
 import * as Layout from "../doc/doc.mochi"
-import { skipLineCommentTo, skipStringLiteral } from "../lexer/str-scan.mochi"
+import {
+  findHoleEnd,
+  skipLineCommentTo,
+  skipStringLiteral
+} from "../lexer/str-scan.mochi"
 
 export type Comment = {
   start: number,
@@ -158,6 +162,23 @@ let lowerBound = (xs, key, target, lo, hi) =>
       }
 
 let commentStart = (c: Comment) => c.start
+
+/// Does a `${…}` hole of the string at `sp` have a comment? A comment in a string that is
+/// in the hole counts for that string only.
+export let hasHoleComment = (src, sp: Ast.Span) =>
+  loop (i = sp.start + 1) {
+    i >= sp.end
+      ? false
+      : switch (Str.get(i, src), Str.get(i + 1, src)) {
+        | (Some("\\"), _) => recur(i + 2)
+        | (Some("$"), Some("{")) => let end = findHoleEnd(src, i + 2)
+            |> Option.unwrapOr(sp.end) in
+            collectComments(Str.slice(i + 2, end, src), []) == []
+              ? recur(end)
+              : true
+        | _ => recur(i + 1)
+      }
+  }
 
 /// Whether a comment starts inside `sp`. `comments` is in source order.
 export let hasCommentIn = (comments: [Comment], sp: Ast.Span) =>
