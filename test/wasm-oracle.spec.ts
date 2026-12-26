@@ -464,14 +464,19 @@ let twice = (os: [O]) => Array.reduce((acc: [O], x) => acc ++ [{ ...x, b: 1 }, x
 let more = (made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
 let some : [O] = [{ a: 1, b: 1 }]
 let mixed = (bs == [{ b: 1 }, { b: 2 }], full == some, some == full, bs == xs, some == [{ b: 1 }], compare(some, bs), Some(full) == Some(some))
+let joined = (some ++ bs, bs ++ some, true ? some : bs, { ...{ b: 3 }, a: 1 }, xs |> map((o: O) => { ...o, a: 9 }))
+let out = (sum(bs), sum(full), sum(xs), one(Some({ b: 1 })), deep({ o: { b: 1 } }), nest, pair, bs |> map((o: O) => o.a), call(o => o.b))`,
+    ["out", "more", "mixed", "joined"],
+  ),
+  // No value here needs a converter, and with converters the branches had the right type.
+  inline(
+    "branches with and without an optional field (ADR 0323)",
+    `type O = { a?: number, b: number }
 let size = (o: O) => Option.unwrapOr(7, o.a)
 let less = { b: 1 }
 let pick = (n: number) => (size(n > 1 ? less : full1), size(n > 1 ? full1 : less), size(switch n { | 2 => less | _ => full1 }), size(n > 1 ? { b: 1 } : full1))
 let full1 : O = { a: 3, b: 1 }
-let picked = (pick(1), pick(2))
-let joined = (some ++ bs, bs ++ some, true ? some : bs, { ...{ b: 3 }, a: 1 }, xs |> map((o: O) => { ...o, a: 9 }))
-let out = (sum(bs), sum(full), sum(xs), one(Some({ b: 1 })), deep({ o: { b: 1 } }), nest, pair, bs |> map((o: O) => o.a), call(o => o.b))`,
-    ["out", "more", "mixed", "picked", "joined"],
+let out = (pick(1), pick(2))`,
   ),
   inline(
     "a lambda returns a record with an optional field",
