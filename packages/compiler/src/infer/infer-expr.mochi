@@ -298,7 +298,7 @@ let partsOf = e => switch e {
   | Ast.EMap(entries, _) => entries
       |> Array.flatMap(entry => [entry.key, entry.value])
   | Ast.ETuple(elements, _) => elements
-  | Ast.ERecord(fields, None, _) => fields |> map(f => f.value)
+  | Ast.ERecord(fields, _, _) => fields |> map(f => f.value)
   | Ast.ECall(fn, args, None, _) => isCtor(fn) ? args : []
   | _ => []
 }
@@ -1175,8 +1175,44 @@ let inferVectorWrites = (ctx: Env.Ctx, known, written, fields, st: Types.St) => 
 // other field is a new one at its end (ADR 0292). An open base must carry every listed
 // field (extra base fields flow through the fresh tail), and the result has its type.
 let inferUpdate = (ctx: Env.Ctx, base, fields: [Ast.Field], sp, st: Types.St) =>
-  let? (row, st1) = ctx->inferRecordRow(fields, st) in
+  let plain = let? (row, st1) = ctx->inferRecordRow(fields, st) in
   let? (baseT, st2) = ctx->inferExpr(base, st1) in
+    ctx->updateType(baseT, row, fields, sp, st2) in
+    switch plain {
+      | Err(e) when fields |> Array.some(f => hasParts(f.value) && ctx->canGuide(f.value, e)) => ctx->inferUpdateAs(
+          base,
+          fields,
+          RowEmpty,
+          sp,
+          st
+        )
+      | done => done
+    }
+
+// An update after a reading without expected types failed. A field takes its type in `want`,
+// or else the one that the base has for it.
+let inferUpdateAs = (ctx: Env.Ctx, base, fields: [Ast.Field], want, sp, st: Types.St) =>
+  let? (baseT, st1) = ctx->inferExpr(base, st) in
+  let old = switch zonk(baseT, st1) {
+    | TyRecord(row) => row
+    | _ => RowEmpty
+  } in
+  let? (row, st2) = ctx->inferRecordRowAs(fields, joinRows(want, old), st1) in
+    ctx->updateType(baseT, row, fields, sp, st2)
+
+// The fields of `row`, then those of `rest`.
+let joinRows = (row, rest) => switch row {
+  | RowExtend(label, t, optional, more) => rField(
+      label,
+      t,
+      joinRows(more, rest),
+      optional
+    )
+  | _ => rest
+}
+
+// The type of a base with the fields of `row` written on it.
+let updateType = (ctx: Env.Ctx, baseT, row, fields: [Ast.Field], sp, st2: Types.St) =>
   let (tailVar, st3) = freshRowVar(st2) in
   let added = newFields(zonk(baseT, st2), fields) in
   let kept = rowWithout(row, added) in
@@ -1754,6 +1790,10 @@ let inferPartsAs = (ctx: Env.Ctx, e, want, st: Types.St) => switch (e, want) {
   | (Ast.ERecord(fields, None, _), TyRecord(_)) => switch zonk(want, st) {
       | TyRecord(row) => ctx->inferRecordRowAs(fields, row, st)
           |> Result.map(((got, st1)) => (tRecord(got), st1))
+      | _ => ctx->inferExprRaw(e, st)
+    }
+  | (Ast.ERecord(fields, Some(base), sp), TyRecord(_)) when !(fields |> Array.some(f => isSwizzle(f.name))) => switch zonk(want, st) {
+      | TyRecord(row) => ctx->inferUpdateAs(base, fields, row, sp, st)
       | _ => ctx->inferExprRaw(e, st)
     }
   | (Ast.ECall(fn, args, None, _), _) when isCtor(fn) => ctx->inferCtorAs(

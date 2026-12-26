@@ -276,6 +276,30 @@ testEach("a binding with a wrong part still has its type (ADR 0325)", [
     )
   ))
 
+let orderTypes = "type Opt = { size?: number, name: string }\ntype Order = { id: number, items: [Opt], one: Opt, v: number | string }\nlet base : Order = { id: 1, items: [], one: { name: \"o\" }, v: 1 }\n"
+
+testEach("a field of an update takes the type of the base (ADR 0327)", [
+  "let r = { ...base, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }",
+  "let f = (o: Order) => { ...o, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }",
+  "let f = (o: Order, big) => { ...o, one: big ? { size: 9, name: \"c\" } : { name: \"c\" } }",
+  "let f = (o: Order, big) => { ...o, v: big ? 1 : \"a\" }",
+  "type Shop = { order: Order }\nlet f = (s: Shop) => { ...s, order: { ...s.order, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] } }",
+  "let r : [Order] = [{ ...base, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }, base]",
+  "type Small = { id: number }\ntype Big = { id: number, items: [Opt] }\nlet s : Small = { id: 1 }\nlet r : Big = { ...s, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }"
+], src => assertEq("", errorOf(orderTypes ++ src)))
+
+testEach("a wrong part of an update is an error about that part (ADR 0327)", [
+  (
+    "{ ...base, items: [{ name: \"a\" }, { c: 1, name: \"b\" }] }",
+    "extra field 'c'"
+  ),
+  (
+    "{ ...base, items: [{ name: \"a\" }, { size: \"x\", name: \"b\" }] }",
+    "\"x\" with number"
+  ),
+  ("{ ...base, id: \"x\", items: [{ name: \"a\" }] }", "\"x\" with number")
+], ((value, want)) => has(want, errorOf("${orderTypes}let r = ${value}")))
+
 test("a long chain of literals is read once (ADR 0325)", () =>
   let chain = Array.reduce(
     (inner, _) => "add(${inner}, [{ b: 1 }, { a: 1, b: 1 }])",
