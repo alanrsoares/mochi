@@ -73,12 +73,24 @@ let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
         |> Array.some(id => Set.has(id, inResult) && !Set.has(id, seen.tv)))
 }
 
-/// The function that a lambda of type `t` is: a union can have one as a member.
+/// The function that a lambda of type `t` is. A union can have one as a member. With
+/// two of them, the type does not say which one the lambda is.
 let fnOf = t => switch t {
-  | Types.TyOneOf(ms) => ms
-      |> Array.find(m => switch m { | TyFn(_, _) => true | _ => false })
-      |> Option.unwrapOr(t)
+  | Types.TyOneOf(ms) => switch ms |> Array.filter(m => switch m { | TyFn(_, _) => true | _ => false }) {
+      | [only] => only
+      | _ => t
+    }
   | _ => t
+}
+
+/// The type that a lambda with `arity` parameters returns. `() -> T` has one arrow too.
+let resultOf = (t, arity) => switch fnOf(t) {
+  | TyFn(from, to) => let (_, ret) = takeArrows(
+      Types.TyFn(from, to),
+      arity == 0 ? 1 : arity
+    ) in
+      Some(ret)
+  | _ => None
 }
 
 /// One annotation for each of a lambda's `arity` parameters.
@@ -199,10 +211,10 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
         | _ => []
       })
   ) in
-  let resultOf = (t, arity) => let (_, ret) = takeArrows(t, arity) in ret in
   let resultAt = (key, arity) => switch (Map.get(key, wantedAt), Map.get(key, typeAt)) {
-    | (Some(want), Some(own)) => let ret = resultOf(want, arity) in
-        ret == resultOf(own, arity) ? None : nameable(ret, envAt(key))
+    | (Some(want), Some(own)) => resultOf(want, arity)
+        |> Option.flatMap(ret =>
+          Some(ret) == resultOf(own, arity) ? None : nameable(ret, envAt(key)))
     | _ => None
   } in
   let spanTextAt = sp =>

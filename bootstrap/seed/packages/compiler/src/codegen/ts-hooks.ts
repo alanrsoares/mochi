@@ -17,7 +17,6 @@ import {
   None,
   Some,
   _Array_every,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_range,
@@ -32,7 +31,6 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_match,
-  _Option_unwrapOr,
   _Set_has,
   _Set_toArray,
   _Set_union,
@@ -44,6 +42,7 @@ import {
   _tuple,
   concat,
   eq,
+  filter,
   length,
   map,
   reduce,
@@ -159,30 +158,49 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
   },
 );
 /**
- * The function that a lambda of type `t` is: a union can have one as a member.
+ * The function that a lambda of type `t` is. A union can have one as a member. With
+ * two of them, the type does not say which one the lambda is.
  */
 const fnOf: (t: Ty) => Ty = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
     case "TyOneOf": {
       const { members: ms } = $match;
-      return _Option_unwrapOr(
-        t,
-        _Array_find((m: Ty) => {
-          const $match$ = m;
-          switch ($match$._tag) {
-            case "TyFn": {
-              return true;
-            }
-            default: {
-              return false;
-            }
+      const $match$ = filter((m: Ty) => {
+        const $match$ = m;
+        switch ($match$._tag) {
+          case "TyFn": {
+            return true;
           }
-        }, ms),
-      );
+          default: {
+            return false;
+          }
+        }
+      }, ms);
+      if ($match$.length === 1) {
+        const [only] = $match$;
+        return only;
+      }
+      return t;
     }
     default: {
       return t;
+    }
+  }
+};
+/**
+ * The type that a lambda with `arity` parameters returns. `() -> T` has one arrow too.
+ */
+const resultOf = (t: Ty, arity: number): Option<Ty> => {
+  const $match = fnOf(t);
+  switch ($match._tag) {
+    case "TyFn": {
+      const { from, to } = $match;
+      const [, ret] = takeArrows(Types.TyFn(from, to), arity === 0 ? 1 : arity);
+      return Some(ret) as Option<Ty>;
+    }
+    default: {
+      return None as Option<Ty>;
     }
   }
 };
@@ -455,10 +473,6 @@ export const tsGenOpts: <A, B, C>(
         }
       }, stmts),
     );
-    const resultOf: (a: Ty, b: number) => Ty = (t: Ty, arity: number) => {
-      const [, ret] = takeArrows(t, arity);
-      return ret;
-    };
     const resultAt: (a: string, b: number) => Option<string> = (key: string, arity: number) => {
       const $match = _tuple(_Map_get(key, wantedAt), _Map_get(key, typeAt));
       if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
@@ -466,8 +480,13 @@ export const tsGenOpts: <A, B, C>(
           Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
           Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
         ];
-        const ret: Ty = resultOf(want, arity);
-        return eq(ret, resultOf(own, arity)) ? (None as Option<string>) : nameable(ret, envAt(key));
+        return _Option_flatMap(
+          (ret: Ty) =>
+            eq(Some(ret) as Option<Ty>, resultOf(own, arity))
+              ? (None as Option<string>)
+              : nameable(ret, envAt(key)),
+          resultOf(want, arity),
+        );
       }
       return None as Option<string>;
     };

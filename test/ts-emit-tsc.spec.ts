@@ -54,6 +54,7 @@ export let looped = (n: number) => loop (i = 0) {
 }
 export let fn : number | (number -> number) = x => x + 1
 export let fn2 : number | (number -> number -> number) = (x, y) => x + y
+export let text : (number -> number) | (string -> string) = (s: string) => s
 export let joined = let x: number | string = "a" ++ "b" in Set.add(one, Set.fromArray([x]))`,
   // ADR 0323: a lambda can leave an optional field out, and `tsc` took its type for `a`.
   optionalResults: `
@@ -64,7 +65,11 @@ let both = (h: a -> b -> a, y: b, x: a) => h(h(x, y), y)
 export let once = twice((o: O) => { b: o.b }, start).a
 export let block = twice((o: O) => let k = o.b in { b: k }, start).a
 export let curried = both((o: O) => (n: number) => { b: n }, 1, start).a
-export let generic = (n: c) => both((o: O, z: c) => { b: 1 }, n, start).a`,
+export let generic = (n: c) => both((o: O, z: c) => { b: 1 }, n, start).a
+let force = (h: () -> O, x: a) => h()
+export let forced = force(() => { b: 1 }, 0).a
+let accept = (f: number | (string -> string), x: a) => x
+export let accepted = accept((s: string) => s, 0)`,
   // ADR 0300: a local function is a plain arrow only if its `let` gets a type. `deep`,
   // `count` and `both` use a type variable and call themselves (TS7006, TS7023).
   localFunctions: `
