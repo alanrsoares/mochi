@@ -36,6 +36,35 @@ export let set: Set<O> = #{ short, full }
 export let more = Set.add({ b: 9 }, set)
 let size = (m: Map<string, number | string>) => Map.size(m)
 export let count = size(#{ "a": 1, "b": "c" })`,
+  // `tsc` narrows a union to the type of its first value, and a `Set` or a `Map` of it
+  // then has the narrow type.
+  unionValues: `
+let one: number | string = 1
+let txt: number | string = "t"
+let low: "a" | "b" = "a"
+let high: "a" | "b" = "b"
+export let set = Set.add(one, Set.fromArray([txt]))
+export let map = #{ "a": one, "b": txt }
+export let keys = #{ one: 1, txt: 2 }
+export let entries = Map.fromEntries([(one, 1), (txt, 2)])
+export let words = Set.add(low, Set.fromArray([high]))
+export let local = (n: number) => let x: number | string = n in let y: number | string = "a" in Set.add(x, Set.fromArray([y]))
+export let looped = (n: number) => loop (i = 0) {
+  let x: number | string = 1 in let y: number | string = "a" in i == n ? Set.add(x, Set.fromArray([y])) : recur(i + 1)
+}
+export let fn : number | (number -> number) = x => x + 1
+export let fn2 : number | (number -> number -> number) = (x, y) => x + y
+export let joined = let x: number | string = "a" ++ "b" in Set.add(one, Set.fromArray([x]))`,
+  // ADR 0323: a lambda can leave an optional field out, and `tsc` took its type for `a`.
+  optionalResults: `
+type O = { a?: number, b: number }
+let start: O = { a: 1, b: 2 }
+let twice = (h: a -> a, x: a) => h(h(x))
+let both = (h: a -> b -> a, y: b, x: a) => h(h(x, y), y)
+export let once = twice((o: O) => { b: o.b }, start).a
+export let block = twice((o: O) => let k = o.b in { b: k }, start).a
+export let curried = both((o: O) => (n: number) => { b: n }, 1, start).a
+export let generic = (n: c) => both((o: O, z: c) => { b: 1 }, n, start).a`,
   // ADR 0300: a local function is a plain arrow only if its `let` gets a type. `deep`,
   // `count` and `both` use a type variable and call themselves (TS7006, TS7023).
   localFunctions: `

@@ -25,9 +25,13 @@ export type CtorFactoryTs = {
   retMono: string
 }
 
-/// A lambda's generic head plus one annotation per collapsed param (`None` =
-/// leave it bare, i.e. generic or JS mode).
-export type ParamAnnots = { generics: string, params: [Option<string>] }
+/// A lambda's generic head, one annotation per collapsed param (`None` =
+/// leave it bare, i.e. generic or JS mode), and its result, if it needs one.
+export type ParamAnnots = {
+  generics: string,
+  params: [Option<string>],
+  result: Option<string>
+}
 
 // Each hook mirrors the same-named field on TS's `GenCtx`:
 // - `annotateLet` — type suffix for a top-level `let` (`": (x: A) => A"`).
@@ -40,6 +44,8 @@ export type ParamAnnots = { generics: string, params: [Option<string>] }
 // - `annotateLetin` — monomorphic type for a `let x = v in …` IIFE param.
 // - `annotateBind` — type of a `let?` or `let!` binder, or of a local `let` with a written
 //   type, at the span of the binder.
+// - `annotateUnion` — type to cast the value of a `let` to, from the span of its name
+//   and the value: `tsc` narrows a union to the type of its first value.
 // - `annotateCall` — type to cast a ref call to: an applied ctor or a
 //   phantom-result helper (ADR 0043 / 0164).
 // - `annotateArgs` — type arguments of a constructor call or a `Map` or `Set` literal, when
@@ -77,6 +83,7 @@ export type GenOpts = {
   annotateEmpty: Option<Ast.Expr -> Option<string>>,
   annotateLetin: Option<Ast.Span -> Option<string>>,
   annotateBind: Option<Ast.Span -> Option<string>>,
+  annotateUnion: Option<Ast.Span -> Ast.Expr -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
   annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
@@ -103,6 +110,7 @@ export let jsGenOpts : GenOpts = {
   annotateEmpty: None,
   annotateLetin: None,
   annotateBind: None,
+  annotateUnion: None,
   annotateCall: None,
   annotateArgs: None,
   guardBaseType: None,

@@ -72,7 +72,7 @@ import { bareLocals, hostLambdas, matchLib } from "./forms";
 import { externText, externTwin, genImport, genType, jsDoc } from "./decls";
 import { boundNames, sourceRefs } from "./refs";
 import { opUses, preamble, runtimeImports, withOpAliases } from "./helpers";
-import { genArrow, genExpr } from "./expr";
+import { genArrow, genExpr, genLetValue } from "./expr";
 const exportLine: (l: string) => string = (l: string) => `export ${l}`;
 /**
  * Arity of a top-level `let` that gets a raw twin (ADR 0149): a lambda whose
@@ -235,7 +235,7 @@ export { ${name} };`
         : `${docComment}${externText(ctx, s)}`;
     }
     case "SLet": {
-      const { name, value, exported, doc } = $match;
+      const { name, nameSpan, value, exported, doc } = $match;
       const doExport: boolean = exported && !isInner(name);
       const docComment: string = ctx.docs && !isInner(name) ? jsDoc(doc) : "";
       const annot: string = _Option_unwrapOr("", hook2(ctx.annotateLet, name, value));
@@ -258,7 +258,7 @@ export { ${name} };`
           : `const ${raw} = ${arrow};
 ${head}_curry(${show(arity)}, ${raw});`;
       }
-      return `${head}${genExpr(ctx, value)};`;
+      return `${head}${genLetValue(ctx, nameSpan, value)};`;
     }
     case "SExpr": {
       const { value } = $match;
@@ -320,6 +320,7 @@ const moduleCtx: <A>(
       annotateEmpty: opts.annotateEmpty,
       annotateLetin: opts.annotateLetin,
       annotateBind: opts.annotateBind,
+      annotateUnion: opts.annotateUnion,
       annotateCall: opts.annotateCall,
       annotateArgs: opts.annotateArgs,
       guardBaseType: opts.guardBaseType,
