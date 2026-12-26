@@ -2126,6 +2126,7 @@ export const inferReReducedCall: <A, B>(
   },
 );
 const host: string = 'import("@re-reduced/preact")';
+const runtime: string = 'import("@mochi-lang/plugin-re-reduced/runtime")';
 const containerDts: <A>(row: Row, api: { tsType: (a: Ty) => string } & A) => string = _curry(
   2,
   <A>(row: Row, api: { tsType: (a: Ty) => string } & A) => {
@@ -2209,4 +2210,5 @@ export const reReducedPlugin = {
   formatDoc: None,
   dtsBinding: Some(reReducedDts),
   bindingType: None,
+  typeNames: [_tuple("Intent", `${runtime}.IntentOf`), _tuple("Reaction", `${runtime}.ReactionOf`)],
 };

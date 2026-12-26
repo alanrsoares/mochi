@@ -2065,4 +2065,5 @@ export const jsxPlugin = {
   formatDoc: Some(formatJsx) as Option<(a: Expr, b: FormatApi) => Option<Doc>>,
   dtsBinding: None,
   bindingType: Some(componentBindingTs),
+  typeNames: [_tuple("VNode", "any")],
 };

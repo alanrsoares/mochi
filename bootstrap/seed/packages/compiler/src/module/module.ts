@@ -32,13 +32,13 @@ import { codegenWith } from "../codegen/codegen";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import * as Compile from "../compile/compile";
 import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf, withInferredTypes } from "../dts/dts";
-import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
+import { bindingHooksFor, dtsHooksFor, withPluginTypes } from "../extensions/extensions";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { checkGraph } from "./check-graph";
 import { GlslFragment } from "../glsl/glsl";
 import { compileGraphGlsl } from "./glsl-graph";
 import { loadGraphWith } from "./load";
-import { emitTsGraph } from "./ts-graph";
+import { emitTsGraph, typeNamesOf } from "./ts-graph";
 import { mergeMap, typeGraphFrom, withoutTypeImports } from "./type-module";
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph";
 import * as CompletionQuery from "../query/completion";
@@ -331,7 +331,7 @@ const emitDtsForFileWith$ = (
                     opts.docs,
                     dtsHooksFor(opts.plugins),
                     bindingHooksFor(opts.plugins),
-                    opts.dtsTypeNames,
+                    withPluginTypes(opts.plugins, typeNamesOf(typed.mods), opts.dtsTypeNames),
                   );
                 },
                 _Array_get(length(typed.mods) - 1, typed.mods),

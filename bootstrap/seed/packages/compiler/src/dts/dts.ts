@@ -1,6 +1,6 @@
 import type { LocTok } from "../lexer/lexer";
 import type { AliasField, Ctor, CtorField, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
+import type { St, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
@@ -83,23 +83,13 @@ import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
 import { conventionOf, firstCallArity, packageSpec, takesUnit } from "../ast/externs";
-import { declaredTypeNames, isInner } from "../ast/names";
+import { declaredTypeNames, isInner, ownTypeNames } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
-import {
-  RowEmpty,
-  RowExtend,
-  RowVar,
-  TyCon,
-  TyFn,
-  TyOneOf,
-  TyRecord,
-  TySingleton,
-  TyVar,
-} from "../infer/types";
+import { TyCon, TyFn, TyRecord, TyVar } from "../infer/types";
 import { jsDoc } from "../codegen/decls";
 import { foldAliasesAt } from "../infer/schemes";
-import { genericNames, paramLetter } from "./ts-types";
+import { genericNames, paramLetter, qualifyTy } from "./ts-types";
 import * as Schemes from "../infer/schemes";
 import { importedTypes } from "../infer/type-scope";
 import * as TypeScope from "../infer/type-scope";
@@ -111,7 +101,12 @@ import {
   withDirectives,
   typedProgramWith,
 } from "../compile/compile";
-import { bindingHooksFor, dtsHooksFor, runDtsHooks } from "../extensions/extensions";
+import {
+  bindingHooksFor,
+  dtsHooksFor,
+  runDtsHooks,
+  withPluginTypes,
+} from "../extensions/extensions";
 /**
  * Fold `D.Shape` written in this file back to a name the emitted `.d.ts` can
  * resolve, without needing the module graph: single-file dts sees the `tqual`
@@ -282,66 +277,7 @@ const writtenQualsFrom = (
   }
 };
 /**
- * `Shape` -> `D.Shape` for a type an `import * as D` brings into type position
- * (ADR 0046). Applied to inferred types before they print; the printers stay
- * qualification-free so the `.ts` backend is untouched.
- */
-const qualifyRow = (row: Row, qualify: Map<string, string>): Row => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowEmpty": {
-      return RowEmpty as Row;
-    }
-    case "RowVar": {
-      const { id } = $match;
-      return RowVar(id);
-    }
-    case "RowExtend": {
-      const { label, fieldType, optional, rest } = $match;
-      return RowExtend(label, qualifyTy(fieldType, qualify), optional, qualifyRow(rest, qualify));
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-const qualifyTy = (t: Ty, qualify: Map<string, string>): Ty => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyVar": {
-      const { id } = $match;
-      return TyVar(id);
-    }
-    case "TyCon": {
-      const { name, args } = $match;
-      return TyCon(
-        _Map_getOr(name, name, qualify),
-        map((a: Ty) => qualifyTy(a, qualify), args),
-      );
-    }
-    case "TyFn": {
-      const { from, to } = $match;
-      return TyFn(qualifyTy(from, qualify), qualifyTy(to, qualify));
-    }
-    case "TyRecord": {
-      const { row } = $match;
-      return TyRecord(qualifyRow(row, qualify));
-    }
-    case "TySingleton": {
-      const { base, value } = $match;
-      return TySingleton(base, value);
-    }
-    case "TyOneOf": {
-      const { members } = $match;
-      return TyOneOf(map((m: Ty) => qualifyTy(m, qualify), members));
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-/**
- * The same rename on a written `TypeExpr` — ctor and alias field types print
+ * The rename of `qualifyTy` on a written `TypeExpr` — ctor and alias field types print
  * from the AST, not from an inferred `Ty`.
  */
 const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
@@ -1211,6 +1147,7 @@ const emitDtsTextWith$ = (
         formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
         dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
         bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+        typeNames: [string, string][];
       }[]
     >;
     dtsTypeNames: Map<string, string>;
@@ -1241,7 +1178,7 @@ const emitDtsTextWith$ = (
         opts.docs,
         dtsHooksFor(opts.plugins),
         bindingHooksFor(opts.plugins),
-        opts.dtsTypeNames,
+        withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames),
       ),
     typedProgramWith(src, opts),
   );
@@ -1278,6 +1215,7 @@ export const emitDtsTextWith: _Curry<
           formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
           dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
           bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+          typeNames: [string, string][];
         }[]
       >;
       dtsTypeNames: Map<string, string>;
@@ -1323,6 +1261,7 @@ const compileTargetsWith$ = (
         formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
         dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
         bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+        typeNames: [string, string][];
       }[]
     >;
     dtsTypeNames: Map<string, string>;
@@ -1355,7 +1294,7 @@ const compileTargetsWith$ = (
         opts.docs,
         dtsHooksFor(opts.plugins),
         bindingHooksFor(opts.plugins),
-        opts.dtsTypeNames,
+        withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames),
       ),
     }),
     _Result_flatMap(
@@ -1442,6 +1381,7 @@ export const compileTargetsWith: _Curry<
           formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
           dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
           bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+          typeNames: [string, string][];
         }[]
       >;
       dtsTypeNames: Map<string, string>;

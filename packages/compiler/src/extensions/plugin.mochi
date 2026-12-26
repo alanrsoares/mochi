@@ -46,7 +46,9 @@ export type TsApi = {
 /// before the printer lays it out; `formatDoc` lays a node out itself, for sugar
 /// no node can spell (JSX, ADR 0112); `dtsBinding` supplies a binding's `.d.ts`
 /// type text from its name, value and inferred type. The parse hook is inline: a
-/// parameterized alias whose body is an arrow emits as an opaque brand.
+/// parameterized alias whose body is an arrow emits as an opaque brand. `typeNames`
+/// has the TypeScript of each type that the plugin makes and no module declares
+/// (ADR 0326).
 export type HostPlugin = {
   name: string,
   parse: Option<[HookTok<Lexer.Tok>] -> number -> ([HookTok<Lexer.Tok>] -> number -> Result<(Ast.Expr, number), HookErr>) -> Result<Option<(Ast.Expr, number)>, HookErr>>,
@@ -54,5 +56,6 @@ export type HostPlugin = {
   format: Option<Ast.Expr -> Option<Ast.Expr>>,
   formatDoc: Option<Ast.Expr -> Fmt.FormatApi -> Option<Layout.Doc>>,
   dtsBinding: Option<string -> Ast.Expr -> Types.Ty -> TsApi -> Option<string>>,
-  bindingType: Option<Ast.Expr -> Types.Ty -> TsApi -> Option<string>>
+  bindingType: Option<Ast.Expr -> Types.Ty -> TsApi -> Option<string>>,
+  typeNames: [(string, string)]
 }

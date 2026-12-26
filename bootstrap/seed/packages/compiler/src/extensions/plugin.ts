@@ -41,7 +41,9 @@ export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<str
  * before the printer lays it out; `formatDoc` lays a node out itself, for sugar
  * no node can spell (JSX, ADR 0112); `dtsBinding` supplies a binding's `.d.ts`
  * type text from its name, value and inferred type. The parse hook is inline: a
- * parameterized alias whose body is an arrow emits as an opaque brand.
+ * parameterized alias whose body is an arrow emits as an opaque brand. `typeNames`
+ * has the TypeScript of each type that the plugin makes and no module declares
+ * (ADR 0326).
  */
 export type HostPlugin = {
   name: string;
@@ -59,6 +61,7 @@ export type HostPlugin = {
   formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
   dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
   bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+  typeNames: [string, string][];
 };
 
 import type { Option, Result } from "@mochi-lang/compiler/runtime";

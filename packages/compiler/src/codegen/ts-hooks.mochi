@@ -11,7 +11,7 @@ import { isInner } from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
-import { recsEnv, tsOf } from "../dts/ts-types.mochi"
+import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
@@ -246,7 +246,8 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
             | _ => None
           }),
       annotateExtern: Some(name =>
-        Map.get(name, env) |> Option.map(sc => externType(sc.ty))),
+        Map.get(name, env)
+          |> Option.map(sc => externType(qualifyTy(sc.ty, recs)))),
       annotateCtor: Some((s, c) => switch s {
         | Ast.SType(name, _, params, _, _, _, _, _, _) => Some(
             ctorFactoryTs(name, params, c, typed.aliases, recs)

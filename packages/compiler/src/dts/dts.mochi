@@ -16,23 +16,13 @@ import {
   packageSpec,
   takesUnit
 } from "../ast/externs.mochi"
-import { declaredTypeNames, isInner } from "../ast/names.mochi"
+import { declaredTypeNames, isInner, ownTypeNames } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
-import {
-  RowEmpty,
-  RowExtend,
-  RowVar,
-  TyCon,
-  TyFn,
-  TyOneOf,
-  TyRecord,
-  TySingleton,
-  TyVar
-} from "../infer/types.mochi"
+import { TyCon, TyFn, TyRecord, TyVar } from "../infer/types.mochi"
 import { jsDoc } from "../codegen/decls.mochi"
 import { foldAliasesAt } from "../infer/schemes.mochi"
-import { genericNames, paramLetter } from "./ts-types.mochi"
+import { genericNames, paramLetter, qualifyTy } from "./ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { importedTypes } from "../infer/type-scope.mochi"
 import * as TypeScope from "../infer/type-scope.mochi"
@@ -47,7 +37,8 @@ import {
 import {
   bindingHooksFor,
   dtsHooksFor,
-  runDtsHooks
+  runDtsHooks,
+  withPluginTypes
 } from "../extensions/extensions.mochi"
 
 /// Fold `D.Shape` written in this file back to a name the emitted `.d.ts` can
@@ -128,33 +119,7 @@ let writtenQualsFrom = (stmts, local, acc, i) => switch Array.get(i, stmts) {
   | Some(_) => writtenQualsFrom(stmts, local, acc, i + 1)
 }
 
-/// `Shape` -> `D.Shape` for a type an `import * as D` brings into type position
-/// (ADR 0046). Applied to inferred types before they print; the printers stay
-/// qualification-free so the `.ts` backend is untouched.
-let qualifyRow = (row, qualify) => switch row {
-  | RowEmpty => RowEmpty
-  | RowVar(id) => RowVar(id)
-  | RowExtend(label, fieldType, optional, rest) => RowExtend(
-      label,
-      qualifyTy(fieldType, qualify),
-      optional,
-      qualifyRow(rest, qualify)
-    )
-}
-
-let qualifyTy = (t, qualify) => switch t {
-  | TyVar(id) => TyVar(id)
-  | TyCon(name, args) => TyCon(
-      Map.getOr(name, name, qualify),
-      args |> map(a => qualifyTy(a, qualify))
-    )
-  | TyFn(from, to) => TyFn(qualifyTy(from, qualify), qualifyTy(to, qualify))
-  | TyRecord(row) => TyRecord(qualifyRow(row, qualify))
-  | TySingleton(base, value) => TySingleton(base, value)
-  | TyOneOf(members) => TyOneOf(members |> map(m => qualifyTy(m, qualify)))
-}
-
-/// The same rename on a written `TypeExpr` — ctor and alias field types print
+/// The rename of `qualifyTy` on a written `TypeExpr` — ctor and alias field types print
 /// from the AST, not from an inferred `Ty`.
 let qualifyTe = (te, qualify) => switch te {
   | Ast.TyName(name, span) => Ast.TyName(Map.getOr(name, name, qualify), span)
@@ -579,7 +544,7 @@ export let emitDtsTextWith = (src, runtimeImport, opts) =>
         opts.docs,
         dtsHooksFor(opts.plugins),
         bindingHooksFor(opts.plugins),
-        opts.dtsTypeNames
+        withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames)
       ))
 
 export let emitDtsText = (src, runtimeImport) =>
@@ -611,6 +576,6 @@ export let compileTargetsWith = (src, runtimeImport, opts) =>
           opts.docs,
           dtsHooksFor(opts.plugins),
           bindingHooksFor(opts.plugins),
-          opts.dtsTypeNames
+          withPluginTypes(opts.plugins, ownTypeNames(stmts), opts.dtsTypeNames)
         )
       })

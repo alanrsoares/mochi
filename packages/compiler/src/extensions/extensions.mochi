@@ -167,6 +167,20 @@ let bindingHooksFrom = (plugins, i, acc) => switch Array.get(i, plugins) {
     }
 }
 
+/// `names` with the TypeScript of each type that the plugins make. A name in
+/// `declared` is left out: a module declares a type of that name too, and inference
+/// does not keep which one a value has (ADR 0326). The first plugin wins, as for a hook.
+export let withPluginTypes = (pluginsOpt, declared, names) =>
+  resolvePluginsDefault(pluginsOpt)
+    |> Array.flatMap(p => p.typeNames)
+    |> Array.reduce(
+      (acc, (name, text)) =>
+        Set.has(name, declared) || Map.has(name, acc)
+          ? acc
+          : Map.set(name, text, acc),
+      names
+    )
+
 export let bindingHooksFor = pluginsOpt =>
   resolvePluginsDefault(pluginsOpt)->bindingHooksFrom(0, [])
 

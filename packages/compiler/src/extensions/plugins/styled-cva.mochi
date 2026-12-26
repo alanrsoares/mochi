@@ -208,5 +208,6 @@ export let styledCvaPlugin = {
   format: Some(reflowClassStrings),
   formatDoc: None,
   dtsBinding: Some(styledCvaDts),
-  bindingType: None
+  bindingType: None,
+  typeNames: []
 }
