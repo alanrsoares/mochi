@@ -51,11 +51,18 @@ import {
   _Map_size,
   _Option_flatMap,
   _Option_isNone,
+  _Option_isSome,
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
+  _Set_fromArray,
+  _Set_has,
+  _Set_size,
+  _Set_toArray,
+  _Set_union,
+  _Str_contains,
   _Str_join,
   _Str_split,
   _curry,
@@ -76,9 +83,12 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _setAdd,
   _tuple,
   concat,
   eq,
+  filter,
+  floor,
   length,
   map,
   reduce,
@@ -502,6 +512,139 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
         return e;
       }, linked),
     ),
+  };
+};
+const namesIn: (s: Stmt) => string[] = (s: Stmt) => {
+  const names: (a: Expr) => string[] = (e: Expr) =>
+    map(([n, ,]: [string, SpanAt]) => n, freeRefs(e, new Set<string>()));
+  const $match = s;
+  switch ($match._tag) {
+    case "SLet": {
+      const { value } = $match;
+      return names(value);
+    }
+    case "SExpr": {
+      const { value } = $match;
+      return names(value);
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
+const droppable: (s: Stmt) => Option<string> = (s: Stmt) => {
+  const $match = s;
+  if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+    const { name: n } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+      value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+    };
+    if (_Str_contains(":", n)) {
+      return Some(n) as Option<string>;
+    }
+  }
+  if ($match._tag === "SExtern") {
+    const { name: n } = $match;
+    if (_Str_contains(":", n)) {
+      return Some(n) as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
+const within = (spans: SpanAt[], at: number): boolean => {
+  let low: number = 0;
+  let high: number = length(spans);
+  while (true) {
+    {
+      const mid: number = floor((low + high) / 2);
+      if (low >= high) {
+        return false;
+      } else {
+        if (Number.isInteger(mid) && mid >= 0 && mid < spans.length) {
+          {
+            const $loopMatch = spans[mid];
+            {
+              const sp = $loopMatch;
+              if (at < sp.start) {
+                const $recur0: number = low;
+                const $recur1: number = mid;
+                low = $recur0;
+                high = $recur1;
+                continue;
+              } else {
+                if (at >= sp.end) {
+                  const $recur0: number = mid + 1;
+                  const $recur1: number = high;
+                  low = $recur0;
+                  high = $recur1;
+                  continue;
+                } else {
+                  return true;
+                }
+              }
+            }
+          }
+        } else {
+          return false;
+        }
+      }
+    }
+  }
+};
+/**
+ * The program without each function and extern of a dependency that nothing uses, and
+ * without the types in them. The emitter would import what those types need, and the host
+ * would have to give it. A value that is not a function stays, because it can have an effect.
+ */
+export const withoutUnused: (linked: MonoLib) => MonoLib = (linked: MonoLib) => {
+  const parts: [Option<string>, Stmt][] = map((s: Stmt) => _tuple(droppable(s), s), linked.stmts);
+  const known: Map<string, Stmt> = _Map_fromEntries(
+    _Array_flatMap(
+      ([name, s]: [Option<string>, Stmt]) =>
+        _Option_mapOr([] as [string, Stmt][], (n: string) => [_tuple(n, s)], name),
+      parts,
+    ),
+  );
+  const used: Set<string> = (() => {
+    let $left: string[] = _Array_flatMap(
+      ([name, s]: [Option<string>, Stmt]) => (_Option_isSome(name) ? ([] as string[]) : namesIn(s)),
+      parts,
+    );
+    let $seen: Set<string> = new Set<string>();
+    while (true) {
+      const left = $left,
+        seen = $seen;
+      {
+        const fresh: Set<string> = _Set_fromArray(
+          filter((n: string) => _Map_has(n, known) && !_Set_has(n, seen), left),
+        );
+        if (_Set_size(fresh) === 0) {
+          return seen;
+        } else {
+          const $recur0: string[] = _Array_flatMap(
+            (n: string) => _Option_mapOr([] as string[], namesIn, _Map_get(n, known)),
+            _Set_toArray(fresh),
+          );
+          const $recur1: Set<string> = _Set_union(seen, fresh);
+          $left = $recur0;
+          $seen = $recur1;
+          continue;
+        }
+      }
+    }
+  })();
+  const isUsed: (a: Option<string>) => boolean = (name: Option<string>) =>
+    _Option_mapOr(true, (n: string) => _Set_has(n, used), name);
+  const dropped: SpanAt[] = _Array_flatMap(
+    ([name, s]: [Option<string>, Stmt]) => (isUsed(name) ? ([] as SpanAt[]) : [Ast.stmtSpan(s)]),
+    parts,
+  );
+  return {
+    ...linked,
+    stmts: _Array_flatMap(
+      ([name, s]: [Option<string>, Stmt]) => (isUsed(name) ? [s] : ([] as Stmt[])),
+      parts,
+    ),
+    typed: filter((t: TypeAt) => !within(dropped, t.span.start), linked.typed),
   };
 };
 /**

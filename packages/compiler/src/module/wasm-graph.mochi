@@ -6,7 +6,7 @@ import { shiftSpan, shiftStmt } from "../ast/shift.mochi"
 import * as Compile from "../compile/compile.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
-import { linkModules } from "../wasm/link.mochi"
+import { linkModules, withoutUnused } from "../wasm/link.mochi"
 import * as Load from "./load.mochi"
 import { atPath, importPaths, placeless } from "./load.mochi"
 import * as TypeModule from "./type-module.mochi"
@@ -147,20 +147,21 @@ export let compileGraphWasmCached = (cache: WasmCache, graph, opts: Compile.Opts
           | Err(e) => Err([e])
           | Ok(st) => switch linkModules(st.mods) {
               | Err(es) => Err(es |> map(e => inPlaced(placed, "check", e)))
-              | Ok(linked) => Compile.emitWasmWith(
-                  pre,
-                  linked.stmts,
-                  linked.env,
-                  linked.typed
-                )
-                  |> Result.map(bytes =>
-                    {
-                      bytes,
-                      cache: { prelude: Some(pre), mods: st.kept },
-                      fresh: st.fresh
-                    })
-                  |> Result.mapErr(es =>
-                    es |> map(e => inPlaced(placed, e.kind, e)))
+              | Ok(all) => let linked = withoutUnused(all) in
+                  Compile.emitWasmWith(
+                    pre,
+                    linked.stmts,
+                    linked.env,
+                    linked.typed
+                  )
+                    |> Result.map(bytes =>
+                      {
+                        bytes,
+                        cache: { prelude: Some(pre), mods: st.kept },
+                        fresh: st.fresh
+                      })
+                    |> Result.mapErr(es =>
+                      es |> map(e => inPlaced(placed, e.kind, e)))
             }
         }
     }

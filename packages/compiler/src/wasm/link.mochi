@@ -333,6 +333,76 @@ let linkModule = (st: LinkState, m: LinkModule, tail: Option<string>) =>
         ++ (linked |> Array.flatMap(se => let (_, e) = se in e))
     }
 
+// The names of the program that a statement needs. An unused function needs none, so
+// the search for the needed ones starts from the other statements.
+let namesIn = (s: Ast.Stmt) =>
+  let names = e => freeRefs(e, Set.empty) |> map(((n, _)) => n) in
+    switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => names(value)
+      | Ast.SExpr(value, _) => names(value)
+      | _ => []
+    }
+
+// The function or the extern of a dependency that a statement declares.
+let droppable = (s: Ast.Stmt) => switch s {
+  | Ast.SLet(n, _, _, Ast.ELambda(_, _, _), _, _, _) when Str.contains(":", n) => Some(
+      n
+    )
+  | Ast.SExtern(n, _, _, _, _, _, _, _, _, _) when Str.contains(":", n) => Some(
+      n
+    )
+  | _ => None
+}
+
+// Whether one of `spans` has the position `at`. They are in the order of the program.
+let within = (spans: [Ast.Span], at: number) =>
+  loop (low = 0, high = Array.length(spans)) {
+    let mid = floor((low + high) / 2) in
+      low >= high
+        ? false
+        : switch Array.get(mid, spans) {
+          | None => false
+          | Some(sp) => at < sp.start
+              ? recur(low, mid)
+              : at >= sp.end
+              ? recur(mid + 1, high)
+              : true
+        }
+  }
+
+/// The program without each function and extern of a dependency that nothing uses, and
+/// without the types in them. The emitter would import what those types need, and the host
+/// would have to give it. A value that is not a function stays, because it can have an effect.
+export let withoutUnused = (linked: Linked) =>
+  let parts = linked.stmts |> map(s => (droppable(s), s)) in
+  let known = Map.fromEntries(
+    parts |> Array.flatMap(((name, s)) => Option.mapOr([], n => [(n, s)], name))
+  ) in
+  let used = loop (left = parts
+    |> Array.flatMap(((name, s)) =>
+      Option.isSome(name) ? [] : namesIn(s)), seen = Set.empty) {
+    let fresh = left
+      |> filter(n => Map.has(n, known) && !Set.has(n, seen))
+      |> Set.fromArray in
+      Set.size(fresh) == 0
+        ? seen
+        : recur(
+          Set.toArray(fresh)
+            |> Array.flatMap(n =>
+              Map.get(n, known) |> Option.mapOr([], namesIn)),
+          Set.union(seen, fresh)
+        )
+  } in
+  let isUsed = name => Option.mapOr(true, n => Set.has(n, used), name) in
+  let dropped = parts
+    |> Array.flatMap(((name, s)) => isUsed(name) ? [] : [Ast.stmtSpan(s)]) in
+    {
+      ...linked,
+      stmts: parts |> Array.flatMap(((name, s)) => isUsed(name) ? [s] : []),
+      typed: linked.typed
+        |> filter((t: Types.TypeAt) => !within(dropped, t.span.start))
+    }
+
 /// linkModules : [LinkModule] -> Result Linked [LinkErr]
 /// The graph, in dependency order with the entry last, as one program for
 /// `emitWasm`. Its env is the entry's (the prelude and the entry's own names)
