@@ -9,7 +9,7 @@ import { reReducedDts, reReducedPlugin } from "./re-reduced.mochi"
 
 // No builtins are in scope, so `+` has no type here: `Intent.timeout` is what
 // checks that a value is a number.
-let externs = "extern defineContainer : a = \"r\" \"defineContainer\"\nextern useContainer : a -> b = \"r\" \"useContainer\"\nextern createContainer : a -> b -> c = \"r\" \"createContainer\"\nextern useSelect : a -> b -> c = \"r\" \"useSelect\"\nextern useWatch : a -> b -> c -> d = \"r\" \"useWatch\"\nextern Intent : a = \"r\" \"Intent\"\nextern useSelectWith : a -> b -> c -> d = \"r\" \"useSelect\"\n"
+let externs = "extern defineContainer : a = \"r\" \"defineContainer\"\nextern useContainer : a -> b = \"r\" \"useContainer\"\nextern createContainer : a -> b -> c = \"r\" \"createContainer\"\nextern useSelect : a -> b -> c = \"r\" \"useSelect\"\nextern useWatch : a -> b -> c -> d = \"r\" \"useWatch\"\nextern Intent : a = \"r\" \"Intent\"\nextern createTestStore : a -> b -> c = \"r\" \"createTestStore\"\nextern defaultInterpreters : a = \"r\" \"defaultInterpreters\"\nextern type Interpreters<A>\nextern interpretersWith<A> : (A -> ()) -> Interpreters<A> = \"r\" \"interpretersWith\"\nextern useSelectWith : a -> b -> c -> d = \"r\" \"useSelect\"\n"
 
 let game = more =>
   "let game = defineContainer(\"g\", { state: { count: 0, name: \"\" }, actions: on => { bump: on(s => { count: s.count + 1 }), setName: on((s, n) => { name: n }) }${more} })\n"
@@ -166,6 +166,145 @@ testEach("the hooks read a store", [
   }
 ], ({ src, want }) => expectVerdict(want, src))
 
+// A store outside a component, from `make`.
+let made = (make, more, use) =>
+  "${game(more)}let use = () => let store = ${make} in ${use}\n"
+let plain = made("createContainer(game, {})", "")
+let number = value => "Intent.timeout(${value}, () => ())"
+let sends = ", effects: fx => [fx.onMount(ctx => [Intent.custom({ sound: \"a\" })])]"
+
+testEach("the other parts of a store", [
+  {
+    name: "get gives the type of the field",
+    src: plain(number("store.get(\"count\")")),
+    want: "no error"
+  },
+  {
+    name: "get of a field of another type",
+    src: plain(number("store.get(\"name\")")),
+    want: "cannot unify"
+  },
+  {
+    name: "get of an unknown field",
+    src: plain("store.get(\"nope\")"),
+    want: "the state has no field 'nope'"
+  },
+  {
+    name: "get of a name that is not a literal",
+    src: plain("(k => store.get(k))"),
+    want: "`get` takes the name of a field as a literal"
+  },
+  {
+    name: "get in a reaction",
+    src: withEffects("fx.onMount(ctx => [${number("ctx.get(\"count\")")}])"),
+    want: "no error"
+  },
+  {
+    name: "get in a reaction of another type",
+    src: withEffects("fx.onMount(ctx => [${number("ctx.get(\"name\")")}])"),
+    want: "cannot unify"
+  },
+  {
+    name: "select gives a signal",
+    src: plain(number("store.select(s => s.count.value).value")),
+    want: "no error"
+  },
+  {
+    name: "select with an equality over another type",
+    src: plain(
+      "store.select(s => s.name.value, (a, b) => let _ = ${number("a")} in true)"
+    ),
+    want: "cannot unify"
+  },
+  {
+    name: "onAction gives a function that stops it",
+    src: plain(
+      "let stop = store.onAction((name, _) => name == \"bump\") in stop()"
+    ),
+    want: "no error"
+  },
+  {
+    name: "onAction with a listener of any name",
+    src: plain("store.onAction((name: string, _) => name)"),
+    want: "no error"
+  },
+  {
+    name: "onAction with the name of no action",
+    src: plain(
+      "store.onAction((name, _) => switch name { | \"jump\" => 1 | _ => 2 })"
+    ),
+    want: "cannot unify"
+  },
+  { name: "destroy", src: plain("store.destroy()"), want: "no error" },
+  {
+    name: "init has fields of the state",
+    src: made("createContainer(game, { init: { count: 2 } })", "", "store"),
+    want: "no error"
+  },
+  {
+    name: "init with a field of another type",
+    src: made("createContainer(game, { init: { count: \"2\" } })", "", "store"),
+    want: "cannot unify"
+  },
+  {
+    name: "init with a field that is not in the state",
+    src: made("createContainer(game, { init: { cout: 2 } })", "", "store"),
+    want: "init field 'cout' is not in the container state"
+  }
+], ({ src, want }) => expectVerdict(want, src))
+
+testEach("an application has its own intents", [
+  {
+    name: "one type in a container",
+    src: withEffects(
+      "fx.onMount(ctx => [Intent.custom(1)]), fx.onMount(ctx => [Intent.custom(\"a\")])"
+    ),
+    want: "cannot unify"
+  },
+  {
+    name: "an interpreter of that type",
+    src: made(
+      "createContainer(game, { interpreters: interpretersWith(i => let _ = Intent.storageRemove(i.sound) in ()) })",
+      sends,
+      "store"
+    ),
+    want: "no error"
+  },
+  {
+    name: "an interpreter of another type",
+    src: made(
+      "createContainer(game, { interpreters: interpretersWith(i => let _ = ${number("i")} in ()) })",
+      sends,
+      "store"
+    ),
+    want: "cannot unify"
+  },
+  {
+    name: "no interpreter",
+    src: made(
+      "createContainer(game, { interpreters: defaultInterpreters })",
+      sends,
+      "store"
+    ),
+    want: "use `interpretersWith`"
+  },
+  {
+    name: "an exported intent of the library",
+    src: "export let later = Intent.timeout(1, () => ())\n",
+    want: "no error"
+  },
+  {
+    name: "a test store keeps them",
+    src: made("createTestStore(game, {})", sends, "store.intents"),
+    want: "no error"
+  },
+  {
+    name: "a test store is a store",
+    src: made("createTestStore(game, {})", "", number("store.get(\"count\")")),
+    want: "no error"
+  }
+], ({ src, want }) => expectVerdict(want, src))
+
 let dtsOf = src => switch lex("${externs}${src}") |> Result.flatMap(parse) {
   | Err(_) => None
   | Ok(stmts) => switch (Array.get(Array.length(stmts) - 1, stmts), inferProgram(stmts, #{}, #{}, true, noImports, Some([reReducedPlugin]))) {
@@ -194,6 +333,13 @@ testEach("a declaration names the parts of a container", [
     src: "let g = defineContainer(\"g\", { state: { count: 0 }, actions: on => {}, derive: s => { twice: () => 2 }, effects: fx => [] })\n",
     want: Some(
       "import(\"@re-reduced/preact\").ContainerDef<{ count: number }, Record<string, never>, { twice: () -> number }, import(\"@re-reduced/preact\").BuiltinIntent> & { name: string }"
+    )
+  },
+  {
+    name: "an intent of the application",
+    src: "let g = defineContainer(\"g\", { state: { count: 0 }, actions: on => {}, effects: fx => [fx.onMount(ctx => [Intent.custom(1)])] })\n",
+    want: Some(
+      "import(\"@re-reduced/preact\").ContainerDef<{ count: number }, Record<string, never>, Record<string, never>, import(\"@re-reduced/preact\").BuiltinIntent | { kind: \"custom\"; value: number }> & { name: string }"
     )
   },
   { name: "another call", src: "let g = other(1, 2)\n", want: None }

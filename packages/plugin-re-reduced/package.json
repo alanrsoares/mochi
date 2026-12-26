@@ -11,7 +11,12 @@
     "./runtime": "./src/runtime.ts"
   },
   "dependencies": {
-    "@mochi-lang/compiler": "workspace:*"
+    "@mochi-lang/compiler": "workspace:*",
+    "@mochi-lang/json": "workspace:*"
+  },
+  "devDependencies": {
+    "@mochi-lang/test": "workspace:*",
+    "@mochi-lang/web": "workspace:*"
   },
   "peerDependencies": {
     "@onrails/result": "^0.4.0",

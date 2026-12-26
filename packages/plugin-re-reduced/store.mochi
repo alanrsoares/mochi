@@ -2,10 +2,23 @@
 // imports this module, because `container.mochi` also loads the hooks of `@re-reduced/preact`.
 // `reReducedPlugin` types each call, as it does for the hooks.
 
+import { Json } from "@mochi-lang/json"
+
 export extern defineContainer<A, B> : string -> A -> B = "@re-reduced/core" "defineContainer"
-/// A live store of a container: `actions`, `$state`, `$derived` and `getState`.
+/// A live store of a container: `actions`, `$state`, `$derived`, `getState`, `get`, `select`,
+/// `onAction` and `destroy`. The options are `interpreters` and `init`, which has the fields of
+/// the state that start with another value.
 export extern createContainer<A, B, C> : A -> B -> C = "@re-reduced/core" "createContainer"
+/// A store for a test. It keeps each intent in `intents` and runs none of them.
+export extern createTestStore<A, B, C> : A -> B -> C = "@re-reduced/core" "createTestStore"
 /// See `container.mochi`.
 export extern Intent<A> : A = "./src/runtime" "Intent"
 /// See `container.mochi`.
 export extern defaultInterpreters<A> : A = "./src/runtime" "defaultInterpreters"
+/// See `container.mochi`.
+export extern type Interpreters<A>
+/// See `container.mochi`.
+export extern interpretersWith<A> : (A -> ()) -> Interpreters<A> = "./src/runtime" "interpretersWith"
+/// The value that `Intent.storageSet` stored for a key, for `init`. None when there is no
+/// storage, no value, or `decode` refuses it.
+export extern readStored<A> : string -> (Json -> Option<A>) -> Option<A> = "./src/runtime" "readStored"

@@ -7,11 +7,21 @@
  * (ADR 0108). Pair with bunfig `[loader] ".mochi" = "js"` so `bun test` treats `*.spec.mochi`
  * as test files (scanner requires a JS-like extension). This plugin is what
  * actually compiles — the loader mapping is discovery-only.
+ *
+ * The compiler plugins come from the nearest `mochi.plugins.ts` above the file, as in the
+ * editor (ADR 0317).
  */
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import {
+  assertProjectPlugins,
+  findPluginsFile,
+  type ManifestModule,
+} from "@mochi-lang/compiler/extensions/manifest";
 import { buildModulesWith, compilerSeedId } from "@mochi-lang/compiler/module";
 import { isErr } from "@onrails/result";
 import type { BunPlugin } from "bun";
@@ -28,7 +38,7 @@ type GraphCacheEntry = {
 };
 
 /** Bump when the entry shape or the compile options below change. */
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 const sha256 = (text: string | Buffer): string => createHash("sha256").update(text).digest("hex");
 
@@ -44,9 +54,15 @@ const cacheDir = (): string | null =>
       join(process.cwd(), "node_modules", ".cache", "mochi-bun"));
 
 let seedId: string | undefined;
-const cacheFile = (dir: string, abs: string): string => {
+const cacheFile = (dir: string, abs: string, manifest: string | null): string => {
   seedId ??= compilerSeedId();
-  return join(dir, `${sha256(`${CACHE_VERSION}\0${seedId}\0${abs}`)}.json`);
+  const plugins = manifest === null ? "" : `${manifest}\0${readSource(manifest) ?? ""}`;
+  return join(dir, `${sha256(`${CACHE_VERSION}\0${seedId}\0${abs}\0${plugins}`)}.json`);
+};
+
+const loadPlugins = async (manifest: string): Promise<readonly CompilerPlugin[]> => {
+  const mod = (await import(pathToFileURL(manifest).href)) as ManifestModule;
+  return assertProjectPlugins(mod, manifest).plugins;
 };
 
 const readSource = (path: string): string | null => {
@@ -116,15 +132,16 @@ const writeCached = (dir: string, file: string, graph: MochiJsByPath): void => {
 export const compileMochiGraph = async (entry: string): Promise<MochiJsByPath> => {
   const abs = resolve(entry);
   const dir = cacheDir();
-  const file = dir === null ? null : cacheFile(dir, abs);
+  const manifest = findPluginsFile(dirname(abs));
+  const file = dir === null ? null : cacheFile(dir, abs, manifest);
   const cached = file === null ? null : readCached(file);
   if (cached !== null) return cached;
-  const graph = compileGraph(abs);
+  const graph = compileGraph(abs, manifest === null ? undefined : await loadPlugins(manifest));
   if (dir !== null && file !== null) writeCached(dir, file, graph);
   return graph;
 };
 
-const compileGraph = (abs: string): MochiJsByPath => {
+const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJsByPath => {
   const result = buildModulesWith(abs, {
     open: false,
     runtime: true,
@@ -132,6 +149,7 @@ const compileGraph = (abs: string): MochiJsByPath => {
     // Relative imports stay `.mochi` so Bun re-enters this loader for siblings.
     moduleExt: ".mochi",
     strictEntry: false,
+    ...(plugins && { plugins }),
   });
   if (isErr(result))
     throw new SyntaxError(formatCompileFailure(abs, result.error.map((e) => e.message).join("\n")));

@@ -8,27 +8,36 @@
 // `@mochi-lang/plugin-re-reduced`.
 
 import * as Ast from "../../ast/ast.mochi"
+import { mapScoped, paramBinds } from "../../ast/names.mochi"
 import { exprSpan } from "../../ast/spans.mochi"
 import { typeErr } from "../../infer/infer-err.mochi"
+import { isUpper } from "../../parser/cursor.mochi"
 import { tBool, tNumber, tString } from "../../infer/schemes.mochi"
 import {
   RowEmpty,
   RowExtend,
+  TyCon,
   TyFn,
   TyRecord,
+  TyVar,
   freshRowVar,
   freshVar,
   rExtend,
   tArrow,
   tCon,
+  tLit,
   tRecord,
+  tUnion,
   tUnit,
   zonk
 } from "../../infer/types.mochi"
 
-let tIntent = tCon("Intent", [])
+// `own` is the type of the values that `Intent.custom` takes in one container (ADR 0317). It is
+// a parameter, because an interpreter takes it: so a module can export an intent of the library,
+// which has no such value, and its type is complete.
+let intentOf = own => tCon("Intent", [tArrow(own, tUnit)])
 let tArray = t => tCon("Array", [t])
-let tEmit = tArray(tIntent)
+let emitOf = own => tArray(intentOf(own))
 let signalOf = t => tRecord(rExtend("value", t, RowEmpty))
 
 // --- rows --------------------------------------------------------------------
@@ -143,6 +152,12 @@ let derivedSignal = t => switch t {
   | _ => signalOf(t)
 }
 
+// The name of an action, as a union of all of them.
+let actionName = reducers => switch rowFields(reducers) {
+  | [] => tString
+  | fields => tUnion(fields |> map(((label, _)) => tLit(label)))
+}
+
 let openRecord = st => let (row, st1) = freshRowVar(st) in (tRecord(row), st1)
 
 let signalsOf = (state, st) => switch state {
@@ -169,6 +184,8 @@ let storeOf = (def, st) => switch def {
                 "getState",
                 tArrow(tUnit, Option.unwrapOr(signals, fieldOf(row, "state")))
               ),
+              ("destroyed", tBool),
+              ("destroy", tArrow(tUnit, tUnit)),
               (
                 "$derived",
                 tRecord(
@@ -209,17 +226,17 @@ let expect = (api, e, expected, st) =>
 // --- `actions` ---------------------------------------------------------------
 
 // Each field that a reducer returns must have its type in the state.
-let unifyPatch = (api, patch, state, span, st) => switch patch {
+let unifyPatch = (api, what, patch, state, span, st) => switch patch {
   | [] => Ok(st)
   | [(label, t), ...rest] => switch fieldOf(state, label) {
       | None => Err(
           typeErr(
-            "action patch field '${label}' is not in the container state",
+            "${what} field '${label}' is not in the container state",
             span
           )
         )
       | Some(field) => let? st1 = api.passTo(t, field, st, span) in
-          unifyPatch(api, rest, state, span, st1)
+          unifyPatch(api, what, rest, state, span, st1)
     }
 }
 
@@ -231,6 +248,7 @@ let inferReducer = (api, reducer, state, st) =>
   let? st4 = switch (patchOf(zonk(t, st3)), state) {
     | (Some(TyRecord(patch)), TyRecord(row)) => unifyPatch(
         api,
+        "action patch",
         rowFields(patch),
         row,
         span,
@@ -263,7 +281,34 @@ let payloadFor = (name, reducers, st) =>
   } in
     switch known { | Some(t) => (t, st) | None => freshVar(st) }
 
-let inferReaction = (api, site, signals, reducers, ctx, st) => switch site {
+// `ctx.get("k")` as `ctx.getState().k`, which means the same: the type of `ctx` is not known
+// while its body is typed.
+let readsOf = (ctx, e) => switch e {
+  | Ast.ECall(Ast.EField(Ast.ERef(name, at), "get", false, _), [Ast.EStr(key, _)], _, sp) when name == ctx => Ast.EField(
+      Ast.ECall(
+        Ast.EField(Ast.ERef(name, at), "getState", false, at),
+        [],
+        None,
+        at
+      ),
+      key,
+      false,
+      sp
+    )
+  | _ => mapScoped(e, (child, names) =>
+      Array.contains(ctx, names) ? child : readsOf(ctx, child))
+}
+
+// A handler whose context is the parameter at `at`.
+let withReads = (at, run) => switch run {
+  | Ast.ELambda(params, body, sp) => switch Array.get(at, params) |> Option.mapOr([], paramBinds) {
+      | [ctx] => Ast.ELambda(params, readsOf(ctx, body), sp)
+      | _ => run
+    }
+  | _ => run
+}
+
+let inferReaction = (api, site, signals, reducers, ctx, emit, st) => switch site {
   | (Some("onAction"), [name, run, ..._]) => let? st1 = expect(
       api,
       name,
@@ -271,15 +316,15 @@ let inferReaction = (api, site, signals, reducers, ctx, st) => switch site {
       st
     ) in
     let (payload, st2) = payloadFor(name, reducers, st1) in
-      expect(api, run, tArrow(payload, tArrow(ctx, tEmit)), st2)
+      expect(api, withReads(1, run), tArrow(payload, tArrow(ctx, emit)), st2)
   | (Some("onChange"), [select, run, ..._]) => let (watched, st1) = freshVar(
       st
     ) in
     let? st2 = expect(api, select, tArrow(signals, watched), st1) in
       expect(
         api,
-        run,
-        tArrow(watched, tArrow(watched, tArrow(ctx, tEmit))),
+        withReads(2, run),
+        tArrow(watched, tArrow(watched, tArrow(ctx, emit))),
         st2
       )
   | (Some("onEnter"), [pred, run, ..._]) => let? st1 = expect(
@@ -288,12 +333,17 @@ let inferReaction = (api, site, signals, reducers, ctx, st) => switch site {
       tArrow(signals, tBool),
       st
     ) in
-      expect(api, run, tArrow(ctx, tEmit), st1)
-  | (Some("onMount"), [run, ..._]) => expect(api, run, tArrow(ctx, tEmit), st)
+      expect(api, withReads(0, run), tArrow(ctx, emit), st1)
+  | (Some("onMount"), [run, ..._]) => expect(
+      api,
+      withReads(0, run),
+      tArrow(ctx, emit),
+      st
+    )
   | (_, args) => inferAll(api, args, st) |> Result.map(((_, st1)) => st1)
 }
 
-let inferReactions = (api, sites, signals, reducers, ctx, st) => switch sites {
+let inferReactions = (api, sites, signals, reducers, ctx, emit, st) => switch sites {
   | [] => Ok(st)
   | [site, ...rest] => let? st1 = inferReaction(
       api,
@@ -301,9 +351,10 @@ let inferReactions = (api, sites, signals, reducers, ctx, st) => switch sites {
       signals,
       reducers,
       ctx,
+      emit,
       st
     ) in
-      inferReactions(api, rest, signals, reducers, ctx, st1)
+      inferReactions(api, rest, signals, reducers, ctx, emit, st1)
 }
 
 // --- `defineContainer` -------------------------------------------------------
@@ -341,9 +392,26 @@ let inferEffects = (api, effects, state, signals, reducers, st) => switch effect
         ]
       )
     ) in
-    let? st1 = inferReactions(api, sites, signals, reducers, ctx, st) in
-    let (fx, st2) = freshVar(st1) in
-      Ok(([("effects", tArrow(fx, tArray(tCon("Reaction", []))))], st2))
+    let (own, st0) = freshVar(st) in
+    let? st1 = inferReactions(
+      api,
+      sites,
+      signals,
+      reducers,
+      ctx,
+      emitOf(own),
+      st0
+    ) in
+    // A container without an intent of its own.
+    let? st2 = switch zonk(own, st1) {
+      | TyVar(_) => api.unify(own, tUnit, st1, { start: 0, end: 0 })
+      | _ => Ok(st1)
+    } in
+    let (fx, st3) = freshVar(st2) in
+      Ok((
+        [("effects", tArrow(fx, tArray(tCon("Reaction", [zonk(own, st2)]))))],
+        st3
+      ))
 }
 
 let inferConfig = (api, fields, stateExpr, sites, st) =>
@@ -406,9 +474,179 @@ let inferDefineContainer = (api, name, config, rest, st) =>
 
 // --- hooks over a store ------------------------------------------------------
 
-let inferUseContainer = (api, def, rest, st) =>
+// The type of the own intents of a definition; None when its reactions are not known.
+let ownIntent = def => switch def {
+  | TyRecord(row) => switch fieldOf(row, "effects") {
+      | Some(TyFn(_, TyCon("Array", [TyCon("Reaction", [own])]))) => Some(own)
+      | _ => None
+    }
+  | _ => None
+}
+
+let isDefault = e => switch e {
+  | Ast.ERef("defaultInterpreters", _) => true
+  | _ => false
+}
+
+// `interpreters` must run the own intents of `def`. A test store may leave them out.
+let checkInterpreters = (api, def, value, t, isTest, st) => switch (ownIntent(def), t) {
+  | (Some(own), TyCon("Interpreters", [run])) => api.passTo(
+      own,
+      run,
+      st,
+      exprSpan(value)
+    )
+  | (Some(own), _) => own != tUnit && isDefault(value) && !isTest
+      ? Err(
+        typeErr(
+          "this container emits `Intent.custom`: use `interpretersWith` and not `defaultInterpreters`",
+          exprSpan(value)
+        )
+      )
+      : Ok(st)
+  | _ => Ok(st)
+}
+
+// The options that a literal spells out: `init` has fields of the state.
+let checkOptions = (api, def, fields, isTest, st) => switch fields {
+  | [] => Ok(st)
+  | [f, ...rest] => let? (t, st1) = api.inferExpr(f.value, st) in
+    let? st2 = switch (f.name, def, zonk(t, st1)) {
+      | ("init", TyRecord(row), TyRecord(init)) => switch fieldOf(row, "state") {
+          | Some(TyRecord(state)) => unifyPatch(
+              api,
+              "init",
+              rowFields(init),
+              state,
+              exprSpan(f.value),
+              st1
+            )
+          | _ => Ok(st1)
+        }
+      | ("interpreters", _, interpreters) => checkInterpreters(
+          api,
+          def,
+          f.value,
+          interpreters,
+          isTest,
+          st1
+        )
+      | _ => Ok(st1)
+    } in
+      checkOptions(api, def, rest, isTest, st2)
+}
+
+let inferStore = (api, def, rest, isTest, st) =>
   let? (t, st1) = api.inferExpr(def, st) in
-  let? (_, st2) = inferAll(api, rest, st1) in Ok(storeOf(zonk(t, st2), st2))
+  let defT = zonk(t, st1) in
+  let? st2 = switch rest {
+    | [Ast.ERecord(fields, None, _)] => checkOptions(
+        api,
+        defT,
+        fields,
+        isTest,
+        st1
+      )
+    | _ => inferAll(api, rest, st1) |> Result.map(((_, s)) => s)
+  } in
+    Ok((defT, storeOf(zonk(defT, st2), st2)))
+
+let inferUseContainer = (api, def, rest, st) =>
+  inferStore(api, def, rest, false, st) |> Result.map(((_, store)) => store)
+
+// A store that records its intents and runs none.
+let inferTestStore = (api, def, rest, st) =>
+  let? (defT, (store, st1)) = inferStore(api, def, rest, true, st) in
+    Ok(
+      switch store {
+        | TyRecord(row) => (
+            tRecord(
+              rExtend(
+                "intents",
+                emitOf(Option.unwrapOr(tUnit, ownIntent(defT))),
+                rExtend("clearIntents", tArrow(tUnit, tUnit), row)
+              )
+            ),
+            st1
+          )
+        | _ => (store, st1)
+      }
+    )
+
+// --- methods of a store and of the context of a reaction ---------------------
+
+// The state of a store or of a context.
+let stateOf = t => switch t {
+  | TyRecord(row) => switch fieldOf(row, "getState") {
+      | Some(TyFn(_, TyRecord(state))) => Some((row, state))
+      | _ => None
+    }
+  | _ => None
+}
+
+let isNamespace = e => switch e {
+  | Ast.ERef(name, _) => isUpper(name)
+  | _ => false
+}
+
+let inferGet = (api, state, key, st) => switch key {
+  | Ast.EStr(name, sp) => let? (_, st1) = api.inferExpr(key, st) in
+      switch fieldOf(state, name) {
+        | Some(t) => Ok((t, st1))
+        | None => Err(typeErr("the state has no field '${name}'", sp))
+      }
+  | _ => Err(
+      typeErr("`get` takes the name of a field as a literal", exprSpan(key))
+    )
+}
+
+let actionNameOf = row => switch fieldOf(row, "actions") {
+  | Some(TyRecord(actions)) => actionName(actions)
+  | _ => tString
+}
+
+let inferMethod = (api, method, store, row, state, args, st) => switch (method, args) {
+  | ("get", [key]) => inferGet(api, state, key, st)
+      |> Result.map(typed => Some(typed))
+  | ("onAction", [listener]) => let (payload, st1) = freshVar(st) in
+    let (out, st2) = freshVar(st1) in
+    let? (t, st3) = api.inferExpr(listener, st2) in
+    // A listener of any `string` can take the names too.
+    let name = switch zonk(t, st3) {
+      | TyFn(TyCon("string", _), _) => tString
+      | _ => actionNameOf(row)
+    } in
+      api.passTo(t, tArrow(name, tArrow(payload, out)), st3, exprSpan(listener))
+        |> Result.map(st4 => Some((tArrow(tUnit, tUnit), st4)))
+  | ("select", [selector]) => let (result, st1) = freshVar(st) in
+      inferSelector(api, selector, store, result, st1)
+        |> Result.map(st2 => Some((signalOf(zonk(result, st2)), st2)))
+  | ("select", [selector, equals]) => let (result, st1) = freshVar(st) in
+    let? st2 = inferSelector(api, selector, store, result, st1) in
+      expect(api, equals, tArrow(result, tArrow(result, tBool)), st2)
+        |> Result.map(st3 => Some((signalOf(zonk(result, st3)), st3)))
+  | _ => Ok(None)
+}
+
+// `target.method(args)`, when `target` is a store or a context. `get` and `select` have
+// a type for each call, so the type of a store cannot show them.
+let inferStoreMethod = (api, target, method, args, st) =>
+  isNamespace(target)
+    ? Ok(None)
+    : let? (t, st1) = api.inferExpr(target, st) in
+    let store = zonk(t, st1) in
+      switch stateOf(store) {
+        | Some((row, state)) when method == "get" || Option.isSome(fieldOf(row, "$state")) => inferMethod(
+            api,
+            method,
+            store,
+            row,
+            state,
+            args,
+            st1
+          )
+        | _ => Ok(None)
+      }
 
 // A selector reads the state signals, and the derived ones as a second parameter.
 let inferSelector = (api, selector, store, result, st) =>
@@ -476,30 +714,35 @@ let querySpec = st =>
 
 // The arguments are inferred first, so an error inside one is reported before
 // a mismatch with the vocabulary.
-let inferIntent = (api, method, args, st) => switch (method, args) {
+let inferIntent = (api, method, args, st) =>
+  let (own, st1) = freshVar(st) in inferIntentOf(api, method, args, own, st1)
+
+let inferIntentOf = (api, method, args, own, st) => switch (method, args) {
+  | ("custom", [value]) => expect(api, value, own, st)
+      |> Result.map(st1 => Some((intentOf(own), st1)))
   | ("query", [spec, ..._]) => let? (ts, st1) = inferAll(api, args, st) in
     let (expected, st2) = querySpec(st1) in
       unifyFirst(api, ts, expected, st2, exprSpan(spec))
-        |> Result.map(st3 => Some((tIntent, st3)))
+        |> Result.map(st3 => Some((intentOf(own), st3)))
   | ("timeout", [ms, run, ..._]) => let? (ts, st1) = inferAll(api, args, st) in
     let? st2 = unifyFirst(api, ts, tNumber, st1, exprSpan(ms)) in
     let (out, st3) = freshVar(st2) in
       unifyFirst(api, Array.drop(1, ts), tArrow(tUnit, out), st3, exprSpan(run))
-        |> Result.map(st4 => Some((tIntent, st4)))
+        |> Result.map(st4 => Some((intentOf(own), st4)))
   | ("storageSet", [key, _, ..._]) => let? (ts, st1) = inferAll(
       api,
       args,
       st
     ) in
       unifyFirst(api, ts, tString, st1, exprSpan(key))
-        |> Result.map(st2 => Some((tIntent, st2)))
+        |> Result.map(st2 => Some((intentOf(own), st2)))
   | ("storageRemove", [key, ..._]) => let? (ts, st1) = inferAll(
       api,
       args,
       st
     ) in
       unifyFirst(api, ts, tString, st1, exprSpan(key))
-        |> Result.map(st2 => Some((tIntent, st2)))
+        |> Result.map(st2 => Some((intentOf(own), st2)))
   | _ => Ok(None)
 }
 
@@ -526,6 +769,13 @@ export let inferReReducedCall = (fn, args, _origin, st, api) => switch (fn, args
     )
       |> Result.map(typed => Some(typed))
   | (Ast.ERef("createContainer", _), [def, ...rest]) => inferUseContainer(
+      api,
+      def,
+      rest,
+      st
+    )
+      |> Result.map(typed => Some(typed))
+  | (Ast.ERef("createTestStore", _), [def, ...rest]) => inferTestStore(
       api,
       def,
       rest,
@@ -563,6 +813,27 @@ export let inferReReducedCall = (fn, args, _origin, st, api) => switch (fn, args
       args,
       st
     )
+  | (Ast.EField(target, "get", _, _), [_]) => inferStoreMethod(
+      api,
+      target,
+      "get",
+      args,
+      st
+    )
+  | (Ast.EField(target, "onAction", _, _), [_]) => inferStoreMethod(
+      api,
+      target,
+      "onAction",
+      args,
+      st
+    )
+  | (Ast.EField(target, "select", _, _), [_, ..._]) => inferStoreMethod(
+      api,
+      target,
+      "select",
+      args,
+      st
+    )
   | _ => Ok(None)
 }
 
@@ -591,9 +862,11 @@ let containerDts = (row, api) =>
     | [] => "Record<string, never>"
     | _ => api.tsType(tRecord(thunks))
   } in
-  let intents = Option.isSome(fieldOf(row, "effects"))
-    ? "${host}.BuiltinIntent"
-    : "never" in
+  let intents = switch (fieldOf(row, "effects"), ownIntent(tRecord(row))) {
+    | (None, _) => "never"
+    | (_, Some(own)) when own != tUnit => "${host}.BuiltinIntent | { kind: \"custom\"; value: ${api.tsType(own)} }"
+    | _ => "${host}.BuiltinIntent"
+  } in
     "${host}.ContainerDef<${state}, ${actions}, ${derived}, ${intents}> & { name: string }"
 
 /// The `.d.ts` type of a binding whose value is a `defineContainer` call.

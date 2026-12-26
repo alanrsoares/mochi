@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { compileMochiFile, mochiPlugin } from "./plugin.ts";
 
 const fixture = (name: string): string => new URL(`./fixtures/${name}`, import.meta.url).pathname;
@@ -138,6 +138,26 @@ test("a cached graph is reused until any module in it changes", async () => {
     // An edit to an imported module, not just the entry, misses.
     writeFileSync(dep, "export let answer = 21\n");
     expect(await compileMochiFile(user)).toContain("export const doubled");
+  });
+});
+
+test("the plugins come from mochi.plugins.ts, and an edit of it misses", async () => {
+  await withCachedGraph(async ({ user, cache }) => {
+    const manifest = join(dirname(user), "mochi.plugins.ts");
+    writeFileSync(manifest, "export default [];\n");
+    await compileMochiFile(user);
+    markCachedOutput(cache, user, "// from cache");
+    expect(await compileMochiFile(user)).toBe("// from cache");
+    // The same path is already loaded in this process, so this edit keeps the list.
+    writeFileSync(manifest, "// edited\nexport default [];\n");
+    expect(await compileMochiFile(user)).toContain("export const doubled");
+  });
+});
+
+test("a manifest that is not a list of plugins is an error", async () => {
+  await withCachedGraph(async ({ user }) => {
+    writeFileSync(join(dirname(user), "mochi.plugins.ts"), "export default 1;\n");
+    await expect(compileMochiFile(user)).rejects.toThrow("must export");
   });
 });
 

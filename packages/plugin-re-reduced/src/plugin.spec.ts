@@ -3,7 +3,7 @@ import { completeAt } from "@mochi-lang/dx/complete";
 import { schemeOf, typesOf } from "@mochi-lang/test-support";
 import { ok } from "@onrails/result";
 import { reReducedPlugin } from "./plugin";
-import { defaultInterpreters, Intent } from "./runtime";
+import { defaultInterpreters, Intent, interpretersWith, readStored } from "./runtime";
 
 const plugins = [reReducedPlugin];
 
@@ -81,7 +81,7 @@ let demo = () =>
   const at = src.lastIndexOf("store");
   const hit = typesOf(src, { plugins }).find((t) => t.span.start === at);
   expect(hit?.display).toContain(
-    "{ actions: { increment: () -> (), decrement: () -> () }, $state: { count: { value: number } }, getState: () -> { count: number }, $derived: {} }",
+    "{ actions: { increment: () -> (), decrement: () -> () }, $state: { count: { value: number } }, getState: () -> { count: number }, destroyed: bool, destroy: () -> (), $derived: {} }",
   );
 });
 
@@ -118,6 +118,36 @@ test("every intent has a default interpreter", () => {
     Intent.storageSet("k", 1),
     Intent.storageRemove("k"),
   ].map((intent) => intent.kind);
-  expect(kinds.toSorted()).toEqual(Object.keys(Intent).toSorted() as typeof kinds);
+  expect([...kinds, "custom"].toSorted()).toEqual(Object.keys(Intent).toSorted());
   expect(Object.keys(defaultInterpreters).toSorted()).toEqual(kinds.toSorted());
+});
+
+test("interpretersWith runs the value of a custom intent", () => {
+  const seen: string[] = [];
+  interpretersWith((value: string) => seen.push(value)).custom(Intent.custom("a"));
+  expect(seen).toEqual(["a"]);
+});
+
+test("readStored gives a decoded value, or None", () => {
+  const stored = new Map([
+    ["best", "7"],
+    ["bad", "{"],
+  ]);
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => stored.get(key) ?? null },
+  });
+  try {
+    const best = (key: string) =>
+      readStored(key, (json) =>
+        json._tag === "JNum" ? { _tag: "Some", value: json.value } : { _tag: "None" },
+      );
+    expect(best("best")).toEqual({ _tag: "Some", value: 7 });
+    expect(best("bad")).toEqual({ _tag: "None" });
+    expect(best("missing")).toEqual({ _tag: "None" });
+  } finally {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });

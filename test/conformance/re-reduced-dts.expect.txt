@@ -12,4 +12,4 @@ export declare const doubled: () => number;
 export declare const count: () => number;
 export declare const watched: () => undefined;
 export declare const rename: () => undefined;
-export declare const score: Intent;
+export declare const score: Intent<(a: unknown) => void>;

@@ -1,0 +1,61 @@
+import { asNumber } from "@mochi-lang/json"
+import { assertEq, test } from "@mochi-lang/test"
+import { Cell, cell, change } from "@mochi-lang/web/cell"
+import {
+  createContainer,
+  createTestStore,
+  defineContainer,
+  Intent,
+  interpretersWith,
+  readStored
+} from "../store.mochi"
+
+type Sound =
+  | Eat
+  | Lose
+
+let game = defineContainer(
+  "game",
+  {
+    state: { score: 0, name: "a" },
+    actions: on => { eat: on((s, n) => { score: s.score + n }) },
+    effects: fx =>
+      [
+        fx.onAction("eat", (_, ctx) =>
+          [Intent.custom(ctx.get("score") > 4 ? Lose : Eat)])
+      ]
+  }
+)
+
+test("interpretersWith runs the intents of the application", () => {
+  let heard : Cell<[Sound]> = cell([]);
+  let store = createContainer(
+    game,
+    {
+      init: { score: readStored("best", asNumber) |> Option.unwrapOr(3) },
+      interpreters: interpretersWith(sound =>
+        change(heard, Array.append(sound)))
+    }
+  );
+  store.actions.eat(1);
+  store.actions.eat(1);
+  assertEq([Eat, Lose], heard.value);
+  assertEq(5, store.get("score"));
+  store.destroy()
+})
+
+test("a store tells its listeners until they stop", () => {
+  let names : Cell<[string]> = cell([]);
+  let store = createTestStore(game, {});
+  let twice = store.select(s => s.score.value * 2);
+  let stop = store.onAction((name, _) => change(names, Array.append(name)));
+  store.actions.eat(2);
+  stop();
+  store.actions.eat(2);
+  assertEq(["eat"], names.value);
+  assertEq(8, twice.value);
+  assertEq(2, Array.length(store.intents));
+  store.clearIntents();
+  assertEq(0, Array.length(store.intents));
+  store.destroy()
+})

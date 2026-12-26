@@ -368,7 +368,7 @@ props, and the values visible at the cursor; the LSP is a thin adapter with
 The Vite plugin (`MochiPluginOptions.plugins`), `gen-mochi-dts`, and the editor
 extension all accept the same vendor-plugin list `compile`/`emitDts`/`format` do.
 Apps keep one typed manifest — `mochi.plugins.ts` — read by Vite, `gen-mochi-dts`,
-and the LSP (the extension walks upward from each open `.mochi` file; loads only
+the Bun loader (the nearest one above each file that it compiles, ADR 0317), and the LSP (the extension walks upward from each open `.mochi` file; loads only
 in a **trusted** workspace and only when the manifest resolves inside a workspace
 folder). Export `default` or named `plugins` as the self-hosted-core list
 (`CompilerPlugin[]`, from each vendor package's main entry); the build and every
