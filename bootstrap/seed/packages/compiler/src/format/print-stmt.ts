@@ -9,7 +9,7 @@ import type { FmtCtx } from "./print-expr";
  * the parser writes as a `$` temporary and then a `let` for each field. The
  * temporary has the span of the whole statement.
  */
-export type StmtUnit = { stmt: Stmt; fields: string[]; span: SpanAt };
+export type StmtUnit = { stmt: Stmt; fields: Name[]; span: SpanAt };
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -23,8 +23,6 @@ import {
   _Array_take,
   _Option_isNone,
   _Option_mapOr,
-  _Option_match,
-  _Str_join,
   _Str_length,
   _Str_slice,
   _Str_split,
@@ -40,14 +38,19 @@ import {
 
 import * as Ast from "../ast/ast";
 import { isInner } from "../ast/names";
-import { showAliasField, showTypeExpr } from "../ast/show-type-expr";
+import { showTypeExpr } from "../ast/show-type-expr";
+import { typeSpan } from "../ast/spans";
 import { cat, group, hardline, indent, join, marksIn, txt, verbatim, WIDTH } from "../doc/doc";
 import { strLit } from "../lexer/str-scan";
 import * as Comments from "./comments";
 import {
   attachComments,
+  bracketAfter,
+  closingDocs,
   CTOR,
   hasCommentIn,
+  hasNotes,
+  ITEM,
   markingNotes,
   noNotes,
   startWithLead,
@@ -55,8 +58,20 @@ import {
   withComments,
 } from "./comments";
 import * as Print from "./print-expr";
-import { assignD, exprD } from "./print-expr";
-import { braced, ctorText, externText, tagText, typeHeadText } from "./text";
+import { assignD, endOfLast, exprD, typedD } from "./print-expr";
+import {
+  aliasFieldPart,
+  braced,
+  bracedPartsD,
+  ctorD,
+  externD,
+  namePart,
+  partD,
+  tagText,
+  typeAfterD,
+  typeD,
+  typeHeadText,
+} from "./text";
 
 const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
   let i: number = 0;
@@ -68,10 +83,10 @@ const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
         {
           const stmt = $loopMatch;
           {
-            const fields: string[] = ((_v) =>
+            const fields: Name[] = ((_v) =>
               _v._tag === "SLet" && (({ name }) => isInner(name))(_v)
                 ? (({ name }) => destructured(stmts, i + 1, name))(_v)
-                : ([] as string[]))(stmt);
+                : ([] as Name[]))(stmt);
             const $recur0: number = i + 1 + length(fields);
             units.push({ stmt: stmt, fields: fields, span: Ast.stmtSpan(stmt) });
             i = $recur0;
@@ -87,9 +102,9 @@ const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
 /**
  * The names that `let x = tmp.x` statements read from `tmp`, from `from` on.
  */
-const destructured = (stmts: Stmt[], from: number, tmp: string): string[] => {
+const destructured = (stmts: Stmt[], from: number, tmp: string): Name[] => {
   let i: number = from;
-  let names: string[] = [] as string[];
+  let names: Name[] = [] as Name[];
   while (true) {
     const _step = ((_v) =>
       _v._tag === "Some" &&
@@ -99,6 +114,7 @@ const destructured = (stmts: Stmt[], from: number, tmp: string): string[] => {
       (({
         value: {
           name,
+          nameSpan: span,
           value: {
             target: { name: target },
             name: field,
@@ -128,12 +144,13 @@ const destructured = (stmts: Stmt[], from: number, tmp: string): string[] => {
         ? (({
             value: {
               name,
+              nameSpan: span,
               value: {
                 target: { name: target },
                 name: field,
               },
             },
-          }) => _recur(i + 1, _Array_append(name, names)))(
+          }) => _recur(i + 1, _Array_append({ name: name, span: span }, names)))(
             _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
               value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SLet" }> & {
                 value: Extract<
@@ -183,7 +200,8 @@ const membersOf: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
 /**
  * What follows `type Name`. A Doc rather than a flat string: a long record
  * alias breaks one field per line, and a comment can print above a constructor.
- * `head` is the text before it. A union that is too long has one member on each line.
+ * `head` is the text before it, and `end` is where the statement ends. A union
+ * that is too long, or that has a comment, has one member on each line.
  */
 const typeBodyD = (
   ctx: FmtCtx,
@@ -191,6 +209,7 @@ const typeBodyD = (
   ctors: Ctor[],
   alias: Option<AliasField[]>,
   aliasType: Option<TypeExpr>,
+  end: number,
 ): Doc => {
   const $match = _tuple(alias, aliasType);
   if ($match[0]._tag === "Some") {
@@ -199,11 +218,12 @@ const typeBodyD = (
       [Option<AliasField[]>, Option<TypeExpr>][1],
     ];
     return cat([
-      txt(" = "),
+      txt(`${head} = `),
       braced(
         "{",
         "}",
-        map((f: AliasField) => txt(showAliasField(f)), fields),
+        map((f: AliasField) => partD(ctx.notes, aliasFieldPart(ctx.notes, f)), fields),
+        closingDocs(ctx.notes, "}", end),
       ),
     ]);
   }
@@ -212,34 +232,47 @@ const typeBodyD = (
       Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
       Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
     ];
-    const flat: string = ` = ${showTypeExpr(te)}`;
     const $match$ = te;
     if ($match$._tag === "TyUnion") {
-      const { span: sp } = $match$;
-      if (_Str_length(head) + _Str_length(flat) > WIDTH) {
+      if (breaksUnion(ctx, head, te)) {
         return cat([
-          txt(" ="),
-          indent(
-            cat(
-              _Array_flatMap(
-                (m: TypeExpr) => [hardline, txt(`| ${showTypeExpr(Ast.TyUnion([m], sp))}`)],
-                membersOf(te),
-              ),
-            ),
-          ),
+          txt(`${head} =`),
+          indent(cat(_Array_flatMap((m: TypeExpr) => [hardline, memberD(ctx, m)], membersOf(te)))),
         ]);
       }
     }
-    return txt(flat);
+    return typeAfterD(ctx.notes, txt(`${head} =`), te);
   }
   if ($match[0]._tag === "None" && $match[1]._tag === "None") {
     const arms: Doc[] = map(
-      (c: Ctor) => cat([hardline, withComments(ctx.notes, CTOR, c.span, txt(`| ${ctorText(c)}`))]),
+      (c: Ctor) =>
+        cat([
+          hardline,
+          withComments(ctx.notes, CTOR, c.span, cat([txt("| "), ctorD(ctx.notes, c)])),
+        ]),
       ctors,
     );
-    return cat([txt(" ="), indent(cat(arms))]);
+    return cat([txt(`${head} =`), indent(cat(arms))]);
   }
   throw new Error("non-exhaustive match");
+};
+const breaksUnion = (ctx: FmtCtx, head: string, te: TypeExpr): boolean => {
+  const isNoted: (a: TypeExpr) => boolean = (m: TypeExpr) => hasNotes(ctx.notes, ITEM, typeSpan(m));
+  return (
+    ctx.notes.marking ||
+    _Array_some(isNoted, membersOf(te)) ||
+    _Str_length(`${head} = ${showTypeExpr(te)}`) > WIDTH
+  );
+};
+/**
+ * A member of a union, on a line of its own.
+ */
+const memberD = (ctx: FmtCtx, te: TypeExpr): Doc => {
+  const text: Doc = ((_v) =>
+    _v._tag === "TyArrow" ? cat([txt("("), typeD(ctx.notes, te), txt(")")]) : typeD(ctx.notes, te))(
+    te,
+  );
+  return partD(ctx.notes, { spans: [typeSpan(te)], doc: cat([txt("| "), text]) });
 };
 const exported: (isExported: boolean) => string = (isExported: boolean) =>
   isExported ? "export " : "";
@@ -257,7 +290,8 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
         braced(
           "{",
           "}",
-          map((n: Name) => txt(n.name), names),
+          map((n: Name) => partD(ctx.notes, namePart(n.name, n.span)), names),
+          closingDocs(ctx.notes, "}", afterNames(ctx, names)),
         ),
         txt(` from ${strLit(from)}`),
       ]),
@@ -268,14 +302,13 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
     return txt(`import * as ${alias.name} from ${strLit(from)}`);
   }
   if ($match._tag === "SType") {
-    const { name, params, ctors, alias, aliasType, exported: isExported } = $match;
+    const { name, params, ctors, alias, aliasType, exported: isExported, span: sp } = $match;
     const opaque: boolean =
       length(ctors) === 0 && _Option_isNone(alias) && _Option_isNone(aliasType);
     const head: string = `${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}`;
     return cat([
       ..._Option_mapOr([] as Doc[], (tag: string) => [txt(tag), hardline], tagText(ctors)),
-      txt(head),
-      opaque ? txt("") : typeBodyD(ctx, head, ctors, alias, aliasType),
+      opaque ? txt(head) : typeBodyD(ctx, head, ctors, alias, aliasType, sp.end),
     ]);
   }
   if ($match._tag === "SExtern") {
@@ -288,7 +321,7 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
       hostWords: words,
       exported: isExported,
     } = $match;
-    return txt(`${exported(isExported)}${externText(name, params, te, module, imported, words)}`);
+    return externD(ctx.notes, exported(isExported), name, params, te, module, imported, words);
   }
   if ($match._tag === "SError") {
     const { span: sp } = $match;
@@ -300,16 +333,26 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
   }
   if ($match._tag === "SLet") {
     const { name, annot, value, exported: isExported } = $match;
-    const ann: string = _Option_match(
-      annot,
-      () => "",
-      (te) => ` : ${showTypeExpr(te)}`,
-    );
-    const binder: string = isInner(name) ? `{ ${_Str_join(", ", unit.fields)} }` : `${name}${ann}`;
-    return assignD(ctx, `${exported(isExported)}let ${binder} =`, value);
+    const lead: string = `${exported(isExported)}let `;
+    const head: Doc = isInner(name)
+      ? cat([
+          txt(lead),
+          bracedPartsD(
+            ctx.notes,
+            map((f: Name) => namePart(f.name, f.span), unit.fields),
+            afterNames(ctx, unit.fields),
+          ),
+        ])
+      : typedD(ctx, txt(`${lead}${name}`), " :", annot);
+    return assignD(ctx, cat([head, txt(" =")]), value);
   }
   throw new Error("non-exhaustive match");
 };
+/**
+ * Where the bracket after the last of `names` ends.
+ */
+const afterNames = (ctx: FmtCtx, names: Name[]): number =>
+  bracketAfter(ctx.notes, endOfLast(map((n: Name) => n.span, names)));
 /**
  * Whether two newlines in `gap` have only blanks between them. Any run of blank
  * lines collapses to one; a doc comment is not blank, so `let a\n/// d\nlet b`
@@ -352,7 +395,7 @@ const unitMarks = (
 ): { kind: string; start: number; end: number }[] => [
   { kind: STMT, start: unit.span.start, end: unit.span.end },
   ...(hasCommentIn(comments, unit.span)
-    ? marksIn(stmtD({ ...ctx, notes: markingNotes }, unit))
+    ? marksIn(stmtD({ ...ctx, notes: markingNotes(ctx.src) }, unit))
     : ([] as { kind: string; start: number; end: number }[])),
 ];
 const programDoc$ = (

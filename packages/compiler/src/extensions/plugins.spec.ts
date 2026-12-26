@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileSyncWith } from "../compile/sync.ts";
-import { tNumber } from "../infer/host-types.ts";
+import { tArrow, tNumber } from "../infer/host-types.ts";
 import { checkGraphRecovering } from "../module/graph.ts";
 import { buildModulesWith } from "../module/host.ts";
 import {
@@ -34,6 +34,83 @@ test("a host inferCall plugin types calls the core cannot", () => {
   const res = compileSyncWith(magicSrc, withPlugins([magicPlugin]));
   expect(res._tag).toBe("Ok");
   if (res._tag === "Ok") expect(res.value).toContain('magic("x")');
+});
+
+test("a plugin that refuses a call in a pipe has the last word (ADR 0324)", () => {
+  const src = `type O = { a?: number }
+let pick = (f, os) => Array.map(f, os)
+let xs : [O] = [{ a: 1 }]
+export let r = xs |> pick(o => o.a)
+`;
+  const noPick = {
+    message: "no pick here",
+    start: 0,
+    end: 1,
+    help: { _tag: "None" as const },
+    suggestions: [],
+  };
+  const refusePick: CompilerInferCallHook = (fn, _args, _origin, _st) =>
+    fn._tag === "ERef" && fn.name === "pick"
+      ? { _tag: "Err", error: noPick }
+      : { _tag: "Ok", value: { _tag: "None" } };
+  expect(compileSyncWith(src, withPlugins())._tag).toBe("Ok");
+  const res = compileSyncWith(src, withPlugins([{ name: "strict", inferCall: refusePick }]));
+  expect(res._tag === "Err" && res.error[0]?.message).toBe("no pick here");
+});
+
+test("a plugin sees each call of a long chain a few times at most (ADR 0324)", () => {
+  const depth = 16;
+  const step = "Array.filter(o => Option.unwrapOr(1, o.a) > 0";
+  const levels = Array.from({ length: depth });
+  const piped = levels.reduce<string>((e) => `${e} |> ${step})`, "xs");
+  const nested = levels.reduce<string>((e) => `${step}, ${e})`, "xs");
+  const countCalls = (chain: string): number => {
+    let calls = 0;
+    const count: CompilerInferCallHook = () => {
+      calls += 1;
+      return { _tag: "Ok", value: { _tag: "None" } };
+    };
+    const src = `type O = { a?: number }\nlet xs : [O] = [{ a: 1 }]\nexport let r = ${chain}\n`;
+    const res = compileSyncWith(src, withPlugins([{ name: "count", inferCall: count }]));
+    expect(res._tag).toBe("Ok");
+    return calls;
+  };
+  expect(countCalls(piped)).toBeLessThan(depth * 8);
+  expect(countCalls(nested)).toBeLessThan(depth * 8);
+});
+
+test("a plugin decides about a call in a pipe before its arguments are read (ADR 0324)", () => {
+  const src = `type O = { a?: number }
+let pick = (f, os) => Array.map(f, os)
+let xs : [O] = [{ a: 1 }]
+export let r = xs |> pick(o => o.a)
+`;
+  const states: unknown[] = [];
+  const watchPick: CompilerInferCallHook = (fn, _args, _origin, st) => {
+    if (fn._tag === "ERef" && fn.name === "pick") states.push(st);
+    return { _tag: "Ok", value: { _tag: "None" } };
+  };
+  const res = compileSyncWith(src, withPlugins([{ name: "watch", inferCall: watchPick }]));
+  expect(res._tag).toBe("Ok");
+  expect(states.length).toBe(1);
+});
+
+test("a plugin is asked once about a call in a pipe with a wrong argument (ADR 0324)", () => {
+  for (const claims of [true, false]) {
+    let calls = 0;
+    const countPick: CompilerInferCallHook = (fn, _args, _origin, st) => {
+      if (fn._tag !== "ERef" || fn.name !== "pick") return { _tag: "Ok", value: { _tag: "None" } };
+      calls += 1;
+      return claims
+        ? { _tag: "Ok", value: { _tag: "Some", value: [tArrow(tNumber, tNumber), st] } }
+        : { _tag: "Ok", value: { _tag: "None" } };
+    };
+    const src =
+      'let pick = (f: number -> number, n: number) => f(n)\nlet r = "bad" |> pick(o => o)\n';
+    const res = compileSyncWith(src, withPlugins([{ name: "count", inferCall: countPick }]));
+    expect(res._tag).toBe("Err");
+    expect(calls).toBe(1);
+  }
 });
 
 test("an empty plugin list opts out of the builtin JSX plugin", () => {

@@ -29,6 +29,7 @@ import * as Fmt from "../../format/format-api.mochi"
 import * as Layout from "../../doc/doc.mochi"
 import {
   cat,
+  endsInSuffix,
   group,
   hardline,
   indent,
@@ -922,13 +923,13 @@ let jsxOpenD = (tag, attrs, selfClosing) =>
       )
     )
 
-/// A hole between two tags. A comment stays inside it: outside, it is text.
+/// A hole between two tags. A comment stays inside it, also one that is on a part
+/// of `e`: outside, it is text.
 let jsxChildHoleD = (open, e, api: Fmt.FormatApi) =>
-  api.commented(e)
-    ? cat(
-      [txt(open), indent(cat([hardline, api.exprD(e)])), hardline, txt("}")]
-    )
-    : jsxHoleD(open, e, api)
+  let doc = api.exprD(e) in
+    api.commented(e) || endsInSuffix(doc)
+      ? cat([txt(open), indent(cat([hardline, doc])), hardline, txt("}")])
+      : cat([txt(open), doc, txt("}")])
 
 /// What a line break at one end of a child does. After a `Blank` it would remove
 /// the blank. At a `Tight` end it changes nothing, but the source had none, as in
