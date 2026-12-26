@@ -22,7 +22,7 @@ This writes `area.wasm`. Add `--watch` to build again after each change.
 ## Run it
 
 ```ts
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 const module = wasmModule(await Bun.file("area.wasm").arrayBuffer());
 const { label } = new WebAssembly.Instance(module, wasmImports(module)).exports as {
@@ -56,7 +56,7 @@ import * as stage from "./stage.ts";
 const { exports } = await init({ "./stage.ts": stage });
 ```
 
-For the types of the import, add `"@mochi/vite-plugin/client"` to `types` in `tsconfig.json`.
+For the types of the import, add `"@mochi-lang/vite-plugin/client"` to `types` in `tsconfig.json`.
 
 ## When to use it
 

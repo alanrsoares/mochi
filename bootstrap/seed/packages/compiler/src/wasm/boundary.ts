@@ -27,7 +27,7 @@ export type WasmBnd = {
  */
 export type WasmGiven = { name: string; rep: WasmRep; calls: WasmArrow[] };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -70,7 +70,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { match } from "@onrails/pattern";
 

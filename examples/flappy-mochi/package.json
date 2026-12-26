@@ -1,5 +1,5 @@
 {
-  "name": "@mochi/example-flappy-mochi",
+  "name": "@mochi-lang/example-flappy-mochi",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,11 +10,11 @@
     "qa": "bun check"
   },
   "dependencies": {
-    "@mochi/web": "workspace:*"
+    "@mochi-lang/web": "workspace:*"
   },
   "devDependencies": {
-    "@mochi/test": "workspace:*",
-    "@mochi/vite-plugin": "workspace:*",
+    "@mochi-lang/test": "workspace:*",
+    "@mochi-lang/vite-plugin": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

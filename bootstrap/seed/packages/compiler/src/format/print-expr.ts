@@ -33,7 +33,7 @@ export type FmtCtx = {
  */
 export type LastArg = { _tag: "LaLambda"; _0: boolean } | { _tag: "LaOther" };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -60,7 +60,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, PIPE_PREC } from "../ast/operators";

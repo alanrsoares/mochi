@@ -6,10 +6,10 @@
  * docs-site hover can use it. The graph-wide variant is `module-index.ts`.
  */
 import { resolve } from "node:path";
-import { symbolIndexSync } from "@mochi/compiler/compile/sync";
-import type { CompilerExportOrigins, CompilerSymOccurrence } from "@mochi/compiler/graph";
-import type { Stmt } from "@mochi/compiler/infer/types";
-import { preludeSymbols } from "@mochi/compiler/prelude-virtual";
+import { symbolIndexSync } from "@mochi-lang/compiler/compile/sync";
+import type { CompilerExportOrigins, CompilerSymOccurrence } from "@mochi-lang/compiler/graph";
+import type { Stmt } from "@mochi-lang/compiler/infer/types";
+import { preludeSymbols } from "@mochi-lang/compiler/prelude-virtual";
 import {
   type BindingSite,
   bindingNamed,
@@ -17,9 +17,9 @@ import {
   occurrenceAt,
   occurrencesOf,
   type Binding as SeedBinding,
-} from "@mochi/compiler/query";
-import type { Location, Span } from "@mochi/compiler/span";
-import { parseProgram } from "@mochi/compiler/syntax";
+} from "@mochi-lang/compiler/query";
+import type { Location, Span } from "@mochi-lang/compiler/span";
+import { parseProgram } from "@mochi-lang/compiler/syntax";
 
 export type SymbolSpace = CompilerSymOccurrence["space"];
 

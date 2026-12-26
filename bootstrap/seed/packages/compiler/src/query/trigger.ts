@@ -15,7 +15,7 @@ export type AttrTrigger =
   | { _tag: "AttrName"; tag: string; prefix: string; tagStart: number }
   | { _tag: "AttrValue"; tag: string; attr: string; prefix: string; tagStart: number };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -34,7 +34,7 @@ import {
   _keyOf,
   _tuple,
   eq,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 export const AttrName = _curry(3, (tag, prefix, tagStart) => ({
   _tag: "AttrName",

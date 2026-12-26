@@ -1,5 +1,5 @@
 // An array with a size, for the uniforms of a shader (ADR 0282).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   dts,
   errorOf,

@@ -1,6 +1,6 @@
 // The functions of `mochi:gpu` on the CPU (ADR 0283), with values from the GLSL ES 3.00
 // specification. `gpu.spec.ts` has the types, the errors and wasm.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   atan,
   clamp,

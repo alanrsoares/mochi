@@ -1,6 +1,6 @@
 // Task cancellation (ADR 0155). A test here needs a host `AbortSignal`.
 import { expect, test } from "bun:test";
-import { compileAndEval as run, typeOf } from "@mochi/test-support";
+import { compileAndEval as run, typeOf } from "@mochi-lang/test-support";
 
 test("Task.race aborts the losers' signal; Task.runWith threads the caller's", async () => {
   const mk = run('let build = (ext) => Task.race([Task.delay(5, "fast"), ext])', "build") as (

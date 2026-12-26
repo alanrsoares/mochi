@@ -1,4 +1,4 @@
-import { assertEq, ok, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import * as Ast from "../../ast/ast.mochi"
 import { lex } from "../../lexer/lexer.mochi"
 import { parse, parseWith } from "../../parser/parser.mochi"

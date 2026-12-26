@@ -1,4 +1,4 @@
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -16,7 +16,7 @@ import {
   floor,
   max,
   min,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 const at: <A>(xs: A[], i: number, fallback: A) => A = _curry(
   3,

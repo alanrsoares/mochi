@@ -1,7 +1,7 @@
 /// Letters for the label shader: a picture of a text that holds, for each pixel, the
 /// distance to the edge of a letter.
-import * as Canvas from "@mochi/web/canvas"
-import { Cell, cell, change } from "@mochi/web/cell"
+import * as Canvas from "@mochi-lang/web/canvas"
+import { Cell, cell, change } from "@mochi-lang/web/cell"
 
 let font = "800 96px ui-rounded, \"Arial Rounded MT Bold\", Outfit, system-ui, sans-serif"
 

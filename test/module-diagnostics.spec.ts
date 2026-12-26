@@ -2,9 +2,9 @@
 // NOT report "unknown constructor" (the bug), and cross-module exhaustiveness
 // must be real. The dep is served from an in-memory map, so no disk is touched.
 import { expect, test } from "bun:test";
-import { diagnostics, moduleDiagnostics } from "@mochi/dx/diagnostics";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
-import { memRead } from "@mochi/test-support";
+import { diagnostics, moduleDiagnostics } from "@mochi-lang/dx/diagnostics";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
+import { memRead } from "@mochi-lang/test-support";
 
 const DEP = "/proj/ast.mochi";
 const ENTRY = "/proj/main.mochi";
@@ -95,15 +95,15 @@ test("without plugins, the same tw.* JSX usage is today's blind spot (no diagnos
 });
 
 // Tracer #51: bare package import must resolve via Node exports so LSP can
-// load `@mochi/plugin-preact/hooks` and run `preactPlugin.inferCall`.
+// load `@mochi-lang/plugin-preact/hooks` and run `preactPlugin.inferCall`.
 test("package import of plugin-preact hooks + plugin surfaces useState misuse", async () => {
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  const { preactPlugin } = await import("@mochi/plugin-preact");
+  const { preactPlugin } = await import("@mochi-lang/plugin-preact");
   // Real monorepo path so createRequire walks to workspace node_modules.
   const entry = resolve(import.meta.dir, "../apps/docs/src/components/ColorSchemeToggle.mochi");
   const src = `
-import { useState } from "@mochi/plugin-preact/hooks"
+import { useState } from "@mochi-lang/plugin-preact/hooks"
 let bad = _ =>
   let (n, setN) = useState(0) in
   let _ = setN("oops") in n
@@ -117,10 +117,10 @@ let bad = _ =>
 test("same package import without preactPlugin leaves useRef unpinned", async () => {
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  const { preactPlugin } = await import("@mochi/plugin-preact");
+  const { preactPlugin } = await import("@mochi-lang/plugin-preact");
   const entry = resolve(import.meta.dir, "../apps/docs/src/components/ColorSchemeToggle.mochi");
   const src = `
-import { useRef } from "@mochi/plugin-preact/hooks"
+import { useRef } from "@mochi-lang/plugin-preact/hooks"
 let bad = _ =>
   let r = useRef(0) in
   eq(r.current, "x")
@@ -134,11 +134,11 @@ let bad = _ =>
   expect(withPlugin.some((d) => d.message.startsWith("type:"))).toBe(true);
   expect(without.every((d) => !d.message.startsWith("type:"))).toBe(true);
 });
-test("resolveImport maps @mochi/plugin-preact/hooks via package exports", async () => {
+test("resolveImport maps @mochi-lang/plugin-preact/hooks via package exports", async () => {
   const { resolve } = await import("node:path");
-  const { resolveImport } = await import("@mochi/compiler/graph");
+  const { resolveImport } = await import("@mochi-lang/compiler/graph");
   const importer = resolve(import.meta.dir, "../apps/docs/src/components/ColorSchemeToggle.mochi");
-  const hit = await resolveImport(importer, "@mochi/plugin-preact/hooks");
+  const hit = await resolveImport(importer, "@mochi-lang/plugin-preact/hooks");
   expect(hit.endsWith("packages/plugin-preact/hooks.mochi")).toBe(true);
 });
 
@@ -186,7 +186,7 @@ test("the snake container compiles clean across the whole re-reduced surface", a
 test("the snake game compiles clean with its re-reduced store", async () => {
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  const { reReducedPlugin } = await import("@mochi/plugin-re-reduced");
+  const { reReducedPlugin } = await import("@mochi-lang/plugin-re-reduced");
   const entry = resolve(import.meta.dir, "../examples/snake/src/main.mochi");
   const src = await readFile(entry, "utf8");
   const diags = await moduleDiagnostics(entry, src, (p) => readFile(p, "utf8"), {

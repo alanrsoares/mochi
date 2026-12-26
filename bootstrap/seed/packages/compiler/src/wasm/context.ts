@@ -124,7 +124,7 @@ export type WasmGen = { code: number[]; rep: WasmRep; extra: WasmRep[] };
 export type WasmSeq = { codes: number[][]; reps: WasmRep[]; extra: WasmRep[] };
 export type WasmInline = { _tag: "InlineOp"; op: string } | { _tag: "InlineCall"; to: string };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -153,7 +153,7 @@ import {
   concat,
   eq,
   length,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { spanKey } from "../ast/spans";

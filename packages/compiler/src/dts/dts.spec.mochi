@@ -1,4 +1,4 @@
-import { assertEq, ok, test } from "@mochi/test"
+import { assertEq, ok, test } from "@mochi-lang/test"
 import { emitDtsTextWith } from "./dts.mochi"
 import { defaultOpts } from "../compile/compile.mochi"
 
@@ -7,7 +7,7 @@ test("host declaration spellings preserve JSX values", () =>
     Ok("export declare const app: import(\"host\").Node;\n"),
     emitDtsTextWith(
       "let app = <div />",
-      "@mochi/runtime",
+      "@mochi-lang/runtime",
       { ...defaultOpts, dtsTypeNames: #{ "VNode": "import(\"host\").Node" } }
     )
   ))
@@ -15,10 +15,10 @@ test("host declaration spellings preserve JSX values", () =>
 test("unconfigured JSX declarations retain their host-independent fallback", () =>
   assertEq(
     Ok("export declare const app: any;\n"),
-    emitDtsTextWith("let app = <div />", "@mochi/runtime", defaultOpts)
+    emitDtsTextWith("let app = <div />", "@mochi-lang/runtime", defaultOpts)
   ))
 
-test("an equality obligation is a doc line on the export (ADR 0138)", () => switch emitDtsTextWith("let same = (x, y) => x == y", "@mochi/runtime", defaultOpts) {
+test("an equality obligation is a doc line on the export (ADR 0138)", () => switch emitDtsTextWith("let same = (x, y) => x == y", "@mochi-lang/runtime", defaultOpts) {
   | Ok(text) => (text
       |> Str.contains(
         "@requires Eq <A>"

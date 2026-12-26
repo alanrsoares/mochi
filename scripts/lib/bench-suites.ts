@@ -11,11 +11,11 @@ import {
   compileTsSync,
   emitDtsSyncWith,
   inferTypesSync,
-} from "@mochi/compiler/compile/sync";
-import { defaultOptions } from "@mochi/compiler/extensions";
-import { loadGraph } from "@mochi/compiler/graph";
-import { buildModulesTsWith, compileGraph } from "@mochi/compiler/module";
-import { format } from "@mochi/dx/format";
+} from "@mochi-lang/compiler/compile/sync";
+import { defaultOptions } from "@mochi-lang/compiler/extensions";
+import { loadGraph } from "@mochi-lang/compiler/graph";
+import { buildModulesTsWith, compileGraph } from "@mochi-lang/compiler/module";
+import { format } from "@mochi-lang/dx/format";
 import { jsCases } from "./bench-js";
 import { wasmAstCases } from "./bench-wasm";
 import { vendorPluginsFor } from "./plugins";
@@ -97,7 +97,7 @@ const SINGLE_FILES = ["examples/example.mochi", "packages/compiler/src/infer/scc
 const singleCases = (root: string, rel: string): BenchCase[] => {
   const src = readFileSync(join(root, rel), "utf8");
   const lines = `${src.split("\n").length} lines`;
-  const runtime = "@mochi/compiler/runtime";
+  const runtime = "@mochi-lang/compiler/runtime";
   const passes: Record<string, () => unknown> = {
     "compile-js": () => expectOk(compileSync(src), "compile-js"),
     "compile-ts": () => expectOk(compileTsSync(src, runtime), "compile-ts"),
@@ -121,7 +121,7 @@ export const SUITES: Record<string, BenchSuite> = {
     cases: async () => jsCases(),
   },
   fmt: {
-    describe: "format three files of different sizes through @mochi/dx/format",
+    describe: "format three files of different sizes through @mochi-lang/dx/format",
     cases: async (root) => FORMAT_FILES.map((rel) => fmtCase(root, rel)),
   },
   "fmt:repo": {
@@ -154,7 +154,7 @@ export const SUITES: Record<string, BenchSuite> = {
         name: "compile: build ts",
         run: () =>
           expectOk(
-            buildModulesTsWith(join(root, DRIVER), "@mochi/compiler/runtime", defaultOptions),
+            buildModulesTsWith(join(root, DRIVER), "@mochi-lang/compiler/runtime", defaultOptions),
             "build ts",
           ),
       },

@@ -1,7 +1,7 @@
 import type { Ctor, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -34,7 +34,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Gen from "./gen-ctx";

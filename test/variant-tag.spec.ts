@@ -5,9 +5,9 @@ import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { codegenTs, compile, emitDts } from "@mochi/compiler";
-import { format } from "@mochi/dx/format";
-import { compileAndEval, repoRoot } from "@mochi/test-support";
+import { codegenTs, compile, emitDts } from "@mochi-lang/compiler";
+import { format } from "@mochi-lang/dx/format";
+import { compileAndEval, repoRoot } from "@mochi-lang/test-support";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 
 const root = repoRoot(import.meta.url);

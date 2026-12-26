@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { moduleTypeDefinitionAt, typeDefinitionAt } from "@mochi/dx/nav";
-import { pos } from "@mochi/test-support";
+import { moduleTypeDefinitionAt, typeDefinitionAt } from "@mochi-lang/dx/nav";
+import { pos } from "@mochi-lang/test-support";
 
 /** Offset of the `n`th occurrence of whole-word-ish `name` (simple scan). */
 test("typeDefinitionAt on a variant value jumps to the type decl", () => {

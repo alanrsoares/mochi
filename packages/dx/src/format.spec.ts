@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import { lex, parse } from "@mochi/compiler/syntax";
-import { formatSrc as fmt } from "@mochi/test-support/format";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import { lex, parse } from "@mochi-lang/compiler/syntax";
+import { formatSrc as fmt } from "@mochi-lang/test-support/format";
 import type { Result } from "@onrails/result";
 import { unwrapOk } from "@onrails/result";
 import { format } from "./format";

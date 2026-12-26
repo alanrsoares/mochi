@@ -14,8 +14,8 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defaultOptions, emitDtsForFileWith } from "@mochi/compiler/module";
-import { preactDtsTypeNames } from "@mochi/plugin-preact";
+import { defaultOptions, emitDtsForFileWith } from "@mochi-lang/compiler/module";
+import { preactDtsTypeNames } from "@mochi-lang/plugin-preact";
 import { repoPath, vendorPluginsFor } from "./lib";
 
 const args = process.argv.slice(2);
@@ -53,7 +53,7 @@ for (const file of files) {
   const plugins = vendorPluginsFor(targetRoot);
   // Graph-aware: a module importing a sibling needs that sibling's schemes, which
   // single-file `emitDts` reports as unbound.
-  const r = emitDtsForFileWith(file, "@mochi/runtime", {
+  const r = emitDtsForFileWith(file, "@mochi-lang/runtime", {
     ...defaultOptions,
     plugins,
     dtsTypeNames: preactDtsTypeNames,

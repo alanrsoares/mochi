@@ -175,7 +175,7 @@ let logo = "${baseUrl}logo.svg"
 
 ## React and Preact
 
-Hooks are externs too. The repository has them ready in `@mochi/plugin-preact/hooks`, and [the site you are reading](https://github.com/alanrsoares/mochi/tree/main/apps/docs/src/components) uses them.
+Hooks are externs too. The repository has them ready in `@mochi-lang/plugin-preact/hooks`, and [the site you are reading](https://github.com/alanrsoares/mochi/tree/main/apps/docs/src/components) uses them.
 
 ## Let a coding agent write it
 

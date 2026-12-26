@@ -23,7 +23,7 @@ export type FormatHooks = {
   layout: ((a: Expr, b: FormatApi) => Option<Doc>)[];
 };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Layout from "../doc/doc";

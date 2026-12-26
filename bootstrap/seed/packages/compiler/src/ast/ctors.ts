@@ -3,7 +3,7 @@ import type { Ctor, CtorField, Span, Stmt, TypeExpr } from "./ast";
 export type CtorInfo = { owner: string; arity: number };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -48,7 +48,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 

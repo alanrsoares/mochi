@@ -1,6 +1,6 @@
 // `+`, `-`, `*` and `/` on vectors (ADR 0281), and swizzles (ADR 0282). The conformance case `runtime-vectors`
 // has the values on each backend.
-import { assertEq, check, float, pair, test, testEach } from "@mochi/test"
+import { assertEq, check, float, pair, test, testEach } from "@mochi-lang/test"
 import { errorOf, js, typeOf } from "./support.mochi"
 
 type Vec3 = { x: number, y: number, z: number }

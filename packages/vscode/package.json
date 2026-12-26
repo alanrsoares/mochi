@@ -1,5 +1,5 @@
 {
-  "name": "@mochi/vscode",
+  "name": "@mochi-lang/vscode",
   "displayName": "mochi",
   "description": "Syntax highlighting for the mochi language (.mochi)",
   "version": "0.0.1",
@@ -16,7 +16,7 @@
     "qa": "bun check"
   },
   "dependencies": {
-    "@mochi/lsp": "workspace:*"
+    "@mochi-lang/lsp": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",

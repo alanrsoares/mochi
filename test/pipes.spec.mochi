@@ -1,5 +1,5 @@
 // `->` fast pipe (ADR 0073), operator sections, and `&&` / `||` (ADR 0161).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   errorSpan,

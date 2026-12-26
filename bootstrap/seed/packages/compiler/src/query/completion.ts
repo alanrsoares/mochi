@@ -8,7 +8,7 @@ import type { AttrTrigger } from "./trigger";
  */
 export type CompletionItem = { label: string; kind: string; detail?: string };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -28,7 +28,7 @@ import {
   filter,
   identity,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { attrKindType } from "../extensions/plugins/jsx";

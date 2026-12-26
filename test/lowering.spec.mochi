@@ -1,6 +1,6 @@
 // The exact JS for each form of the language, without its prelude, and the
 // prelude helpers that standalone output brings.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   errorsOf,

@@ -2,8 +2,12 @@
 
 // The preview of the program. Its host element stays on the page, because the program draws
 // into it and not Preact.
-import { hookDeps2, useLayoutEffect, useRef } from "@mochi/plugin-preact/hooks"
-import { refElement } from "@mochi/web/dom"
+import {
+  hookDeps2,
+  useLayoutEffect,
+  useRef
+} from "@mochi-lang/plugin-preact/hooks"
+import { refElement } from "@mochi-lang/web/dom"
 import { markedRun } from "../lib/playground/session"
 
 /// `js` is "" when there is nothing to show, and `note` tells why.

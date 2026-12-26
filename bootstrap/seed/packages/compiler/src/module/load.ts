@@ -23,7 +23,7 @@ export type MErr = {
 };
 export type Acc = { state: Map<string, string>; order: Loaded[] };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -61,7 +61,7 @@ import {
   _tuple,
   eq,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { isHostFile } from "../ast/externs";

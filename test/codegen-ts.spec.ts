@@ -1,6 +1,6 @@
 // TypeScript backend (ADR 0026) — typed `.ts` emission.
 import { expect, test } from "bun:test";
-import { codegenTs } from "@mochi/compiler";
+import { codegenTs } from "@mochi-lang/compiler";
 import { unwrapOk } from "@onrails/result";
 
 const ts = (src: string): string => unwrapOk(codegenTs(src)).trim();
@@ -133,7 +133,7 @@ test("pattern-only local ctors omit factories but keep the union", () => {
 
 test("runtime builtins are imported from the typed runtime, not inlined", () => {
   const out = ts("let wrap = x => mod(x, 2)");
-  expect(out).toContain('import { _curry, mod } from "@mochi/runtime";');
+  expect(out).toContain('import { _curry, mod } from "@mochi-lang/runtime";');
   expect(out).not.toContain("const mod = _curry"); // no inlined preamble
 });
 
@@ -147,7 +147,7 @@ test("runtime-equivalent numeric calls re-fold to TS operators", () => {
 test("structural equality remains a runtime call", () => {
   const out = ts("let same = (a, b) => eq(a, b)");
   expect(out).toContain("eq(a, b)");
-  expect(out).toContain('import { _curry, _keyOf, eq } from "@mochi/runtime";');
+  expect(out).toContain('import { _curry, _keyOf, eq } from "@mochi-lang/runtime";');
 });
 
 // ADR 0115: only where structural `eq` and `===` agree exactly.
@@ -160,7 +160,7 @@ test.each([
 ])("exact comparison %p emits as an operator", (src, out) => {
   const emitted = ts(src);
   expect(emitted).toContain(out);
-  expect(emitted).not.toMatch(/import \{[^}]*\b(eq|not)\b[^}]*\} from "@mochi\/runtime"/);
+  expect(emitted).not.toMatch(/import \{[^}]*\b(eq|not)\b[^}]*\} from "@mochi-lang\/runtime"/);
 });
 
 // An operator is the prelude's, even where the module rebinds its name

@@ -4,7 +4,7 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
 import type { GenOpts } from "./gen-opts";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   _Array_append,
@@ -32,7 +32,7 @@ import {
   eq,
   filter,
   length,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { children, stmtExprs } from "../ast/walk";

@@ -5,7 +5,7 @@ import type { Expr, Name, Stmt } from "../ast/ast";
  */
 export type FmtNames = { arities: Map<string, number>; bound: Set<string> };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -43,7 +43,7 @@ import {
   length,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { localBinderNames, splitParams } from "../ast/names";

@@ -1,5 +1,5 @@
 // A record type without a name (ADR 0275).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   dts,
   errorOf,

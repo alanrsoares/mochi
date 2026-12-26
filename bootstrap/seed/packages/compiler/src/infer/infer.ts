@@ -9,7 +9,7 @@ import type { HookErr, HostPlugin, InferApi, TsApi } from "../extensions/plugin"
 import type { Ctx } from "./infer-ctx";
 import type { ModuleImports } from "./initial-env";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -50,7 +50,7 @@ import {
   filter,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { resolvePluginsDefault } from "../extensions/extensions";

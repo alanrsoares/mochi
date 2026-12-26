@@ -20,7 +20,7 @@ import type { WasmBnd, WasmGiven, WasmJsClo } from "./boundary";
 import type { LiftItem } from "./lift";
 import type { WasmStub } from "./closures";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -90,7 +90,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { children, interpExprs } from "../ast/walk";

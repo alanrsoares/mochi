@@ -23,10 +23,10 @@ bun run mochi build --emit=wasm --watch app.mochi     # builds again after each 
 bun run mochi build --emit=wasm --portable lib.mochi  # also for a host with no JS
 ```
 
-A JS host makes the imports with `@mochi/compiler/wasm/host`:
+A JS host makes the imports with `@mochi-lang/compiler/wasm/host`:
 
 ```ts
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 const mod = wasmModule(await Bun.file("app.wasm").arrayBuffer());
 const { label } = new WebAssembly.Instance(mod, wasmImports(mod)).exports as {
@@ -35,7 +35,7 @@ const { label } = new WebAssembly.Instance(mod, wasmImports(mod)).exports as {
 label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
 ```
 
-With `@mochi/vite-plugin`, `import init from "./app.mochi?wasm"` does both steps:
+With `@mochi-lang/vite-plugin`, `import init from "./app.mochi?wasm"` does both steps:
 `await init(imports)` is the `WebAssembly.Instance`
 ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)).
 

@@ -4,7 +4,7 @@
 // crossfades on the right. Copy lives in `lib/about-chapters.mochi`; the GSAP
 // ScrollTrigger choreography (plate swaps, beat reveals, reduced-motion
 // split) lives in `lib/about-scrolly-fx.mochi`. This file is layout only.
-import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
+import { useEffect, hookDeps0 } from "@mochi-lang/plugin-preact/hooks"
 
 import { aboutChapters, SPARK_TALK_URL } from "../lib/about-chapters"
 import { startAboutScrollFx } from "../lib/about-scrolly-fx"

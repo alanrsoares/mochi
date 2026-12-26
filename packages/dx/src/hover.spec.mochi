@@ -8,11 +8,11 @@ import {
   ok,
   pair,
   text
-} from "@mochi/test"
+} from "@mochi-lang/test"
 
 type HoverInfo = { code: string }
 
-extern hoverAt : string -> number -> Option<HoverInfo> = nullable "@mochi/dx/hover" "hoverAt"
+extern hoverAt : string -> number -> Option<HoverInfo> = nullable "@mochi-lang/dx/hover" "hoverAt"
 
 checkTimeout(15000, "hover answers for any source and offset", pair(
   text,

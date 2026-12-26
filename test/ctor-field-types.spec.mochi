@@ -1,5 +1,5 @@
 // A constructor field takes any type expression (ADR 0015).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { dts, errorOf, formatted, has, isFormatted } from "./support.mochi"
 
 type Pt = { x: number, y: number }

@@ -1,6 +1,6 @@
 // Which parentheses `mochi fmt` keeps. Dropping a pair must never move code
 // into or out of a `let` body, and a section already prints its own pair.
-import { ok, test, testEach } from "@mochi/test"
+import { ok, test, testEach } from "@mochi-lang/test"
 import { formatted, isFormatted } from "./support.mochi"
 
 testEach("a section keeps one pair", [

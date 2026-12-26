@@ -12,20 +12,20 @@
       "devDependencies": {
         "@biomejs/biome": "^2.5.15",
         "@codspeed/tinybench-plugin": "^5.7.1",
-        "@mochi/bun": "workspace:*",
-        "@mochi/cli": "workspace:*",
-        "@mochi/codemod": "workspace:*",
-        "@mochi/compiler": "workspace:*",
-        "@mochi/dx": "workspace:*",
-        "@mochi/json": "workspace:*",
-        "@mochi/lsp": "workspace:*",
-        "@mochi/plugin-preact": "workspace:*",
-        "@mochi/plugin-re-reduced": "workspace:*",
-        "@mochi/plugin-styled-cva": "workspace:*",
-        "@mochi/test": "workspace:*",
-        "@mochi/test-support": "workspace:*",
-        "@mochi/vite-plugin": "workspace:*",
-        "@mochi/web": "workspace:*",
+        "@mochi-lang/bun": "workspace:*",
+        "@mochi-lang/cli": "workspace:*",
+        "@mochi-lang/codemod": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/dx": "workspace:*",
+        "@mochi-lang/json": "workspace:*",
+        "@mochi-lang/lsp": "workspace:*",
+        "@mochi-lang/plugin-preact": "workspace:*",
+        "@mochi-lang/plugin-re-reduced": "workspace:*",
+        "@mochi-lang/plugin-styled-cva": "workspace:*",
+        "@mochi-lang/test": "workspace:*",
+        "@mochi-lang/test-support": "workspace:*",
+        "@mochi-lang/vite-plugin": "workspace:*",
+        "@mochi-lang/web": "workspace:*",
         "@types/bun": "latest",
         "esbuild": "^0.28.2",
         "fast-check": "^4.10.2",
@@ -38,21 +38,21 @@
       },
     },
     "apps/docs": {
-      "name": "@mochi/docs",
+      "name": "@mochi-lang/docs",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/bun": "workspace:*",
-        "@mochi/compiler": "workspace:*",
-        "@mochi/drizzle": "workspace:*",
-        "@mochi/dx": "workspace:*",
-        "@mochi/json": "workspace:*",
-        "@mochi/node": "workspace:*",
-        "@mochi/plugin-preact": "workspace:*",
-        "@mochi/plugin-re-reduced": "workspace:*",
-        "@mochi/plugin-styled-cva": "workspace:*",
-        "@mochi/query": "workspace:*",
-        "@mochi/vite-plugin": "workspace:*",
-        "@mochi/web": "workspace:*",
+        "@mochi-lang/bun": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/drizzle": "workspace:*",
+        "@mochi-lang/dx": "workspace:*",
+        "@mochi-lang/json": "workspace:*",
+        "@mochi-lang/node": "workspace:*",
+        "@mochi-lang/plugin-preact": "workspace:*",
+        "@mochi-lang/plugin-re-reduced": "workspace:*",
+        "@mochi-lang/plugin-styled-cva": "workspace:*",
+        "@mochi-lang/query": "workspace:*",
+        "@mochi-lang/vite-plugin": "workspace:*",
+        "@mochi-lang/web": "workspace:*",
         "@onrails/pattern": "^0.3.5",
         "@onrails/result": "^0.4.2",
         "@preact/signals": "^2.11.3",
@@ -64,7 +64,7 @@
         "prettier": "3",
       },
       "devDependencies": {
-        "@mochi/test-support": "workspace:*",
+        "@mochi-lang/test-support": "workspace:*",
         "@preact/preset-vite": "^2.10.6",
         "@tailwindcss/vite": "^4.3.3",
         "@types/bun": "latest",
@@ -76,72 +76,72 @@
       },
     },
     "examples/flappy-mochi": {
-      "name": "@mochi/example-flappy-mochi",
+      "name": "@mochi-lang/example-flappy-mochi",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/web": "workspace:*",
+        "@mochi-lang/web": "workspace:*",
       },
       "devDependencies": {
-        "@mochi/test": "workspace:*",
-        "@mochi/vite-plugin": "workspace:*",
+        "@mochi-lang/test": "workspace:*",
+        "@mochi-lang/vite-plugin": "workspace:*",
         "typescript": "catalog:",
         "vite": "catalog:",
       },
     },
     "examples/snake": {
-      "name": "@mochi/example-snake",
+      "name": "@mochi-lang/example-snake",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/plugin-re-reduced": "workspace:*",
-        "@mochi/web": "workspace:*",
+        "@mochi-lang/plugin-re-reduced": "workspace:*",
+        "@mochi-lang/web": "workspace:*",
         "@onrails/result": "^0.4.2",
         "@re-reduced/core": "^0.4.1",
       },
       "devDependencies": {
-        "@mochi/test": "workspace:*",
-        "@mochi/vite-plugin": "workspace:*",
+        "@mochi-lang/test": "workspace:*",
+        "@mochi-lang/vite-plugin": "workspace:*",
         "typescript": "catalog:",
         "vite": "catalog:",
       },
     },
     "packages/bun": {
-      "name": "@mochi/bun",
+      "name": "@mochi-lang/bun",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/json": "workspace:*",
-        "@mochi/query": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/json": "workspace:*",
+        "@mochi-lang/query": "workspace:*",
         "@onrails/result": "^0.4.2",
       },
     },
     "packages/cli": {
-      "name": "@mochi/cli",
+      "name": "@mochi-lang/cli",
       "version": "0.1.0",
       "bin": {
         "mochi": "./src/cli.ts",
       },
       "dependencies": {
         "@biomejs/biome": "^2.5.15",
-        "@mochi/codemod": "workspace:*",
-        "@mochi/compiler": "workspace:*",
-        "@mochi/dx": "workspace:*",
+        "@mochi-lang/codemod": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/dx": "workspace:*",
         "@onrails/pattern": "^0.3.5",
         "@onrails/result": "^0.4.2",
       },
     },
     "packages/codemod": {
-      "name": "@mochi/codemod",
+      "name": "@mochi-lang/codemod",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
         "@onrails/result": "^0.4.2",
       },
       "devDependencies": {
-        "@mochi/test-support": "workspace:*",
+        "@mochi-lang/test-support": "workspace:*",
       },
     },
     "packages/compiler": {
-      "name": "@mochi/compiler",
+      "name": "@mochi-lang/compiler",
       "version": "0.1.0",
       "dependencies": {
         "@onrails/maybe": "^0.2.5",
@@ -149,25 +149,25 @@
         "@onrails/result": "^0.4.2",
       },
       "devDependencies": {
-        "@mochi/test-support": "workspace:*",
+        "@mochi-lang/test-support": "workspace:*",
       },
     },
     "packages/drizzle": {
-      "name": "@mochi/drizzle",
+      "name": "@mochi-lang/drizzle",
       "version": "0.1.0",
       "bin": {
         "mochi-drizzle": "./src/cli.ts",
       },
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/dx": "workspace:*",
-        "@mochi/json": "workspace:*",
-        "@mochi/query": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/dx": "workspace:*",
+        "@mochi-lang/json": "workspace:*",
+        "@mochi-lang/query": "workspace:*",
         "@onrails/result": "^0.4.2",
       },
       "devDependencies": {
         "@electric-sql/pglite": "^0.6.4",
-        "@mochi/test": "workspace:*",
+        "@mochi-lang/test": "workspace:*",
         "drizzle-orm": "^0.45.4",
       },
       "peerDependencies": {
@@ -175,57 +175,59 @@
       },
     },
     "packages/dx": {
-      "name": "@mochi/dx",
+      "name": "@mochi-lang/dx",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
         "@onrails/maybe": "^0.2.5",
         "@onrails/result": "^0.4.2",
       },
       "devDependencies": {
-        "@mochi/test-support": "workspace:*",
+        "@mochi-lang/test-support": "workspace:*",
       },
     },
     "packages/json": {
-      "name": "@mochi/json",
+      "name": "@mochi-lang/json",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/test": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
         "@onrails/result": "^0.4.2",
+      },
+      "devDependencies": {
+        "@mochi-lang/test": "workspace:*",
       },
     },
     "packages/lsp": {
-      "name": "@mochi/lsp",
+      "name": "@mochi-lang/lsp",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/dx": "workspace:*",
-        "@mochi/runtime-components": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/dx": "workspace:*",
+        "@mochi-lang/runtime-components": "workspace:*",
         "@onrails/result": "^0.4.2",
         "vscode-languageserver": "^10.1.2",
         "vscode-languageserver-textdocument": "^1.0.15",
       },
     },
     "packages/node": {
-      "name": "@mochi/node",
+      "name": "@mochi-lang/node",
       "version": "0.1.0",
     },
     "packages/plugin-preact": {
-      "name": "@mochi/plugin-preact",
+      "name": "@mochi-lang/plugin-preact",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
       },
       "peerDependencies": {
         "preact": "^10.0.0 || ^11.0.0",
       },
     },
     "packages/plugin-re-reduced": {
-      "name": "@mochi/plugin-re-reduced",
+      "name": "@mochi-lang/plugin-re-reduced",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
       },
       "peerDependencies": {
         "@onrails/result": "^0.4.0",
@@ -234,10 +236,10 @@
       },
     },
     "packages/plugin-styled-cva": {
-      "name": "@mochi/plugin-styled-cva",
+      "name": "@mochi-lang/plugin-styled-cva",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
       },
       "peerDependencies": {
         "@onrails/result": "^0.4.0",
@@ -245,48 +247,48 @@
       },
     },
     "packages/query": {
-      "name": "@mochi/query",
+      "name": "@mochi-lang/query",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/json": "workspace:*",
+        "@mochi-lang/json": "workspace:*",
       },
       "devDependencies": {
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
       },
     },
     "packages/runtime-components": {
-      "name": "@mochi/runtime-components",
+      "name": "@mochi-lang/runtime-components",
       "version": "0.1.0",
       "dependencies": {
         "@onrails/result": "^0.4.2",
       },
     },
     "packages/test": {
-      "name": "@mochi/test",
+      "name": "@mochi-lang/test",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/bun": "workspace:*",
-        "@mochi/compiler": "workspace:*",
+        "@mochi-lang/bun": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
         "@onrails/result": "^0.4.2",
         "fast-check": "^4.10.2",
       },
     },
     "packages/test-support": {
-      "name": "@mochi/test-support",
+      "name": "@mochi-lang/test-support",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/dx": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/dx": "workspace:*",
         "@onrails/pattern": "^0.3.5",
         "@onrails/result": "^0.4.2",
       },
     },
     "packages/vite-plugin": {
-      "name": "@mochi/vite-plugin",
+      "name": "@mochi-lang/vite-plugin",
       "version": "0.1.0",
       "dependencies": {
-        "@mochi/compiler": "workspace:*",
-        "@mochi/runtime-components": "workspace:*",
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/runtime-components": "workspace:*",
         "@onrails/result": "^0.4.2",
       },
       "devDependencies": {
@@ -297,10 +299,10 @@
       },
     },
     "packages/vscode": {
-      "name": "@mochi/vscode",
+      "name": "@mochi-lang/vscode",
       "version": "0.0.1",
       "dependencies": {
-        "@mochi/lsp": "workspace:*",
+        "@mochi-lang/lsp": "workspace:*",
       },
       "devDependencies": {
         "@types/node": "^26.6.4",
@@ -309,7 +311,7 @@
       },
     },
     "packages/web": {
-      "name": "@mochi/web",
+      "name": "@mochi-lang/web",
       "version": "0.1.0",
     },
   },
@@ -516,49 +518,49 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.9", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.0.3", "@jridgewell/sourcemap-codec": "^1.4.10" } }, "sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ=="],
 
-    "@mochi/bun": ["@mochi/bun@workspace:packages/bun"],
+    "@mochi-lang/bun": ["@mochi-lang/bun@workspace:packages/bun"],
 
-    "@mochi/cli": ["@mochi/cli@workspace:packages/cli"],
+    "@mochi-lang/cli": ["@mochi-lang/cli@workspace:packages/cli"],
 
-    "@mochi/codemod": ["@mochi/codemod@workspace:packages/codemod"],
+    "@mochi-lang/codemod": ["@mochi-lang/codemod@workspace:packages/codemod"],
 
-    "@mochi/compiler": ["@mochi/compiler@workspace:packages/compiler"],
+    "@mochi-lang/compiler": ["@mochi-lang/compiler@workspace:packages/compiler"],
 
-    "@mochi/docs": ["@mochi/docs@workspace:apps/docs"],
+    "@mochi-lang/docs": ["@mochi-lang/docs@workspace:apps/docs"],
 
-    "@mochi/drizzle": ["@mochi/drizzle@workspace:packages/drizzle"],
+    "@mochi-lang/drizzle": ["@mochi-lang/drizzle@workspace:packages/drizzle"],
 
-    "@mochi/dx": ["@mochi/dx@workspace:packages/dx"],
+    "@mochi-lang/dx": ["@mochi-lang/dx@workspace:packages/dx"],
 
-    "@mochi/example-flappy-mochi": ["@mochi/example-flappy-mochi@workspace:examples/flappy-mochi"],
+    "@mochi-lang/example-flappy-mochi": ["@mochi-lang/example-flappy-mochi@workspace:examples/flappy-mochi"],
 
-    "@mochi/example-snake": ["@mochi/example-snake@workspace:examples/snake"],
+    "@mochi-lang/example-snake": ["@mochi-lang/example-snake@workspace:examples/snake"],
 
-    "@mochi/json": ["@mochi/json@workspace:packages/json"],
+    "@mochi-lang/json": ["@mochi-lang/json@workspace:packages/json"],
 
-    "@mochi/lsp": ["@mochi/lsp@workspace:packages/lsp"],
+    "@mochi-lang/lsp": ["@mochi-lang/lsp@workspace:packages/lsp"],
 
-    "@mochi/node": ["@mochi/node@workspace:packages/node"],
+    "@mochi-lang/node": ["@mochi-lang/node@workspace:packages/node"],
 
-    "@mochi/plugin-preact": ["@mochi/plugin-preact@workspace:packages/plugin-preact"],
+    "@mochi-lang/plugin-preact": ["@mochi-lang/plugin-preact@workspace:packages/plugin-preact"],
 
-    "@mochi/plugin-re-reduced": ["@mochi/plugin-re-reduced@workspace:packages/plugin-re-reduced"],
+    "@mochi-lang/plugin-re-reduced": ["@mochi-lang/plugin-re-reduced@workspace:packages/plugin-re-reduced"],
 
-    "@mochi/plugin-styled-cva": ["@mochi/plugin-styled-cva@workspace:packages/plugin-styled-cva"],
+    "@mochi-lang/plugin-styled-cva": ["@mochi-lang/plugin-styled-cva@workspace:packages/plugin-styled-cva"],
 
-    "@mochi/query": ["@mochi/query@workspace:packages/query"],
+    "@mochi-lang/query": ["@mochi-lang/query@workspace:packages/query"],
 
-    "@mochi/runtime-components": ["@mochi/runtime-components@workspace:packages/runtime-components"],
+    "@mochi-lang/runtime-components": ["@mochi-lang/runtime-components@workspace:packages/runtime-components"],
 
-    "@mochi/test": ["@mochi/test@workspace:packages/test"],
+    "@mochi-lang/test": ["@mochi-lang/test@workspace:packages/test"],
 
-    "@mochi/test-support": ["@mochi/test-support@workspace:packages/test-support"],
+    "@mochi-lang/test-support": ["@mochi-lang/test-support@workspace:packages/test-support"],
 
-    "@mochi/vite-plugin": ["@mochi/vite-plugin@workspace:packages/vite-plugin"],
+    "@mochi-lang/vite-plugin": ["@mochi-lang/vite-plugin@workspace:packages/vite-plugin"],
 
-    "@mochi/vscode": ["@mochi/vscode@workspace:packages/vscode"],
+    "@mochi-lang/vscode": ["@mochi-lang/vscode@workspace:packages/vscode"],
 
-    "@mochi/web": ["@mochi/web@workspace:packages/web"],
+    "@mochi-lang/web": ["@mochi-lang/web@workspace:packages/web"],
 
     "@onrails/maybe": ["@onrails/maybe@0.2.5", "", { "peerDependencies": { "@onrails/result": "^0.4.0" }, "optionalPeers": ["@onrails/result"] }, "sha512-9WjETUbq+vm3P2A9M389Gt29d2a3IJEClyYDyRWJ0gwCxVGQOqK9qDN8KQmVc1nTIhK7aCNicByjnZu1gWIlsg=="],
 
@@ -1018,7 +1020,7 @@
 
     "@jridgewell/remapping/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@mochi/docs/@types/bun": ["@types/bun@1.4.2", "", { "dependencies": { "bun-types": "1.4.2" } }, "sha512-GimotNn7+ZV0uVArItBbriZsR1oNf0+WTzPkdcFrzShI7k2norL0uzEaJT8T33dWr7O/c9ZDuAFQrctKCi72oQ=="],
+    "@mochi-lang/docs/@types/bun": ["@types/bun@1.4.2", "", { "dependencies": { "bun-types": "1.4.2" } }, "sha512-GimotNn7+ZV0uVArItBbriZsR1oNf0+WTzPkdcFrzShI7k2norL0uzEaJT8T33dWr7O/c9ZDuAFQrctKCi72oQ=="],
 
     "@prefresh/vite/@rollup/pluginutils": ["@rollup/pluginutils@4.2.1", "", { "dependencies": { "estree-walker": "^2.0.1", "picomatch": "^2.2.2" } }, "sha512-iKnFXr7NkdZAIHiIWE+BX5ULi/ucVFYWD6TbAV+rZctiRTY2PL6tsIKhoIOaoskiWAkgu+VsbXgUVDNLHf+InQ=="],
 
@@ -1042,7 +1044,7 @@
 
     "vite-prerender-plugin/stack-trace": ["stack-trace@1.0.0", "", {}, "sha512-H6D7134xi6qONvh7ZHKgviXf+rd3vhGBSvebPZCaUkd8zvQ+7PtDw6CljPTe4cXWNf2IKZGNqw6VJXSb9IgBpA=="],
 
-    "@mochi/docs/@types/bun/bun-types": ["bun-types@1.4.2", "", { "dependencies": { "@types/node": "*" } }, "sha512-bxV1FgK7yBIzjRe5zBozIM4Bem11ZJcCXSrjWRG3YWLt8yFDePu4cLjpebO8OvPeIE9trbyPF4fuj3Cia4Fj3w=="],
+    "@mochi-lang/docs/@types/bun/bun-types": ["bun-types@1.4.2", "", { "dependencies": { "@types/node": "*" } }, "sha512-bxV1FgK7yBIzjRe5zBozIM4Bem11ZJcCXSrjWRG3YWLt8yFDePu4cLjpebO8OvPeIE9trbyPF4fuj3Cia4Fj3w=="],
 
     "@prefresh/vite/@rollup/pluginutils/picomatch": ["picomatch@2.3.2", "", {}, "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA=="],
 

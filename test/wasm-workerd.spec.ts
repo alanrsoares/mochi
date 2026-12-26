@@ -2,9 +2,9 @@
 // `workerd`, the way a Worker loads them — a precompiled module from a module
 // import, no run-time compile — and compute what the JS backend computes.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { wasmImportsSource } from "@mochi/compiler/wasm/host";
-import { compileAndEval } from "@mochi/test-support";
+import { compileWasmSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { wasmImportsSource } from "@mochi-lang/compiler/wasm/host";
+import { compileAndEval } from "@mochi-lang/test-support";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 type NumFn = (...args: number[]) => number;

@@ -1,1 +1,18 @@
-{"name":"@mochi/json","version":"0.1.0","private":true,"type":"module","exports":{".":"./json.mochi","./runtime":"./src/runtime.ts"},"dependencies":{"@mochi/compiler":"workspace:*","@mochi/test":"workspace:*","@onrails/result":"^0.4.2"}}
+{
+  "name": "@mochi-lang/json",
+  "version": "0.1.0",
+  "description": "JSON values for Mochi.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./json.mochi",
+    "./runtime": "./src/runtime.ts"
+  },
+  "dependencies": {
+    "@mochi-lang/compiler": "workspace:*",
+    "@onrails/result": "^0.4.2"
+  },
+  "devDependencies": {
+    "@mochi-lang/test": "workspace:*"
+  }
+}

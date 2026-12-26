@@ -3,7 +3,7 @@ import type { PErr } from "../parser/cursor";
 
 export type LoopFrame = { arity: number; names: Set<string> };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -41,7 +41,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { checkErr } from "../ast/ctors";

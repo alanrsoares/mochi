@@ -2,8 +2,8 @@
 // compile options, and editor navigation. `operator-shadowing.spec.mochi`
 // covers the values and the emitted code.
 import { expect, test } from "bun:test";
-import { compileSyncWith } from "@mochi/compiler/compile/sync";
-import { compileAndEval, compileJs } from "@mochi/test-support";
+import { compileSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { compileAndEval, compileJs } from "@mochi-lang/test-support";
 import { unwrapErr, unwrapOk } from "@onrails/result";
 
 type EvalOpts = { runtime: boolean };
@@ -20,7 +20,7 @@ test("with `runtime: false` an unrelated param named `mod` keeps the caller's he
 });
 
 test("go-to-definition on an operator reaches the prelude, not a user binding", async () => {
-  const { definitionAt } = await import("@mochi/dx/nav");
+  const { definitionAt } = await import("@mochi-lang/dx/nav");
   const plain = "let n = 1 + 2";
   const def = definitionAt(plain, plain.indexOf("+"));
   expect(def).not.toBeNull();

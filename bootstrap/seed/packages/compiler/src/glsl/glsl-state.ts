@@ -52,7 +52,7 @@ export type GlslState = {
   lines: string[];
 };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -98,7 +98,7 @@ import {
   add,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { isGlslName, fieldName, freshName, glslWords } from "./glsl-names";

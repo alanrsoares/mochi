@@ -3,7 +3,7 @@
 // printer, draw both again before you accept another text.
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { buildGlslWith } from "@mochi/compiler/module";
+import { buildGlslWith } from "@mochi-lang/compiler/module";
 
 const LANTERN = `${import.meta.dir}/fixtures/lantern`;
 const opts = {

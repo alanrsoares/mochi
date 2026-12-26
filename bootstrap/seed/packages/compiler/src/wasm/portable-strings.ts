@@ -1,6 +1,6 @@
 import type { WasmRep } from "./code";
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -13,7 +13,7 @@ import {
   concat as _op_concat,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { section } from "./binary";
 import {

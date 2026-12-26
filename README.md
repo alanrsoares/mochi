@@ -201,7 +201,7 @@ real programs — a CLI, Game of Life, Snake, async, multi-file module graphs.
   ([setup](docs/tooling.md#mochi-in-a-bun-typescript-codebase)).
 - **Vite plugin** for `.mochi` files in an app.
 
-The `@mochi/*` packages are not on npm yet, so the Bun preload, the Vite plugin and the
+The `@mochi-lang/*` packages are not on npm yet, so the Bun preload, the Vite plugin and the
 vendor plugins work only for apps inside this repo's workspace, such as
 [`apps/docs`](apps/docs), [`examples/snake`](examples/snake) and
 [`examples/flappy-mochi`](examples/flappy-mochi).

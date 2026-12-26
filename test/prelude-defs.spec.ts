@@ -11,8 +11,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { preludeJsDefs, runtimeDeps } from "@mochi/compiler/prelude";
-import { repoRoot } from "@mochi/test-support";
+import { preludeJsDefs, runtimeDeps } from "@mochi-lang/compiler/prelude";
+import { repoRoot } from "@mochi-lang/test-support";
 import {
   buildDefsSource,
   DEFS_PATH,

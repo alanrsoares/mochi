@@ -28,7 +28,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { buildModulesWith } from "@mochi/compiler/module";
+import { buildModulesWith } from "@mochi-lang/compiler/module";
 import { repoRoot } from "./repo.ts";
 
 const root = repoRoot(import.meta.url);

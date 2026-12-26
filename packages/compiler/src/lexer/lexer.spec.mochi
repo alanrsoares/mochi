@@ -8,7 +8,7 @@ import {
   oneof,
   test,
   testEach
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import { lex, TEof, TId, TNum } from "./lexer.mochi"
 
 testEach("lex token count", [

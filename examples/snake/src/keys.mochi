@@ -1,5 +1,5 @@
 /// What the player can ask for, from a key or from a gamepad.
-import { Button, Gamepad, Stick } from "@mochi/web/gamepad"
+import { Button, Gamepad, Stick } from "@mochi-lang/web/gamepad"
 import { Direction, Down, Left, Right, Up } from "./rules.mochi"
 
 export type Key =

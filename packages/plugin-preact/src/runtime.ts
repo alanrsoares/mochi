@@ -1,4 +1,4 @@
-/** Runtime helpers for `@mochi/plugin-preact` hooks.mochi. */
+/** Runtime helpers for `@mochi-lang/plugin-preact` hooks.mochi. */
 import type { RefObject } from "preact";
 
 export const hookDeps = (a: unknown, b: unknown, c: unknown): unknown[] => [a, b, c];

@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
+import { compile } from "@mochi-lang/compiler";
 import { unwrapOk } from "@onrails/result";
 import { oneof } from "./runtime.ts";
 
-test("test bindings compile as curried @mochi/test/runtime imports", async () => {
+test("test bindings compile as curried @mochi-lang/test/runtime imports", async () => {
   const source = await Bun.file(new URL("../test.mochi", import.meta.url)).text();
   const js = unwrapOk(compile(source));
 
-  expect(js).toContain('import { test as $test } from "@mochi/test/runtime";');
-  expect(js).toContain('import { describe as $describe } from "@mochi/test/runtime";');
-  expect(js).toContain('import { assertEq as $assertEq } from "@mochi/test/runtime";');
+  expect(js).toContain('import { test as $test } from "@mochi-lang/test/runtime";');
+  expect(js).toContain('import { describe as $describe } from "@mochi-lang/test/runtime";');
+  expect(js).toContain('import { assertEq as $assertEq } from "@mochi-lang/test/runtime";');
   expect(js).toContain("const test = _curry(2, $test);");
   expect(js).toContain("const assertEq = _curry(2, $assertEq);");
   expect(js).toContain("const testEach = _curry(3, $testEach);");
@@ -23,7 +23,7 @@ test("test bindings compile as curried @mochi/test/runtime imports", async () =>
   expect(js).toContain("const testEachTimeout = _curry(4, $testEachTimeout);");
   expect(js).toContain("const checkTask = _curry(3, $checkTask);");
   expect(js).toContain("const checkTaskTimeout = _curry(4, $checkTaskTimeout);");
-  expect(js).toContain('import { int } from "@mochi/test/runtime";');
+  expect(js).toContain('import { int } from "@mochi-lang/test/runtime";');
   expect(js).not.toContain("const int = _curry");
 });
 

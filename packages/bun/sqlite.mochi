@@ -1,7 +1,7 @@
 /// SQLite databases, with `bun:sqlite`. A value is `Json`: a row is an object with a field for each
 /// column, so `field("name", row) |> Option.flatMap(asString)` reads one.
 
-import { Json } from "@mochi/json"
+import { Json } from "@mochi-lang/json"
 
 export extern type Database
 
@@ -10,12 +10,12 @@ export type Done = { changes: number, lastId: number }
 
 /// Opens the file at a path, and makes it when there is none. `":memory:"` is a database that
 /// ends with the program.
-export extern open : string -> Result<Database, HostError> = try "@mochi/bun/sqlite-host" "open"
+export extern open : string -> Result<Database, HostError> = try "@mochi-lang/bun/sqlite-host" "open"
 /// Runs a statement that gives no rows. Each `?` in it takes one value of the list, so a value can
 /// never change the statement. A list or an object goes in as its JSON text, and a bool as 1 or 0.
-export extern run : Database -> string -> [Json] -> Result<Done, HostError> = try "@mochi/bun/sqlite-host" "run"
+export extern run : Database -> string -> [Json] -> Result<Done, HostError> = try "@mochi-lang/bun/sqlite-host" "run"
 /// The rows of a query. A column with bytes is an `Err`, because `Json` has no bytes.
-export extern rows : Database -> string -> [Json] -> Result<[Json], HostError> = try "@mochi/bun/sqlite-host" "rows"
+export extern rows : Database -> string -> [Json] -> Result<[Json], HostError> = try "@mochi-lang/bun/sqlite-host" "rows"
 export extern close : Database -> () = send "close"
 
 /// Keeps all that `work` does, or nothing when it gives an `Err`. It does not go inside another one.

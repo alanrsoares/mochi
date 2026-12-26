@@ -1,4 +1,4 @@
-import { assertEq, ok, test } from "@mochi/test"
+import { assertEq, ok, test } from "@mochi-lang/test"
 import * as Rules from "./rules.mochi"
 import {
   drawGame,
@@ -8,7 +8,7 @@ import {
   Moment,
   spineAt
 } from "./scene.mochi"
-import { cell, change } from "@mochi/web/cell"
+import { cell, change } from "@mochi-lang/web/cell"
 import * as Look from "./look.mochi"
 
 let state = Rules.initGame(0, 0)

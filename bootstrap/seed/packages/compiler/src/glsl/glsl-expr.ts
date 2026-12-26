@@ -43,7 +43,7 @@ export type GlslSink = { to: Option<string>; leave: boolean };
 export type GlslArg = { v: GlslValue; sp: SpanAt };
 export type GlslCounter = { name: string; start: number; end: number };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -114,7 +114,7 @@ import {
   mod,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { binders, freeRefs, groupLambda, localGroup, paramBinds, patBinds } from "../ast/names";

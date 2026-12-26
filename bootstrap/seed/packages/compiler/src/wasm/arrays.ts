@@ -1,6 +1,6 @@
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
-import { _Str_join, _curry } from "@mochi/compiler/runtime";
+import { _Str_join, _curry } from "@mochi-lang/compiler/runtime";
 
 /**
  * The array helpers' source. A function here may use only the wasm slice.

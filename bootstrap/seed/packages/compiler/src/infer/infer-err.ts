@@ -11,7 +11,7 @@ export type IErr = {
   suggestions: Suggestion[];
 };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -29,7 +29,7 @@ import {
   _keyOf,
   _setAdd,
   length,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { mkSt, rField, showType, tRecord, RowEmpty } from "./types";

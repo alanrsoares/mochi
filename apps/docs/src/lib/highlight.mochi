@@ -4,7 +4,7 @@
 extern type Tok
 extern type LexError
 type Located = { tok: Tok, start: number, end: number }
-extern lex : string -> Result<[Located], LexError> = "@mochi/compiler/syntax" "lex"
+extern lex : string -> Result<[Located], LexError> = "@mochi-lang/compiler/syntax" "lex"
 extern tagOf : Tok -> string = get "_tag"
 extern nameOf : Tok -> string = get "value"
 

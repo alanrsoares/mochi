@@ -3,17 +3,17 @@
 // Snake — re-reduced game container + mochi UI. Host seams only for APIs the
 // surface cannot express yet (timer, keyboard, localStorage, canvas2d/rAF,
 // fetch/WS). Board pixels sync via CanvasBoard.mochi effects → canvas.host.
-import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
-import { document, onKeyDown } from "@mochi/web/dom"
-import { storedText } from "@mochi/web/storage"
-import { every } from "@mochi/web/time"
+import { useEffect, hookDeps0 } from "@mochi-lang/plugin-preact/hooks"
+import { document, onKeyDown } from "@mochi-lang/web/dom"
+import { storedText } from "@mochi-lang/web/storage"
+import { every } from "@mochi-lang/web/time"
 import {
   defineContainer,
   useContainer,
   useSelect,
   Intent,
   defaultInterpreters
-} from "@mochi/plugin-re-reduced/container"
+} from "@mochi-lang/plugin-re-reduced/container"
 import { CanvasBoard } from "./components/CanvasBoard"
 import {
   Card,

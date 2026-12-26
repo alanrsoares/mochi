@@ -3,7 +3,7 @@ import type { PatField, Pattern } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "./cursor";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -17,7 +17,7 @@ import {
   _tuple,
   eq,
   lt,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { patSpan } from "../ast/spans";

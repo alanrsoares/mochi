@@ -17,7 +17,7 @@ export type ShaderCode = {
 export type ShaderDeps = { seen: Set<string>; sources: GlslSource[]; whole: boolean };
 export type ShaderEntry = { path: string; name: string };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -61,7 +61,7 @@ import {
   eq,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { gpuModule } from "../ast/externs";

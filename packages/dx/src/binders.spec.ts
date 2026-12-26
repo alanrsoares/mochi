@@ -1,10 +1,10 @@
 // ADR 0119: bootstrap infer records binder spans with their symbol, so hover's
 // `let x: T` lead and go-to-type on a binder no longer need the TS table.
 import { expect, test } from "bun:test";
-import { inferTypesSync } from "@mochi/compiler/graph";
-import { hoverAt, hoverFrom } from "@mochi/dx/hover";
-import { typeDefinitionAt } from "@mochi/dx/nav";
-import { pos } from "@mochi/test-support";
+import { inferTypesSync } from "@mochi-lang/compiler/graph";
+import { hoverAt, hoverFrom } from "@mochi-lang/dx/hover";
+import { typeDefinitionAt } from "@mochi-lang/dx/nav";
+import { pos } from "@mochi-lang/test-support";
 
 /** Hover as the bootstrap type table alone answers it, no declaration syntax. */
 const bootstrapHover = (src: string, offset: number) => {

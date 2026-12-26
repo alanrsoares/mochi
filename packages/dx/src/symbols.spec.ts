@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pos } from "@mochi/test-support";
+import { pos } from "@mochi-lang/test-support";
 import { indexSource } from "./file-index.ts";
 
 const index = (src: string) => indexSource("/t.mochi", src)!;

@@ -1,6 +1,6 @@
 // At the end of a function, a `let` or a `loop` in a branch of a ternary prints as
 // statements, and `let (a, b) = v` is a `const` (ADR 0295).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { has, js, lacks, ts, valueOf } from "./support.mochi"
 
 testEach("the end of a function has no closure for a name", [

@@ -1,5 +1,5 @@
 // Top-level expression statements (ADR 0087) and `do` blocks.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

@@ -5,14 +5,14 @@
 // build (the frozen seed) current with the sources.
 import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileSync } from "@mochi/compiler/compile/sync";
-import { buildWasmWith } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
-import { repoPath } from "@mochi/test-support";
+import { compileSync } from "@mochi-lang/compiler/compile/sync";
+import { buildWasmWith } from "@mochi-lang/compiler/module";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
+import { repoPath } from "@mochi-lang/test-support";
 
 const inRepo = (rel: string): string => repoPath(import.meta.url, rel);
 
-import { BOOTSTRAP_BUILD_HOOK_MS } from "@mochi/test-support/bootstrap";
+import { BOOTSTRAP_BUILD_HOOK_MS } from "@mochi-lang/test-support/bootstrap";
 
 type Compile = (src: string) => string;
 

@@ -1,5 +1,5 @@
 /// Bun process arguments and console output.
 
-export extern args : () -> [string] = "@mochi/bun/runtime" "args"
-export extern log : string -> () = "@mochi/bun/runtime" "log"
-export extern error : string -> () = "@mochi/bun/runtime" "error"
+export extern args : () -> [string] = "@mochi-lang/bun/runtime" "args"
+export extern log : string -> () = "@mochi-lang/bun/runtime" "log"
+export extern error : string -> () = "@mochi-lang/bun/runtime" "error"

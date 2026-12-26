@@ -48,9 +48,9 @@ export type GCtx = {
   docs: boolean;
 };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { None, _Map_has, _Set_has, _curry, _keyOf } from "@mochi/compiler/runtime";
+import { None, _Map_has, _Set_has, _curry, _keyOf } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Hooks from "./gen-opts";

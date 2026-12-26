@@ -5,7 +5,7 @@ import type { WasmCtor } from "./layout";
 import type { WasmEqShape } from "./compare";
 import type { WasmBnd } from "./boundary";
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -63,7 +63,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";

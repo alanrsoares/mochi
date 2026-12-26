@@ -1,5 +1,5 @@
 {
-  "name": "@mochi/example-snake",
+  "name": "@mochi-lang/example-snake",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,14 +10,14 @@
     "qa": "bun check"
   },
   "dependencies": {
-    "@mochi/plugin-re-reduced": "workspace:*",
-    "@mochi/web": "workspace:*",
+    "@mochi-lang/plugin-re-reduced": "workspace:*",
+    "@mochi-lang/web": "workspace:*",
     "@onrails/result": "^0.4.2",
     "@re-reduced/core": "^0.4.1"
   },
   "devDependencies": {
-    "@mochi/test": "workspace:*",
-    "@mochi/vite-plugin": "workspace:*",
+    "@mochi-lang/test": "workspace:*",
+    "@mochi-lang/vite-plugin": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

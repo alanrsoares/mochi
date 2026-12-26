@@ -3,7 +3,7 @@ import type { AliasField, Span, Stmt } from "../ast/ast";
 import type { Row, Ty } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -53,7 +53,7 @@ import {
   filter,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { rowShapeKey } from "../dts/ts-types";

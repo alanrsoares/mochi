@@ -8,7 +8,7 @@ import type { WasmExtern, WasmInline, WasmXPos } from "./context";
 import type { WasmImport } from "./imports";
 import type { WasmBnd } from "./boundary";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -40,7 +40,7 @@ import {
   concat,
   eq,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";

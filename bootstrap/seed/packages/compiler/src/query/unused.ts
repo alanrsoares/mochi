@@ -8,7 +8,7 @@ import type { Occurrence } from "../check/symbols";
 export type Unused = { name: string; span: SpanAt; kind: string };
 export type TopLevel = { exported: boolean; span: SpanAt };
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -26,7 +26,7 @@ import {
   _tuple,
   filter,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { index } from "../check/symbols";

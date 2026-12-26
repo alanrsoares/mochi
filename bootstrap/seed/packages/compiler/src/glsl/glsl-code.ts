@@ -2,7 +2,7 @@ import type { GlslValue } from "./glsl-state";
 
 export type GlslInfix = { symbol: string; prec: number };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -27,7 +27,7 @@ import {
   max,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { GlslBad, GlslCode } from "./glsl-state";
 import * as Glsl from "./glsl-state";

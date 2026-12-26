@@ -11,7 +11,7 @@ import {
   pair,
   test,
   testEach
-} from "@mochi/test"
+} from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

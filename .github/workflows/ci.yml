@@ -58,7 +58,7 @@ jobs:
           key: bootstrap-graph-${{ matrix.gate }}-${{ hashFiles('packages/compiler/src/**/*.mochi', 'packages/cli/src/**/*.mochi', 'packages/compiler/src/**/*.mjs', 'bootstrap/seed/**/*.ts', 'bootstrap/seed/**/*.mjs', 'bootstrap/seed/**/*.d.mts', 'packages/compiler/src/**/*.ts', 'packages/test-support/src/bootstrap.ts') }}
 
       # `qa`: biome + bun check + workspace checks (docs vite build included
-      # via @mochi/docs) + formatter dogfood + the parallel test suite.
+      # via @mochi-lang/docs) + formatter dogfood + the parallel test suite.
       # `qa:north-star`: the tsc --strict-clean ratchets, the byte-exact
       # fixpoint reproduction, and the seed freshness diff.
       # `test:mochi:coverage`: every bootstrap/*.spec.mochi under --coverage.
@@ -73,3 +73,14 @@ jobs:
             .cache/bootstrap-build
             .cache/bootstrap-ts-emit
           key: ${{ steps.bootstrap-cache.outputs.cache-primary-key }}
+
+  # The npm tarballs, installed in an empty folder (ADR 0313).
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/smoke-npm.ts

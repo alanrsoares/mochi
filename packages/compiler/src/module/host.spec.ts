@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { repoRoot } from "@mochi/test-support";
+import { repoRoot } from "@mochi-lang/test-support";
 import { unwrapOk } from "@onrails/result";
 import type { Stmt } from "../infer/host-types.ts";
 import { lex, parse as parseTokens } from "../parser/syntax.ts";
@@ -179,7 +179,7 @@ test("typed graph emit honours the entry's `use open` even under `strictEntry`",
   const dir = inTmp({ "main.mochi": '"use open"\nexport let value = hostGlobal\n' });
   const entry = join(dir, "main.mochi");
   expect(buildModulesWith(entry, editorOptions)._tag).toBe("Err");
-  expect(buildModulesTsWith(entry, "@mochi/runtime", editorOptions)._tag).toBe("Ok");
+  expect(buildModulesTsWith(entry, "@mochi-lang/runtime", editorOptions)._tag).toBe("Ok");
 });
 
 type EmittedModule = { readonly path: string; readonly js: string };
@@ -197,9 +197,9 @@ test("graph emit puts each module's host directives first (ADR 0160)", () => {
     ["main.mochi", expect.stringMatching(/^import /)],
   ];
   expect(firstLines(unwrapOk(buildModules(entry)))).toEqual(expected);
-  expect(firstLines(unwrapOk(buildModulesTsWith(entry, "@mochi/runtime", defaultOptions)))).toEqual(
-    expected,
-  );
+  expect(
+    firstLines(unwrapOk(buildModulesTsWith(entry, "@mochi-lang/runtime", defaultOptions))),
+  ).toEqual(expected);
 });
 
 test("`docs: false` drops docstrings from the emitted JS", () => {

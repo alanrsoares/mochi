@@ -1,4 +1,4 @@
-import { assertEq, ok, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import { builtinTypeDecls, keysOf, primTypeNames } from "./ctors.mochi"
 
 test("primTypeNames has six prims", () =>

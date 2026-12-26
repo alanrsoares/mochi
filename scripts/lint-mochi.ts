@@ -8,9 +8,12 @@
 // command would take.
 import { readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
-import { type CompilerRecoveryGraphCache, createRecoveryGraphCache } from "@mochi/compiler/graph";
-import { moduleDiagnostics, type PublishDiagnostic } from "@mochi/dx/diagnostics";
-import { type ProjectPlugins, pluginsForDocument } from "@mochi/lsp/load-plugins";
+import {
+  type CompilerRecoveryGraphCache,
+  createRecoveryGraphCache,
+} from "@mochi-lang/compiler/graph";
+import { moduleDiagnostics, type PublishDiagnostic } from "@mochi-lang/dx/diagnostics";
+import { type ProjectPlugins, pluginsForDocument } from "@mochi-lang/lsp/load-plugins";
 
 const root = resolve(".");
 const globs = process.argv.slice(2).filter((a) => !a.startsWith("-"));

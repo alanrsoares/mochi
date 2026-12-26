@@ -21,11 +21,11 @@ const ok = (label: string, r: Tagged): void => {
 };
 
 const EXAMPLE = "examples/example.mochi";
-const RUNTIME = "@mochi/compiler/runtime";
+const RUNTIME = "@mochi-lang/compiler/runtime";
 
 const graph = (rel: string) => async () => {
-  const { loadGraph } = await import("@mochi/compiler/graph");
-  const { compileGraph } = await import("@mochi/compiler/module");
+  const { loadGraph } = await import("@mochi-lang/compiler/graph");
+  const { compileGraph } = await import("@mochi-lang/compiler/module");
   const entry = repoPath(rel);
   const loaded = await loadGraph(entry, read(rel), (p) => readFile(p, "utf8"));
   ok(`load ${rel}`, loaded);
@@ -36,19 +36,19 @@ const CASES: Record<string, () => void | Promise<void>> = {
   // Baseline: Bun start-up alone.
   startup: () => {},
   "compile-js:example": async () =>
-    ok("example", (await import("@mochi/compiler/compile/sync")).compileSync(read(EXAMPLE))),
+    ok("example", (await import("@mochi-lang/compiler/compile/sync")).compileSync(read(EXAMPLE))),
   "compile-ts:example": async () =>
     ok(
       "example",
-      (await import("@mochi/compiler/compile/sync")).compileTsSync(read(EXAMPLE), RUNTIME),
+      (await import("@mochi-lang/compiler/compile/sync")).compileTsSync(read(EXAMPLE), RUNTIME),
     ),
   "dts:example": async () => {
-    const { emitDtsSyncWith } = await import("@mochi/compiler/compile/sync");
-    const { defaultOptions } = await import("@mochi/compiler/extensions");
+    const { emitDtsSyncWith } = await import("@mochi-lang/compiler/compile/sync");
+    const { defaultOptions } = await import("@mochi-lang/compiler/extensions");
     ok("example", emitDtsSyncWith(read(EXAMPLE), RUNTIME, defaultOptions));
   },
   "check:example": async () => {
-    const errs = (await import("@mochi/compiler/compile/sync")).checkSync(read(EXAMPLE));
+    const errs = (await import("@mochi-lang/compiler/compile/sync")).checkSync(read(EXAMPLE));
     if (errs.length > 0)
       throw new Error(`check example failed: ${JSON.stringify(errs).slice(0, 500)}`);
   },
@@ -57,21 +57,21 @@ const CASES: Record<string, () => void | Promise<void>> = {
   "graph-compile:bootstrap-lexer": graph("bench/graph/lexer.mochi"),
   // A wide node: a pass that is quadratic in a node's children shows here.
   "compile-wasm:wide-array": async () => {
-    const { compileWasmSyncWith } = await import("@mochi/compiler/compile/sync");
+    const { compileWasmSyncWith } = await import("@mochi-lang/compiler/compile/sync");
     const row = Array.from({ length: 1_000 }, (_, i) => `compare(${i}, 1)`).join(", ");
     const src = `let g = [0, ${row}]\nexport let main = (x: number) => Array.length(g) + x`;
     const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
     ok("wide-array", compileWasmSyncWith(src, opts));
   },
   "compile-wasm:example": async () => {
-    const { compileWasmSyncWith } = await import("@mochi/compiler/compile/sync");
-    const { defaultOptions } = await import("@mochi/compiler/extensions");
+    const { compileWasmSyncWith } = await import("@mochi-lang/compiler/compile/sync");
+    const { defaultOptions } = await import("@mochi-lang/compiler/extensions");
     ok("example", compileWasmSyncWith(read(EXAMPLE), defaultOptions));
   },
   // Collections, closures, sorts and strings in the emitted module.
   "run-wasm:data": async () => (await import("./lib/bench-wasm")).runDataKernels(repoPath(".")),
   "fmt:bootstrap-parser": async () => {
-    const { format } = await import("@mochi/dx/format");
+    const { format } = await import("@mochi-lang/dx/format");
     const { vendorPluginsFor } = await import("./lib/plugins");
     const rel = "packages/compiler/src/parser/parse-expr.mochi";
     ok(rel, format(read(rel), { plugins: vendorPluginsFor(rel) }));

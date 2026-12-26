@@ -1,4 +1,4 @@
-import { assertEq, test } from "@mochi/test"
+import { assertEq, test } from "@mochi-lang/test"
 import { documentSymbols } from "./outline.mochi"
 
 let outline = src =>

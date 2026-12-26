@@ -11,9 +11,9 @@ import {
   useLazyState,
   useRef,
   useState
-} from "@mochi/plugin-preact/hooks"
-import { setUrlParam, urlParam } from "@mochi/web/location"
-import { after } from "@mochi/web/time"
+} from "@mochi-lang/plugin-preact/hooks"
+import { setUrlParam, urlParam } from "@mochi-lang/web/location"
+import { after } from "@mochi-lang/web/time"
 import {
   keepDraft,
   persistSource,

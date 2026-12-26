@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { checkGraph } from "@mochi/compiler/graph";
-import { buildWasmWith } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { checkGraph } from "@mochi-lang/compiler/graph";
+import { buildWasmWith } from "@mochi-lang/compiler/module";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
 
 // This package has no generated declarations, so the types are written here.
 type Cleanup = () => void;
@@ -721,7 +721,7 @@ test.each([
   [GLOW, "uTime: number", "uGlow", "{ uTime: number }"],
 ])("the type of the shader checks `%s` with `%s`", async (call, param, message, vertex) => {
   const src = `import { shader, VertexAt, vertexShader, Vec2, v4 } from "mochi:gpu"
-import { ShaderProgram, shaderProgram } from "@mochi/web/webgl"
+import { ShaderProgram, shaderProgram } from "@mochi-lang/web/webgl"
 type U = { uTime: number, uGlow: Vec2 }
 let fragment = (u: U, _io: {}) => Some(v4(u.uTime, u.uGlow.x, 0, 1))
 let corner = (u: ${vertex}, at: VertexAt) => { position: v4(at.vertex, u.uTime, 0, 1) }

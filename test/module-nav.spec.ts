@@ -9,8 +9,8 @@ import {
   moduleReferencesAt,
   moduleRenameAt,
   workspaceSymbolsAt,
-} from "@mochi/dx/nav";
-import { workspaceSymbolsFromGraph } from "@mochi/dx/symbol-query";
+} from "@mochi-lang/dx/nav";
+import { workspaceSymbolsFromGraph } from "@mochi-lang/dx/symbol-query";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modules = resolve(root, "examples/modules");

@@ -6,7 +6,11 @@
  * buffer, asks the plugins and picks the answer. Node-only.
  */
 import { resolve } from "node:path";
-import type { CompilerPlugin, CompletionItem, CompletionKind } from "@mochi/compiler/extensions";
+import type {
+  CompilerPlugin,
+  CompletionItem,
+  CompletionKind,
+} from "@mochi-lang/compiler/extensions";
 import {
   type CompilerGraphCache,
   type CompilerInferResult,
@@ -15,9 +19,9 @@ import {
   inferTypesRecoveringSync,
   loadGraph,
   resolveImport,
-} from "@mochi/compiler/graph";
-import type { Stmt, Ty } from "@mochi/compiler/infer/types";
-import { isPreludePath } from "@mochi/compiler/prelude-virtual";
+} from "@mochi-lang/compiler/graph";
+import type { Stmt, Ty } from "@mochi-lang/compiler/infer/types";
+import { isPreludePath } from "@mochi-lang/compiler/prelude-virtual";
 import {
   type AttrTrigger,
   attrTriggerAt,
@@ -31,8 +35,8 @@ import {
   preludeMemberItems,
   type QueryCompletionItem,
   valueItems,
-} from "@mochi/compiler/query";
-import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
+} from "@mochi-lang/compiler/query";
+import { spanContainsClosed, tightestHit } from "@mochi-lang/compiler/span";
 import { type FileIndex, indexStmts, parseStmts } from "./file-index";
 import { indexModule } from "./module-index";
 

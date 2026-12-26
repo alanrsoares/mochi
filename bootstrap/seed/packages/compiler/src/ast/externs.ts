@@ -1,6 +1,6 @@
 import type { TypeExpr } from "./ast";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -23,7 +23,7 @@ import {
   _tuple,
   eq,
   length,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 const words: string[] = [
@@ -109,7 +109,7 @@ export const gpuModule: string = "mochi:gpu";
  * the compiler's own module in the compiler's package.
  */
 export const packageSpec: (from: string) => string = (from: string) =>
-  from === gpuModule ? "@mochi/compiler/gpu" : from;
+  from === gpuModule ? "@mochi-lang/compiler/gpu" : from;
 /**
  * The number of arrows in a signature (`a -> b -> c` has 2).
  */

@@ -1,4 +1,4 @@
-import { assertEq, ok, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import { codegen, codegenWith } from "./codegen.mochi"
 import {
   isTsPrimTy,

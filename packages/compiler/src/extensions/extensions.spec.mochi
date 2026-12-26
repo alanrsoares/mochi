@@ -1,4 +1,4 @@
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { resolvePlugins } from "./extensions.mochi"
 
 let names = plugins => Array.map(p => p.name, plugins)

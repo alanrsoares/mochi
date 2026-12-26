@@ -103,7 +103,7 @@ export type LetRun = { binders: [string, SpanAt, Option<TypeExpr>, Expr][]; tail
  */
 export type TopScope = { top: Origins; occs: SymOccurrence[]; fields: Map<string, Loc> };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -148,7 +148,7 @@ import {
   filter,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, patSpan } from "../ast/spans";

@@ -3,8 +3,8 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
-import { repoPath } from "@mochi/test-support";
+import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
+import { repoPath } from "@mochi-lang/test-support";
 
 const CLI = repoPath(import.meta.url, "packages/cli/src/cli.ts");
 

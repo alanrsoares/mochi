@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/plugin-re-reduced",
+  "name": "@mochi-lang/plugin-re-reduced",
   "version": "0.1.0",
+  "description": "State with re-reduced in Mochi.",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +11,7 @@
     "./runtime": "./src/runtime.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*"
+    "@mochi-lang/compiler": "workspace:*"
   },
   "peerDependencies": {
     "@onrails/result": "^0.4.0",

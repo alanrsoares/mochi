@@ -1,15 +1,16 @@
 {
-  "name": "@mochi/query",
+  "name": "@mochi-lang/query",
   "version": "0.1.0",
+  "description": "Typed queries for Mochi, as data, for a database of your choice.",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./query.mochi"
   },
   "dependencies": {
-    "@mochi/json": "workspace:*"
+    "@mochi-lang/json": "workspace:*"
   },
   "devDependencies": {
-    "@mochi/compiler": "workspace:*"
+    "@mochi-lang/compiler": "workspace:*"
   }
 }

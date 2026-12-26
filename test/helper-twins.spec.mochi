@@ -1,6 +1,6 @@
 // A call of a curried prelude helper with all its arguments goes straight to the
 // helper's function, in the JS that carries its own helpers (ADR 0258).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { has, js, lacks, program, ts, valueOf } from "./support.mochi"
 
 testEach("a saturated call needs no _curry", [

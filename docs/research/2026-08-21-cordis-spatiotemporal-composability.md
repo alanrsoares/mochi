@@ -51,7 +51,7 @@ module graph is statically compiled. They solve a different problem from runtime
 loading and unloading. [ADR 0011](../adr/0011-language-plugins.md).
 
 The useful application is a separate, opt-in runtime package (for example
-`@mochi/runtime-components`) with a small host API and optional Mochi declarations
+`@mochi-lang/runtime-components`) with a small host API and optional Mochi declarations
 or thin surface sugar:
 
 ```text

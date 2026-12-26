@@ -1,8 +1,8 @@
 // The same suite is in `sqlite.spec.mochi`: `generate.spec.ts` compares the two files.
-import { assertEq, ok, testTaskTimeout } from "@mochi/test"
-import { JArr, JNum } from "@mochi/json"
-import * as Q from "@mochi/query"
-import { is } from "@mochi/query"
+import { assertEq, ok, testTaskTimeout } from "@mochi-lang/test"
+import { JArr, JNum } from "@mochi-lang/json"
+import * as Q from "@mochi-lang/query"
+import { is } from "@mochi-lang/query"
 import { all, change, changeAll, Database, first, step } from "../drizzle.mochi"
 import {
   addNotes,

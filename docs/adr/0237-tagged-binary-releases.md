@@ -1,6 +1,6 @@
 # 0237 — Releases are tagged binaries
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0313](0313-packages-on-npm-for-bun.md) replaces point 6.
 - **Date:** 2026-12-22
 - **Refs:** [ADR 0231](0231-aot-release-binaries.md), `.github/workflows/release.yml`
 

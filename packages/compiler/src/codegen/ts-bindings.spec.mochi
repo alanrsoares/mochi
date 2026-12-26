@@ -1,4 +1,4 @@
-import { assertEq, test } from "@mochi/test"
+import { assertEq, test } from "@mochi-lang/test"
 import * as Ast from "../ast/ast.mochi"
 import { tArrow, tCon, tPrim, tVar } from "../infer/types.mochi"
 import { bindingTsType, rawReturnTs } from "./ts-bindings.mochi"

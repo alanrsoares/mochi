@@ -2,7 +2,16 @@
 // (ADR 0300). The result must be the same as with the wrapper, which a partial call
 // or a use as a value keeps.
 
-import { assertEq, check, int, nat, ok, pair, test, triple } from "@mochi/test"
+import {
+  assertEq,
+  check,
+  int,
+  nat,
+  ok,
+  pair,
+  test,
+  triple
+} from "@mochi-lang/test"
 
 let mixed = (a, b, c) => a * 100 + b * 10 - c
 

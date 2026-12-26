@@ -1,6 +1,6 @@
-/// Runs the typed queries of `@mochi/query` on SQLite.
+/// Runs the typed queries of `@mochi-lang/query` on SQLite.
 
-import { JNull, Json } from "@mochi/json"
+import { JNull, Json } from "@mochi-lang/json"
 import {
   Above,
   AtLeast,
@@ -25,7 +25,7 @@ import {
   Test,
   Update,
   Value
-} from "@mochi/query"
+} from "@mochi-lang/query"
 import { Database, Done, rows, run } from "./sqlite.mochi"
 
 /// A statement, and the values for each `?` in it.

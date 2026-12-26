@@ -1,7 +1,7 @@
-import { inferTypesSyncWith } from "@mochi/compiler/compile/sync";
-import { type CompilerPlugin, defaultOptions } from "@mochi/compiler/extensions";
-import type { CompilerTypeAt } from "@mochi/compiler/graph";
-import { type AliasInfo, foldAliases, showType, type Ty } from "@mochi/compiler/infer/types";
+import { inferTypesSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { type CompilerPlugin, defaultOptions } from "@mochi-lang/compiler/extensions";
+import type { CompilerTypeAt } from "@mochi-lang/compiler/graph";
+import { type AliasInfo, foldAliases, showType, type Ty } from "@mochi-lang/compiler/infer/types";
 
 export type TypeOfOpts = { open?: boolean; plugins?: readonly CompilerPlugin[] };
 

@@ -12,8 +12,8 @@ import {
   index,
   parse,
   stringify
-} from "@mochi/json"
-import { assertEq, check, describe, ok, test, text } from "@mochi/test"
+} from "@mochi-lang/json"
+import { assertEq, check, describe, ok, test, text } from "@mochi-lang/test"
 
 let doc = "{\"name\":\"mochi\",\"tags\":[1,true,null],\"nested\":{\"n\":2.5}}"
 

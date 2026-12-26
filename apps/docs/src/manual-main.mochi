@@ -2,7 +2,7 @@
 
 // The script of the landing page and of the manual. The text is in the HTML; this adds the
 // header and the copy buttons.
-import { copyText } from "@mochi/web/clipboard"
+import { copyText } from "@mochi-lang/web/clipboard"
 import {
   append,
   attribute,
@@ -14,8 +14,8 @@ import {
   selectIn,
   setAttribute,
   setTextContent
-} from "@mochi/web/dom"
-import { after } from "@mochi/web/time"
+} from "@mochi-lang/web/dom"
+import { after } from "@mochi-lang/web/time"
 import { SiteHeader } from "./components/SiteChrome"
 import { initColorScheme } from "./lib/color-scheme"
 import { actionLink } from "./ui/links"

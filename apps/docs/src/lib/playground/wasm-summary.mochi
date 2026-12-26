@@ -28,9 +28,9 @@ type Options = {
   strictEntry: bool
 }
 
-extern compileWasm : string -> Options -> Result<Bytes, [Diagnostic]> = "@mochi/compiler/compile/sync" "compileWasmSyncWith"
-extern wasmModule : Bytes -> Result<Module, HostError> = try "@mochi/compiler/wasm/host" "wasmModule"
-extern wasmImports : Module -> Result<Imports, HostError> = try "@mochi/compiler/wasm/host" "wasmImports"
+extern compileWasm : string -> Options -> Result<Bytes, [Diagnostic]> = "@mochi-lang/compiler/compile/sync" "compileWasmSyncWith"
+extern wasmModule : Bytes -> Result<Module, HostError> = try "@mochi-lang/compiler/wasm/host" "wasmModule"
+extern wasmImports : Module -> Result<Imports, HostError> = try "@mochi-lang/compiler/wasm/host" "wasmImports"
 extern moduleClass : ModuleClass = global "WebAssembly" "Module"
 extern importsIn : ModuleClass -> Module -> [ImportEntry] = send "imports"
 extern exportsIn : ModuleClass -> Module -> [ExportEntry] = send "exports"
@@ -44,7 +44,7 @@ extern call : Value -> string -> Result<Value, HostError> = try send "call"
 extern byteLength : Bytes -> number = get "byteLength"
 extern inLocale : number -> string -> string = send "toLocaleString"
 
-extern parseProgram : string -> Result<Program, Diagnostic> = "@mochi/compiler/syntax" "parseProgram"
+extern parseProgram : string -> Result<Program, Diagnostic> = "@mochi-lang/compiler/syntax" "parseProgram"
 extern stmtsOf : Program -> [Stmt] = get "stmts"
 extern stmtTag : Stmt -> string = get "_tag"
 extern nameOf : Stmt -> string = get "name"

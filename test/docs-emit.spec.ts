@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { compile } from "@mochi/compiler";
-import { readRepo, repoPath } from "@mochi/test-support";
+import { compile } from "@mochi-lang/compiler";
+import { readRepo, repoPath } from "@mochi-lang/test-support";
 import { isErr } from "@onrails/result";
 import comparison from "../docs/benchmarks/runtime-comparison.json";
 

@@ -8,13 +8,17 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { compileSyncWith, compileTsSyncWith } from "@mochi/compiler/compile/sync";
-import type { CompilerOptions, CompilerPlugin } from "@mochi/compiler/extensions";
-import { buildModulesTsWith, buildModulesWith, emitDtsForFileWith } from "@mochi/compiler/module";
-import { format } from "@mochi/compiler/syntax";
-import { preactPlugin } from "@mochi/plugin-preact";
-import { reReducedPlugin } from "@mochi/plugin-re-reduced";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import { compileSyncWith, compileTsSyncWith } from "@mochi-lang/compiler/compile/sync";
+import type { CompilerOptions, CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import {
+  buildModulesTsWith,
+  buildModulesWith,
+  emitDtsForFileWith,
+} from "@mochi-lang/compiler/module";
+import { format } from "@mochi-lang/compiler/syntax";
+import { preactPlugin } from "@mochi-lang/plugin-preact";
+import { reReducedPlugin } from "@mochi-lang/plugin-re-reduced";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 import { match } from "@onrails/pattern";
 
 type CompileCase = { id: string; kind: "compile"; source: string; expect: string };
@@ -222,7 +226,7 @@ const runCase = (test: ManifestCase): string | null => {
     }
     case "dts": {
       const entry = join(fixtureRoot, test.entry);
-      const result = emitDtsForFileWith(entry, "@mochi/runtime", options);
+      const result = emitDtsForFileWith(entry, "@mochi-lang/runtime", options);
       if (result._tag === "Err")
         return resultError(
           test.id,
@@ -241,7 +245,7 @@ const runCase = (test: ManifestCase): string | null => {
     }
     case "typed-ts-graph": {
       const entry = join(fixtureRoot, test.entry);
-      const result = buildModulesTsWith(entry, "@mochi/runtime", options);
+      const result = buildModulesTsWith(entry, "@mochi-lang/runtime", options);
       if (result._tag === "Err")
         return resultError(
           test.id,
@@ -254,7 +258,7 @@ const runCase = (test: ManifestCase): string | null => {
     }
   }
 
-  const result = compileTsSyncWith(text(test.source), "@mochi/runtime", options);
+  const result = compileTsSyncWith(text(test.source), "@mochi-lang/runtime", options);
   if (result._tag === "Err")
     return resultError(
       test.id,
@@ -310,7 +314,7 @@ const candidateFor = (test: ManifestCase): { path: string; contents: string } =>
     }
     case "dts": {
       const entry = join(fixtureRoot, test.entry);
-      const result = emitDtsForFileWith(entry, "@mochi/runtime", options);
+      const result = emitDtsForFileWith(entry, "@mochi-lang/runtime", options);
       if (result._tag === "Err")
         throw new Error(resultError(test.id, JSON.stringify(compactDiagnostics([result.error]))));
       return { path: test.expect, contents: result.value };
@@ -322,14 +326,14 @@ const candidateFor = (test: ManifestCase): { path: string; contents: string } =>
     }
     case "typed-ts-graph": {
       const entry = join(fixtureRoot, test.entry);
-      const result = buildModulesTsWith(entry, "@mochi/runtime", options);
+      const result = buildModulesTsWith(entry, "@mochi-lang/runtime", options);
       if (result._tag === "Err")
         throw new Error(resultError(test.id, JSON.stringify(compactDiagnostics(result.error))));
       return { path: test.expect, contents: json(graphOutput(entry, result.value)) };
     }
   }
 
-  const result = compileTsSyncWith(text(test.source), "@mochi/runtime", options);
+  const result = compileTsSyncWith(text(test.source), "@mochi-lang/runtime", options);
   if (result._tag === "Err")
     throw new Error(resultError(test.id, JSON.stringify(compactDiagnostics(result.error))));
   return { path: test.expect, contents: result.value };

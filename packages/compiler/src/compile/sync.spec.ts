@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readRepo } from "@mochi/test-support";
+import { readRepo } from "@mochi-lang/test-support";
 import { defaultOptions } from "../extensions/options.ts";
 import {
   compileSyncWith,
@@ -8,7 +8,7 @@ import {
   emitDtsSyncWith,
 } from "./sync.ts";
 
-const RUNTIME = "@mochi/runtime";
+const RUNTIME = "@mochi-lang/runtime";
 
 // One inference prints every target, so each must match its own entrypoint.
 test.each(["examples/example.mochi", "examples/jsx.mochi", "examples/pipelines.mochi"])(

@@ -3,10 +3,10 @@
 // extern signatures); hover / inlay / .d.ts FOLD a matching closed row back to
 // the alias name. No nominal identity, no runtime — pure naming for readability.
 import { expect, test } from "bun:test";
-import { compile, emitDts } from "@mochi/compiler";
-import { parseProgram } from "@mochi/compiler/syntax";
-import { format } from "@mochi/dx/format";
-import { hoverAt } from "@mochi/dx/hover";
+import { compile, emitDts } from "@mochi-lang/compiler";
+import { parseProgram } from "@mochi-lang/compiler/syntax";
+import { format } from "@mochi-lang/dx/format";
+import { hoverAt } from "@mochi-lang/dx/hover";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 
 const POINT = "type Point = { x: number, y: number }\n";

@@ -2,7 +2,7 @@
 // TypeScript graph that `tsc --strict` accepts. The default test suite excludes
 // this north-star check; `test:full` and `check:full` run it.
 import { expect, test } from "bun:test";
-import { BOOTSTRAP_BUILD_HOOK_MS } from "@mochi/test-support/bootstrap";
+import { BOOTSTRAP_BUILD_HOOK_MS } from "@mochi-lang/test-support/bootstrap";
 import { bootstrapSelfTsc } from "../scripts/bootstrap-self-tsc";
 
 test(

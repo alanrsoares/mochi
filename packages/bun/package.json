@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/bun",
+  "name": "@mochi-lang/bun",
   "version": "0.1.0",
+  "description": "Bun for Mochi: the loader of .mochi files, and bindings for the command line, HTTP servers, SQLite and the terminal.",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,9 +16,9 @@
     "./runtime": "./src/runtime.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
-    "@mochi/json": "workspace:*",
-    "@mochi/query": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
+    "@mochi-lang/json": "workspace:*",
+    "@mochi-lang/query": "workspace:*",
     "@onrails/result": "^0.4.2"
   }
 }

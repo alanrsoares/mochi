@@ -2,7 +2,7 @@ import type { Expr, Field } from "../../ast/ast";
 import type { Row, SpanAt, Ty } from "../../infer/types";
 import type { IErr } from "../../infer/infer-err";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -33,7 +33,7 @@ import {
   eq,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
 import { exprSpan } from "../../ast/spans";

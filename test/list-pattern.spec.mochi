@@ -1,5 +1,5 @@
 // Array patterns in `switch`: `[]`, `[x]`, `[head, ...tail]`.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, isFormatted, js } from "./support.mochi"
 
 let sum = xs => switch xs { | [] => 0 | [head, ...tail] => head + sum(tail) }

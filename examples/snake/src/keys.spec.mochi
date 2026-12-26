@@ -1,5 +1,5 @@
-import { assertEq, test } from "@mochi/test"
-import { Gamepad } from "@mochi/web/gamepad"
+import { assertEq, test } from "@mochi-lang/test"
+import { Gamepad } from "@mochi-lang/web/gamepad"
 import { Go, padKeys, Turn } from "./keys.mochi"
 import { Down, Left, Up } from "./rules.mochi"
 

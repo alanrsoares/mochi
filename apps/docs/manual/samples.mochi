@@ -35,12 +35,12 @@ extern type Program
 extern type Nothing
 type Targets = { js: string, ts: string, dts: string }
 
-extern compile : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "compile"
-extern compileTargets : string -> { runtime: bool } -> Result<Targets, [Diagnostic]> = "@mochi/compiler" "compileTargets"
-extern formatError : Diagnostic -> string -> string = "@mochi/compiler" "formatError"
+extern compile : string -> Result<string, [Diagnostic]> = "@mochi-lang/compiler" "compile"
+extern compileTargets : string -> { runtime: bool } -> Result<Targets, [Diagnostic]> = "@mochi-lang/compiler" "compileTargets"
+extern formatError : Diagnostic -> string -> string = "@mochi-lang/compiler" "formatError"
 extern messageOf : Diagnostic -> string = get "message"
 extern spanOf : Diagnostic -> Option<{ start: number, end: number }> = nullable get "span"
-extern checkGraph : string -> string -> (string -> Promise<string>) -> Promise<Result<Nothing, [Diagnostic]>> = "@mochi/compiler/graph" "checkGraph"
+extern checkGraph : string -> string -> (string -> Promise<string>) -> Promise<Result<Nothing, [Diagnostic]>> = "@mochi-lang/compiler/graph" "checkGraph"
 extern format : string -> { parser: string, printWidth: number } -> Promise<string> = "prettier" "format"
 extern programOf : string -> string -> Program = new "Function"
 /// The first argument is `this`, and the second is `h`.

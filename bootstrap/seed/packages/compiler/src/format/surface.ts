@@ -25,7 +25,7 @@ export type Surface =
   | { _tag: "SfCall"; _0: Expr; _1: Expr[]; _2: Option<string> }
   | { _tag: "SfNode" };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -70,7 +70,7 @@ import {
   eq,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../ast/operators";

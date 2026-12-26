@@ -1,4 +1,4 @@
-import { assertEq, check, nat, testEach } from "@mochi/test"
+import { assertEq, check, nat, testEach } from "@mochi-lang/test"
 import { sleb, uleb } from "./code.mochi"
 
 // Reads LEB128 back: the value, how many bytes end a number, and the last byte.

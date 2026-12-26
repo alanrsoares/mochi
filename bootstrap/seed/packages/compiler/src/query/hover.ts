@@ -9,7 +9,7 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 export type Hover = { code: string; doc: Option<string> };
 export type Candidate = { span: SpanAt; text: () => Hover };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -30,7 +30,7 @@ import {
   filter,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { typeSpan } from "../ast/spans";

@@ -2,7 +2,7 @@ import type { AliasField, Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/a
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -51,7 +51,7 @@ import {
   filter,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls, checkErr, primTypeNames, keysOf } from "../ast/ctors";

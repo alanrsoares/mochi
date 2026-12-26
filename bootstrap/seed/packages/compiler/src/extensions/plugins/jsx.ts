@@ -26,7 +26,7 @@ export type Edge = { _tag: "Blank" } | { _tag: "Tight" } | { _tag: "Open" };
  */
 export type JsxChild = { doc: Doc; lead: Edge; trail: Edge };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -71,7 +71,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
 import { exprSpan } from "../../ast/spans";

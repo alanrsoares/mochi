@@ -3,9 +3,9 @@
 // `loop.spec.mochi` covers the diagnostics, the values and the emitted JS.
 
 import { describe, expect, it } from "bun:test";
-import { compile } from "@mochi/compiler";
-import type { Stmt } from "@mochi/compiler/infer/types";
-import { lex, parse } from "@mochi/compiler/syntax";
+import { compile } from "@mochi-lang/compiler";
+import type { Stmt } from "@mochi-lang/compiler/infer/types";
+import { lex, parse } from "@mochi-lang/compiler/syntax";
 import { match } from "@onrails/pattern";
 import { isErr, unwrapOk } from "@onrails/result";
 

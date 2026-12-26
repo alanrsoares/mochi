@@ -51,7 +51,7 @@ known leakage under *today’s* `HostExtension` (inferCall + dtsBinding only).
 
 **Vendor plugins** (not language core): typed interop for host libraries —
 `styled-cva`, `re-reduced`, future kits — ship as *adapters* the project
-registers. `packages/plugin-styled-cva` (`@mochi/plugin-styled-cva`) is the
+registers. `packages/plugin-styled-cva` (`@mochi-lang/plugin-styled-cva`) is the
 first one: a workspace package that only depends on the compiler’s plugin
 interface. Core keeps HM + (for now) universal JSX; it does not grow
 kit-specific AST walks.
@@ -78,7 +78,7 @@ seams (`parseJsx`, `inferJsxCall`, formatter re-fold, `VNode` dts) out of
 `parser.ts` / `infer.ts` / `format.ts` / `dts.ts` into a builtin `jsxPlugin`,
 default-registered everywhere so behavior and `fixpoint` are unchanged. An
 empty plugin list becomes the non-UI opt-out. `HostExtension` stays a
-back-compat alias so `@mochi/plugin-styled-cva` and `apps/docs/mochi.plugins.ts`
+back-compat alias so `@mochi-lang/plugin-styled-cva` and `apps/docs/mochi.plugins.ts`
 need no changes.
 
 | # | Title | Type | Blocked by | Status |
@@ -94,7 +94,7 @@ need no changes.
 `inferCall`, `format` (as a `Doc`), and `bindingType` all live in
 `src/plugins/jsx.ts`, and core (`parser.ts` / `infer.ts` / `format.ts` /
 `dts.ts`) is grep-clean of JSX. Two real adapters (builtin `jsxPlugin`, vendor
-`@mochi/plugin-styled-cva`) prove the seam is general. `plugins: []` is the
+`@mochi-lang/plugin-styled-cva`) prove the seam is general. `plugins: []` is the
 supported non-UI opt-out, proven end-to-end through `compile`,
 `moduleDiagnostics`, and (for the vendor-prepend case) an explicit
 plugin-only list — not just spot-checked at one hook.
@@ -118,7 +118,7 @@ the typechecker are debt. Docs interop section is **worked examples**, not a
 blessed kit catalog.
 
 **First win:** kill `apps/docs/src/state/counter.ts` cast bridge via
-`@mochi/plugin-re-reduced` — same pattern as Gap B / styled-cva. Opaque
+`@mochi-lang/plugin-re-reduced` — same pattern as Gap B / styled-cva. Opaque
 `extern defineContainer : a` stays; plugin recovers `ContainerDef<…>` in
 `.d.mochi.ts` so TSX imports `.mochi` cast-free.
 
@@ -129,12 +129,12 @@ inside `.mochi` (Rules of Hooks).
 |---|---|---|---|---|
 | 30 | Docs copy: interop section = examples only (+ vite pragma sniff fix) | AFK | — | done |
 | 31 | ADR / brief: Gap A via vendor plugin, not hand TS bridge | AFK | — | done |
-| 32 | `@mochi/plugin-re-reduced` — infer/dts for `defineContainer` call sites | AFK | 31 | done |
+| 32 | `@mochi-lang/plugin-re-reduced` — infer/dts for `defineContainer` call sites | AFK | 31 | done |
 | 33 | Docs app: delete `counter.ts`; Counter.tsx imports `.mochi`; register plugin | AFK | 32 | done |
 | 34 | Gate: `apps/docs check` + no cast bridge under `apps/docs/src/state/` | AFK | 33 | done |
 
 **Wave 6 (first win) shipped:** docs interop reframed as examples; Gap A
-honesty is `@mochi/plugin-re-reduced` → `.d.mochi.ts` `ContainerDef`;
+honesty is `@mochi-lang/plugin-re-reduced` → `.d.mochi.ts` `ContainerDef`;
 `apps/docs/src/state/counter.ts` cast bridge deleted; `Counter.tsx` imports
 `.mochi` directly.
 
@@ -229,14 +229,14 @@ value-side lit (widen → `string`) and completion ignored JSX attrs. Surface th
 
 ## Wave 13 (Preact host adapter — ADR 0015)
 
-Kit-owned `@mochi/plugin-preact`: typed `hooks.mochi` seam + `hookDeps*`;
+Kit-owned `@mochi-lang/plugin-preact`: typed `hooks.mochi` seam + `hookDeps*`;
 surface `() -> T` in TypeExpr; bare package import paths keep their name under
 Vite `moduleExt`. Docs HeroCarousel imports the package; hand
 `preact-hooks.host.mochi` deleted.
 
 | # | Title | Type | Blocked by | Status |
 |---|---|---|---|---|
-| 49 | ADR 0015 + `() ->` TypeExpr + `@mochi/plugin-preact` v0 | AFK | 14, 12 | done |
+| 49 | ADR 0015 + `() ->` TypeExpr + `@mochi-lang/plugin-preact` v0 | AFK | 14, 12 | done |
 | 50 | Rules-of-Hooks `check` hook + setState updater `inferCall` | AFK | 49 | pending |
 | 51 | Bare package import resolve for LSP/module graph (Node exports) | AFK | 49 | done |
 | 52 | Extern hover: scheme + module/export hint on the name | AFK | — | done |
@@ -551,7 +551,7 @@ plugin* (library-owned adapter), not “core extension”.
 ## Notes
 
 `apps/docs/mochi.plugins.ts` exports `docsVendorPlugins: HostExtension[]`
-(today `[styledCvaExtension]`, imported from `@mochi/plugin-styled-cva`
+(today `[styledCvaExtension]`, imported from `@mochi-lang/plugin-styled-cva`
 since #23).
 `apps/docs/vite.config.ts` and `scripts/gen-mochi-dts.ts` both import it
 instead of hand-listing `styledCvaExtension`. LSP gets it via a new thin
@@ -589,7 +589,7 @@ None
 
 0007 → **Accepted**; decision §3 no longer claims zero infer/format/dts changes —
 lists `inferJsxCall`, formatter re-fold, `VNode` dts. 0009 amendment: JSX-attr
-check shipped (#14); Gap B partly closed via `@mochi/plugin-styled-cva` vendor
+check shipped (#14); Gap B partly closed via `@mochi-lang/plugin-styled-cva` vendor
 plugin + core prop-row check; completion (#13) still open. 0010 boundary wording
 aligned (vendor plugins, cross-links to plugin README + `mochi.plugins.ts`).
 `docs/adr/README.md` index updated. No LanguagePlugin ADR added.
@@ -628,7 +628,7 @@ already gone (#23); grep-clean except this slice's historical mention.
 ## What to build
 
 Lift `src/ext/styled-cva.ts` out of the compiler tree into a vendor (or
-`@mochi/plugin-styled-cva`) package that depends only on the public
+`@mochi-lang/plugin-styled-cva`) package that depends only on the public
 `HostExtension` / plugin interface. Docs app depends on that package.
 `src/compile.ts` stops re-exporting `styledCvaExtension`. Distinct from the
 rejected ADR 0009 alternative `@styled-cva/mochi` *runtime* shim — this is a
@@ -647,7 +647,7 @@ rejected ADR 0009 alternative `@styled-cva/mochi` *runtime* shim — this is a
 
 ## Notes
 
-Landed as `packages/plugin-styled-cva` (`@mochi/plugin-styled-cva`), a private
+Landed as `packages/plugin-styled-cva` (`@mochi-lang/plugin-styled-cva`), a private
 workspace package (`"packages/*"` added to the root `workspaces`; declared as a
 dependency of the root and of `apps/docs`, so bun links it into `node_modules`
 and every consumer — bun test, `tsc`, Vite, the `build:ext` esbuild bundle —
@@ -744,7 +744,7 @@ registration seam Wave 4 already threads, wider hook set.
 - [x] `LanguagePlugin` type exists with optional parse/inferCall/format/dtsBinding hooks
 - [x] `HostExtension` still type-checks as a subset of `LanguagePlugin` (no breaking rename)
 - [x] `compile`, module graph, dts, Vite plugin, and LSP all accept `LanguagePlugin[]`
-- [x] `@mochi/plugin-styled-cva` and `apps/docs/mochi.plugins.ts` compile unchanged
+- [x] `@mochi-lang/plugin-styled-cva` and `apps/docs/mochi.plugins.ts` compile unchanged
 - [x] `bun run check` green
 
 ## Blocked by
@@ -1051,7 +1051,7 @@ opened.
 
 ## Acceptance criteria
 
-- [x] ADR 0010 amendment points Gap A at `@mochi/plugin-re-reduced` / Wave 6
+- [x] ADR 0010 amendment points Gap A at `@mochi-lang/plugin-re-reduced` / Wave 6
 - [x] Tracer Wave 6 table + briefs present
 - [x] `bun run check` green
 
@@ -1061,7 +1061,7 @@ None
 
 ---
 
-### 32 — `@mochi/plugin-re-reduced`
+### 32 — `@mochi-lang/plugin-re-reduced`
 
 ## What to build
 
@@ -1163,7 +1163,7 @@ type exprs.
 
 ## What to build
 
-`@mochi/plugin-styled-cva` `inferCall` builds core `tUnion` of `tLit`s from
+`@mochi-lang/plugin-styled-cva` `inferCall` builds core `tUnion` of `tLit`s from
 `variants.$tone` keys (not `tString`). JSX attr `"taupe"` fails; `"rose"`
 ok. Dts already emits string unions — keep that path in sync with core
 formers where possible.

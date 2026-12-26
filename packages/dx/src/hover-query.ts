@@ -3,9 +3,9 @@
  * reads the frozen module seed, so the browser build uses `hoverAt` alone.
  */
 import { resolve } from "node:path";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import { type CompilerGraphCache, inferEntryGraphTypes } from "@mochi/compiler/graph";
-import { qualifierMap } from "@mochi/compiler/types";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import { type CompilerGraphCache, inferEntryGraphTypes } from "@mochi-lang/compiler/graph";
+import { qualifierMap } from "@mochi-lang/compiler/types";
 import {
   type HoverInfo,
   hoverAt,

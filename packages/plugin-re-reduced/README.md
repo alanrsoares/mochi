@@ -1,4 +1,4 @@
-# `@mochi/plugin-re-reduced`
+# `@mochi-lang/plugin-re-reduced`
 
 Vendor plugin (not language core) that teaches the Mochi compiler about
 [`@re-reduced/preact`](https://www.npmjs.com/package/@re-reduced/preact)
@@ -22,7 +22,7 @@ What it teaches today:
   with signal `{ value: T }` fields and action labels — powers `store.` /
   `store.actions.` completion and `s.count.value` in selectors.
 - **infer `createContainer`:** the same Store sketch without Preact, from
-  `@mochi/plugin-re-reduced/store` (ADR 0308). `store.getState()` gives the whole state.
+  `@mochi-lang/plugin-re-reduced/store` (ADR 0308). `store.getState()` gives the whole state.
 - **infer `effects`:** `fx.onAction`, `fx.onChange`, `fx.onEnter` and `fx.onMount`
   are typed per call, and so are `Intent.query`, `Intent.timeout`,
   `Intent.storageSet` and `Intent.storageRemove`.
@@ -36,9 +36,9 @@ What it teaches today:
 ## Register it
 
 ```ts
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import { reReducedPlugin } from "@mochi/plugin-re-reduced";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import { reReducedPlugin } from "@mochi-lang/plugin-re-reduced";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 
 export const docsVendorPlugins: CompilerPlugin[] = [styledCvaPlugin, reReducedPlugin];
 export const plugins = docsVendorPlugins;

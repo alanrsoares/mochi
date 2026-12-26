@@ -11,7 +11,7 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "types": ["bun"],
-    "paths": { "@mochi/runtime": ["../../packages/compiler/src/prelude/runtime.ts"] }
+    "paths": { "@mochi-lang/runtime": ["../../packages/compiler/src/prelude/runtime.ts"] }
   },
   "include": ["src/**/*", "manual/**/*"]
 }

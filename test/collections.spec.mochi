@@ -1,6 +1,6 @@
 // Set, Map and the `List.*` namespace. Set and Map are native in JS and in the
 // `.d.ts`, and every operation leaves its source as it was.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   dts,
   errorOf,

@@ -1,5 +1,5 @@
 // `let x = value in body`: local bindings as an expression.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

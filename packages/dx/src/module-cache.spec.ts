@@ -6,12 +6,12 @@
 // Every assertion also pins a non-empty result: comparing two `null`s would
 // pass while measuring nothing.
 import { expect, test } from "bun:test";
-import { createGraphCache } from "@mochi/compiler/graph";
-import { moduleCompleteAt } from "@mochi/dx/complete";
-import { documentDiagnostics } from "@mochi/dx/diagnostics";
-import { moduleHoverAt } from "@mochi/dx/hover-query";
-import { moduleTypeDefinitionAt } from "@mochi/dx/nav";
-import { memRead } from "@mochi/test-support";
+import { createGraphCache } from "@mochi-lang/compiler/graph";
+import { moduleCompleteAt } from "@mochi-lang/dx/complete";
+import { documentDiagnostics } from "@mochi-lang/dx/diagnostics";
+import { moduleHoverAt } from "@mochi-lang/dx/hover-query";
+import { moduleTypeDefinitionAt } from "@mochi-lang/dx/nav";
+import { memRead } from "@mochi-lang/test-support";
 
 /**
  * The type's NAME is the knob: it shows up in the hovered type, and changing it

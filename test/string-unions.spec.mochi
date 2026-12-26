@@ -1,5 +1,5 @@
 // A `switch` over a string union is exhaustive when it names every member (ADR 0269).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, errorsOf, has, isFormatted } from "./support.mochi"
 
 type Size = "small" | "large"

@@ -1,4 +1,4 @@
-import { assertEq, ok, test } from "@mochi/test"
+import { assertEq, ok, test } from "@mochi-lang/test"
 import {
   asNumber,
   asString,
@@ -8,7 +8,7 @@ import {
   JNum,
   JObj,
   JStr
-} from "@mochi/json"
+} from "@mochi-lang/json"
 import { atomic, close, open, rows, run } from "../sqlite.mochi"
 
 let failed = { name: "Stop", message: "on purpose" }

@@ -1,7 +1,7 @@
 // The order of effects in a `do` block, as a host callback sees it.
 // `statements.spec.mochi` covers the rest.
 import { expect, test } from "bun:test";
-import { compileAndEval } from "@mochi/test-support";
+import { compileAndEval } from "@mochi-lang/test-support";
 
 test("do evaluates expressions in order and returns the final value", () => {
   const seen: number[] = [];

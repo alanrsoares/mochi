@@ -1,5 +1,5 @@
 // The `Regex` namespace (ADR 0279).
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, ts } from "./support.mochi"
 
 let word = Regex.make("[a-z]+", "")

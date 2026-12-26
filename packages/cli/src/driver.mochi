@@ -78,7 +78,7 @@ let dtsOutPath = path =>
 
 // `mochic fmt` (ADR 0025). The recovering parse never fails (ADR 0045), so lex
 // is the only error channel here — an unparsable region round-trips verbatim
-// rather than costing the whole file its formatting. Mirrors `@mochi/dx`'s
+// rather than costing the whole file its formatting. Mirrors `@mochi-lang/dx`'s
 // `format`, minus the plugin `format` hooks, which stay a TS-host seam.
 export let formatSrc = src =>
   let? toks = src->lex() in
@@ -188,14 +188,14 @@ let _runEntry = isCliEntry(())
         }
     | Some("ts") => switch Array.get(1, argv) {
         | None => die("usage: mochic ts <file.mochi>")
-        | Some(path) => switch buildOneTs(path, "@mochi/runtime") {
+        | Some(path) => switch buildOneTs(path, "@mochi-lang/runtime") {
             | Ok(out) => print("wrote ${out}")
             | Err(msg) => die(msg)
           }
       }
     | Some("dts") => switch Array.get(1, argv) {
         | None => die("usage: mochic dts <file.mochi>")
-        | Some(path) => switch buildOneDts(path, "@mochi/runtime") {
+        | Some(path) => switch buildOneDts(path, "@mochi-lang/runtime") {
             | Ok(out) => print("wrote ${out}")
             | Err(msg) => die(msg)
           }
@@ -204,7 +204,7 @@ let _runEntry = isCliEntry(())
         | None => die("usage: mochic build [--emit=ts] <entry.mochi>")
         | Some("--emit=ts") => switch Array.get(2, argv) {
             | None => die("usage: mochic build --emit=ts <entry.mochi>")
-            | Some(entry) => switch buildMultiTs(entry, "@mochi/runtime") {
+            | Some(entry) => switch buildMultiTs(entry, "@mochi-lang/runtime") {
                 | Ok(_) => print("build ok")
                 | Err(msg) => die(msg)
               }

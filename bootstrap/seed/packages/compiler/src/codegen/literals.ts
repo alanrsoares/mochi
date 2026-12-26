@@ -1,6 +1,13 @@
 import type { Pattern } from "../ast/ast";
 
-import { _Str_chars, _Str_fromCode, _Str_join, _curry, _keyOf, map } from "@mochi/compiler/runtime";
+import {
+  _Str_chars,
+  _Str_fromCode,
+  _Str_join,
+  _curry,
+  _keyOf,
+  map,
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 const cr: string = _Str_fromCode(13);

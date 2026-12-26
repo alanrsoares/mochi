@@ -8,9 +8,9 @@
  * `[]` = hard opt-out. Their `format` hooks rewrite nodes before layout.
  */
 
-import type { Diagnostic } from "@mochi/compiler/errors";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
-import { formatStmts, parseProgram } from "@mochi/compiler/syntax";
+import type { Diagnostic } from "@mochi-lang/compiler/errors";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import { formatStmts, parseProgram } from "@mochi-lang/compiler/syntax";
 import { err, ok, type Result } from "@onrails/result";
 
 export type FormatOptions = { plugins?: readonly CompilerPlugin[] };

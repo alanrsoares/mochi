@@ -1,11 +1,11 @@
 // The compiler finds a query that does not fit its table (ADR 0311).
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { checkGraph } from "@mochi/compiler/graph";
+import { checkGraph } from "@mochi-lang/compiler/graph";
 
 const HEAD = `import {
   column, everyRow, find, get, insert, is, number, optional, pick, Query, remove, Table, table, text, to, update, where
-} from "@mochi/query"
+} from "@mochi-lang/query"
 type Notes = Notes
 type Users = Users
 let notes : Table<Notes> = table("notes")

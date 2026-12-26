@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { compileWasmSyncWith } from "@mochi-lang/compiler/compile/sync";
 import {
   portableGaps,
   portableHost,
   portableImports,
   portableLiterals,
   portableStrings,
-} from "@mochi/compiler/wasm/portable";
-import { compileAndEval } from "@mochi/test-support";
+} from "@mochi-lang/compiler/wasm/portable";
+import { compileAndEval } from "@mochi-lang/test-support";
 import fc from "fast-check";
 
 // A portable string as a JS string.

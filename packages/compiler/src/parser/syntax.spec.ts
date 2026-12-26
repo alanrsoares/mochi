@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { None } from "@mochi/compiler/runtime";
+import { None } from "@mochi-lang/compiler/runtime";
 import { formatStmts, lex, parseProgram, parseRecovering } from "./syntax.ts";
 
 test("bootstrap syntax exposes plural parse recovery", () => {

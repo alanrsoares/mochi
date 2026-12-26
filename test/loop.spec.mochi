@@ -1,6 +1,6 @@
 // loop/recur (ADR 0056): diagnostics, values, and the `while` loop that a loop
 // becomes.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, js, lacks, ts, valueOf } from "./support.mochi"
 
 testEach("a loop is rejected", [

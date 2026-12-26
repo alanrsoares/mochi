@@ -1,11 +1,11 @@
 /// The page of Mochi Snake: keys, touches, sounds, the best score, and one picture for each frame.
-import * as Canvas from "@mochi/web/canvas"
-import { Cell, cell, change, write } from "@mochi/web/cell"
-import * as Dom from "@mochi/web/dom"
-import { Gamepad, gamepads } from "@mochi/web/gamepad"
-import { mediaMatches } from "@mochi/web/media"
-import { storedText, storeText } from "@mochi/web/storage"
-import { everyFrame, performanceNow } from "@mochi/web/time"
+import * as Canvas from "@mochi-lang/web/canvas"
+import { Cell, cell, change, write } from "@mochi-lang/web/cell"
+import * as Dom from "@mochi-lang/web/dom"
+import { Gamepad, gamepads } from "@mochi-lang/web/gamepad"
+import { mediaMatches } from "@mochi-lang/web/media"
+import { storedText, storeText } from "@mochi-lang/web/storage"
+import { everyFrame, performanceNow } from "@mochi-lang/web/time"
 import { Go, keyOf, padKeys, Restart, Turn } from "./keys.mochi"
 import * as Rules from "./rules.mochi"
 import {

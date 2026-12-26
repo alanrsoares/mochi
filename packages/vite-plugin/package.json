@@ -1,16 +1,19 @@
 {
-  "name": "@mochi/vite-plugin",
+  "name": "@mochi-lang/vite-plugin",
   "version": "0.1.0",
+  "description": "Loads .mochi files in Vite.",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./client": { "types": "./src/client.d.ts" },
+    "./client": {
+      "types": "./src/client.d.ts"
+    },
     "./workspace-aliases": "./src/workspace-aliases.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
-    "@mochi/runtime-components": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
+    "@mochi-lang/runtime-components": "workspace:*",
     "@onrails/result": "^0.4.2"
   },
   "peerDependencies": {

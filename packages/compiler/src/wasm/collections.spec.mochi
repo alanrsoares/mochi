@@ -1,4 +1,4 @@
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"

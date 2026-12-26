@@ -1,7 +1,15 @@
 // A fold from an empty Map or Set (ADR 0254), or from an array literal (ADR 0262)
 // that can be in a record or a tuple (ADR 0264), writes to it in place, and the
 // result is the value that copies give.
-import { array, assertEq, check, int, pair, test, testEach } from "@mochi/test"
+import {
+  array,
+  assertEq,
+  check,
+  int,
+  pair,
+  test,
+  testEach
+} from "@mochi-lang/test"
 import { has, js, lacks, ts } from "./support.mochi"
 
 let count = (xs: Array<number>) =>

@@ -7,23 +7,23 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, resolve } from "node:path";
-import { compileSyncWith } from "@mochi/compiler/compile/sync";
-import type { CompilerOptions, CompilerPlugin } from "@mochi/compiler/extensions";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
+import { compileSyncWith } from "@mochi-lang/compiler/compile/sync";
+import type { CompilerOptions, CompilerPlugin } from "@mochi-lang/compiler/extensions";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
 import {
   buildModulesWith,
   buildWasmCached,
   emptyWasmCache,
   graphFiles,
   resolveImport,
-} from "@mochi/compiler/module";
+} from "@mochi-lang/compiler/module";
 import {
   capability,
   createComponentHost,
   provide,
   type RuntimeComponent,
   resource,
-} from "@mochi/runtime-components";
+} from "@mochi-lang/runtime-components";
 import { isErr, ResultAsync } from "@onrails/result";
 import type { Plugin, ViteDevServer } from "vite";
 
@@ -89,7 +89,7 @@ const compileFailure = (id: string, errors: readonly CompilerDiagnostic[]): Synt
 const WASM_QUERY = "?wasm";
 
 // Not `import.meta.resolve`: Vite cannot bundle it into a config that imports this file by path.
-const wasmHost = createRequire(import.meta.url).resolve("@mochi/compiler/wasm/host");
+const wasmHost = createRequire(import.meta.url).resolve("@mochi-lang/compiler/wasm/host");
 
 /** The JS module for a `?wasm` import: `url` is the JS expression for the address of the bytes. */
 const wasmInit = (url: string): string =>
@@ -176,7 +176,7 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
 
     // An app need not depend on the compiler's package to use `mochi:gpu` (ADR 0283).
     resolveId(id: string) {
-      return id === "@mochi/compiler/gpu" ? resolveImport("", "mochi:gpu") : null;
+      return id === "@mochi-lang/compiler/gpu" ? resolveImport("", "mochi:gpu") : null;
     },
 
     load(id: string) {

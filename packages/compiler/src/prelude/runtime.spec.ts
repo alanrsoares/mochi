@@ -41,7 +41,7 @@ import {
   None,
   Some,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 import fc from "fast-check";
 
 test("_curry supports grouped and one-at-a-time application", () => {

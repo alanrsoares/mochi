@@ -1,6 +1,6 @@
 // Lazy List `@{…}`: a pull sequence, distinct from the eager Array `[…]`. A
 // `switch` over one steps an iterator, because a sequence has no length.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   dts,
   errorOf,

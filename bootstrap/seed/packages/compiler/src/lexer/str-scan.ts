@@ -7,7 +7,7 @@
  */
 export type Prologue = { directives: string[]; end: number };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -28,7 +28,7 @@ import {
   _list,
   concat,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 const skipStrLoop = (src: string, j0: number): Option<number> => {
   let j: number = j0;

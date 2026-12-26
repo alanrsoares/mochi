@@ -4,7 +4,7 @@
  */
 export type WasmImport = { name: string; module: string; ty: number[] };
 
-import { _List_concat, _curry, _list, concat } from "@mochi/compiler/runtime";
+import { _List_concat, _curry, _list, concat } from "@mochi-lang/compiler/runtime";
 
 const strImports: WasmImport[] = [
   { name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },

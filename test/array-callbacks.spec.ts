@@ -2,7 +2,7 @@
 // named callback (the helper). TypeScript, because the host logs, throws and makes
 // holes.
 import { expect, test } from "bun:test";
-import { compileAndEval } from "@mochi/test-support";
+import { compileAndEval } from "@mochi-lang/test-support";
 
 type Step = (acc: unknown) => (x: unknown) => unknown;
 type Fold = (step: Step, init: () => unknown, source: () => readonly unknown[]) => unknown;

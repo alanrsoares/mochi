@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOOTSTRAP_SEED, REPO_ROOT, sha256 } from "./repo";
 
-const EXTERNALS = ["--external", "@mochi/compiler/runtime", "--external", "@onrails/pattern"];
+const EXTERNALS = ["--external", "@mochi-lang/compiler/runtime", "--external", "@onrails/pattern"];
 
 type BundleSpec = {
   readonly out: string;

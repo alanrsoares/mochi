@@ -1,4 +1,4 @@
-import { mochiPlugin } from "@mochi/vite-plugin";
+import { mochiPlugin } from "@mochi-lang/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({

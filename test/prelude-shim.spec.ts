@@ -12,8 +12,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { repoRoot } from "@mochi/test-support";
-import { BOOTSTRAP_BUILD_HOOK_MS, bootstrapModuleJs } from "@mochi/test-support/bootstrap";
+import { repoRoot } from "@mochi-lang/test-support";
+import { BOOTSTRAP_BUILD_HOOK_MS, bootstrapModuleJs } from "@mochi-lang/test-support/bootstrap";
 import { match } from "@onrails/pattern";
 import { unwrapOk } from "@onrails/result";
 import {

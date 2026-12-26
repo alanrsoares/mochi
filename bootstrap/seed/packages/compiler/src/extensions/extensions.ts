@@ -6,7 +6,7 @@ import type { FormatApi, FormatHooks } from "../format/format-api";
 import type { PErr } from "../parser/cursor";
 import type { IErr } from "../infer/infer-err";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -24,7 +24,7 @@ import {
   filter,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { jsxPlugin } from "./plugins/jsx";
 import { preactPlugin } from "./plugins/preact";

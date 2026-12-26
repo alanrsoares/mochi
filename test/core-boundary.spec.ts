@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { repoRoot } from "@mochi/test-support";
+import { repoRoot } from "@mochi-lang/test-support";
 
 const root = repoRoot(import.meta.url);
 const compilerSrc = resolve(root, "packages/compiler/src");

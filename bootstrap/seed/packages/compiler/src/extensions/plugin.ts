@@ -61,7 +61,7 @@ export type HostPlugin = {
   bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
 };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Layout from "../doc/doc";

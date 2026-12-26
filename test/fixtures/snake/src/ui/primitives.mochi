@@ -2,7 +2,7 @@
 
 // styled-cva factories (ADR 0009). Call-form only — mirrors
 // apps/docs/src/ui/primitives.mochi's conventions for this smaller app.
-import { tw } from "@mochi/plugin-styled-cva/tw"
+import { tw } from "@mochi-lang/plugin-styled-cva/tw"
 
 export let Card = tw.div(
   "rounded-panel border-2 border-line bg-foam shadow-soft"

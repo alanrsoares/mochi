@@ -1,6 +1,7 @@
+#!/usr/bin/env bun
 /**
  * Host CLI — composes the self-hosted core (compile / build / dts / ts),
- * `@mochi/dx` (`fmt`), and `@mochi/codemod` (`codemod`). Not part of the
+ * `@mochi-lang/dx` (`fmt`), and `@mochi-lang/codemod` (`codemod`). Not part of the
  * bootstrap mirror (ADR 0048). Every compile path is the frozen bootstrap
  * graph: `--open` and `--no-docs` are options it takes, not a TypeScript
  * fallback.
@@ -13,10 +14,10 @@ import {
   loadTransform,
   printProjectErrors,
   transformProject,
-} from "@mochi/codemod";
-import { compileSyncWith, compileTsSyncWith } from "@mochi/compiler/compile/sync";
-import { type Diagnostic, formatError } from "@mochi/compiler/errors";
-import { type CompilerDiagnostic, decodeModulePath } from "@mochi/compiler/graph";
+} from "@mochi-lang/codemod";
+import { compileSyncWith, compileTsSyncWith } from "@mochi-lang/compiler/compile/sync";
+import { type Diagnostic, formatError } from "@mochi-lang/compiler/errors";
+import { type CompilerDiagnostic, decodeModulePath } from "@mochi-lang/compiler/graph";
 import {
   buildModulesTsWith,
   buildModulesWith,
@@ -28,20 +29,22 @@ import {
   relSpec,
   resolveImport,
   type WasmBuildCache,
-} from "@mochi/compiler/module";
+} from "@mochi-lang/compiler/module";
 import {
   portableGaps,
   portableHost,
   portableLiterals,
   portableStrings,
-} from "@mochi/compiler/wasm/portable";
-import { format } from "@mochi/dx/format";
+} from "@mochi-lang/compiler/wasm/portable";
+import { format } from "@mochi-lang/dx/format";
 import { match } from "@onrails/pattern";
 import { isErr, trySync, unwrapOr } from "@onrails/result";
 import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
+import { init } from "./init";
 
 const USAGE = `usage: mochi [--open] [--no-docs] <file.mochi>
+       mochi init <folder>
        mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>
        mochi build --emit=wasm [--watch] [--portable] <entry.mochi>
        mochi ts [--open] [--no-docs] <file.mochi>
@@ -306,7 +309,7 @@ await match(cmd)
     );
     // Type imports name `.mochi` siblings, so stdout and sidecars share one emit.
     const emit = (file: string): string => {
-      const result = emitDtsForFileWith(file, "@mochi/runtime", {
+      const result = emitDtsForFileWith(file, "@mochi-lang/runtime", {
         open,
         runtime: true,
         docs,
@@ -334,7 +337,7 @@ await match(cmd)
       `usage: mochi ts [--open] [--no-docs] <file.mochi>\n${USAGE}`,
     );
     const src = await readSource(path);
-    const result = compileTsSyncWith(src, "@mochi/runtime", {
+    const result = compileTsSyncWith(src, "@mochi-lang/runtime", {
       open,
       runtime: true,
       docs,
@@ -344,6 +347,17 @@ await match(cmd)
     if (result._tag === "Err") dieCompiler(path, result.error, src);
     process.stdout.write(
       formatted(result.value, result.value.startsWith("/** @jsx h */") ? "tsx" : "ts"),
+    );
+  })
+  .with("init", async () => {
+    const folder = requireArg(rest[0], `usage: mochi init <folder>\n${USAGE}`);
+    const made = init(folder, pkg.version);
+    if (isErr(made)) {
+      console.error(made.error);
+      process.exit(1);
+    }
+    process.stdout.write(
+      `made ${made.value.join(", ")}\n\n  cd ${folder}\n  bun install\n  bun start\n`,
     );
   })
   .with("build", async () => {
@@ -367,7 +381,7 @@ await match(cmd)
       process.exit(1);
     }
     const result = emitTs
-      ? buildModulesTsWith(entry, "@mochi/runtime", opts)
+      ? buildModulesTsWith(entry, "@mochi-lang/runtime", opts)
       : buildModulesWith(entry, opts);
     if (result._tag === "Err") dieCompiler(entry, result.error);
     // The compiler's own `mochi:gpu` goes beside the entry, so the output does not need the
@@ -377,7 +391,7 @@ await match(cmd)
     const outputs = result.value.map(({ path, js }) => ({
       path: path === gpuSource ? gpuCopy : path,
       js: js.replace(
-        /^(import .*)"@mochi\/compiler\/gpu";$/gm,
+        /^(import .*)"@mochi-lang\/compiler\/gpu";$/gm,
         (_, head: string) => `${head}"${relSpec(path, gpuCopy)}${emitTs ? "" : ".js"}";`,
       ),
     }));

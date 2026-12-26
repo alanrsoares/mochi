@@ -1,6 +1,6 @@
 // A host calls a callback of an extern with all its arguments (ADR 0305).
 
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { has, js, lacks, ts } from "./support.mochi"
 
 let reg = "extern reg : (string -> number -> ()) -> () = \"./m\" \"reg\"\n"

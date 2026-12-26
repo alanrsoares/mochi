@@ -1,7 +1,7 @@
 import type { Row, Ty } from "../infer/types";
 import type { WasmRec, WasmRep } from "./code";
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -41,7 +41,7 @@ import {
   lt,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";

@@ -1,6 +1,6 @@
 import type { Expr, Pattern, Span, TypeExpr } from "./ast";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -13,7 +13,7 @@ import {
   _keyOf,
   length,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 export const exprSpan: (e: Expr) => Span = (e: Expr) => {

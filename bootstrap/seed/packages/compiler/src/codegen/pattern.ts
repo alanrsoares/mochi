@@ -1,6 +1,6 @@
 import type { PatField, Pattern } from "../ast/ast";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -28,7 +28,7 @@ import {
   reduce,
   show,
   sub,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { jsStringLit, litValue } from "./literals";

@@ -2,7 +2,7 @@
 
 // One compile for the playground. It runs in the worker, or on the page without one.
 
-import { performanceNow } from "@mochi/web/time"
+import { performanceNow } from "@mochi-lang/web/time"
 import { pretty } from "../pretty.mochi"
 import { Failure, failure } from "./problem.mochi"
 import { wasmSummary } from "./wasm-summary.mochi"
@@ -23,9 +23,9 @@ type Place = { line: number, col: number }
 type Options = { runtimeImport: string, dtsTypeNames: TypeNames }
 type Targets = { js: string, ts: string, dts: string }
 
-extern preactDtsTypeNames : TypeNames = "@mochi/plugin-preact" "preactDtsTypeNames"
-extern compileTargets : string -> Options -> Result<Result<Targets, [Diagnostic]>, HostError> = try "@mochi/compiler" "compileTargets"
-extern lineCol : string -> number -> Place = "@mochi/compiler/span" "lineCol"
+extern preactDtsTypeNames : TypeNames = "@mochi-lang/plugin-preact" "preactDtsTypeNames"
+extern compileTargets : string -> Options -> Result<Result<Targets, [Diagnostic]>, HostError> = try "@mochi-lang/compiler" "compileTargets"
+extern lineCol : string -> number -> Place = "@mochi-lang/compiler/span" "lineCol"
 extern messageOf : Diagnostic -> string = get "message"
 extern spanOf : Diagnostic -> Option<Span> = nullable get "span"
 extern helpOf : Diagnostic -> Option<string> = nullable get "help"
@@ -65,7 +65,7 @@ export let compileSource : string -> (() -> ()) -> Task<Emit, Failure> = (source
   let compiled = compileTargets(
     source,
     {
-      runtimeImport: "@mochi/compiler/runtime",
+      runtimeImport: "@mochi-lang/compiler/runtime",
       dtsTypeNames: preactDtsTypeNames
     }
   ) in

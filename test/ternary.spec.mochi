@@ -1,5 +1,5 @@
 // `cond ? then : else` (ADR 0016): right-associative, looser than `|>`.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
   formatted,

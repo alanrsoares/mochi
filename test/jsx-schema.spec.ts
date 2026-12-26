@@ -15,8 +15,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { INTRINSIC_ELEMENTS } from "@mochi/compiler/plugins/jsx-schema";
-import { repoRoot } from "@mochi/test-support";
+import { INTRINSIC_ELEMENTS } from "@mochi-lang/compiler/plugins/jsx-schema";
+import { repoRoot } from "@mochi-lang/test-support";
 import { buildSchemaSource, GEN_PATH } from "../scripts/gen-jsx-schema";
 
 const root = repoRoot(import.meta.url);

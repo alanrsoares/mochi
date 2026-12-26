@@ -1,4 +1,4 @@
-import { assertEq, ok, test } from "@mochi/test"
+import { assertEq, ok, test } from "@mochi-lang/test"
 import * as Rules from "./rules.mochi"
 import { Down, GameOver, Left, Playing, Right, Up } from "./rules.mochi"
 import { isBelowTree, isStone, plot, stoneIn } from "./garden.mochi"

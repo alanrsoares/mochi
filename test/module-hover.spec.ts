@@ -2,11 +2,11 @@
 // hover works at all) and report types that mention the imported type. Without
 // the dep registry the file fails `check` and hover is null everywhere.
 import { expect, test } from "bun:test";
-import { createGraphCache } from "@mochi/compiler/graph";
-import { hoverAt } from "@mochi/dx/hover";
-import { moduleHoverAt } from "@mochi/dx/hover-query";
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
-import { memRead } from "@mochi/test-support";
+import { createGraphCache } from "@mochi-lang/compiler/graph";
+import { hoverAt } from "@mochi-lang/dx/hover";
+import { moduleHoverAt } from "@mochi-lang/dx/hover-query";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
+import { memRead } from "@mochi-lang/test-support";
 
 const DEP = "/proj/ast.mochi";
 const ENTRY = "/proj/main.mochi";

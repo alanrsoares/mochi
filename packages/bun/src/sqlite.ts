@@ -1,8 +1,8 @@
-/** Runtime adapter: SQLite values <-> the `Json` variant of `@mochi/json`. Each error is thrown;
+/** Runtime adapter: SQLite values <-> the `Json` variant of `@mochi-lang/json`. Each error is thrown;
  * the externs of `sqlite.mochi` have `try`. */
 
 import { Database, type SQLQueryBindings } from "bun:sqlite";
-import { fromHost, type Json, toHost } from "@mochi/json/runtime";
+import { fromHost, type Json, toHost } from "@mochi-lang/json/runtime";
 
 type Done = { readonly changes: number; readonly lastId: number };
 

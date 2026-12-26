@@ -16,7 +16,7 @@ import type {
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -57,7 +57,7 @@ import {
   filter,
   length,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { checkErr } from "../ast/ctors";

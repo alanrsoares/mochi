@@ -1,6 +1,6 @@
 // Or-patterns, `| A | B => body` (ADR 0022). Every alternative binds the same
 // names at the same positions, and a name has one type across them.
-import { assertEq, ok, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import { errorOf, formatted, has, js, program, valueOf } from "./support.mochi"
 
 type Color =

@@ -1,7 +1,7 @@
-/** Runtime adapter: the data of `@mochi/query` -> Drizzle (ADR 0312). Each error is thrown;
+/** Runtime adapter: the data of `@mochi-lang/query` -> Drizzle (ADR 0312). Each error is thrown;
  * `drizzle.mochi` turns the promises into tasks. */
 
-import { fromHost, type Json, toHost } from "@mochi/json/runtime";
+import { fromHost, type Json, toHost } from "@mochi-lang/json/runtime";
 import {
   and,
   asc,
@@ -26,7 +26,7 @@ import {
 } from "drizzle-orm";
 import { nameOf } from "./name";
 
-// A variant of `@mochi/query` at run time.
+// A variant of `@mochi-lang/query` at run time.
 type Order = "Equal" | "NotEqual" | "Above" | "AtLeast" | "Below" | "AtMost";
 type Compare = {
   readonly column: string;

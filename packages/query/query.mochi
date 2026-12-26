@@ -1,4 +1,4 @@
-/// Queries with types, as data. A module such as `@mochi/bun/query` runs them on a database.
+/// Queries with types, as data. A module such as `@mochi-lang/bun/query` runs them on a database.
 ///
 /// A program names each table with a type of its own, `type Notes = Notes`, and then a column of
 /// one table does not fit a query of another one.
@@ -12,7 +12,7 @@ import {
   JNum,
   Json,
   JStr
-} from "@mochi/json"
+} from "@mochi-lang/json"
 
 export type Table<t> =
   | Table(name: string)

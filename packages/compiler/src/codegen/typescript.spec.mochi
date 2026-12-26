@@ -1,4 +1,4 @@
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { check } from "../check/check.mochi"
 import { inferProgram } from "../infer/infer.mochi"
 import { noImports } from "../infer/initial-env.mochi"
@@ -34,7 +34,7 @@ let emitTs = src =>
             r,
             aliasNames(stmts, r.aliases),
             noImportedKeys,
-            "@mochi/runtime",
+            "@mochi-lang/runtime",
             true,
             []
           )))
@@ -172,14 +172,14 @@ test("a referenced builtin variant rides the runtime type import", () =>
   assertEq(
     true,
     tsOf("let first = xs => Array.head(xs)")
-      |> Str.contains("import type { Option } from \"@mochi/runtime\";")
+      |> Str.contains("import type { Option } from \"@mochi-lang/runtime\";")
   ))
 
 test("a builtin variant that only a type declaration names is imported", () =>
   assertEq(
     true,
     tsOf("type T = { a: Option<number> }")
-      |> Str.contains("import type { Option } from \"@mochi/runtime\";")
+      |> Str.contains("import type { Option } from \"@mochi-lang/runtime\";")
   ))
 
 // A record PATTERN mints a fresh row var for its open tail. If inference drops
@@ -215,7 +215,7 @@ test("emits the runtime import for referenced helpers", () =>
   assertEq(
     true,
     tsOf("let modPair = (a, b) => mod(a, b)")
-      |> Str.contains("import { _curry, mod } from \"@mochi/runtime\";")
+      |> Str.contains("import { _curry, mod } from \"@mochi-lang/runtime\";")
   ))
 
 test("pulls in _tuple when the body uses it (ADR 0036)", () =>

@@ -1,5 +1,5 @@
 // A dotted JSX tag names a component of a module or of a record.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, isFormatted, js, ts } from "./support.mochi"
 
 let ui = "type Props = { label: string }\nlet ui = { Card: (props: Props) => <b>{props.label}</b> }\n"

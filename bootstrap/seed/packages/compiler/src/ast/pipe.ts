@@ -1,9 +1,9 @@
 import type { Expr, TypeExpr } from "./ast";
 import type { SpanAt } from "../infer/types";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { None, _Array_prepend, _Array_some, _curry, map } from "@mochi/compiler/runtime";
+import { None, _Array_prepend, _Array_some, _curry, map } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 /**

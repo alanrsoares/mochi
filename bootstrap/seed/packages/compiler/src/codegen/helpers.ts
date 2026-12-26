@@ -1,7 +1,7 @@
 import type { Ctor, Stmt } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -65,7 +65,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import { redeclaredBuiltins } from "../ast/ctors";
 import * as Gen from "./gen-ctx";

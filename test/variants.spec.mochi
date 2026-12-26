@@ -1,5 +1,5 @@
 // Generic variants and railway combinators over them.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { errorOf, has, typeOf } from "./support.mochi"
 
 type Outcome<a, e> =

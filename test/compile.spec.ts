@@ -1,8 +1,8 @@
 // The host API of the compiler: options, suggestions and `formatError`.
 // `lowering.spec.mochi` covers the JS itself.
 import { expect, test } from "bun:test";
-import { compile, compileTargets } from "@mochi/compiler";
-import { formatError } from "@mochi/compiler/errors";
+import { compile, compileTargets } from "@mochi-lang/compiler";
+import { formatError } from "@mochi-lang/compiler/errors";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
 
 test("compile is strict by default and suggests a close binding", () => {

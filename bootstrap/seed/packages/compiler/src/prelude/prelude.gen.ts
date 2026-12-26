@@ -1,6 +1,6 @@
 import type { Ty } from "../infer/types";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import * as Types from "../infer/types";
 /**

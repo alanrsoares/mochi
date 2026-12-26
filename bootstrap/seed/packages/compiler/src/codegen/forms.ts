@@ -102,7 +102,7 @@ export type TailForm =
   | { _tag: "TfOptional"; _0: FusedMatch }
   | { _tag: "TfIf"; _0: MatchArm[] };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -165,7 +165,7 @@ import {
   map,
   reduce,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { groupLambda, localGroup, patternLet, scopedChildren } from "../ast/names";

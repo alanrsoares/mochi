@@ -1,6 +1,6 @@
 // `Option` and `Result` need no declaration, `switch` knows their constructors,
 // and a program's own type of the same name wins.
-import { assertEq, test } from "@mochi/test"
+import { assertEq, test } from "@mochi-lang/test"
 import { dts, errorOf, has, js, lacks, program, valueOf } from "./support.mochi"
 
 test("the constructors have the @onrails runtime shape", () => {

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
 import {
   type ComponentHost,
   capability,
@@ -16,7 +16,7 @@ import {
   provide,
   type RuntimeComponent,
   resource,
-} from "@mochi/runtime-components";
+} from "@mochi-lang/runtime-components";
 import { isErr, ResultAsync } from "@onrails/result";
 
 /**

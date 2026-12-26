@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/plugin-preact",
+  "name": "@mochi-lang/plugin-preact",
   "version": "0.1.0",
+  "description": "Preact components and hooks in Mochi.",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,7 +10,7 @@
     "./runtime": "./src/runtime.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*"
+    "@mochi-lang/compiler": "workspace:*"
   },
   "peerDependencies": {
     "preact": "^10.0.0 || ^11.0.0"

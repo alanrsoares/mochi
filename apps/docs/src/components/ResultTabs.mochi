@@ -7,7 +7,7 @@ import {
   getElementById,
   keyOf,
   preventDefault
-} from "@mochi/web/dom"
+} from "@mochi-lang/web/dom"
 import { PaneTab } from "../ui/primitives"
 
 export type Props = {

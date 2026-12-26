@@ -2,7 +2,7 @@
 // Default: rewrite each file in place. `--check`: exit non-zero if any file
 // isn't already formatted (the QA-gate mode).
 import { readFileSync, writeFileSync } from "node:fs";
-import { format } from "@mochi/dx/format";
+import { format } from "@mochi-lang/dx/format";
 import { isErr, unwrapOk } from "@onrails/result";
 import { vendorPluginsFor } from "./lib";
 

@@ -1,5 +1,5 @@
-import type { Expr, Stmt } from "@mochi/compiler/infer/types";
-import { mapChildren } from "@mochi/compiler/syntax";
+import type { Expr, Stmt } from "@mochi-lang/compiler/infer/types";
+import { mapChildren } from "@mochi-lang/compiler/syntax";
 import type { Program } from "./transform.ts";
 
 /** Map every top-level statement. */

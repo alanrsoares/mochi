@@ -4,9 +4,9 @@ import type { PErr } from "../parser/cursor";
 
 export type QualScope = { types: Set<string> };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
-import { Err, Ok, _Result_match, _curry, length } from "@mochi/compiler/runtime";
+import { Err, Ok, _Result_match, _curry, length } from "@mochi-lang/compiler/runtime";
 
 import { labelBuiltins, moduleRegistry } from "../ast/ctors";
 import { loopErrs } from "./loop-rules";

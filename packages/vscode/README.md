@@ -28,7 +28,7 @@ A `mochi.plugins.mjs` beside it is the fallback. Export `default` or named `plug
 (self-hosted-core plugins, ADR 0123):
 
 ```ts
-import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
+import { styledCvaPlugin } from "@mochi-lang/plugin-styled-cva";
 
 export default [styledCvaPlugin];
 ```

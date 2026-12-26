@@ -1,4 +1,4 @@
-import type { _Curry } from "@mochi/runtime";
+import type { _Curry } from "@mochi-lang/runtime";
 export type Option<A> = { _tag: "Some"; value: A } | { _tag: "None" };
 export type Vec2 = { x: number; y: number };
 export type Vec3 = { x: number; y: number; z: number };

@@ -6,7 +6,7 @@ import { highlightMochiCode } from "../src/lib/highlight.mochi"
 import { Line, linesOf } from "./lines.mochi"
 import { faultsOf } from "./samples.mochi"
 
-extern hoverAt : string -> number -> Option<{ code: string }> = nullable "@mochi/dx" "hoverAt"
+extern hoverAt : string -> number -> Option<{ code: string }> = nullable "@mochi-lang/dx" "hoverAt"
 
 /// `kept` has one item for each case. `message` is the error, or the type of the last `let`.
 export type Choice = { kept: [bool], compiles: bool, message: string }

@@ -1,4 +1,4 @@
-import type { CompilerPlugin } from "@mochi/compiler/extensions";
+import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
 import { docsVendorPlugins } from "../../apps/docs/mochi.plugins";
 import { snakeVendorPlugins } from "../../test/fixtures/snake/mochi.plugins";
 

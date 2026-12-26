@@ -7,7 +7,7 @@
  * mochi prelude's `Task<A, E>` runtime shape, which `ResultAsync` does not. The
  * aliased import keeps that intent explicit.
  */
-import type { Result, Task } from "@mochi/compiler/runtime";
+import type { Result, Task } from "@mochi-lang/compiler/runtime";
 
 export { err, ok } from "@onrails/result";
 export type { Result, Task };

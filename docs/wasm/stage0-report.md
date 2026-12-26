@@ -2,7 +2,7 @@
 
 Refs #214. Stage 0 only. Stage 1 has not started.
 
-- Spike code is not merged. It is kept at the git tag `wasm-stage0-spike` (`packages/wasm-spike/`). Paths below refer to that tag. To run it: `git checkout wasm-stage0-spike && bun install && bun run --filter @mochi/wasm-spike test:spike`.
+- Spike code is not merged. It is kept at the git tag `wasm-stage0-spike` (`packages/wasm-spike/`). Paths below refer to that tag. To run it: `git checkout wasm-stage0-spike && bun install && bun run --filter @mochi-lang/wasm-spike test:spike`.
 - Runtimes: Bun 1.4.5 (JSC), Node v24.22.3 (V8 13.6.233.17-node.63). Assembler: binaryen 132.0.0 (npm).
 
 ## Summary
@@ -73,7 +73,7 @@ Also:
 - Deep tail calls run only in wasm. `isEven(1e6)`, `sumTo(1e6, 0)` and `factAcc(1e6, 1)` each take about 1 ms. list-fold `sumTo(1e6)` and `lenOf(1e6)` take about 7–50 ms; the time varies from run to run (re-check: 7.2–52.4 ms over five runs). The JS backend throws `RangeError: Maximum call stack size exceeded` on all of them.
 - Unsupported features return `Err(unsupported …)` and do not miscompile. Examples: tuples, record patterns and record parameter destructuring, optional fields, `==` on records/variants/eq-constrained polymorphic values, `Str.*` outside the subset, nullary `() =>`, closure arity above 6, string literals with lone surrogates, `show` on a function type.
 
-Run (at tag `wasm-stage0-spike`): `bun run --filter @mochi/wasm-spike test:spike`.
+Run (at tag `wasm-stage0-spike`): `bun run --filter @mochi-lang/wasm-spike test:spike`.
 
 ### Representation choices
 

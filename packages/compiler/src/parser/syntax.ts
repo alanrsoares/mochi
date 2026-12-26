@@ -14,7 +14,7 @@ type SeedSyntax = {
   mapChildren: (e: Expr, f: (child: Expr) => Expr) => Expr;
 };
 
-// A static ESM import, not `loadSeed`: `@mochi/dx/format` runs in the browser.
+// A static ESM import, not `loadSeed`: `@mochi-lang/dx/format` runs in the browser.
 const seed = seedModule as unknown as SeedSyntax;
 
 export const lex = seed.lex;

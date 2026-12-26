@@ -2,7 +2,7 @@
 // call a user `add` (ADR 0161). A written `add(a, b)` does. The programs are
 // source text because they shadow prelude names at top level.
 // `operator-shadowing.spec.ts` tests the hosts that supply the helpers.
-import { assertEq, test, testEach } from "@mochi/test"
+import { assertEq, test, testEach } from "@mochi-lang/test"
 import { has, js, lacks, program, ts, typeOf, valueOf } from "./support.mochi"
 
 let userAdd = "let add = (x: number) => (y: number) => x * 10 + y\n"

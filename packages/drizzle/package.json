@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/drizzle",
+  "name": "@mochi-lang/drizzle",
   "version": "0.1.0",
+  "description": "Runs the typed queries of Mochi with Drizzle, on SQLite and Postgres.",
   "private": true,
   "type": "module",
   "bin": {
@@ -12,10 +13,10 @@
     "./host": "./src/host.ts"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
-    "@mochi/dx": "workspace:*",
-    "@mochi/json": "workspace:*",
-    "@mochi/query": "workspace:*",
+    "@mochi-lang/compiler": "workspace:*",
+    "@mochi-lang/dx": "workspace:*",
+    "@mochi-lang/json": "workspace:*",
+    "@mochi-lang/query": "workspace:*",
     "@onrails/result": "^0.4.2"
   },
   "peerDependencies": {
@@ -23,7 +24,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
-    "@mochi/test": "workspace:*",
+    "@mochi-lang/test": "workspace:*",
     "drizzle-orm": "^0.45.4"
   }
 }

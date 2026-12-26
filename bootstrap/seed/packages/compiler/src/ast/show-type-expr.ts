@@ -1,6 +1,6 @@
 import type { AliasField, TypeExpr } from "./ast";
 
-import { _Str_join, _curry, length, map, show } from "@mochi/compiler/runtime";
+import { _Str_join, _curry, length, map, show } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 import { strLit } from "../lexer/str-scan";

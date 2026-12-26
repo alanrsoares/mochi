@@ -4,8 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { repoRoot } from "@mochi/test-support";
-import { mochiWorkspaceAliases } from "@mochi/vite-plugin/workspace-aliases";
+import { repoRoot } from "@mochi-lang/test-support";
+import { mochiWorkspaceAliases } from "@mochi-lang/vite-plugin/workspace-aliases";
 
 // `node:path` is aliased to `path-browserify` in `apps/docs/vite.config.ts`.
 const SHIMMED = new Set(["node:path", "path"]);

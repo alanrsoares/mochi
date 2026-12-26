@@ -2,6 +2,7 @@ Run the commands from the root of the repository with `bun run mochi`.
 
 | Command | What it does |
 |---|---|
+| `mochi init my-app` | makes a project with a program and a test |
 | `mochi app.mochi` | prints JavaScript |
 | `mochi ts app.mochi` | prints TypeScript |
 | `mochi dts app.mochi` | prints the type declarations |

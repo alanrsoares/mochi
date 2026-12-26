@@ -34,7 +34,7 @@ export type ExhaustVerdict =
   | { _tag: "ExFuel" };
 export type ArrShape = { fixed: number[]; restFrom: Option<number> };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -76,7 +76,7 @@ import {
   reduce,
   show,
   sub,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Ctors from "../ast/ctors";

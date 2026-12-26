@@ -2,7 +2,7 @@ import type { Expr, Field, LamParam, SeqElem } from "../../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../../infer/types";
 import type { IErr } from "../../infer/infer-err";
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -26,7 +26,7 @@ import {
   _tuple,
   eq,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
 import { exprSpan } from "../../ast/spans";

@@ -1,6 +1,7 @@
 {
-  "name": "@mochi/runtime-components",
+  "name": "@mochi-lang/runtime-components",
   "version": "0.1.0",
+  "description": "The parts of the Mochi runtime that a component uses.",
   "private": true,
   "type": "module",
   "exports": {

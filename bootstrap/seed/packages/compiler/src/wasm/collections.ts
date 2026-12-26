@@ -3,7 +3,7 @@ import type { SpanAt, Ty, TypeAt } from "../infer/types";
 
 export type WasmMapLit = { ns: string; map: Ty; entry: Ty };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -28,7 +28,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey, synSpan } from "../ast/spans";

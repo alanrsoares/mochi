@@ -2,7 +2,7 @@
 //
 // The only formatter (ADR 0114): `mochic fmt` runs it from the graph, and
 // `mochi fmt`, the LSP and `bun run fmt:mochi` run the seed's copy through
-// `@mochi/dx/format`. `bun run fmt:check` holds every .mochi file in the repo
+// `@mochi-lang/dx/format`. `bun run fmt:check` holds every .mochi file in the repo
 // at its fixed point.
 //
 // Plugin hooks either rewrite a node before layout (`format`) or lay it out

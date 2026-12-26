@@ -5,7 +5,7 @@
 // the builder is typed on its own here. The other hooks give `useContainer` and
 // `createContainer` a structural store, type the `Intent` vocabulary, and print a container as
 // `ContainerDef` in declarations. Applications opt in through
-// `@mochi/plugin-re-reduced`.
+// `@mochi-lang/plugin-re-reduced`.
 
 import * as Ast from "../../ast/ast.mochi"
 import { exprSpan } from "../../ast/spans.mochi"

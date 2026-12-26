@@ -3,18 +3,18 @@
 //
 // The compiler comes in as externs on the frozen seed. An import of
 // `compile.mochi` would compile the whole compiler again for each spec.
-import { assertEq } from "@mochi/test"
+import { assertEq } from "@mochi-lang/test"
 
 type Span = { start: number, end: number }
 type Diagnostic = { kind: string, message: string, span: Span }
 
-extern compile : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "compile"
-extern codegenTs : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "codegenTs"
-extern format : string -> Result<string, [Diagnostic]> = "@mochi/dx/format" "format"
-extern compileJs : string -> string = "@mochi/test-support" "compileJs"
-extern evaluated : string -> string -> a = "@mochi/test-support" "compileAndEval"
-extern emitDts : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "emitDts"
-extern shownType : string -> string -> string = "@mochi/test-support" "typeOf"
+extern compile : string -> Result<string, [Diagnostic]> = "@mochi-lang/compiler" "compile"
+extern codegenTs : string -> Result<string, [Diagnostic]> = "@mochi-lang/compiler" "codegenTs"
+extern format : string -> Result<string, [Diagnostic]> = "@mochi-lang/dx/format" "format"
+extern compileJs : string -> string = "@mochi-lang/test-support" "compileJs"
+extern evaluated : string -> string -> a = "@mochi-lang/test-support" "compileAndEval"
+extern emitDts : string -> Result<string, [Diagnostic]> = "@mochi-lang/compiler" "emitDts"
+extern shownType : string -> string -> string = "@mochi-lang/test-support" "typeOf"
 
 let told = r => switch r {
   | Ok(out) => out

@@ -1,5 +1,5 @@
 /**
- * The `@mochi/compiler` barrel's compile and emit surfaces (ADR 0126, 0127):
+ * The `@mochi-lang/compiler` barrel's compile and emit surfaces (ADR 0126, 0127):
  * thin adapters over `sync.ts` that take the barrel's options, apply its
  * defaults, and map seed diagnostics to `Diagnostic`.
  */
@@ -17,7 +17,7 @@ import {
 } from "./sync.ts";
 
 /** The module typed TS and `.d.ts` import runtime helpers from. */
-export const DEFAULT_RUNTIME_IMPORT = "@mochi/runtime";
+export const DEFAULT_RUNTIME_IMPORT = "@mochi-lang/runtime";
 
 /** `runtime` (default on): inline the prelude builtins the program uses so the emitted module runs standalone. `docs` (default on) keeps `///` comments. `moduleExt` (default `.js`): suffix rewritten onto relative import paths — Vite uses `.mochi` so sibling modules re-enter the plugin. `plugins`: host plugins after the builtins; `[]` opts out of those too (ADR 0109). */
 export type CompileOptions = {

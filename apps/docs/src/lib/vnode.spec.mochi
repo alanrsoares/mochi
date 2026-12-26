@@ -1,4 +1,4 @@
-import { assertEq, describe, test } from "@mochi/test"
+import { assertEq, describe, test } from "@mochi-lang/test"
 import { empty, renderOption, unless, when } from "./vnode.mochi"
 
 extern h<A> : A = "preact" "h"

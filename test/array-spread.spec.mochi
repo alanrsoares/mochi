@@ -1,6 +1,6 @@
 // Collection spreads: Array, List and Set share `SeqElem` (ADR 0001). A `#{…}`
 // without colons is a Set; `#{}` stays a Map.
-import { assertEq, ok, test, testEach } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import { errorOf, formatted, has } from "./support.mochi"
 
 test("an array spreads at the start, at the end and more than once", () =>

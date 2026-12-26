@@ -9,7 +9,7 @@ import type { AliasInfo } from "./schemes";
  */
 export type QualScope = { types: Set<string>; aliases: Map<string, AliasInfo> };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -47,7 +47,7 @@ import {
   _tuple,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { declaredTypeNames } from "../ast/names";

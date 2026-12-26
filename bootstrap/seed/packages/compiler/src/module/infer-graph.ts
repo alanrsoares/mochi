@@ -24,7 +24,7 @@ export type InferGraphState = {
   outputs: InferOutput[];
 };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Ok,
@@ -40,7 +40,7 @@ import {
   filter,
   map,
   reduce,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Compile from "../compile/compile";
 import * as Schemes from "../infer/schemes";

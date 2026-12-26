@@ -11,7 +11,7 @@ export type Binding = { name: string; space: string; def: Location };
  */
 export type BindingSite = { binding: Binding; span: SpanAt; role: string };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -41,7 +41,7 @@ import {
   eq,
   filter,
   map,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Symbols from "../check/symbols";

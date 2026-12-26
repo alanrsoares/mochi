@@ -1,7 +1,7 @@
 import type { Ctor, CtorField, PatField, Pattern, TypeExpr } from "../ast/ast";
 import type { Doc } from "../doc/doc";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -15,7 +15,7 @@ import {
   length,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { conventionOf } from "../ast/externs";

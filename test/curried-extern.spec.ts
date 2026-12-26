@@ -6,10 +6,10 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { compile } from "@mochi/compiler";
-import { buildModulesTsWith, defaultOptions } from "@mochi/compiler/module";
-import { format } from "@mochi/dx/format";
-import { compileAndEval, compileJs } from "@mochi/test-support";
+import { compile } from "@mochi-lang/compiler";
+import { buildModulesTsWith, defaultOptions } from "@mochi-lang/compiler/module";
+import { format } from "@mochi-lang/dx/format";
+import { compileAndEval, compileJs } from "@mochi-lang/test-support";
 import { isErr, unwrapOk } from "@onrails/result";
 
 const js = (src: string) => compileJs(src, { runtime: true });
@@ -100,7 +100,7 @@ test("a curried host's .d.ts declares the host's own nested shape", () => {
     entry,
     `${CURRIED}extern tag : string -> string -> string = "./m" "tag"\nlet a = add(1, 2)\nlet b = tag("x", "y")\n`,
   );
-  const built = buildModulesTsWith(entry, "@mochi/runtime", defaultOptions);
+  const built = buildModulesTsWith(entry, "@mochi-lang/runtime", defaultOptions);
   if (built._tag === "Err") throw new Error(built.error[0]!.message);
   const dts = built.value.find((o) => basename(o.path) === "m.d.ts");
   expect(dts).toBeDefined();

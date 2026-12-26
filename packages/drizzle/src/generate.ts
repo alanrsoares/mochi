@@ -1,7 +1,7 @@
 /** A schema of Drizzle -> the Mochi module with its tables and columns (ADR 0312). */
 
-import { compile } from "@mochi/compiler";
-import { format } from "@mochi/dx/format";
+import { compile } from "@mochi-lang/compiler";
+import { format } from "@mochi-lang/dx/format";
 import { err, isErr, ok, type Result } from "@onrails/result";
 import { type Column, getTableColumns, isTable, type Table } from "drizzle-orm";
 import { nameOf } from "./name";
@@ -139,8 +139,8 @@ export const generate = (schema: Readonly<Record<string, unknown>>): Result<stri
   const names = IMPORTED.filter((name) => body.includes(`${name}<`));
   const made = format(`// Made by \`mochi-drizzle\` from the Drizzle schema. Do not edit it.
 
-${body.includes("Json") ? 'import { Json } from "@mochi/json"\n' : ""}import * as Q from "@mochi/query"
-import { ${names.join(", ")} } from "@mochi/query"
+${body.includes("Json") ? 'import { Json } from "@mochi-lang/json"\n' : ""}import * as Q from "@mochi-lang/query"
+import { ${names.join(", ")} } from "@mochi-lang/query"
 ${body}`);
   return isErr(made) ? err(made.error.map((e) => e.message).join("\n")) : ok(made.value);
 };

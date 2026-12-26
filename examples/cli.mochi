@@ -1,9 +1,9 @@
 // CLI Example Router written in Mochi
 //
 // Build and run with:
-//   bun run example <example>   # preloads @mochi/bun/preload for @mochi/bun/cli (ADR 0108)
+//   bun run example <example>   # preloads @mochi-lang/bun/preload for @mochi-lang/bun/cli (ADR 0108)
 
-import { args, log } from "@mochi/bun/cli"
+import { args, log } from "@mochi-lang/bun/cli"
 
 type Example =
   | Life

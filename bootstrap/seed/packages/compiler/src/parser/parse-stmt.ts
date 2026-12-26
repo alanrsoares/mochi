@@ -9,7 +9,7 @@ import type { PErr } from "./cursor";
  */
 export type DeclHead = { start: SpanAt; exported: boolean; doc: Option<string> };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -31,7 +31,7 @@ import {
   lt,
   map,
   show,
-} from "@mochi/compiler/runtime";
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { arrowArity, conventionModule, hostWords, isConvention, wordsErr } from "../ast/externs";

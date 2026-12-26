@@ -2,7 +2,7 @@
 // This graph-sized guard runs only in `test:full`, alongside the other bootstrap
 // north stars, so the default feedback loop stays fast.
 import { expect, test } from "bun:test";
-import { BOOTSTRAP_BUILD_HOOK_MS } from "@mochi/test-support/bootstrap";
+import { BOOTSTRAP_BUILD_HOOK_MS } from "@mochi-lang/test-support/bootstrap";
 import { loadCachedTsEmit, RUNTIME_SRC } from "../scripts/lib";
 
 test(

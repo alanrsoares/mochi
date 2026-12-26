@@ -2,7 +2,7 @@
 
 // The start that each page entry shares: the global CSS, the color scheme, and the render.
 import "../index.css"
-import { document, getElementById } from "@mochi/web/dom"
+import { document, getElementById } from "@mochi-lang/web/dom"
 import { initColorScheme } from "./color-scheme"
 
 extern render<E> : VNode -> E -> () = "preact" "render"
