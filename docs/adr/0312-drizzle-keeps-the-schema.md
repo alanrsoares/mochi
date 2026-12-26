@@ -26,7 +26,9 @@ A new package `@mochi/drizzle`, with `drizzle-orm` as a peer dependency.
    - `addNotes`, which takes a record. A column that must have a value is a field that must be there.
 3. **The types come from the schema.** A column that can be empty is an `Option`, a column with a list
    of texts is a union of strings, and a date is a number of milliseconds. A column that Mochi has no
-   type for, such as `bigint`, is left out, and a comment in the file says so.
+   type for, such as `bigint`, is left out, and a comment in the file says so. When such a column must have
+   a value, the table has no `add` function. A name that cannot be in the file, or that would be in it
+   two times, is an error of the generator.
 4. **`all`, `first` and `change` give a `Task`**, because Postgres answers later. SQLite gets the same
    functions. An error has the message of the database, without the values of the statement.
 5. **`changeAll` does a list of changes, all or nothing.** Changes of two tables have two types, so

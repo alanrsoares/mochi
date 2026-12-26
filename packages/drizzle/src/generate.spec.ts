@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { checkGraph } from "@mochi/compiler/graph";
+import { bigint, pgSchema, pgTable, text as pgText } from "drizzle-orm/pg-core";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { generate } from "./generate";
 
@@ -40,6 +41,53 @@ test("a schema that does not fit is an error", () => {
   expect(
     generate({ notes: sqliteTable("notes", { "a-b": integer("a").primaryKey() }) }),
   ).toMatchObject({ error: "'a-b' in the schema is not a name in Mochi" });
+  const id = integer("id").primaryKey();
+  for (const word of ["type", "Let", "with"])
+    expect(generate({ [word]: sqliteTable("a", { id }) })).toMatchObject({
+      error: `'${word}' in the schema is not a name in Mochi`,
+    });
+});
+
+test("two parts of the schema that give one name are an error", () => {
+  const id = integer("id").primaryKey();
+  const level = text("level", { enum: ["low"] });
+  const twice = (schema: Record<string, unknown>, name: string) =>
+    expect(generate(schema)).toMatchObject({
+      error: `'${name}' has two meanings in the Mochi file: rename a table or a column in the schema`,
+    });
+  twice({ notes: sqliteTable("a", { row: level }) }, "NotesRow");
+  twice({ notes: sqliteTable("a", { table: level }) }, "NotesTable");
+  twice({ users: sqliteTable("a", { id }), usersRow: sqliteTable("b", { id }) }, "usersRow");
+  twice({ row: sqliteTable("a", { id }) }, "row");
+});
+
+test("a table in a schema of Postgres keeps the name of that schema", () => {
+  const id = integer("id").primaryKey();
+  const made = generate({
+    notes: pgTable("notes", { body: pgText("body") }),
+    old: pgSchema("archive").table("notes", { body: pgText("body") }),
+    lite: sqliteTable("lite", { id }),
+  });
+  const source = made._tag === "Ok" ? made.value : "";
+  for (const name of ["notes", "archive.notes", "lite"])
+    expect(source).toContain(`= Q.table("${name}")`);
+});
+
+test("a table that Mochi cannot add a row to has no function for it", async () => {
+  const body = pgText("body").notNull();
+  const made = generate({
+    paid: pgTable("paid", { body, total: bigint("total", { mode: "bigint" }).notNull() }),
+    free: pgTable("free", {
+      body,
+      total: bigint("total", { mode: "bigint" }).notNull().default(1n),
+      loud: pgText("loud").notNull().generatedAlwaysAs("upper(body)"),
+    }),
+  });
+  const source = made._tag === "Ok" ? made.value : "";
+  expect(source).toContain("// There is no 'addPaid': 'total' must have a value.");
+  expect(source).not.toContain("NewPaid");
+  expect(source).toContain("export type NewFree = { body: string }");
+  expect(await checkGraph(here("./made.mochi"), source, read)).toMatchObject({ _tag: "Ok" });
 });
 
 test("names that Mochi or the generated file also uses", async () => {

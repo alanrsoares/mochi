@@ -18,7 +18,8 @@ extern open : () -> Database = "./fixtures/db.ts" "open"
 
 // A new database with four notes.
 let filled = () =>
-  let db = open() in
+  // `map` makes the database when the test runs, and not when the file loads.
+  let! db = Task.of(()) |> Task.map(open) in
     changeAll(
       db,
       [
@@ -118,6 +119,12 @@ dbTest(
       )->Q.orderBy([Q.down(notes.due), Q.up(notes.id)])->Q.limit(2)
     )
       |> Task.map(assertEq([1, 4]))
+)
+
+dbTest(
+  "a limit below zero gives no rows",
+  let! (db, _) = filled() in
+    all(db, notesTable->Q.find(ids)->Q.limit(-1)) |> Task.map(assertEq([]))
 )
 
 dbTest(

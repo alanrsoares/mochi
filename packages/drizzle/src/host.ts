@@ -6,10 +6,10 @@ import {
   and,
   asc,
   type Column,
+  DrizzleQueryError,
   desc,
   eq,
   getTableColumns,
-  getTableName,
   gt,
   gte,
   inArray,
@@ -24,6 +24,7 @@ import {
   sql,
   type Table,
 } from "drizzle-orm";
+import { nameOf } from "./name";
 
 // A variant of `@mochi/query` at run time.
 type Order = "Equal" | "NotEqual" | "Above" | "AtLeast" | "Below" | "AtMost";
@@ -51,14 +52,14 @@ type Db = any;
 
 const tableOf = (db: Db, name: string): Table => {
   for (const table of Object.values(db._.fullSchema ?? {}))
-    if (isTable(table) && getTableName(table) === name) return table;
+    if (isTable(table) && nameOf(table) === name) return table;
   throw new Error(`the database has no table '${name}'. Give the schema to \`drizzle\``);
 };
 
 /** The name of a column in the schema, and the column with the name `name` in the database. */
 const columnOf = (table: Table, name: string): readonly [string, Column] => {
   const found = Object.entries(getTableColumns(table)).find(([, column]) => column.name === name);
-  if (!found) throw new Error(`table '${getTableName(table)}' has no column '${name}'`);
+  if (!found) throw new Error(`table '${nameOf(table)}' has no column '${name}'`);
   return found;
 };
 
@@ -115,9 +116,17 @@ const toRow = (row: Row): Json =>
     ),
   );
 
-/** The error of the database. Drizzle puts it into one with the statement and its values. */
-const causeOf = (error: unknown): unknown =>
-  error instanceof Error && error.cause !== undefined ? error.cause : error;
+/** The error of the database, without the values of the statement. Drizzle puts it into one that
+ * has them, and Postgres puts a value that it cannot read between quotes. */
+const causeOf = (error: unknown): unknown => {
+  if (!(error instanceof DrizzleQueryError && error.cause)) return error;
+  const { name, message } = error.cause;
+  const safe = new Error(
+    error.params.reduce<string>((text, value) => text.replaceAll(`"${value}"`, '"…"'), message),
+  );
+  safe.name = name;
+  return safe;
+};
 
 export const rows = async (
   db: Db,
@@ -142,7 +151,7 @@ export const rows = async (
       ),
     );
   try {
-    const found: readonly Row[] = await (limit < 0 ? query : query.limit(Math.floor(limit)));
+    const found: readonly Row[] = await (limit < 0 ? query : query.limit(limit));
     return found.map(toRow);
   } catch (error) {
     throw causeOf(error);

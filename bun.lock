@@ -159,6 +159,7 @@
         "mochi-drizzle": "./src/cli.ts",
       },
       "dependencies": {
+        "@mochi/compiler": "workspace:*",
         "@mochi/dx": "workspace:*",
         "@mochi/json": "workspace:*",
         "@mochi/query": "workspace:*",
