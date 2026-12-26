@@ -648,7 +648,7 @@ export const _List_flatMap: {
 // not the whole collection. A leaf is `{ t: 0, h, k, v, s }`: `s` is its
 // insertion number, which gives the iteration order. A key without an `eq`
 // hash (`_eqHash` is undefined) is kept in the list `u` and scanned.
-export const _P_MIN = 512;
+export const _P_MIN = 64;
 export const _pMix = (x: number): number => {
   let h = x ^ (x >>> 16);
   h = Math.imul(h, 0x85ebca6b);
@@ -755,6 +755,14 @@ export const _pFind = (p: any, k: any, h: number | undefined = _pHash(k)): any =
     ? l
     : p.u.find((x: any) => _pSame(x.k, k));
 };
+// The leaf of `k` for a read. A value that is read as often as it has entries gets a
+// native index of its leaves (ADR 0329). An object key needs `eq`, so it stays with the trie.
+export const _pRead = (p: any, k: any): any => {
+  if (k !== null && typeof k === "object") return _pFind(p, k);
+  if (p.m) return p.m.get(k);
+  if (++p.g > p.n) p.m = new Map(_pOrder(p).map((l: any) => [l.k, l]));
+  return _pFind(p, k);
+};
 // `p` with key `k` set to `v`. A new key goes last; an old key keeps its place.
 export const _pPut = (p: any, k: any, v: any): any => {
   const h = _pHash(k);
@@ -817,6 +825,8 @@ export const _PMap = (() => {
     q: number;
     u: any[];
     o: any[] | undefined;
+    m: Map<any, any> | undefined;
+    g: number;
     constructor(r: any, n: number, q: number, u: any[]) {
       super();
       this.r = r;
@@ -824,12 +834,14 @@ export const _PMap = (() => {
       this.q = q;
       this.u = u;
       this.o = undefined;
+      this.m = undefined;
+      this.g = 0;
     }
     override has(k: any): boolean {
-      return _pFind(this, k) !== undefined;
+      return _pRead(this, k) !== undefined;
     }
     override get(k: any): any {
-      return _pFind(this, k)?.v;
+      return _pRead(this, k)?.v;
     }
     override set(): never {
       throw new TypeError("a Mochi Map is persistent: use Map.set");
@@ -879,6 +891,8 @@ export const _PSet = (() => {
     q: number;
     u: any[];
     o: any[] | undefined;
+    m: Map<any, any> | undefined;
+    g: number;
     constructor(r: any, n: number, q: number, u: any[]) {
       super();
       this.r = r;
@@ -886,9 +900,11 @@ export const _PSet = (() => {
       this.q = q;
       this.u = u;
       this.o = undefined;
+      this.m = undefined;
+      this.g = 0;
     }
     override has(k: any): boolean {
-      return _pFind(this, k) !== undefined;
+      return _pRead(this, k) !== undefined;
     }
     override add(): never {
       throw new TypeError("a Mochi Set is persistent: use Set.add");

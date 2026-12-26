@@ -382,14 +382,15 @@ Four literal forms and two constructors from entries:
 
 `Map.set`, `Map.delete`, `Set.add` and `Set.delete` return a new value. A write
 to a native collection copies it. An insert into a native collection that already
-has 512 entries promotes the result to a persistent hash trie that subclasses
+has 64 entries promotes the result to a persistent hash trie that subclasses
 `Map` or `Set`. A delete from a persistent collection demotes it to a native one
-below 256 entries. A write that changes nothing can return its input. On a
+below 32 entries. A write that changes nothing can return its input. On a
 persistent collection a write is O(log N) for hashable keys, and a fold of N
 writes is O(N log N); a key that has no hash, such as one with a getter, uses a
 scan. Iteration keeps insertion order. A persistent
 collection throws on the native mutators (`set`, `add`, `delete`, `clear`)
-([ADR 0159](adr/0159-persistent-map-set.md)).
+([ADR 0159](adr/0159-persistent-map-set.md),
+[ADR 0329](adr/0329-a-small-map-is-persistent-too.md)).
 
 Array / List / Set literals may splice with `...` (`[a, ...xs]`, `@{a, ...xs}`,
 `#{a, ...s}` — ADR 0001). Each spread must be the **same** collection kind.

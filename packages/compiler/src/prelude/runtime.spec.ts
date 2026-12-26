@@ -563,6 +563,9 @@ type MapOp = {
   readonly v: number;
 };
 
+// Around both limits of ADR 0329, and a large one.
+const size = fc.constantFrom(30, 34, 60, 66, 520);
+
 test("a persistent Map agrees with the copy-on-write Map over branching histories", () => {
   const op = fc.record({
     from: fc.nat(),
@@ -571,9 +574,9 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     v: fc.integer({ min: 0, max: 3 }),
   });
   fc.assert(
-    fc.property(fc.array(op, { maxLength: 40 }), fc.boolean(), (ops: MapOp[], built) => {
-      const mine: AnyMap[] = [built ? _built(bigMap(520)) : bigMap(520)];
-      const refs: AnyMap[] = [bigMap(520)];
+    fc.property(fc.array(op, { maxLength: 40 }), fc.boolean(), size, (ops: MapOp[], built, n) => {
+      const mine: AnyMap[] = [built ? _built(bigMap(n)) : bigMap(n)];
+      const refs: AnyMap[] = [bigMap(n)];
       for (const o of ops) {
         const i = o.from % mine.length;
         const [m, r] = [mine[i]!, refs[i]!];
@@ -593,6 +596,32 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     }),
     { numRuns: 200 },
   );
+});
+
+// ADR 0329: after as many reads as entries, a native index answers the reads.
+test("a persistent collection reads the same before and after it has its index", () => {
+  const f = () => 1;
+  const odd = [NaN, -0, "a", null, undefined, true, f, { a: 1 }, [2], new Set([3])];
+  let m: AnyMap = bigMap(64);
+  let s: AnySet = new Set(m.keys());
+  for (const [i, k] of odd.entries()) {
+    m = _Map_set(k, i, m);
+    s = _Set_add(k, s);
+  }
+  const keys = [...odd, 0, 5, 63, 64, "b", false, { a: 2 }, [3], new Set([4]), () => 1];
+  const reads = () => keys.map((k) => [_Map_get(k, m), _Set_has(k, s)]);
+  const first = reads();
+  const index = (c: object) => (c as { m?: unknown }).m;
+  expect(index(m)).toBeUndefined();
+  for (let i = 0; i < 100; i++) reads();
+  expect(index(m)).toBeInstanceOf(Map);
+  expect(index(s)).toBeInstanceOf(Map);
+  expect(reads()).toEqual(first);
+  expect(first.filter(([, has]) => has)).toHaveLength(odd.length + 3);
+  // A new version does not use the index of the old one.
+  const next = _Map_set("b", 7, _Map_delete("a", m));
+  expect([_Map_get("a", next), _Map_get("b", next)]).toEqual([None, Some(7)]);
+  expect(_Map_get("b", m)).toEqual(None);
 });
 
 test("Map.get and Map.getOr tell a stored undefined from a missing key", () => {
@@ -632,8 +661,8 @@ test("a persistent Map goes native below half the threshold and renumbers after 
   expect(m).toBeInstanceOf(_PMap);
   expect((m as unknown as { q: number }).q).toBeLessThanOrEqual(2 * m.size + 64);
   sameEntries(m, r);
-  for (let i = 1000; i < 1600; i++) m = _Map_delete(i, m);
-  for (let i = 1000; i < 1600; i++) r = refDel(r, i);
+  for (let i = 1000; i < 1780; i++) m = _Map_delete(i, m);
+  for (let i = 1000; i < 1780; i++) r = refDel(r, i);
   expect(m).not.toBeInstanceOf(_PMap);
   sameEntries(m, r);
 });
