@@ -10,8 +10,10 @@
     "./cell": "./cell.mochi",
     "./clipboard": "./clipboard.mochi",
     "./gamepad": "./gamepad.mochi",
+    "./http": "./http.mochi",
     "./location": "./location.mochi",
     "./media": "./media.mochi",
+    "./socket": "./socket.mochi",
     "./storage": "./storage.mochi",
     "./time": "./time.mochi",
     "./webgl": "./webgl.mochi"

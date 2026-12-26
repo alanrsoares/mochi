@@ -1,0 +1,26 @@
+import { request } from "../../http.mochi"
+import { Closed, connect, Opened, Received, Socket } from "../../socket.mochi"
+import { Cell, cell, change, write } from "../../cell.mochi"
+
+/// The status, the body and one header of the answer to a `POST`.
+export let post = (url: string) =>
+  Task.run(
+    request({ url, method: "POST", headers: [("x-kind", "test")], body: "é" })
+      |> Task.map(a =>
+        "${show(a.status)} ${a.body} ${a.header("x-kind") |> Option.unwrapOr("none")}")
+  )
+
+let log : Cell<[string]> = cell([])
+let held : Cell<Option<Socket>> = cell(None)
+
+/// What the socket heard, in order.
+export let events = () => log.value
+
+export let join = (url: string) => switch connect(url, event => switch event { | Opened => change(log, Array.append("opened")) | Received(text) => change(log, Array.append(text)) | Closed(code, _) => change(log, Array.append("closed ${show(code)}")) }) {
+  | Ok(socket) => write(held, Some(socket))
+  | Err(_) => change(log, Array.append("no address"))
+}
+
+export let tell = (text: string) =>
+  Option.mapOr((), s => s.send(text), held.value)
+export let leave = () => Option.mapOr((), s => s.close(), held.value)

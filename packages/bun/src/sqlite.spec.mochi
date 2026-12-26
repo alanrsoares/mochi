@@ -1,0 +1,118 @@
+import { assertEq, ok, test } from "@mochi/test"
+import {
+  asNumber,
+  asString,
+  field,
+  JBool,
+  JNull,
+  JNum,
+  JObj,
+  JStr
+} from "@mochi/json"
+import { atomic, close, open, rows, run } from "../sqlite.mochi"
+
+let failed = { name: "Stop", message: "on purpose" }
+
+// The names of the cats in a new database, after `work`.
+let namesAfter = work =>
+  let? db = open(":memory:") in
+  let? _ = run(db, "CREATE TABLE cats (name TEXT NOT NULL, age REAL)", []) in
+  let result = work(db) in
+  let? found = rows(db, "SELECT name FROM cats ORDER BY name", []) in
+    do {
+      close(db);
+      Ok((
+        Result.isOk(result),
+        Array.map(
+          row =>
+            field("name", row)
+              |> Option.flatMap(asString)
+              |> Option.unwrapOr("?"),
+          found
+        )
+      ))
+    }
+
+let add = (db, name) =>
+  run(db, "INSERT INTO cats VALUES (?, ?)", [JStr(name), JNum(2.5)])
+
+test("a value never changes the statement", () =>
+  let name = "x'); DROP TABLE cats; --" in
+    assertEq(Ok((true, [name])), namesAfter(db => add(db, name))))
+
+test("a statement tells what it did, and a row has each column", () =>
+  let read = do {
+    let? db = open(":memory:");
+    let? _ = run(
+      db,
+      "CREATE TABLE t (n REAL, s TEXT, b INTEGER, z TEXT, j TEXT)",
+      []
+    );
+    let? done = run(
+      db,
+      "INSERT INTO t VALUES (?, ?, ?, ?, ?)",
+      [
+        JNum(1.5),
+        JStr("é"),
+        JBool(true),
+        JNull,
+        JObj(Dict.fromEntries([("a", JNum(1))]))
+      ]
+    );
+    let? found = rows(db, "SELECT * FROM t WHERE n > ?", [JNum(1)]);
+    let get = name => Array.head(found) |> Option.flatMap(field(name));
+    Ok((done, get("n"), get("s"), get("b"), get("z"), get("j"), get("other")))
+  } in
+    assertEq(
+      Ok((
+        { changes: 1, lastId: 1 },
+        Some(JNum(1.5)),
+        Some(JStr("é")),
+        Some(JNum(1)),
+        Some(JNull),
+        Some(JStr("{\"a\":1}")),
+        None
+      )),
+      read
+    ))
+
+test("`atomic` keeps all or nothing", () => {
+  let both = db => atomic(db, () => let? _ = add(db, "Ada") in add(db, "Bo"));
+  let half = db => atomic(db, () => let? _ = add(db, "Ada") in Err(failed));
+  let inner = db => atomic(db, () => atomic(db, () => add(db, "Ada")));
+  assertEq(Ok((true, ["Ada", "Bo"])), namesAfter(both));
+  assertEq(Ok((false, [])), namesAfter(half));
+  assertEq(Ok((false, [])), namesAfter(inner))
+})
+
+test("`atomic` keeps nothing when the end of it fails, and the next one works", () => {
+  // SQLite checks this rule only at the end of the transaction.
+  let lost = db =>
+    let? _ = run(db, "PRAGMA foreign_keys = ON", []) in
+    let? _ = run(db, "CREATE TABLE owners (id INTEGER PRIMARY KEY)", []) in
+    let? _ = run(
+      db,
+      "CREATE TABLE pets (owner INTEGER REFERENCES owners(id) DEFERRABLE INITIALLY DEFERRED)",
+      []
+    ) in
+    let first = atomic(db, () =>
+      let? _ = add(db, "Ada") in run(db, "INSERT INTO pets VALUES (7)", [])) in
+      Result.isOk(first) ? Err(failed) : atomic(db, () => add(db, "Bo"));
+  assertEq(Ok((true, ["Bo"])), namesAfter(lost))
+})
+
+test("a wrong statement, a wrong value and bytes are errors", () => {
+  assertEq(
+    Ok((false, [])),
+    namesAfter(db => run(db, "INSERT INTO dogs VALUES (1)", []))
+  );
+  assertEq(
+    Ok((false, [])),
+    namesAfter(db => run(db, "INSERT INTO cats VALUES (?, 1)", [JNull]))
+  );
+  assertEq(
+    Ok((false, [])),
+    namesAfter(db => rows(db, "SELECT x'00' AS b", []))
+  );
+  ok(!Result.isOk(open("/no/such/folder/a.db")))
+})

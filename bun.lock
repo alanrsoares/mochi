@@ -41,8 +41,10 @@
       "name": "@mochi/docs",
       "version": "0.1.0",
       "dependencies": {
+        "@mochi/bun": "workspace:*",
         "@mochi/compiler": "workspace:*",
         "@mochi/dx": "workspace:*",
+        "@mochi/json": "workspace:*",
         "@mochi/node": "workspace:*",
         "@mochi/plugin-preact": "workspace:*",
         "@mochi/plugin-re-reduced": "workspace:*",
@@ -105,6 +107,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@mochi/compiler": "workspace:*",
+        "@mochi/json": "workspace:*",
         "@onrails/result": "^0.4.2",
       },
     },
