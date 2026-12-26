@@ -1,7 +1,7 @@
 // Guards, `| pattern when cond => body` (ADR 0013). A guard sees the pattern's
 // names, runs after the structural tests, and never counts as coverage.
 import { assertEq, test, testEach } from "@mochi-lang/test"
-import { errorOf, formatted, has, isFormatted } from "./support.mochi"
+import { errorOf, formatted, has, isFormatted, valueOf } from "./support.mochi"
 
 type Opt =
   | Sm(Opt)
@@ -50,8 +50,31 @@ test("a guard that ends in a name does not start a lambda", () => {
   let hit = n => switch n { | x when x == limit => "hit" | _ => "miss" } in
     assertEq(["hit", "miss"], [hit(10), hit(5)]);
   let cap = n => switch n { | x when x > limit => limit | x => x } in
-    assertEq([10, 3], [cap(99), cap(3)])
+    assertEq([10, 3], [cap(99), cap(3)]);
+  let named = (n, ok) => switch n { | 1 when ok => "yes" | _ => "no" } in
+    assertEq(
+      ["yes", "no", "no"],
+      [named(1, true), named(1, false), named(2, true)]
+    );
+  let either = (n, ok) => switch n {
+    | 1 when n > 1 ? false : ok => "yes"
+    | _ => "no"
+  } in
+    assertEq(["yes", "no"], [either(1, true), either(1, false)])
 })
+
+test("a guard in parentheses does not start a lambda", () =>
+  assertEq(
+    "a",
+    valueOf(
+      "x",
+      "let f = n => switch n { | 1 => \"one\" | _ when (n > 1) => \"a\" | _ => \"b\" }\nlet x = f(2)"
+    )
+  ))
+
+test("the body of a guarded arm can be a lambda", () =>
+  let f = (n, ok) => switch n { | 1 when ok => x => x + 1 | _ => x => x } in
+    assertEq([6, 5], [f(1, true)(5), f(1, false)(5)]))
 
 test("`when` is still an ordinary name", () =>
   let when = 5 in

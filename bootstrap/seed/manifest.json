@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "1bd37a50a0b74e97ffc9bed4002f9cc038dcb2b2",
+  "sourceRevision": "59272a83ba66758e63a40723880e85f49f6f7e1a",
   "emitted": {
     "compile-host-types.d.ts": "04e39c198e58726a520a02dd81b6f65bb0670916810da42f5f8e2879103973c4",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -97,7 +97,7 @@
     "packages/compiler/src/module/type-module.ts": "30b123aac55509962386412d93b9bb27366972af56d306fb2e8c4d89eec85386",
     "packages/compiler/src/module/wasm-graph.ts": "d25a02ad879c0f6a6b70298aa022896963b709c791c2cb619a18931f0d5201ae",
     "packages/compiler/src/parser/cursor.ts": "534c458d4138b7e7218aa4bbe72bc6269c1f4c5a807771657ff4c3612529e099",
-    "packages/compiler/src/parser/parse-expr.ts": "409b23f902887a895f0c19e25bd7080c09afeac8e1de928f8803d1eef9e2e67d",
+    "packages/compiler/src/parser/parse-expr.ts": "e2a31ea6acc6d9fc54350836467b90ae6f6b81cee7f4a531ba4a379b60951310",
     "packages/compiler/src/parser/parse-pat.ts": "7879f91eb356d0e632f31caf7796e96830862d99ff1a02d3afcb6c1ac4d24e55",
     "packages/compiler/src/parser/parse-stmt.ts": "9ae235afc74a6f77e7c15368c68784cef8ea1f2c1d96cfef039785c04c032ba9",
     "packages/compiler/src/parser/parse-type.ts": "a077f6f054ed0e426101798f448df753705d407baf4af786a9b409c15cba21e2",
@@ -235,7 +235,7 @@
     "packages/compiler/src/module/type-module.ts": "67e8b06540b80870f1c10788210fed0741f3a9f7e2ec78a25c63082907e4bb65",
     "packages/compiler/src/module/wasm-graph.ts": "d1e2a0cd821864af03d73648a3c0acb3869382a7e885147d1642418520bf52c3",
     "packages/compiler/src/parser/cursor.ts": "5dae076341e3f97439a541e96c6e7cf5eacb4c35ded70cc8d41240bacad4b677",
-    "packages/compiler/src/parser/parse-expr.ts": "6de24502914dbf9c4b9d4226f3ece5ab4065f299385db97ccc642fa2934ceddc",
+    "packages/compiler/src/parser/parse-expr.ts": "127b552193ea95d3bbf4c4282d08d8b7281ebc70113687fc84d9af8077abf59f",
     "packages/compiler/src/parser/parse-pat.ts": "29ae3ea23d9ae6dbb7021301bb50c647e646df0ba3b99532d00cf54e7bb439f0",
     "packages/compiler/src/parser/parse-stmt.ts": "9471feec36b028f193c011a060459e3913fc054e23881ab636651fca58b01bf4",
     "packages/compiler/src/parser/parse-type.ts": "5ee7e560b5c26264ab41a8dd755fe0737a36dae24ea83c10960bd2257840414e",
