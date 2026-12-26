@@ -166,6 +166,22 @@ test("a single file keeps the name of a type that it imports", () => {
   }
 });
 
+test("the text of a plugin's type fits where the type is", () => {
+  const plugin = (name: string, text: string) => ({ name, typeNames: { Scalar: text } });
+  const ts = (src: string, plugins: CompilerOptions["plugins"]) =>
+    unwrapOk(codegenTs(src, { runtimeImport: RUNTIME, plugins }));
+  const src = 'export extern read : string -> string -> [Scalar] = "./host" "read"';
+  const union = plugin("a", "string | number");
+  expect(ts(src, [union])).toContain("(string | number)[]");
+  // Two plugins with one text agree. With two texts, the owner is not known.
+  expect(ts(src, [union, plugin("b", "string | number")])).toContain("(string | number)[]");
+  expect(ts(src, [union, plugin("b", "boolean")])).toContain("Scalar[]");
+  // `any` takes no arguments.
+  expect(
+    ts('export extern row : string -> string -> VNode<number> = "./host" "row"', []),
+  ).toContain("VNode<number>");
+});
+
 test("the .d.ts of a JS host spells the types of a plugin", () => {
   withGraph({ icons: 'export extern Icon : string -> VNode = "./host" "Icon"' }, (dir) => {
     expect(tsOf(dir, "icons").find((m) => m.path.endsWith("host.d.ts"))?.js).toBe(

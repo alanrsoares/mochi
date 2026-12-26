@@ -87,9 +87,16 @@ let qualifiedCon = (name, env: TsEnv) => switch Map.get(name, env.recs) {
   | _ => primitiveTs(name)
 }
 
+/// A plugin's text such as `any` or `(A | B)` takes no arguments, so a type with
+/// arguments keeps its own name (ADR 0326).
 let nominal = (name, args, env: TsEnv) =>
   let shown = qualifiedCon(name, env) in
-    Array.length(args) == 0 ? shown : "${shown}<${namesOf(args, env)}>"
+    Array.length(args) == 0
+      ? shown
+      : let head = shown == "any" || Str.startsWith("(", shown)
+        ? name
+        : shown in
+        "${head}<${namesOf(args, env)}>"
 
 let tsRowFields = (row, env: TsEnv) => switch row {
   | RowEmpty => ([], None)
