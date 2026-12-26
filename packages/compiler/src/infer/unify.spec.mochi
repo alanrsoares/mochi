@@ -149,9 +149,7 @@ testEach("literal unions accept members in either direction", [
   ("reverse widen", s, tLit("rose")),
   ("union member", tLit("rose"), colors),
   ("reverse member", colors, tLit("rose")),
-  ("union order", colors, tUnion([tLit("amber"), tLit("rose")])),
-  ("nonliteral number member", n, tUnion([n, tArrow(n, n)])),
-  ("nonliteral function member", tArrow(n, n), tUnion([n, tArrow(n, n)]))
+  ("union order", colors, tUnion([tLit("amber"), tLit("rose")]))
 ], row =>
   let (_, a, b) = row in
     switch unify(a, b, mkSt(100)) {
@@ -163,7 +161,9 @@ testEach("literal unions reject nonmembers", [
   ("foreign literal", tLit("taupe"), colors),
   ("general string", s, colors),
   ("reverse general string", colors, s),
-  ("nonliteral nonmember", s, tUnion([n, tArrow(n, n)]))
+  ("nonliteral nonmember", s, tUnion([n, tArrow(n, n)])),
+  ("nonliteral member", n, tUnion([n, tArrow(n, n)])),
+  ("union for a member", tUnion([n, s]), n)
 ], row =>
   let (_, a, b) = row in
     switch unify(a, b, mkSt(100)) {

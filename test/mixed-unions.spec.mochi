@@ -1,0 +1,64 @@
+// A member fits its union, and a union does not fit a member (ADR 0316).
+import { assertEq, test, testEach } from "@mochi-lang/test"
+import { errorOf, has, typeOf } from "./support.mochi"
+
+type Size = "auto" | number
+
+let width = (s: Size) => switch s { | "auto" => 0 | 5 => 50 | _ => 1 }
+let text = (x: string | number) => "${x}!"
+
+testEach("a union is no member", [
+  { src: "let f = (x: Size) => x + 1", want: "with \"auto\" | number" },
+  { src: "let f = (x: Size) => half(x)", want: "\"auto\" | number" },
+  { src: "let f = (s: string) => size(s)", want: "\"auto\" | number" },
+  { src: "let f = (x: Size) => x > 1", want: "\"auto\" | number" },
+  { src: "let f = (x: number | bool) => x ? 1 : 0", want: "bool" },
+  { src: "let f = (x: Size) => { let n : number = x; n }", want: "number" },
+  { src: "let f = (xs: [Size]) => total(xs)", want: "number" },
+  { src: "let f = (g: number -> number, s: Size) => g(s)", want: "number" },
+  { src: "let f = (g: number -> ()) => each(g)", want: "number" }
+], c =>
+  has(
+    c.want,
+    errorOf(
+      "type Size = \"auto\" | number\nlet half = (s: string) => s\nlet size = (s: Size) => 1\nlet total = (ns: [number]) => 1\nlet each = (g: Size -> ()) => g(1)\n${c.src}"
+    )
+  ))
+
+test("a member is its union", () => {
+  assertEq([50, 1, 0], [width(5), width(6), width("auto")]);
+  assertEq("auto!", ((s: Size) => text(s))("auto"))
+})
+
+test("a fresh value and an untyped lambda take the union", () => {
+  let box : { size: Size } = { size: 5 } in assertEq(50, width(box.size));
+  let sizes : [Size] = [5, 6] in assertEq([50, 1], map(width, sizes));
+  assertEq(["a!"], map(item => text(item.id), [{ id: "a" }]));
+  let call = (f: string -> string) => f("z") in assertEq("z!", call(text))
+})
+
+test("a branch may give a member", () => {
+  let orZero = (o: Option<Size>) => switch o { | None => 0 | Some(s) => s } in
+    assertEq([1, 50], [width(orZero(None)), width(orZero(Some(5)))]);
+  let pick = (b, s: Size) => b ? s : 5 in assertEq(50, width(pick(false, 6)))
+})
+
+test("the order of the arguments does not matter", () => {
+  let same = (s: Size) => (5 == s, s == 5) in assertEq((true, true), same(5));
+  let add = (xs: [Size]) => Array.append(5, xs) in
+    assertEq([50, 50], map(width, add([5])));
+  assertEq(5, ((o: Option<Size>) => Option.unwrapOr(5, o))(None))
+})
+
+test("a new field and a next loop value may be a member", () => {
+  let reset = (r: { size: Size }) => { ...r, size: 5 } in
+    assertEq({ size: 5 }, reset({ size: "auto" }));
+  let last = (s: Size) => loop (at = s) { at == 5 ? at : recur(5) } in
+    assertEq(5, last("auto"))
+})
+
+test("an untyped parameter gets the union from its use", () =>
+  assertEq(
+    "string | number -> string",
+    typeOf("f", "let t = (x: string | number) => \"\${x}\"\nlet f = x => t(x)")
+  ))

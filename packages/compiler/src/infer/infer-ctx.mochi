@@ -6,7 +6,7 @@ import * as Plugins from "../extensions/plugin.mochi"
 import { nameAliases, typeErr, typeErrHelp } from "./infer-err.mochi"
 import { typeExprToType } from "./schemes.mochi"
 import * as Schemes from "./schemes.mochi"
-import { fits, lazyListMsg, unify } from "./types.mochi"
+import { fits, fitsInside, lazyListMsg, unify } from "./types.mochi"
 import * as Types from "./types.mochi"
 
 /// What the names of an expression mean. Annotate every `ctx` parameter with it,
@@ -39,8 +39,15 @@ export let unifyAt = (ctx: Ctx, left, right, st: Types.St, sp) => switch unify(l
       : Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
 }
 
-/// `actual` may be used as `expected` (ADR 0098 optional fields, ADR 0304 unions).
+/// `actual` may be used as `expected` (ADR 0098 optional fields, ADR 0304 and 0316 unions).
 export let fitsAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fits(actual, expected, st) {
+  | Ok(newSt) => Ok(newSt)
+  | Err(e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
+}
+
+/// `fitsAt` for a part of a value: only a union with a member that is not a string
+/// may differ (ADR 0316).
+export let fitsInsideAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fitsInside(actual, expected, st) {
   | Ok(newSt) => Ok(newSt)
   | Err(e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
 }

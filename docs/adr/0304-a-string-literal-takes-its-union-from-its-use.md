@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-25
 - **Extends:** [ADR 0081](0081-string-literal-unions.md)
+- **Extended by:** [ADR 0316](0316-a-member-fits-its-union.md), for a union with other members
 - **Refs:** #324
 
 ## Context

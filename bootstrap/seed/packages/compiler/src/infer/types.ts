@@ -109,6 +109,7 @@ import {
   _Array_get,
   _Array_mapIndexed,
   _Array_prepend,
+  _Array_some,
   _Array_tail,
   _Map_get,
   _Map_getOr,
@@ -1415,6 +1416,17 @@ const unifyConcreteAgainstUnionFrom = (
     if (Number.isInteger(i) && i >= 0 && i < members.length) {
       {
         const $loopMatch = members[i];
+        if ($loopMatch._tag === "TySingleton") {
+          const $recur0 = member;
+          const $recur1 = members;
+          const $recur2 = i + 1;
+          const $recur3 = st;
+          member = $recur0;
+          members = $recur1;
+          i = $recur2;
+          st = $recur3;
+          continue;
+        }
         {
           const m = $loopMatch;
           {
@@ -1517,12 +1529,10 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           );
         }
         default: {
-          return isLitOnlyUnion(amembers)
-            ? (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
-                St,
-                TypeErr
-              >)
-            : unifyMemberAgainstUnionFrom(b, amembers, 0, st);
+          return fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
+            St,
+            TypeErr
+          >;
         }
       }
     }
@@ -1537,15 +1547,6 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
                 St,
                 TypeErr
               >);
-        }
-        case "TyOneOf": {
-          const { members: bmembers } = $match$;
-          return isLitOnlyUnion(bmembers)
-            ? (fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
-                St,
-                TypeErr
-              >)
-            : unifyMemberAgainstUnionFrom(a, bmembers, 0, st);
         }
         default: {
           return fail(`cannot unify ${shownIn$(a, st)} with ${shownIn$(b, st)}`) as Result<
@@ -2428,6 +2429,57 @@ const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> => {
     }
   }
 };
+const READ_ONLY: Set<string> = _Set_fromArray([
+  "Array",
+  "List",
+  "Set",
+  "Map",
+  "Dict",
+  "Option",
+  "Result",
+  "Task",
+  TUPLE,
+]);
+/**
+ * Whether `t`, a type with its known variables filled in, has a union with a member
+ * that is not a string.
+ */
+export const hasMixedUnion: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members } = $match;
+      return !isLitOnlyUnion(members);
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_some(hasMixedUnion, args);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return hasMixedUnion(from) || hasMixedUnion(to);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowHasMixedUnion(row);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const rowHasMixedUnion: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return hasMixedUnion(t) || rowHasMixedUnion(rest);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
   const ra: Ty = resolve$(actual, st);
   const rb: Ty = resolve$(expected, st);
@@ -2450,7 +2502,7 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
           switch ($match$$._tag) {
             case "TyRecord": {
               const { row: arow } = $match$$;
-              return fitsRows(arow, erow, st);
+              return fitsRows(arow, erow, false, st);
             }
             default: {
               return unify$(actual, expected, st);
@@ -2460,13 +2512,36 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
         case "TyOneOf": {
           const { members: emembers } = $match$;
           const $match$$ = ra;
-          if ($match$$._tag === "TyOneOf") {
-            const { members: amembers } = $match$$;
-            if (isLitOnlyUnion(emembers)) {
+          switch ($match$$._tag) {
+            case "TyOneOf": {
+              const { members: amembers } = $match$$;
               return unifyUnionMembersFrom(amembers, rb, 0, st);
             }
+            default: {
+              return unifyMemberAgainstUnionFrom(ra, emembers, 0, st);
+            }
           }
-          return unify$(actual, expected, st);
+        }
+        case "TyFn": {
+          const { from: efrom, to: eto } = $match$;
+          const $match$$ = ra;
+          switch ($match$$._tag) {
+            case "TyFn": {
+              const { from: afrom, to: ato } = $match$$;
+              return _Result_flatMap(
+                (s1: St) => fitsInside$(ato, eto, s1),
+                hasMixedUnion(zonk$(afrom, st))
+                  ? fitsInside$(efrom, afrom, st)
+                  : unify$(afrom, efrom, st),
+              );
+            }
+            default: {
+              return unify$(actual, expected, st);
+            }
+          }
+        }
+        case "TyCon": {
+          return fitsInside$(ra, rb, st);
         }
         default: {
           return unify$(actual, expected, st);
@@ -2476,17 +2551,77 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
   }
 };
 /**
- * Directional record check: `actual` may be used where `expected` is required
- * (ADR 0098). Missing optional expected fields are allowed; a required actual
- * field satisfies an optional expected one; the reverse is not. A union of strings
- * may have fewer members than the expected one (ADR 0304).
+ * Directional check: `actual` may be used where `expected` is required. A record may
+ * leave out an optional field, and a required field satisfies an optional one (ADR 0098).
+ * A union of strings may have fewer members than the expected one (ADR 0304). A member
+ * may be used where its union is expected; the reverse is not safe (ADR 0316).
  */
 export const fits: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr>> = _curry(
   3,
   fits$,
 );
-const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
+const fitsInside$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
+  const ra: Ty = resolve$(actual, st);
+  const rb: Ty = resolve$(expected, st);
+  const $match = _tuple(ra, rb);
+  if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyFn") {
+    return fits$(ra, rb, st);
+  }
+  if (hasMixedUnion(zonk$(rb, st)) || hasMixedUnion(zonk$(ra, st))) {
+    const $match$ = _tuple(ra, rb);
+    if ($match$[0]._tag === "TyRecord" && $match$[1]._tag === "TyRecord") {
+      const [{ row: arow }, { row: erow }] = $match$ as [
+        Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
+        Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
+      ];
+      return fitsRows(arow, erow, true, st);
+    }
+    if ($match$[0]._tag === "TyCon" && $match$[1]._tag === "TyCon") {
+      const [{ name: aname, args: aargs }, { name: bname, args: bargs }] = $match$ as [
+        Extract<[Ty, Ty][0], { _tag: "TyCon" }>,
+        Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
+      ];
+      return aname === bname && length(aargs) === length(bargs) && _Set_has(aname, READ_ONLY)
+        ? fitsArgs(aargs, bargs, 0, st)
+        : unify$(ra, rb, st);
+    }
+    if ($match$[1]._tag === "TyOneOf") {
+      return fits$(ra, rb, st);
+    }
+    return unify$(ra, rb, st);
+  } else {
+    return unify$(ra, rb, st);
+  }
+};
+/**
+ * `fits` for a part of a type. Only a union with a member that is not a string may
+ * differ: each other part is exact.
+ */
+export const fitsInside: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr>> = _curry(
+  3,
+  fitsInside$,
+);
+const fitsArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> => {
+  const $match = _tuple(_Array_get(i, as_), _Array_get(i, bs));
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: a }, { value: b }] = $match as [
+      Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+      Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+    ];
+    return _Result_flatMap((s1: St) => fitsArgs(as_, bs, i + 1, s1), fitsInside$(a, b, st));
+  }
+  return Ok(st) as Result<St, TypeErr>;
+};
+const fitsRows = (actual: Row, expected: Row, exact: boolean, st: St): Result<St, TypeErr> => {
+  let $actual = actual;
+  let $expected = expected;
+  let $exact = exact;
+  let $st = st;
   while (true) {
+    const actual = $actual,
+      expected = $expected,
+      exact = $exact,
+      st = $st;
     {
       const exp: Row = resolveRow(expected, st);
       {
@@ -2525,13 +2660,15 @@ const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
               {
                 const $loopMatch = rw;
                 if ($loopMatch._tag === "Err") {
-                  if (eopt) {
+                  if (eopt && !exact) {
                     const $recur0 = act;
                     const $recur1 = erest;
-                    const $recur2 = st;
-                    actual = $recur0;
-                    expected = $recur1;
-                    st = $recur2;
+                    const $recur2 = exact;
+                    const $recur3 = st;
+                    $actual = $recur0;
+                    $expected = $recur1;
+                    $exact = $recur2;
+                    $st = $recur3;
                     continue;
                   } else {
                     return fail(`record missing field '${elabel}'`) as Result<St, TypeErr>;
@@ -2540,13 +2677,13 @@ const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
                 if ($loopMatch._tag === "Ok") {
                   const { value: hit } = $loopMatch;
                   return (([htype, hopt, hrest, s1]: [Ty, boolean, Row, St]) =>
-                    hopt && !eopt
+                    (hopt && !eopt) || (exact && !eq(hopt, eopt))
                       ? (fail(
                           `record field '${elabel}' is required but missing or optional`,
                         ) as Result<St, TypeErr>)
                       : _Result_flatMap(
-                          (s2: St) => fitsRows(hrest, erest, s2),
-                          unify$(htype, etype, s1),
+                          (s2: St) => fitsRows(hrest, erest, exact, s2),
+                          fitsInside$(htype, etype, s1),
                         ))(hit);
                 }
                 throw new Error("non-exhaustive match");

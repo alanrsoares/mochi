@@ -348,6 +348,7 @@ What else was on the table and why not.
 | [0313](0313-packages-on-npm-for-bun.md) | The packages are on npm, for Bun | Accepted |
 | [0314](0314-no-native-target.md) | Mochi programs have no native target | Accepted |
 | [0315](0315-an-extern-has-its-type-in-typescript.md) | An extern has its type in the TypeScript output | Accepted |
+| [0316](0316-a-member-fits-its-union.md) | A member fits its union, and not the reverse | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

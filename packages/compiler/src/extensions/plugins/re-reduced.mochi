@@ -204,7 +204,7 @@ let inferAll = (api, es, st) => switch es {
 // Infers `e`, whose type must be `expected`.
 let expect = (api, e, expected, st) =>
   let? (t, st1) = api.inferExpr(e, st) in
-    api.unify(t, expected, st1, exprSpan(e))
+    api.passTo(t, expected, st1, exprSpan(e))
 
 // --- `actions` ---------------------------------------------------------------
 
@@ -218,7 +218,7 @@ let unifyPatch = (api, patch, state, span, st) => switch patch {
             span
           )
         )
-      | Some(field) => let? st1 = api.unify(t, field, st, span) in
+      | Some(field) => let? st1 = api.passTo(t, field, st, span) in
           unifyPatch(api, rest, state, span, st1)
     }
 }

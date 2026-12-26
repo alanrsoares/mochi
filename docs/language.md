@@ -265,6 +265,18 @@ let level : number -> Level = n => switch n { | 0 => "low" | 1 => "mid" | _ => "
 let wider : Two -> Level = t => t
 ```
 
+A union can also have members that are not strings, such as `"auto" | number`. A member fits its
+union, and the union does not fit a member: a function on `number` does not take an `"auto" | number`
+([ADR 0316](adr/0316-a-member-fits-its-union.md)). A pattern can test for a value, but the checker
+does not narrow the type in the other arms. If a program must get a `number` back, use a variant:
+
+```mochi
+type Size = "auto" | number
+let width = (s: Size) => switch s { | "auto" => 0 | 100 => 1 | _ => 2 }
+let a = width(5)
+let bad = (s: Size) => s + 1                 // error: cannot unify number with "auto" | number
+```
+
 **`unit`** is the one-inhabitant type, and `()` is its literal in every position — value,
 type, and pattern ([ADR 0054](adr/0054-unit-value-and-ignore.md)). It is also the domain
 of a nullary function, so `() -> T` and `unit -> T` are the same type and `f()` and `f(())`

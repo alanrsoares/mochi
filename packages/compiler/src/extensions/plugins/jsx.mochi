@@ -617,7 +617,7 @@ let inferIntrinsicFields = (tag, fields, st, api, schema) => switch fields {
                               f.value,
                               st
                             ) in
-                            let? st2 = api.unify(
+                            let? st2 = api.passTo(
                               valT,
                               expectedT,
                               st1,

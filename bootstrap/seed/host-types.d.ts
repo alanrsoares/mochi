@@ -333,6 +333,7 @@ export type SeedVendorHooks = {
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
     } & B,
   ) => Result<Option<[Ty, St]>, IErr>;
   reReducedDts: <A, B>(
