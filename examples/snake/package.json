@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@mochi-lang/plugin-re-reduced": "workspace:*",
+    "@mochi-lang/game": "workspace:*",
     "@mochi-lang/web": "workspace:*",
     "@onrails/result": "^0.4.2",
     "@re-reduced/core": "^0.4.1"

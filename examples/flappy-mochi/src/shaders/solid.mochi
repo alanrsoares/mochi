@@ -3,6 +3,7 @@
 ///
 /// Besides the uniforms of the world, a piece has its middle `uCenter`, `uHalf` for the box of
 /// `quad`, half its depth `uDepth`, and `uMirror`, which is 1 to draw the reflection.
+import { display } from "@mochi-lang/game/shade"
 import {
   clamp,
   dot,
@@ -15,12 +16,11 @@ import {
   v3,
   Vec2,
   Vec3,
-  Vec4,
   withW,
   withZ
 } from "mochi:gpu"
 import { Varyings } from "./quad.mochi"
-import { display, eye, water, waterNormal } from "./world.mochi"
+import { eye, water, waterNormal } from "./world.mochi"
 
 type Ray = { ro: Vec3, rd: Vec3, gone: number, strength: number }
 

@@ -10,6 +10,7 @@
     "qa": "bun check"
   },
   "dependencies": {
+    "@mochi-lang/game": "workspace:*",
     "@mochi-lang/web": "workspace:*"
   },
   "devDependencies": {

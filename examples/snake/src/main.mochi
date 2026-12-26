@@ -3,8 +3,8 @@ import * as Canvas from "@mochi-lang/web/canvas"
 import { Cell, cell, change, write } from "@mochi-lang/web/cell"
 import * as Dom from "@mochi-lang/web/dom"
 import { Gamepad, gamepads } from "@mochi-lang/web/gamepad"
-import { mediaMatches } from "@mochi-lang/web/media"
-import { storedText, storeText } from "@mochi-lang/web/storage"
+import { wantsCalm } from "@mochi-lang/web/media"
+import { storedNumber, storedText, storeText } from "@mochi-lang/web/storage"
 import { everyFrame, performanceNow } from "@mochi-lang/web/time"
 import { Go, keyOf, padKeys, Restart, Turn } from "./keys.mochi"
 import * as Rules from "./rules.mochi"
@@ -65,11 +65,7 @@ type Clock = {
 }
 
 // The browser can refuse the storage, and the game must work without it.
-let readBest = () =>
-  storedText(bestKey)
-    |> Result.unwrapOr(None)
-    |> Option.flatMap(Str.toNumber)
-    |> Option.unwrapOr(0)
+let readBest = () => storedNumber(bestKey) |> Option.unwrapOr(0)
 
 let element = id => Dom.getElementById(Dom.document(), id)
 let say = (id, text) =>
@@ -353,7 +349,7 @@ let run = (canvas, stage) => {
         eaten: c.eaten,
         end: (time - c.end) / 1000,
         time: time / 1000,
-        isCalm: mediaMatches("(prefers-reduced-motion: reduce)")
+        isCalm: wantsCalm()
       },
       Canvas.shownWidth(canvas),
       Canvas.shownHeight(canvas)

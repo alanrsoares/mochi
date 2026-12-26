@@ -1,9 +1,8 @@
 /// The GPU under the game. `scene.mochi` puts objects in one table: the trees, things under the
 /// corgi, the points of its spine, and things on top. `show` draws each part with one call.
 import * as Canvas from "@mochi-lang/web/canvas"
-import { cell, change, write } from "@mochi-lang/web/cell"
-import { onEvent, preventDefault } from "@mochi-lang/web/dom"
-import { reloadPage } from "@mochi-lang/web/location"
+import { fitStage, openStage, qualityFrom } from "@mochi-lang/game/stage"
+import { cell, write } from "@mochi-lang/web/cell"
 import { performanceNow } from "@mochi-lang/web/time"
 import * as Webgl from "@mochi-lang/web/webgl"
 import { ShaderProgram } from "@mochi-lang/web/webgl"
@@ -19,8 +18,6 @@ extern type Gl
 
 /// More pixels than this for one CSS pixel cost time, and nobody sees them.
 let maxRatio = 2
-/// A frame that takes more milliseconds is slow.
-let slowFrame = 24
 
 type Pieces = {
   garden: ShaderProgram<Garden.Uniforms>,
@@ -29,9 +26,6 @@ type Pieces = {
   trees: ShaderProgram<Uniforms>
 }
 
-/// `quality` is the part of the pixels that the GPU can draw.
-type Speed = { frame: number, quality: number, last: number, average: number }
-
 let compileAll : Gl -> Result<Pieces, string> = gl =>
   let? garden = Webgl.shaderProgram(gl, Garden.vertex, Garden.garden) in
   let? body = Webgl.shaderProgram(gl, Body.vertex, Body.body) in
@@ -39,33 +33,17 @@ let compileAll : Gl -> Result<Pieces, string> = gl =>
   let? trees = Webgl.shaderProgram(gl, Trees.vertex, Trees.trees) in
     Ok({ garden, body, things, trees })
 
-/// Fewer pixels for a GPU that cannot keep up.
-let adapt : number -> Speed -> Speed = (time, s) =>
-  let took = min(time - s.last, 100) in
-  let average = s.average + (took - s.average) * 0.04 in
-  let next = { ...s, frame: s.frame + 1, last: time, average } in
-    next.frame < 60 || average < slowFrame || s.quality < 0.5
-      ? next
-      : { ...next, quality: s.quality * 0.8, average: 16 }
-
 let resize : Gl -> CanvasElement -> number -> () = (gl, canvas, quality) => {
   let ratio = min(Canvas.pixelRatio(), maxRatio) * quality;
   let wide = max(1, round(Canvas.shownWidth(canvas) * ratio));
   let high = max(1, round(Canvas.shownHeight(canvas) * ratio));
-  Canvas.canvasWidth(canvas) == wide && Canvas.canvasHeight(canvas) == high
-    ? ()
-    : do {
-      Canvas.resizeCanvas(canvas, wide, high);
-      Webgl.viewport(gl, 0, 0, wide, high)
-    }
+  fitStage(gl, canvas, wide, high)
 }
 
 let stageOf = (gl, canvas, pieces: Pieces) => {
   let table = Webgl.newTable(gl, Look.tableWidth, Look.tableHeight);
   let count = cell(0);
-  let speed = cell(
-    { frame: 0, quality: 1, last: performanceNow(), average: 16 }
-  );
+  let quality = qualityFrom(0.5, performanceNow());
   {
     put: (x, y, wayX, wayY, kind, size, a, b) => {
       let at = count.value * 8;
@@ -85,8 +63,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
         }
     },
     show: (x, y, reachX, reachY, time, dim, wind, blown, spirit, trees, under, points) => {
-      change(speed, adapt(performanceNow()));
-      resize(gl, canvas, speed.value.quality);
+      resize(gl, canvas, quality(performanceNow()));
       let uView = {
         middle: { x, y },
         reach: { x: reachX, y: reachY },
@@ -128,13 +105,6 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
 }
 
 /// The stage on a canvas. The error says why the GPU cannot draw it.
-export let createStage = canvas => switch Webgl.webgl2(canvas) {
-  | None => Err("no WebGL 2")
-  | Some(gl) => do {
-      // A phone can take the GPU away from a page that is in the background.
-      ignore(onEvent(canvas, "webglcontextlost", preventDefault));
-      ignore(onEvent(canvas, "webglcontextrestored", _ => reloadPage()));
-      Webgl.startQuads(gl);
-      compileAll(gl) |> Result.map(pieces => stageOf(gl, canvas, pieces))
-    }
-}
+export let createStage = canvas =>
+  openStage(canvas, gl =>
+    compileAll(gl) |> Result.map(pieces => stageOf(gl, canvas, pieces)))

@@ -2,19 +2,14 @@
 ///
 /// The garden lies in the plane of the screen, x to the right and y down, as in the rules. One
 /// unit is one cell. A low sun shines from the top left, and all shadows fall to the bottom right.
+import { display, noise, rgb } from "@mochi-lang/game/shade"
 import {
   dot,
-  exp,
-  floor,
-  fract,
   length,
   max,
   min,
   mix,
-  normalize,
-  pow,
   smoothstep,
-  sqrt,
   v2,
   v3,
   v4,
@@ -32,10 +27,6 @@ export type Paint = { color: Vec3, alpha: number }
 /// The place on the screen of a point of the garden.
 export let onScreen = (view: View, at: Vec2) =>
   let p = (at - view.middle) / view.reach in v4(p.x, -p.y, 0, 1)
-
-/// Colours are written as sRGB and mixed as light.
-export let rgb = (r: number, g: number, b: number) => pow(v3(r, g, b), 2.2)
-export let display = (light: Vec3) => pow(max(light, 0), 1 / 2.2)
 
 export let sun = v3(-0.50, -0.58, 0.64)
 
@@ -74,20 +65,6 @@ export let shown = (paint: Paint) =>
 
 /// About how far `p` is from an oval with the half sizes `r`.
 export let oval = (p: Vec2, r: Vec2) => (length(p / r) - 1) * min(r.x, r.y)
-
-export let hash = (p: Vec2) =>
-  let q = fract(p * v2(123.34, 456.21)) in
-  let r = q + dot(q, q + 45.32) in fract(r.x * r.y)
-
-export let noise = (p: Vec2) =>
-  let i = floor(p) in
-  let f = fract(p) in
-  let s = f * f * (3 - 2 * f) in
-    mix(
-      mix(hash(i), hash(i + v2(1, 0)), s.x),
-      mix(hash(i + v2(0, 1)), hash(i + v2(1, 1)), s.x),
-      s.y
-    )
 
 /// How strong a gust is at the place `at`, from 0 to 1. The gusts go over the garden with the wind.
 export let gustAt = (at: Vec2, blown: Vec2) =>

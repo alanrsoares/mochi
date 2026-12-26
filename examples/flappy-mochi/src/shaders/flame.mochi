@@ -1,4 +1,5 @@
 /// The flame of the rocket: noise that runs out of the nozzle. It adds light.
+import { display, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   dot,
@@ -14,7 +15,7 @@ import {
   withW
 } from "mochi:gpu"
 import { quad, Varyings } from "./quad.mochi"
-import { display, fbm, rgb, turn, World } from "./world.mochi"
+import { fbm, turn, World } from "./world.mochi"
 
 export type Uniforms = {
   uWorld: World,

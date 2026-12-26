@@ -1,0 +1,23 @@
+/// Colours and noise for the shaders of a game.
+import { dot, floor, fract, max, mix, pow, v2, v3, Vec2, Vec3 } from "mochi:gpu"
+
+/// Colours are written as sRGB and mixed as light.
+export let rgb = (r: number, g: number, b: number) => pow(v3(r, g, b), 2.2)
+/// Light as the sRGB that the canvas shows.
+export let display = (light: Vec3) => pow(max(light, 0), 1 / 2.2)
+
+/// A number from 0 to 1 that looks random, and is the same each time for the same place.
+export let hash = (p: Vec2) =>
+  let q = fract(p * v2(123.34, 456.21)) in
+  let r = q + dot(q, q + 45.32) in fract(r.x * r.y)
+
+/// Soft noise from 0 to 1, with one value for each unit.
+export let noise = (p: Vec2) =>
+  let i = floor(p) in
+  let f = fract(p) in
+  let s = f * f * (3 - 2 * f) in
+    mix(
+      mix(hash(i), hash(i + v2(1, 0)), s.x),
+      mix(hash(i + v2(0, 1)), hash(i + v2(1, 1)), s.x),
+      s.y
+    )

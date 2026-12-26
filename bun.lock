@@ -79,6 +79,7 @@
       "name": "@mochi-lang/example-flappy-mochi",
       "version": "0.1.0",
       "dependencies": {
+        "@mochi-lang/game": "workspace:*",
         "@mochi-lang/web": "workspace:*",
       },
       "devDependencies": {
@@ -92,6 +93,7 @@
       "name": "@mochi-lang/example-snake",
       "version": "0.1.0",
       "dependencies": {
+        "@mochi-lang/game": "workspace:*",
         "@mochi-lang/plugin-re-reduced": "workspace:*",
         "@mochi-lang/web": "workspace:*",
         "@onrails/result": "^0.4.2",
@@ -184,6 +186,17 @@
       },
       "devDependencies": {
         "@mochi-lang/test-support": "workspace:*",
+      },
+    },
+    "packages/game": {
+      "name": "@mochi-lang/game",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mochi-lang/web": "workspace:*",
+      },
+      "devDependencies": {
+        "@mochi-lang/compiler": "workspace:*",
+        "@mochi-lang/test": "workspace:*",
       },
     },
     "packages/json": {
@@ -540,6 +553,8 @@
     "@mochi-lang/example-flappy-mochi": ["@mochi-lang/example-flappy-mochi@workspace:examples/flappy-mochi"],
 
     "@mochi-lang/example-snake": ["@mochi-lang/example-snake@workspace:examples/snake"],
+
+    "@mochi-lang/game": ["@mochi-lang/game@workspace:packages/game"],
 
     "@mochi-lang/json": ["@mochi-lang/json@workspace:packages/json"],
 

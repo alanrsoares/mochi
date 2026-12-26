@@ -20,6 +20,7 @@ type Web = {
   urlParam: (name: string) => unknown;
   setUrlParam: (name: string, value: string) => void;
   storedText: (key: string) => { _tag: string };
+  storedNumber: (key: string) => { _tag: string; value?: number };
   canvasById: (id: string) => { _tag: string };
   canvasRefSeed: unknown;
   setFillStyle: (ctx: object, color: string) => void;
@@ -137,6 +138,15 @@ test("a browser that refuses the storage gives an error", () => {
     },
   });
   expect(web.storedText("key")._tag).toBe("Err");
+  expect(web.storedNumber("key")._tag).toBe("None");
+});
+
+test("storedNumber reads only a number", () => {
+  const kept: Record<string, string> = { best: "12", name: "corgi" };
+  put("localStorage", { getItem: (key: string) => kept[key] ?? null });
+  expect(web.storedNumber("best").value).toBe(12);
+  expect(web.storedNumber("name")._tag).toBe("None");
+  expect(web.storedNumber("other")._tag).toBe("None");
 });
 
 test("canvasById accepts only a canvas", () => {

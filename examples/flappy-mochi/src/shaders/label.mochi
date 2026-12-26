@@ -1,5 +1,6 @@
 /// Letters of rice dough. The texture holds the distance to the edge of a letter: 0.5 is the
 /// edge, more is inside.
+import { display, rgb } from "@mochi-lang/game/shade"
 import {
   clamp,
   max,
@@ -21,7 +22,7 @@ import {
   withZ
 } from "mochi:gpu"
 import { quad, Varyings } from "./quad.mochi"
-import { display, eye, rgb, shade, World } from "./world.mochi"
+import { eye, shade, World } from "./world.mochi"
 
 /// `uWave` is the height of the wave that runs through the letters, and `uReach` the units
 /// that the distance covers on each side.

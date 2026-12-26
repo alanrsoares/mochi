@@ -1,4 +1,5 @@
 /// Many small pieces in one call: petals in the wind, or the drops of a splash.
+import { display, hash, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   cos,
@@ -26,7 +27,7 @@ import {
   withZ
 } from "mochi:gpu"
 import { cornerOf, onScreen } from "./quad.mochi"
-import { back, display, eye, hash, key, rgb, tau, World } from "./world.mochi"
+import { back, eye, key, tau, World } from "./world.mochi"
 
 /// `uDrops` is 1 for the drops. `uSplash` is their x and their age in seconds.
 export type Uniforms = { uWorld: World, uDrops: number, uSplash: Vec2 }

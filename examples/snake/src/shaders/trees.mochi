@@ -1,14 +1,12 @@
 /// The trees of the garden from above: sakura, ginkgo and Japanese maple. One pass draws what is
 /// on the ground, which is the shadow and the fallen leaves. A later pass draws the crowns.
+import { hash, noise, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   atan,
   clamp,
   cos,
-  dot,
-  exp,
   floor,
-  fract,
   length,
   max,
   min,
@@ -22,7 +20,6 @@ import {
   v2,
   v3,
   Vec2,
-  Vec3,
   VertexAt,
   vertexShader
 } from "mochi:gpu"
@@ -30,14 +27,11 @@ import {
   along,
   cover,
   gustAt,
-  hash,
   lightOn,
-  noise,
   nothing,
   onScreen,
   over,
   Paint,
-  rgb,
   shown,
   sun
 } from "./light.mochi"

@@ -1,5 +1,6 @@
 /// Two sticks of dango with a gap between them. The dango beside the gap have faces, and turn
 /// to look at Mochi.
+import { noise, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   asin,
@@ -28,7 +29,7 @@ import {
 import { ellipsoid, join } from "./shapes.mochi"
 import { quad, Varyings } from "./quad.mochi"
 import { sculpt } from "./solid.mochi"
-import { fbm, noise, rgb, shade, Spot, turn, World } from "./world.mochi"
+import { fbm, shade, Spot, turn, World } from "./world.mochi"
 
 /// `uTop` and `uBottom` are the highest and lowest free point of the gap. `uFright` goes from
 /// 0, a smile, to 1, afraid. `uShake` is how much the stick shakes, and `uLook` is where Mochi

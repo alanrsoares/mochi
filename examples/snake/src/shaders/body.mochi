@@ -1,10 +1,10 @@
 /// The body of the corgi: one band along its spine, however long it is. The band has no seams, so
 /// the coat goes on through each turn.
+import { noise } from "@mochi-lang/game/shade"
 import {
   abs,
   exp,
   floor,
-  length,
   max,
   min,
   mix,
@@ -23,7 +23,6 @@ import {
   cover,
   ghostly,
   lightOn,
-  noise,
   nothing,
   onScreen,
   over,

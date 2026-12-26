@@ -1,4 +1,5 @@
 /// A paper lantern that floats on the lake.
+import { rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   exp,
@@ -15,7 +16,7 @@ import {
 import { block } from "./shapes.mochi"
 import { quad, Varyings } from "./quad.mochi"
 import { sculpt } from "./solid.mochi"
-import { rgb, shade, Spot, turn, World } from "./world.mochi"
+import { shade, Spot, turn, World } from "./world.mochi"
 
 export type Uniforms = {
   uWorld: World,

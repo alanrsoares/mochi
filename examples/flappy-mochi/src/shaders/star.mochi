@@ -1,4 +1,5 @@
 /// A puffy gold star, for a point and for a hard landing.
+import { rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   clamp,
@@ -16,7 +17,7 @@ import {
 } from "mochi:gpu"
 import { quad, Varyings } from "./quad.mochi"
 import { sculpt } from "./solid.mochi"
-import { rgb, shade, Spot, turn, World } from "./world.mochi"
+import { shade, Spot, turn, World } from "./world.mochi"
 
 export type Uniforms = {
   uWorld: World,
