@@ -40,7 +40,6 @@ import {
 import * as Fmt from "./format-api.mochi"
 import * as Forms from "./surface.mochi"
 import {
-  bodySurfaceOf,
   isCompound,
   isLoose,
   isOpenEnded,
@@ -105,7 +104,7 @@ let operandD = (ctx, e, prec, isRight) =>
   let form = ctx->formOf(e) in
   let looser = precOf(form)
     |> Option.exists(p => isRight ? p <= prec : p < prec) in
-    parenIf(isOpenEnded(form) || looser, ctx->bareD(e, false))
+    parenIf(isOpenEnded(form) || looser, ctx->bareD(e))
 
 /// A stage of `>>` or `|>`, without its comments. It may be an operator, which
 /// binds tighter than the pipe.
@@ -115,18 +114,18 @@ let stageD = (ctx, e) =>
     | Forms.SfFastPipe(_, _, _, _) => true
     | form => isOpenEnded(form)
   } in
-    parenIf(loose, ctx->bareD(e, false))
+    parenIf(loose, ctx->bareD(e))
 
 /// The value of a call or a field access, without its comments. A record there
 /// reads as a block.
 let targetD = (ctx, e) =>
   let isRecord = switch e { | Ast.ERecord(_, _, _) => true | _ => false } in
-    parenIf(isRecord || isLoose(ctx->formOf(e)), ctx->bareD(e, false))
+    parenIf(isRecord || isLoose(ctx->formOf(e)), ctx->bareD(e))
 
 /// `label`, then the value `e`. Only the value has a span, so a comment above the
 /// label belongs to the value, and prints above the label.
 let labeledD = (ctx, label, e) =>
-  ctx->noted(e, cat([txt(label), ctx->bareD(e, false)]))
+  ctx->noted(e, cat([txt(label), ctx->bareD(e)]))
 
 /// `doc`, which prints `e`, after `marker` on the same line. A comment above `e`
 /// starts its own line: after the marker it would read as a comment on what the
@@ -201,16 +200,9 @@ type LastArg =
   | LaLambda(bool)
   | LaOther
 
-/// A lambda that contracts to a partial call prints as a call, so it is not one.
 let lastArgOf = (ctx, args) => switch Array.get(Array.length(args) - 1, args) {
-  | Some(last) => switch last {
-      | Ast.ELambda(_, body, _) => switch ctx->formOf(last) {
-          | Forms.SfCall(_, _, _) => LaOther
-          | _ => LaLambda(ctx->hasBraces(body))
-        }
-      | _ => LaOther
-    }
-  | None => LaOther
+  | Some(Ast.ELambda(_, body, _)) => LaLambda(ctx->hasBraces(body))
+  | _ => LaOther
 }
 
 let hasBraces = (ctx, body) => switch body {
@@ -391,7 +383,7 @@ let letHeadD = (ctx, head) => switch head {
 /// `let x = v` and then `end`, which comes before a comment that ends the
 /// value's line.
 let bindD = (ctx, head, value, end) =>
-  let valueD = cat([ctx->bareD(value, false), txt(end)]) in
+  let valueD = cat([ctx->bareD(value), txt(end)]) in
     ctx->afterD(cat([ctx->letHeadD(head), txt(" =")]), " ", value, valueD)
 
 /// `let x = v in body`; when it overflows, `in` stays at the end of the value
@@ -441,9 +433,7 @@ let lambdaD = (ctx: FmtCtx, params, body) =>
   let sp = exprSpan(body) in
   let commented = doc => withComments(ctx.notes, EXPR, sp, doc) in
   let below = () =>
-    cat(
-      [head, group(indent(cat([line, commented(ctx->bareD(body, true))])))]
-    ) in
+    cat([head, group(indent(cat([line, commented(ctx->bareD(body))])))]) in
     // A comment above the body stays on its own line.
     hasLead(ctx.notes, EXPR, sp)
       ? below()
@@ -482,13 +472,13 @@ let condD = (ctx, c) =>
     | Forms.SfLet(_, _, _) => true
     | _ => false
   } in
-    parenIf(loose, ctx->bareD(c, false))
+    parenIf(loose, ctx->bareD(c))
 
 /// Inline when it fits; else `cond` / `? then` / `: cond` / `? then` / `: else`
 /// at one indent — a flat chain, not a nested pyramid.
 let ternaryD = (ctx, first: Forms.TernaryArm, rest: [Forms.TernaryArm], otherwise) =>
   let branch = (marker, e) =>
-    [line, ctx->afterD(txt(marker), " ", e, ctx->bareD(e, false))] in
+    [line, ctx->afterD(txt(marker), " ", e, ctx->bareD(e))] in
   let arms = rest
     |> Array.flatMap(a =>
       [
@@ -600,7 +590,7 @@ let entryD = (ctx, x: Ast.MapEntry) =>
   cat(
     [
       ctx->exprD(x.key),
-      ctx->afterD(txt(":"), " ", x.value, ctx->bareD(x.value, false))
+      ctx->afterD(txt(":"), " ", x.value, ctx->bareD(x.value))
     ]
   )
 
@@ -672,7 +662,7 @@ let formD = (ctx, e, form) => switch form {
   | Forms.SfInfix(op, first, rest) => ctx->infixD(op, first, rest)
   | Forms.SfPrefix(symbol, operand) => let d = parenIf(
       isCompound(ctx->formOf(operand)),
-      ctx->bareD(operand, false)
+      ctx->bareD(operand)
     ) in
       ctx->afterD(txt(symbol), "", operand, d)
   | Forms.SfSection(op, operand, opFirst) => ctx->sectionD(op, operand, opFirst)
@@ -704,18 +694,13 @@ let formD = (ctx, e, form) => switch form {
       otherwise
     )
   | Forms.SfLambda(params, body) => ctx->lambdaD(params, body)
-  | Forms.SfCall(fn, args, origin) =>
-    // `x => f(1, x)` prints as `f(1)`: a comment on `f` would print on the line
-    // of what is before the lambda, so it goes to the next node.
-    let isLambda = switch e { | Ast.ELambda(_, _, _) => true | _ => false } in
-    let fnD = ctx->calleeD(fn) in
-      ctx->callD(
-        isLambda ? fnD : ctx->noted(fn, fnD),
-        args,
-        origin,
-        false,
-        ctx->footD(")", e)
-      )
+  | Forms.SfCall(fn, args, origin) => ctx->callD(
+      ctx->noted(fn, ctx->calleeD(fn)),
+      args,
+      origin,
+      false,
+      ctx->footD(")", e)
+    )
   | Forms.SfNode => ctx->nodeD(e)
 }
 
@@ -732,20 +717,16 @@ let formatApi = (ctx: FmtCtx) =>
 
 /// An expression without its own comments. Every path sees the hooks; a
 /// `formatDoc` hook sees the node after any `format` rewrite.
-let bareD = (ctx: FmtCtx, e, isBody) =>
+let bareD = (ctx: FmtCtx, e) =>
   let node = ctx->hooked(e) in
     switch Array.length(ctx.hooks.layout) == 0 ? None : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx)) {
       | Some(doc) => doc
-      | None => ctx->formD(
-          node,
-          isBody ? bodySurfaceOf(ctx.names, node) : surfaceOf(ctx.names, node)
-        )
+      | None => ctx->formD(node, surfaceOf(ctx.names, node))
     }
 
 /// An expression and its comments.
 export let exprD = (ctx: FmtCtx, e) =>
-  withComments(ctx.notes, EXPR, exprSpan(e), ctx->bareD(e, false))
+  withComments(ctx.notes, EXPR, exprSpan(e), ctx->bareD(e))
 
 /// `head`, then the value `e` on the same line, or below a comment above `e`.
-export let assignD = (ctx, head, e) =>
-  ctx->afterD(head, " ", e, ctx->bareD(e, false))
+export let assignD = (ctx, head, e) => ctx->afterD(head, " ", e, ctx->bareD(e))

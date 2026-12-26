@@ -439,6 +439,40 @@ testEach(
   sameText
 )
 
+// `f(a)` reads `a` once, where the lambda is made. `x => f(a, x)` reads it in
+// each call (ADR 0091).
+testEach("a lambda does not become a partial call", [
+  {
+    label: "a name that has no value yet",
+    src: "let hasBig = xs => Array.some(isBig, xs)\nlet isBig = x => x > 1"
+  },
+  {
+    label: "the same in a callback",
+    src: "let r = Array.map(xs => Array.some(isBig, xs), [])\nlet isBig = x => x > 1"
+  },
+  {
+    label: "a local function that the one before it calls",
+    src: "let h = x => x\nlet f = () => let g = () => k([1]) in let k = xs => Array.map(h, xs) in g()"
+  },
+  {
+    label: "a field, which a host can write",
+    src: "let f = (o, xss) => map(xs => Array.append(o.item, xs), xss)"
+  },
+  {
+    label: "a host can call the result with more arguments",
+    src: "let f = (g, os) => map(o => Option.unwrapOr(g, o), os)"
+  },
+  {
+    label: "a value with a type for each use",
+    src: "let empty = { value: None }\nlet ops = { put: xs => Array.append(empty, xs) }"
+  },
+  { label: "an applied lambda", src: "let r = (xs => Array.append(1, xs))(n)" },
+  {
+    label: "a callback, in a pipe",
+    src: "let r = xss |> map(xs => Array.append(1, xs))"
+  }
+], row => sameText(row.src))
+
 testEach("a comment on the line of an arrow leads the body, in one pass", [
   {
     label: "a callback after its function",

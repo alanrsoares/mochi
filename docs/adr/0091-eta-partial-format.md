@@ -1,9 +1,43 @@
 # 0091 — `fmt` eta-contracts `x => f(a, x)` to `f(a)` when that is a clean refactor
 
-- **Status:** Accepted
+- **Status:** Withdrawn 2026-12-27, see the amendment. `fmt` keeps the lambda.
 - **Date:** 2026-08-28
 - **Source:** `packages/dx/src/format.ts` (`etaPartial`), `test/eta-partial.spec.ts`
 - **Amends:** [0065](0065-canonical-flat-calls.md) (flatten table), [0037](0037-curried-function-partial-application-overloads.md) (why not same-file lets)
+
+## Amendment, 2026-12-27: `fmt` keeps the lambda
+
+`mochi fmt` must not change what a program does. `x => f(a, x)` reads `a` in each
+call. `f(a)` reads it once, where the lambda was. The rules below did not ask if `a`
+has its value there:
+
+```mochi
+let hasLambda = args => Array.some(isLambda, args)
+let isLambda = e => …
+```
+
+became `let hasLambda = Array.some(isLambda)`. The program compiled, and stopped with
+a `TypeError` when it called `hasLambda`.
+
+A rule for names that are ready is not enough. The two forms also differ when
+
+- `a` is a field, an extern or an import: a host can change it between two calls;
+- the lambda is the value of a local `let`: adjacent local functions can call each
+  other (ADR 0067), and a partial call is not one of them. The format gave a compile
+  error;
+- the lambda is in the value of a `let`: a value that calls a function can get one
+  type for all its uses (ADR 0303);
+- a host calls the result: a lambda drops the arguments that its type does not name,
+  and a partial call gives them to a result that is a function (ADR 0305);
+- inference knows more in a complete call. If a lambda learns the type of its
+  parameter from the call around it, `a` can be a record that fits in that type
+  (ADR 0323), and the partial call does not compile.
+
+The formatter has no types and no scopes. Rules for all of these would leave the
+rewrite in few places, and each new feature of inference could break it again. The
+only gain was one spelling in place of two. So the rewrite is gone, and the author
+picks the form. `mochi fmt` leaves `map(add(1), xs)` as it is, and no file in the
+repository changed. The rest of this record is the decision as it was.
 
 ## Context
 

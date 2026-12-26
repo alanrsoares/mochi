@@ -99,15 +99,7 @@ import {
 } from "./comments";
 import * as Fmt from "./format-api";
 import * as Forms from "./surface";
-import {
-  bodySurfaceOf,
-  isCompound,
-  isLoose,
-  isOpenEnded,
-  precOf,
-  surfaceOf,
-  unspan,
-} from "./surface";
+import { isCompound, isLoose, isOpenEnded, precOf, surfaceOf, unspan } from "./surface";
 import {
   braced,
   bracedPartsD,
@@ -153,7 +145,7 @@ const operandD = (ctx: FmtCtx, e: Expr, prec: number, isRight: boolean): Doc => 
     (p: number) => (isRight ? p <= prec : p < prec),
     precOf(form),
   );
-  return parenIf(isOpenEnded(form) || looser, bareD(ctx, e, false));
+  return parenIf(isOpenEnded(form) || looser, bareD(ctx, e));
 };
 const stageD$ = (ctx: FmtCtx, e: Expr): Doc => {
   const loose: boolean = ((_v) =>
@@ -162,7 +154,7 @@ const stageD$ = (ctx: FmtCtx, e: Expr): Doc => {
       : _v._tag === "SfFastPipe"
         ? true
         : ((form) => isOpenEnded(form))(_v))(formOf(ctx, e));
-  return parenIf(loose, bareD(ctx, e, false));
+  return parenIf(loose, bareD(ctx, e));
 };
 /**
  * A stage of `>>` or `|>`, without its comments. It may be an operator, which
@@ -175,14 +167,14 @@ const stageD: _Curry<[ctx: FmtCtx, e: Expr], Doc> = _curry(2, stageD$);
  */
 const targetD = (ctx: FmtCtx, e: Expr): Doc => {
   const isRecord: boolean = ((_v) => (_v._tag === "ERecord" ? true : false))(e);
-  return parenIf(isRecord || isLoose(formOf(ctx, e)), bareD(ctx, e, false));
+  return parenIf(isRecord || isLoose(formOf(ctx, e)), bareD(ctx, e));
 };
 /**
  * `label`, then the value `e`. Only the value has a span, so a comment above the
  * label belongs to the value, and prints above the label.
  */
 const labeledD = (ctx: FmtCtx, label: string, e: Expr): Doc =>
-  noted(ctx, e, cat([txt(label), bareD(ctx, e, false)]));
+  noted(ctx, e, cat([txt(label), bareD(ctx, e)]));
 /**
  * `doc`, which prints `e`, after `marker` on the same line. A comment above `e`
  * starts its own line: after the marker it would read as a comment on what the
@@ -295,40 +287,17 @@ const argDocs = (ctx: FmtCtx, args: Expr[], origin: Option<string>): [Doc[], boo
 };
 const LaLambda = (_0: boolean): LastArg => ({ _tag: "LaLambda", _0 });
 const LaOther: LastArg = { _tag: "LaOther" };
-/**
- * A lambda that contracts to a partial call prints as a call, so it is not one.
- */
 const lastArgOf = (ctx: FmtCtx, args: Expr[]): LastArg => {
   const $match = _Array_get(length(args) - 1, args);
-  switch ($match._tag) {
-    case "Some": {
-      const { value: last } = $match;
-      const $match$ = last;
-      switch ($match$._tag) {
-        case "ELambda": {
-          const { body } = $match$;
-          const $match$$ = formOf(ctx, last);
-          switch ($match$$._tag) {
-            case "SfCall": {
-              return LaOther as LastArg;
-            }
-            default: {
-              return LaLambda(hasBraces(ctx, body));
-            }
-          }
-        }
-        default: {
-          return LaOther as LastArg;
-        }
-      }
-    }
-    case "None": {
-      return LaOther as LastArg;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
+  if ($match._tag === "Some" && $match.value._tag === "ELambda") {
+    const {
+      value: { body },
+    } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ELambda" }>;
+    };
+    return LaLambda(hasBraces(ctx, body));
   }
+  return LaOther as LastArg;
 };
 const hasBraces = (ctx: FmtCtx, body: Expr): boolean => {
   const $match = body;
@@ -621,7 +590,7 @@ const letHeadD = (ctx: FmtCtx, head: LetHead): Doc => {
  * value's line.
  */
 const bindD = (ctx: FmtCtx, head: LetHead, value: Expr, end: string): Doc => {
-  const valueD: Doc = cat([bareD(ctx, value, false), txt(end)]);
+  const valueD: Doc = cat([bareD(ctx, value), txt(end)]);
   return afterD(ctx, cat([letHeadD(ctx, head), txt(" =")]), " ", value, valueD);
 };
 /**
@@ -690,7 +659,7 @@ const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
   const sp: SpanAt = exprSpan(body);
   const commented: (a: Doc) => Doc = (doc: Doc) => withComments(ctx.notes, EXPR, sp, doc);
   const below: () => Doc = () =>
-    cat([head, group(indent(cat([line, commented(bareD(ctx, body, true))])))]);
+    cat([head, group(indent(cat([line, commented(bareD(ctx, body))])))]);
   if (hasLead(ctx.notes, EXPR, sp)) {
     return below();
   } else {
@@ -747,7 +716,7 @@ const interpText = (ctx: FmtCtx, parts: InterpPart[]): string => {
 const condD = (ctx: FmtCtx, c: Expr): Doc => {
   const loose: boolean = ((_v) =>
     _v._tag === "SfTernary" ? true : _v._tag === "SfLet" ? true : false)(formOf(ctx, c));
-  return parenIf(loose, bareD(ctx, c, false));
+  return parenIf(loose, bareD(ctx, c));
 };
 /**
  * Inline when it fits; else `cond` / `? then` / `: cond` / `? then` / `: else`
@@ -756,7 +725,7 @@ const condD = (ctx: FmtCtx, c: Expr): Doc => {
 const ternaryD = (ctx: FmtCtx, first: TernaryArm, rest: TernaryArm[], otherwise: Expr): Doc => {
   const branch: (a: string, b: Expr) => Doc[] = (marker: string, e: Expr) => [
     line,
-    afterD(ctx, txt(marker), " ", e, bareD(ctx, e, false)),
+    afterD(ctx, txt(marker), " ", e, bareD(ctx, e)),
   ];
   const arms: Doc[] = _Array_flatMap(
     (a: TernaryArm) => [
@@ -876,7 +845,7 @@ const elemsD = (ctx: FmtCtx, elements: SeqElem[]): Doc[] =>
     }
   }, elements);
 const entryD = (ctx: FmtCtx, x: MapEntry): Doc =>
-  cat([exprD$(ctx, x.key), afterD(ctx, txt(":"), " ", x.value, bareD(ctx, x.value, false))]);
+  cat([exprD$(ctx, x.key), afterD(ctx, txt(":"), " ", x.value, bareD(ctx, x.value))]);
 const nodeD = (ctx: FmtCtx, e: Expr): Doc => {
   const $match = e;
   switch ($match._tag) {
@@ -975,7 +944,7 @@ const formD = (ctx: FmtCtx, e: Expr, form: Surface): Doc => {
     }
     case "SfPrefix": {
       const { _0: symbol, _1: operand } = $match;
-      const d: Doc = parenIf(isCompound(formOf(ctx, operand)), bareD(ctx, operand, false));
+      const d: Doc = parenIf(isCompound(formOf(ctx, operand)), bareD(ctx, operand));
       return afterD(ctx, txt(symbol), "", operand, d);
     }
     case "SfSection": {
@@ -1019,16 +988,7 @@ const formD = (ctx: FmtCtx, e: Expr, form: Surface): Doc => {
     }
     case "SfCall": {
       const { _0: fn, _1: args, _2: origin } = $match;
-      const isLambda: boolean = ((_v) => (_v._tag === "ELambda" ? true : false))(e);
-      const fnD: Doc = calleeD(ctx, fn);
-      return callD(
-        ctx,
-        isLambda ? fnD : noted(ctx, fn, fnD),
-        args,
-        origin,
-        false,
-        footD(ctx, ")", e),
-      );
+      return callD(ctx, noted(ctx, fn, calleeD(ctx, fn)), args, origin, false, footD(ctx, ")", e));
     }
     case "SfNode": {
       return nodeD(ctx, e);
@@ -1053,7 +1013,7 @@ const formatApi: (ctx: FmtCtx) => FormatApi = (ctx: FmtCtx) => ({
  * An expression without its own comments. Every path sees the hooks; a
  * `formatDoc` hook sees the node after any `format` rewrite.
  */
-const bareD = (ctx: FmtCtx, e: Expr, isBody: boolean): Doc => {
+const bareD = (ctx: FmtCtx, e: Expr): Doc => {
   const node: Expr = hooked(ctx, e);
   const $match =
     length(ctx.hooks.layout) === 0
@@ -1065,7 +1025,7 @@ const bareD = (ctx: FmtCtx, e: Expr, isBody: boolean): Doc => {
       return doc;
     }
     case "None": {
-      return formD(ctx, node, isBody ? bodySurfaceOf(ctx.names, node) : surfaceOf(ctx.names, node));
+      return formD(ctx, node, surfaceOf(ctx.names, node));
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -1073,13 +1033,12 @@ const bareD = (ctx: FmtCtx, e: Expr, isBody: boolean): Doc => {
   }
 };
 const exprD$ = (ctx: FmtCtx, e: Expr): Doc =>
-  withComments(ctx.notes, EXPR, exprSpan(e), bareD(ctx, e, false));
+  withComments(ctx.notes, EXPR, exprSpan(e), bareD(ctx, e));
 /**
  * An expression and its comments.
  */
 export const exprD: _Curry<[ctx: FmtCtx, e: Expr], Doc> = _curry(2, exprD$);
-const assignD$ = (ctx: FmtCtx, head: Doc, e: Expr): Doc =>
-  afterD(ctx, head, " ", e, bareD(ctx, e, false));
+const assignD$ = (ctx: FmtCtx, head: Doc, e: Expr): Doc => afterD(ctx, head, " ", e, bareD(ctx, e));
 /**
  * `head`, then the value `e` on the same line, or below a comment above `e`.
  */

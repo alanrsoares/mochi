@@ -32,15 +32,12 @@ import {
   Some,
   _Array_append,
   _Array_flatMap,
-  _Array_get,
   _Array_head,
   _Array_prepend,
   _Array_some,
-  _Array_take,
   _Map_get,
   _Map_set,
   _Map_size,
-  _Option_exists,
   _Option_isNone,
   _Option_isSome,
   _Option_map,
@@ -76,7 +73,7 @@ import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../a
 import { composeName, innerPattern, isInner, patternLet, sectionName } from "../ast/names";
 import * as Operators from "../ast/operators";
 import { exprSpan, restOfBlock } from "../ast/spans";
-import { calleeArity, isPrelude, preludeArity } from "./arity";
+import { calleeArity, isPrelude } from "./arity";
 import * as Arity from "./arity";
 export const LhName = _curry(2, (_0, _1) => ({ _tag: "LhName", _0, _1 })) as (
   _0: string,
@@ -452,103 +449,6 @@ const pipeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
     }
   }
 };
-/**
- * Values that evaluate to the same thing once or per call, so a lift out of a
- * lambda changes nothing.
- */
-const isInert: (e: Expr) => boolean = (e: Expr) => {
-  while (true) {
-    {
-      const $loopMatch = e;
-      if ($loopMatch._tag === "ERef") {
-        return true;
-      }
-      if ($loopMatch._tag === "ENum") {
-        return true;
-      }
-      if ($loopMatch._tag === "EBool") {
-        return true;
-      }
-      if ($loopMatch._tag === "EStr") {
-        return true;
-      }
-      if ($loopMatch._tag === "EUnit") {
-        return true;
-      }
-      if ($loopMatch._tag === "EField") {
-        const { target } = $loopMatch;
-        e = target;
-        continue;
-      }
-      return false;
-    }
-  }
-};
-const mentions = (name: string, e: Expr): boolean => {
-  while (true) {
-    {
-      const $loopMatch = e;
-      if ($loopMatch._tag === "ERef") {
-        const { name: n } = $loopMatch;
-        return n === name;
-      }
-      if ($loopMatch._tag === "EField") {
-        const { target } = $loopMatch;
-        const $recur0 = name;
-        const $recur1 = target;
-        name = $recur0;
-        e = $recur1;
-        continue;
-      }
-      return false;
-    }
-  }
-};
-/**
- * `x => f(a, x)` as `f(a)` (ADR 0091): `f` is a prelude function, `x` is its
- * last argument, and the rest is inert and does not mention `x`. A
- * same-file function does not contract: its TS has no partial overloads.
- */
-const etaPartial = (names: FmtNames, params: LamParam[], body: Expr): Option<Expr> => {
-  const $match = params;
-  if ($match.length === 1) {
-    const [only] = $match;
-    const $match$ = unspan(only);
-    if ($match$._tag === "LPName" && $match$.annot._tag === "None") {
-      const { name } = $match$ as Extract<LamParam, { _tag: "LPName" }> & {
-        annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "None" }>;
-      };
-      if (!isInner(name)) {
-        const $match$$ = _Option_unwrapOr(body, flatCall(names, body));
-        if ($match$$._tag === "ECall" && $match$$.origin._tag === "None") {
-          const {
-            fn,
-            args,
-            span: sp,
-          } = $match$$ as Extract<Expr, { _tag: "ECall" }> & {
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-          };
-          const n: number = length(args);
-          const kept: Expr[] = _Array_take(n - 1, args);
-          const endsInParam: boolean = _Option_exists(
-            (last: Expr) => isRef(last, name),
-            _Array_get(n - 1, args),
-          );
-          const fixed: boolean = !_Array_some(
-            (e: Expr) => !isInert(e) || mentions(name, e),
-            _Array_prepend(fn, kept),
-          );
-          return eq(preludeArity(names, fn), Some(n) as Option<number>) && endsInParam && fixed
-            ? (Some(Ast.ECall(fn, kept, None as Option<string>, sp)) as Option<Expr>)
-            : (None as Option<Expr>);
-        }
-        return None as Option<Expr>;
-      }
-    }
-    return None as Option<Expr>;
-  }
-  return None as Option<Expr>;
-};
 const isUnit: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -589,42 +489,23 @@ const flatCall = (names: FmtNames, e: Expr): Option<Expr> => {
   }
   if ($match._tag === "Some") {
     const {
-      value: [head, written],
+      value: [callee, groups],
     } = $match as Extract<Option<[Expr, Expr[][]]>, { _tag: "Some" }>;
-    const [callee, groups] = ((_v) =>
-      _v._tag === "ELambda"
-        ? (({ params, body }) =>
-            ((_v) =>
-              _v._tag === "Some" && _v.value._tag === "ECall"
-                ? (({ value: { fn, args } }) => _tuple(fn, _Array_prepend(args, written)))(
-                    _v as Extract<Option<Expr>, { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<Option<Expr>, { _tag: "Some" }>["value"],
-                        { _tag: "ECall" }
-                      >;
-                    },
-                  )
-                : _tuple(head, written))(etaPartial(names, params, body)))(_v)
-        : _tuple(head, written))(head);
-    return ((args: Expr[]) =>
-      ((dropsUnit: boolean) => {
-        if (length(groups) < 2 || dropsUnit) {
-          return None as Option<Expr>;
-        } else {
-          const $match$ = calleeArity(names, callee);
-          if ($match$._tag === "Some") {
-            const { value: arity } = $match$;
-            if (length(args) <= arity) {
-              return Some(
-                Ast.ECall(callee, args, None as Option<string>, exprSpan(e)),
-              ) as Option<Expr>;
-            }
-          }
-          return None as Option<Expr>;
+    const args: Expr[] = _Array_flatMap((g: Expr[]) => g, groups);
+    const dropsUnit: boolean =
+      _Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args);
+    if (length(groups) < 2 || dropsUnit) {
+      return None as Option<Expr>;
+    } else {
+      const $match$ = calleeArity(names, callee);
+      if ($match$._tag === "Some") {
+        const { value: arity } = $match$;
+        if (length(args) <= arity) {
+          return Some(Ast.ECall(callee, args, None as Option<string>, exprSpan(e))) as Option<Expr>;
         }
-      })(_Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args)))(
-      _Array_flatMap((g: Expr[]) => g, groups),
-    );
+      }
+      return None as Option<Expr>;
+    }
   }
   throw new Error("non-exhaustive match");
 };
@@ -742,19 +623,7 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   }
   if ($match._tag === "ELambda") {
     const { params, body } = $match;
-    const $match$ = etaPartial(names, params, body);
-    switch ($match$._tag) {
-      case "Some": {
-        const { value: partial } = $match$;
-        return surfaceOf$(names, partial);
-      }
-      case "None": {
-        return lambdaSurface(names, e, params, body);
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
-    }
+    return lambdaSurface(names, e, params, body);
   }
   if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.fast === true) {
     const {
@@ -796,24 +665,11 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   }
   return SfNode as Surface;
 };
-export const surfaceOf: _Curry<[names: FmtNames, e: Expr], Surface> = _curry(2, surfaceOf$);
-const bodySurfaceOf$ = (names: FmtNames, e: Expr): Surface => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELambda": {
-      const { params, body } = $match;
-      return lambdaSurface(names, e, params, body);
-    }
-    default: {
-      return surfaceOf$(names, e);
-    }
-  }
-};
 /**
- * The form of a lambda's body. A lambda there does not contract:
- * `a => b => f(a, b)` takes two arguments, and `a => f(a)` takes one.
+ * A lambda stays a lambda: `x => f(a, x)` reads `a` in each call, and `f(a)`
+ * reads it once, where the lambda was (ADR 0091).
  */
-export const bodySurfaceOf: _Curry<[names: FmtNames, e: Expr], Surface> = _curry(2, bodySurfaceOf$);
+export const surfaceOf: _Curry<[names: FmtNames, e: Expr], Surface> = _curry(2, surfaceOf$);
 /**
  * How tightly an infix form binds.
  */

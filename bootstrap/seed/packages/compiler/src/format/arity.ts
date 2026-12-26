@@ -135,7 +135,11 @@ const isPrelude$ = (names: FmtNames, name: string): boolean => !_Set_has(name, n
  * Whether `name` can only be the prelude's.
  */
 export const isPrelude: _Curry<[names: FmtNames, name: string], boolean> = _curry(2, isPrelude$);
-const preludeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
+/**
+ * The flat arity of a prelude function or namespace member: two or more, or
+ * `None`.
+ */
+const preludeArity = (names: FmtNames, fn: Expr): Option<number> => {
   const $match = fn;
   if ($match._tag === "ERef") {
     const { name } = $match;
@@ -180,14 +184,6 @@ const preludeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
   }
   return None as Option<number>;
 };
-/**
- * The flat arity of a prelude function or namespace member: two or more, or
- * `None`.
- */
-export const preludeArity: _Curry<[names: FmtNames, fn: Expr], Option<number>> = _curry(
-  2,
-  preludeArity$,
-);
 const calleeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
   const $match = fn;
   if ($match._tag === "ERef") {
@@ -196,7 +192,7 @@ const calleeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
       return _Map_get(name, names.arities);
     }
   }
-  return preludeArity$(names, fn);
+  return preludeArity(names, fn);
 };
 /**
  * The flat arity of any callee that this file or the prelude defines.
