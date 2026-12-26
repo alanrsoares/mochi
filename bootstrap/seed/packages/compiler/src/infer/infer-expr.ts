@@ -698,7 +698,7 @@ const usesOpen = (ctx: Ctx, e: Expr, st: St): boolean => {
 const canGoFirst = (ctx: Ctx, plain: Expr[], rest: Expr[], st: St): boolean => {
   const isOpen: (a: Expr) => boolean = (e: Expr) => usesOpen(ctx, e, st);
   const open: number = length(filter(isOpen, plain));
-  return (open === 0 || open === 1) && !_Array_some(isOpen, rest);
+  return open === 0 || (open === 1 && !_Array_some(isOpen, rest));
 };
 const isInLambda = (e: IErr, args: Expr[]): boolean =>
   _Array_some((a: Expr) => {
@@ -768,37 +768,6 @@ const askPlugins = (
   };
   return runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api);
 };
-const inferPiped = (
-  ctx: Ctx,
-  fn: Expr,
-  inner: Expr,
-  firstArgs: Expr[],
-  args: Expr[],
-  st: St,
-): Result<[Ty, St], IErr> =>
-  _Result_flatMap(
-    (claimed: Option<[Ty, St]>) => {
-      const $match = claimed;
-      if ($match._tag === "Some") {
-        const {
-          value: [fnT, st1],
-        } = $match as Extract<Option<[Ty, St]>, { _tag: "Some" }>;
-        return inferCallArgs(
-          ctx,
-          fnT,
-          args,
-          [] as Option<Ty>[],
-          recordNode(fn, fnT, st1),
-          exprSpan(fn),
-        );
-      }
-      if ($match._tag === "None") {
-        return inferPipedCall(ctx, fn, inner, firstArgs, args, st);
-      }
-      throw new Error("non-exhaustive match");
-    },
-    askPlugins(ctx, inner, firstArgs, None as Option<string>, st),
-  );
 const inferPipedCall = (
   ctx: Ctx,
   fn: Expr,
@@ -1013,31 +982,49 @@ const inferAppliedAt = (
   );
 };
 const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> => {
-  const inOrder: () => Result<[Ty, St], IErr> = () =>
-    _Result_flatMap(
-      ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
-      inferExpr$(ctx, fn, st),
-    );
   const $match = fn;
   if ($match._tag === "ECall" && $match.origin._tag === "None") {
     const { fn: inner, args: firstArgs } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
     if (hasLambda(firstArgs) && !eq(args, [] as Expr[]) && !hasLambda(args)) {
-      const $match$ = inferPiped(ctx, fn, inner, firstArgs, args, st);
-      if ($match$._tag === "Err") {
-        const { error: e } = $match$;
-        if (isAtArg(e, args)) {
-          return inOrder();
-        }
-      }
-      {
-        const done = $match$;
-        return done;
-      }
+      return _Result_flatMap(
+        (claimed: Option<[Ty, St]>) =>
+          ((applied: (a: [Ty, St]) => Result<[Ty, St], IErr>) => {
+            const $match$ = claimed;
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: typed } = $match$;
+                return applied(typed);
+              }
+              case "None": {
+                const $match$$ = inferPipedCall(ctx, fn, inner, firstArgs, args, st);
+                if ($match$$._tag === "Err") {
+                  const { error: e } = $match$$;
+                  if (isAtArg(e, args)) {
+                    return _Result_flatMap(applied, inferNormalCall(ctx, fn, inner, firstArgs, st));
+                  }
+                }
+                {
+                  const done = $match$$;
+                  return done;
+                }
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })(([fnT, st1]: [Ty, St]) =>
+            inferAppliedAt(ctx, fn, fnT, args, false, recordNode(fn, fnT, st1)),
+          ),
+        askPlugins(ctx, inner, firstArgs, None as Option<string>, st),
+      );
     }
   }
-  return inOrder();
+  return _Result_flatMap(
+    ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
+    inferExpr$(ctx, fn, st),
+  );
 };
 const operandOf = (
   arg: Expr,

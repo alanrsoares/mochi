@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileSyncWith } from "../compile/sync.ts";
-import { tNumber } from "../infer/host-types.ts";
+import { tArrow, tNumber } from "../infer/host-types.ts";
 import { checkGraphRecovering } from "../module/graph.ts";
 import { buildModulesWith } from "../module/host.ts";
 import {
@@ -93,6 +93,24 @@ export let r = xs |> pick(o => o.a)
   const res = compileSyncWith(src, withPlugins([{ name: "watch", inferCall: watchPick }]));
   expect(res._tag).toBe("Ok");
   expect(states.length).toBe(1);
+});
+
+test("a plugin is asked once about a call in a pipe with a wrong argument (ADR 0324)", () => {
+  for (const claims of [true, false]) {
+    let calls = 0;
+    const countPick: CompilerInferCallHook = (fn, _args, _origin, st) => {
+      if (fn._tag !== "ERef" || fn.name !== "pick") return { _tag: "Ok", value: { _tag: "None" } };
+      calls += 1;
+      return claims
+        ? { _tag: "Ok", value: { _tag: "Some", value: [tArrow(tNumber, tNumber), st] } }
+        : { _tag: "Ok", value: { _tag: "None" } };
+    };
+    const src =
+      'let pick = (f: number -> number, n: number) => f(n)\nlet r = "bad" |> pick(o => o)\n';
+    const res = compileSyncWith(src, withPlugins([{ name: "count", inferCall: countPick }]));
+    expect(res._tag).toBe("Err");
+    expect(calls).toBe(1);
+  }
 });
 
 test("an empty plugin list opts out of the builtin JSX plugin", () => {

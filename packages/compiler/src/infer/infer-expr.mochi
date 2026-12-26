@@ -370,7 +370,7 @@ let usesOpen = (ctx: Env.Ctx, e, st: Types.St) =>
 let canGoFirst = (ctx: Env.Ctx, plain, rest, st: Types.St) =>
   let isOpen = e => ctx->usesOpen(e, st) in
   let open = Array.length(Array.filter(isOpen, plain)) in
-    open == 0 || open == 1 && !Array.some(isOpen, rest)
+    open == 0 || (open == 1 && !Array.some(isOpen, rest))
 
 // Whether `e` is about something in a lambda of `args`.
 let isInLambda = (e: Errors.IErr, args) =>
@@ -413,22 +413,8 @@ let askPlugins = (ctx: Env.Ctx, fn, args, origin, st: Types.St) =>
   } in
     runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api)
 
-// `xs |> map(o => o.size)` is the call `map(…)(xs)`, so `fn` has the lambda. A plugin
-// that has an answer for `fn` gives it before all else, and it is the last word: that call
-// is not read as one with `args`.
-let inferPiped = (ctx: Env.Ctx, fn, inner, firstArgs, args, st: Types.St) =>
-  let? claimed = ctx->askPlugins(inner, firstArgs, None, st) in
-    switch claimed {
-      | Some((fnT, st1)) => ctx->inferCallArgs(
-          fnT,
-          args,
-          [],
-          recordNode(fn, fnT, st1),
-          exprSpan(fn)
-        )
-      | None => ctx->inferPipedCall(fn, inner, firstArgs, args, st)
-    }
-
+// `xs |> map(o => o.size)` is the call `map(…)(xs)`, so `fn` has the lambda. No plugin has
+// an answer for `fn`.
 let inferPipedCall = (ctx: Env.Ctx, fn, inner, firstArgs, args, st: Types.St) =>
   let early = ctx->canGoFirst(args, [fn], st) in
   let? (known, st1) = early ? ctx->inferKnown(args, st) : Ok(([], st)) in
@@ -567,17 +553,28 @@ let inferAppliedAt = (ctx: Env.Ctx, fn, fnT, args, builtin, st1: Types.St) => sw
         |> Result.map(_ => (resultT, st2))
 }
 
-let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) =>
-  let inOrder = () =>
-    let? (fnT, st1) = ctx->inferExpr(fn, st) in
-      ctx->inferAppliedAt(fn, fnT, args, false, st1) in
-    switch fn {
-      | Ast.ECall(inner, firstArgs, None, _) when hasLambda(firstArgs) && args != [] && !hasLambda(args) => switch ctx->inferPiped(fn, inner, firstArgs, args, st) {
-          | Err(e) when isAtArg(e, args) => inOrder()
-          | done => done
-        }
-      | _ => inOrder()
-    }
+let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) => switch fn {
+  | Ast.ECall(inner, firstArgs, None, _) when hasLambda(firstArgs) && args != [] && !hasLambda(args) =>
+    // The plugins give their answer once, before all else, and it is the last word.
+    let? claimed = ctx->askPlugins(inner, firstArgs, None, st) in
+    let applied = ((fnT, st1)) =>
+      ctx->inferAppliedAt(fn, fnT, args, false, recordNode(fn, fnT, st1)) in
+      switch claimed {
+        | Some(typed) => applied(typed)
+        | None => switch ctx->inferPipedCall(fn, inner, firstArgs, args, st) {
+            | Err(e) when isAtArg(e, args) => ctx->inferNormalCall(
+                fn,
+                inner,
+                firstArgs,
+                st
+              )
+                |> Result.flatMap(applied)
+            | done => done
+          }
+      }
+  | _ => let? (fnT, st1) = ctx->inferExpr(fn, st) in
+      ctx->inferAppliedAt(fn, fnT, args, false, st1)
+}
 
 // An operand and its type. `fields` are the ones of a vector.
 let operandOf = (arg, t, st: Types.St) =>

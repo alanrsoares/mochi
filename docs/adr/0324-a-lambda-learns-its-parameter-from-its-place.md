@@ -37,6 +37,8 @@ message did not say so.
 - A plugin that gives a type or an error for a call has the last word. In a pipe, it is asked once,
   before the other arguments are read, and the second reading does not join its call with the rest of
   the pipe.
+- A call inside a lambda that is read twice is a question to the plugins in each reading. The second one
+  has the types that are now known, and its answer counts.
 
 ## Consequences
 
@@ -58,6 +60,8 @@ message did not say so.
 
 - A lambda with its own name and no type: `let size = o => o.size`, then `map(size, xs)`. Its type is
   known before its use, and there the field is a required one.
+- A plain argument whose type depends on another one in the same call, next to a lambda that needs the second
+  reading: `use(o, o.a, x => x.a)`, where `o` has no type yet. A written type for `o` or `x` is necessary.
 - A pattern as the parameter, `({ size }) => size`, or an arm `{ size: Some(n) }`. A pattern reads a
   field as it is, also with a written type.
 
