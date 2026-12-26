@@ -216,8 +216,8 @@ testEach("a program does not type", [
   {
     label: "a recursive lambda that reads its result as required",
     src: opt
-      ++ "let bad : number -> Item = n => n == 0 ? { name: \"\", note: \"\" } : bad(n - 1)",
-    want: "record field 'note' is required but optional"
+      ++ "let bad : number -> Item = n => n == 0 ? { name: \"\" } : { name: Str.trim(bad(n - 1).note) }",
+    want: "cannot unify Option<string> with string"
   },
   {
     label: "missing required label",

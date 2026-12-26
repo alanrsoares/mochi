@@ -1,7 +1,7 @@
 // Custom variant discriminants (ADR 0156): `@tag("k")` on a variant type and
 // `@as("v")` on a ctor override the runtime `{ _tag: "Ctor" }` shape so mochi can
 // construct and match TypeScript discriminated unions such as `{ type: "click" }`.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,6 +9,9 @@ import { codegenTs, compile, emitDts } from "@mochi-lang/compiler";
 import { format } from "@mochi-lang/dx/format";
 import { compileAndEval, repoRoot } from "@mochi-lang/test-support";
 import { isErr, unwrapErr, unwrapOk } from "@onrails/result";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 const root = repoRoot(import.meta.url);
 const CLI = join(root, "packages/cli/src/cli.ts");

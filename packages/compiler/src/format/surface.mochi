@@ -5,7 +5,7 @@
 // printer lays out the form, and every question about parentheses asks the same
 // form. So a node that prints as an operator is never treated as a call.
 //
-// The re-folds keep the meaning (ADR 0065, 0091, 0161): a name that the program
+// The re-folds keep the meaning (ADR 0065, 0161): a name that the program
 // binds is not an operator, and `and(a, b)` is not `a && b`, which skips `b`.
 
 import * as Ast from "../ast/ast.mochi"
@@ -25,7 +25,7 @@ import {
 } from "../ast/names.mochi"
 import * as Operators from "../ast/operators.mochi"
 import { exprSpan, restOfBlock } from "../ast/spans.mochi"
-import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
+import { calleeArity, isPrelude } from "./arity.mochi"
 import * as Arity from "./arity.mochi"
 
 /// What comes between `let` and `=`.
@@ -188,46 +188,6 @@ let pipeStages = (e, acc) => switch e {
 
 // --- flat calls --------------------------------------------------------------
 
-/// Values that evaluate to the same thing once or per call, so a lift out of a
-/// lambda changes nothing.
-let isInert = e => switch e {
-  | Ast.ERef(_, _) => true
-  | Ast.ENum(_, _, _) => true
-  | Ast.EBool(_, _) => true
-  | Ast.EStr(_, _) => true
-  | Ast.EUnit(_) => true
-  | Ast.EField(target, _, _, _) => isInert(target)
-  | _ => false
-}
-
-let mentions = (name, e) => switch e {
-  | Ast.ERef(n, _) => n == name
-  | Ast.EField(target, _, _, _) => mentions(name, target)
-  | _ => false
-}
-
-/// `x => f(a, x)` as `f(a)` (ADR 0091): `f` is a prelude function, `x` is its
-/// last argument, and the rest is inert and does not mention `x`. A
-/// same-file function does not contract: its TS has no partial overloads.
-let etaPartial = (names: Arity.FmtNames, params, body) => switch params {
-  | [only] => switch unspan(only) {
-      | Ast.LPName(name, None) when !isInner(name) => switch names->flatCall(body) |> Option.unwrapOr(body) {
-          | Ast.ECall(fn, args, None, sp) => let n = Array.length(args) in
-            let kept = Array.take(n - 1, args) in
-            let endsInParam = Array.get(n - 1, args)
-              |> Option.exists(last => isRef(last, name)) in
-            let fixed = !(Array.prepend(fn, kept)
-              |> Array.some(e => !isInert(e) || mentions(name, e))) in
-              names->preludeArity(fn) == Some(n) && endsInParam && fixed
-                ? Some(Ast.ECall(fn, kept, None, sp))
-                : None
-          | _ => None
-        }
-      | _ => None
-    }
-  | _ => None
-}
-
 let isUnit = e => switch e { | Ast.EUnit(_) => true | _ => false }
 
 /// The callee of a curried call, and its argument groups. `None` when a group is
@@ -243,19 +203,7 @@ let spineGroups = (e, acc) => switch e {
 /// apply the result, so those calls stay as written.
 let flatCall = (names: Arity.FmtNames, e) => switch spineGroups(e, []) {
   | None => None
-  | Some((head, written)) =>
-    // `(x => f(a, x))(b)` is `f(a, b)` at once, not after a second format.
-    let (callee, groups) = switch head {
-      | Ast.ELambda(params, body, _) => switch names->etaPartial(params, body) {
-          | Some(Ast.ECall(fn, args, _, _)) => (
-              fn,
-              Array.prepend(args, written)
-            )
-          | _ => (head, written)
-        }
-      | _ => (head, written)
-    } in
-    let args = Array.flatMap(g => g, groups) in
+  | Some((callee, groups)) => let args = Array.flatMap(g => g, groups) in
     let dropsUnit = Array.some(
       g => Array.length(g) == 0,
       groups
@@ -321,12 +269,11 @@ let lambdaSurface = (names: Arity.FmtNames, e, params, body) => switch names->se
     }
 }
 
+/// A lambda stays a lambda: `x => f(a, x)` reads `a` in each call, and `f(a)`
+/// reads it once, where the lambda was (ADR 0091).
 export let surfaceOf = (names: Arity.FmtNames, e) => switch e {
   | Ast.ECall(fn, args, origin, sp) => names->callSurface(fn, args, origin, sp)
-  | Ast.ELambda(params, body, _) => switch names->etaPartial(params, body) {
-      | Some(partial) => names->surfaceOf(partial)
-      | None => names->lambdaSurface(e, params, body)
-    }
+  | Ast.ELambda(params, body, _) => names->lambdaSurface(e, params, body)
   | Ast.EPipe(left, Ast.ECall(fn, args, origin, _), true, _) =>
     // The call is not a form of its own: `->` adds an argument to it, so
     // `x->f(a)(b)` is not `x->f(a, b)`.
@@ -360,13 +307,6 @@ export let surfaceOf = (names: Arity.FmtNames, e) => switch e {
     ) in
       SfTernary({ cond, thenE }, rest, otherwise)
   | _ => SfNode
-}
-
-/// The form of a lambda's body. A lambda there does not contract:
-/// `a => b => f(a, b)` takes two arguments, and `a => f(a)` takes one.
-export let bodySurfaceOf = (names: Arity.FmtNames, e) => switch e {
-  | Ast.ELambda(params, body, _) => names->lambdaSurface(e, params, body)
-  | _ => names->surfaceOf(e)
 }
 
 // --- parentheses -------------------------------------------------------------

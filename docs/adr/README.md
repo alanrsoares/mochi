@@ -135,7 +135,7 @@ What else was on the table and why not.
 | [0088](0088-table-and-pbt.md) | Table tests (`testEach`) and PBT (`check`) | Accepted |
 | [0089](0089-task-tests.md) | Async Task tests, `checkTask`, timeouts | Accepted |
 | [0090](0090-bootstrap-chain.md) | Mochi-emitted TypeScript for stage 1 | Accepted |
-| [0091](0091-eta-partial-format.md) | `fmt` eta-contracts `x => f(a, x)` to `f(a)` when that is a clean refactor | Accepted |
+| [0091](0091-eta-partial-format.md) | `fmt` eta-contracts `x => f(a, x)` to `f(a)` when that is a clean refactor | Withdrawn 2026-12-27: `fmt` keeps the lambda |
 | [0092](0092-record-alias-index.md) | the TS backend re-attaches record alias names at the print boundary | Accepted |
 | [0093](0093-curry-type-not-overloads.md) | a concrete curried binding types as `_Curry<[params], R>`, not an overload set | Accepted |
 | [0094](0094-lsp-unused-top-level.md) | the LSP warns on unexported top-level bindings with no use | Accepted |
@@ -355,6 +355,8 @@ What else was on the table and why not.
 | [0321](0321-made-up-names-have-a-mark.md) | Names that the compiler makes up have a mark | Accepted |
 | [0322](0322-an-open-record-takes-an-optional-field.md) | An open record takes an optional field | Accepted |
 | [0323](0323-an-optional-field-can-be-absent-inside-a-type.md) | An optional field can be absent inside a type | Accepted |
+| [0324](0324-a-lambda-learns-its-parameter-from-its-place.md) | A lambda learns its parameter from its place | Accepted |
+| [0325](0325-a-literal-takes-the-type-of-its-place.md) | A literal takes the type of its place | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

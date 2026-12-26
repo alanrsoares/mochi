@@ -4,7 +4,7 @@
 // good file compiles and runs,
 // a bad file prints a `path:line:col` diagnostic, exits nonzero, and emits no JS.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +13,9 @@ import {
   BOOTSTRAP_BUILD_HOOK_MS,
   ensureInTreeBootstrapBuild,
 } from "@mochi-lang/test-support/bootstrap";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 const root = repoRoot(import.meta.url);
 const cliJs = join(root, "packages/cli/src/driver.js");

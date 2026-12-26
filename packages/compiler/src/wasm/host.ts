@@ -244,6 +244,10 @@ export const wasmImports = (
       // A mixed union's JS value, as the JS backend runs it (ADR 0218).
       eqAny: (a: unknown, b: unknown) => (eq(a, b) ? 1 : 0),
       compareAny: (a: unknown, b: unknown) => _compare(a, b),
+      // Such a value as a key: NaN is itself, and `-0` is `0`. A number has a hash.
+      sameKey: (a: unknown, b: unknown) => (Object.is(a, b) || eq(a, b) ? 1 : 0),
+      storeKey: (v: unknown) => (v === 0 ? 0 : v),
+      numOrZero: (v: unknown) => (typeof v === "number" ? v : 0),
       jsString: (v: unknown) => `${v}`,
       // A wasm closure as a JS function (ADR 0296): its type's wrapper takes
       // the closure and one JS value. The function of `a -> b -> c` takes both

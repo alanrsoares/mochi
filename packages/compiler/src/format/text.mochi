@@ -1,11 +1,32 @@
-// How the formatter writes a pattern and a declaration's
+// How the formatter writes a pattern, a type and a declaration's
 // parts, and the bracket layouts that lists share.
 
 import * as Ast from "../ast/ast.mochi"
 import { conventionOf } from "../ast/externs.mochi"
 import { showTypeExpr } from "../ast/show-type-expr.mochi"
-import { cat, group, indent, join, line, softline, txt } from "../doc/doc.mochi"
+import { typeSpan } from "../ast/spans.mochi"
+import {
+  cat,
+  forcesBreak,
+  group,
+  hardline,
+  indent,
+  join,
+  line,
+  softline,
+  txt
+} from "../doc/doc.mochi"
+import * as Layout from "../doc/doc.mochi"
 import { strLit } from "../lexer/str-scan.mochi"
+import * as Comments from "./comments.mochi"
+import {
+  closingDocs,
+  FRONT,
+  hasLead,
+  hasNotes,
+  ITEM,
+  withComments
+} from "./comments.mochi"
 
 // --- patterns ----------------------------------------------------------------
 
@@ -42,18 +63,186 @@ export let pattern = p => switch p {
   | Ast.POr(alts, _) => Str.join(" | ", alts |> map(pattern))
 }
 
-// --- declarations ------------------------------------------------------------
+// --- shared layouts ----------------------------------------------------------
 
-let ctorField = (f: Ast.CtorField) => switch f.name {
-  | None => showTypeExpr(f.fieldType)
-  | Some(name) => "${name}: ${showTypeExpr(f.fieldType)}"
+let sepLine = cat([txt(","), line])
+
+/// `foot` has the comments above the closing bracket.
+let bracketsWith = (gap, open, close, items, foot) => switch (items, foot) {
+  | ([], []) => txt("${open}${close}")
+  | ([], _) => cat([txt(open), indent(cat(foot)), hardline, txt(close)])
+  | _ => group(
+      cat(
+        [
+          txt(open),
+          indent(cat([gap, join(sepLine, items), ...foot])),
+          gap,
+          txt(close)
+        ]
+      )
+    )
 }
 
-export let ctorText = (c: Ast.Ctor) =>
+/// `[a, b]` / `(a, b)` — tight brackets; breaks one item per line.
+export let bracketed = (open, close, items, foot) =>
+  bracketsWith(softline, open, close, items, foot)
+
+/// `{ a: 1, b: 2 }` / `#{ k: v }` — padded braces; breaks one entry per line.
+export let braced = (open, close, items, foot) =>
+  bracketsWith(line, open, close, items, foot)
+
+/// An item that has no comments of its own yet. A comment on any of `spans`
+/// belongs to it.
+export type ListPart = { spans: [Ast.Span], doc: Layout.Doc }
+
+let isNoted = (notes, part: ListPart) =>
+  part.spans |> Array.some(sp => hasNotes(notes, ITEM, sp))
+
+export let partD = (notes, part: ListPart) =>
+  Array.reduce(
+    (doc, sp) => withComments(notes, ITEM, sp, doc),
+    part.doc,
+    part.spans
+  )
+
+/// `(a, b)` on one line, whatever its width: only a comment on an item, or one
+/// above the closing bracket, puts each item on its own line. `close` ends in
+/// that bracket, which ends at `end` in the source.
+export let partsD = (notes, open, close, parts: [ListPart], end) =>
+  let docs = parts |> map(p => partD(notes, p)) in
+  let foot = closingDocs(
+    notes,
+    Str.slice(Str.length(close) - 1, Str.length(close), close),
+    end
+  ) in
+    Array.length(foot) > 0 || Array.some(p => isNoted(notes, p), parts)
+      ? bracketed(open, close, docs, foot)
+      : cat([txt(open), join(txt(", "), docs), txt(close)])
+
+/// The same with padded braces. A break in an item breaks these too.
+export let bracedPartsD = (notes, parts: [ListPart], end) =>
+  let docs = parts |> map(p => partD(notes, p)) in
+  let foot = closingDocs(notes, "}", end) in
+    Array.length(foot) > 0 || Array.some(forcesBreak, docs)
+      ? braced("{", "}", docs, foot)
+      : Array.length(docs) == 0
+      ? txt("{}")
+      : cat([txt("{ "), join(txt(", "), docs), txt(" }")])
+
+export let namePart = (name, sp: Ast.Span) => { spans: [sp], doc: txt(name) }
+
+// --- types -------------------------------------------------------------------
+
+let typePart = (notes, te) => { spans: [typeSpan(te)], doc: typeD(notes, te) }
+
+/// A type on one line, unless a comment is inside it.
+export let typeD = (notes: Comments.FmtNotes, te) =>
+  notes.src == ""
+    ? txt(showTypeExpr(te))
+    : switch te {
+      | Ast.TyApp(ctor, args, sp) => typeListD(notes, "${ctor}<", ">", args, sp)
+      | Ast.TyQual(alias, name, _, args, sp) when Array.length(args) > 0 => typeListD(
+          notes,
+          "${alias}.${name}<",
+          ">",
+          args,
+          sp
+        )
+      | Ast.TyTuple(elems, sp) => typeListD(notes, "(", ")", elems, sp)
+      | Ast.TyList(elem, sp) => typeListD(notes, "[", "]", [elem], sp)
+      | Ast.TySized(elem, size, _, sp) => typeListD(
+          notes,
+          "[",
+          "; ${show(size)}]",
+          [elem],
+          sp
+        )
+      | Ast.TyFields(fields, sp) => bracedPartsD(
+          notes,
+          fields |> map(f => aliasFieldPart(notes, f)),
+          sp.end
+        )
+      | Ast.TyArrow(_, _, _) | Ast.TyUnion(_, _) => hasNotedLink(notes, te)
+          ? indent(chainD(notes, te))
+          : chainD(notes, te)
+      | _ => txt(showTypeExpr(te))
+    }
+
+let typeListD = (notes, open, close, types, sp: Ast.Span) =>
+  partsD(notes, open, close, types |> map(t => typePart(notes, t)), sp.end)
+
+let arrowParts = te => switch te {
+  | Ast.TyArrow(from, to, _) => Array.prepend(from, arrowParts(to))
+  | _ => [te]
+}
+
+/// The links of `a -> b -> c` or `"a" | "b"`; no links in another type.
+let chainOf = te => switch te {
+  | Ast.TyArrow(_, _, _) => arrowParts(te)
+  | Ast.TyUnion(members, _) => members
+  | _ => []
+}
+
+let isArrow = te => switch te { | Ast.TyArrow(_, _, _) => true | _ => false }
+
+/// The type of a link: an arrow in a link has parentheses.
+let linkPart = (notes, te) =>
+  let part = typePart(notes, te) in
+    isArrow(te) ? { ...part, doc: cat([txt("("), part.doc, txt(")")]) } : part
+
+let hasNotedLink = (notes, te) =>
+  chainOf(te) |> Array.some(t => hasNotes(notes, ITEM, typeSpan(t)))
+
+let chainD = (notes, te) =>
+  let gap = hasNotedLink(notes, te) ? hardline : txt(" ") in
+  let sep = isArrow(te) ? [txt(" ->"), gap] : [gap, txt("| ")] in
+    join(cat(sep), chainOf(te) |> map(t => partD(notes, linkPart(notes, t))))
+
+/// `marker`, then a space and the whole type. Its links take their own lines when
+/// one of them has a comment.
+export let typeAfterD = (notes, marker: Layout.Doc, te) =>
+  let sp = typeSpan(te) in
+  let isChain = hasNotedLink(notes, te) in
+  let doc = withComments(
+    notes,
+    FRONT,
+    sp,
+    isChain ? chainD(notes, te) : typeD(notes, te)
+  ) in
+    isChain || hasLead(notes, FRONT, sp)
+      ? cat([marker, indent(cat([hardline, doc]))])
+      : cat([marker, txt(" "), doc])
+
+/// One field of a record type: `x: T`, `x?: T` or `...T`. Only its type has a
+/// comment, which prints above the label.
+export let aliasFieldPart = (notes, f: Ast.AliasField) =>
+  let label = f.spread ? "..." : "${f.name}${f.optional ? "?" : ""}: " in
+    {
+      spans: [typeSpan(f.fieldType)],
+      doc: cat([txt(label), typeD(notes, f.fieldType)])
+    }
+
+// --- declarations ------------------------------------------------------------
+
+let ctorFieldPart = (notes, f: Ast.CtorField) =>
+  let label = f.name |> Option.mapOr("", name => "${name}: ") in
+    {
+      spans: [typeSpan(f.fieldType)],
+      doc: cat([txt(label), typeD(notes, f.fieldType)])
+    }
+
+export let ctorD = (notes, c: Ast.Ctor) =>
   let attr = c.tagLit == c.name ? "" : "@as(${strLit(c.tagLit)}) " in
+  let head = "${attr}${c.name}" in
     Array.length(c.fields) == 0
-      ? "${attr}${c.name}"
-      : "${attr}${c.name}(${commaJoin(ctorField, c.fields)})"
+      ? txt(head)
+      : partsD(
+        notes,
+        "${head}(",
+        ")",
+        c.fields |> map(f => ctorFieldPart(notes, f)),
+        c.span.end
+      )
 
 /// `@tag("k")`, the line above a variant whose discriminant key is custom (ADR
 /// 0156). The parser stamps the key on every ctor, so the first decides.
@@ -69,45 +258,25 @@ export let typeHeadText = (name, params) => "type ${name}${generics(params)}"
 
 /// `extern x : T = "mod" "name"`, or a JS convention, which prints without the
 /// module string.
-export let externText = (name, params, typeExpr, module, imported, words) =>
+export let externD = (notes, lead, name, params, typeExpr, module, imported, words) =>
   // The words describe the host, not the type (ADR 0064, 0278).
   let before = words |> map(w => "${w} ") |> Str.join("") in
-  let head = "extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = ${before}" in
-    switch conventionOf(module) {
-      | None => "${head}${strLit(module)} ${strLit(imported)}"
-      | Some({ word: "get_index" }) => "${head}get_index"
-      | Some({ word: "set_index" }) => "${head}set_index"
-      | Some({ word, target }) => let second = imported == ""
-          ? ""
-          : " ${strLit(imported)}" in
-          "${head}${word} ${strLit(target)}${second}"
-    }
-
-// --- shared layouts ----------------------------------------------------------
-
-let sepLine = cat([txt(","), line])
-
-/// `[a, b]` / `(a, b)` — tight brackets; breaks one item per line.
-export let bracketed = (open, close, items) =>
-  Array.length(items) == 0
-    ? txt("${open}${close}")
-    : group(
-      cat(
-        [
-          txt(open),
-          indent(cat([softline, join(sepLine, items)])),
-          softline,
-          txt(close)
-        ]
-      )
-    )
-
-/// `{ a: 1, b: 2 }` / `#{ k: v }` — padded braces; breaks one entry per line.
-export let braced = (open, close, items) =>
-  Array.length(items) == 0
-    ? txt("${open}${close}")
-    : group(
-      cat(
-        [txt(open), indent(cat([line, join(sepLine, items)])), line, txt(close)]
-      )
+  let host = switch conventionOf(module) {
+    | None => "${strLit(module)} ${strLit(imported)}"
+    | Some({ word: "get_index" }) => "get_index"
+    | Some({ word: "set_index" }) => "set_index"
+    | Some({ word, target }) => let second = imported == ""
+        ? ""
+        : " ${strLit(imported)}" in
+        "${word} ${strLit(target)}${second}"
+  } in
+    cat(
+      [
+        typeAfterD(
+          notes,
+          txt("${lead}extern ${name}${generics(params)} :"),
+          typeExpr
+        ),
+        txt(" = ${before}${host}")
+      ]
     )

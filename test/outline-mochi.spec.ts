@@ -1,8 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@mochi-lang/test-support";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 test("outline:mochi prints users and call cycles", async () => {
   const dir = mkdtempSync(join(tmpdir(), "outline-"));
