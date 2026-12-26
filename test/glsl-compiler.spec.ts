@@ -18,7 +18,7 @@ const withBrowser = test.skipIf(BROWSER === undefined && !process.env.CI);
 /** The shaders of each game. A file exports `vertex`, and its fragment shader with its own name. */
 const GAMES = {
   "flappy-mochi": "scene mochi skewer gate lantern star flame label flakes",
-  "dango-swarm": "garden bits dango mochi",
+  snake: "garden body things trees",
 };
 const PIECES = Object.entries(GAMES).flatMap(([game, names]) =>
   names.split(" ").map((name) => `${game}/src/shaders/${name}`),

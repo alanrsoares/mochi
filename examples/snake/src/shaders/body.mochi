@@ -1,0 +1,162 @@
+/// The body of the corgi: one band along its spine, however long it is. The band has no seams, so
+/// the coat goes on through each turn.
+import {
+  abs,
+  exp,
+  floor,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  normalize,
+  shader,
+  smoothstep,
+  sqrt,
+  v2,
+  v3,
+  Vec2,
+  VertexAt,
+  vertexShader
+} from "mochi:gpu"
+import {
+  cover,
+  lightOn,
+  noise,
+  nothing,
+  onScreen,
+  over,
+  red,
+  sable,
+  shown,
+  sun,
+  white
+} from "./light.mochi"
+import { half, Uniforms } from "./table.mochi"
+
+/// `vAcross` goes from -1 at the right side to 1 at the left side. `vNose` and `vTail` are the
+/// ways to the nose and to the tail.
+type Varyings = {
+  vAcross: number,
+  vNose: number,
+  vTail: number,
+  vWide: number,
+  vWeight: number,
+  vSide: Vec2
+}
+
+/// The band is wider than the body, for the fringe of its fur and for its shadow.
+let room = 1.5
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let a = io.vAcross in
+  let side = abs(a) in
+  let s = io.vNose in
+  let soft = u.uView.pixel / io.vWide in
+    u.uShadow > 0.5
+      ? let end = smoothstep(-0.05, 0.25, io.vTail) in
+        Some(
+          shown(
+            {
+              color: v3(0, 0, 0),
+              alpha: (1 - smoothstep(
+                0.25,
+                1,
+                side / min(room, 0.40 / io.vWide)
+              )) * 0.62 * end
+            }
+          )
+        )
+      :
+        // Hairs lie along the body and point a little to its sides.
+        let hair = v2(s * 5.5 - side * 2.2, a * io.vWide * 34) in
+        let coat = noise(hair) * 0.55 + noise(hair * v2(2.3, 2.1) + 7) * 0.45 in
+        let fringe = noise(v2(s * 15 - side * 3, a > 0 ? 3.5 : 8.5)) in
+        // The cheek that carries the weight is rounder.
+        let cheeks = 1 - smoothstep(0.30, 0.95, io.vTail) in
+        let edge = side - 0.98 + fringe * 0.13 - max(
+          a * io.vWeight,
+          0
+        ) * cheeks * 0.12 in
+        // The back is dark, and the coat becomes light to the belly.
+        let back = mix(
+          red,
+          sable,
+          (1 - smoothstep(0.05, 0.62, side + (coat - 0.5) * 0.35)) * 0.62
+        ) in
+        let flank = mix(
+          back,
+          white * 0.92,
+          smoothstep(0.45, 1.0, side + (coat - 0.5) * 0.4) * 0.12
+        ) in
+        let rough = (coat - 0.5) * 0.30 + (fringe - 0.5) * 0.12 in
+        let collar = 1 - smoothstep(
+          0.50,
+          0.68,
+          s - side * side * 0.26 + rough
+        ) in
+        let seat = 1 - smoothstep(
+          0.16,
+          0.40,
+          io.vTail - side * side * 0.24 + rough * 0.8
+        ) in
+        let color = mix(
+          flank,
+          white,
+          max(collar, seat)
+        ) * (0.86 + 0.28 * coat) in
+        let rear = v2(-io.vSide.y, io.vSide.x) in
+        let end = 1 - smoothstep(0, 0.42, io.vTail) in
+        let round = min(side, 1) in
+        // Each cheek is a ball of its own, with a soft fold between the two.
+        let bump = a - (a > 0 ? 0.46 : -0.46) * (1 - exp(-side * 7)) in
+        let fold = exp(
+          -side * side * 60
+        ) * (1 - smoothstep(0.12, 0.62, io.vTail)) in
+        let flat = io.vSide * mix(
+          a * 0.92,
+          a * 0.45 + bump * 1.1,
+          cheeks * 0.8
+        ) + rear * (end * 0.75) in
+        let n = normalize(
+          v3(flat.x, flat.y, sqrt(max(1.02 - round * round, 0.04)))
+        ) in
+        let part = cover(edge, soft + 0.05) in
+          part < 0.004
+            ? None
+            : Some(
+              shown(
+                over(
+                  nothing,
+                  color * lightOn(
+                    n,
+                    sun
+                  ) * ((0.50 + 0.56 * n.z) * (1 - 0.60 * fold) * (1 + 0.16 * a * io.vWeight * cheeks)),
+                  part
+                )
+              )
+            )
+
+let corner = (u: Uniforms, at: VertexAt) =>
+  let i = u.uFirst + at.instance + floor(at.vertex / 2) in
+  let place = half(u, i, 0) in
+  let more = half(u, i, 1) in
+  let wide = max(more.z, 0.02) in
+  // In a tight turn a wider band would fold over itself.
+  let side = (mod(
+    at.vertex,
+    2
+  ) * 2 - 1) * min(room, (0.52 - 0.12 * u.uShadow) / wide) in
+  let drop = v2(0.13, 0.17) * u.uShadow in
+    {
+      position: onScreen(u.uView, place.xy + place.zw * (side * wide) + drop),
+      vAcross: side,
+      vNose: more.x,
+      vTail: more.y,
+      vWide: wide,
+      vWeight: more.w,
+      vSide: place.zw
+    }
+
+export let vertex = vertexShader(corner)
+export let body = shader(fragment)

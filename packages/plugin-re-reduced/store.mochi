@@ -1,0 +1,11 @@
+// The container without a renderer (ADR 0308), from `@re-reduced/core`. A page with no Preact
+// imports this module, because `container.mochi` also loads the hooks of `@re-reduced/preact`.
+// `reReducedPlugin` types each call, as it does for the hooks.
+
+export extern defineContainer<A, B> : string -> A -> B = "@re-reduced/core" "defineContainer"
+/// A live store of a container: `actions`, `$state`, `$derived` and `getState`.
+export extern createContainer<A, B, C> : A -> B -> C = "@re-reduced/core" "createContainer"
+/// See `container.mochi`.
+export extern Intent<A> : A = "./src/runtime" "Intent"
+/// See `container.mochi`.
+export extern defaultInterpreters<A> : A = "./src/runtime" "defaultInterpreters"

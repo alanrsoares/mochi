@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/plugin.ts",
     "./container": "./container.mochi",
+    "./store": "./store.mochi",
     "./runtime": "./src/runtime.ts"
   },
   "dependencies": {

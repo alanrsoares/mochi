@@ -1,0 +1,166 @@
+/// The rules of the game. The field has no end. A stone or its own body stops the snake.
+import { isStone } from "./garden.mochi"
+
+export type Direction =
+  | Up
+  | Down
+  | Left
+  | Right
+
+export type Status =
+  | Ready
+  | Playing
+  | Paused
+  | GameOver
+
+/// `garden` says which stones there are, and `lost` counts the steps in a row that went away from
+/// the food.
+export type State = {
+  snake: [(number, number)],
+  food: (number, number),
+  dir: Direction,
+  dirQueue: [Direction],
+  score: number,
+  highScore: number,
+  status: Status,
+  garden: number,
+  lost: number
+}
+
+/// Calculate next head position based on direction
+export let nextHead = ((x, y), dir) => switch dir {
+  | Up => (x, y - 1)
+  | Down => (x, y + 1)
+  | Left => (x - 1, y)
+  | Right => (x + 1, y)
+}
+
+/// The cell that the snake goes to next.
+export let nextCell = (state: State) =>
+  nextHead(
+    Option.unwrapOr((0, 0), Array.head(state.snake)),
+    Option.unwrapOr(state.dir, Array.head(state.dirQueue))
+  )
+
+/// Prevent 180-degree immediate self-reversal
+let isOpposite = (d1, d2) => switch (d1, d2) {
+  | (Up, Down) => true
+  | (Down, Up) => true
+  | (Left, Right) => true
+  | (Right, Left) => true
+  | _ => false
+}
+
+/// Get the last intended direction in queue or current dir
+let lastIntendedDir = state => switch Array.head(Array.reverse(state.dirQueue)) {
+  | Some(d) => d
+  | None => state.dir
+}
+
+/// Check if position is contained within the snake body
+let checkSelfCollision = (head, body) => Array.contains(head, body)
+
+/// An unbounded world still needs a finite sampling window for the next food.
+/// Around the last food, it stays in reach.
+export let freeCells = ((x, y), snake, garden) =>
+  range(x - 12, x + 13)
+    |> toArray
+    |> Array.flatMap(x =>
+      range(y - 12, y + 13) |> toArray |> Array.map(y => (x, y)))
+    |> Array.filter(cell =>
+      !Array.contains(cell, snake) && !isStone(garden, cell))
+
+/// Initialize a fresh game state
+export let initGame : number -> number -> State = (highScore, garden) =>
+  let initialSnake = [(10, 10), (9, 10), (8, 10)] in
+  let initialFood = (15, 10) in
+    {
+      snake: initialSnake,
+      food: initialFood,
+      dir: Right,
+      dirQueue: [],
+      score: 0,
+      highScore,
+      status: Ready,
+      garden,
+      lost: 0
+    }
+
+/// Queue directional input for guaranteed ordered handling
+export let changeDir = (state, newDir) => switch state.status {
+  | Playing => let maxQueueSize = 3 in
+      Array.length(state.dirQueue) >= maxQueueSize
+        ? state
+        : let lastDir = lastIntendedDir(state) in
+          isOpposite(lastDir, newDir) || lastDir == newDir
+            ? state
+            : { ...state, dirQueue: Array.append(newDir, state.dirQueue) }
+  | Ready => let lastDir = lastIntendedDir(state) in
+      isOpposite(lastDir, newDir)
+        ? state
+        : { ...state, dir: newDir, dirQueue: [newDir] }
+  | _ => state
+}
+
+/// Start or unpause the game
+export let startGame = state => switch state.status {
+  | Ready => { ...state, status: Playing }
+  | Paused => { ...state, status: Playing }
+  | _ => state
+}
+
+/// Toggle pause state
+export let togglePause = state => switch state.status {
+  | Playing => { ...state, status: Paused }
+  | Paused => { ...state, status: Playing }
+  | _ => state
+}
+
+/// More steps than this do not count, so that a long way around has an end to its warning.
+let mostLost = 6
+
+let lostAfter = (state: State, (x, y), (newX, newY)) =>
+  let (foodX, foodY) = state.food in
+  let farOf = (x, y) => abs(foodX - x) + abs(foodY - y) in
+    farOf(newX, newY) > farOf(x, y) ? min(mostLost, state.lost + 1) : 0
+
+/// Advance game state by one frame tick
+export let step = (state, randomFood) => switch state.status {
+  | Playing => do {
+      let currentDir = switch Array.head(state.dirQueue) {
+        | Some(d) => d
+        | None => state.dir
+      } in
+      let remainingQueue = switch state.dirQueue {
+        | [_, ...tail] => tail
+        | _ => state.dirQueue
+      } in
+      let head = Array.head(state.snake) |> Option.unwrapOr((0, 0)) in
+      let newHead = nextHead(head, currentDir) in
+      let isHit = checkSelfCollision(
+        newHead,
+        state.snake
+      ) || isStone(state.garden, newHead) in
+        isHit
+          ? let finalHighScore = max(state.score, state.highScore) in
+            { ...state, status: GameOver, highScore: finalHighScore }
+          : let eating = newHead == state.food in
+          let newScore = eating ? state.score + 10 : state.score in
+          let newHigh = max(newScore, state.highScore) in
+          let rawBody = [newHead, ...state.snake] in
+          let snakeLen = Array.length(state.snake) in
+          let newSnake = eating ? rawBody : rawBody |> Array.take(snakeLen) in
+          let newFood = eating ? randomFood : state.food in
+            {
+              ...state,
+              snake: newSnake,
+              food: newFood,
+              dir: currentDir,
+              dirQueue: remainingQueue,
+              score: newScore,
+              highScore: newHigh,
+              lost: lostAfter(state, head, newHead)
+            }
+    }
+  | _ => state
+}

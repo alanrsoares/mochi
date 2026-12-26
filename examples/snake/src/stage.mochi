@@ -1,0 +1,132 @@
+/// The GPU under the game. `scene.mochi` puts objects in one table: the trees, things under the
+/// corgi, the points of its spine, and things on top. `show` draws each part with one call.
+import * as Canvas from "@mochi/web/canvas"
+import { cell, change, write } from "@mochi/web/cell"
+import { onEvent, preventDefault } from "@mochi/web/dom"
+import { reloadPage } from "@mochi/web/location"
+import { performanceNow } from "@mochi/web/time"
+import * as Webgl from "@mochi/web/webgl"
+import { ShaderProgram } from "@mochi/web/webgl"
+import * as Look from "./look.mochi"
+import * as Body from "./shaders/body.mochi"
+import * as Garden from "./shaders/garden.mochi"
+import { Uniforms } from "./shaders/table.mochi"
+import * as Things from "./shaders/things.mochi"
+import * as Trees from "./shaders/trees.mochi"
+
+extern type CanvasElement
+extern type Gl
+
+/// More pixels than this for one CSS pixel cost time, and nobody sees them.
+let maxRatio = 2
+/// A frame that takes more milliseconds is slow.
+let slowFrame = 24
+
+type Pieces = {
+  garden: ShaderProgram<Garden.Uniforms>,
+  body: ShaderProgram<Uniforms>,
+  things: ShaderProgram<Uniforms>,
+  trees: ShaderProgram<Uniforms>
+}
+
+/// `quality` is the part of the pixels that the GPU can draw.
+type Speed = { frame: number, quality: number, last: number, average: number }
+
+let compileAll : Gl -> Result<Pieces, string> = gl =>
+  let? garden = Webgl.shaderProgram(gl, Garden.vertex, Garden.garden) in
+  let? body = Webgl.shaderProgram(gl, Body.vertex, Body.body) in
+  let? things = Webgl.shaderProgram(gl, Things.vertex, Things.things) in
+  let? trees = Webgl.shaderProgram(gl, Trees.vertex, Trees.trees) in
+    Ok({ garden, body, things, trees })
+
+/// Fewer pixels for a GPU that cannot keep up.
+let adapt : number -> Speed -> Speed = (time, s) =>
+  let took = min(time - s.last, 100) in
+  let average = s.average + (took - s.average) * 0.04 in
+  let next = { ...s, frame: s.frame + 1, last: time, average } in
+    next.frame < 60 || average < slowFrame || s.quality < 0.5
+      ? next
+      : { ...next, quality: s.quality * 0.8, average: 16 }
+
+let resize : Gl -> CanvasElement -> number -> () = (gl, canvas, quality) => {
+  let ratio = min(Canvas.pixelRatio(), maxRatio) * quality;
+  let wide = max(1, round(Canvas.shownWidth(canvas) * ratio));
+  let high = max(1, round(Canvas.shownHeight(canvas) * ratio));
+  Canvas.canvasWidth(canvas) == wide && Canvas.canvasHeight(canvas) == high
+    ? ()
+    : do {
+      Canvas.resizeCanvas(canvas, wide, high);
+      Webgl.viewport(gl, 0, 0, wide, high)
+    }
+}
+
+let stageOf = (gl, canvas, pieces: Pieces) => {
+  let table = Webgl.newTable(gl, Look.tableWidth, Look.tableHeight);
+  let count = cell(0);
+  let speed = cell(
+    { frame: 0, quality: 1, last: performanceNow(), average: 16 }
+  );
+  {
+    put: (x, y, wayX, wayY, kind, size, a, b) => {
+      let at = count.value * 8;
+      let set = Webgl.setNumber(table.numbers);
+      count.value >= Look.maxObjects
+        ? ()
+        : do {
+          set(at, x);
+          set(at + 1, y);
+          set(at + 2, wayX);
+          set(at + 3, wayY);
+          set(at + 4, kind);
+          set(at + 5, size);
+          set(at + 6, a);
+          set(at + 7, b);
+          write(count, count.value + 1)
+        }
+    },
+    show: (x, y, reachX, reachY, time, dim, pullX, pullY, trees, under, points) => {
+      change(speed, adapt(performanceNow()));
+      resize(gl, canvas, speed.value.quality);
+      let uView = {
+        middle: { x, y },
+        reach: { x: reachX, y: reachY },
+        pixel: reachX * 2 / Canvas.canvasWidth(canvas),
+        time
+      };
+      let part = (first, shadow) =>
+        { uView, uObjects: table.texture, uFirst: first, uShadow: shadow };
+      Webgl.sendTable(gl, table, ceil(count.value / Look.objectsInRow));
+      pieces.garden.setUniforms(
+        { uView, uDim: dim, uPull: { x: pullX, y: pullY } }
+      );
+      Webgl.drawQuad(gl);
+      pieces.trees.setUniforms(part(0, 1));
+      Webgl.drawQuads(gl, trees);
+      // The band has one piece between two points.
+      let spine = trees + under;
+      pieces.body.setUniforms(part(spine, 1));
+      Webgl.drawQuads(gl, points - 1);
+      pieces.things.setUniforms(part(trees, 0));
+      Webgl.drawQuads(gl, under);
+      pieces.body.setUniforms(part(spine, 0));
+      Webgl.drawQuads(gl, points - 1);
+      pieces.things.setUniforms(part(spine + points, 0));
+      Webgl.drawQuads(gl, count.value - spine - points);
+      pieces.trees.setUniforms(part(0, 0));
+      Webgl.drawQuads(gl, trees);
+      write(count, 0)
+    }
+  }
+}
+
+/// The stage on a canvas. The error says why the GPU cannot draw it.
+export let createStage = canvas => switch Webgl.webgl2(canvas) {
+  | None => Err("no WebGL 2")
+  | Some(gl) => do {
+      // A phone can take the GPU away from a page that is in the background.
+      ignore(onEvent(canvas, "webglcontextlost", preventDefault));
+      ignore(onEvent(canvas, "webglcontextrestored", _ => reloadPage()));
+      Webgl.startQuads(gl);
+      compileAll(gl) |> Result.map(pieces => stageOf(gl, canvas, pieces))
+    }
+}

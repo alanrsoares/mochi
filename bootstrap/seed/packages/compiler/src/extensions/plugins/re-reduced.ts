@@ -372,6 +372,7 @@ const storeOf: <A>(def: Ty, st: { next: number } & A) => [Ty, { next: number } &
             rowOf([
               _tuple("actions", tRecord(mapRow(resultRow(fieldOf(row, "actions")), creatorOf))),
               _tuple("$state", signals),
+              _tuple("getState", tArrow(tUnit, _Option_unwrapOr(signals, fieldOf(row, "state")))),
               _tuple("$derived", tRecord(mapRow(resultRow(fieldOf(row, "derive")), derivedSignal))),
             ]),
           ),
@@ -1377,6 +1378,20 @@ export const inferReReducedCall: <A, B>(
       );
     }
     if ($match[0]._tag === "ERef" && $match[0].name === "useContainer" && $match[1].length >= 1) {
+      const [, [def, ...rest]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return _Result_map(
+        (typed: [Ty, St]) => Some(typed) as Option<[Ty, St]>,
+        inferUseContainer(api, def, rest, st),
+      );
+    }
+    if (
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "createContainer" &&
+      $match[1].length >= 1
+    ) {
       const [, [def, ...rest]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],

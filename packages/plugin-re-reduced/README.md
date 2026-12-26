@@ -21,6 +21,8 @@ What it teaches today:
 - **infer `useContainer` / `useSelect`:** Store sketch `{ actions, $state, $derived }`
   with signal `{ value: T }` fields and action labels — powers `store.` /
   `store.actions.` completion and `s.count.value` in selectors.
+- **infer `createContainer`:** the same Store sketch without Preact, from
+  `@mochi/plugin-re-reduced/store` (ADR 0308). `store.getState()` gives the whole state.
 - **infer `effects`:** `fx.onAction`, `fx.onChange`, `fx.onEnter` and `fx.onMount`
   are typed per call, and so are `Intent.query`, `Intent.timeout`,
   `Intent.storageSet` and `Intent.storageRemove`.

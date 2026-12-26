@@ -1,0 +1,28 @@
+import { assertEq, test } from "@mochi/test"
+import { Gamepad } from "@mochi/web/gamepad"
+import { Go, padKeys, Turn } from "./keys.mochi"
+import { Down, Left, Up } from "./rules.mochi"
+
+let still = { x: 0, y: 0 }
+let pad : Gamepad = { index: 0, left: still, right: still, down: [] }
+
+test("a button of a gamepad counts once for each push", () => {
+  let pushed : Gamepad = { ...pad, down: ["left", "south"] };
+  assertEq([Turn(Left), Go], padKeys(Some(pad), Some(pushed)));
+  assertEq([], padKeys(Some(pushed), Some(pushed)));
+  assertEq([], padKeys(Some(pushed), None))
+})
+
+test("a stick turns when it changes its direction", () => {
+  let up : Gamepad = { ...pad, left: { x: 0.3, y: -0.8 } };
+  let down : Gamepad = { ...pad, left: { x: 0.3, y: 0.8 } };
+  assertEq([Turn(Up)], padKeys(Some(pad), Some(up)));
+  assertEq([], padKeys(Some(up), Some(up)));
+  assertEq([Turn(Down)], padKeys(Some(up), Some(down)));
+  assertEq([], padKeys(Some(down), Some({ ...pad, left: { x: 0.2, y: 0.3 } })))
+})
+
+test("another gamepad starts with nothing pushed", () => {
+  let other : Gamepad = { ...pad, index: 1, down: ["left"] };
+  assertEq([Turn(Left)], padKeys(Some({ ...pad, down: ["left"] }), Some(other)))
+})

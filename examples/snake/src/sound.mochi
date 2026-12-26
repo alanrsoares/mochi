@@ -1,0 +1,114 @@
+/// The sounds of the game. Each one is a list of tones and noises with their start times.
+import * as Audio from "@mochi/web/audio"
+import { Effect, isAudioOn, Noise, Tone, Wave } from "@mochi/web/audio"
+import { cell, write } from "@mochi/web/cell"
+
+/// What the player can hear. `Away` has the number of steps that went away from the dango, and
+/// `Ate` has the new score.
+export type Cue =
+  | Start
+  | Rest
+  | Turned
+  | Ate(number)
+  | Away(number)
+  | Back
+  | HitStone
+  | HitSelf
+
+let tone : Wave -> number -> number -> number -> number -> Effect = (wave, from, to, decay, volume) =>
+  { source: Tone({ wave, from, to }), attack: 0.004, decay, volume }
+let noise : number -> number -> Effect = (decay, volume) =>
+  { source: Noise, attack: 0.002, decay, volume }
+
+/// A note of a scale of five. They sound well in any order.
+let noteOf = i =>
+  let half = Option.unwrapOr(0, Array.get(i % 5, [0, 2, 4, 7, 9])) in
+    392 * pow(2, floor(i / 5) + half / 12)
+
+/// A string that somebody plucks: the note, and a soft octave that ends sooner.
+let pluck = (at, note, volume) =>
+  [
+    (at, tone("triangle", note, note, 0.34, volume)),
+    (at, tone("sine", note * 2, note * 2, 0.12, volume * 0.5))
+  ]
+
+/// The sounds of a cue, each with its delay in seconds.
+export let soundsOf : Cue -> [(number, Effect)] = cue => switch cue {
+  | Start => [...pluck(0, noteOf(0), 0.20), ...pluck(0.09, noteOf(3), 0.20)]
+  | Rest => [...pluck(0, noteOf(3), 0.16), ...pluck(0.09, noteOf(0), 0.16)]
+  | Turned => [(0, tone("sine", 210, 150, 0.05, 0.10)), (0, noise(0.03, 0.025))]
+  | Ate(score) =>
+    // A soft pop, and two notes that go up. Each fifth dango gets a run of notes.
+    do {
+      let i = (score / 10 - 1) % 10;
+      let run = score % 50 == 0
+        ? [4, 5, 7]
+          |> Array.mapIndexed((up, n) =>
+            pluck(0.16 + n * 0.07, noteOf(i % 5 + up), 0.16))
+          |> Array.flatMap(notes => notes)
+        : [];
+      [
+        (0, tone("sine", 260, 640, 0.07, 0.32)),
+        ...pluck(0.03, noteOf(i), 0.28),
+        ...pluck(0.10, noteOf(i + 2), 0.22),
+        ...run
+      ]
+    }
+  | Away(steps) =>
+    // Two low knocks on wood. They become lower with each step away.
+    do {
+      let low = 330 * pow(0.88, steps);
+      [
+        (0, tone("sine", low, low * 0.80, 0.10, 0.20)),
+        (0.07, tone("sine", low * 0.84, low * 0.66, 0.13, 0.16))
+      ]
+    }
+  | Back => [
+      (0, tone("sine", 440, 560, 0.08, 0.13)),
+      (0.06, tone("sine", 587, 700, 0.12, 0.13))
+    ]
+  | HitStone => [
+      (0, noise(0.05, 0.30)),
+      (0, tone("square", 240, 90, 0.07, 0.16)),
+      (0, tone("sine", 120, 36, 0.34, 0.50)),
+      ...yelp
+    ]
+  | HitSelf => [
+      (0, noise(0.10, 0.10)),
+      (0, tone("sine", 170, 44, 0.26, 0.42)),
+      ...yelp
+    ]
+}
+
+let yelp = [
+  (0.07, tone("triangle", 620, 980, 0.07, 0.24)),
+  (0.15, tone("triangle", 940, 400, 0.17, 0.22))
+]
+
+/// Plays the cues of a game. `wake` belongs in the listener of a key or a touch, because a
+/// browser starts the sound only there.
+export let speaker = () => {
+  let audio = cell(None);
+  {
+    wake: () => {
+      audio.value == None
+        ? write(
+          audio,
+          switch Audio.openAudio() { | Ok(a) => Some(a) | Err(_) => None }
+        )
+        : ();
+      audio.value
+        |> Option.mapOr((), a => ignore(Task.run(Audio.resumeAudio(a))))
+    },
+    // The first key wakes the sound and starts the game, so that cue can wait for the sound. The
+    // others would come too late.
+    play: (cue: Cue) =>
+      audio.value
+        |> Option.mapOr((), a =>
+          isAudioOn(a) || cue == Start
+            ? soundsOf(cue)
+              |> Array.forEach(((at, effect)) =>
+                ignore(Audio.play(a, at, effect)))
+            : ())
+  }
+}

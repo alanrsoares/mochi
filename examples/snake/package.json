@@ -4,29 +4,20 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "bun ../../scripts/gen-mochi-dts.ts examples/snake/src && bunx --bun vite",
-    "build": "bun ../../scripts/gen-mochi-dts.ts examples/snake/src && bunx --bun vite build",
+    "dev": "bunx --bun vite",
+    "build": "bunx --bun vite build",
     "preview": "bunx --bun vite preview",
-    "qa": "bun test snake.spec.ts && bun ../../scripts/gen-mochi-dts.ts examples/snake/src && bun check && bunx --bun vite build",
-    "server": "bun server.mts"
+    "qa": "bun check"
   },
   "dependencies": {
-    "@mochi/compiler": "workspace:*",
-    "@mochi/plugin-preact": "workspace:*",
     "@mochi/plugin-re-reduced": "workspace:*",
-    "@mochi/plugin-styled-cva": "workspace:*",
-    "@mochi/vite-plugin": "workspace:*",
     "@mochi/web": "workspace:*",
-    "@onrails/pattern": "^0.3.5",
-    "@re-reduced/core": "^0.4.1",
-    "@re-reduced/preact": "^0.2.5",
-    "@styled-cva/react": "^0.7.3",
-    "preact": "^11.0.0"
+    "@onrails/result": "^0.4.2",
+    "@re-reduced/core": "^0.4.1"
   },
   "devDependencies": {
-    "@preact/preset-vite": "^2.10.6",
-    "@tailwindcss/vite": "^4.3.3",
-    "tailwindcss": "^4.3.3",
+    "@mochi/test": "workspace:*",
+    "@mochi/vite-plugin": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

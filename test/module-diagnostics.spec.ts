@@ -145,8 +145,8 @@ test("resolveImport maps @mochi/plugin-preact/hooks via package exports", async 
 test("strict diagnostics flag unbound typos (open-world emit would swallow them)", async () => {
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  const { snakeVendorPlugins } = await import("../examples/snake/mochi.plugins");
-  const entry = resolve(import.meta.dir, "../examples/snake/src/components/CanvasBoard.mochi");
+  const { snakeVendorPlugins } = await import("./fixtures/snake/mochi.plugins");
+  const entry = resolve(import.meta.dir, "./fixtures/snake/src/components/CanvasBoard.mochi");
   const good = await readFile(entry, "utf8");
   const broken = good
     .replace("let canvasRef = useRef", "let canvasRefasdasd = useRef")
@@ -161,7 +161,7 @@ test("strict diagnostics flag unbound typos (open-world emit would swallow them)
 });
 
 /**
- * The snake example is the only in-repo consumer of the whole re-reduced
+ * The snake fixture is the only in-repo consumer of the whole re-reduced
  * surface — payloadful actions, `derive`, `effects` with all three reaction
  * kinds, and `Intent.query`/`storageSet` (ADR 0051). Compiling it here fails
  * loudly on a plugin regression instead of waiting for a `vite build`.
@@ -169,8 +169,8 @@ test("strict diagnostics flag unbound typos (open-world emit would swallow them)
 test("the snake container compiles clean across the whole re-reduced surface", async () => {
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  const { snakeVendorPlugins } = await import("../examples/snake/mochi.plugins");
-  const entry = resolve(import.meta.dir, "../examples/snake/src/App.mochi");
+  const { snakeVendorPlugins } = await import("./fixtures/snake/mochi.plugins");
+  const entry = resolve(import.meta.dir, "./fixtures/snake/src/App.mochi");
   const src = await readFile(entry, "utf8");
   const diags = await moduleDiagnostics(entry, src, (p) => readFile(p, "utf8"), {
     plugins: snakeVendorPlugins,
@@ -183,6 +183,18 @@ test("the snake container compiles clean across the whole re-reduced surface", a
   expect(bare).not.toEqual([]);
 });
 
+test("the snake game compiles clean with its re-reduced store", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { resolve } = await import("node:path");
+  const { reReducedPlugin } = await import("@mochi/plugin-re-reduced");
+  const entry = resolve(import.meta.dir, "../examples/snake/src/main.mochi");
+  const src = await readFile(entry, "utf8");
+  const diags = await moduleDiagnostics(entry, src, (p) => readFile(p, "utf8"), {
+    plugins: [reReducedPlugin],
+  });
+  expect(diags.map((d) => d.message)).toEqual([]);
+});
+
 /**
  * The point of lifting the keyboard binding table out of `game.host.ts`: the
  * inner `switch` is on `Key`, not on a raw DOM string, so it has no catch-all
@@ -192,8 +204,8 @@ test("the snake container compiles clean across the whole re-reduced surface", a
 test("dropping a Key arm in the snake dispatch is a non-exhaustive error", async () => {
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  const { snakeVendorPlugins } = await import("../examples/snake/mochi.plugins");
-  const entry = resolve(import.meta.dir, "../examples/snake/src/App.mochi");
+  const { snakeVendorPlugins } = await import("./fixtures/snake/mochi.plugins");
+  const entry = resolve(import.meta.dir, "./fixtures/snake/src/App.mochi");
   const good = await readFile(entry, "utf8");
   const broken = good.replace(/\n\s*\| MoveLeft => store\.actions\.left\(\)/, "");
   expect(broken).not.toBe(good); // the arm we key on still exists

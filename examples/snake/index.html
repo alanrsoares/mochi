@@ -1,23 +1,86 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-phase="ready">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mochi Canvas Snake — Powered by Bun.serve</title>
-    <meta
-      name="description"
-      content="Canvas Snake with a live WebSocket leaderboard — game logic in mochi, UI in mochi + Preact + styled-cva."
-    />
-    <link rel="icon" href="data:,">
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap"
-      rel="stylesheet"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b2413" />
+    <title>Mochi Snake</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { --paper: #efe8da; --seal: #d4553f; --night: #10140c; }
+      html, body { height: 100%; margin: 0; overflow: hidden; }
+      body {
+        background: #1b2413;
+        color: var(--paper);
+        font: 400 1rem/1.5 "Iowan Old Style", "Palatino Nova", Palatino, "Noto Serif", Georgia, serif;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      header, .panel { position: fixed; pointer-events: none; text-shadow: 0 1px 14px #10140ccc; }
+      header {
+        inset: 0 0 auto;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        padding: max(1.5rem, env(safe-area-inset-top)) max(1.75rem, env(safe-area-inset-right)) 3rem max(1.75rem, env(safe-area-inset-left));
+        font-variant-numeric: lining-nums tabular-nums;
+      }
+      #score { font-size: 3rem; line-height: 1; letter-spacing: -0.02em; }
+      .best { opacity: 0.75; }
+      /* The crowns of the trees are bright, and the text must stay easy to read over them. */
+      header { background: linear-gradient(#10140cb3, #10140c00); }
+      .panel { background: linear-gradient(#10140c00, #10140cd9 60%); }
+      .panel {
+        inset: auto 0 0;
+        padding: 7rem 1.75rem max(2.25rem, env(safe-area-inset-bottom));
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0 1.25rem;
+        align-items: end;
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(0.5rem);
+        transition: opacity 0.35s, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.35s;
+      }
+      h1, h2 { margin: 0; font-weight: 400; font-size: clamp(2.6rem, 9vmin, 5rem); line-height: 1.02; letter-spacing: -0.025em; }
+      p { grid-column: 1 / -1; margin: 0.75rem 0 0; font-size: 1.05rem; opacity: 0.85; }
+      .seal {
+        justify-self: start;
+        margin-bottom: 0.45em;
+        padding: 0.32em 0.3em;
+        border-radius: 3px;
+        background: var(--seal);
+        color: var(--night);
+        font: 600 1.15rem/1 "Hiragino Mincho ProN", "Noto Serif JP", "Yu Mincho", serif;
+        text-shadow: none;
+      }
+      [data-phase="ready"] #ready, [data-phase="paused"] #paused,
+      [data-phase="over"] #over, [data-phase="broken"] #broken { opacity: 1; visibility: visible; transform: none; }
+      [data-phase="ready"] #score { visibility: hidden; }
+      .touch { display: none; }
+      @media (pointer: coarse) { .touch { display: inline; } .keys { display: none; } }
+      @media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
+    </style>
   </head>
-  <body class="min-h-dvh antialiased">
-    <div id="app"></div>
-    <script type="module" src="/src/main.tsx"></script>
+  <body>
+    <canvas id="stage" role="img" aria-label="Mochi Snake, a game. Turn with the arrow keys, and pause with the space bar."></canvas>
+    <header><span id="score">0</span><span class="best">Best <span id="best">0</span></span></header>
+    <section class="panel" id="ready">
+      <h1>Mochi Snake</h1><span class="seal" lang="ja" aria-hidden="true">餅</span>
+      <p><span class="keys">Arrow keys or WASD to turn, space to pause. A gamepad works too.</span><span class="touch">Swipe to turn, tap to start and to pause</span></p>
+    </section>
+    <section class="panel" id="paused">
+      <h2>Paused</h2>
+      <p><span class="keys">Space to go on</span><span class="touch">Tap to go on</span></p>
+    </section>
+    <section class="panel" id="over" role="status">
+      <h2>Ouch!</h2>
+      <p><span class="keys">Space to play again</span><span class="touch">Tap to play again</span></p>
+    </section>
+    <section class="panel" id="broken"><h2>No picture</h2><p>This game needs a browser with WebGL 2.</p></section>
+    <script type="module" src="/src/main.mochi"></script>
   </body>
 </html>

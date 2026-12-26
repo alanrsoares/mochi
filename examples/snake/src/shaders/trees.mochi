@@ -1,0 +1,255 @@
+/// The trees of the garden from above: sakura, ginkgo and Japanese maple. One pass draws what is
+/// on the ground, which is the shadow and the fallen leaves. A later pass draws the crowns.
+import {
+  abs,
+  atan,
+  clamp,
+  cos,
+  dot,
+  exp,
+  floor,
+  fract,
+  length,
+  max,
+  min,
+  mix,
+  mod,
+  normalize,
+  pow,
+  shader,
+  sin,
+  smoothstep,
+  v2,
+  v3,
+  Vec2,
+  Vec3,
+  VertexAt,
+  vertexShader
+} from "mochi:gpu"
+import {
+  along,
+  cover,
+  hash,
+  lightOn,
+  noise,
+  nothing,
+  onScreen,
+  over,
+  Paint,
+  rgb,
+  shown,
+  sun
+} from "./light.mochi"
+import { half, Uniforms } from "./table.mochi"
+
+/// `vAt` is where the pixel is, in cells from the middle of the tree.
+type Varyings = {
+  vAt: Vec2,
+  vWay: Vec2,
+  vKind: number,
+  vSize: number,
+  vMore: Vec2
+}
+
+/// What a layer of leaves needs to know. `tree` is the same for all layers of one tree, and
+/// `seed` is not. A higher layer has a larger `high`, so it covers only the tops of the boughs.
+type Layer = {
+  kind: number,
+  size: number,
+  seed: number,
+  tree: number,
+  high: number,
+  bright: number,
+  isFallen: number,
+  time: number,
+  soft: number
+}
+
+/// Five petals with a notch.
+let blossom = (p: Vec2) =>
+  let k = abs(cos(atan(p.y, p.x) * 2.5)) in
+    length(p) - 0.58 - 0.36 * k + 0.14 * smoothstep(0.90, 1, k)
+
+/// A fan with a cut in the middle.
+let fan = (p: Vec2) =>
+  let q = p + v2(0.75, 0) in
+  let r = length(q) in
+  let a = atan(q.y, q.x) in
+    max(
+      max(r - 1.5 - 0.05 * sin(a * 13), (abs(a) - 0.82) * r),
+      (r - 0.75) * 0.14 - abs(q.y)
+    )
+
+/// Seven long points.
+let star = (p: Vec2) =>
+  let a = atan(p.y, p.x) in
+  let long = mix(1, 0.45, smoothstep(1.2, 3.1, abs(a))) in
+    (length(p) - long * (0.24 + 0.76 * pow(abs(cos(a * 3.5)), 1.7))) * 0.6
+
+let leafEdge = (kind: number, p: Vec2) =>
+  kind < 0.5 ? blossom(p) : kind < 1.5 ? fan(p) : star(p)
+
+/// The colour of a leaf. `luck` is a number from 0 to 1 for each leaf.
+let leafColor = (kind: number, p: Vec2, luck: number) =>
+  kind < 0.5
+    ? mix(rgb(0.91, 0.62, 0.70), rgb(0.97, 0.85, 0.86), luck)
+      |> mix(
+        _,
+        rgb(0.72, 0.25, 0.38),
+        (1 - smoothstep(0.05, 0.42, length(p))) * 0.75
+      )
+    : kind < 1.5
+    ? mix(
+      rgb(0.80, 0.56, 0.12),
+      rgb(0.95, 0.80, 0.30),
+      luck
+    ) * (0.90 + 0.14 * sin(atan(p.y, p.x + 0.75) * 34))
+    : mix(rgb(0.50, 0.09, 0.08), rgb(0.86, 0.29, 0.13), luck * luck)
+
+/// The distance between two leaves.
+let gapOf = (kind: number) => kind < 0.5 ? 0.18 : kind < 1.5 ? 0.21 : 0.24
+
+/// How thick the leaves are at `p`. They grow in boughs, and the sky shows between the boughs.
+/// The noise lies across the grid, because its own grid would give the crown straight edges.
+let boughs = (p: Vec2, size: number, tree: number) =>
+  let r = length(p) / size in
+  let q = v2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80) in
+  let bend = v2(noise(p * 1.3 + tree), noise(q * 1.3 + tree + 9)) - 0.5 in
+    noise(
+      q * 0.95 + bend * 1.1 + tree
+    ) * 0.62 + noise(p.yx * 2.1 + bend + tree * 1.7) * 0.38 - r * r * 0.34
+
+/// The leaf of one square of the layer, if there is one.
+let leafAt = (under: Paint, layer: Layer, p: Vec2, square: Vec2) =>
+  let gap = gapOf(layer.kind) in
+  let id = square * 0.317 + layer.seed in
+  let luck = hash(id) in
+  let other = hash(id + 5.3) in
+  let at = (square + 0.5 + (v2(luck, other) - 0.5) * 0.5) * gap in
+  let r = length(at) / layer.size in
+  let bough = boughs(at, layer.size, layer.tree) in
+  let isThere = layer.isFallen > 0.5
+    ? hash(id + 2.9) < 0.34 * (1 - smoothstep(0.25, 1.65, r))
+    : hash(
+      id + 2.9
+    ) < smoothstep(layer.high - 0.06, layer.high + 0.10, bough) in
+  let wind = v2(
+    sin(layer.time * 1.3 + at.x * 1.1 + at.y),
+    cos(layer.time * 1.1 + at.y * 1.3)
+  ) in
+  let angle = luck * 40 + wind.x * 0.10 * (1 - layer.isFallen) in
+  let q = along(
+    v2(cos(angle), sin(angle)),
+    p - at - wind * (0.03 * (1 - layer.isFallen))
+  ) in
+  // Most leaves are not flat to the eye, so they look narrow.
+  let grown = gap * (0.62 + 0.30 * other) in
+  let leaf = q / v2(grown, grown * (0.55 + 0.45 * hash(id + 7.7))) in
+  let d = leafEdge(layer.kind, leaf) in
+  // Each bough is a small dome on the large dome of the crown, and it is dark below its edge.
+  let slope = bough - boughs(at + sun.xy * 0.45, layer.size, layer.tree) in
+  let n = normalize(
+    v3(at.x / layer.size * 0.75, at.y / layer.size * 0.75, 0.75)
+  ) in
+  let light = lightOn(
+    n,
+    sun
+  ) * (layer.bright * clamp(1 + slope * 2.4, 0.35, 1.5)) in
+    isThere
+      ? over(
+        under,
+        leafColor(
+          layer.kind,
+          leaf,
+          other
+        ) * light * mix(1, 0.62, smoothstep(-0.30, 0, d)),
+        cover(d, layer.soft / grown + 0.04)
+      )
+      : under
+
+let leaves = (under: Paint, layer: Layer, p: Vec2) =>
+  let square = floor(p / gapOf(layer.kind) - 0.5) in
+    under
+      |> leafAt(_, layer, p, square)
+      |> leafAt(_, layer, p, square + v2(1, 0))
+      |> leafAt(_, layer, p, square + v2(0, 1))
+      |> leafAt(_, layer, p, square + v2(1, 1))
+
+/// The branches go from the trunk to the edge of the crown.
+let branches = (p: Vec2, size: number, seed: number, soft: number) =>
+  let r = length(p) in
+  let part = 0.8976 in
+  let a = atan(p.y, p.x) + (noise(p * 0.9 + seed) - 0.5) * 1.5 + seed in
+  let d = abs(mod(a, part) - part / 2) * r - 0.085 * max(1 - r / size, 0) in
+  let twig = abs(noise(p * 1.9 + seed + 3) - 0.5) * 0.45 - 0.010 in
+  let trunk = min(min(d, twig + r / size * 0.02), r - 0.20) in
+    over(
+      nothing,
+      rgb(0.25, 0.18, 0.14) * (0.6 + 0.6 * noise(p * v2(9, 7))),
+      cover(trunk, soft + 0.02) * (1 - smoothstep(0.72, 0.92, r / size))
+    )
+
+let fragment = (u: Uniforms, io: Varyings) =>
+  let p = io.vAt in
+  let size = io.vSize in
+  let seed = io.vMore.y in
+  let soft = u.uView.pixel in
+  let isFalling = io.vKind > 2.5 in
+  let kind = isFalling ? io.vKind - 3 : io.vKind in
+  let r = length(p) / size in
+  let layer = (high, bright, isFallen, more) =>
+    {
+      kind,
+      size,
+      seed: seed + more,
+      tree: seed,
+      high,
+      bright,
+      isFallen,
+      time: u.uView.time,
+      soft
+    } in
+  let q = along(io.vWay, p) / size in
+  let d = leafEdge(kind, q) in
+  let paint = isFalling
+    ? u.uShadow > 0.5
+      ? {
+        color: v3(0, 0, 0),
+        alpha: (1 - smoothstep(-0.4, 0.5, d)) * 0.35 * io.vMore.x
+      }
+      : over(
+        nothing,
+        leafColor(kind, q, 0.6) * lightOn(v3(0, 0, 1), sun),
+        cover(d, soft / size + 0.04) * io.vMore.x
+      )
+    : u.uShadow > 0.5
+    ? let shade = boughs(p - v2(0.7, 0.9), size, seed) in
+      { color: v3(0, 0, 0), alpha: smoothstep(0.02, 0.42, shade) * 0.55 }
+        |> leaves(_, layer(1, 0.50, 1, 3), p)
+    : let crown = branches(p, size, seed, soft)
+      |> leaves(_, layer(0.24, 0.34, 0, 0), p)
+      |> leaves(_, layer(0.32, 0.58, 0, 7), p)
+      |> leaves(_, layer(0.41, 0.86, 0, 13), p)
+      |> leaves(_, layer(0.51, 1.08, 0, 19), p) in
+      { color: crown.color * io.vMore.x, alpha: crown.alpha * io.vMore.x } in
+    paint.alpha < 0.003 ? None : Some(shown(paint))
+
+let corner = (u: Uniforms, at: VertexAt) =>
+  let i = u.uFirst + at.instance in
+  let place = half(u, i, 0) in
+  let more = half(u, i, 1) in
+  let c = v2(mod(at.vertex, 2), floor(at.vertex / 2)) * 2 - 1 in
+  let isFalling = more.x > 2.5 in
+  let off = c * (more.y * (isFalling ? 1.4 : u.uShadow > 0.5 ? 1.85 : 1.45)) in
+  let drop = v2(0.8, 1.0) * (isFalling ? u.uShadow * more.w : 0) in
+    {
+      position: onScreen(u.uView, place.xy + off + drop),
+      vAt: off,
+      vWay: place.zw,
+      vKind: more.x,
+      vSize: more.y,
+      vMore: more.zw
+    }
+
+export let vertex = vertexShader(corner)
+export let trees = shader(fragment)

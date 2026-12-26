@@ -1,0 +1,98 @@
+import { assertEq, ok, test } from "@mochi/test"
+import * as Rules from "./rules.mochi"
+import { drawGame, foodPlace, footAt, Moment, spineAt } from "./scene.mochi"
+import { cell, change } from "@mochi/web/cell"
+import * as Look from "./look.mochi"
+
+let state = Rules.initGame(0, 0)
+let at : number -> Moment = part =>
+  {
+    before: [(9, 10), (8, 10), (7, 10)],
+    part,
+    bite: 9,
+    eaten: (0, 0),
+    end: 0,
+    time: 0,
+    isCalm: true,
+    hasGrown: false,
+    pace: 1,
+    away: 0
+  }
+
+test("the head and the tail move in a step, and the length stays", () => {
+  assertEq(
+    ((9.5, 10), (7.5, 10)),
+    (spineAt(state, at(0.5), 0), spineAt(state, at(0.5), 2))
+  );
+  assertEq(
+    ((10, 10), (8, 10)),
+    (spineAt(state, at(1), 0), spineAt(state, at(1), 2))
+  )
+})
+
+test("the body goes through the corner of a turn", () => {
+  let turned = { ...state, snake: [(10, 9), (10, 10), (9, 10)] };
+  assertEq((10, 10), spineAt(turned, { ...at(1), before: state.snake }, 1))
+})
+
+test("food outside the screen shows at the edge", () => {
+  let far = foodPlace((30, 0), (0, 0), 10, 10);
+  ok(far.isFar);
+  assertEq((9.3, 0), (far.x, far.y));
+  assertEq({ isFar: false, x: 3, y: 4 }, foodPlace((3, 4), (0, 0), 10, 10))
+})
+
+/// Draws one picture of the game and keeps the kind, the place and the first number of each object.
+let pictureOf = (state, m: Moment) => {
+  let drawn = cell([]);
+  drawGame(
+    {
+      put: (x, y, _wayX, _wayY, kind, _size, a, _b) =>
+        change(drawn, all => all |> Array.append({ x, y, kind, a })),
+      show: (_x, _y, _reachX, _reachY, _time, _dim, _pullX, _pullY, _trees, _under, _points) =>
+        ()
+    },
+    state,
+    m,
+    1000,
+    1000
+  );
+  drawn.value
+}
+
+test("a tree over the corgi is almost clear", () => {
+  let trees = pictureOf(state, at(1)) |> Array.take(1);
+  let (x, y) = trees |> Array.head |> Option.mapOr((0, 0), t => (t.x, t.y));
+  let below = (round(x), round(y));
+  let moved = { ...state, snake: [below, below, below] };
+  let clear = pictureOf(moved, { ...at(1), before: moved.snake })
+    |> Array.filter(t => t.x == x && t.y == y && t.kind <= Look.maple)
+    |> Array.map(t => t.a < 0.2);
+  assertEq([true], clear)
+})
+
+test("fur flies after a crash, but not for a person who wants less motion", () => {
+  let over = { ...state, status: Rules.GameOver };
+  let tufts = isCalm =>
+    pictureOf(over, { ...at(1), end: 0.2, isCalm })
+      |> Array.filter(t => t.a >= Look.whiteFur)
+      |> Array.length;
+  assertEq((18, 0), (tufts(false), tufts(true)))
+})
+
+test("the seat goes on evenly from one step to the next", () => {
+  let trail = [(9, 10), (8, 10), (7, 10), (6, 10), (5, 10)];
+  let seatAt = part => spineAt(state, { ...at(part), before: trail }, 2.5);
+  assertEq([(6.5, 10), (7, 10), (7.5, 10)], [0, 0.5, 1] |> Array.map(seatAt))
+})
+
+test("a foot goes back on the ground, and to the front in the air", () => {
+  let foot = part => footAt(part * 6.2832);
+  let start = foot(0.001);
+  let kick = foot(0.55);
+  let end = foot(0.999);
+  ok(start.along > 0.9 && start.up == 0);
+  ok(foot(0.4).along < -0.7 && foot(0.4).up == 0);
+  ok(kick.along < -1 && kick.up > 0.4);
+  ok(end.along > 0.9 && end.up < 0.01)
+})

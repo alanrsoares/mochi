@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "ff50873faeb1529e713f08e17e402e6ad74dd5ba",
+  "sourceRevision": "c47a4f0a04f87214a29b76f3971d4f7eeb8a7481",
   "emitted": {
     "compile-host-types.d.ts": "05ffabc41ba002fb792a2781d839bbad60b451176539df9bf5f02ceaf2ef159b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -52,7 +52,7 @@
     "packages/compiler/src/extensions/plugins/jsx-schema.gen.ts": "4cea89f2223f1e99845a0bad67a33bc70ea19444f4b42fb282e624372a919588",
     "packages/compiler/src/extensions/plugins/jsx.ts": "e572cec4e8c7a76b1b1eb89e53173e8c8bf0be9017c2b805af02117982b177a8",
     "packages/compiler/src/extensions/plugins/preact.ts": "6d35d3820983958b0c692b8eff7f5a893b0ba3583255556d660b842140e77126",
-    "packages/compiler/src/extensions/plugins/re-reduced.ts": "48f88323b5bd7d628f907e69eccec15c1da26899ec42431498c2df6548634f47",
+    "packages/compiler/src/extensions/plugins/re-reduced.ts": "0d364f31327fc2ac83bacbc0d75b3e69e8236efff9bfcb10dbbca50708dd8ec2",
     "packages/compiler/src/extensions/plugins/styled-cva.ts": "ef97331a5c74f05d0bb3a0032dfc2c49dca600a230f559c1b7e5bf0035ba041e",
     "packages/compiler/src/format/arity.ts": "da045364e4f4f49403d4f3b9244e9a0effe87158be962cef52b446f1a408f6ce",
     "packages/compiler/src/format/comments.ts": "f00471a5b048f88e492b1b8ba8955925d4e71b0833973b6b5e6c745bdb567fa5",
@@ -190,7 +190,7 @@
     "packages/compiler/src/extensions/plugins/jsx-schema.gen.ts": "1f5e2993397ab0897800c6d6774a8a5884b5f9223dca9e49848c38ae3b3b1aaa",
     "packages/compiler/src/extensions/plugins/jsx.ts": "4661811fcf3b9b1ef8b5d39e50da7a18e5cb3630944bcb78296732f872e8ea35",
     "packages/compiler/src/extensions/plugins/preact.ts": "2071a708c1b54f51260152d573cc73ed38768606be3400fd67fd37f37661fac6",
-    "packages/compiler/src/extensions/plugins/re-reduced.ts": "4fd810b6a8b192d2023a6c89990a90fd9ea73ecfe98848833dc48bc749cebd6e",
+    "packages/compiler/src/extensions/plugins/re-reduced.ts": "fae0a2b5e0534ee0429880c2c82f68a1c57076c90e2a7b2d065f78e2ee514645",
     "packages/compiler/src/extensions/plugins/styled-cva.ts": "e51516f7f8254729dbc8102da18d2250f57447521b81ca430d559ee4b3df22d3",
     "packages/compiler/src/format/arity.ts": "ea06c6c30ab8502310ee0e0feef5bcba06e960865c74234d81da6036d6612c17",
     "packages/compiler/src/format/comments.ts": "baf3200cae02ab05fff3a8c546feedda2c4ae8fd16977d4453206fb335423d7b",

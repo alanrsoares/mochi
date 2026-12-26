@@ -1,0 +1,89 @@
+/// Shared by the shaders: the view, the light, the colours and the noise.
+///
+/// The garden lies in the plane of the screen, x to the right and y down, as in the rules. One
+/// unit is one cell. A low sun shines from the top left, and all shadows fall to the bottom right.
+import {
+  dot,
+  exp,
+  floor,
+  fract,
+  length,
+  max,
+  min,
+  mix,
+  normalize,
+  pow,
+  smoothstep,
+  sqrt,
+  v2,
+  v3,
+  v4,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
+
+/// The middle and the reach to each side of what the screen shows, in cells. `pixel` is the size
+/// of a pixel, and `time` is in seconds.
+export type View = { middle: Vec2, reach: Vec2, pixel: number, time: number }
+
+/// `color` is multiplied by `alpha`.
+export type Paint = { color: Vec3, alpha: number }
+
+/// The place on the screen of a point of the garden.
+export let onScreen = (view: View, at: Vec2) =>
+  let p = (at - view.middle) / view.reach in v4(p.x, -p.y, 0, 1)
+
+/// Colours are written as sRGB and mixed as light.
+export let rgb = (r: number, g: number, b: number) => pow(v3(r, g, b), 2.2)
+export let display = (light: Vec3) => pow(max(light, 0), 1 / 2.2)
+
+export let sun = v3(-0.50, -0.58, 0.64)
+
+/// The light on fur or dough that faces `n`: warm from the sun, and cool from the sky. It goes
+/// softly round to the dark side, because light goes a little way into both of them.
+export let lightOn = (n: Vec3, toSun: Vec3) =>
+  let warm = max((dot(n, toSun) + 0.25) / 1.25, 0) in
+    v3(1.12, 1.00, 0.82) * warm + v3(0.20, 0.25, 0.30) * (0.55 + 0.45 * n.z)
+
+/// 1 inside a shape and 0 outside, for the distance `d` to its edge and a pixel of `soft`.
+export let cover = (d: number, soft: number) => 1 - smoothstep(-soft, soft, d)
+
+export let nothing : Paint = { color: v3(0, 0, 0), alpha: 0 }
+
+/// `next` over `under`, by the part `part`.
+export let over = (under: Paint, next: Vec3, part: number) =>
+  {
+    color: under.color * (1 - part) + next * part,
+    alpha: under.alpha * (1 - part) + part
+  }
+
+/// The light of `paint` as sRGB, multiplied by its alpha, as the canvas wants it.
+export let shown = (paint: Paint) =>
+  let c = display(paint.color / max(paint.alpha, 0.001)) * paint.alpha in
+    v4(c.x, c.y, c.z, paint.alpha)
+
+/// About how far `p` is from an oval with the half sizes `r`.
+export let oval = (p: Vec2, r: Vec2) => (length(p / r) - 1) * min(r.x, r.y)
+
+export let hash = (p: Vec2) =>
+  let q = fract(p * v2(123.34, 456.21)) in
+  let r = q + dot(q, q + 45.32) in fract(r.x * r.y)
+
+export let noise = (p: Vec2) =>
+  let i = floor(p) in
+  let f = fract(p) in
+  let s = f * f * (3 - 2 * f) in
+    mix(
+      mix(hash(i), hash(i + v2(1, 0)), s.x),
+      mix(hash(i + v2(0, 1)), hash(i + v2(1, 1)), s.x),
+      s.y
+    )
+
+/// `v` seen from an object that points along `by`.
+export let along = (by: Vec2, v: Vec2) =>
+  v2(v.x * by.x + v.y * by.y, v.y * by.x - v.x * by.y)
+
+/// The colours of the coat.
+export let red = rgb(0.76, 0.49, 0.27)
+export let sable = rgb(0.44, 0.25, 0.14)
+export let white = rgb(0.96, 0.93, 0.87)

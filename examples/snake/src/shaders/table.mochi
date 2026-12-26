@@ -1,0 +1,21 @@
+/// Reads the table of objects in a vertex shader.
+import { floor, mod, texture, Texture, v2 } from "mochi:gpu"
+import { objectsInRow, tableHeight, tableWidth } from "../look.mochi"
+import { View } from "./light.mochi"
+
+/// `uFirst` is the place in the table of the first object of the layer. `uShadow` is 1 for the
+/// shadow of the layer.
+export type Uniforms = {
+  uView: View,
+  uObjects: Texture,
+  uFirst: number,
+  uShadow: number
+}
+
+/// The first or the second half of the object `i`.
+export let half = (u: Uniforms, i: number, second: number) =>
+  let column = mod(i, objectsInRow) * 2 + second in
+    texture(
+      u.uObjects,
+      (v2(column, floor(i / objectsInRow)) + 0.5) / v2(tableWidth, tableHeight)
+    )

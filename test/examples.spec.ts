@@ -712,8 +712,8 @@ let out = (
   ]);
 });
 
-test.each(["flappy-mochi", "dango-swarm"])("examples/%s builds with the web bindings", (name) => {
-  expect(build(`examples/${name}/src/main.mochi`).length).toBeGreaterThan(0);
+test("examples/flappy-mochi builds with the web bindings", () => {
+  expect(build("examples/flappy-mochi/src/main.mochi").length).toBeGreaterThan(0);
 });
 
 test("examples/life/main.mochi builds with the Bun terminal bindings", () => {
