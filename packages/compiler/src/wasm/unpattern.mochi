@@ -6,7 +6,7 @@
 // that join the two are in this file only.
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey, synSpan } from "../ast/spans.mochi"
-import { splitParams } from "../ast/names.mochi"
+import { splitParams, tempMark } from "../ast/names.mochi"
 import { children, labelOf, mapChildren } from "../ast/walk.mochi"
 import { isPipeAtom, isPipeHole } from "../ast/pipe.mochi"
 import * as Types from "../infer/types.mochi"
@@ -63,7 +63,7 @@ let bindPat = (p, psp: Ast.Span) => switch p {
 // (ADR 0198).
 let bindSwitch = (pat, isOption, value, body, sp: Ast.Span, psp) =>
   let at = startOf(sp) in
-  let e = "$e${show(sp.start)}" in
+  let e = "${tempMark}e${show(sp.start)}" in
   let ok = {
     pattern: Ast.PCtor(isOption ? "Some" : "Ok", [pat], None, psp),
     guard: None,
@@ -85,7 +85,7 @@ let bindSwitch = (pat, isOption, value, body, sp: Ast.Span, psp) =>
 // The value of a label: its field, or the default when the field is absent.
 let labelValue = (field, dflt, sp: Ast.Span) =>
   let at = startOf(sp) in
-  let v = "$v${show(sp.start)}" in
+  let v = "${tempMark}v${show(sp.start)}" in
     switch dflt {
       | Some(d) => Ast.EMatch(
           field,
@@ -108,7 +108,7 @@ let labelValue = (field, dflt, sp: Ast.Span) =>
 // types it.
 let labeledLambda = (params, body, sp: Ast.Span) =>
   let at = startOf(sp) in
-  let lab = "$lab${show(sp.start)}" in
+  let lab = "${tempMark}lab${show(sp.start)}" in
   let temp = name => "${lab}.${name}" in
   let (positional, _) = splitParams(params) in
   let labels = params
@@ -148,7 +148,7 @@ let plainLambda = (params, body, sp: Ast.Span) =>
     |> map(ip =>
       let (i, p) = ip in
         switch spannedPat(p, at) {
-          | Some(pat) => let n = "$p${show(sp.start)}_${show(i)}" in
+          | Some(pat) => let n = "${tempMark}p${show(sp.start)}_${show(i)}" in
               (Ast.LPName(n, None), Some((n, pat)))
           | None => (p, None)
         }) in
@@ -171,7 +171,7 @@ let plainLambda = (params, body, sp: Ast.Span) =>
 // not a name or a literal is bound once, before the arguments.
 let fillHole = (left, fn, args, origin, sp: Ast.Span) =>
   let atom = isPipeAtom(left) in
-  let name = "$pipe@${show(sp.start)}" in
+  let name = "${tempMark}pipe@${show(sp.start)}" in
   // The reference takes `left`'s span, where inference records its type.
   let v = atom ? unpattern(left) : Ast.ERef(name, exprSpan(left)) in
   // A labeled call's tag is for the formatter only, as below.
@@ -208,7 +208,11 @@ export let unpattern = e => switch e {
   | Ast.ELambda([], body, sp) =>
     // A nullary lambda takes one unit parameter, as its type says, and a call
     // with no arguments passes `()` (ADR 0186).
-    Ast.ELambda([Ast.LPName("$u${show(sp.start)}", None)], unpattern(body), sp)
+    Ast.ELambda(
+      [Ast.LPName("${tempMark}u${show(sp.start)}", None)],
+      unpattern(body),
+      sp
+    )
   | Ast.ELambda(params, body, sp) => Option.isSome(
       Array.find(p => Option.isSome(labelOf(p)), params)
     )
@@ -243,7 +247,7 @@ export let unpattern = e => switch e {
         [
           tag,
           jsxProps(props, sp),
-          Ast.ECall(Ast.ERef("$jsx", asp), jsxKids(kids), None, asp)
+          Ast.ECall(Ast.ERef("${tempMark}jsx", asp), jsxKids(kids), None, asp)
         ],
         None,
         sp

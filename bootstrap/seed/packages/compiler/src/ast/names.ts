@@ -156,10 +156,15 @@ export const innerMark: string = "$·";
 export const isInner: (name: string) => boolean = (name: string) =>
   _Str_startsWith(innerMark, name);
 /**
+ * The start of a made-up name for a value. `innerName` never gives one, so a name of a
+ * pattern in a tuple is not the same as one of these.
+ */
+export const tempMark: string = concat(innerMark, "·");
+/**
  * The parameter of an operator section, `(+ 1)`, and the one of `f >> g`.
  */
-export const sectionName = concat(innerMark, "s");
-export const composeName = concat(innerMark, "x");
+export const sectionName = concat(tempMark, "s");
+export const composeName = concat(tempMark, "x");
 /**
  * The name that holds the value of a pattern in a tuple (ADR 0309), from the names in the
  * pattern and its place in the source. Two patterns with no names have different places.
@@ -189,7 +194,7 @@ export const innerPattern: (e: Expr) => Option<[string, LamParam, Expr]> = (e: E
         Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][2],
       ];
     };
-    if (isInner(name)) {
+    if (isInner(name) && !_Str_startsWith(tempMark, name)) {
       return Some(_tuple(name, p, body)) as Option<[string, LamParam, Expr]>;
     }
   }

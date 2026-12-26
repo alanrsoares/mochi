@@ -3,6 +3,7 @@
 // arguments as the lambda has parameters.
 
 import * as Ast from "../ast/ast.mochi"
+import { tempMark } from "../ast/names.mochi"
 import { annotOf, strayTypeVars } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
 import {
@@ -18,11 +19,11 @@ import { isUnit, TyFn } from "../infer/types.mochi"
 
 /// A parameter's name in the type. A pattern and a `_` get a positional name,
 /// because a type can have a name once. A trailing
-/// labeled group is the one `$lab` record that the runtime receives (ADR 0098).
+/// labeled group is the one record that the runtime receives (ADR 0098).
 let paramName = (p, i) => switch p {
   | Ast.LPSpanned(inner, _) => paramName(inner, i)
   | Ast.LPName(name, _) when name != "_" => name
-  | Ast.LPLabeled(_, _, _, _) => "$lab"
+  | Ast.LPLabeled(_, _, _, _) => "${tempMark}lab"
   | _ => "_${show(i)}"
 }
 

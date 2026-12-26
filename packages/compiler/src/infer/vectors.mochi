@@ -13,6 +13,7 @@
 // - `{ ...q, xz: v }` is a call with the origin `update` and the record as its argument.
 
 import * as Ast from "../ast/ast.mochi"
+import { tempMark } from "../ast/names.mochi"
 import { exprSpan, synSpan } from "../ast/spans.mochi"
 import { children, mapChildren, mapStmtExprs } from "../ast/walk.mochi"
 import { tNumber } from "./schemes.mochi"
@@ -142,7 +143,7 @@ let boundOperands = e => switch e {
   | _ => isAtom(e) ? [] : [e]
 }
 
-let tempOf = e => "$v${show(exprSpan(e).start)}"
+let tempOf = e => "${tempMark}v${show(exprSpan(e).start)}"
 
 // The new nodes for field `i` have numbered spans at the last character of the operator
 // or of the function's name. No other node starts there.
@@ -270,7 +271,7 @@ let lowerPad = (fn, args, pad: Pad, sp) =>
     None,
     callAt
   ) in
-  let temp = "$v${show(at.start)}" in
+  let temp = "${tempMark}v${show(at.start)}" in
     bound(
       args |> Array.flatMap(boundOperands),
       pad.toVector

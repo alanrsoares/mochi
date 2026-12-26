@@ -20,7 +20,9 @@ import {
   _Option_mapOr,
   _Option_unwrapOr,
   _PMap,
+  _PSet,
   _P_MIN,
+  _Set_add,
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
@@ -47,6 +49,7 @@ import {
   _pSame,
   _setAdd,
   _tuple,
+  add,
   filter,
   length,
   map,
@@ -182,9 +185,11 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
         const {
           value: [name, n, raw],
         } = $match$ as Extract<Option<[string, number, string]>, { _tag: "Some" }>;
+        const twin: string = tempName(ctx, raw);
         const next: GCtx = {
           ...ctx,
-          rawNames: _Map_set(name, tempName(ctx, raw), ctx.rawNames),
+          userNames: _Set_add(twin, ctx.userNames),
+          rawNames: _Map_set(name, twin, ctx.rawNames),
           rawArity: _Map_set(name, n, ctx.rawArity),
         };
         return withRawTwins(next, locals, stmts, i + 1);

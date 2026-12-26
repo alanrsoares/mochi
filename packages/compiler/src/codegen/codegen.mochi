@@ -101,9 +101,11 @@ let twinOf = (ctx: Gen.GCtx, locals, s) => switch s {
 let withRawTwins = (ctx: Gen.GCtx, locals, stmts, i) => switch Array.get(i, stmts) {
   | None => ctx
   | Some(s) => switch ctx->twinOf(locals, s) {
-      | Some((name, n, raw)) => let next = {
+      | Some((name, n, raw)) => let twin = ctx->tempName(raw) in
+        let next = {
           ...ctx,
-          rawNames: Map.set(name, ctx->tempName(raw), ctx.rawNames),
+          userNames: Set.add(twin, ctx.userNames),
+          rawNames: Map.set(name, twin, ctx.rawNames),
           rawArity: Map.set(name, n, ctx.rawArity)
         } in
           next->withRawTwins(locals, stmts, i + 1)

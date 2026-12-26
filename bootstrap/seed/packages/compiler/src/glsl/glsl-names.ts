@@ -18,6 +18,7 @@ import {
   show,
 } from "@mochi-lang/compiler/runtime";
 
+import { tempMark } from "../ast/names";
 const keywords: string =
   "const uniform layout centroid flat smooth break continue do for while switch case default if else in out inout float int void bool true false invariant discard return mat2 mat3 mat4 mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 vec2 vec3 vec4 ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 uint uvec2 uvec3 uvec4 lowp mediump highp precision sampler2D sampler3D samplerCube sampler2DShadow samplerCubeShadow sampler2DArray sampler2DArrayShadow isampler2D isampler3D isamplerCube isampler2DArray usampler2D usampler3D usamplerCube usampler2DArray struct";
 const kept: string =
@@ -52,7 +53,9 @@ const withoutTail: (name: string) => string = (name: string) => {
 };
 const cleanName: (name: string) => string = (name: string) => {
   const plain: string = withoutTail(
-    singleUnderscores(_Str_replace("·", "_", _Str_replace("$", "", name))),
+    singleUnderscores(
+      _Str_replace("·", "_", _Str_replace("$", "", _Str_replace(tempMark, "", name))),
+    ),
   );
   return plain === ""
     ? "v"

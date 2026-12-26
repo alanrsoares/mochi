@@ -75,6 +75,7 @@ import {
 import { match } from "@onrails/pattern";
 
 import * as Ast from "../ast/ast";
+import { tempMark } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children } from "../ast/walk";
 import * as Types from "../infer/types";
@@ -351,7 +352,7 @@ const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[]
   }
   return _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e));
 };
-export const jsArrName: string = "$jsx";
+export const jsArrName: string = concat(tempMark, "jsx");
 const bndKeys: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) => {
   const $match = shape;
   switch ($match._tag) {

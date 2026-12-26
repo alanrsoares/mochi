@@ -87,13 +87,43 @@ testEach("a module cannot bind globalThis", [
 testEach("a `$` name of the source is not a name of the compiler", [
   ("$s", "let f = $s => (+ $s)\nlet r = f(1)(2)", 3),
   ("$x", "let f = $x => add($x) >> add($x)\nlet r = f(1)(5)", 7),
-  ("$d0", "let $d0 = 4\nlet { x } = { x: 3 }\nlet r = x + $d0", 7)
+  ("$d0", "let $d0 = 4\nlet { x } = { x: 3 }\nlet r = x + $d0", 7),
+  (
+    "$pipe",
+    "let $pipe = 4\nlet add = (a, b) => a + b\nlet r = add(1, 2) |> add(_, $pipe)",
+    7
+  ),
+  (
+    "$lab",
+    "let f = ($lab: number, ~a: number = 1) => $lab + a\nlet r = f(5, ~a = 2)",
+    7
+  )
 ], ((_, src, want)) => assertEq(want, valueOf("r", src)))
 
 test("a `$` name is exported", () => {
   has("export const $tone = ", js("export let $tone = 1"));
   has("$tone: number", dts("export let $tone = 1"))
 })
+
+test("an error does not suggest a name of the compiler", () =>
+  assertEq(
+    "type: unbound variable '$pip'",
+    errorOf("let add = (a, b) => a + b\nlet r = add(1, 2) |> add(_, $pip)")
+  ))
+
+test("two functions do not get the same uncurried name", () =>
+  assertEq(
+    [8, 2, 8, 2],
+    valueOf(
+      "r",
+      "let f = (a, b) => a + b\nlet f$ = (a, b) => a - b\nlet fs = [f, f$]\nlet r = [f(5, 3), f$(5, 3), ...(fs |> map(g => g(5, 3)))]"
+    )
+  ))
+
+testEach("a parameter of a composed function binds a name once", [
+  "let f = (((a, a)) => a) >> (x => x)",
+  "let f = (({ a, a }) => a) >> (x => x)"
+], src => has("duplicate parameter 'a'", errorOf(src)))
 
 testEach("a temporary of a match does not hide a name of the source", [
   "_v",
@@ -116,11 +146,10 @@ testEach("a name of a namespace helper does not hide the helper", [
   "let f = _Str_split => [\"a,b,c\"] |> map(Str.split(\",\")) |> Array.flatMap(xs => xs) |> Array.length\nlet r = f(1)"
 ], src => assertEq(3, valueOf("r", src)))
 
-test("TypeScript imports a hidden helper under its alias", () =>
-  has(
-    "_Str_length as _op__Str_length",
-    ts("let _Str_length = 0\nlet r = Str.length(\"abc\")")
-  ))
+testEach("TypeScript imports a hidden helper under its alias", [
+  "let _Str_length = 0\nlet r = Str.length(\"abc\")",
+  "let _Str_length = 0\nlet r = Str.length"
+], src => has("_Str_length as _op__Str_length", ts(src)))
 
 testEach("a helper that the emitted code calls by name is reserved", [
   "_curry",
@@ -148,3 +177,6 @@ test("a field `__proto__` is a field", () => {
   );
   assertEq(false, { __proto__: 1 } == { __proto__: 2 })
 })
+
+test("a labeled group does not take the name of another parameter", () =>
+  lacks("$lab: { a", ts("let f = ($lab: number, ~a: number) => $lab + a")))

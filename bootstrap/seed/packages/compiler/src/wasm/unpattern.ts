@@ -33,7 +33,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey, synSpan } from "../ast/spans";
-import { splitParams } from "../ast/names";
+import { splitParams, tempMark } from "../ast/names";
 import { children, labelOf, mapChildren } from "../ast/walk";
 import { isPipeAtom, isPipeHole } from "../ast/pipe";
 import * as Types from "../infer/types";
@@ -118,7 +118,7 @@ const bindSwitch = (
   psp: SpanAt,
 ): Expr => {
   const at: SpanAt = startOf(sp);
-  const e: string = `$e${show(sp.start)}`;
+  const e: string = `${tempMark}e${show(sp.start)}`;
   const ok: MatchArm = {
     pattern: Ast.PCtor(isOption ? "Some" : "Ok", [pat], None as Option<string>, psp),
     guard: None,
@@ -139,7 +139,7 @@ const bindSwitch = (
 };
 const labelValue = (field: Expr, dflt: Option<Expr>, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
-  const v: string = `$v${show(sp.start)}`;
+  const v: string = `${tempMark}v${show(sp.start)}`;
   const $match = dflt;
   switch ($match._tag) {
     case "Some": {
@@ -171,7 +171,7 @@ const labelValue = (field: Expr, dflt: Option<Expr>, sp: SpanAt): Expr => {
 };
 const labeledLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
-  const lab: string = `$lab${show(sp.start)}`;
+  const lab: string = `${tempMark}lab${show(sp.start)}`;
   const temp: (a: string) => string = (name: string) => `${lab}.${name}`;
   const [positional, ,] = splitParams(params);
   const labels: [string, boolean, Option<Expr>][] = _Array_reverse(
@@ -219,7 +219,7 @@ const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
     switch ($match._tag) {
       case "Some": {
         const { value: pat } = $match;
-        const n: string = `$p${show(sp.start)}_${show(i)}`;
+        const n: string = `${tempMark}p${show(sp.start)}_${show(i)}`;
         return _tuple(
           Ast.LPName(n, None as Option<TypeExpr>),
           Some(_tuple(n, pat)) as Option<[string, Pattern]>,
@@ -268,7 +268,7 @@ const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
 };
 const fillHole = (left: Expr, fn: Expr, args: Expr[], origin: Option<string>, sp: SpanAt): Expr => {
   const atom: boolean = isPipeAtom(left);
-  const name: string = `$pipe@${show(sp.start)}`;
+  const name: string = `${tempMark}pipe@${show(sp.start)}`;
   const v: Expr = atom ? unpattern(left) : Ast.ERef(name, exprSpan(left));
   const call: Expr = Ast.ECall(
     unpattern(fn),
@@ -314,7 +314,7 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
   if ($match._tag === "ELambda" && $match.params.length === 0) {
     const { body, span: sp } = $match as Extract<Expr, { _tag: "ELambda" }>;
     return Ast.ELambda(
-      [Ast.LPName(`$u${show(sp.start)}`, None as Option<TypeExpr>)],
+      [Ast.LPName(`${tempMark}u${show(sp.start)}`, None as Option<TypeExpr>)],
       unpattern(body),
       sp,
     );
@@ -408,7 +408,7 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
           [
             tag,
             jsxProps(props, sp),
-            Ast.ECall(Ast.ERef("$jsx", asp), jsxKids(kids), None as Option<string>, asp),
+            Ast.ECall(Ast.ERef(`${tempMark}jsx`, asp), jsxKids(kids), None as Option<string>, asp),
           ],
           None as Option<string>,
           sp,

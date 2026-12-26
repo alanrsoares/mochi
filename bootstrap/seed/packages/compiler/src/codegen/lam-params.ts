@@ -26,7 +26,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { bindAll, paramBinds, splitParams } from "../ast/names";
+import { bindAll, paramBinds, splitParams, tempMark } from "../ast/names";
 const absorbParams = (
   params: LamParam[],
   acc: LamParam[],
@@ -40,7 +40,7 @@ const absorbParams = (
     return _tuple(acc1, fills, labN);
   }
   {
-    const labVar: string = labN === 0 ? "$lab" : `$lab${show(labN)}`;
+    const labVar: string = labN === 0 ? `${tempMark}lab` : `${tempMark}lab${show(labN)}`;
     return _tuple(
       _Array_append(Ast.LPName(labVar, None as Option<TypeExpr>), acc1),
       _Array_append({ labVar: labVar, labs: labeled }, fills),

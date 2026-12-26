@@ -46,6 +46,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { tempMark } from "../ast/names";
 import { exprSpan, synSpan } from "../ast/spans";
 import { children, mapChildren, mapStmtExprs } from "../ast/walk";
 import { tNumber } from "./schemes";
@@ -258,7 +259,7 @@ const boundOperands: (e: Expr) => Expr[] = (e: Expr) => {
   }
   return isAtom(e) ? ([] as Expr[]) : [e];
 };
-const tempOf: (e: Expr) => string = (e: Expr) => `$v${show(exprSpan(e).start)}`;
+const tempOf: (e: Expr) => string = (e: Expr) => `${tempMark}v${show(exprSpan(e).start)}`;
 const tokenOf: (fn: Expr) => SpanAt = (fn: Expr) => {
   const sp: SpanAt = exprSpan(fn);
   return { start: sp.end - 1, end: sp.end };
@@ -423,7 +424,7 @@ const lowerPad = (fn: Expr, args: Expr[], pad: Pad, sp: SpanAt): Expr => {
     None as Option<string>,
     callAt,
   );
-  const temp: string = `$v${show(at.start)}`;
+  const temp: string = `${tempMark}v${show(at.start)}`;
   return bound(
     _Array_flatMap(boundOperands, args),
     pad.toVector

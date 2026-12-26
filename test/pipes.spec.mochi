@@ -80,7 +80,7 @@ test("left and right sections of `/` differ, and `(- 2)` is a number", () => {
 
 test("a section is a first-class function", () => {
   let apply = (f, x) => f(x) in assertEq(42, apply((2 *), 21));
-  has("($·s: number) => number", ts("let double = (2 *)"))
+  has("($··s: number) => number", ts("let double = (2 *)"))
 })
 
 // The right operand runs only when the left does not decide. `boom` never ends.

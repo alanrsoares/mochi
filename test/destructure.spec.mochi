@@ -60,12 +60,12 @@ testEach("destructuring lowers to plain JS", [
   {
     label: "one temp for the source",
     src: "let p = { a: 1 }\nlet { a } = p",
-    want: "const $·d0 = p;"
+    want: "const $··d0 = p;"
   },
   {
     label: "a field read per name",
     src: "let p = { a: 1 }\nlet { a } = p",
-    want: "const a = $·d0.a;"
+    want: "const a = $··d0.a;"
   }
 ], c => has(c.want, js(c.src)))
 

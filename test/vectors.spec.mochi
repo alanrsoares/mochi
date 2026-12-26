@@ -24,7 +24,7 @@ check("each field is the operator on numbers", pair(
 
 test("one record for a tree of operators, and each call runs once", () =>
   assertEq(
-    "const f = (p, g, k) => { const $v79 = g(p); return { x: (((p.x - $v79.x) * k) + 1), y: (((p.y - $v79.y) * k) + 1) }; };",
+    "const f = (p, g, k) => { const $··v79 = g(p); return { x: (((p.x - $··v79.x) * k) + 1), y: (((p.y - $··v79.y) * k) + 1) }; };",
     Str.trim(
       js(
         "type V = { x: number, y: number }\nlet f = (p: V, g: V -> V, k: number) => (p - g(p)) * k + 1"
@@ -90,7 +90,7 @@ testEach("the emit of a swizzle", [
 
 test("the parts of an update run in order, and each one once", () =>
   assertEq(
-    "const f = (q, g) => { const $v79 = g(q); return (($v89) => (($v101) => ({ ...$v79, z: $v89.x, x: $v89.y, y: $v101 }))(g(q).z))((($v89) => ({ x: $v89.x, y: $v89.y }))(g(q))); };",
+    "const f = (q, g) => { const $··v79 = g(q); return (($··v89) => (($··v101) => ({ ...$··v79, z: $··v89.x, x: $··v89.y, y: $··v101 }))(g(q).z))((($··v89) => ({ x: $··v89.x, y: $··v89.y }))(g(q))); };",
     Str.trim(
       js(
         "${V3}let f = (q: V, g: V -> V) => { ...g(q), zx: g(q).xy, y: g(q).z }"

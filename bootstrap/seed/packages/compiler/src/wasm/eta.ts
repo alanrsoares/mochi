@@ -38,6 +38,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { tempMark } from "../ast/names";
 import { spanKey, synSpan } from "../ast/spans";
 import { freeRefs, groupLambda, localGroup, withGroup } from "../ast/names";
 import { children, mapChildren } from "../ast/walk";
@@ -115,7 +116,7 @@ const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =
         const { value: n } = $match$;
         const at: SpanAt = ctorCallSpan(sp);
         const names: string[] = map(
-          (i: number) => `$c${show(sp.start)}_${show(i)}`,
+          (i: number) => `${tempMark}c${show(sp.start)}_${show(i)}`,
           _Array_range(0, n),
         );
         return Ast.ELambda(
@@ -327,7 +328,7 @@ const ownValues: <A, B>(
     }, group);
   },
 );
-const selfName: (n: string) => string = (n: string) => `$self_${n}`;
+const selfName: (n: string) => string = (n: string) => `${tempMark}self_${n}`;
 const selfAt = (n: string, sp: SpanAt): Expr =>
   Ast.ECall(
     Ast.ERef("prelude:$selfAt", synSpan(sp, 1)),
@@ -452,7 +453,7 @@ const holdSelves$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): Expr => {
           },
         ) =>
           Ast.ELetIn(
-            `$set_${g.name}`,
+            `${tempMark}set_${g.name}`,
             synSpan(g.sp, 1),
             None as Option<TypeExpr>,
             Ast.ECall(
@@ -733,7 +734,7 @@ export const externFns: _Curry<
 > = _curry(4, externFns$);
 const externFnOf = (n: string, sc: Scheme, sp: SpanAt): ExternFn => {
   const params: [number, Ty][] = indexed(paramsOfTy(sc.ty));
-  const name: (a: number) => string = (i) => `$a${show(i)}`;
+  const name: (a: number) => string = (i) => `${tempMark}a${show(i)}`;
   const at: (a: number) => SpanAt = (k: number) => synSpan(sp, k);
   return {
     name: externFn(n),

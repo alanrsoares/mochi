@@ -1438,7 +1438,7 @@ let inferGroupFrom = (ctx: Env.Ctx, group, st: Types.St, errs: [Errors.IErr]) =>
             )
           | Ok((pinned, st3)) =>
             // The name itself, so hover leads with `let x: T` (+ its `///`).
-            // Synthetic destructure temps (`$·d…`) are skipped.
+            // Synthetic destructure temps (`$··d…`) are skipped.
             let stNamed = isInner(name)
               ? st3
               : recordBinder(nameSpan, pinned, "let", name, doc, st3) in

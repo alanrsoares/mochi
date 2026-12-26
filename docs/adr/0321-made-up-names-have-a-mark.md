@@ -27,6 +27,10 @@ so `"\u00e9"` was `u00e9`.
 - A name that the parser makes up starts with `$·`. The lexer does not read `·` in a name, and
   JavaScript does. `isInner` in `ast/names.mochi` is the one test for it, so a `$` name of the
   source is a usual name everywhere.
+- A made-up name for a value starts with `$··`: the parameter of a section or of `f >> g`, the
+  value of a pipe or of a destructured `let`, a labeled group, and the temporaries of the vector
+  and wasm passes. A pattern that the parser took out of a tuple has one `·` and then its names,
+  so a pass can tell the two apart.
 - Codegen gets each temporary from `tempName`, which finds a free name. `_v` stays `_v` in a
   program that does not use it.
 - A namespace helper that the program hides goes by its alias, as operators do (ADR 0161).

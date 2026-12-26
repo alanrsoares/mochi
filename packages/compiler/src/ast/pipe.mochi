@@ -3,6 +3,7 @@
 // 0153). Inference types this call and codegen prints it.
 
 import * as Ast from "./ast.mochi"
+import { tempMark } from "./names.mochi"
 
 /// A pipe placeholder `_`.
 export let isPipeHole = a => switch a {
@@ -36,13 +37,16 @@ export let pipeAsCall = (left, right, fast, sp) => switch right {
   | _ => Ast.ECall(right, [left], None, sp)
 }
 
+// The value that goes in more than one place.
+let pipeName = tempMark ++ "pipe"
+
 let fillPipeHoles = (left, fn, args, origin, sp) =>
   let atom = isPipeAtom(left) in
-  let v = atom ? left : Ast.ERef("$pipe", sp) in
+  let v = atom ? left : Ast.ERef(pipeName, sp) in
   let call = Ast.ECall(
     fn,
     args |> map(a => isPipeHole(a) ? v : a),
     origin,
     sp
   ) in
-    atom ? call : Ast.ELetIn("$pipe", sp, None, left, call, sp)
+    atom ? call : Ast.ELetIn(pipeName, sp, None, left, call, sp)

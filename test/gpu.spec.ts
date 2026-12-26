@@ -118,7 +118,7 @@ test("a call on vectors is one record, and the output names the compiler's packa
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
   const js = built.value.at(-1)?.js ?? "";
   expect(js).toContain('from "@mochi-lang/compiler/gpu"');
-  expect(js).toContain("x: clamp(mix($v");
+  expect(js).toContain("x: clamp(mix($··v");
 });
 
 test("TypeScript output imports the types from the package", () => {

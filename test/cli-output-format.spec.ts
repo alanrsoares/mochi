@@ -1,10 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compile } from "@mochi-lang/compiler";
 import { repoPath } from "@mochi-lang/test-support";
 import { unwrapOk } from "@onrails/result";
+
+// Each test starts several CLI processes.
+setDefaultTimeout(30_000);
 
 const CLI = repoPath(import.meta.url, "packages/cli/src/cli.ts");
 const source = `

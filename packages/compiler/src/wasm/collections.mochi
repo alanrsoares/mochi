@@ -5,6 +5,7 @@
 // node a numbered span and `collectionTys` types that span. Only this file
 // knows the numbers.
 import * as Ast from "../ast/ast.mochi"
+import { tempMark } from "../ast/names.mochi"
 import { exprSpan, spanKey, synSpan } from "../ast/spans.mochi"
 import { children, mapChildren, mapElems } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
@@ -76,7 +77,7 @@ export let lowerCollections = (e, tyAt: Map<string, Types.Ty>) =>
   let go = x => lowerCollections(x, tyAt) in
     switch e {
       | Ast.EList(elems, sp) => lowerListLit(mapElems(elems, go), sp)
-      | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => let v = "$ls${show(sp.start)}" in
+      | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => let v = "${tempMark}ls${show(sp.start)}" in
         let ref = Ast.ERef(v, exprSpan(scrut)) in
         let lowered = arms |> map(a => { ...a, body: go(a.body) }) in
           Ast.ELetIn(
@@ -174,7 +175,7 @@ let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
     let b = 12 * i in
     let num = (x, j) => Ast.ENum(x, show(x), synSpan(sp, b + j)) in
     let rsp = exprSpan(ref0) in
-    let v = "$lb${show(sp.start)}_${show(i)}" in
+    let v = "${tempMark}lb${show(sp.start)}_${show(i)}" in
     let ref = Ast.ERef(v, rsp) in
     let pull = Ast.ECall(
       Ast.ERef("prelude:List.lpull", synSpan(sp, b + 1)),
