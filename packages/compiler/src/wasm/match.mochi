@@ -126,7 +126,7 @@ export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
   | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
       { checks: [v ? path : path ++ [69]], binds: [] }
     )
-  | Ast.PStr(v, sp) when rep == RStr || rep == RNever => switch (strConst(ctx, v), Map.get("equals", ctx.imports)) {
+  | Ast.PStr(v, sp) when rep == RStr || rep == RNever => switch (strConst(ctx, v), Map.get("eqAny", ctx.imports) |> Option.orElse(Map.get("equals", ctx.imports))) {
       | (Some(c), Some(i)) => Ok(
           { checks: [path ++ c ++ [16] ++ uleb(i)], binds: [] }
         )

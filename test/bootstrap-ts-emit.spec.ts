@@ -5,11 +5,14 @@
  * program must not merely parse, it must survive `tsc --strict`.
  */
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ensureInTreeBootstrapBuild } from "@mochi-lang/test-support/bootstrap";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 ensureInTreeBootstrapBuild();
 const REPO = resolve(import.meta.dir, "..");

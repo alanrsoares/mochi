@@ -221,7 +221,8 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
 - A lookup walks a hash index, then compares by the rules above (ADR 0221).
   A record or tuple key hashes its number, bool and string fields, a variant
   its tag, and an array its length; a nested field adds nothing (ADR 0222).
-  A host value or a mixed union's value that is not a string hashes to 0.
+  A number or a string in a mixed union hashes as such; another value of a
+  mixed union, and a host value that is neither, hashes to 0.
 - On the newest version of a map or set, adding a new key or member and
   changing a key's value cost amortized O(1) plus an index path (ADR 0223,
   [ADR 0227](adr/0227-wasm-map-set-reroot.md)). The first read of an older
@@ -534,8 +535,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   than one base, such as `number | (number -> number)`, is a JS value: a
   member's value boxes into it, and it unboxes where it stands for a number
   or a bool, as on JS ([ADR 0217](adr/0217-wasm-mixed-unions-are-js-values.md)).
-  `==`, `compare`, `show` and an interpolation hole on it run the runtime's,
-  as on JS; another operator on it is a diagnostic
+  `==`, `compare`, `show`, a string pattern and an interpolation hole on it run
+  the runtime's, as on JS, also inside `Set`, `Map` and the `Array` functions;
+  another operator on it is a diagnostic
   ([ADR 0218](adr/0218-wasm-union-ops-run-the-runtime.md)).
 - A value that holds a member, such as `[number]`, can stand for one that holds the union,
   such as `[string | number]`, as on JS. It is a copy, made through the JS value

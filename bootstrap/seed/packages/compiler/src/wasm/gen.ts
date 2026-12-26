@@ -848,10 +848,14 @@ const genIntrinsic = (
           Extract<[Option<number>, Option<number>, Option<number>][1], { _tag: "Some" }>,
           Extract<[Option<number>, Option<number>, Option<number>][2], { _tag: "Some" }>,
         ];
-        return Ok(strHash(x, { len: len, code: code, isStr: isStr }, slot, s.extra)) as Result<
-          WasmGen,
-          HookErr[]
-        >;
+        return Ok(
+          strHash(
+            x,
+            { len: len, code: code, isStr: isStr, num: _Map_get("numOrZero", ctx.imports) },
+            slot,
+            s.extra,
+          ),
+        ) as Result<WasmGen, HookErr[]>;
       }
       return unsupported("string operation 'hash' (import missing)", sp) as Result<
         WasmGen,
@@ -1019,7 +1023,15 @@ const genIntrinsic = (
       }) as Result<WasmGen, HookErr[]>;
     }
     if ($match$.length === 2 && $match$[0]._tag === "RStr" && $match$[1]._tag === "RStr") {
-      return strCall(ctx, "compare", concat(a, b), [65, 0, 72], RI32 as WasmRep, s.extra, sp);
+      return strCall(
+        ctx,
+        _Map_has("compareAny", ctx.imports) ? "compareAny" : "compare",
+        concat(a, b),
+        [65, 0, 72],
+        RI32 as WasmRep,
+        s.extra,
+        sp,
+      );
     }
     if ($match$.length === 2 && $match$[0]._tag === "RUnit" && $match$[1]._tag === "RUnit") {
       return Ok({
@@ -1067,7 +1079,15 @@ const genIntrinsic = (
       }) as Result<WasmGen, HookErr[]>;
     }
     if ($match$._tag === "RStr") {
-      return strCall(ctx, "equals", concat(a, b), [] as number[], RI32 as WasmRep, s.extra, sp);
+      return strCall(
+        ctx,
+        _Map_has("eqAny", ctx.imports) ? "eqAny" : "equals",
+        concat(a, b),
+        [] as number[],
+        RI32 as WasmRep,
+        s.extra,
+        sp,
+      );
     }
     if ($match$._tag === "RRef") {
       const { base: i } = $match$;
@@ -1093,49 +1113,52 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_keyEq" && $match[1].length === 2) {
     const [, [a, b]] = $match;
     const $match$ = reduce(join, RNever as WasmRep, s.reps);
-    switch ($match$._tag) {
-      case "RF64": {
-        const both: number[] = concat(get(slot), get(slot + 1));
-        return Ok({
-          code: concat(
+    if ($match$._tag === "RF64") {
+      const both: number[] = concat(get(slot), get(slot + 1));
+      return Ok({
+        code: concat(
+          concat(
             concat(
               concat(
                 concat(
                   concat(
                     concat(
-                      concat(
-                        concat(concat(concat(concat(a, set(slot)), b), set(slot + 1)), both),
-                        [97],
-                      ),
-                      get(slot),
+                      concat(concat(concat(concat(a, set(slot)), b), set(slot + 1)), both),
+                      [97],
                     ),
                     get(slot),
                   ),
-                  [98],
+                  get(slot),
                 ),
-                get(slot + 1),
+                [98],
               ),
               get(slot + 1),
             ),
-            [98, 113, 114],
+            get(slot + 1),
           ),
-          rep: RI32 as WasmRep,
-          extra: concat(s.extra, [RF64 as WasmRep, RF64 as WasmRep]),
-        }) as Result<WasmGen, HookErr[]>;
-      }
-      default: {
-        return genIntrinsic(ctx, "__wasm_eq", s, sp);
+          [98, 113, 114],
+        ),
+        rep: RI32 as WasmRep,
+        extra: concat(s.extra, [RF64 as WasmRep, RF64 as WasmRep]),
+      }) as Result<WasmGen, HookErr[]>;
+    }
+    if ($match$._tag === "RStr") {
+      if (_Map_has("sameKey", ctx.imports)) {
+        return strCall(ctx, "sameKey", concat(a, b), [] as number[], RI32 as WasmRep, s.extra, sp);
       }
     }
+    return genIntrinsic(ctx, "__wasm_eq", s, sp);
   }
   if ($match[0] === "__wasm_setKey" && $match[1].length === 1) {
     const [, [x]] = $match;
     const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_head(s.reps));
-    return Ok({
-      code: rep._tag === "RF64" ? concat(concat(concat(x, [68]), f64Bytes(0)), [160]) : x,
-      rep: rep,
-      extra: s.extra,
-    }) as Result<WasmGen, HookErr[]>;
+    return rep._tag === "RStr" && _Map_has("storeKey", ctx.imports)
+      ? strCall(ctx, "storeKey", x, [] as number[], RStr as WasmRep, s.extra, sp)
+      : (Ok({
+          code: rep._tag === "RF64" ? concat(concat(concat(x, [68]), f64Bytes(0)), [160]) : x,
+          rep: rep,
+          extra: s.extra,
+        }) as Result<WasmGen, HookErr[]>);
   }
   if ($match[0] === "__wasm_new" && $match[1].length === 1) {
     const [, [n]] = $match;

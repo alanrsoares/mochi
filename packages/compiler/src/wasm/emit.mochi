@@ -611,7 +611,14 @@ let emitWith = (stmts, low, tys, showIds, ext, rtStmts, rtEnv: Map<string, Schem
                 ++ fnDefs(helpers.fns, helperBodies)
                 ++ stubFns(made.stubs)
                 ++ startFns
-                ++ eqFns(eqIds, tys, eqs, anyImport("eqAny", "equals"), roots)
+                ++ eqFns(
+                  eqIds,
+                  tys,
+                  eqs,
+                  anyImport("eqAny", "equals"),
+                  anyImport("sameKey", "equals"),
+                  roots
+                )
                 ++ cmpFns(
                   cmpIds,
                   tys,

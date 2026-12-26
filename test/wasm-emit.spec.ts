@@ -3886,6 +3886,49 @@ describe("mixed unions (ADR 0217)", () => {
   ])("%s (ADR 0218)", (_, code, want) => {
     expect(run(code)).toEqual(want);
   });
+  // A generic helper sees only a value, not whether it is a string or a union's.
+  test.each<[string, string, unknown]>([
+    [
+      "Set",
+      `let s = Set.fromArray([one, text, x, one, zero, nan, nan])\nlet out = (Set.toArray(s), Set.has(one, s), Set.has(nan, s), Set.has(two, s))`,
+      [[1, "1", "x", 0, Number.NaN], true, true, false],
+    ],
+    [
+      "Map",
+      `let m = Map.set(zero, 4, Map.fromEntries([(one, 1), (text, 2), (one, 3)]))\nlet out = (Map.keys(m), Map.get(one, m), Map.get(text, m), Map.has(x, m))`,
+      [[1, "1", 0], { _tag: "Some", value: 3 }, { _tag: "Some", value: 2 }, false],
+    ],
+    [
+      "the order of the members does not change a Set",
+      `let out = [Set.fromArray([one, nan]) == Set.fromArray([nan, one]), Set.fromArray([one]) == Set.fromArray([text])]`,
+      [true, false],
+    ],
+    [
+      "contains and dedupe",
+      `let xs = [one, text, one, x]\nlet out = (Array.contains(text, xs), Array.contains(two, xs), Option.contains(one, Some(text)), Array.dedupe(xs), Array.dedupeBy(k => k, xs))`,
+      [true, false, false, [1, "1", "x"], [1, "1", "x"]],
+    ],
+    [
+      "sort",
+      `let out = (Array.sort([two, one, zero]), Array.sortBy(k => k, [x, text]))`,
+      [
+        [-0, 1, 2],
+        ["1", "x"],
+      ],
+    ],
+    [
+      "a string pattern",
+      `let f = (k: number | string) => switch k { | "x" => 1 | "1" => 2 | _ => 3 }\nlet out = [f(one), f(text), f(x)]`,
+      [3, 2, 1],
+    ],
+  ])("%s takes a mixed union, as on JS (ADR 0218)", (_, code, want) => {
+    const names = { one: "1", two: "2", zero: "-0", nan: "0 / 0", text: '"1"', x: '"x"' };
+    const src = `${Object.entries(names)
+      .map(([name, value]) => `let ${name}: number | string = ${value}`)
+      .join("\n")}\n${code}`;
+    expect(compileAndEval(src, "out")).toEqual(want);
+    expect(run(src.replace("let out = ", "export let out = () => "))).toEqual(want);
+  });
   test("an ordering operator refuses a mixed union, with one diagnostic", () => {
     const result = compileWasmSyncWith(
       `let h = (a: number | string) => a < a\nexport let out = () => h(1)`,
