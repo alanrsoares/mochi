@@ -176,3 +176,7 @@ let logo = "${baseUrl}logo.svg"
 ## React and Preact
 
 Hooks are externs too. The repository has them ready in `@mochi/plugin-preact/hooks`, and [the site you are reading](https://github.com/alanrsoares/mochi/tree/main/apps/docs/src/components) uses them.
+
+## Let a coding agent write it
+
+The repository has [a skill for coding agents](https://github.com/alanrsoares/mochi/blob/main/skills/mochi-bindings/SKILL.md). It says how to turn a library into a small Mochi module, which traps to look for, and how to prove the result against the real library. Give your agent that file with the name of the library.
