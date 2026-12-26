@@ -383,7 +383,17 @@ let genIntrinsic = (ctx: Context.WasmCtx, name, s, sp) =>
       | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
           | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
               | (Some(len), Some(code), Some(isStr)) => Ok(
-                  strHash(x, { len, code, isStr }, slot, s.extra)
+                  strHash(
+                    x,
+                    {
+                      len,
+                      code,
+                      isStr,
+                      num: Map.get("numOrZero", ctx.imports)
+                    },
+                    slot,
+                    s.extra
+                  )
                 )
               | _ => unsupported("string operation 'hash' (import missing)", sp)
             }
@@ -490,7 +500,7 @@ let genIntrinsic = (ctx: Context.WasmCtx, name, s, sp) =>
             )
           | [RStr, RStr] => strCall(
               ctx,
-              "compare",
+              Map.has("compareAny", ctx.imports) ? "compareAny" : "compare",
               a ++ b,
               [65, 0, 72],
               RI32,
@@ -524,7 +534,18 @@ let genIntrinsic = (ctx: Context.WasmCtx, name, s, sp) =>
         // helper does not depend on the span table, which a graph can lose.
         switch s.reps |> Array.reduce(join, RNever) {
           | RF64 => Ok({ code: a ++ b ++ [97], rep: RI32, extra: s.extra })
-          | RStr => strCall(ctx, "equals", a ++ b, [], RI32, s.extra, sp)
+          | RStr =>
+            // The rep does not tell a string from a mixed union's value, on which
+            // `equals` traps, so a module with a union runs the runtime's `eq`.
+            strCall(
+              ctx,
+              Map.has("eqAny", ctx.imports) ? "eqAny" : "equals",
+              a ++ b,
+              [],
+              RI32,
+              s.extra,
+              sp
+            )
           | RRef(i) when Map.has(i, ctx.eqs) => Ok(
               {
                 code: a
@@ -565,19 +586,30 @@ let genIntrinsic = (ctx: Context.WasmCtx, name, s, sp) =>
                   extra: s.extra ++ [RF64, RF64]
                 }
               )
+          | RStr when Map.has("sameKey", ctx.imports) => strCall(
+              ctx,
+              "sameKey",
+              a ++ b,
+              [],
+              RI32,
+              s.extra,
+              sp
+            )
           | _ => genIntrinsic(ctx, "__wasm_eq", s, sp)
         }
       | ("__wasm_setKey", [x], _) =>
         // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
         // number (0x44 f64.const 0, 0xa0 f64.add).
         let rep = Array.head(s.reps) |> Option.unwrapOr(RNever) in
-          Ok(
-            {
-              code: rep == RF64 ? x ++ [68] ++ f64Bytes(0) ++ [160] : x,
-              rep,
-              extra: s.extra
-            }
-          )
+          rep == RStr && Map.has("storeKey", ctx.imports)
+            ? strCall(ctx, "storeKey", x, [], RStr, s.extra, sp)
+            : Ok(
+              {
+                code: rep == RF64 ? x ++ [68] ++ f64Bytes(0) ++ [160] : x,
+                rep,
+                extra: s.extra
+              }
+            )
       | ("__wasm_new", [n], _) => switch arrAt(ctx, sp) {
           | Some(a) => Ok(
               {

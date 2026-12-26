@@ -21,6 +21,7 @@ import {
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
+  _Option_orElse,
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
@@ -232,7 +233,10 @@ const patPlan$ = (
   if ($match._tag === "PStr") {
     const { value: v, span: sp } = $match;
     if (rep._tag === "RStr" || rep._tag === "RNever") {
-      const $match$ = _tuple(strConst(ctx, v), _Map_get("equals", ctx.imports));
+      const $match$ = _tuple(
+        strConst(ctx, v),
+        _Option_orElse(_Map_get("equals", ctx.imports), _Map_get("eqAny", ctx.imports)),
+      );
       if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
         const [{ value: c }, { value: i }] = $match$ as [
           Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,

@@ -26,6 +26,14 @@ the same values, and a template literal makes a hole a string.
 5. **`wasmImportsSource` embeds the runtime definitions it uses,** closed
    over `runtimeDeps` ([ADR 0075](0075-runtime-source-of-truth.md)), so a Worker gets the same `eq` and
    `compare`.
+6. **The library helpers follow (2026-12-27).** `Set`, `Map`, `Array.contains`,
+   `Array.dedupe`, `Array.sort` and `Option.contains` are generic, and a value's
+   wasm type does not tell a string from a mixed union. In a module that holds a
+   mixed union they call `eqAny` and `compareAny`, and so does a string pattern.
+   Before, they called a string builtin, which stopped the program on a number.
+   Three more imports treat such a value as a key: `sameKey` (`NaN` is itself),
+   `storeKey` (`-0` is stored as `0`) and `numOrZero` (the number to hash, so
+   that number keys do not share one list).
 
 ## Consequences
 
@@ -35,3 +43,6 @@ the same values, and a template literal makes a hole a string.
   `externref`. On JS it is the function's text.
 - An `extern type` value uses the same imports
   ([ADR 0219](0219-wasm-extern-type-ops-run-the-runtime.md)).
+- In a module with a mixed union, a helper and a string pattern call the host for
+  plain strings too. 200,000 calls of a `switch` on strings took 3.5 ms and not
+  2.4 ms; 4,000 insertions and lookups in a `Set` of strings took the same time.

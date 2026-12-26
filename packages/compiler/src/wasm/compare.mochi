@@ -614,7 +614,7 @@ let eqFields = (idx, from, fields: [Code.WasmRep], cast, eqs: Map<number, number
 // of its constructor. An array compares lengths (0x15 local.tee), then each
 // element in a loop (0x03) over local 3 against the length in local 2
 // (0x4F i32.ge_u, 0x6A i32.add, 0x0C br to the loop).
-let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
+let eqBody = (shape, eqs: Map<number, number>, equals, sameKey, roots: Map<number, number>) =>
   let same = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5] in
   // Both collections read their own entries first (ADR 0227, 0229): each
   // param takes the version that holds them.
@@ -676,7 +676,7 @@ let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number
           get(s) ++ structGet(r.idx, 0) ++ get(j) ++ arrGet(a) in
           unordered(
             r,
-            keyCmp(a.elem, at(0, 3), at(1, 4), eqs, equals),
+            keyCmp(a.elem, at(0, 3), at(1, 4), eqs, sameKey),
             [65, 1],
             rooted(r)
           )
@@ -689,7 +689,7 @@ let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number
         let rep = f => Array.get(f, e.fields) |> Option.unwrapOr(RF64) in
           unordered(
             r,
-            keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, equals),
+            keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, sameKey),
             eqCmp(rep(1), at(0, 3, 1), at(1, 4, 1), eqs, equals),
             rooted(r)
           )
@@ -738,55 +738,65 @@ export let numHash = (rep, x, slot, extra: [Code.WasmRep]) => switch rep {
 }
 
 /// The `wasm:js-string` imports that `strHash` calls, by function index.
-type WasmStrHashImports = { len: number, code: number, isStr: number }
+type WasmStrHashImports = {
+  len: number,
+  code: number,
+  isStr: number,
+  num: Option<number>
+}
 
 // A string key's hash in [0, 2^30): `h * 31 + code` over its UTF-16 code
 // units, masked. An `RStr` value can be a host value or a mixed union's
 // value, on which `length` traps, so `test` guards the loop (0x04 if f64
-// 0x7C, 0x05 else) and such a value hashes to 0. Locals: the string, the
+// 0x7C, 0x05 else): such a value hashes as its number, or to 0. Locals: the string, the
 // index, the length and the hash. 0x02 block, 0x03 loop, 0x4E i32.ge_s,
 // 0x0D br_if, 0x0C br, 0x6A i32.add.
 export let strHash = (x, imps: WasmStrHashImports, slot, extra: [Code.WasmRep]) =>
-  {
-    code: x
-      ++ set(slot)
-      ++ get(slot)
-      ++ [16]
-      ++ uleb(imps.isStr)
-      ++ [4, 124]
-      ++ get(slot)
-      ++ [16]
-      ++ uleb(imps.len)
-      ++ set(slot + 2)
-      ++ [65, 0]
-      ++ set(slot + 1)
-      ++ [65, 0]
-      ++ set(slot + 3)
-      ++ [2, 64, 3, 64]
-      ++ get(slot + 1)
-      ++ get(slot + 2)
-      ++ [78, 13, 1]
-      ++ get(slot + 3)
-      ++ [65, 31, 108]
-      ++ get(slot)
-      ++ get(slot + 1)
-      ++ [16]
-      ++ uleb(imps.code)
-      ++ [106, 65]
-      ++ sleb(1073741823)
-      ++ [113]
-      ++ set(slot + 3)
-      ++ get(slot + 1)
-      ++ [65, 1, 106]
-      ++ set(slot + 1)
-      ++ [12, 0, 11, 11]
-      ++ get(slot + 3)
-      ++ [184, 5, 68]
-      ++ f64Bytes(0)
-      ++ [11],
-    rep: RF64,
-    extra: extra ++ [RStr, RI32, RI32, RI32]
-  }
+  let ex = extra ++ [RStr, RI32, RI32, RI32] in
+  let other = switch imps.num {
+    | Some(i) => numHash(Some(RF64), get(slot) ++ [16] ++ uleb(i), slot + 4, ex)
+    | None => { code: [68] ++ f64Bytes(0), rep: RF64, extra: ex }
+  } in
+    {
+      code: x
+        ++ set(slot)
+        ++ get(slot)
+        ++ [16]
+        ++ uleb(imps.isStr)
+        ++ [4, 124]
+        ++ get(slot)
+        ++ [16]
+        ++ uleb(imps.len)
+        ++ set(slot + 2)
+        ++ [65, 0]
+        ++ set(slot + 1)
+        ++ [65, 0]
+        ++ set(slot + 3)
+        ++ [2, 64, 3, 64]
+        ++ get(slot + 1)
+        ++ get(slot + 2)
+        ++ [78, 13, 1]
+        ++ get(slot + 3)
+        ++ [65, 31, 108]
+        ++ get(slot)
+        ++ get(slot + 1)
+        ++ [16]
+        ++ uleb(imps.code)
+        ++ [106, 65]
+        ++ sleb(1073741823)
+        ++ [113]
+        ++ set(slot + 3)
+        ++ get(slot + 1)
+        ++ [65, 1, 106]
+        ++ set(slot + 1)
+        ++ [12, 0, 11, 11]
+        ++ get(slot + 3)
+        ++ [184, 5]
+        ++ other.code
+        ++ [11],
+      rep: RF64,
+      extra: other.extra
+    }
 
 // A struct key's hash (ADR 0222): a record or tuple mixes the hashes of its
 // number, bool and string fields as `h * 31 + f`, masked; a variant hashes
@@ -823,7 +833,17 @@ export let structHash = (ctx: Context.WasmCtx, i, x, extra: [Code.WasmRep]) =>
                   | RStr => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
                       | (Some(len), Some(code), Some(isStr)) => mix(
                           acc,
-                          strHash(field, { len, code, isStr }, at, acc.extra)
+                          strHash(
+                            field,
+                            {
+                              len,
+                              code,
+                              isStr,
+                              num: Map.get("numOrZero", ctx.imports)
+                            },
+                            at,
+                            acc.extra
+                          )
                         )
                       | _ => acc
                     }
@@ -935,7 +955,7 @@ let pairTy = i => [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127]
 
 /// The eq function of each struct type. `eqs` has their indices, `equals` is
 /// the import that compares strings and `roots` the collections' root calls.
-export let eqFns = (ids: [number], tys, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
+export let eqFns = (ids: [number], tys, eqs: Map<number, number>, equals, sameKey, roots: Map<number, number>) =>
   ids
     |> map(i =>
       structFn(
@@ -943,7 +963,7 @@ export let eqFns = (ids: [number], tys, eqs: Map<number, number>, equals, roots:
         tys,
         i,
         pairTy(i),
-        eqBody(eqShape(tys, i), eqs, equals, roots)
+        eqBody(eqShape(tys, i), eqs, equals, sameKey, roots)
       ))
 
 /// The compare function of each struct type, as `eqFns`.
