@@ -356,6 +356,7 @@ What else was on the table and why not.
 | [0322](0322-an-open-record-takes-an-optional-field.md) | An open record takes an optional field | Accepted |
 | [0323](0323-an-optional-field-can-be-absent-inside-a-type.md) | An optional field can be absent inside a type | Accepted |
 | [0324](0324-a-lambda-learns-its-parameter-from-its-place.md) | A lambda learns its parameter from its place | Accepted |
+| [0325](0325-a-literal-takes-the-type-of-its-place.md) | A literal takes the type of its place | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

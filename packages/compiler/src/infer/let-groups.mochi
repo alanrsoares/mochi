@@ -98,7 +98,7 @@ let dropGroupFrom = (group, env) => switch group {
     }
 }
 
-let isCtor = fn => switch fn {
+export let isCtor = fn => switch fn {
   | Ast.ERef(name, _) => isUpper(name)
   | Ast.EField(Ast.ERef(_, _), name, _, _) => isUpper(name)
   | _ => false
