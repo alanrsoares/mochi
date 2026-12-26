@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "65ea853e0a8814d079038ca7d74e53195377064f",
+  "sourceRevision": "ff50873faeb1529e713f08e17e402e6ad74dd5ba",
   "emitted": {
     "compile-host-types.d.ts": "05ffabc41ba002fb792a2781d839bbad60b451176539df9bf5f02ceaf2ef159b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -59,7 +59,7 @@
     "packages/compiler/src/format/format-api.ts": "a1ea79620fbcd5a90fdffec0e468fd585936e504da09c369dd6fee2f51ac7d8b",
     "packages/compiler/src/format/format.ts": "333bcf220b8342de7ad9477fd005c3895f34da6c49bf5022b855bfe3fc35222a",
     "packages/compiler/src/format/print-expr.ts": "9ef5111cbe164a1f9560c29e537306dfe0333c43d37ef4aecf16cd34d8f64e29",
-    "packages/compiler/src/format/print-stmt.ts": "9af4c48137b2c439e55f9dce78c8cd7a549e2278ca5211e944b27c710490c918",
+    "packages/compiler/src/format/print-stmt.ts": "07686e0adb68f0d6f5320ba3ea60eb4f7de09877b1a0765ed48f611d536ae86d",
     "packages/compiler/src/format/surface.ts": "e1b52f71e47dda0fbc427129a6bc0710c007918b78cfd0903518999987ccc86b",
     "packages/compiler/src/format/text.ts": "7476bf291a0d94593a1955b11ffb40ab22614d7ecd3521ac11db4b3a299702f9",
     "packages/compiler/src/glsl/glsl-code.ts": "0f08573fec9bd4eecd98527ee2c5ff71a589212a23b14f5c12eb4fe2421cab06",
@@ -197,7 +197,7 @@
     "packages/compiler/src/format/format-api.ts": "e6c324ae5f465825f968cf650235872aaec8f73478e4b6ad6578e1498a50a747",
     "packages/compiler/src/format/format.ts": "7f0ed544323936c7b3a77046822ffd98140ffdc72b55c07864e4cfaa87eb2e21",
     "packages/compiler/src/format/print-expr.ts": "ea9a27478abc78089db741091d9e30254433daf3a853276459b63d77877eebf0",
-    "packages/compiler/src/format/print-stmt.ts": "46743fb46bb64f7d428030d121c7eb98d43f5d189ca72ab30f7d9d775721c482",
+    "packages/compiler/src/format/print-stmt.ts": "3783bfaebf8e1f505ed6346344c1895d01ffdd451f4270963d772be126a8d3ce",
     "packages/compiler/src/format/surface.ts": "9cb3efeca32b8e70090159f1434abd58634801e7eae5ff181ee6b332af7d7d4e",
     "packages/compiler/src/format/text.ts": "4fb74f0bba4ffe1fc2fdb980c6a4cdee8fe2b15c16d2058c22e2ccff3690a0df",
     "packages/compiler/src/glsl/glsl-code.ts": "e348ff8ecc83a665bbd8565ac28f5f819c1ebf1c665cd063bf3de215509e8882",

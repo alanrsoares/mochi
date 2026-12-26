@@ -166,6 +166,21 @@ const destructured = (stmts: Stmt[], from: number, tmp: string): string[] => {
   }
 };
 /**
+ * The members of a union. A union in parentheses gives its own members.
+ */
+const membersOf: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyUnion": {
+      const { members } = $match;
+      return _Array_flatMap(membersOf, members);
+    }
+    default: {
+      return [te];
+    }
+  }
+};
+/**
  * What follows `type Name`. A Doc rather than a flat string: a long record
  * alias breaks one field per line, and a comment can print above a constructor.
  * `head` is the text before it. A union that is too long has one member on each line.
@@ -200,7 +215,7 @@ const typeBodyD = (
     const flat: string = ` = ${showTypeExpr(te)}`;
     const $match$ = te;
     if ($match$._tag === "TyUnion") {
-      const { members, span: sp } = $match$;
+      const { span: sp } = $match$;
       if (_Str_length(head) + _Str_length(flat) > WIDTH) {
         return cat([
           txt(" ="),
@@ -208,7 +223,7 @@ const typeBodyD = (
             cat(
               _Array_flatMap(
                 (m: TypeExpr) => [hardline, txt(`| ${showTypeExpr(Ast.TyUnion([m], sp))}`)],
-                members,
+                membersOf(te),
               ),
             ),
           ),

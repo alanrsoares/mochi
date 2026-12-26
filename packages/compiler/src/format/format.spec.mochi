@@ -80,6 +80,7 @@ test("a long union has one member on each line, and stays so", () => {
   let long = "type Tone =\n  | \"${member}\"\n  | \"${member}\"\n  | \"b\"\n";
   assertEq(long, fmt("type Tone = \"${member}\" | \"${member}\" | \"b\""));
   assertEq(long, fmt(long));
+  assertEq(long, fmt("type Tone = (\"${member}\" | \"${member}\") | \"b\""));
   assertEq(
     "type Tone = \"a\" | \"b\"\n",
     fmt("type Tone =\n  | \"a\"\n  | \"b\"")

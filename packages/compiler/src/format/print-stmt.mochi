@@ -73,6 +73,12 @@ let destructured = (stmts, from, tmp) =>
     }
   }
 
+/// The members of a union. A union in parentheses gives its own members.
+let membersOf = te => switch te {
+  | Ast.TyUnion(members, _) => Array.flatMap(membersOf, members)
+  | _ => [te]
+}
+
 /// What follows `type Name`. A Doc rather than a flat string: a long record
 /// alias breaks one field per line, and a comment can print above a constructor.
 /// `head` is the text before it. A union that is too long has one member on each line.
@@ -82,12 +88,12 @@ let typeBodyD = (ctx: Print.FmtCtx, head, ctors, alias, aliasType) => switch (al
     )
   | (None, Some(te)) => let flat = " = ${showTypeExpr(te)}" in
       switch te {
-        | Ast.TyUnion(members, sp) when Str.length(head) + Str.length(flat) > WIDTH => cat(
+        | Ast.TyUnion(_, sp) when Str.length(head) + Str.length(flat) > WIDTH => cat(
             [
               txt(" ="),
               indent(
                 cat(
-                  members
+                  membersOf(te)
                     |> Array.flatMap(m =>
                       [
                         hardline,
