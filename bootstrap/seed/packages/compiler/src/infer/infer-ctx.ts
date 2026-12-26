@@ -30,7 +30,7 @@ import * as Plugins from "../extensions/plugin";
 import { nameAliases, typeErr, typeErrHelp } from "./infer-err";
 import { typeExprToType } from "./schemes";
 import * as Schemes from "./schemes";
-import { fits, lazyListMsg, unify } from "./types";
+import { fits, fitsInside, lazyListMsg, unify } from "./types";
 import * as Types from "./types";
 
 const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
@@ -86,12 +86,42 @@ const fitsAt$ = (ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt): Result
   }
 };
 /**
- * `actual` may be used as `expected` (ADR 0098 optional fields, ADR 0304 unions).
+ * `actual` may be used as `expected` (ADR 0098 optional fields, ADR 0304 and 0316 unions).
  */
 export const fitsAt: _Curry<
   [ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt],
   Result<St, IErr>
 > = _curry(5, fitsAt$);
+const fitsInsideAt$ = (
+  ctx: Ctx,
+  actual: Ty,
+  expected: Ty,
+  st: St,
+  sp: SpanAt,
+): Result<St, IErr> => {
+  const $match = fitsInside(actual, expected, st);
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: newSt } = $match;
+      return Ok(newSt) as Result<St, IErr>;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      return Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * `fitsAt` for a part of a value: only a union with a member that is not a string
+ * may differ (ADR 0316).
+ */
+export const fitsInsideAt: _Curry<
+  [ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt],
+  Result<St, IErr>
+> = _curry(5, fitsInsideAt$);
 const lowerAnnot$ = (
   ctx: Ctx,
   te: TypeExpr,

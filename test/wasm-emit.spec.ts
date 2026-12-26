@@ -3471,11 +3471,13 @@ export let cond = (n: number) => <p>{n > 0 ? n : N(n)}</p>
 export let sw = (n: number) => <p>{switch n { | 0 => N(n) | _ => n }}</p>`;
     expect(compileWasmSyncWith(src, opts)._tag).toBe("Ok");
   });
-  // The union unifies with `number`, so the type of the node has no string.
-  test("a union in a conditional of type number is an error, not NaN", () => {
+  // The other branch gives a member, so the node has the type of the union (ADR 0316).
+  test("a union in a conditional with a number is its value, not NaN", () => {
     const src = `let f = (c: bool, x: string | number) => c ? 1 : x
-export let out = () => f(false, "a")`;
-    expect(compileWasmSyncWith(src, opts)._tag).toBe("Err");
+export let out = (n: number) => show(f(false, "a")) ++ show(f(true, n))`;
+    const [wasm, js] = run(src, "out", 4);
+    expect(wasm).toBe('"a"1');
+    expect(js).toBe(wasm);
   });
   test("a closure and a record at type-variable extern parameters", () => {
     const src = `extern twice : a -> b -> string = "app:host" "twice"
@@ -3633,11 +3635,6 @@ describe("mixed unions (ADR 0217)", () => {
       2,
     ],
     [
-      "a number back out",
-      `let id = (x: number | string) => x\nlet n = (x: number) => x + 1\nexport let out = () => n(id(41))`,
-      42,
-    ],
-    [
       "a bool as a JS value",
       `let k = (x: number | bool) => x\nexport let out = () => k(true)`,
       true,
@@ -3653,9 +3650,29 @@ describe("mixed unions (ADR 0217)", () => {
       2,
     ],
     [
-      "a union as a condition unboxes",
-      `let f = (x: number | bool) => (x && true ? 1 : 0) + (x || false ? 10 : 0) + switch 0 { | _ when x && true => 100 | _ => 0 }\nexport let out = () => f(true)`,
-      111,
+      "a branch that gives a member",
+      `let f = (o: Option<number | string>) => switch o { | None => 0 | Some(v) => v }\nlet g = (b: bool, v: number | string) => b ? v : 7\nexport let out = () => [f(None), f(Some("s")), g(true, "t"), g(false, "t")]`,
+      [0, "s", "t", 7],
+    ],
+    [
+      "a function that takes the union",
+      `let f = (x: number | string) => "\${x}!"\nlet each = (g: string -> string) => g("z")\nexport let out = () => each(f)`,
+      "z!",
+    ],
+    [
+      "a record from an array",
+      `let f = (x: number | string) => "\${x}!"\nlet items = [{ id: "a" }, { id: "b" }]\nexport let out = () => map(item => f(item.id), items)`,
+      ["a!", "b!"],
+    ],
+    [
+      "a field of a record",
+      `type P = { a: number | string }\nlet get = (p: P) => p.a\nexport let out = () => get({ a: 5 })`,
+      5,
+    ],
+    [
+      "a smaller union",
+      `let f = (x: number | string | bool) => x\nlet g = (x: "auto" | number) => f(x)\nexport let out = () => [g("auto"), g(3)]`,
+      ["auto", 3],
     ],
     [
       "a call in tail position boxes its result",
@@ -3714,7 +3731,7 @@ describe("mixed unions (ADR 0217)", () => {
   ])("%s (ADR 0218)", (_, code, want) => {
     expect(run(code)).toEqual(want);
   });
-  test("an ordering operator on a mixed union is one diagnostic", () => {
+  test("an ordering operator refuses a mixed union, with one diagnostic", () => {
     const result = compileWasmSyncWith(
       `let h = (a: number | string) => a < a\nexport let out = () => h(1)`,
       opts,
@@ -3722,7 +3739,7 @@ describe("mixed unions (ADR 0217)", () => {
     expect(result._tag).toBe("Err");
     if (result._tag === "Err") {
       expect(result.error).toHaveLength(1);
-      expect(result.error[0]?.message).toContain("'lt' on a union of more than one base type");
+      expect(result.error[0]?.message).toContain("cannot unify number | string with number");
     }
   });
 });

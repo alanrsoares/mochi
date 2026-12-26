@@ -1091,7 +1091,7 @@ const inferIntrinsicFields: <A>(
   st: St,
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & A,
   schema: Option<Map<string, string>>,
 ) => Result<St, BoundErr> = _curry(
@@ -1102,7 +1102,7 @@ const inferIntrinsicFields: <A>(
     st: St,
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & A,
     schema: Option<Map<string, string>>,
   ) => {
@@ -1171,7 +1171,7 @@ const inferIntrinsicFields: <A>(
                               ([valT, st1]) =>
                                 _Result_flatMap(
                                   (st2: St) => cont(noteProp(f, expectedT, st2)),
-                                  api.unify(valT, expectedT, st1, exprSpan(f.value)),
+                                  api.passTo(valT, expectedT, st1, exprSpan(f.value)),
                                 ),
                               api.inferExpr(f.value, st),
                             );
@@ -1257,7 +1257,7 @@ const inferStringTag: <A>(
   st: St,
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & A,
 ) => Result<St, BoundErr> = _curry(
   5,
@@ -1268,7 +1268,7 @@ const inferStringTag: <A>(
     st: St,
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & A,
   ) => {
     if (tagName === "Fragment") {
@@ -1339,7 +1339,6 @@ const inferJsxCall: <A>(
   api: {
     passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
   } & A,
 ) => Result<[Ty, St], BoundErr> = _curry(
@@ -1352,7 +1351,6 @@ const inferJsxCall: <A>(
     api: {
       passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
     } & A,
   ) =>
@@ -1434,7 +1432,6 @@ const inferJsxCallHook: <A, B>(
   api: {
     passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
   } & B,
 ) => Result<Option<[Ty, St]>, BoundErr> = _curry(
@@ -1447,7 +1444,6 @@ const inferJsxCallHook: <A, B>(
     api: {
       passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
     } & B,
   ) => {

@@ -624,6 +624,9 @@ let unifyConcreteAgainstUnionFrom = (member, members, i, st: St) => switch Array
   | None => fail(
       "cannot unify ${shownIn(member, st)} with ${shownIn(TyOneOf(members), st)}"
     )
+  | Some(TySingleton(_, _)) =>
+    // Alone, `"a"` takes a `string` (ADR 0081). In a union that is not safe.
+    unifyConcreteAgainstUnionFrom(member, members, i + 1, st)
   | Some(m) => switch unify(member, m, st) {
       | Ok(st1) => Ok(st1)
       | Err(_) => unifyConcreteAgainstUnionFrom(member, members, i + 1, st)
@@ -653,17 +656,12 @@ let unifyLitUnion = (a, b, st: St) => switch a {
       | TySingleton(_, _) => litInUnionFrom(b, amembers, 0, st)
       | TyOneOf(bmembers) => unifyUnionMembersFrom(amembers, b, 0, st)
           |> Result.flatMap(s1 => unifyUnionMembersFrom(bmembers, a, 0, s1))
-      | _ => isLitOnlyUnion(amembers)
-          ? fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
-          : unifyMemberAgainstUnionFrom(b, amembers, 0, st)
+      | _ => fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
     }
   | _ => switch b {
       | TySingleton(bbase, _) => isPrimT(a, bbase)
           ? Ok(st)
           : fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
-      | TyOneOf(bmembers) => isLitOnlyUnion(bmembers)
-          ? fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
-          : unifyMemberAgainstUnionFrom(a, bmembers, 0, st)
       | _ => fail("cannot unify ${shownIn(a, st)} with ${shownIn(b, st)}")
     }
 }
@@ -1033,10 +1031,29 @@ let bindRowVar = (id, row, st: St) => switch resolveRow(row, st) {
           : Ok(st1)
 }
 
-/// Directional record check: `actual` may be used where `expected` is required
-/// (ADR 0098). Missing optional expected fields are allowed; a required actual
-/// field satisfies an optional expected one; the reverse is not. A union of strings
-/// may have fewer members than the expected one (ADR 0304).
+// Types whose values cannot change, so a value may hold less than the type says.
+let READ_ONLY = Set.fromArray(
+  ["Array", "List", "Set", "Map", "Dict", "Option", "Result", "Task", TUPLE]
+)
+
+/// Whether `t`, a type with its known variables filled in, has a union with a member
+/// that is not a string.
+export let hasMixedUnion = t => switch t {
+  | TyOneOf(members) => !isLitOnlyUnion(members)
+  | TyCon(_, args) => Array.some(hasMixedUnion, args)
+  | TyFn(from, to) => hasMixedUnion(from) || hasMixedUnion(to)
+  | TyRecord(row) => rowHasMixedUnion(row)
+  | _ => false
+}
+let rowHasMixedUnion = row => switch row {
+  | RowExtend(_, t, _, rest) => hasMixedUnion(t) || rowHasMixedUnion(rest)
+  | _ => false
+}
+
+/// Directional check: `actual` may be used where `expected` is required. A record may
+/// leave out an optional field, and a required field satisfies an optional one (ADR 0098).
+/// A union of strings may have fewer members than the expected one (ADR 0304). A member
+/// may be used where its union is expected; the reverse is not safe (ADR 0316).
 export let fits = (actual, expected, st: St) =>
   let ra = resolve(actual, st) in
   let rb = resolve(expected, st) in
@@ -1045,23 +1062,54 @@ export let fits = (actual, expected, st: St) =>
       | _ => switch rb {
           | TyVar(bid) => bindVar(bid, ra, true, st)
           | TyRecord(erow) => switch ra {
-              | TyRecord(arow) => fitsRows(arow, erow, st)
+              | TyRecord(arow) => fitsRows(arow, erow, false, st)
               | _ => unify(actual, expected, st)
             }
           | TyOneOf(emembers) => switch ra {
-              | TyOneOf(amembers) when isLitOnlyUnion(emembers) => unifyUnionMembersFrom(
-                  amembers,
-                  rb,
-                  0,
-                  st
-                )
+              | TyOneOf(amembers) => unifyUnionMembersFrom(amembers, rb, 0, st)
+              | _ => unifyMemberAgainstUnionFrom(ra, emembers, 0, st)
+            }
+          | TyFn(efrom, eto) => switch ra {
+              | TyFn(afrom, ato) => (hasMixedUnion(zonk(afrom, st))
+                  ? fitsInside(efrom, afrom, st)
+                  : unify(afrom, efrom, st))
+                  |> Result.flatMap(s1 => fitsInside(ato, eto, s1))
               | _ => unify(actual, expected, st)
             }
+          | TyCon(_, _) => fitsInside(ra, rb, st)
           | _ => unify(actual, expected, st)
         }
     }
 
-let fitsRows = (actual, expected, st: St) =>
+/// `fits` for a part of a type. Only a union with a member that is not a string may
+/// differ: each other part is exact.
+export let fitsInside = (actual, expected, st: St) =>
+  let ra = resolve(actual, st) in
+  let rb = resolve(expected, st) in
+    switch (ra, rb) {
+      | (TyFn(_, _), TyFn(_, _)) => fits(ra, rb, st)
+      | _ => hasMixedUnion(zonk(rb, st)) || hasMixedUnion(zonk(ra, st))
+          ? switch (ra, rb) {
+            | (TyRecord(arow), TyRecord(erow)) => fitsRows(arow, erow, true, st)
+            | (TyCon(aname, aargs), TyCon(bname, bargs)) => aname == bname && Array.length(
+                aargs
+              ) == Array.length(bargs) && Set.has(aname, READ_ONLY)
+                ? fitsArgs(aargs, bargs, 0, st)
+                : unify(ra, rb, st)
+            | (_, TyOneOf(_)) => fits(ra, rb, st)
+            | _ => unify(ra, rb, st)
+          }
+          : unify(ra, rb, st)
+    }
+
+let fitsArgs = (as_, bs, i, st: St) => switch (Array.get(i, as_), Array.get(i, bs)) {
+  | (Some(a), Some(b)) => fitsInside(a, b, st)
+      |> Result.flatMap(s1 => fitsArgs(as_, bs, i + 1, s1))
+  | _ => Ok(st)
+}
+
+// `exact`: the two rows have the same fields, and the same ones are optional.
+let fitsRows = (actual, expected, exact, st: St) =>
   let exp = resolveRow(expected, st) in
   let act = resolveRow(actual, st) in
     switch exp {
@@ -1079,15 +1127,15 @@ let fitsRows = (actual, expected, st: St) =>
           st
         ) in
           switch rw {
-            | Err(_) => eopt
-                ? fitsRows(act, erest, st)
+            | Err(_) => eopt && !exact
+                ? fitsRows(act, erest, exact, st)
                 : fail("record missing field '${elabel}'")
             | Ok(hit) => let (htype, hopt, hrest, s1) = hit in
-                hopt && !eopt
+                hopt && !eopt || (exact && hopt != eopt)
                   ? fail(
                     "record field '${elabel}' is required but missing or optional"
                   )
-                  : unify(htype, etype, s1)
-                    |> Result.flatMap(s2 => fitsRows(hrest, erest, s2))
+                  : fitsInside(htype, etype, s1)
+                    |> Result.flatMap(s2 => fitsRows(hrest, erest, exact, s2))
           }
     }

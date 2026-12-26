@@ -446,7 +446,7 @@ const inferAll: <A, B, C, D, E>(
 const expect: <A, B, C, D, E, F, G>(
   api: {
     inferExpr: (a: Expr, b: A) => Result<[B, C], D>;
-    unify: (a: B, b: E, c: C, d: SpanAt) => Result<F, D>;
+    passTo: (a: B, b: E, c: C, d: SpanAt) => Result<F, D>;
   } & G,
   e: Expr,
   expected: E,
@@ -456,16 +456,16 @@ const expect: <A, B, C, D, E, F, G>(
   <A, B, C, D, E, F, G>(
     api: {
       inferExpr: (a: Expr, b: A) => Result<[B, C], D>;
-      unify: (a: B, b: E, c: C, d: SpanAt) => Result<F, D>;
+      passTo: (a: B, b: E, c: C, d: SpanAt) => Result<F, D>;
     } & G,
     e: Expr,
     expected: E,
     st: A,
   ) =>
-    _Result_flatMap(([t, st1]) => api.unify(t, expected, st1, exprSpan(e)), api.inferExpr(e, st)),
+    _Result_flatMap(([t, st1]) => api.passTo(t, expected, st1, exprSpan(e)), api.inferExpr(e, st)),
 );
 const unifyPatch: <A, B, C>(
-  api: { unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<B, IErr> } & C,
+  api: { passTo: (a: A, b: Ty, c: B, d: SpanAt) => Result<B, IErr> } & C,
   patch: [string, A][],
   state: Row,
   span: SpanAt,
@@ -473,7 +473,7 @@ const unifyPatch: <A, B, C>(
 ) => Result<B, IErr> = _curry(
   5,
   <A, B, C>(
-    api: { unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<B, IErr> } & C,
+    api: { passTo: (a: A, b: Ty, c: B, d: SpanAt) => Result<B, IErr> } & C,
     patch: [string, A][],
     state: Row,
     span: SpanAt,
@@ -496,7 +496,7 @@ const unifyPatch: <A, B, C>(
           const { value: field } = $match$;
           return _Result_flatMap(
             (st1: B) => unifyPatch(api, rest, state, span, st1),
-            api.unify(t, field, st, span),
+            api.passTo(t, field, st, span),
           );
         }
         default: {
@@ -507,21 +507,23 @@ const unifyPatch: <A, B, C>(
     throw new Error("non-exhaustive match");
   },
 );
-const inferReducer: <A, B>(
+const inferReducer: <A, B, C>(
   api: {
-    inferExpr: (a: Expr, b: A) => Result<[Ty, St], IErr>;
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
-  } & B,
+    inferExpr: (a: Expr, b: A) => Result<[Ty, { next: number } & B], IErr>;
+    unify: (a: Ty, b: Ty, c: { next: number } & B, d: SpanAt) => Result<St, IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & C,
   reducer: Expr,
   state: Ty,
   st: A,
 ) => Result<[Ty, St], IErr> = _curry(
   4,
-  <A, B>(
+  <A, B, C>(
     api: {
-      inferExpr: (a: Expr, b: A) => Result<[Ty, St], IErr>;
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
-    } & B,
+      inferExpr: (a: Expr, b: A) => Result<[Ty, { next: number } & B], IErr>;
+      unify: (a: Ty, b: Ty, c: { next: number } & B, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & C,
     reducer: Expr,
     state: Ty,
     st: A,
@@ -529,7 +531,7 @@ const inferReducer: <A, B>(
     const span: SpanAt = exprSpan(reducer);
     return _Result_flatMap(
       ([t, st1]) =>
-        (([out, st2]: [Ty, St]) =>
+        (([out, st2]: [Ty, { next: number } & B]) =>
           _Result_flatMap(
             (st3: St) =>
               _Result_flatMap(
@@ -562,21 +564,23 @@ const inferReducer: <A, B>(
     );
   },
 );
-const inferReducers: <A, B>(
+const inferReducers: <A, B, C>(
   api: {
-    inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
-  } & B,
+    inferExpr: (a: Expr, b: St) => Result<[Ty, { next: number } & B], IErr>;
+    unify: (a: Ty, b: Ty, c: { next: number } & B, d: SpanAt) => Result<St, IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  } & C,
   sites: [A, Expr][],
   state: Ty,
   st: St,
 ) => Result<[[A, Ty][], St], IErr> = _curry(
   4,
-  <A, B>(
+  <A, B, C>(
     api: {
-      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
-    } & B,
+      inferExpr: (a: Expr, b: St) => Result<[Ty, { next: number } & B], IErr>;
+      unify: (a: Ty, b: Ty, c: { next: number } & B, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & C,
     sites: [A, Expr][],
     state: Ty,
     st: St,
@@ -629,7 +633,7 @@ const payloadFor: <A>(
 const inferReaction: <A, B, C, D>(
   api: {
     inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-    unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+    passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
   } & D,
   site: [Option<string>, Expr[]],
   signals: Ty,
@@ -641,7 +645,7 @@ const inferReaction: <A, B, C, D>(
   <A, B, C, D>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-      unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+      passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
     } & D,
     site: [Option<string>, Expr[]],
     signals: Ty,
@@ -702,7 +706,7 @@ const inferReaction: <A, B, C, D>(
 const inferReactions: <A, B, C, D>(
   api: {
     inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-    unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+    passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
   } & D,
   sites: [Option<string>, Expr[]][],
   signals: Ty,
@@ -714,7 +718,7 @@ const inferReactions: <A, B, C, D>(
   <A, B, C, D>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-      unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+      passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
     } & D,
     sites: [Option<string>, Expr[]][],
     signals: Ty,
@@ -833,7 +837,7 @@ const inferDerive: <A, B, C>(
 const inferEffects: <A, B, C, D>(
   api: {
     inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-    unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+    passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
   } & D,
   effects: Option<Expr>,
   state: Ty,
@@ -845,7 +849,7 @@ const inferEffects: <A, B, C, D>(
   <A, B, C, D>(
     api: {
       inferExpr: (a: Expr, b: { next: number } & C) => Result<[A, { next: number } & C], B>;
-      unify: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
+      passTo: (a: A, b: Ty, c: { next: number } & C, d: SpanAt) => Result<{ next: number } & C, B>;
     } & D,
     effects: Option<Expr>,
     state: Ty,
@@ -888,6 +892,7 @@ const inferConfig: <A, B>(
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
     unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
   } & A,
   fields: ({ name: string; value: Expr } & B)[],
   stateExpr: Expr,
@@ -899,6 +904,7 @@ const inferConfig: <A, B>(
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
     } & A,
     fields: ({ name: string; value: Expr } & B)[],
     stateExpr: Expr,
@@ -972,6 +978,7 @@ const inferConfigArg: <A>(
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
     unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
   } & A,
   config: Expr,
   st: St,
@@ -981,6 +988,7 @@ const inferConfigArg: <A>(
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
     } & A,
     config: Expr,
     st: St,
@@ -1011,6 +1019,7 @@ const inferDefineContainer: <A>(
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
     unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
   } & A,
   name: Expr,
   config: Expr,
@@ -1022,6 +1031,7 @@ const inferDefineContainer: <A>(
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
     } & A,
     name: Expr,
     config: Expr,
@@ -1140,6 +1150,7 @@ const inferUseSelectWith: <A, B>(
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], A>;
     unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, A>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, A>;
   } & B,
   store: Expr,
   selector: Expr,
@@ -1152,6 +1163,7 @@ const inferUseSelectWith: <A, B>(
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], A>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, A>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, A>;
     } & B,
     store: Expr,
     selector: Expr,
@@ -1350,6 +1362,7 @@ export const inferReReducedCall: <A, B>(
   api: {
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
     unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
   } & B,
 ) => Result<Option<[Ty, St]>, IErr> = _curry(
   5,
@@ -1361,6 +1374,7 @@ export const inferReReducedCall: <A, B>(
     api: {
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
     } & B,
   ) => {
     const $match = _tuple(fn, args);

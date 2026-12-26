@@ -98,7 +98,7 @@ import { slotExpr } from "../ast/walk";
 import { closestName } from "../errors/suggest";
 import { inferCallHooksOf, runInferCallHooks } from "../extensions/extensions";
 import * as Env from "./infer-ctx";
-import { fitsAt, lowerAnnot, unifyAt, withEnv, withLets } from "./infer-ctx";
+import { fitsAt, fitsInsideAt, lowerAnnot, unifyAt, withEnv, withLets } from "./infer-ctx";
 import * as Errors from "./infer-err";
 import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err";
 import {
@@ -139,6 +139,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
+  hasMixedUnion,
   isStrVar,
   shownIn,
   takeArrows,
@@ -231,7 +232,7 @@ const unifyRecurArgsFrom = (
               const { value: pt } = $match$;
               return _Result_flatMap(
                 (st2: St) => unifyRecurArgsFrom(ctx, args, frame, i + 1, st2),
-                unifyAt(ctx, at, pt, st1, exprSpan(a)),
+                passTo(ctx, at, pt, st1, exprSpan(a)),
               );
             }
             default: {
@@ -290,8 +291,25 @@ const hasOptionalField = (t: Ty, st: St): boolean => {
  * Whether a value of another type may stand for a `t`: it can leave out an optional
  * field, or have fewer strings than a union (ADR 0304).
  */
-const acceptsLess = (t: Ty, st: St): boolean =>
-  hasOptionalField(t, st) || ((_v) => (_v._tag === "TyOneOf" ? true : false))(resolve(t, st));
+const acceptsLess = (t: Ty, st: St): boolean => {
+  const $match = resolve(t, st);
+  switch ($match._tag) {
+    case "TyOneOf": {
+      return true;
+    }
+    default: {
+      return hasOptionalField(t, st) || hasMixedUnion(zonk(t, st));
+    }
+  }
+};
+const oneWay = (argT: Ty, paramT: Ty, st: St): boolean =>
+  acceptsLess(paramT, st) || hasMixedUnion(zonk(argT, st));
+const passTo = (ctx: Ctx, argT: Ty, paramT: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
+  oneWay(argT, paramT, st) ? fitsAt(ctx, argT, paramT, st, sp) : unifyAt(ctx, argT, paramT, st, sp);
+const takePart = (ctx: Ctx, whole: Ty, part: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
+  hasMixedUnion(zonk(whole, st))
+    ? fitsInsideAt(ctx, part, whole, st, sp)
+    : unifyAt(ctx, whole, part, st, sp);
 /**
  * True when every known field is optional. This is what makes `f()` legal:
  * the nullary call applies `{}`, which only `fits` an all-optional domain.
@@ -445,7 +463,7 @@ const inferCallArgs = (
         switch ($match$._tag) {
           case "TyFn": {
             const { from: fromT, to: toT } = $match$;
-            if (acceptsLess(fromT, st1)) {
+            if (oneWay(argT, fromT, st1)) {
               return _Result_flatMap(
                 (st2: St) => inferCallArgs(ctx, toT, rest, st2, callSpan),
                 fitsAt(ctx, argT, fromT, st1, exprSpan(arg)),
@@ -472,6 +490,89 @@ const inferCallArgs = (
   }
   throw new Error("non-exhaustive match");
 };
+const isAtArg = (e: IErr, args: Expr[]): boolean =>
+  _Array_some((a: Expr) => {
+    const sp: SpanAt = exprSpan(a);
+    return sp.start === e.start && sp.end === e.end;
+  }, args);
+const inferArgTypes = (ctx: Ctx, args: Expr[], st: St): Result<[[Ty, SpanAt][], St], IErr> => {
+  const $match = args;
+  if ($match.length === 0) {
+    return Ok(_tuple([] as [Ty, SpanAt][], st)) as Result<[[Ty, SpanAt][], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [arg, ...rest] = $match;
+    return _Result_flatMap(
+      ([t, st1]) =>
+        _Result_flatMap(
+          ([ts, st2]) =>
+            Ok(_tuple([_tuple(t, exprSpan(arg)), ...ts], st2)) as Result<
+              [[Ty, SpanAt][], St],
+              IErr
+            >,
+          inferArgTypes(ctx, rest, st1),
+        ),
+      inferExpr$(ctx, arg, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
+const pairUp: <A, B>(argTs: A[], params: B[]) => [A, B][] = _curry(
+  2,
+  <A, B>(argTs: A[], params: B[]) => {
+    const $match = _tuple(argTs, params);
+    if ($match[0].length >= 1 && $match[1].length >= 1) {
+      const [[a, ...as_], [p, ...ps]] = $match;
+      return [_tuple(a, p), ...pairUp(as_, ps)];
+    }
+    return [] as [A, B][];
+  },
+);
+const passAll = (ctx: Ctx, pairs: [[Ty, SpanAt], Ty][], st: St): Result<St, IErr> => {
+  const $match = pairs;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [[[argT, sp], paramT], ...rest] = $match;
+    return _Result_flatMap((st1: St) => passAll(ctx, rest, st1), passTo(ctx, argT, paramT, st, sp));
+  }
+  throw new Error("non-exhaustive match");
+};
+const inferUnionsFirst = (
+  ctx: Ctx,
+  fnT: Ty,
+  args: Expr[],
+  st: St,
+  err: IErr,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([argTs, st1]) =>
+      (([params, ret]: [Ty[], Ty]) => {
+        const pairs: [[Ty, SpanAt], Ty][] = pairUp(argTs, params);
+        const isUnion: (a: [[Ty, SpanAt], Ty]) => boolean = ([$·argT, ,]) => {
+          const [argT, ,] = $·argT;
+          return hasMixedUnion(zonk(argT, st1));
+        };
+        return length(params) === length(args) && _Array_some(isUnion, pairs)
+          ? _Result_mapErr(
+              (_: IErr) => err,
+              _Result_map(
+                (st2: St) => _tuple(ret, st2),
+                passAll(
+                  ctx,
+                  concat(
+                    filter(isUnion, pairs),
+                    filter((pair: [[Ty, SpanAt], Ty]) => !isUnion(pair), pairs),
+                  ),
+                  st1,
+                ),
+              ),
+            )
+          : (Err(err) as Result<[Ty, St], IErr>);
+      })(takeArrows(zonk(fnT, st1), length(args))),
+    inferArgTypes(ctx, args, st),
+  );
 const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
   _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) => {
@@ -608,7 +709,10 @@ const inferAppliedAt = (
         (_: undefined) => _tuple(resultT, st2),
         checkEqEligible(ctx, fn, fnT, st2, builtin),
       ),
-    inferCallArgs(ctx, fnT, args, st1, exprSpan(fn)),
+    ((_v) =>
+      _v._tag === "Err" && (({ error: e }) => isAtArg(e, args))(_v)
+        ? (({ error: e }) => inferUnionsFirst(ctx, fnT, args, st1, e))(_v)
+        : ((done) => done)(_v))(inferCallArgs(ctx, fnT, args, st1, exprSpan(fn))),
   );
 };
 const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> =>
@@ -1081,11 +1185,7 @@ const inferTernary = (
       _Result_flatMap(
         ([thenT, st2]) =>
           _Result_flatMap(
-            ([elseT, st3]) =>
-              _Result_flatMap(
-                (st4: St) => Ok(_tuple(thenT, st4)) as Result<[Ty, St], IErr>,
-                unifyAt(ctx, thenT, elseT, st3, exprSpan(elseE)),
-              ),
+            ([elseT, st3]) => joinBranch(ctx, thenT, elseT, st3, exprSpan(elseE)),
             inferExpr$(ctx, elseE, st2),
           ),
         inferExpr$(ctx, thenE, st1),
@@ -1100,7 +1200,7 @@ const unifyAny = (ctx: Ctx, types: Ty[], t: Ty, st: St, sp: SpanAt): Result<St, 
   }
   if ($match.length >= 1) {
     const [first, ...rest] = $match;
-    const $match$ = unifyAt(ctx, first, t, st, sp);
+    const $match$ = takePart(ctx, first, t, st, sp);
     switch ($match$._tag) {
       case "Ok": {
         const { value: st1 } = $match$;
@@ -1118,6 +1218,27 @@ const unifyAny = (ctx: Ctx, types: Ty[], t: Ty, st: St, sp: SpanAt): Result<St, 
     }
   }
   throw new Error("non-exhaustive match");
+};
+const joinBranch = (ctx: Ctx, t: Ty, next: Ty, st: St, sp: SpanAt): Result<[Ty, St], IErr> => {
+  const $match = takePart(ctx, t, next, st, sp);
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: st1 } = $match;
+      return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      return hasMixedUnion(zonk(next, st))
+        ? _Result_mapErr(
+            (_: IErr) => e,
+            _Result_map((st1: St) => _tuple(next, st1), takePart(ctx, next, t, st, sp)),
+          )
+        : (Err(e) as Result<[Ty, St], IErr>);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const addBranch = (
   ctx: Ctx,
@@ -1139,9 +1260,19 @@ const addBranch = (
     }
     case "Err": {
       const { error: e } = $match;
-      return mixes
-        ? (Ok(_tuple(_Array_append(t, types), st)) as Result<[Ty[], St], IErr>)
-        : (Err(e) as Result<[Ty[], St], IErr>);
+      if (mixes) {
+        return Ok(_tuple(_Array_append(t, types), st)) as Result<[Ty[], St], IErr>;
+      } else {
+        const $match$ = types;
+        if ($match$.length === 1) {
+          const [only] = $match$;
+          return _Result_map(
+            ([joined, st1]: [Ty, St]) => _tuple([joined], st1),
+            joinBranch(ctx, only, t, st, sp),
+          );
+        }
+        return Err(e) as Result<[Ty[], St], IErr>;
+      }
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -1494,7 +1625,7 @@ const inferUpdate = (
                     st4,
                   ),
                 ) as Result<[Ty, St], IErr>,
-              unifyAt(ctx, baseT, tRecord(rWithTail(kept, tailVar)), st3, sp),
+              takePart(ctx, baseT, tRecord(rWithTail(kept, tailVar)), st3, sp),
             );
           })(freshRowVar(st2)),
         inferExpr$(ctx, base, st1),
@@ -1751,14 +1882,14 @@ const isStringLit: (t: Ty) => boolean = (t: Ty) => {
   return false;
 };
 /**
- * Whether each value of `t` is one of some written strings.
+ * Whether `t` is a written string, or a union that has a string or one of those.
  */
-const isStringUnion: (t: Ty) => boolean = (t: Ty) => {
+const holdsString: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
     case "TyOneOf": {
       const { members } = $match;
-      return _Array_every(isStringLit, members);
+      return _Array_some((m: Ty) => eq(m, tString) || isStringLit(m), members);
     }
     default: {
       return isStringLit(t);
@@ -1786,7 +1917,7 @@ const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IEr
       ([t, st1]) =>
         _Result_flatMap(
           (st2: St) => inferInterpParts(ctx, rest, st2),
-          isStringUnion(zonk(t, st1))
+          holdsString(zonk(t, st1))
             ? (Ok(st1) as Result<St, IErr>)
             : unifyAt(ctx, t, tString, st1, exprSpan(ex)),
         ),
@@ -1832,7 +1963,7 @@ const inferSeqSlotsElems = (
         ((want: Ty) =>
           _Result_flatMap(
             (st2: St) => inferSeqSlotsElems(ctx, con, elem, rest, st2),
-            unifyAt(ctx, want, et, st1, exprSpan(ex)),
+            takePart(ctx, want, et, st1, exprSpan(ex)),
           ))(
           ((_v) =>
             _v._tag === "SEExpr"
@@ -1875,11 +2006,11 @@ const inferMapEntries = (ctx: Ctx, k: Ty, v: Ty, entries: MapEntry[], st: St): R
               ([vt, st3]) =>
                 _Result_flatMap(
                   (st4: St) => inferMapEntries(ctx, k, v, rest, st4),
-                  unifyAt(ctx, v, vt, st3, exprSpan(ent.value)),
+                  takePart(ctx, v, vt, st3, exprSpan(ent.value)),
                 ),
               inferExpr$(ctx, ent.value, st2),
             ),
-          unifyAt(ctx, k, kt, st1, exprSpan(ent.key)),
+          takePart(ctx, k, kt, st1, exprSpan(ent.key)),
         ),
       inferExpr$(ctx, ent.key, st),
     );
@@ -1944,7 +2075,7 @@ const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx,
                   ),
               ),
             ))(withEnv(ctx, mergeEnvBindings(bindings, ctx.env))),
-        unifyAt(ctx, scrutT, patT, st1, patSpan(arm.pattern)),
+        takePart(ctx, scrutT, patT, st1, patSpan(arm.pattern)),
       ),
     inferPat(ctx, arm.pattern, st),
   );
@@ -1954,10 +2085,10 @@ const inferArms = (
   resultT: Ty,
   arms: MatchArm[],
   st: St,
-): Result<St, IErr> => {
+): Result<[Ty, St], IErr> => {
   const $match = arms;
   if ($match.length === 0) {
-    return Ok(st) as Result<St, IErr>;
+    return Ok(_tuple(resultT, st)) as Result<[Ty, St], IErr>;
   }
   if ($match.length >= 1) {
     const [arm, ...rest] = $match;
@@ -1966,8 +2097,8 @@ const inferArms = (
         _Result_flatMap(
           ([bodyT, st2]) =>
             _Result_flatMap(
-              (st3: St) => inferArms(ctx, scrutT, resultT, rest, st3),
-              unifyAt(ctx, resultT, bodyT, st2, exprSpan(arm.body)),
+              ([joinedT, st3]) => inferArms(ctx, scrutT, joinedT, rest, st3),
+              joinBranch(ctx, resultT, bodyT, st2, exprSpan(arm.body)),
             ),
           inferExpr$(armCtx, arm.body, st1),
         ),
@@ -1979,11 +2110,7 @@ const inferArms = (
 const inferMatch = (ctx: Ctx, scrutinee: Expr, arms: MatchArm[], st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([scrutT, st1]) =>
-      (([resultT, st2]: [Ty, St]) =>
-        _Result_flatMap(
-          (st3: St) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
-          inferArms(ctx, scrutT, resultT, arms, st2),
-        ))(freshVar(st1)),
+      (([resultT, st2]: [Ty, St]) => inferArms(ctx, scrutT, resultT, arms, st2))(freshVar(st1)),
     inferExpr$(ctx, scrutinee, st),
   );
 const inferExpr$ = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> =>
@@ -2211,9 +2338,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
           unifyAt(ctx, left, right, st0, sp),
         ),
         passTo: _curry(4, (argT: Ty, paramT: Ty, st0: St, sp: SpanAt) =>
-          acceptsLess(paramT, st0)
-            ? fitsAt(ctx, argT, paramT, st0, sp)
-            : unifyAt(ctx, argT, paramT, st0, sp),
+          passTo(ctx, argT, paramT, st0, sp),
         ),
       };
       return _Result_flatMap(
