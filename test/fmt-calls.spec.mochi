@@ -1,8 +1,8 @@
 // How `mochi fmt` groups the arguments of a call. It flattens `f(a)(b)` when it
-// knows the arity of `f` (ADR 0065), and drops the lambda from
-// `x => f(a, x)` when `f` is a builtin (ADR 0091). It knows no types and no
-// scopes, so it leaves any other callee as it is.
-import { assertEq, test, testEach } from "@mochi-lang/test"
+// knows the arity of `f` (ADR 0065), and keeps the lambda in `x => f(a, x)`
+// (ADR 0091). It knows no types and no scopes, so it leaves any other callee as
+// it is.
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
 import { formatted, has, isFormatted, valueOf } from "./support.mochi"
 
 let join2 = "let join2 = a => b => a\n"
@@ -82,43 +82,16 @@ test("a shadowed namespace stays", () =>
     formatted("let r = xs => Array.contains(a)(b)\nlet Array = 1\n")
   ))
 
-testEach("a lambda around a builtin call collapses", [
+testEach("a lambda stays", [
   {
-    label: "prelude",
-    src: "let r = map(foo => add(1, foo), xs)\n",
-    want: "let r = map(add(1), xs)\n"
+    label: "builtin callee",
+    src: "let r = map(foo => Array.append(item, foo), xs)\n"
   },
-  {
-    label: "curried call",
-    src: "let r = map(foo => add(1)(foo), xs)\n",
-    want: "let r = map(add(1), xs)\n"
-  },
-  {
-    label: "namespace",
-    src: "let r = xs => Array.append(item, xs)\n",
-    want: "let r = Array.append(item)\n"
-  },
+  { label: "value of a let", src: "let r = xs => Array.append(item, xs)\n" },
   {
     label: "applied lambda",
-    src: "let r = (foo => Array.append(item, foo))(n)\n",
-    want: "let r = Array.append(item, n)\n"
+    src: "let r = 1 + (foo => Array.append(item, foo))(n)\n"
   },
-  {
-    label: "inside another lambda",
-    src: "let f = a => map(foo => add(a, foo), xs)\n",
-    want: "let f = a => map(add(a), xs)\n"
-  },
-  {
-    label: "infix operand, without parentheses",
-    src: "let r = 1 + (foo => Array.append(item, foo))(n)\n",
-    want: "let r = 1 + Array.append(item, n)\n"
-  }
-], c => {
-  assertEq(c.want, formatted(c.src));
-  isFormatted(c.want)
-})
-
-testEach("a lambda stays", [
   {
     label: "same-file callee",
     src: "let bar = (x, y) => y\nlet r = map(foo => bar(baz, foo), xs)\n"
@@ -152,7 +125,23 @@ testEach("a lambda stays", [
   { label: "lambda chain", src: "let plus = a => b => a + b\n" }
 ], c => isFormatted(c.src))
 
+// As a partial call, the lambda would read `isBig` before it has a value, and `g`
+// could not see `h`.
+testEach("a format does not change when a lambda reads a name", [
+  "let hasBig = xs => Array.some(isBig, xs)\nlet isBig = x => x > 1\nlet r = hasBig([1, 2])",
+  "let none = Array.map(xs => Array.some(isBig, xs), [])\nlet isBig = x => x > 1\nlet r = Array.length(none) == 0",
+  "let id = x => x\nlet r = let g = () => h([1]) in let h = xs => Array.map(id, xs) in Array.length(g()) == 1"
+], src => {
+  ok(valueOf("r", src));
+  ok(valueOf("r", formatted(src)))
+})
+
 testEach("the written forms format to an operator, not to a partial", [
+  {
+    label: "curried call",
+    src: "let r = map(foo => add(1)(foo), xs)\n",
+    want: "foo => 1 + foo"
+  },
   {
     label: "prefix that runs again",
     src: "let r = map(foo => add(g(1), foo), xs)\n",

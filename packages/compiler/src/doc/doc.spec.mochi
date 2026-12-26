@@ -2,6 +2,7 @@ import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   breakParent,
   cat,
+  endsInSuffix,
   flat,
   group,
   hardline,
@@ -124,6 +125,14 @@ test("lineSuffix flushes before the next newline", () =>
       80
     )
   ))
+
+testEach("a suffix waits until the next newline", [
+  (true, cat([lineSuffix(txt(" // a")), txt("x")])),
+  (true, group(cat([line, lineSuffix(txt(" // a")), breakParent]))),
+  (false, group(cat([lineSuffix(txt(" // a")), breakParent, line, txt("x")]))),
+  (false, cat([lineSuffix(txt(" // a")), hardline])),
+  (false, txt("x"))
+], ((want, doc)) => assertEq(want, endsInSuffix(doc)))
 
 test("lineSuffix flushes at end of input", () =>
   assertEq("x // end", render(cat([txt("x"), lineSuffix(txt(" // end"))]), 80)))

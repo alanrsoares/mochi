@@ -11,7 +11,7 @@
 // here only so the ctor field types resolve.
 
 export type Span = { start: number, end: number }
-type Name = { name: string, span: Span }
+export type Name = { name: string, span: Span }
 
 export type LamParam =
   | LPName(name: string, annot: Option<TypeExpr>)

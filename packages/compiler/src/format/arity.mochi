@@ -69,7 +69,7 @@ export let isPrelude = (names: FmtNames, name) => !Set.has(name, names.bound)
 
 /// The flat arity of a prelude function or namespace member: two or more, or
 /// `None`.
-export let preludeArity = (names: FmtNames, fn) => switch fn {
+let preludeArity = (names: FmtNames, fn) => switch fn {
   | Ast.ERef(name, _) => names->isPrelude(name)
       ? Map.get(name, runtimeArity)
       : None
