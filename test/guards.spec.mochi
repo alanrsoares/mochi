@@ -72,6 +72,18 @@ test("a guard in parentheses does not start a lambda", () =>
     )
   ))
 
+testEach("a guard that ends in a `let` keeps its parentheses", [
+  "(let b = ok in b)",
+  "(n > 1 ? ok : let b = ok in b)"
+], guard =>
+  let out = formatted(
+    "let f = (n, ok) => switch n { | 1 when ${guard} => 1 | _ => 2 }\nlet x = f(1, true)"
+  ) in
+    do {
+      has("when ${guard} =>", out);
+      assertEq(1, valueOf("x", out))
+    })
+
 test("the body of a guarded arm can be a lambda", () =>
   let f = (n, ok) => switch n { | 1 when ok => x => x + 1 | _ => x => x } in
     assertEq([6, 5], [f(1, true)(5), f(1, false)(5)]))

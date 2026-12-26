@@ -601,11 +601,26 @@ const ternaryD = (ctx: FmtCtx, first: TernaryArm, rest: TernaryArm[], otherwise:
     ]),
   );
 };
+const endsInLet = (ctx: FmtCtx, e: Expr): boolean => {
+  const $match = formOf(ctx, e);
+  switch ($match._tag) {
+    case "SfLet": {
+      return true;
+    }
+    case "SfTernary": {
+      const { _2: last } = $match;
+      return endsInLet(ctx, last);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const matchArmD = (ctx: FmtCtx, a: MatchArm): Doc => {
   const guard: string = _Option_match(
     a.guard,
     () => "",
-    (g) => ` when ${flat(exprD$(ctx, g))}`,
+    (g) => ` when ${flat(parenIf(endsInLet(ctx, g), exprD$(ctx, g)))}`,
   );
   const gap: Doc = isLed(ctx, a.body) ? hardline : txt(" ");
   return cat([txt(`| ${pattern(a.pattern)}${guard} =>`), indent(cat([gap, exprD$(ctx, a.body)]))]);

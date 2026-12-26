@@ -389,9 +389,16 @@ let ternaryD = (ctx, first: Forms.TernaryArm, rest: [Forms.TernaryArm], otherwis
       )
     )
 
+// Does the guard end in the body of a `let`? A name there would take the arrow of the arm.
+let endsInLet = (ctx, e) => switch ctx->formOf(e) {
+  | Forms.SfLet(_, _, _) => true
+  | Forms.SfTernary(_, _, last) => ctx->endsInLet(last)
+  | _ => false
+}
+
 let matchArmD = (ctx: FmtCtx, a: Ast.MatchArm) =>
   let guard = switch a.guard {
-    | Some(g) => " when ${flat(ctx->exprD(g))}"
+    | Some(g) => " when ${flat(parenIf(ctx->endsInLet(g), ctx->exprD(g)))}"
     | None => ""
   } in
   let gap = ctx->isLed(a.body) ? hardline : txt(" ") in
