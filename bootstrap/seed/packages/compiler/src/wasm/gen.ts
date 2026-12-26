@@ -3135,14 +3135,9 @@ const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep => {
     RNever as WasmRep,
     reps,
   );
-  const differ: boolean = _Option_isSome(
-    _Array_find((r: WasmRep) => !eq(r, rep) && r._tag !== "RNever", reps),
-  );
+  const differ: boolean = _Array_some((r: WasmRep) => !eq(r, rep) && r._tag !== "RNever", reps);
   const want: WasmRep = differ ? repAt(ctx, sp) : rep;
-  return want._tag === "RStr" ||
-    ((_v) => (_v._tag === "RRef" ? (({ base: i }) => _Map_has(i, ctx.froms))(_v) : false))(want)
-    ? want
-    : rep;
+  return want._tag === "RStr" || isRef(want) ? want : rep;
 };
 const genMatch = (
   ctx: WasmCtx,

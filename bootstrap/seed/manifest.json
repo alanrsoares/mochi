@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "85de002a700196f34ed06b3d7a1a857fadaeccd2",
+  "sourceRevision": "6161319ea0a2e052065fd01dc46aad0e58d0d6db",
   "emitted": {
     "compile-host-types.d.ts": "04e39c198e58726a520a02dd81b6f65bb0670916810da42f5f8e2879103973c4",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -122,7 +122,7 @@
     "packages/compiler/src/wasm/emit.ts": "654a8fbe48eb7c0d1f99c088cb53f45d3accdbbf5172ff8257ec492bfa741628",
     "packages/compiler/src/wasm/eta.ts": "5f0ffdabbab68c74d86b5a8e2d5dcc172f93146a41788602b803f1a01827bc0a",
     "packages/compiler/src/wasm/extern.ts": "ba834d103cd42479ca8df0f1a0fad621fd918e2109375f7cc4a822b6339b992b",
-    "packages/compiler/src/wasm/gen.ts": "eb1dca9f6edb84d021cd18192cc5275919be97907c9c055fd9b83ac8dd10c230",
+    "packages/compiler/src/wasm/gen.ts": "3c561b48e09c4a423e28a70a7026fb2882ada3c1042457ed5e6a6f497ef48b9e",
     "packages/compiler/src/wasm/imports.ts": "7ca54ba133ca4a9d1f6a869dadc35a2f5b205ef05f7902564cf08280552c8671",
     "packages/compiler/src/wasm/keys.ts": "414829d80f8acfeabae11e4ff297c1cce9474958b56381d40832dc81158a1ee6",
     "packages/compiler/src/wasm/layout.ts": "1878947dc2f6340abe74621b90d4c45564b83aa3e52d90bdc5a1024ec4720f1a",
@@ -260,7 +260,7 @@
     "packages/compiler/src/wasm/emit.ts": "bd437546c531849ea8340a711d9b873d40f1893bb8c26ef66b75a888a90d638c",
     "packages/compiler/src/wasm/eta.ts": "62686bbdd33485b2771e34119d415a06da85ac9eb0d00ee5da820944109ff9a7",
     "packages/compiler/src/wasm/extern.ts": "d31a7fa0ac66d9fb0ea4a53c467d85e24387b26d262fe2089ba72e5d3a3644c3",
-    "packages/compiler/src/wasm/gen.ts": "ad2aafa8a060d44931c730a70307b252d23b237ed73490bda3378c5c98c9e0f1",
+    "packages/compiler/src/wasm/gen.ts": "e8c9effd38046fc2829ecf495329afd0a04ce72710077efd392cbf6c330417b4",
     "packages/compiler/src/wasm/imports.ts": "3693fee14510f1cca315db0f8f049a421bff1ae31b21b3247087e021d0ab63f9",
     "packages/compiler/src/wasm/keys.ts": "e3b74eaf571f07fa08972801cc61910abd891e82e60678df02afe43ac2524c44",
     "packages/compiler/src/wasm/layout.ts": "32172ecea4f8cb5efbf3c055a0753c8e6790a61155ede90a9318f2cfa5ff24f9",
