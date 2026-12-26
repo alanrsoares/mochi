@@ -93,6 +93,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { exprSpan } from "../ast/spans";
 import { children, interpExprs } from "../ast/walk";
 import { freeRefs } from "../ast/names";
 import * as Types from "../infer/types";
@@ -136,7 +137,7 @@ import { growths, withOrd, showText, showTypes, showFns } from "./show";
 import { externsOf, externImports, externVals, externCalls } from "./extern";
 import { lowerProgram } from "./lower";
 import { envType, stubsOf, stubFns, papsOf, heldStubs, heldGlobal } from "./closures";
-import { both, fitTo, gen, ctxOf } from "./gen";
+import { both, fitAt, gen, ctxOf } from "./gen";
 import { encodeModule } from "./binary";
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
   while (true) {
@@ -574,11 +575,11 @@ const fnBody: <A>(
       ret: f.sig.result,
     };
     return _Result_map(
-      (g: WasmGen) => {
-        const fit: WasmGen = fitTo(ctx, g, f.sig.result);
-        return entry(fit.extra, fit.code);
-      },
-      gen(ctx, f.body, [] as WasmRep[]),
+      (fit: WasmGen) => entry(fit.extra, fit.code),
+      _Result_flatMap(
+        (g: WasmGen) => fitAt(ctx, g, f.sig.result, exprSpan(f.body)),
+        gen(ctx, f.body, [] as WasmRep[]),
+      ),
     );
   },
 );
@@ -640,7 +641,10 @@ const initParts: <A>(
         const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
         const fresh: WasmGen = { code: [], rep: RNever as WasmRep, extra: [] };
         const genIn: (a: WasmRep[]) => Result<WasmGen, HookErr[]> = (extra: WasmRep[]) =>
-          _Result_map((b: WasmGen) => fitTo(ctx, b, g.rep), gen(ctx, g.body, extra));
+          _Result_flatMap(
+            (b: WasmGen) => fitAt(ctx, b, g.rep, exprSpan(g.body)),
+            gen(ctx, g.body, extra),
+          );
         const parts: WasmGen[] = _Result_match(
           acc,
           () => [] as WasmGen[],

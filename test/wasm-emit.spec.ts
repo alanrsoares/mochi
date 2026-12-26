@@ -3694,6 +3694,111 @@ describe("mixed unions (ADR 0217)", () => {
   });
   test.each([
     [
+      "an array",
+      `export let out = () => let xs : [string | number] = [1, 2] in Array.length(xs) == 2 ? xs : []`,
+      [1, 2],
+    ],
+    [
+      "an option",
+      `let f = (o: Option<string | number>) => switch o { | None => "none" | Some(v) => "\${v}!" }\nexport let out = () => let x : Option<string | number> = Some(3) in f(x) ++ f(Some(4)) ++ f(None)`,
+      "3!4!none",
+    ],
+    [
+      "a value with a name",
+      `let f = (xs: [string | number]) => map((x: string | number) => "\${x}!", xs)\nlet ns = [1, 2]\nexport let out = () => f(ns) ++ f(["a"])`,
+      ["1!", "2!", "a!"],
+    ],
+    [
+      "an array in an array",
+      `let f = (xs: [[string | number]]) => Array.flatMap(x => x, xs)\nlet ns = [[1], [2, 3]]\nexport let out = () => f(ns)`,
+      [1, 2, 3],
+    ],
+    [
+      "a field of a record",
+      `type P = { a: [number | string] }\nlet get = (p: P) => p.a\nlet p = { a: [5] }\nexport let out = () => get(p)`,
+      [5],
+    ],
+    [
+      "records in an array",
+      `type P = { a: number | string }\nlet f = (ps: [P]) => map(p => p.a, ps)\nlet ps = [{ a: 1 }, { a: 2 }]\nexport let out = () => f(ps)`,
+      [1, 2],
+    ],
+    [
+      "a tuple",
+      `let f = (p: (string | number, bool)) => let (a, b) = p in b ? a : 0\nlet p = (7, true)\nexport let out = () => f(p)`,
+      7,
+    ],
+    [
+      "a result",
+      `let f = (r: Result<string | number, string>) => switch r { | Ok(v) => v | Err(e) => e }\nlet r : Result<number, string> = Ok(7)\nexport let out = () => f(r)`,
+      7,
+    ],
+    [
+      "a branch",
+      `let ns = [1]\nlet f = (b: bool, xs: [string | number]) => b ? xs : ns\nexport let out = () => f(true, ["a"]) ++ f(false, [])`,
+      ["a", 1],
+    ],
+    [
+      "a result of a function",
+      `let ns = [1]\nlet f : bool -> [string | number] = b => b ? ns : []\nexport let out = () => f(true)`,
+      [1],
+    ],
+    [
+      "a function for a member",
+      `let each = (g: string -> string) => g("z")\nlet f = (x: number | string) => "\${x}!"\nlet g = f\nexport let out = () => each(g)`,
+      "z!",
+    ],
+    [
+      "a loop",
+      `let ns = [1]\nlet f = (xs: [string | number]) => loop (acc = xs, i = 0) { i == 1 ? acc : recur(ns, i + 1) }\nexport let out = () => f(["a"])`,
+      [1],
+    ],
+    [
+      "a payload",
+      `type T = Box(items: [string | number])\nlet ns = [1]\nexport let out = () => switch Box(ns) { | Box(xs) => xs }`,
+      [1],
+    ],
+    [
+      "a function value",
+      `let f = (xs: [string | number]) => Array.length(xs)\nlet call = (g: [string | number] -> number, ns: [number]) => g(ns)\nexport let out = () => call(f, [1, 2])`,
+      2,
+    ],
+    [
+      "an empty array",
+      `let f = (xs: [string | number]) => xs\nlet ns = Array.filter(n => n > 5, [1])\nexport let out = () => f(ns)`,
+      [],
+    ],
+    [
+      "an option in a field",
+      `let f = (p: { o: Option<string | number> }) => p.o\nlet p = { o: Some(1) }\nexport let out = () => switch f(p) { | None => "none" | Some(x) => "\${x}!" }`,
+      "1!",
+    ],
+    [
+      "an optional field",
+      `type P = { a?: string | number }\nlet f = (p: P) => p.a\nlet p = { a: 1 }\nexport let out = () => switch f(p) { | None => "none" | Some(x) => "\${x}!" }`,
+      "1!",
+    ],
+  ])("%s that holds a member (ADR 0318)", (_, code, want) => {
+    expect(run(code)).toEqual(want);
+  });
+  test("a loop takes a member for a union", () => {
+    const code = `let f = (u: string | number) => loop (x = u, i = 0) { i == 1 ? x : recur(5, i + 1) }\nexport let out = () => f("a")`;
+    expect(run(code)).toBe(5);
+  });
+  test.each([
+    ["Map", `Map<string, string | number>`, `#{ "a": 1 }`],
+    ["Set", `Set<string | number>`, `Set.fromArray([1, 2])`],
+    ["List", `List<string | number>`, `@{ 1, 2 }`],
+    ["Set in an array", `[Set<string | number>]`, `[Set.fromArray([1])]`],
+  ])("a %s that holds a member is a diagnostic (ADR 0318)", (_, ty, value) => {
+    const code = `let f = (m: ${ty}) => 1\nlet m = ${value}\nexport let out = () => f(m)`;
+    const result = compileWasmSyncWith(code, opts);
+    expect(result._tag === "Err" ? result.error.map((e) => e.message) : []).toEqual([
+      "wasm: unsupported 'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
+    ]);
+  });
+  test.each([
+    [
       "== and != as the runtime's eq",
       `let h = (a: number | string, b: number | string) => a == b\nlet n = (a: number | string, b: number | string) => a != b\nexport let out = () => [h(1, 1), h(1, "1"), h("a", "a"), n(1, 2)]`,
       [true, false, true, true],

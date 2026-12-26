@@ -6,6 +6,7 @@
 // `docs/semantics.md` the behaviour. Every unsupported construct in the module
 // is reported.
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan } from "../ast/spans.mochi"
 import { children, interpExprs } from "../ast/walk.mochi"
 import { freeRefs } from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
@@ -69,7 +70,7 @@ import {
   heldStubs,
   heldGlobal
 } from "./closures.mochi"
-import { both, fitTo, gen, ctxOf } from "./gen.mochi"
+import { both, fitAt, gen, ctxOf } from "./gen.mochi"
 import { encodeModule } from "./binary.mochi"
 
 let paramName = p => switch p {
@@ -172,8 +173,8 @@ let fnBody = (shared, f: Context.WasmFn) =>
     ret: f.sig.result
   } in
     gen(ctx, f.body, [])
-      |> Result.map(g =>
-        let fit = fitTo(ctx, g, f.sig.result) in entry(fit.extra, fit.code))
+      |> Result.flatMap(g => fitAt(ctx, g, f.sig.result, exprSpan(f.body)))
+      |> Result.map(fit => entry(fit.extra, fit.code))
 
 // The most locals that one init function collects before the next value
 // starts a new one.
@@ -193,7 +194,8 @@ let initParts = (shared, globals: [Context.WasmGlobal]) =>
         let ctx = ctxOf(shared, g.tys, #{}, 0, false) in
         let fresh = { code: [], rep: RNever, extra: [] } in
         let genIn = (extra: [Code.WasmRep]) =>
-          gen(ctx, g.body, extra) |> Result.map(b => fitTo(ctx, b, g.rep)) in
+          gen(ctx, g.body, extra)
+            |> Result.flatMap(b => fitAt(ctx, b, g.rep, exprSpan(g.body))) in
         let parts = switch acc { | Ok(ps) => ps | Err(_) => [] } in
         let last = Array.get(Array.length(parts) - 1, parts) in
         let full = last

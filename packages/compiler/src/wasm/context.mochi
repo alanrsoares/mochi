@@ -87,8 +87,8 @@ type WasmSlice = { from: [number], arr: number }
 /// A pattern's tests, each an i32 to run in order, and its variables.
 export type WasmPlan = { checks: [[number]], binds: [WasmBind] }
 
-/// The innermost `loop`: its label depth and its parameters' local slots.
-type WasmLoop = { label: number, slots: [number] }
+/// The innermost `loop`: its label depth, and its parameters' local slots and value types.
+type WasmLoop = { label: number, slots: [number], reps: [Code.WasmRep] }
 
 /// `fns` resolves calls, `rt` the runtime helpers operators call, `ctors`
 /// constructors and their patterns, `recs` record struct types by key,

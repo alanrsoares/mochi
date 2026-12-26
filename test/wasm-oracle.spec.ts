@@ -435,6 +435,17 @@ let pair = (a: Size, b: Option<Size>) => switch (a, b) { | (_, None) => 0 | ("sm
 let out = (pixels("small"), pixels("large"), area(Box("large", 2)), area(Dot), pair("large", Some("small")), pair("small", None))`,
   ),
   inline(
+    "a value that holds a member of a union (ADR 0318)",
+    `type P = { a: string | number }
+let texts = (xs: [string | number]) => map((x: string | number) => "\${x}!", xs)
+let first = (o: Option<string | number>) => switch o { | None => "none" | Some(v) => "\${v}" }
+let ids = (ps: [P]) => map(p => p.a, ps)
+let ns = [1, 2]
+let ps = [{ a: 1 }, { a: 2 }]
+let xs : [string | number] = [3]
+let out = (texts(ns), texts(xs), first(Some(4)), ids(ps), Array.length(xs) > 0 ? xs : ns)`,
+  ),
+  inline(
     "a lambda returns a record with an optional field",
     `type Item = { label: string, detail?: string }
 let item : string -> number -> Item = (label, n) => { label, detail: show(n) }

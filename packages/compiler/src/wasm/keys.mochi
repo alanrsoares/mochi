@@ -115,6 +115,70 @@ export let mixedMembers = ty => switch ty {
   | _ => []
 }
 
+// `ty` and each type inside it.
+let typesIn = ty => switch ty {
+  | Types.TyOneOf(ms) => [ty, ...Array.flatMap(typesIn, ms)]
+  | Types.TyCon(_, ts) => [ty, ...Array.flatMap(typesIn, ts)]
+  | Types.TyFn(a, b) => [ty, ...typesIn(a) ++ typesIn(b)]
+  | Types.TyRecord(row) => [
+      ty,
+      ...rowAll(row) |> Array.flatMap(f => let (_, t, _) = f in typesIn(t))
+    ]
+  | _ => [ty]
+}
+
+let isMixed = ty => switch ty {
+  | Types.TyOneOf(ms) => jsUnion(ms)
+  | _ => false
+}
+
+// Whether `a` and `b` are the same type except for a mixed union in one of them.
+let meets = (a, b) =>
+  isMixed(
+    a
+  ) || isMixed(
+    b
+  ) || switch (a, b) {
+    | (Types.TyCon(m, xs), Types.TyCon(n, ys)) => m == n && Array.length(
+        xs
+      ) == Array.length(
+        ys
+      ) && (indexed(xs)
+        |> Array.every(ix =>
+          let (i, x) = ix in
+            Array.get(i, ys) |> Option.mapOr(false, y => meets(x, y))))
+    | (Types.TyFn(p, q), Types.TyFn(r, s)) => meets(p, r) && meets(q, s)
+    | (Types.TyRecord(p), Types.TyRecord(q)) => let ys = rowAll(q) in
+        Array.length(
+          rowAll(p)
+        ) == Array.length(
+          ys
+        ) && (rowAll(p)
+          |> Array.every(f =>
+            let (l, x, _) = f in
+              ys
+                |> Array.some(g => let (m, y, _) = g in l == m && meets(x, y))))
+    | _ => widenLits(a) == widenLits(b)
+  }
+
+/// The types whose values can stand for each other though their layouts differ, because one
+/// holds a mixed union where the other holds a member (ADR 0318).
+export let unionHolders = (types: [Types.Ty]) =>
+  // An `extern type` is no mixed union here, so most programs stop at once.
+  let holders = types
+    |> Array.flatMap(typesIn)
+    |> Array.filter(t => !isMixed(t) && Array.some(isMixed, typesIn(t)))
+    |> distinctTys in
+    Array.length(holders) == 0
+      ? []
+      : let all = types |> Array.flatMap(typesIn) |> distinctTys in
+        holders
+          |> Array.flatMap(h =>
+            let others = all
+              |> Array.filter(t => !isMixed(t) && t != h && meets(t, h)) in
+              Array.length(others) > 0 ? [h, ...others] : [])
+          |> distinctTys
+
 // Every type switch here starts with this. It widens the root only: each walk
 // widens a child when it visits it, and a deep widen at every node of every
 // walk costs time in the square of the type's depth, and an allocation for
