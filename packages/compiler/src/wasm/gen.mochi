@@ -1375,7 +1375,8 @@ let fitRec = (ctx: Context.WasmCtx, g, a: Code.WasmRec, b: Code.WasmRec, slot, k
             a,
             slot,
             l,
-            Array.get(j, b.fields) |> Option.unwrapOr(RNever)
+            Array.get(j, b.fields) |> Option.unwrapOr(RNever),
+            Array.contains(l, b.opts)
           ))
   )
     |> Option.mapOr(g, cs =>
@@ -1390,35 +1391,33 @@ let fitRec = (ctx: Context.WasmCtx, g, a: Code.WasmRec, b: Code.WasmRec, slot, k
         extra
       })
 
-// The code for field `l` of type `want`, from the record `a` in `slot`.
-let fitField = (ctx: Context.WasmCtx, a: Code.WasmRec, slot, l, want) => switch fieldOf(a, l) {
+// The code of field `l` of type `want`, from the record `a` in `slot`. `optional` says
+// that the field is an optional one.
+let fitField = (ctx: Context.WasmCtx, a: Code.WasmRec, slot, l, want, optional) => switch fieldOf(a, l) {
   | Some((j, have)) => fitValue(
       ctx,
       [32] ++ uleb(slot) ++ structGet(a.idx, j),
       have,
-      want
+      want,
+      optional && !Array.contains(l, a.opts)
     )
   | None => ctorAt(ctx, "None", want)
       |> Option.map(c => newCtor(c, [], []).code)
 }
 
-// `code`, a value of type `have`, as the value of a field of type `want`. An optional
-// field takes `Some`; a union field boxes the member (ADR 0217). An option of a member
-// converts as a whole (ADR 0318).
-let fitValue = (ctx: Context.WasmCtx, code, have, want) =>
+// `code`, a value of type `have`, as the value of a field of type `want`. A value that is
+// there gets a `Some` when it goes into an optional field: `wraps`. Its own type can be an
+// `Option` too. A union field boxes the member (ADR 0217).
+let fitValue = (ctx: Context.WasmCtx, code, have, want, wraps) =>
   let fitted = target =>
     let g = fitUnion(ctx, { code, rep: have, extra: [] }, target) in
       g.rep == target ? Some(g.code) : None in
-    switch ctorAt(ctx, have == RUnit ? "None" : "Some", want) {
-      | _ when have == want => Some(code)
+    switch wraps ? ctorAt(ctx, have == RUnit ? "None" : "Some", want) : None {
       | Some(c) when have == RUnit =>
         // Present unit is `undefined` in JS, which reads as absent.
         Some(code ++ [26] ++ newCtor(c, [], []).code)
-      | Some(c) => let payload = Array.get(0, c.fields)
-          |> Option.unwrapOr(have) in
-          payload != have && Option.isSome(ctorAt(ctx, "Some", have))
-            ? fitted(want)
-            : fitted(payload) |> Option.map(code => newCtor(c, code, []).code)
+      | Some(c) => fitted(Array.get(0, c.fields) |> Option.unwrapOr(have))
+          |> Option.map(code => newCtor(c, code, []).code)
       | None => fitted(want)
     }
 
@@ -1442,32 +1441,31 @@ let fitSeq = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep]) =>
       { codes: [], reps: [], extra: s.extra }
     )
 
-// Each value in `s` as its field type in `targets`.
-let fitFields = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep], sp) =>
-  allSome(
-    indexed(s.codes)
-      |> map(ic =>
-        let (i, code) = ic in
-        let have = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
-          have == RNever
-            ? Some(code)
-            : fitValue(
-              ctx,
-              code,
-              have,
-              Array.get(i, targets) |> Option.unwrapOr(have)
-            ))
-  )
-    |> Option.mapOr(unfitAt(sp), codes => Ok({ ...s, codes, reps: targets }))
-
-// The struct field types of record `r` for `labels`, in that order.
-let fieldReps = (r: Code.WasmRec, labels: [string], reps: [Code.WasmRep]) =>
-  indexed(labels)
+// Each value in `s` as the field of `r` that `labels` names.
+let fitFields = (ctx: Context.WasmCtx, s: Context.WasmSeq, r: Code.WasmRec, labels: [string], sp) =>
+  let wants = indexed(labels)
     |> map(il =>
       let (i, l) = il in
         fieldOf(r, l)
-          |> Option.mapOr(Array.get(i, reps)
-            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep))
+          |> Option.mapOr(Array.get(i, s.reps)
+            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep)) in
+    allSome(
+      indexed(labels)
+        |> map(il =>
+          let (i, l) = il in
+          let code = Array.get(i, s.codes) |> Option.unwrapOr([]) in
+          let have = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+            have == RNever
+              ? Some(code)
+              : fitValue(
+                ctx,
+                code,
+                have,
+                Array.get(i, wants) |> Option.unwrapOr(have),
+                Array.contains(l, r.opts)
+              ))
+    )
+      |> Option.mapOr(unfitAt(sp), codes => Ok({ ...s, codes, reps: wants }))
 
 // The two operands of `==` or `compare` as one type, when their layouts differ.
 let fitPair = (ctx: Context.WasmCtx, s, rep, sp) =>
@@ -1580,9 +1578,7 @@ let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code
               )
         } in
         let? s = found
-          |> Option.mapOr(Ok(
-            s0
-          ), r => fitFields(ctx, s0, fieldReps(r, labels, s0.reps), sp)) in
+          |> Option.mapOr(Ok(s0), r => fitFields(ctx, s0, r, labels, sp)) in
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
                 {

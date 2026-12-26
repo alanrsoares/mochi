@@ -27,7 +27,8 @@ a union with a member that is not a string.
 
 - The rule of ADR 0316 also holds for optional fields. A record that leaves out an optional field, or
   that has the field as a required one, fits inside `Array`, `List`, `Set`, `Map`, `Dict`, `Option`,
-  `Result`, `Task`, tuples, the fields of a record and the payload of a variant.
+  `Result`, `Task`, tuples, the fields of a record and what a constructor takes. The argument of a
+  variant of the program, as in `Box<Opts>`, must still be the same type on both sides.
 - For the parameter of a function it is reversed. `Opts -> number` can be used where
   `{ name: string } -> number` is expected, and not the other way round. Its result follows the rule
   itself, so `let make : string -> Opts = f` takes an `f` that returns `{ name: string }`. ADR 0270

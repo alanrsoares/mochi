@@ -1409,6 +1409,18 @@ export let all = (n: number) => let xs : [O] = [less] in xs`;
     expect(out.id?.(once)).toStrictEqual({ a: 1, b: "x" });
   });
 
+  test("a field named __proto__ is a key of the exported record", () => {
+    const m = wasmModule(
+      bytesOf(`type O = { __proto__?: number, b: number }
+export let f : number -> O = b => { __proto__: 1, b }`),
+    );
+    const out = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    expect(Object.entries(out.f?.(2) ?? {})).toEqual([
+      ["__proto__", 1],
+      ["b", 2],
+    ]);
+  });
+
   test("a module gets the converters only for a value that needs one (ADR 0323)", () => {
     const src = `type O = { a?: number, b: number }
 let total = (xs: [O]) => Array.reduce((n: number, o: O) => n + o.b, 0, xs)

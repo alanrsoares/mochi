@@ -209,7 +209,15 @@ export const wasmImports = (
       // An export's values cross as the JS backend's values (ADR 0180).
       objNew: () => ({}),
       objSet: (o: Record<string, unknown>, k: string, v: unknown) => {
-        o[k] = v;
+        // An assignment to `__proto__` sets the prototype, and not a key.
+        if (k === "__proto__")
+          Object.defineProperty(o, k, {
+            value: v,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        else o[k] = v;
       },
       objGet: (o: Record<string, unknown>, k: string) => o[k],
       // Whether an optional field is absent, as `_opt` of the runtime reads it (ADR 0323).

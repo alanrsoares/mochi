@@ -2656,6 +2656,7 @@ const fitRec = (
           slot,
           l,
           _Option_unwrapOr(RNever as WasmRep, _Array_get(j, b.fields)),
+          _Array_contains(l, b.opts),
         );
       }, indexed(b.labels)),
     ),
@@ -2666,13 +2667,20 @@ const fitField = (
   slot: number,
   l: string,
   want: WasmRep,
+  optional: boolean,
 ): Option<number[]> => {
   const $match = fieldOf(a, l);
   if ($match._tag === "Some") {
     const {
       value: [j, have],
     } = $match as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
-    return fitValue(ctx, concat(concat([32], uleb(slot)), structGet(a.idx, j)), have, want);
+    return fitValue(
+      ctx,
+      concat(concat([32], uleb(slot)), structGet(a.idx, j)),
+      have,
+      want,
+      optional && !_Array_contains(l, a.opts),
+    );
   }
   if ($match._tag === "None") {
     return _Option_map(
@@ -2682,17 +2690,20 @@ const fitField = (
   }
   throw new Error("non-exhaustive match");
 };
-const fitValue = (ctx: WasmCtx, code: number[], have: WasmRep, want: WasmRep): Option<number[]> => {
+const fitValue = (
+  ctx: WasmCtx,
+  code: number[],
+  have: WasmRep,
+  want: WasmRep,
+  wraps: boolean,
+): Option<number[]> => {
   const fitted: (a: WasmRep) => Option<number[]> = (target: WasmRep) => {
     const g = fitUnion(ctx, { code: code, rep: have, extra: [] }, target);
     return eq(g.rep, target) ? (Some(g.code) as Option<number[]>) : (None as Option<number[]>);
   };
-  const $match = ctorAt(ctx, have._tag === "RUnit" ? "None" : "Some", want);
-  {
-    if (eq(have, want)) {
-      return Some(code) as Option<number[]>;
-    }
-  }
+  const $match = wraps
+    ? ctorAt(ctx, have._tag === "RUnit" ? "None" : "Some", want)
+    : (None as Option<WasmCtor>);
   if ($match._tag === "Some") {
     const { value: c } = $match;
     if (have._tag === "RUnit") {
@@ -2703,10 +2714,10 @@ const fitValue = (ctx: WasmCtx, code: number[], have: WasmRep, want: WasmRep): O
   }
   if ($match._tag === "Some") {
     const { value: c } = $match;
-    const payload: WasmRep = _Option_unwrapOr(have, _Array_get(0, c.fields));
-    return !eq(payload, have) && _Option_isSome(ctorAt(ctx, "Some", have))
-      ? fitted(want)
-      : _Option_map((code: number[]) => newCtor(c, code, [] as WasmRep[]).code, fitted(payload));
+    return _Option_map(
+      (code: number[]) => newCtor(c, code, [] as WasmRep[]).code,
+      fitted(_Option_unwrapOr(have, _Array_get(0, c.fields))),
+    );
   }
   if ($match._tag === "None") {
     return fitted(want);
@@ -2739,42 +2750,17 @@ const fitSeq: <A>(
       indexed(s.codes),
     ),
 );
-const fitFields: <A>(
+const fitFields = (
   ctx: WasmCtx,
-  s: { codes: number[][]; reps: WasmRep[] } & A,
-  targets: WasmRep[],
+  s: WasmSeq,
+  r: WasmRec,
+  labels: string[],
   sp: SpanAt,
-) => Result<{ codes: number[][]; reps: WasmRep[] } & A, HookErr[]> = _curry(
-  4,
-  <A>(
-    ctx: WasmCtx,
-    s: { codes: number[][]; reps: WasmRep[] } & A,
-    targets: WasmRep[],
-    sp: SpanAt,
-  ) =>
-    _Option_mapOr(
-      unfitAt(sp) as Result<{ codes: number[][]; reps: WasmRep[] } & A, HookErr[]>,
-      (codes: number[][]) =>
-        Ok({ ...s, codes: codes, reps: targets }) as Result<
-          { codes: number[][]; reps: WasmRep[] } & A,
-          HookErr[]
-        >,
-      allSome(
-        map((ic: [number, number[]]) => {
-          const [i, code] = ic;
-          const have: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
-          return have._tag === "RNever"
-            ? (Some(code) as Option<number[]>)
-            : fitValue(ctx, code, have, _Option_unwrapOr(have, _Array_get(i, targets)));
-        }, indexed(s.codes)),
-      ),
-    ),
-);
-const fieldReps = (r: WasmRec, labels: string[], reps: WasmRep[]): WasmRep[] =>
-  map((il: [number, string]) => {
+): Result<WasmSeq, HookErr[]> => {
+  const wants: WasmRep[] = map((il: [number, string]) => {
     const [i, l] = il;
     return _Option_mapOr(
-      _Option_unwrapOr(RNever as WasmRep, _Array_get(i, reps)),
+      _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps)),
       (jr: [number, WasmRep]) => {
         const [, rep] = jr;
         return rep;
@@ -2782,6 +2768,27 @@ const fieldReps = (r: WasmRec, labels: string[], reps: WasmRep[]): WasmRep[] =>
       fieldOf(r, l),
     );
   }, indexed(labels));
+  return _Option_mapOr(
+    unfitAt(sp) as Result<WasmSeq, HookErr[]>,
+    (codes: number[][]) => Ok({ ...s, codes: codes, reps: wants }) as Result<WasmSeq, HookErr[]>,
+    allSome(
+      map((il: [number, string]) => {
+        const [i, l] = il;
+        const code: number[] = _Option_unwrapOr([] as number[], _Array_get(i, s.codes));
+        const have: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
+        return have._tag === "RNever"
+          ? (Some(code) as Option<number[]>)
+          : fitValue(
+              ctx,
+              code,
+              have,
+              _Option_unwrapOr(have, _Array_get(i, wants)),
+              _Array_contains(l, r.opts),
+            );
+      }, indexed(labels)),
+    ),
+  );
+};
 const fitPair = (ctx: WasmCtx, s: WasmSeq, rep: WasmRep, sp: SpanAt): Result<WasmSeq, HookErr[]> =>
   _Array_contains(RNever as WasmRep, s.reps) || !isRef(rep)
     ? (Ok(s) as Result<WasmSeq, HookErr[]>)
@@ -3043,7 +3050,7 @@ const genRecord = (
       },
       _Option_mapOr(
         Ok(s0) as Result<WasmSeq, HookErr[]>,
-        (r: WasmRec) => fitFields(ctx, s0, fieldReps(r, labels, s0.reps), sp),
+        (r: WasmRec) => fitFields(ctx, s0, r, labels, sp),
         found,
       ),
     );

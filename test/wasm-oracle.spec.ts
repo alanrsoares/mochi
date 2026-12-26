@@ -479,6 +479,18 @@ let full1 : O = { a: 3, b: 1 }
 let out = (pick(1), pick(2))`,
   ),
   inline(
+    "an optional field whose type is an option (ADR 0323)",
+    `type O = { a?: number, b: number }
+type V = { v?: Option<O> }
+let less = { b: 1 }
+let none : Option<O> = None
+let read = (q: V) => switch q.v { | None => 0 | Some(None) => 1 | Some(Some(o)) => 2 + o.b }
+let bare = { v: Some(less) }
+let fits : V = bare
+let made : [V] = [{ v: Some(less) }]
+let out = (read({ v: Some(less) }), read({ v: none }), read({}), read(fits), made |> map(read))`,
+  ),
+  inline(
     "a lambda returns a record with an optional field",
     `type Item = { label: string, detail?: string }
 let item : string -> number -> Item = (label, n) => { label, detail: show(n) }
