@@ -21,6 +21,9 @@ does not tell which of the two made it.
   of its JS hosts. The arguments of the type stay behind the name.
 - The compiler uses `typeNames` only for a name that no module of the graph declares. Then the owner
   is certain. For another name, the output is as it was before this decision.
+- When two plugins give different text for one name, the compiler uses neither, for the same reason.
+- A text with a space, such as `string | number`, gets parentheses. A text that takes no arguments, such as
+  `any`, is not used for a type with arguments: `VNode<number>` keeps its name.
 - `dtsTypeNames` of the host wins over `typeNames`.
 - A single file does not see the modules that it imports, so there each imported name counts as one that a
   module declares.

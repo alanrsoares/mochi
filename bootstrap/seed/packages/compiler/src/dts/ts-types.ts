@@ -206,9 +206,18 @@ const qualifiedCon = (name: string, env: TsEnv): string => {
   }
   return primitiveTs(name);
 };
+/**
+ * A plugin's text such as `any` or `(A | B)` takes no arguments, so a type with
+ * arguments keeps its own name (ADR 0326).
+ */
 const nominal = (name: string, args: Ty[], env: TsEnv): string => {
   const shown: string = qualifiedCon(name, env);
-  return length(args) === 0 ? shown : `${shown}<${namesOf(args, env)}>`;
+  if (length(args) === 0) {
+    return shown;
+  } else {
+    const head: string = shown === "any" || _Str_startsWith("(", shown) ? name : shown;
+    return `${head}<${namesOf(args, env)}>`;
+  }
 };
 const tsRowFields = (row: Row, env: TsEnv): [string[], Option<number>] => {
   const $match = row;

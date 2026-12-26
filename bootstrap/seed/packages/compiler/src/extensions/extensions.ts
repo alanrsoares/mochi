@@ -24,6 +24,7 @@ import {
   _PMap,
   _P_MIN,
   _Set_has,
+  _Str_contains,
   _curry,
   _eqHash,
   _hashStr,
@@ -830,7 +831,8 @@ const bindingHooksFrom: <A, B>(
 /**
  * `names` with the TypeScript of each type that the plugins make. A name in
  * `declared` is left out: a module declares a type of that name too, and inference
- * does not keep which one a value has (ADR 0326). The first plugin wins, as for a hook.
+ * does not keep which one a value has (ADR 0326). The same is true for a name that two
+ * plugins spell in two ways. A text with a space, such as a union, gets parentheses.
  */
 export const withPluginTypes: <B, C, D, E, F>(
   pluginsOpt: Option<
@@ -912,50 +914,56 @@ export const withPluginTypes: <B, C, D, E, F>(
     >,
     declared: Set<string>,
     names: Map<string, string>,
-  ) =>
-    reduce(
+  ) => {
+    const made: [string, string][] = _Array_flatMap(
+      (p: {
+        typeNames: [string, string][];
+        name: string;
+        parse: Option<
+          (
+            a: LocTok[],
+            b: number,
+            c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+          ) => Result<Option<[Expr, number]>, PErr>
+        >;
+        inferCall: Option<
+          (
+            a: B,
+            b: Expr[],
+            c: Option<string>,
+            d: St,
+            e: {
+              passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+              inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+              inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
+            } & E,
+          ) => Result<Option<[Ty, St]>, IErr>
+        >;
+        format: Option<C>;
+        formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
+        dtsBinding: Option<D>;
+        bindingType: Option<
+          (
+            a: Expr,
+            b: Ty,
+            c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
+          ) => Option<string>
+        >;
+      }) => p.typeNames,
+      resolvePluginsDefault(pluginsOpt),
+    );
+    return reduce(
       _curry(2, (acc: Map<string, string>, [name, text]: [string, string]) =>
-        _Set_has(name, declared) || _Map_has(name, acc) ? acc : _Map_set(name, text, acc),
+        _Set_has(name, declared) ||
+        _Map_has(name, acc) ||
+        _Array_some(([n, other]: [string, string]) => n === name && other !== text, made)
+          ? acc
+          : _Map_set(name, _Str_contains(" ", text) ? `(${text})` : text, acc),
       ),
       names,
-      _Array_flatMap(
-        (p: {
-          typeNames: [string, string][];
-          name: string;
-          parse: Option<
-            (
-              a: LocTok[],
-              b: number,
-              c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-            ) => Result<Option<[Expr, number]>, PErr>
-          >;
-          inferCall: Option<
-            (
-              a: B,
-              b: Expr[],
-              c: Option<string>,
-              d: St,
-              e: {
-                passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
-                inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
-                inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
-              } & E,
-            ) => Result<Option<[Ty, St]>, IErr>
-          >;
-          format: Option<C>;
-          formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
-          dtsBinding: Option<D>;
-          bindingType: Option<
-            (
-              a: Expr,
-              b: Ty,
-              c: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & F,
-            ) => Option<string>
-          >;
-        }) => p.typeNames,
-        resolvePluginsDefault(pluginsOpt),
-      ),
-    ),
+      made,
+    );
+  },
 );
 export const bindingHooksFor: <B, C, D, E, F>(
   pluginsOpt: Option<
