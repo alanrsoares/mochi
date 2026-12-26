@@ -105,8 +105,8 @@ let join : string -> [Part] -> Option<CanvasElement> = (text, parts) =>
     }
 
 /// Gives a function that draws a text. To paint a part takes some milliseconds, so it paints
-/// each one once, and the digits now: a new score must not make a frame late.
-export let startLetters : () -> string -> Option<CanvasElement> = () => {
+/// each one once, and the parts of `early` now: a new score must not make a frame late.
+export let startLetters : [string] -> string -> Option<CanvasElement> = early => {
   let at : Cell<[Part]> = cell([]);
   let partOf = text => switch Array.find((p: Part) => p.text == text, at.value) {
     | Some(part) => Some(part)
@@ -122,6 +122,6 @@ export let startLetters : () -> string -> Option<CanvasElement> = () => {
       partsOf(text)
         |> Array.flatMap(p => partOf(p) |> Option.mapOr([], one => [one]))
     );
-  ignore(draw("0123456789"));
+  early |> Array.forEach(text => ignore(draw(text)));
   draw
 }

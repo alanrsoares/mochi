@@ -37,7 +37,9 @@ jobs:
           BELT_VERSION: fanout-v0.11.0
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/alanrsoares/belt/$BELT_VERSION/install.sh" | sh -s -- fanout
+          # To a file first: a retry must not add to a script that `sh` already reads.
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install-belt.sh" "https://raw.githubusercontent.com/alanrsoares/belt/$BELT_VERSION/install.sh"
+          sh "$RUNNER_TEMP/install-belt.sh" fanout
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # Content-addressed graph caches. Key patterns match BOOTSTRAP_CACHE_GLOBS

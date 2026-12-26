@@ -29,7 +29,17 @@ import * as Scene from "./scene.mochi"
 import { Camera, Flare, Stage } from "./scene.mochi"
 
 /// The sounds that `sounds.mochi` can play.
-export type Sound = "shot" | "hit" | "pop" | "bigPop" | "hurt" | "treat" | "star" | "wave" | "cleared" | "over"
+export type Sound =
+  | "shot"
+  | "hit"
+  | "pop"
+  | "bigPop"
+  | "hurt"
+  | "treat"
+  | "star"
+  | "wave"
+  | "cleared"
+  | "over"
 
 /// The page around the game.
 export extern type Page

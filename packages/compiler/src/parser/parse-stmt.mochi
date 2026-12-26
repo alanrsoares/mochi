@@ -163,15 +163,16 @@ let parseType = (toks, pos, head: DeclHead) =>
       ),
       end
     ) in
+  // A union and a variant can both start with `|`.
+  let afterBar = tokAt(toks, p3).tok == TBar ? p3 + 1 : p3 in
     tokAt(toks, p3).tok == TLbrace
       ? listTo(TRbrace, parseAliasField, toks, p3 + 1)
         |> Result.map(((fields, p4)) => decl([], Some(fields), None, p4))
-      : startsTypeSynonym(tokAt(toks, p3).tok)
-      ? parseTypeExpr(toks, p3)
+      : startsTypeSynonym(tokAt(toks, afterBar).tok)
+      ? parseTypeExpr(toks, afterBar)
         |> Result.map(((te, p4)) => decl([], None, Some(te), p4))
-      : let afterBar = tokAt(toks, p3).tok == TBar ? p3 + 1 : p3 in
-        toks->ctorsLoop(afterBar, [])
-          |> Result.map(((ctors, p4)) => decl(ctors, None, None, p4))
+      : toks->ctorsLoop(afterBar, [])
+        |> Result.map(((ctors, p4)) => decl(ctors, None, None, p4))
 
 /// Why a convention cannot have the signature `te`, if it cannot.
 let conventionErr = (word, te) => switch word {

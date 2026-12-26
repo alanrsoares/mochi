@@ -9,6 +9,9 @@
 // `WeakMap`. Recomputing it at every group walked each subtree once per
 // enclosing group, and was a third of the printer's time on a large file.
 
+/// The columns of formatted code.
+export let WIDTH = 80
+
 /// `DLine` is a space when its group prints flat and a newline+indent when it
 /// breaks; `soft` prints nothing when flat; `hard` always breaks. `DGroup` asks
 /// "does the flat rendering fit the rest of this line?" and picks a mode.

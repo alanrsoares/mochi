@@ -152,6 +152,7 @@ import {
   TyCon,
   TyFn,
   TyOneOf,
+  TySingleton,
   TyRecord,
   TyVar,
   zonk,
@@ -1742,6 +1743,28 @@ const inferNsField = (
   }
   throw new Error("non-exhaustive match");
 };
+const isStringLit: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TySingleton" && $match.base === "string") {
+    return true;
+  }
+  return false;
+};
+/**
+ * Whether each value of `t` is one of some written strings.
+ */
+const isStringUnion: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members } = $match;
+      return _Array_every(isStringLit, members);
+    }
+    default: {
+      return isStringLit(t);
+    }
+  }
+};
 const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IErr> => {
   const $match = parts;
   if ($match.length === 0) {
@@ -1763,7 +1786,9 @@ const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IEr
       ([t, st1]) =>
         _Result_flatMap(
           (st2) => inferInterpParts(ctx, rest, st2),
-          unifyAt(ctx, t, tString, st1, exprSpan(ex)),
+          isStringUnion(zonk(t, st1))
+            ? (Ok(st1) as Result<St, IErr>)
+            : unifyAt(ctx, t, tString, st1, exprSpan(ex)),
         ),
       inferExpr$(ctx, ex, st),
     );

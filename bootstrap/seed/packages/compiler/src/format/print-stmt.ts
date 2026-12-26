@@ -25,6 +25,7 @@ import {
   _Option_mapOr,
   _Option_match,
   _Str_join,
+  _Str_length,
   _Str_slice,
   _Str_split,
   _Str_startsWith,
@@ -40,7 +41,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { showAliasField, showTypeExpr } from "../ast/show-type-expr";
-import { cat, group, hardline, indent, join, marksIn, txt, verbatim } from "../doc/doc";
+import { cat, group, hardline, indent, join, marksIn, txt, verbatim, WIDTH } from "../doc/doc";
 import { strLit } from "../lexer/str-scan";
 import * as Comments from "./comments";
 import {
@@ -165,11 +166,28 @@ const destructured = (stmts: Stmt[], from: number, tmp: string): string[] => {
   }
 };
 /**
+ * The members of a union. A union in parentheses gives its own members.
+ */
+const membersOf: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyUnion": {
+      const { members } = $match;
+      return _Array_flatMap(membersOf, members);
+    }
+    default: {
+      return [te];
+    }
+  }
+};
+/**
  * What follows `type Name`. A Doc rather than a flat string: a long record
  * alias breaks one field per line, and a comment can print above a constructor.
+ * `head` is the text before it. A union that is too long has one member on each line.
  */
 const typeBodyD = (
   ctx: FmtCtx,
+  head: string,
   ctors: Ctor[],
   alias: Option<AliasField[]>,
   aliasType: Option<TypeExpr>,
@@ -194,7 +212,25 @@ const typeBodyD = (
       Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
       Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
     ];
-    return txt(` = ${showTypeExpr(te)}`);
+    const flat: string = ` = ${showTypeExpr(te)}`;
+    const $match$ = te;
+    if ($match$._tag === "TyUnion") {
+      const { span: sp } = $match$;
+      if (_Str_length(head) + _Str_length(flat) > WIDTH) {
+        return cat([
+          txt(" ="),
+          indent(
+            cat(
+              _Array_flatMap(
+                (m: TypeExpr) => [hardline, txt(`| ${showTypeExpr(Ast.TyUnion([m], sp))}`)],
+                membersOf(te),
+              ),
+            ),
+          ),
+        ]);
+      }
+    }
+    return txt(flat);
   }
   if ($match[0]._tag === "None" && $match[1]._tag === "None") {
     const arms: Doc[] = map(
@@ -239,7 +275,7 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
     return cat([
       ..._Option_mapOr([] as Doc[], (tag: string) => [txt(tag), hardline], tagText(ctors)),
       txt(head),
-      opaque ? txt("") : typeBodyD(ctx, ctors, alias, aliasType),
+      opaque ? txt("") : typeBodyD(ctx, head, ctors, alias, aliasType),
     ]);
   }
   if ($match._tag === "SExtern") {

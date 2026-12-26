@@ -258,40 +258,40 @@ const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, n
                       c: Option<TypeExpr>,
                       d: number,
                     ) => [Stmt, number],
-                  ) => {
-                    if (tokAt(toks, p3).tok._tag === "TLbrace") {
-                      return _Result_map(
-                        ([fields, p4]: [AliasField[], number]) =>
-                          decl(
-                            [] as Ctor[],
-                            Some(fields) as Option<AliasField[]>,
-                            None as Option<TypeExpr>,
-                            p4,
-                          ),
-                        listTo(TRbrace as Tok, parseAliasField, toks, p3 + 1),
-                      );
-                    } else {
-                      if (startsTypeSynonym(tokAt(toks, p3).tok)) {
-                        return _Result_map(
-                          ([te, p4]: [TypeExpr, number]) =>
-                            decl(
-                              [] as Ctor[],
-                              None as Option<AliasField[]>,
-                              Some(te) as Option<TypeExpr>,
-                              p4,
-                            ),
-                          parseTypeExpr(toks, p3),
-                        );
-                      } else {
-                        const afterBar: number = tokAt(toks, p3).tok._tag === "TBar" ? p3 + 1 : p3;
-                        return _Result_map(
-                          ([ctors, p4]: [Ctor[], number]) =>
-                            decl(ctors, None as Option<AliasField[]>, None as Option<TypeExpr>, p4),
-                          ctorsLoop(toks, afterBar, [] as Ctor[]),
-                        );
-                      }
-                    }
-                  })(
+                  ) =>
+                    ((afterBar: number) =>
+                      tokAt(toks, p3).tok._tag === "TLbrace"
+                        ? _Result_map(
+                            ([fields, p4]: [AliasField[], number]) =>
+                              decl(
+                                [] as Ctor[],
+                                Some(fields) as Option<AliasField[]>,
+                                None as Option<TypeExpr>,
+                                p4,
+                              ),
+                            listTo(TRbrace as Tok, parseAliasField, toks, p3 + 1),
+                          )
+                        : startsTypeSynonym(tokAt(toks, afterBar).tok)
+                          ? _Result_map(
+                              ([te, p4]: [TypeExpr, number]) =>
+                                decl(
+                                  [] as Ctor[],
+                                  None as Option<AliasField[]>,
+                                  Some(te) as Option<TypeExpr>,
+                                  p4,
+                                ),
+                              parseTypeExpr(toks, afterBar),
+                            )
+                          : _Result_map(
+                              ([ctors, p4]: [Ctor[], number]) =>
+                                decl(
+                                  ctors,
+                                  None as Option<AliasField[]>,
+                                  None as Option<TypeExpr>,
+                                  p4,
+                                ),
+                              ctorsLoop(toks, afterBar, [] as Ctor[]),
+                            ))(tokAt(toks, p3).tok._tag === "TBar" ? p3 + 1 : p3))(
                     (
                       ctors: Ctor[],
                       alias: Option<AliasField[]>,

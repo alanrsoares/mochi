@@ -11,7 +11,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { children, stmtExprs } from "../ast/walk.mochi"
-import { render } from "../doc/doc.mochi"
+import { render, WIDTH } from "../doc/doc.mochi"
 import { formatHooksFor } from "../extensions/extensions.mochi"
 import { lex, TJsxText } from "../lexer/lexer.mochi"
 import { scanPrologue } from "../lexer/str-scan.mochi"
@@ -20,8 +20,6 @@ import * as Comments from "./comments.mochi"
 import { collectComments, noNotes, trimEnd } from "./comments.mochi"
 import * as Fmt from "./format-api.mochi"
 import { programDoc } from "./print-stmt.mochi"
-
-let WIDTH = 80
 
 /// A comment inside an unparsable region is part of the bytes `SError` re-emits
 /// verbatim; attaching it too would print it twice.

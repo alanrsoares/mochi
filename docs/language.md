@@ -245,7 +245,10 @@ extern setTone : Tone -> () = "./ui.js" "setTone"
 
 Union binds tighter than `->`, so `"a" | "b" -> T` is `("a" | "b") -> T`, and
 `a -> b | c` is `a -> (b | c)`. Parenthesize an arrow that is a union member:
-`(T -> T) | T`. A general `string` does not unify with a literal union.
+`(T -> T) | T`. A general `string` does not unify with a literal union. A `type` can start
+its union with `|`, and the formatter writes a long one that way, with one member on each line.
+A hole of a template string takes a union of strings, such as `"${tone} button"`
+([ADR 0307](adr/0307-a-template-hole-takes-a-string-union.md)).
 
 A literal takes its union from its use, also through a `switch`, a ternary or an array. A union with
 fewer strings fits a larger one as an argument, as the value of a `let` with a type, and as the result
