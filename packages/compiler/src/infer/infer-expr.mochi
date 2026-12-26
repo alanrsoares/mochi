@@ -226,13 +226,21 @@ let labFieldsFrom = (ctx: Env.Ctx, labs, env, vars, st: Types.St) => switch labs
     }
 }
 
-let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch args {
+// `known` has the types that `inferKnown` found, or is empty.
+let inferCallArgs = (ctx: Env.Ctx, fnT, args, known, st: Types.St, callSpan) => switch args {
   | [] => Ok((fnT, st))
-  | [arg, ...rest] => let? (argT, st1) = ctx->inferExpr(arg, st) in
+  | [arg, ...rest] => let (found, others) = switch known {
+      | [t, ...ts] => (t, ts)
+      | [] => (None, [])
+    } in
+    let? (argT, st1) = switch found {
+      | Some(t) => Ok((t, st))
+      | None => ctx->inferExpr(arg, st)
+    } in
       switch resolve(fnT, st1) {
         | TyFn(fromT, toT) => oneWay(argT, fromT, st1)
             ? let? st2 = ctx->fitsAt(argT, fromT, st1, exprSpan(arg)) in
-              ctx->inferCallArgs(toT, rest, st2, callSpan)
+              ctx->inferCallArgs(toT, rest, others, st2, callSpan)
             : let (resultT, st2) = freshVar(st1) in
             let? st3 = ctx->unifyAt(
               tArrow(argT, resultT),
@@ -240,7 +248,7 @@ let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch 
               st2,
               exprSpan(arg)
             ) in
-              ctx->inferCallArgs(resultT, rest, st3, callSpan)
+              ctx->inferCallArgs(resultT, rest, others, st3, callSpan)
         | _ => let (resultT, st2) = freshVar(st1) in
           let? st3 = ctx->unifyAt(
             tArrow(argT, resultT),
@@ -248,7 +256,7 @@ let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch 
             st2,
             exprSpan(arg)
           ) in
-            ctx->inferCallArgs(resultT, rest, st3, callSpan)
+            ctx->inferCallArgs(resultT, rest, others, st3, callSpan)
       }
 }
 
@@ -298,51 +306,86 @@ let inferUnionsFirst = (ctx: Env.Ctx, fnT, args, st: Types.St, err) =>
         |> Result.mapErr(_ => err)
       : Err(err)
 
-let passArgs = (ctx: Env.Ctx, pairs, st: Types.St) => switch pairs {
-  | [] => Ok(st)
-  | [(arg, paramT), ...rest] => let? (argT, st1) = ctx->inferExprAs(
-      arg,
-      paramT,
-      st
-    ) in
-    let? st2 = ctx->passTo(argT, paramT, st1, exprSpan(arg)) in
-      ctx->passArgs(rest, st2)
-}
-
-// A call that failed with `err`, with its lambdas last: in `map(o => o.size, xs)` the
-// type of `xs` says that `size` is optional, so `o` must have that type before the
-// lambda reads it (ADR 0324).
-let inferLambdasLast = (ctx: Env.Ctx, fnT, args, st: Types.St, err) =>
-  let (params, ret) = takeArrows(zonk(fnT, st), Array.length(args)) in
-  let pairs = pairUp(args, params) in
-    Array.length(params) == Array.length(args) && Array.some(isLambda, args)
-      ? ctx->passArgs(
-        Array.filter(((arg, _)) => !isLambda(arg), pairs)
-          ++ Array.filter(((arg, _)) => isLambda(arg), pairs),
-        st
-      )
-        |> Result.map(st1 => (ret, st1))
-        |> Result.mapErr(e => isAtArg(e, args) ? err : e)
-      : Err(err)
-
-// `inferLambdasLast` for `xs |> map(o => o.size)`, which is the call `map(…)(xs)`.
-let inferPipedLast = (ctx: Env.Ctx, fn, args, st: Types.St, err) => switch fn {
-  | Ast.ECall(inner, firstArgs, None, _) when Array.some(isLambda, firstArgs) => let? (innerT, st1) = ctx->inferExpr(
-      inner,
-      st
-    ) in
-    let? (ret, st2) = ctx->inferLambdasLast(
-      innerT,
-      firstArgs ++ args,
-      st1,
-      err
-    ) in
-    let (_, partT) = takeArrows(innerT, Array.length(firstArgs)) in
-      Ok((ret, recordNode(fn, partT, st2)))
-  | _ => Err(err)
-}
-
 let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
+
+let hasLambda = Array.some(isLambda)
+
+// The type of each argument that is not a lambda. A call can try more than one order for
+// its arguments, and an argument that is a call does the same, so each order must read
+// these types and not find them again: a chain of `n` calls would need `3 ^ n` steps.
+let inferKnown = (ctx: Env.Ctx, args, st: Types.St) => switch args {
+  | [] => Ok(([], st))
+  | [arg, ...rest] => let? (found, st1) = isLambda(arg)
+      ? Ok((None, st))
+      : ctx->inferExpr(arg, st) |> Result.map(((t, st1)) => (Some(t), st1)) in
+    let? (others, st2) = ctx->inferKnown(rest, st1) in
+      Ok(([found, ...others], st2))
+}
+
+let passKnown = (ctx: Env.Ctx, pairs, st: Types.St) => switch pairs {
+  | [] => Ok(st)
+  | [((arg, found), paramT), ...rest] => let? (argT, st1) = switch found {
+      | Some(t) => Ok((t, st))
+      | None => ctx->inferExprAs(arg, paramT, st)
+    } in
+    let? st2 = ctx->passTo(argT, paramT, st1, exprSpan(arg)) in
+      ctx->passKnown(rest, st2)
+}
+
+// A call with its lambdas last, when a type has an optional field or a union: in
+// `map(o => o.size, xs)` the type of `xs` says that `size` is optional, so `o` must have
+// that type before the lambda reads it (ADR 0324). `None` is for a call that must take
+// its arguments in their order.
+let inferLambdasLast = (ctx: Env.Ctx, fnT, args, known, st: Types.St) =>
+  let (params, ret) = takeArrows(zonk(fnT, st), Array.length(args)) in
+  let pairs = pairUp(pairUp(args, known), params) in
+  let isLooseAt = (((_, found), paramT)) =>
+    isLoose(paramT) || (found |> Option.exists(t => isLoose(zonk(t, st)))) in
+    Array.length(params) == Array.length(args) && Array.some(isLooseAt, pairs)
+      ? switch ctx->passKnown(Array.filter((((arg, _), _)) => !isLambda(arg), pairs) ++ Array.filter((((arg, _), _)) => isLambda(arg), pairs), st) {
+        | Ok(st1) => Some(Ok((ret, st1)))
+        | Err(e) => isAtArg(e, args) ? None : Some(Err(e))
+      }
+      : None
+
+// The arguments of a call that has a lambda.
+let inferWithLambda = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) =>
+  let? (known, st1) = ctx->inferKnown(args, st) in
+    switch ctx->inferLambdasLast(fnT, args, known, st1) {
+      | Some(done) => done
+      | None => switch ctx->inferCallArgs(fnT, args, known, st1, callSpan) {
+          | Err(e) when isAtArg(e, args) => ctx->inferCallArgs(
+              fnT,
+              args,
+              [],
+              st,
+              callSpan
+            )
+          | done => done
+        }
+    }
+
+// `xs |> map(o => o.size)` is the call `map(…)(xs)`, so `fn` has the lambda.
+let inferPiped = (ctx: Env.Ctx, fn, inner, firstArgs, args, st: Types.St) =>
+  let? (known, st1) = ctx->inferKnown(args, st) in
+  let isLooseArg = found =>
+    found |> Option.exists(t => isLoose(zonk(t, st1))) in
+  let? early = Array.some(isLooseArg, known)
+    ? let? (innerT, st2) = ctx->inferExpr(inner, st1) in
+    let? (firstKnown, st3) = ctx->inferKnown(firstArgs, st2) in
+    let (_, partT) = takeArrows(innerT, Array.length(firstArgs)) in
+      switch ctx->inferLambdasLast(innerT, firstArgs ++ args, firstKnown ++ known, st3) {
+        | Some(done) => done
+            |> Result.map(((ret, st4)) =>
+              Some((ret, recordNode(fn, partT, st4))))
+        | None => Ok(None)
+      }
+    : Ok(None) in
+    switch early {
+      | Some(done) => Ok(done)
+      | None => let? (fnT, st2) = ctx->inferExpr(fn, st1) in
+          ctx->inferCallArgs(fnT, args, known, st2, exprSpan(fn))
+    }
 
 // ADR 0138: `==` / `compare` walk their operands structurally and throw on a
 // lazy `List`. The prelude schemes carry `Eq` / `Ord`, and unification
@@ -440,11 +483,8 @@ let inferAppliedAt = (ctx: Env.Ctx, fn, fnT, args, builtin, st1: Types.St) => sw
         ) in
           Ok((resultT, st3))
     }
-  | _ => let? (resultT, st2) = switch ctx->inferCallArgs(fnT, args, st1, exprSpan(fn)) {
-      | Err(e) when isAtArg(e, args) => switch ctx->inferUnionsFirst(fnT, args, st1, e) {
-          | Err(_) => ctx->inferLambdasLast(fnT, args, st1, e)
-          | done => done
-        }
+  | _ => let? (resultT, st2) = switch hasLambda(args) ? ctx->inferWithLambda(fnT, args, st1, exprSpan(fn)) : ctx->inferCallArgs(fnT, args, [], st1, exprSpan(fn)) {
+      | Err(e) when isAtArg(e, args) => ctx->inferUnionsFirst(fnT, args, st1, e)
       | done => done
     } in
       ctx->checkEqEligible(fn, fnT, st2, builtin)
@@ -452,10 +492,15 @@ let inferAppliedAt = (ctx: Env.Ctx, fn, fnT, args, builtin, st1: Types.St) => sw
 }
 
 let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) =>
-  let? (fnT, st1) = ctx->inferExpr(fn, st) in
-    switch ctx->inferAppliedAt(fn, fnT, args, false, st1) {
-      | Err(e) when isAtArg(e, args) => ctx->inferPipedLast(fn, args, st, e)
-      | done => done
+  let inOrder = () =>
+    let? (fnT, st1) = ctx->inferExpr(fn, st) in
+      ctx->inferAppliedAt(fn, fnT, args, false, st1) in
+    switch fn {
+      | Ast.ECall(inner, firstArgs, None, _) when hasLambda(firstArgs) && args != [] && !hasLambda(args) => switch ctx->inferPiped(fn, inner, firstArgs, args, st) {
+          | Err(e) when isAtArg(e, args) => inOrder()
+          | done => done
+        }
+      | _ => inOrder()
     }
 
 // An operand and its type. `fields` are the ones of a vector.

@@ -24,22 +24,26 @@ message did not say so.
 ## Decision
 
 - A lambda that has a written type gives that type to its parameters before its body is read.
-- When a call fails at one of its arguments, inference tries it a second time: first the arguments
-  that are not lambdas, then each lambda with the parameter types that are now known.
+- In a call with a lambda, the types of the other arguments are found first. When one of them, or a
+  parameter of the function, has an optional field or a union, those arguments are passed first,
+  and then each lambda with the parameter types that are now known.
   `xs |> map(f)` is the call `map(f)(xs)`, and both parts are one call here.
 - In both cases a parameter gets a type only when it is a plain name without a written type, and when
   the known type has an optional field or a union that is more than strings. For any other type
   the order does not matter.
-- If the second try also fails, the message is the first one, except when the new error is inside a
-  lambda. That error is more exact: `o.size + 1` is now an error at `o.size`.
+- When that order fails at an argument, the call takes its arguments in their written order, and the
+  message is from there. An error inside a lambda is reported at once, because it is more exact:
+  `o.size + 1` is now an error at `o.size`.
 
 ## Consequences
 
-- Each program that was correct before is still correct, and has the same types: a call is only tried
-  again when it was an error.
+- Each program that was correct before is still correct: a call that fails with its lambdas last is
+  read in the written order, as before.
 - The emitted code is the same as with a written type on the parameter.
-- A call of a call in a lambda can be read more than twice. The cost grows with the square of the
-  depth, and only for calls that read an optional field.
+- The type of an argument that is not a lambda is found once, and each order reads it. Without this, a
+  chain of `n` piped calls would need `3 ^ n` steps, because each argument is itself such a call.
+- When a lambda and another argument of the same call each have an error inside them, the message is
+  about the other argument. Before, it was about the first one in the text.
 
 ## Not covered
 

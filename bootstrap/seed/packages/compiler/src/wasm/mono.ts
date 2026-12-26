@@ -344,7 +344,7 @@ const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> => {
   const [pfs, ptail] = rowParts(p);
   const [cfs, ctail] = rowParts(c);
   const matched: Option<Subst> = reduce(
-    _curry(2, (acc: Option<Subst>, f: { ty: Ty; label: string; optional: boolean }) =>
+    _curry(2, (acc: Option<Subst>, f: { label: string; ty: Ty; optional: boolean }) =>
       _Option_flatMap(
         (a: Subst) =>
           _Option_flatMap(
@@ -1267,13 +1267,13 @@ const localLetsIn = (
   }
 };
 const pinOf: <A, B>(
-  l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
+  l: { nsp: SpanAt; body: Expr; pre: Expr[]; name: string } & A,
   tys: Map<string, Ty>,
   lets: { rv: Set<number>; tv: Set<number> } & B,
 ) => Option<Subst> = _curry(
   3,
   <A, B>(
-    l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
+    l: { nsp: SpanAt; body: Expr; pre: Expr[]; name: string } & A,
     tys: Map<string, Ty>,
     lets: { rv: Set<number>; tv: Set<number> } & B,
   ) => {
@@ -1348,9 +1348,9 @@ const pinStmt: <A, B, C>(
   entries: TypeAt[],
   cands: ({
     nsp: SpanAt;
-    name: string;
     body: Expr;
     pre: Expr[];
+    name: string;
     sp: { start: number; end: number } & A;
   } & B)[],
   lets: { rv: Set<number>; tv: Set<number> } & C,
@@ -1360,9 +1360,9 @@ const pinStmt: <A, B, C>(
     entries: TypeAt[],
     cands: ({
       nsp: SpanAt;
-      name: string;
       body: Expr;
       pre: Expr[];
+      name: string;
       sp: { start: number; end: number } & A;
     } & B)[],
     lets: { rv: Set<number>; tv: Set<number> } & C,
@@ -1374,9 +1374,9 @@ const pinStmt: <A, B, C>(
           acc: { tys: Map<string, Ty>; failed: SpanAt[] },
           c: {
             nsp: SpanAt;
-            name: string;
             body: Expr;
             pre: Expr[];
+            name: string;
             sp: { start: number; end: number } & A;
           } & B,
         ) => {
@@ -1468,7 +1468,7 @@ const pinLets = (
         acc: { failed: SpanAt[]; tys: Map<string, Ty> },
         w: {
           sp: SpanAt;
-          cands: { nsp: SpanAt; name: string; body: Expr; pre: Expr[]; sp: SpanAt }[];
+          cands: { nsp: SpanAt; body: Expr; pre: Expr[]; name: string; sp: SpanAt }[];
         },
       ) => {
         const lo: number = firstFrom(sorted, w.sp.start);

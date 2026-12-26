@@ -476,16 +476,16 @@ const externBindingsInto: <A>(
 const emitTs: <A, B, C, D, E, F, G, H, I>(
   m: {
     loaded: { stmts: Stmt[]; path: string; src: string } & B;
-    imports: {
-      values: Map<string, A>;
-      named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
-    } & C;
     program: {
       stmts: Stmt[];
       aliases: Map<string, AliasInfo>;
       env: Map<string, Scheme>;
-      types: ({ span: SpanAt; ty: Ty } & D)[];
-      letParams: ({ span: SpanAt; ty: Ty } & E)[];
+      types: ({ span: SpanAt; ty: Ty } & C)[];
+      letParams: ({ span: SpanAt; ty: Ty } & D)[];
+    } & E;
+    imports: {
+      values: Map<string, A>;
+      named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
     } & F;
     keys: Map<string, string[]>;
   } & G,
@@ -498,16 +498,16 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
   <A, B, C, D, E, F, G, H, I>(
     m: {
       loaded: { stmts: Stmt[]; path: string; src: string } & B;
-      imports: {
-        values: Map<string, A>;
-        named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
-      } & C;
       program: {
         stmts: Stmt[];
         aliases: Map<string, AliasInfo>;
         env: Map<string, Scheme>;
-        types: ({ span: SpanAt; ty: Ty } & D)[];
-        letParams: ({ span: SpanAt; ty: Ty } & E)[];
+        types: ({ span: SpanAt; ty: Ty } & C)[];
+        letParams: ({ span: SpanAt; ty: Ty } & D)[];
+      } & E;
+      imports: {
+        values: Map<string, A>;
+        named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
       } & F;
       keys: Map<string, string[]>;
     } & G,

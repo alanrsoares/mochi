@@ -1337,9 +1337,9 @@ const inferJsxCall: <A>(
   restArgs: Expr[],
   st: St,
   api: {
-    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
     inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & A,
 ) => Result<[Ty, St], BoundErr> = _curry(
   5,
@@ -1349,9 +1349,9 @@ const inferJsxCall: <A>(
     restArgs: Expr[],
     st: St,
     api: {
-      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
       inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & A,
   ) =>
     _Result_flatMap(
@@ -1430,9 +1430,9 @@ const inferJsxCallHook: <A, B>(
   origin: Option<string>,
   st: St,
   api: {
-    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
     inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & B,
 ) => Result<Option<[Ty, St]>, BoundErr> = _curry(
   5,
@@ -1442,9 +1442,9 @@ const inferJsxCallHook: <A, B>(
     origin: Option<string>,
     st: St,
     api: {
-      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
       inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & B,
   ) => {
     const $match = origin;

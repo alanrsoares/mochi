@@ -436,9 +436,9 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
  * They have no runtime value, so an import of nothing else has no output.
  */
 export const withoutTypeImports: <A, B, C, D>(
-  m: { imports: { values: Map<string, A> } & B; program: { stmts: Stmt[] } & C } & D,
+  m: { program: { stmts: Stmt[] } & B; imports: { values: Map<string, A> } & C } & D,
 ) => Stmt[] = <A, B, C, D>(
-  m: { imports: { values: Map<string, A> } & B; program: { stmts: Stmt[] } & C } & D,
+  m: { program: { stmts: Stmt[] } & B; imports: { values: Map<string, A> } & C } & D,
 ) =>
   _Array_flatMap((s: Stmt) => {
     const $match = s;

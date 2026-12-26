@@ -8,7 +8,8 @@ import {
   has,
   isFormatted,
   js,
-  typeOf
+  typeOf,
+  valueOf
 } from "./support.mochi"
 
 test("a binding, a parameter and a constructor take one", () => {
@@ -193,6 +194,16 @@ test("a field that the type does not name is an error inside it too", () =>
     "extra field 'c'",
     errorOf("let xs : [{ a?: number, b: number }] = [{ b: 1, c: 2 }]")
   ))
+
+test("a long chain of lambdas without types is read once (ADR 0324)", () =>
+  let chain = wrap =>
+    Array.reduce((inner, _) => wrap(inner), "xs", Array.range(0, 16)) in
+  let piped = chain(e =>
+    "${e} |> Array.filter(o => Option.unwrapOr(1, o.a) > 0)") in
+  let nested = chain(e =>
+    "Array.filter(o => Option.unwrapOr(1, o.a) > 0, ${e})") in
+  let src = "type O = { a?: number, b: number }\nlet xs : [O] = [{ a: 2, b: 1 }]\nlet x = Array.length(${piped}) + Array.length(${nested})" in
+    assertEq(2, valueOf("x", src)))
 
 testEach("an error is about the value, not the parameter", [
   (

@@ -113,12 +113,12 @@ const showRoots: <A>(
   e: Expr,
   tys: Map<string, Ty>,
   all: {
+    bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
     dicts: boolean;
-    bases: Map<string, number>;
   } & A,
 ) => number[] = _curry(
   3,
@@ -126,12 +126,12 @@ const showRoots: <A>(
     e: Expr,
     tys: Map<string, Ty>,
     all: {
+      bases: Map<string, number>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
       dicts: boolean;
-      bases: Map<string, number>;
     } & A,
   ) => {
     const $match = e;
@@ -779,24 +779,24 @@ const showItems = (b: WasmBnd, open: string, item: number[], close: string): num
 export const showTypes: <A, B>(
   items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
   tys: {
+    bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
     dicts: boolean;
-    bases: Map<string, number>;
   } & B,
 ) => number[] = _curry(
   2,
   <A, B>(
     items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
     tys: {
+      bases: Map<string, number>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
       dicts: boolean;
-      bases: Map<string, number>;
     } & B,
   ) =>
     _Array_dedupe(
