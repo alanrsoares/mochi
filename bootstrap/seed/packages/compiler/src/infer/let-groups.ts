@@ -235,7 +235,7 @@ const dropGroupFrom: <A>(group: Stmt[], env: Map<string, A>) => Map<string, A> =
     throw new Error("non-exhaustive match");
   },
 );
-const isCtor: (fn: Expr) => boolean = (fn: Expr) => {
+export const isCtor: (fn: Expr) => boolean = (fn: Expr) => {
   const $match = fn;
   if ($match._tag === "ERef") {
     const { name } = $match;

@@ -493,6 +493,14 @@ let made : [V] = [{ v: Some(less) }]
 let out = (read({ v: Some(less) }), read({ v: none }), read({}), read(fits), made |> map(read))`,
   ),
   inline(
+    "each part of a literal takes the written type (ADR 0325)",
+    `type O = { a?: number, b: number }
+let parts : [O] = [{ b: 1 }, { a: 2, b: 1 }]
+let branch : number -> O = n => n > 1 ? { b: 1 } : switch n { | 1 => { a: 4, b: 1 } | _ => let m = 5 in { a: m, b: 1 } }
+let held : Option<{ os: [O] }> = Some({ os: [{ b: 1 }, { a: 6, b: 1 }] })
+let out = (parts, branch(0), branch(1), branch(2), held)`,
+  ),
+  inline(
     "a lambda returns a record with an optional field",
     `type Item = { label: string, detail?: string }
 let item : string -> number -> Item = (label, n) => { label, detail: show(n) }
