@@ -62,6 +62,8 @@ about the type.
 - The update `{ ...base, items: [...] }` does not pass the type on to its fields.
 - A `let` with a pattern, a `let?`, a `let!` and a `loop` do not pass the type on to their last
   expression.
+- A collection that is a member of a union, `[Opts] | number`, does not pass the type on to its parts. A
+  written type `[Opts]` on the array does.
 - The two sides of an operator have no expected type: `[either, 1] == [1, either]`, where `either` is a
   `number | string`, is still an error.
 
