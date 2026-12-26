@@ -274,6 +274,7 @@ const inferProgram$ = (
       }[];
       ops: Map<string, Scheme>;
       loopStack: Ty[][];
+      finding: boolean;
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
       scopeNames: string[];

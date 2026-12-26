@@ -841,6 +841,7 @@ const initialCtx$ = (
       plugins: plugins,
       ops: ops,
       loopStack: [] as Ty[][],
+      finding: false,
       letOwner: new Map<string, { end: number; start: number }>(),
       localNames: localNames,
       scopeNames: _Set_toArray(localNames),

@@ -135,6 +135,7 @@ import { closeGroup, isCtor, isValue, letGroups, openGroup } from "./let-groups"
 import { mark } from "./marks";
 import {
   emptyVarSets,
+  freeInType,
   generalizeOver,
   heldVars,
   instantiate,
@@ -568,10 +569,8 @@ const partsOf: (e: Expr) => Expr[] = (e: Expr) => {
     const { elements } = $match;
     return elements;
   }
-  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
-    const { fields } = $match as Extract<Expr, { _tag: "ERecord" }> & {
-      spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
-    };
+  if ($match._tag === "ERecord") {
+    const { fields } = $match;
     return map((f: Field) => f.value, fields);
   }
   if ($match._tag === "ECall" && $match.origin._tag === "None") {
@@ -2100,37 +2099,87 @@ const inferUpdate = (
   fields: Field[],
   sp: SpanAt,
   st: St,
-): Result<[Ty, St], IErr> =>
-  _Result_flatMap(
+): Result<[Ty, St], IErr> => {
+  const plain: Result<[Ty, St], IErr> = _Result_flatMap(
     ([row, st1]) =>
       _Result_flatMap(
-        ([baseT, st2]) =>
-          (([tailVar, st3]: [Row, St]) => {
-            const added: string[] = newFields(zonk(baseT, st2), fields);
-            const kept: Row = rowWithout(row, added);
-            return _Result_flatMap(
-              (st4: St) =>
-                Ok(
-                  _tuple(
-                    ((_v) =>
-                      _v[0].length >= 1 && _v[1]._tag === "TyRecord"
-                        ? (([, { row: old }]) => tRecord(rWithTail(old, rowOnly(row, added))))(
-                            _v as [
-                              [string[], Ty][0],
-                              Extract<[string[], Ty][1], { _tag: "TyRecord" }>,
-                            ],
-                          )
-                        : baseT)(_tuple(added, zonk(baseT, st4))),
-                    st4,
-                  ),
-                ) as Result<[Ty, St], IErr>,
-              takePart(ctx, baseT, tRecord(rWithTail(kept, tailVar)), st3, sp),
-            );
-          })(freshRowVar(st2)),
+        ([baseT, st2]) => updateType(ctx, baseT, row, fields, sp, st2),
         inferExpr$(ctx, base, st1),
       ),
     inferRecordRow(ctx, fields, st),
   );
+  const $match = plain;
+  if ($match._tag === "Err") {
+    const { error: e } = $match;
+    if (_Array_some((f: Field) => hasParts(f.value) && canGuide(ctx, f.value, e), fields)) {
+      return inferUpdateAs(ctx, base, fields, RowEmpty as Row, sp, st);
+    }
+  }
+  {
+    const done = $match;
+    return done;
+  }
+};
+const inferUpdateAs = (
+  ctx: Ctx,
+  base: Expr,
+  fields: Field[],
+  want: Row,
+  sp: SpanAt,
+  st: St,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([baseT, st1]) =>
+      ((old: Row) =>
+        _Result_flatMap(
+          ([row, st2]) => updateType(ctx, baseT, row, fields, sp, st2),
+          inferRecordRowAs(ctx, fields, joinRows(want, old), st1),
+        ))(
+        ((_v) => (_v._tag === "TyRecord" ? (({ row }) => row)(_v) : (RowEmpty as Row)))(
+          zonk(baseT, st1),
+        ),
+      ),
+    inferExpr$(ctx, base, st),
+  );
+const joinRows = (row: Row, rest: Row): Row => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label, fieldType: t, optional, rest: more } = $match;
+      return rField(label, t, joinRows(more, rest), optional);
+    }
+    default: {
+      return rest;
+    }
+  }
+};
+const updateType = (
+  ctx: Ctx,
+  baseT: Ty,
+  row: Row,
+  fields: Field[],
+  sp: SpanAt,
+  st2: St,
+): Result<[Ty, St], IErr> => {
+  const [tailVar, st3] = freshRowVar(st2);
+  const added: string[] = newFields(zonk(baseT, st2), fields);
+  const kept: Row = rowWithout(row, added);
+  return _Result_flatMap(
+    (st4: St) =>
+      Ok(
+        _tuple(
+          ((_v) =>
+            _v[0].length >= 1 && _v[1]._tag === "TyRecord"
+              ? (([, { row: old }]) => tRecord(rWithTail(old, rowOnly(row, added))))(
+                  _v as [[string[], Ty][0], Extract<[string[], Ty][1], { _tag: "TyRecord" }>],
+                )
+              : baseT)(_tuple(added, zonk(baseT, st4))),
+          st4,
+        ),
+      ) as Result<[Ty, St], IErr>,
+    takePart(ctx, baseT, tRecord(rWithTail(kept, tailVar)), st3, sp),
+  );
+};
 const newFields = (t: Ty, fields: Field[]): string[] => {
   const $match = t;
   switch ($match._tag) {
@@ -2640,11 +2689,14 @@ const inferMatch = (
       ),
     inferExpr$(ctx, scrutinee, st),
   );
+const notAtPart: IErr = typeErr("internal: not at a part", { start: 0, end: 0 });
 const inferExpr$ = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> =>
-  _Result_flatMap(
-    ([t, st1]) => Ok(_tuple(t, recordNode(e, t, st1))) as Result<[Ty, St], IErr>,
-    inferExprRaw(ctx, e, st),
-  );
+  ctx.finding
+    ? _Result_mapErr((_: IErr) => notAtPart, inferExpr$({ ...ctx, finding: false }, e, st))
+    : _Result_flatMap(
+        ([t, st1]) => Ok(_tuple(t, recordNode(e, t, st1))) as Result<[Ty, St], IErr>,
+        inferExprRaw(ctx, e, st),
+      );
 /**
  * The type of `e` and the state. Records every node's type at its span, so the
  * TypeScript backend can annotate lambda parameters and empty literals
@@ -2671,6 +2723,7 @@ const inferLetIn = (ctx: Ctx, e: Expr, expected: Option<Ty>, st: St): Result<[Ty
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan, annot, value, body, span: _span } = $match;
+      const own: Ctx = { ...ctx, finding: false };
       const $match$ = value;
       switch ($match$._tag) {
         case "ELambda": {
@@ -2686,7 +2739,7 @@ const inferLetIn = (ctx: Ctx, e: Expr, expected: Option<Ty>, st: St): Result<[Ty
               Ast.SLet(g.name, g.ns, g.annot, groupLambda(g), false, None as Option<string>, g.sp),
             group,
           );
-          const [localCtx, localSt, localErrs] = inferGroups$(ctx, letGroups(lets), st, noErrs);
+          const [localCtx, localSt, localErrs] = inferGroups$(own, letGroups(lets), st, noErrs);
           const $match$$ = _Array_get(0, localErrs);
           switch ($match$$._tag) {
             case "Some": {
@@ -2694,7 +2747,7 @@ const inferLetIn = (ctx: Ctx, e: Expr, expected: Option<Ty>, st: St): Result<[Ty
               return Err(firstErr) as Result<[Ty, St], IErr>;
             }
             case "None": {
-              return inferTail(localCtx, tail, expected, localSt);
+              return inferTail({ ...localCtx, finding: ctx.finding }, tail, expected, localSt);
             }
             default: {
               throw new Error("non-exhaustive match");
@@ -2742,7 +2795,7 @@ const inferLetIn = (ctx: Ctx, e: Expr, expected: Option<Ty>, st: St): Result<[Ty
             _Option_match(
               annot,
               () => inferExpr$(ctx, value, st),
-              (te) => inferPinned(ctx, te, value, st),
+              (te) => inferPinned(own, te, value, st),
             ),
           );
         }
@@ -3000,7 +3053,7 @@ const expectParams = (
     ];
     return _Result_flatMap(
       (st1: St) => expectParams(ctx, ts, to, st1, sp),
-      isUnknown(resolve(t, st)) && isLoose(zonk(from, st))
+      isUnknown(resolve(t, st)) && (ctx.finding || isLoose(zonk(from, st)))
         ? unifyAt(ctx, t, from, st, sp)
         : (Ok(st) as Result<St, IErr>),
     );
@@ -3053,34 +3106,67 @@ const resultOf = (t: Ty, arity: number, st: St): Option<Ty> => {
   return length(params) === arity ? (Some(ret) as Option<Ty>) : (None as Option<Ty>);
 };
 const inferBody = (ctx: Ctx, body: Expr, want: Option<Ty>, st: St): Result<[Ty, St], IErr> => {
-  const plain: Result<[Ty, St], IErr> = inferExpr$(ctx, body, st);
-  const $match = want;
-  if ($match._tag === "Some") {
-    const { value: w } = $match;
-    if (isLoose(zonk(w, st)) && hasParts(body)) {
-      const fitted: Result<St, IErr> = _Result_flatMap(
-        ([t, st1]) => fitsValue(ctx, body, t, w, st1, exprSpan(body)),
-        plain,
-      );
-      const $match$ = fitted;
-      if ($match$._tag === "Err") {
-        const { error: e } = $match$;
-        if (canGuide(ctx, body, e)) {
-          return inferExprAs(ctx, body, w, st);
+  if (ctx.finding) {
+    return inferTail(ctx, body, want, st);
+  } else {
+    const plain: Result<[Ty, St], IErr> = inferExpr$(ctx, body, st);
+    const $match = want;
+    if ($match._tag === "Some") {
+      const { value: w } = $match;
+      if (isLoose(zonk(w, st)) && hasParts(body)) {
+        const fitted: Result<St, IErr> = _Result_flatMap(
+          ([t, st1]) => fitsValue(ctx, body, t, w, st1, exprSpan(body)),
+          plain,
+        );
+        const $match$ = fitted;
+        if ($match$._tag === "Err") {
+          const { error: e } = $match$;
+          if (canGuide(ctx, body, e)) {
+            return inferExprAs(ctx, body, w, st);
+          }
         }
+        return plain;
       }
-      return plain;
     }
+    return plain;
   }
-  return plain;
 };
 const inferExprAs = (ctx: Ctx, e: Expr, expected: Ty, st: St): Result<[Ty, St], IErr> =>
-  isLoose(zonk(expected, st))
-    ? _Result_map(
-        ([t, st1]: [Ty, St]) => _tuple(t, recordNode(e, t, st1)),
+  ctx.finding
+    ? _Result_flatMap(
+        ([t, st1]) =>
+          _Result_map(
+            (st2: St) => _tuple(expected, st2),
+            fitsValue(ctx, e, t, expected, st1, exprSpan(e)),
+          ),
         inferPartsAs(ctx, e, resolve(expected, st), st),
       )
-    : inferExpr$(ctx, e, st);
+    : isLoose(zonk(expected, st))
+      ? _Result_map(
+          ([t, st1]: [Ty, St]) => _tuple(t, recordNode(e, t, st1)),
+          inferPartsAs(ctx, e, resolve(expected, st), st),
+        )
+      : inferExpr$(ctx, e, st);
+const isAtPart = (ctx: Ctx, err: IErr, e: Expr, st: St): boolean => {
+  const isWrong: boolean = isAt(err, e) && !usesOpen(ctx, e, st);
+  return isWrong || _Array_some((part: Expr) => isAtPart(ctx, err, part, st), partsOf(e));
+};
+const atPart = (ctx: Ctx, value: Expr, annotT: Ty, annotSp: SpanAt, err: IErr, st: St): IErr => {
+  const vars: VarSets = freeInType(zonk(annotT, st));
+  const isAbout: boolean = err.start === annotSp.start && err.end === annotSp.end;
+  if (isAbout && _Set_size(vars.tv) + _Set_size(vars.rv) === 0) {
+    const $match = inferExprAs({ ...ctx, finding: true }, value, annotT, st);
+    if ($match._tag === "Err") {
+      const { error: found } = $match;
+      if (isAtPart(ctx, found, value, st)) {
+        return found;
+      }
+    }
+    return err;
+  } else {
+    return err;
+  }
+};
 const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IErr> => {
   const $match = _tuple(e, want);
   if ($match[0]._tag === "ELambda") {
@@ -3220,7 +3306,37 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
         );
       }
       default: {
-        return inferExprRaw(ctx, e, st);
+        return inferExpr$(ctx, e, st);
+      }
+    }
+  }
+  if (
+    $match[0]._tag === "ERecord" &&
+    $match[0].spread._tag === "Some" &&
+    $match[1]._tag === "TyRecord"
+  ) {
+    const [
+      {
+        fields,
+        spread: { value: base },
+        span: sp,
+      },
+    ] = $match as [
+      Extract<[Expr, Ty][0], { _tag: "ERecord" }> & {
+        spread: Extract<Extract<[Expr, Ty][0], { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
+      },
+      Extract<[Expr, Ty][1], { _tag: "TyRecord" }>,
+    ];
+    if (!_Array_some((f: Field) => isSwizzle(f.name), fields)) {
+      const $match$ = zonk(want, st);
+      switch ($match$._tag) {
+        case "TyRecord": {
+          const { row } = $match$;
+          return inferUpdateAs(ctx, base, fields, row, sp, st);
+        }
+        default: {
+          return inferExprRaw(ctx, e, st);
+        }
       }
     }
   }
@@ -3235,7 +3351,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
       return inferCtorAs(ctx, e, fn, args, want, st);
     }
   }
-  return inferExprRaw(ctx, e, st);
+  return inferExpr$(ctx, e, st);
 };
 const inferSeqAs = (
   ctx: Ctx,
@@ -3276,7 +3392,7 @@ const inferCtorAs = (
             );
           }
         }
-        return inferExprRaw(ctx, e, st);
+        return inferExpr$(ctx, e, st);
       })(takeArrows(zonk(fnT, st1), length(args))),
     inferExpr$(ctx, fn, st),
   );
@@ -3323,7 +3439,7 @@ const inferPinned = (ctx: Ctx, te: TypeExpr, value: Expr, st: St): Result<[Ty, S
     case "Err": {
       const { error: err } = $match;
       const [annotT, , st1] = lowerAnnot(ctx, te, new Map<string, Ty>(), st);
-      return isWorthPlacing(ctx, value, annotT, err, st1)
+      const placed: Result<[Ty, St], IErr> = isWorthPlacing(ctx, value, annotT, err, st1)
         ? _Result_flatMap(
             ([t, st2]) =>
               _Result_map(
@@ -3333,6 +3449,7 @@ const inferPinned = (ctx: Ctx, te: TypeExpr, value: Expr, st: St): Result<[Ty, S
             inferExprAs(ctx, value, annotT, st1),
           )
         : (Err(err) as Result<[Ty, St], IErr>);
+      return _Result_mapErr((e: IErr) => atPart(ctx, value, annotT, typeSpan(te), e, st1), placed);
     }
     default: {
       const done = $match;
@@ -3511,33 +3628,58 @@ const inferMember = (
     }
     throw new Error("non-exhaustive match");
   };
-  const $match = _tuple(tied(inferExpr$(ctx, value, st0)), written);
-  if ($match[0]._tag === "Err" && $match[1]._tag === "Some") {
-    const [
+  const read: Result<[Ty, St], MemberErr> = ((_v) =>
+    _v[0]._tag === "Err" &&
+    _v[1]._tag === "Some" &&
+    (([
       { error: first },
       {
         value: [annotT],
+      },
+    ]) => isWorthPlacing(ctx, value, annotT, first.err, st0))(
+      _v as [
+        Extract<[Result<[Ty, St], MemberErr>, Option<[Ty, SpanAt]>][0], { _tag: "Err" }>,
+        Extract<[Result<[Ty, St], MemberErr>, Option<[Ty, SpanAt]>][1], { _tag: "Some" }>,
+      ],
+    )
+      ? (([
+          { error: first },
+          {
+            value: [annotT],
+          },
+        ]) =>
+          _Result_mapErr(
+            (second: MemberErr) => ({ err: second.err, st: first.st }),
+            tied(
+              _Result_flatMap(
+                (st1: St) => inferExprAs(ctx, value, annotT, st1),
+                tieFirst(ctx, name, value, annotT, span, st0),
+              ),
+            ),
+          ))(
+          _v as [
+            Extract<[Result<[Ty, St], MemberErr>, Option<[Ty, SpanAt]>][0], { _tag: "Err" }>,
+            Extract<[Result<[Ty, St], MemberErr>, Option<[Ty, SpanAt]>][1], { _tag: "Some" }>,
+          ],
+        )
+      : (([done]) => done)(_v))(_tuple(tied(inferExpr$(ctx, value, st0)), written));
+  const $match = _tuple(read, written);
+  if ($match[0]._tag === "Err" && $match[1]._tag === "Some") {
+    const [
+      { error: last },
+      {
+        value: [annotT, annotSp],
       },
     ] = $match as [
       Extract<[Result<[Ty, St], MemberErr>, Option<[Ty, SpanAt]>][0], { _tag: "Err" }>,
       Extract<[Result<[Ty, St], MemberErr>, Option<[Ty, SpanAt]>][1], { _tag: "Some" }>,
     ];
-    if (isWorthPlacing(ctx, value, annotT, first.err, st0)) {
-      return _Result_mapErr(
-        (second: MemberErr) => ({ err: second.err, st: first.st }),
-        tied(
-          _Result_flatMap(
-            (st1: St) => inferExprAs(ctx, value, annotT, st1),
-            tieFirst(ctx, name, value, annotT, span, st0),
-          ),
-        ),
-      );
-    }
+    return Err({ err: atPart(ctx, value, annotT, annotSp, last.err, st0), st: last.st }) as Result<
+      [Ty, St],
+      MemberErr
+    >;
   }
-  {
-    const [done] = $match;
-    return done;
-  }
+  return read;
 };
 const inferGroupFrom = (
   ctx: Ctx,
