@@ -6,7 +6,8 @@ import {
   play,
   resumeAudio,
   setMasterVolume,
-  Tone
+  Tone,
+  Wind
 } from "@mochi/web/audio"
 import {
   canvasById,
@@ -149,6 +150,18 @@ export let shoot = () =>
         audio,
         2,
         { source: Noise, attack: 0, decay: 1, volume: 1 }
+      );
+      ignore(
+        play(
+          audio,
+          3,
+          {
+            source: Wind({ from: 300, to: 900 }),
+            attack: 0.5,
+            decay: 1,
+            volume: 1
+          }
+        )
       );
       stop();
       () => resumeAudio(audio) |> Task.run

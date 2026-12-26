@@ -513,6 +513,7 @@ const fakeAudio = (resume: () => Promise<void>, state = "suspended"): { calls: u
       };
       createOscillator = () => node("tone");
       createBufferSource = () => node("noise");
+      createBiquadFilter = () => node("band");
       createBuffer = (channels: number, length: number, rate: number) => ({
         copyToChannel: (samples: Float32Array, channel: number) => {
           expect([channels, length, rate, channel]).toEqual([1, 4, 4, 0]);
@@ -552,6 +553,17 @@ test.each(backends)(
       ["gain3", "to", "gain1"],
       ["noise", "start", 12],
       ["noise", "stop", 13],
+      ["gain4.gain", "set", 0, 13],
+      ["gain4.gain", "line", 1, 13.5],
+      ["gain4.gain", "curve", 0.0001, 14.5],
+      ["band", "type", "bandpass"],
+      ["band.frequency", "set", 300, 13],
+      ["band.frequency", "curve", 900, 14.5],
+      ["band", "to", "gain4"],
+      ["noise", "to", "band"],
+      ["gain4", "to", "gain1"],
+      ["noise", "start", 13],
+      ["noise", "stop", 14.5],
       ["noise", "stop"],
     ]);
     expect((await opened.value?.())?._tag).toBe("Ok");

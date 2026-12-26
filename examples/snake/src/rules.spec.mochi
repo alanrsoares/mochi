@@ -70,10 +70,9 @@ test("there is a way around each stone, and none at the start", () => {
   ok(!(Array.range(5, 19) |> Array.some(x => isStone(0, (x, 10)))))
 })
 
-test("steps away from the food count until one goes to it", () => {
-  let away = steps(3, { ...play, food: (0, 10) });
-  assertEq((0, 3), (play.lost, away.lost));
-  assertEq(0, steps(1, { ...away, food: (90, 10) }).lost)
+test("a step away from the food counts, and a step to it does not", () => {
+  let next = food => Rules.isLeaving(steps(1, { ...play, food }));
+  assertEq((true, false), (next((0, 10)), next((90, 10))))
 })
 
 /// The corgi stands below a gate, with room in front of it.

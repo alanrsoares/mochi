@@ -25,8 +25,6 @@ import {
 } from "./rules.mochi"
 import {
   Ate,
-  Away,
-  Back,
   Cue,
   Fading,
   HitSelf,
@@ -48,9 +46,6 @@ export type Page = {
   play: Cue -> ()
 }
 
-/// This many steps away from the dango can be a way around. After them, the game warns.
-export let farAway = 2
-
 /// The first turn also starts the game.
 let turn = (state: State, to: Direction) =>
   let next = changeDir(state, to) in
@@ -62,13 +57,6 @@ let cueOfStatus = (state: State) => switch state.status {
   | Paused => Some(Rest)
   | GameOver => Some(isBlocked(state, nextCell(state)) ? HitStone : HitSelf)
 }
-
-let cueOfWay = (lost, before) =>
-  lost > max(before, farAway)
-    ? Some(Away(lost - farAway))
-    : before > farAway && lost == 0
-    ? Some(Back)
-    : None
 
 let cueOfSpirit = (spirit, before) =>
   spirit > before
@@ -116,9 +104,6 @@ export let createGame = (best: number, garden: number, page: Page) =>
                     ? Some(Turned)
                     : None
                 )),
-              fx.onChange(s =>
-                s.lost.value, (lost, before, _) =>
-                play(cueOfWay(lost, before))),
               fx.onChange(s =>
                 s.spirit.value, (spirit, before, _) =>
                 play(cueOfSpirit(spirit, before))),

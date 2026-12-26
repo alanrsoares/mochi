@@ -27,6 +27,7 @@ import {
   along,
   cover,
   display,
+  gustAt,
   hash,
   noise,
   oval,
@@ -34,9 +35,9 @@ import {
   View
 } from "./light.mochi"
 
-/// `uDim` is from 0 to 1, for a game that waits or is over. `uPull` is the way to the dango, and it
-/// is as long as the warning is strong.
-export type Uniforms = { uView: View, uDim: number, uPull: Vec2 }
+/// `uDim` is from 0 to 1, for a game that waits or is over. `uWind` and `uBlown` are
+/// the wind, as for the other shaders.
+export type Uniforms = { uView: View, uDim: number, uWind: Vec2, uBlown: Vec2 }
 
 type Varyings = { vAt: Vec2 }
 
@@ -106,21 +107,26 @@ let fragment = (u: Uniforms, io: Varyings) =>
     v3(1.22, 1.14, 0.94),
     smoothstep(0.35, 0.68, leaves)
   ) in
-  let away = length(u.uPull) in
-  let far = (p - view.middle) / view.reach - u.uPull * 0.75 in
-  let edge = 1.7 - 0.75 * away in
+  // The wind lays the moss down, so a bright wave goes over it.
+  let away = length(u.uWind) in
+  let gust = gustAt(p, u.uBlown) in
+  let wave = 1 + away * (gust - 0.35) * (0.35 + 0.5 * tips) in
+  let far = (p - view.middle) / view.reach - u.uWind * 0.25 in
+  let edge = 1.7 - 0.25 * away in
   let pool = mix(
-    1.12 + 0.25 * away,
-    0.42 - 0.24 * away,
+    1.12 + 0.10 * away,
+    0.42 - 0.08 * away,
     smoothstep(0.05, edge, dot(far, far))
   ) in
   let cold = mix(
     v3(1, 1, 1),
-    v3(0.62, 0.80, 1.15),
+    v3(0.80, 0.90, 1.06),
     away * smoothstep(0.1, edge, dot(far, far))
   ) in
     Some(
-      display(ground * light * cold * (pool * (1 - 0.45 * u.uDim)))->withW(1)
+      display(
+        ground * light * cold * wave * (pool * (1 - 0.45 * u.uDim))
+      )->withW(1)
     )
 
 let corner = (u: Uniforms, at: VertexAt) =>

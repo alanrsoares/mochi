@@ -41,6 +41,10 @@ extern startAt : Voice -> number -> () = send "start"
 extern stopAt : Voice -> number -> () = send "stop"
 extern stopNow : Voice -> () = send "stop"
 
+extern newFilter : AudioContext -> AudioNode = send "createBiquadFilter"
+extern setFilter : AudioNode -> string -> () = set "type"
+extern bandOf : AudioNode -> AudioParam = get "frequency"
+
 /// The sound of a page. `output` has the master volume, and `noise` is one second of noise.
 export type Audio = {
   context: AudioContext,
@@ -51,10 +55,12 @@ export type Audio = {
 /// The shape of a tone. A `sine` is soft, and a `square` and a `sawtooth` are sharp.
 export type Wave = "sine" | "square" | "sawtooth" | "triangle"
 
-/// What a sound starts from. The pitch of a `Tone` goes from `from` to `to`, in hertz.
+/// What a sound starts from. The pitch of a `Tone` goes from `from` to `to`, in hertz. `Wind` is
+/// noise through a band with a pitch that goes the same way.
 export type Source =
   | Tone({ wave: Wave, from: number, to: number })
   | Noise
+  | Wind({ from: number, to: number })
 
 /// A sound. Its volume rises from 0 to `volume` in `attack` seconds, then falls to 0 in
 /// `decay` seconds. A `volume` of 1 is the loudest that one sound can be.
@@ -101,21 +107,39 @@ export let setMasterVolume : Audio -> number -> () = (audio, volume) =>
 let silence = 0.0001
 let audible = max(1)
 
+/// Goes from one pitch to another.
+let glide = (pitch, from, to, start, end) => {
+  setAt(pitch, audible(from), start);
+  curveTo(pitch, audible(to), end)
+}
+
+let noiseVoice : Audio -> Voice = audio => {
+  let voice = newPlayer(audio.context);
+  setBuffer(voice, audio.noise);
+  setLoop(voice, true);
+  voice
+}
+
 let voiceOf : Audio -> Source -> number -> number -> Voice = (audio, source, start, end) => switch source {
   | Tone({ wave, from, to }) => do {
       let voice = newOscillator(audio.context);
-      let frequency = frequencyOf(voice);
       setWave(voice, wave);
-      setAt(frequency, audible(from), start);
-      curveTo(frequency, audible(to), end);
+      glide(frequencyOf(voice), from, to, start, end);
       voice
     }
-  | Noise => do {
-      let voice = newPlayer(audio.context);
-      setBuffer(voice, audio.noise);
-      setLoop(voice, true);
-      voice
+  | _ => noiseVoice(audio)
+}
+
+/// Where the voice of a source goes in. Wind goes through its band first.
+let entryOf : Audio -> Source -> AudioNode -> number -> number -> AudioNode = (audio, source, gain, start, end) => switch source {
+  | Wind({ from, to }) => do {
+      let filter = newFilter(audio.context);
+      setFilter(filter, "bandpass");
+      glide(bandOf(filter), from, to, start, end);
+      connect(filter, gain);
+      filter
     }
+  | _ => gain
 }
 
 /// Plays an effect `delay` seconds from now. The cleanup stops it, or cancels it before its
@@ -133,7 +157,7 @@ export let play : Audio -> number -> Effect -> () -> () = (audio, delay, effect)
   setAt(volume, 0, start);
   lineTo(volume, effect.volume, top);
   curveTo(volume, silence, end);
-  connect(voice, gain);
+  connect(voice, entryOf(audio, effect.source, gain, start, end));
   connect(gain, audio.output);
   startAt(voice, start);
   stopAt(voice, end);

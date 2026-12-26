@@ -2,7 +2,8 @@
 
 The snake game, and the snake is a corgi. It eats dango in a garden that has no end, and each
 dango makes it one cell longer. It must not run into itself or into a stone. When it goes away from
-the dango, the garden becomes dark, lights fly to the dango, and low knocks warn the player.
+a dango that the screen does not show, a soft wind blows to the dango: the trees lean, leaves and
+white lines fly, and each gust has its sound.
 
 The third dango brings an Inari shrine, and then each fourth one does. When the corgi goes through
 its red gate, it is a fox spirit for about eight seconds: it goes through stones and through its own

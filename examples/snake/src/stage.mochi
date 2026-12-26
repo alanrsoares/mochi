@@ -84,7 +84,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
           write(count, count.value + 1)
         }
     },
-    show: (x, y, reachX, reachY, time, dim, pullX, pullY, spirit, trees, under, points) => {
+    show: (x, y, reachX, reachY, time, dim, wind, blown, spirit, trees, under, points) => {
       change(speed, adapt(performanceNow()));
       resize(gl, canvas, speed.value.quality);
       let uView = {
@@ -99,11 +99,13 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
           uObjects: table.texture,
           uFirst: first,
           uShadow: shadow,
-          uSpirit: spirit
+          uSpirit: spirit,
+          uWind: wind,
+          uBlown: blown
         };
       Webgl.sendTable(gl, table, ceil(count.value / Look.objectsInRow));
       pieces.garden.setUniforms(
-        { uView, uDim: dim, uPull: { x: pullX, y: pullY } }
+        { uView, uDim: dim, uWind: wind, uBlown: blown }
       );
       Webgl.drawQuad(gl);
       pieces.trees.setUniforms(part(0, 1));

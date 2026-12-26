@@ -1,16 +1,19 @@
 /// Reads the table of objects in a vertex shader.
-import { floor, mod, texture, Texture, v2 } from "mochi:gpu"
+import { floor, mod, texture, Texture, v2, Vec2 } from "mochi:gpu"
 import { objectsInRow, tableHeight, tableWidth } from "../look.mochi"
 import { View } from "./light.mochi"
 
 /// `uFirst` is the place in the table of the first object of the layer. `uShadow` is 1 for the
 /// shadow of the layer, and `uSpirit` is 1 for a corgi that is a fox spirit.
+/// `uWind` is the way of the wind, with a length from 0 to 1, and `uBlown` is how far it went.
 export type Uniforms = {
   uView: View,
   uObjects: Texture,
   uFirst: number,
   uShadow: number,
-  uSpirit: number
+  uSpirit: number,
+  uWind: Vec2,
+  uBlown: Vec2
 }
 
 /// The first or the second half of the object `i`.

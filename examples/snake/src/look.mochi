@@ -27,8 +27,8 @@ export let blow = 6
 export let rock = 7
 /// A stone lantern: a number for its moss, and the time for its light.
 export let lantern = 8
-/// A light that flies to the dango: how bright it is.
-export let mote = 9
+/// A ribbon of white lines in the wind: how bright it is, and a number for its shape.
+export let gust = 9
 /// The gate of a shrine: how much of it is there, and the time for its light.
 export let torii = 10
 /// A fox of stone at the gate: how much of it is there, and the side of its tail.
