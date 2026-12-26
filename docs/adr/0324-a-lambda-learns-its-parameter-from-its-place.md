@@ -23,25 +23,26 @@ message did not say so.
 
 ## Decision
 
-- A lambda that has a written type gives that type to its parameters before its body is read.
-- In a call with a lambda, the types of the other arguments are found first. When one of them, or a
-  parameter of the function, has an optional field or a union, those arguments are passed first,
-  and then each lambda with the parameter types that are now known.
-  `xs |> map(f)` is the call `map(f)(xs)`, and both parts are one call here.
-- In both cases a parameter gets a type only when it is a plain name without a written type, and when
-  the known type has an optional field or a union that is more than strings. For any other type
-  the order does not matter.
-- When that order fails at an argument, the call takes its arguments in their written order, and the
-  message is from there. An error inside a lambda is reported at once, because it is more exact:
-  `o.size + 1` is now an error at `o.size`.
+- Inference first reads each program as before. Only after an error, and only when the type of the
+  place has an optional field or a union that is more than strings, it reads the lambda a second time:
+  - The lambda of a binding with a written type gets that type for its parameters.
+  - In a call, the arguments that are not lambdas go first, and then each lambda with the parameter
+    types that are now known. `xs |> map(f)` is the call `map(f)(xs)`, and both parts are one call
+    here.
+- A parameter gets a type only when it is a plain name without a written type.
+- If the second reading also fails, the message is the first one, except when the new error is inside
+  a lambda. That error is more exact: `o.size + 1` is now an error at `o.size`.
 
 ## Consequences
 
-- Each program that was correct before is still correct: a call that fails with its lambdas last is
-  read in the written order, as before.
+- Each program that was correct before is still correct, and has the same types. A lambda may use its
+  parameter as a wider type than the written one: in `let same : Opts -> bool = o => o == wide`,
+  `o` still has the type of `wide`.
 - The emitted code is the same as with a written type on the parameter.
-- The type of an argument that is not a lambda is found once, and each order reads it. Without this, a
-  chain of `n` piped calls would need `3 ^ n` steps, because each argument is itself such a call.
+- The type of an argument that is not a lambda is found once, and each reading uses it. Without this,
+  a chain of `n` piped calls would need `3 ^ n` steps, because each argument is itself such a call.
+- A lambda inside a lambda can be read twice at each level, so ten levels that all read an optional
+  field need about 60 ms.
 - When a lambda and another argument of the same call each have an error inside them, the message is
   about the other argument. Before, it was about the first one in the text.
 
@@ -54,7 +55,7 @@ message did not say so.
 
 ## Alternatives rejected
 
-- **Always read the lambdas of a call last.** It changes which argument an error is about in programs
-  that have nothing to do with optional fields.
+- **Always read the lambdas of a call last, or give the written type first.** A lambda that uses its
+  parameter as a wider type was then an error, and it is correct today.
 - **A read that does not say yet if the field is optional.** The type of `o.size` would be open until
   the record is known. Each type, scheme and message would then have one more kind of variable.

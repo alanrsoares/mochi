@@ -195,6 +195,34 @@ test("a field that the type does not name is an error inside it too", () =>
     errorOf("let xs : [{ a?: number, b: number }] = [{ b: 1, c: 2 }]")
   ))
 
+testEach("a lambda can use its parameter as a wider type than its place (ADR 0324)", [
+  "let f : O -> bool = o => o == w\nlet x = f({ b: 1 })",
+  "let f : [O] -> bool = os => os == [w]\nlet x = f([{ b: 1 }])",
+  "let f : (number | string) -> bool = n => n == m\nlet x = f(1)",
+  "let x = Array.every(o => o == w, xs)",
+  "let x = xs |> Array.every(o => o == w)"
+], src =>
+  assertEq(
+    true,
+    valueOf(
+      "x",
+      "type O = { a?: number, b: number }\ntype W = { a?: number, b: number, c?: number }\nlet less = { b: 1 }\nlet w : W = less\nlet xs : [O] = [less]\nlet m : number | string | bool = 1\n${src}"
+    )
+  ))
+
+testEach("a lambda with an error inside is read again with its type (ADR 0324)", [
+  "xs |> Array.map(o => ({ ...o, a: Option.unwrapOr(0, o.a) + 1 })) |> Array.reduce((n, o) => n + Option.unwrapOr(0, o.a), 0)",
+  "xs |> Array.map(o => Option.unwrapOr(0, o.a) + inc(o)) |> Array.reduce((n, m) => n + m, 0)",
+  "Option.unwrapOr(0, (xs |> Array.reduce((acc, o) => Option.unwrapOr(0, o.a) > Option.unwrapOr(0, acc.a) ? o : acc, first)).a) + 1"
+], call =>
+  assertEq(
+    6,
+    valueOf(
+      "x",
+      "type O = { a?: number, b: number }\nlet less = { b: 1 }\nlet first : O = less\nlet xs : [O] = [{ a: 5, b: 1 }]\nlet inc = (o: O) => o.b\nlet x = ${call}"
+    )
+  ))
+
 test("a long chain of lambdas without types is read once (ADR 0324)", () =>
   let chain = wrap =>
     Array.reduce((inner, _) => wrap(inner), "xs", Array.range(0, 16)) in
