@@ -6,14 +6,13 @@
 /// `u` is the record of uniforms of a piece. Each piece has its own type for it, with
 /// `uWorld: World`. A piece that needs the water also has `uRings: [Vec3; 10]`, with x, the age
 /// in seconds and the strength, and `uPosts: [number; 3]`, the x of each skewer in the water.
+import { noise, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   clamp,
   cos,
   dot,
   exp,
-  floor,
-  fract,
   length,
   max,
   mix,
@@ -42,24 +41,6 @@ export let key = v3(-0.424, 0.707, 0.566)
 export let back = v3(0.52, 0.42, -0.744)
 let keyLight = v3(1, 0.95, 0.88)
 export let backLight = v3(1, 0.62, 0.38)
-
-/// Colours are written as sRGB and mixed as light.
-export let rgb = (r: number, g: number, b: number) => pow(v3(r, g, b), 2.2)
-export let display = (light: Vec3) => pow(max(light, 0), 1 / 2.2)
-
-export let hash = (p: Vec2) =>
-  let q = fract(p * v2(123.34, 456.21)) in
-  let r = q + dot(q, q + 45.32) in fract(r.x * r.y)
-
-export let noise = (p: Vec2) =>
-  let i = floor(p) in
-  let f = fract(p) in
-  let s = f * f * (3 - 2 * f) in
-    mix(
-      mix(hash(i), hash(i + v2(1, 0)), s.x),
-      mix(hash(i + v2(0, 1)), hash(i + v2(1, 1)), s.x),
-      s.y
-    )
 
 export let fbm = (p: Vec2) =>
   loop (i = 0, q = p, amp = 0.5, sum = 0) {

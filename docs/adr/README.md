@@ -341,7 +341,6 @@ What else was on the table and why not.
 | [0307](0307-a-template-hole-takes-a-string-union.md) | A template hole takes a string union | Accepted |
 | [0308](0308-a-re-reduced-store-without-preact.md) | A re-reduced store without Preact | Accepted |
 | [0309](0309-small-gaps-that-the-games-showed.md) | Small gaps that the games showed | Accepted |
-||||||| parent of 99888f37 (feat(bun): bind a server, SQLite and sockets)
 | [0310](0310-bindings-for-a-server-and-a-database.md) | Bindings for a server and a database | Accepted |
 | [0311](0311-typed-queries-as-data.md) | Typed queries, as data that a database or Drizzle can run | Accepted |
 | [0312](0312-drizzle-keeps-the-schema.md) | Drizzle keeps the schema, and Mochi gets its columns from it | Accepted |
@@ -351,6 +350,7 @@ What else was on the table and why not.
 | [0316](0316-a-member-fits-its-union.md) | A member fits its union, and not the reverse | Accepted |
 | [0317](0317-a-store-has-its-tests-and-its-own-intents.md) | A store has its tests and its own intents | Accepted |
 | [0318](0318-wasm-a-value-that-holds-a-member-converts.md) | Wasm: a value that holds a member converts to one that holds its union | Accepted |
+| [0319](0319-a-package-for-what-games-share.md) | A package for what games share | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

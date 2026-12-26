@@ -12,6 +12,10 @@ export extern storedText : string -> Result<Option<string>, HostError> = try nul
 export extern storeText : string -> string -> Result<(), HostError> = try global "localStorage" "setItem"
 export extern forgetText : string -> Result<(), HostError> = try global "localStorage" "removeItem"
 
+/// The number that is kept for a key. It is `None` without a number or without the storage.
+export let storedNumber : string -> Option<number> = key =>
+  storedText(key) |> Result.unwrapOr(None) |> Option.flatMap(Str.toNumber)
+
 extern onWindow : Window -> string -> (StorageEvent -> ()) -> () = send "addEventListener"
 extern offWindow : Window -> string -> (StorageEvent -> ()) -> () = send "removeEventListener"
 extern keyOf : StorageEvent -> Option<string> = nullable get "key"

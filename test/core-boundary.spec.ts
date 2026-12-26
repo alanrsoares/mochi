@@ -63,4 +63,6 @@ test.each(["packages", "scripts", "test", "apps", "examples"])(
       });
     expect(hits).toEqual([]);
   },
+  // It reads every source file, which is slow while the other specs use the disk.
+  60_000,
 );

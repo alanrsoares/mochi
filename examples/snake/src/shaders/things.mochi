@@ -1,4 +1,5 @@
 /// The head, the paws and the tail of the corgi, the dango, and its crumbs.
+import { hash, noise, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   atan,
@@ -29,16 +30,13 @@ import {
   along,
   cover,
   ghostly,
-  hash,
   lightOn,
-  noise,
   nothing,
   onScreen,
   oval,
   over,
   Paint,
   red,
-  rgb,
   sable,
   shown,
   sun,

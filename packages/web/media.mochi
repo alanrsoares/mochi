@@ -16,6 +16,9 @@ extern offQuery : MediaQuery -> string -> (Listener -> ()) -> () = send "removeE
 export let mediaMatches = query =>
   queryOf(self, query) |> Result.map(matches) |> Result.unwrapOr(false)
 
+/// Whether the user asked the system for less motion.
+export let wantsCalm = () => mediaMatches("(prefers-reduced-motion: reduce)")
+
 /// Runs `run` when the answer of a media query changes, until the cleanup runs.
 export let onMediaChange : string -> (() -> ()) -> () -> () = (query, run) => switch queryOf(self, query) {
   | Err(_) => () => ()

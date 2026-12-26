@@ -12,7 +12,7 @@ import {
   preventDefault,
   setTextContent
 } from "@mochi-lang/web/dom"
-import { storedText, storeText } from "@mochi-lang/web/storage"
+import { storedNumber, storeText } from "@mochi-lang/web/storage"
 import { everyFrame, performanceNow } from "@mochi-lang/web/time"
 import { createStage } from "./stage.mochi"
 
@@ -38,11 +38,7 @@ let tickTime = 1000 / 60
 let bestKey = "flappy-mochi-best"
 
 // The browser can refuse the storage, and the game must work without it.
-let readBest = () =>
-  storedText(bestKey)
-    |> Result.unwrapOr(None)
-    |> Option.flatMap(Str.toNumber)
-    |> Option.unwrapOr(0)
+let readBest = () => storedNumber(bestKey) |> Option.unwrapOr(0)
 
 /// Runs the rules for each tick that is due, then draws.
 let nextPage : Game -> number -> Page -> Page = (game, time, page) =>

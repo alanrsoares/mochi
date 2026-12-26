@@ -1,0 +1,30 @@
+import { assertEq, ok, test } from "@mochi-lang/test"
+import { hash, noise } from "../shade.mochi"
+import { qualityFrom } from "../stage.mochi"
+import { v2 } from "mochi:gpu"
+
+/// The quality after `count` frames that take `took` milliseconds each.
+let after = (count, took) =>
+  let quality = qualityFrom(0.5, 0) in
+    loop (i = 1, last = 1) {
+      i > count ? last : recur(i + 1, quality(i * took))
+    }
+
+test("a fast GPU draws all pixels", () => assertEq(after(600, 16), 1))
+
+test("a slow GPU draws fewer pixels, but not in the first second", () => {
+  assertEq(after(59, 40), 1);
+  assertEq(after(60, 40), 0.8)
+})
+
+test("the quality stops below the least", () => {
+  let last = after(2000, 40);
+  ok(last < 0.5);
+  ok(last >= 0.4)
+})
+
+test("noise has the value of its corner, and stays between 0 and 1", () => {
+  assertEq(noise(v2(3, 4)), hash(v2(3, 4)));
+  let n = noise(v2(3.3, 4.7));
+  ok(n >= 0 && n <= 1)
+})

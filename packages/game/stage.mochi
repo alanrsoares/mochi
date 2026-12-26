@@ -1,0 +1,56 @@
+/// A canvas that the GPU draws, for a game that draws every frame.
+import * as Canvas from "@mochi-lang/web/canvas"
+import { cell, write } from "@mochi-lang/web/cell"
+import { onEvent, preventDefault } from "@mochi-lang/web/dom"
+import { reloadPage } from "@mochi-lang/web/location"
+import * as Webgl from "@mochi-lang/web/webgl"
+
+extern type CanvasElement
+extern type Gl
+
+/// A frame that takes more milliseconds is slow.
+let slowFrame = 24
+
+/// Makes a canvas ready for quads and gives its WebGL 2 to `build`, which compiles the shaders.
+/// The error says why the GPU cannot draw.
+export let openStage : CanvasElement -> (Gl -> Result<stage, string>) -> Result<stage, string> = (canvas, build) => switch Webgl.webgl2(canvas) {
+  | None => Err("no WebGL 2")
+  | Some(gl) => do {
+      // A phone can take the GPU away from a page that is in the background.
+      ignore(onEvent(canvas, "webglcontextlost", preventDefault));
+      ignore(onEvent(canvas, "webglcontextrestored", _ => reloadPage()));
+      Webgl.startQuads(gl);
+      build(gl)
+    }
+}
+
+/// The part of the pixels that the GPU can draw, for the time of each frame. It starts at 1 and
+/// goes down while the frames are slow, to about `least`. `start` is the time before the first
+/// frame.
+export let qualityFrom : number -> number -> number -> number = (least, start) => {
+  let at = cell({ frame: 0, quality: 1, last: start, average: 16 });
+  time => {
+    let old = at.value;
+    let average = old.average + (min(
+      time - old.last,
+      100
+    ) - old.average) * 0.04;
+    let next = { ...old, frame: old.frame + 1, last: time, average };
+    write(
+      at,
+      next.frame < 60 || average < slowFrame || old.quality < least
+        ? next
+        : { ...next, quality: old.quality * 0.8, average: 16 }
+    );
+    at.value.quality
+  }
+}
+
+/// Gives the canvas and its WebGL a size in pixels. The same size again costs nothing.
+export let fitStage : Gl -> CanvasElement -> number -> number -> () = (gl, canvas, wide, high) =>
+  Canvas.canvasWidth(canvas) == wide && Canvas.canvasHeight(canvas) == high
+    ? ()
+    : do {
+      Canvas.resizeCanvas(canvas, wide, high);
+      Webgl.viewport(gl, 0, 0, wide, high)
+    }

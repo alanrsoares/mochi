@@ -1,10 +1,9 @@
 /// The GPU under the game: `game.mochi` imports each function of the record that
 /// `createStage` gives.
+import { fitStage, openStage, qualityFrom } from "@mochi-lang/game/stage"
 import * as Canvas from "@mochi-lang/web/canvas"
-import { Cell, cell, change, write } from "@mochi-lang/web/cell"
-import { onEvent, preventDefault } from "@mochi-lang/web/dom"
-import { reloadPage } from "@mochi-lang/web/location"
-import { mediaMatches } from "@mochi-lang/web/media"
+import { Cell, cell, change } from "@mochi-lang/web/cell"
+import { wantsCalm } from "@mochi-lang/web/media"
 import { performanceNow } from "@mochi-lang/web/time"
 import * as Webgl from "@mochi-lang/web/webgl"
 import { ShaderProgram } from "@mochi-lang/web/webgl"
@@ -35,8 +34,6 @@ let water = 560
 let postCount = 3
 let nowhere = -9999
 let maxPixelsHigh = 1280
-/// A frame that takes more milliseconds is slow.
-let slowFrame = 24
 /// How far the nose of the rocket points above the back of Mochi, as the camera sees it.
 let rocketTilt = 0.25
 let maxLetters = 24
@@ -56,8 +53,7 @@ type Pieces = {
 type Letters = { text: string, texture: Texture, width: number, height: number }
 
 /// What the stage knows between two calls. `nextRings` and `nextPosts` wait for the next
-/// scene, and `pose` has the joints of Mochi. `quality` is the part of the pixels that the GPU
-/// can draw.
+/// scene, and `pose` has the joints of Mochi.
 type Now = {
   nextRings: [Point],
   nextPosts: [number],
@@ -65,10 +61,6 @@ type Now = {
   rings: [Point],
   posts: [number],
   pose: Dict<number>,
-  frame: number,
-  quality: number,
-  last: number,
-  average: number,
   letters: [Letters]
 }
 
@@ -84,30 +76,13 @@ let compileAll : Gl -> Result<Pieces, string> = gl =>
   let? flakes = Webgl.shaderProgram(gl, Flakes.vertex, Flakes.flakes) in
     Ok({ scene, mochi, skewer, gate, lantern, star, flame, label, flakes })
 
-/// Fewer pixels for a GPU that cannot keep up.
-let adapt : number -> Now -> Now = (time, now) =>
-  let average = now.average + (min(
-    time - now.last,
-    100
-  ) - now.average) * 0.04 in
-  let next = { ...now, frame: now.frame + 1, last: time, average } in
-    next.frame < 60 || average < slowFrame || now.quality < 0.4
-      ? next
-      : { ...next, quality: now.quality * 0.8, average: 16 }
-
 let resize : Gl -> CanvasElement -> number -> () = (gl, canvas, quality) =>
   let shown = min(
     Canvas.shownHeight(canvas) * Canvas.pixelRatio(),
     maxPixelsHigh
   ) in
   let high = max(round(shown * quality), 320) in
-  let wide = round(high * width / height) in
-    Canvas.canvasHeight(canvas) == high
-      ? ()
-      : do {
-        Canvas.resizeCanvas(canvas, wide, high);
-        Webgl.viewport(gl, 0, 0, wide, high)
-      }
+  let wide = round(high * width / height) in fitStage(gl, canvas, wide, high)
 
 let stageOf = (gl, canvas, pieces: Pieces) => {
   let at : Cell<Now> = cell(
@@ -118,13 +93,10 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       rings: [],
       posts: [],
       pose: Dict.empty,
-      frame: 0,
-      quality: 1,
-      last: performanceNow(),
-      average: 16,
       letters: []
     }
   );
+  let quality = qualityFrom(0.4, performanceNow());
   /// The uniforms of each piece that the water shows.
   let sea = () =>
     { uWorld: at.value.world, uRings: at.value.rings, uPosts: at.value.posts };
@@ -203,8 +175,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
       change(at, now => { ...now, nextPosts: Array.append(x, now.nextPosts) }),
     scene: travel => {
       let time = performanceNow();
-      change(at, now => adapt(time, now));
-      resize(gl, canvas, at.value.quality);
+      resize(gl, canvas, quality(time));
       change(at, now =>
         {
           ...now,
@@ -316,10 +287,7 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
         }
       ),
     splash: (x, age) => drawFlakes(46, 1, { x, y: age / 60 }),
-    petals: () =>
-      mediaMatches("(prefers-reduced-motion: reduce)")
-        ? ()
-        : drawFlakes(34, 0, { x: 0, y: 0 }),
+    petals: () => wantsCalm() ? () : drawFlakes(34, 0, { x: 0, y: 0 }),
     label: (text, x, y, size, wave) =>
       lettersOf(text)
         |> Option.mapOr((), (l: Letters) => {
@@ -341,13 +309,6 @@ let stageOf = (gl, canvas, pieces: Pieces) => {
 }
 
 /// The stage on a canvas. The error says why the GPU cannot draw it.
-export let createStage = canvas => switch Webgl.webgl2(canvas) {
-  | None => Err("no WebGL 2")
-  | Some(gl) => do {
-      // A phone can take the GPU away from a page that is in the background.
-      ignore(onEvent(canvas, "webglcontextlost", preventDefault));
-      ignore(onEvent(canvas, "webglcontextrestored", _ => reloadPage()));
-      Webgl.startQuads(gl);
-      compileAll(gl) |> Result.map(pieces => stageOf(gl, canvas, pieces))
-    }
-}
+export let createStage = canvas =>
+  openStage(canvas, gl =>
+    compileAll(gl) |> Result.map(pieces => stageOf(gl, canvas, pieces)))

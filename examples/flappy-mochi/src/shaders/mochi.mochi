@@ -1,4 +1,5 @@
 /// Mochi, the corgi with a rocket. The model looks along +x, with y up.
+import { noise, rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   atan,
@@ -25,7 +26,7 @@ import {
 import { capsule, carve, corner, ellipsoid, join } from "./shapes.mochi"
 import { quad, Varyings } from "./quad.mochi"
 import { sculpt } from "./solid.mochi"
-import { noise, rgb, shade, Spot, tau, turn, World } from "./world.mochi"
+import { shade, Spot, tau, turn, World } from "./world.mochi"
 
 /// `game.mochi` gives the pose, one number for each joint:
 ///

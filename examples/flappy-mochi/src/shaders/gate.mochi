@@ -1,4 +1,5 @@
 /// A gate that stands in the lake, far behind the course.
+import { rgb } from "@mochi-lang/game/shade"
 import {
   abs,
   min,
@@ -14,7 +15,7 @@ import {
 import { quad, Varyings } from "./quad.mochi"
 import { sculpt } from "./solid.mochi"
 import { block, capsule } from "./shapes.mochi"
-import { rgb, shade, skyGlow, Spot, World } from "./world.mochi"
+import { shade, skyGlow, Spot, World } from "./world.mochi"
 
 export type Uniforms = {
   uWorld: World,
