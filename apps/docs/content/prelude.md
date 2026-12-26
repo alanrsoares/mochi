@@ -22,6 +22,10 @@ round Rounds to the nearest whole number. `2.5` goes to `3`.
 square A number times itself.
 sqrt The square root.
 hypot The length of the long side of a right triangle.
+sin The sine of an angle in radians.
+cos The cosine of an angle in radians.
+atan The angle of a point in radians. `atan(y, x)` takes `y` first.
+exp The number e to the power of the number.
 pi 3.14159…
 lt True if the first number is less than the second.
 lte True if the first number is less than or equal to the second.

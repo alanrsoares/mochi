@@ -975,7 +975,21 @@ let callVectors = (name, args, mark: [string], cx, st) =>
 
 // The functions of the prelude that GLSL has with the same meaning.
 let sameInGlsl = Set.fromArray(
-  ["abs", "floor", "ceil", "sqrt", "pow", "min", "max", "sign", "mod"]
+  [
+    "abs",
+    "floor",
+    "ceil",
+    "sqrt",
+    "sin",
+    "cos",
+    "atan",
+    "exp",
+    "pow",
+    "min",
+    "max",
+    "sign",
+    "mod"
+  ]
 )
 let operators = Set.fromArray(
   [

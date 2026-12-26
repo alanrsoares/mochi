@@ -185,6 +185,13 @@ export const hypot: { (a: number): (b: number) => number; (a: number, b: number)
   2,
   (a: any, b: any) => Math.hypot(a, b),
 );
+export const sin: (a: number) => number = (x: any) => Math.sin(x);
+export const cos: (a: number) => number = (x: any) => Math.cos(x);
+export const atan: { (a: number): (b: number) => number; (a: number, b: number): number } = _curry(
+  2,
+  (y: any, x: any) => Math.atan2(y, x),
+);
+export const exp: (a: number) => number = (x: any) => Math.exp(x);
 export const pi: number = Math.PI;
 export const concat: { <A>(a: A): (b: A) => A; <A>(a: A, b: A): A } = _curry(2, (a: any, b: any) =>
   typeof a === "string" ? a + b : Array.isArray(a) ? a.concat(b) : _List_concat(a, b),

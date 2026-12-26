@@ -187,3 +187,75 @@ checkTimeout(15000, "each destructured name binds the matching field value", pai
         )
       | None => assertEq("a field", "none")
     })
+
+// ADR 0309.
+testEach("a tuple pattern can have patterns in it", [
+  ("(((x, (y, z))) => x + y * z)((1, (2, 3)))", 7),
+  ("(((p, (q, { r })), k) => p + q + r + k)((1, (2, { r: 3 })), 4)", 10),
+  ("(((_, _), (_, a)) => a)((1, 2), (3, 4))", 4),
+  ("let ((m, n), o) = ((1, 2), 3) in m + n + o", 6),
+  ("do { let ((m, n), o) = ((1, 2), 3); let d = m * 10; d + n + o }", 15),
+  (
+    "switch (let? (a, (b, c)) = Ok((1, (2, 3))) in Ok(a + b + c)) { | Ok(n) => n | Err(_) => 0 }",
+    6
+  )
+], ((src, want)) => assertEq(want, valueOf("out", "let out = ${src}")))
+
+testEach(
+  "the formatter keeps a pattern in a tuple",
+  [
+    "let f = ((x, (y, z))) => x + y\n",
+    "let f = (((x, y), { z }), k) => x + k\n",
+    "let f = ((x, (y, z)): (number, (number, number))) => x + y\n",
+    "let f = v => let ((m, n), o) = v in m + n + o\n",
+    "let f = v => {\n  let ((m, n), o) = v;\n  let d = m;\n  d + n + o\n}\n",
+    "let f = v => let? (a, (b, c)) = v in Ok(a + b + c)\n"
+  ],
+  isFormatted
+)
+
+test("the names in an inner pattern have types", () => {
+  has("(number, number)", typeOf("g", "let g = ((a, (b, c))) => b + c"));
+  has(
+    "cannot unify",
+    errorOf("let f = ((a, (b, c))) => b + c\nlet r = f((1, 2))")
+  )
+})
+
+test("the source cannot write the hidden name of an inner pattern", () => {
+  assertEq(
+    99,
+    valueOf(
+      "out",
+      "let $a$b = 99\nlet f = (((a, b), c)) => $a$b\nlet out = f(((1, 2), 0))"
+    )
+  );
+  assertEq(
+    0,
+    valueOf("out", "let out = ((((_, _), (_, _))) => 0)(((1, 2), (3, 4)))")
+  );
+  // A pattern alone in parentheses is that pattern.
+  assertEq(3, valueOf("out", "let out = (((((a, b)))) => a + b)((1, 2))"))
+})
+
+test("the formatter keeps a let of a name that starts with a dollar sign", () =>
+  isFormatted("let f = $pair => let (a, b) = $pair in a + b\n"))
+
+testEach("two equal names in patterns are an error", [
+  "let f = (((a, b), a)) => a",
+  "let f = ((a, (a, b))) => a",
+  "let f = (((a, b), (c, a))) => a",
+  "let f = (((a, b), c), a) => a",
+  "let f = v => let ((a, b), a) = v in a",
+  "let f = v => let? ((a, b), a) = v in Ok(a)"
+], src => has("duplicate parameter 'a'", errorOf(src)))
+
+testEach("an error says what to write instead", [
+  ("let [a, b] = [1]", "write `switch xs"),
+  (
+    "let f = ((x, (y, z): (a, a)), w: a) => y",
+    "write the type after the whole pattern"
+  ),
+  ("let f = x => let [a] = x in a", "write `switch xs"),
+  ("import { a as b } from \"./m.mochi\"", "then `M.a`")
+], ((src, want)) => has(want, errorOf(src)))

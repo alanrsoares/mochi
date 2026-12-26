@@ -133,6 +133,66 @@ const _builtins = {
       }
     }
   },
+  "sin": {
+    "_tag": "TyFn",
+    "from": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    },
+    "to": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    }
+  },
+  "cos": {
+    "_tag": "TyFn",
+    "from": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    },
+    "to": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    }
+  },
+  "atan": {
+    "_tag": "TyFn",
+    "from": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    },
+    "to": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyCon",
+        "name": "number",
+        "args": []
+      },
+      "to": {
+        "_tag": "TyCon",
+        "name": "number",
+        "args": []
+      }
+    }
+  },
+  "exp": {
+    "_tag": "TyFn",
+    "from": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    },
+    "to": {
+      "_tag": "TyCon",
+      "name": "number",
+      "args": []
+    }
+  },
   "pi": {
     "_tag": "TyCon",
     "name": "number",
@@ -5026,6 +5086,11 @@ const _preludeJsDefs = {
   "sqrt": "const sqrt = (x) => Math.sqrt(x);",
   "hypot$": "const hypot$ = (a, b) => Math.hypot(a, b);",
   "hypot": "const hypot = _curry(2, hypot$);",
+  "sin": "const sin = (x) => Math.sin(x);",
+  "cos": "const cos = (x) => Math.cos(x);",
+  "atan$": "const atan$ = (y, x) => Math.atan2(y, x);",
+  "atan": "const atan = _curry(2, atan$);",
+  "exp": "const exp = (x) => Math.exp(x);",
   "pi": "const pi = Math.PI;",
   "concat$": "const concat$ = (a, b) => typeof a === \"string\" ? a + b : Array.isArray(a) ? a.concat(b) : _List_concat(a, b);",
   "concat": "const concat = _curry(2, concat$);",
@@ -5358,6 +5423,22 @@ const _runtimeDeps = {
   "hypot": [
     "_curry",
     "hypot$"
+  ],
+  "sin": [
+    "Math"
+  ],
+  "cos": [
+    "Math"
+  ],
+  "atan$": [
+    "Math"
+  ],
+  "atan": [
+    "_curry",
+    "atan$"
+  ],
+  "exp": [
+    "Math"
   ],
   "pi": [
     "Math"

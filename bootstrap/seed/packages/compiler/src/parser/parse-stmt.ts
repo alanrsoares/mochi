@@ -25,6 +25,7 @@ import {
   _curry,
   _keyOf,
   _tuple,
+  eq,
   filter,
   length,
   lt,
@@ -42,6 +43,7 @@ import {
   errAt,
   expectTok,
   expectId,
+  expectLetName,
   expectStr,
   expectWord,
   listTo,
@@ -588,7 +590,7 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                       >,
                     parseFrom(toks, p2),
                   ),
-                listTo(TRbrace as Tok, expectId, toks, p1),
+                listTo(TRbrace as Tok, importedName, toks, p1),
               ),
             expectTok(TLbrace as Tok, toks, p),
           );
@@ -598,6 +600,20 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
     expectTok(TImport as Tok, toks, pos),
   );
 };
+const importedName: _Curry<[toks: LocTok[], pos: number], Result<[Name, number], PErr>> = _curry(
+  2,
+  (toks: LocTok[], pos: number) =>
+    _Result_flatMap(
+      ([name, p]) =>
+        eq(tokAt(toks, p).tok, TId("as"))
+          ? (errAt(
+              `an import keeps its name: write \`import * as M from …\`, then \`M.${name.name}\``,
+              tokAt(toks, p),
+            ) as Result<[Name, number], PErr>)
+          : (Ok(_tuple(name, p)) as Result<[Name, number], PErr>),
+      expectId(toks, pos),
+    ),
+);
 const parseFrom = (toks: LocTok[], pos: number): Result<[string, number], PErr> =>
   _Result_flatMap((p) => expectStr(toks, p), expectWord("from", "in import", toks, pos));
 const parseRecordDestructure = (
@@ -709,7 +725,7 @@ const parseLet = (
                   ),
                 parseAnnot(toks, p1),
               ),
-            expectId(toks, p),
+            expectLetName(toks, p),
           ),
     expectTok(TLet as Tok, toks, pos),
   );

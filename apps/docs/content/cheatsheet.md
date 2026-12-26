@@ -62,6 +62,7 @@ let lazy = @{1, 2, 3}
 let pair = (1, "one")
 let swap = ((a, b)) => (b, a)
 let b = swap(pair) // => ("one", 1)
+let sum = ((a, (b, c))) => a + b + c
 ```
 
 ## Records

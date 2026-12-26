@@ -33,25 +33,48 @@ import {
   _Array_append,
   _Array_flatMap,
   _Array_get,
+  _Array_head,
   _Array_prepend,
   _Array_some,
   _Array_take,
+  _Map_get,
+  _Map_set,
+  _Map_size,
   _Option_exists,
   _Option_isNone,
   _Option_isSome,
   _Option_map,
   _Option_unwrapOr,
+  _PMap,
+  _P_MIN,
+  _Str_join,
   _Str_startsWith,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
   _tuple,
   eq,
   length,
+  map,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../ast/operators";
-import { patternLet } from "../ast/names";
+import { innerPattern, patternLet } from "../ast/names";
 import * as Operators from "../ast/operators";
 import { exprSpan, restOfBlock } from "../ast/spans";
 import { calleeArity, isPrelude, preludeArity } from "./arity";
@@ -129,6 +152,92 @@ export const unspan: (p: LamParam) => LamParam = (p: LamParam) => {
         continue;
       }
       return p;
+    }
+  }
+};
+/**
+ * The parser takes a pattern in a tuple apart in the body (ADR 0309). This puts each
+ * one back in its place, as text, and gives the body as it was written.
+ */
+const rejoin = (params: LamParam[], body: Expr): [LamParam[], Expr] => {
+  const [inner, rest] = innerPatterns(body, new Map<string, LamParam>());
+  return _Map_size(inner) === 0
+    ? _tuple(params, body)
+    : _tuple(
+        map((p: LamParam) => inPlace(inner, p), params),
+        rest,
+      );
+};
+const innerPatterns = (body: Expr, found: Map<string, LamParam>): [Map<string, LamParam>, Expr] => {
+  const $match = innerPattern(body);
+  if ($match._tag === "Some") {
+    const {
+      value: [name, p, rest],
+    } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
+    return innerPatterns(rest, _Map_set(name, p, found));
+  }
+  return _tuple(found, body);
+};
+const inPlace = (inner: Map<string, LamParam>, p: LamParam): LamParam => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPSpanned": {
+      const { param: shape, nameSpans: spans } = $match;
+      return Ast.LPSpanned(inPlace(inner, shape), spans);
+    }
+    case "LPTuple": {
+      const { names, annot } = $match;
+      return Ast.LPTuple(
+        map((n: string) => nameText(inner, n), names),
+        annot,
+      );
+    }
+    default: {
+      return p;
+    }
+  }
+};
+const nameText = (inner: Map<string, LamParam>, name: string): string => {
+  const $match = _Map_get(name, inner);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: p } = $match;
+      return patternText(inPlace(inner, p));
+    }
+    case "None": {
+      return name;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const patternText: (p: LamParam) => string = (p: LamParam) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: shape } = $loopMatch;
+        p = shape;
+        continue;
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return `(${_Str_join(", ", names)})`;
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields: names } = $loopMatch;
+        return `{ ${_Str_join(", ", names)} }`;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return name;
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name } = $loopMatch;
+        return name;
+      }
+      throw new Error("non-exhaustive match");
     }
   }
 };
@@ -561,7 +670,8 @@ const callSurface = (
     const {
       value: [param, value, body],
     } = $match as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>;
-    return SfLet(LhPattern(param), value, body);
+    const [params, rest] = rejoin([param], body);
+    return SfLet(LhPattern(_Option_unwrapOr(param, _Array_head(params))), value, rest);
   }
   if ($match._tag === "None") {
     const $match$ = infixOf(names, fn, args, origin);
@@ -608,7 +718,8 @@ const lambdaSurface = (names: FmtNames, e: Expr, params: LamParam[], body: Expr)
     case "None": {
       const $match$ = composeStages(e, [] as Expr[]);
       if ($match$[1].length === 0) {
-        return SfLambda(params, body);
+        const [shown, rest] = rejoin(params, body);
+        return SfLambda(shown, rest);
       }
       {
         const [first, rest] = $match$;
@@ -672,7 +783,8 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   }
   if ($match._tag === "ELetBind") {
     const { param, monad, value, body } = $match;
-    return SfLet(LhBind(monad, param), value, body);
+    const [params, rest] = rejoin([param], body);
+    return SfLet(LhBind(monad, _Option_unwrapOr(param, _Array_head(params))), value, rest);
   }
   if ($match._tag === "ETernary") {
     const { cond, thenE, elseE } = $match;

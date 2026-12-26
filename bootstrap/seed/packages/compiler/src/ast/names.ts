@@ -31,6 +31,8 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Str_join,
+  _Str_startsWith,
   _curry,
   _done,
   _eqHash,
@@ -58,6 +60,7 @@ import {
   add,
   concat,
   filter,
+  length,
   map,
   reduce,
   show,
@@ -141,6 +144,58 @@ export const patternLet: (e: Expr) => Option<[LamParam, Expr, Expr]> = (e: Expr)
       : (None as Option<[LamParam, Expr, Expr]>);
   }
   return None as Option<[LamParam, Expr, Expr]>;
+};
+const innerMark: string = "$·";
+/**
+ * The name that holds the value of a pattern in a tuple (ADR 0309), from the names in the
+ * pattern and its place in the source. Two patterns with no names have different places.
+ */
+export const innerName: <A>(names: string[], start: A) => string = _curry(
+  2,
+  <A>(names: string[], start: A) => {
+    const known: string[] = filter((name: string) => name !== "_", names);
+    return concat(innerMark, length(known) === 0 ? show(start) : _Str_join("·", known));
+  },
+);
+/**
+ * A pattern that the parser took out of a tuple: `(name, pattern, body)`.
+ */
+export const innerPattern: (e: Expr) => Option<[string, LamParam, Expr]> = (e: Expr) => {
+  const $match = patternLet(e);
+  if ($match._tag === "Some" && $match.value[1]._tag === "ERef") {
+    const {
+      value: [p, { name }, body],
+    } = $match as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }> & {
+      value: [
+        Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][0],
+        Extract<
+          Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][1],
+          { _tag: "ERef" }
+        >,
+        Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][2],
+      ];
+    };
+    if (_Str_startsWith(innerMark, name)) {
+      return Some(_tuple(name, p, body)) as Option<[string, LamParam, Expr]>;
+    }
+  }
+  return None as Option<[string, LamParam, Expr]>;
+};
+/**
+ * The patterns that the parser took out of the parameters of a lambda with this body.
+ */
+export const innerParams: (body: Expr) => LamParam[] = (body: Expr) => {
+  const $match = innerPattern(body);
+  if ($match._tag === "Some") {
+    const {
+      value: [, p, rest],
+    } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
+    return [p, ...innerParams(rest)];
+  }
+  if ($match._tag === "None") {
+    return [] as LamParam[];
+  }
+  throw new Error("non-exhaustive match");
 };
 /**
  * Does `p` take its value apart?

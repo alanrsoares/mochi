@@ -135,6 +135,15 @@ export let expectTok = (t, toks, pos) =>
       ? Ok(pos + 1)
       : errAt("expected ${tokName(t)}, got ${tokName(lt.tok)}", lt)
 
+/// The name after `let`. An array can be shorter than a pattern, so none fits here.
+export let expectLetName = (toks, pos) =>
+  tokAt(toks, pos).tok == TLbracket
+    ? errAt(
+      "an array can have another length, so `let` takes no array pattern: write `switch xs { | [a, b] => … | _ => … }`",
+      tokAt(toks, pos)
+    )
+    : expectId(toks, pos)
+
 export let expectId = (toks, pos) =>
   let lt = toks->tokAt(pos) in
     switch lt.tok {

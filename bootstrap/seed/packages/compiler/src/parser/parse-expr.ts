@@ -39,6 +39,8 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_concat,
+  _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Option_isSome,
@@ -66,8 +68,9 @@ import {
   operatorOf,
   PIPE_PREC,
 } from "../ast/operators";
+import { innerName, paramBinds } from "../ast/names";
 import { exprSpan, patSpan, restOfBlock } from "../ast/spans";
-import { labelOf } from "../ast/walk";
+import { annotOf, labelOf } from "../ast/walk";
 import { runParseHooks } from "../extensions/extensions";
 import {
   tokName,
@@ -78,6 +81,7 @@ import {
   errAt,
   expectTok,
   expectId,
+  expectLetName,
   keywordText,
   expectLabel,
   expectWord,
@@ -194,7 +198,13 @@ const looksLikeLambda = (toks: LocTok[], pos: number): boolean => {
     }
   }
 };
-const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PErr> => {
+const parseParam = (
+  toks: LocTok[],
+  pos: number,
+): Result<
+  [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
+  PErr
+> => {
   const $match = tokAt(toks, pos).tok;
   switch ($match._tag) {
     case "TLbrace": {
@@ -204,16 +214,25 @@ const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PEr
             ([annot, p2]) =>
               Ok(
                 _tuple(
-                  Ast.LPSpanned(
-                    Ast.LPRecord(
-                      map((f: Name) => f.name, fields),
-                      annot,
+                  {
+                    param: Ast.LPSpanned(
+                      Ast.LPRecord(
+                        map((f: Name) => f.name, fields),
+                        annot,
+                      ),
+                      map((f: Name) => f.span, fields),
                     ),
-                    map((f: Name) => f.span, fields),
-                  ),
+                    inner: [] as { param: LamParam; name: string; span: SpanAt }[],
+                  },
                   p2,
                 ),
-              ) as Result<[LamParam, number], PErr>,
+              ) as Result<
+                [
+                  { param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] },
+                  number,
+                ],
+                PErr
+              >,
             parseAnnot(toks, p),
           ),
         listTo(TRbrace as Tok, expectId, toks, pos + 1),
@@ -221,31 +240,84 @@ const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PEr
     }
     case "TLparen": {
       return _Result_flatMap(
-        ([names, p]) =>
+        ([elems, p]) =>
           _Result_flatMap(
             ([annot, p2]) =>
-              Ok(
-                ((_v) =>
-                  _v.length === 1
-                    ? (([single]) =>
-                        _tuple(Ast.LPSpanned(Ast.LPName(single.name, annot), [single.span]), p2))(
-                        _v,
-                      )
-                    : ((many) =>
-                        _tuple(
-                          Ast.LPSpanned(
-                            Ast.LPTuple(
-                              map((n: Name) => n.name, many),
-                              annot,
-                            ),
-                            map((n: Name) => n.span, many),
-                          ),
-                          p2,
-                        ))(_v))(names),
-              ) as Result<[LamParam, number], PErr>,
+              ((inner: { param: LamParam; name: string; span: SpanAt }[]) =>
+                Ok(
+                  ((_v) =>
+                    _v.length === 1 && _v[0].inner.length >= 1
+                      ? (([
+                          {
+                            inner: [only, ...rest],
+                          },
+                        ]) => _tuple({ param: withAnnot(annot, only.param), inner: rest }, p2))(_v)
+                      : _v.length === 1
+                        ? (([single]) =>
+                            _tuple(
+                              {
+                                param: Ast.LPSpanned(Ast.LPName(single.name, annot), [single.span]),
+                                inner: inner,
+                              },
+                              p2,
+                            ))(_v)
+                        : ((many) =>
+                            _tuple(
+                              {
+                                param: Ast.LPSpanned(
+                                  Ast.LPTuple(
+                                    map(
+                                      (n: {
+                                        name: string;
+                                        inner: { param: LamParam; name: string; span: SpanAt }[];
+                                        span: SpanAt;
+                                      }) => n.name,
+                                      many,
+                                    ),
+                                    annot,
+                                  ),
+                                  map(
+                                    (n: {
+                                      span: SpanAt;
+                                      inner: { param: LamParam; name: string; span: SpanAt }[];
+                                      name: string;
+                                    }) => n.span,
+                                    many,
+                                  ),
+                                ),
+                                inner: inner,
+                              },
+                              p2,
+                            ))(_v))(elems),
+                ) as Result<
+                  [
+                    { param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] },
+                    number,
+                  ],
+                  PErr
+                >)(
+                _Array_flatMap(
+                  (e: {
+                    inner: { param: LamParam; name: string; span: SpanAt }[];
+                    name: string;
+                    span: SpanAt;
+                  }) => e.inner,
+                  elems,
+                ),
+              ),
             parseAnnot(toks, p),
           ),
-        sepTo(TRparen as Tok, expectId, toks, pos + 1, [] as Name[]),
+        sepTo(
+          TRparen as Tok,
+          parseElem,
+          toks,
+          pos + 1,
+          [] as {
+            inner: { param: LamParam; name: string; span: SpanAt }[];
+            name: string;
+            span: SpanAt;
+          }[],
+        ),
       );
     }
     default: {
@@ -253,8 +325,19 @@ const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PEr
         ([nm, p]) =>
           _Result_flatMap(
             ([annot, p2]) =>
-              Ok(_tuple(Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]), p2)) as Result<
-                [LamParam, number],
+              Ok(
+                _tuple(
+                  {
+                    param: Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]),
+                    inner: [] as { param: LamParam; name: string; span: SpanAt }[],
+                  },
+                  p2,
+                ),
+              ) as Result<
+                [
+                  { param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] },
+                  number,
+                ],
                 PErr
               >,
             parseAnnot(toks, p),
@@ -264,8 +347,128 @@ const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PEr
     }
   }
 };
+const parseElem$ = (
+  toks: LocTok[],
+  pos: number,
+): Result<
+  [
+    { name: string; span: SpanAt; inner: { name: string; span: SpanAt; param: LamParam }[] },
+    number,
+  ],
+  PErr
+> => {
+  const $match = tokAt(toks, pos).tok;
+  if ($match._tag === "TLparen" || $match._tag === "TLbrace") {
+    return _Result_flatMap(
+      ([found, p]) =>
+        ((span: SpanAt) =>
+          ((name: string) =>
+            _Option_isSome(annotOf(found.param))
+              ? (errAt("write the type after the whole pattern", tokAt(toks, pos)) as Result<
+                  [
+                    {
+                      name: string;
+                      span: SpanAt;
+                      inner: { name: string; span: SpanAt; param: LamParam }[];
+                    },
+                    number,
+                  ],
+                  PErr
+                >)
+              : (Ok(
+                  _tuple(
+                    {
+                      name: name,
+                      span: span,
+                      inner: _Array_concat(
+                        [{ name: name, span: span, param: found.param }],
+                        found.inner,
+                      ),
+                    },
+                    p,
+                  ),
+                ) as Result<
+                  [
+                    {
+                      name: string;
+                      span: SpanAt;
+                      inner: { name: string; span: SpanAt; param: LamParam }[];
+                    },
+                    number,
+                  ],
+                  PErr
+                >))(innerName(paramBinds(found.param), span.start)))(
+          toEnd(spanOf(tokAt(toks, pos)), toks, p),
+        ),
+      parseParam(toks, pos),
+    );
+  }
+  return _Result_map(
+    ([nm, p]: [Name, number]) =>
+      _tuple(
+        {
+          name: nm.name,
+          span: nm.span,
+          inner: [] as { name: string; span: SpanAt; param: LamParam }[],
+        },
+        p,
+      ),
+    expectId(toks, pos),
+  );
+};
+const parseElem: _Curry<
+  [toks: LocTok[], pos: number],
+  Result<
+    [
+      { name: string; span: SpanAt; inner: { name: string; span: SpanAt; param: LamParam }[] },
+      number,
+    ],
+    PErr
+  >
+> = _curry(2, parseElem$);
+const withAnnot = (annot: Option<TypeExpr>, p: LamParam): LamParam => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPSpanned": {
+      const { param: shape, nameSpans: spans } = $match;
+      return Ast.LPSpanned(withAnnot(annot, shape), spans);
+    }
+    case "LPTuple": {
+      const { names } = $match;
+      return Ast.LPTuple(names, annot);
+    }
+    case "LPRecord": {
+      const { fields: names } = $match;
+      return Ast.LPRecord(names, annot);
+    }
+    default: {
+      return p;
+    }
+  }
+};
+const withInner: <A>(
+  inner: ({ span: SpanAt; param: LamParam; name: string } & A)[],
+  body: Expr,
+) => Expr = _curry(
+  2,
+  <A>(inner: ({ span: SpanAt; param: LamParam; name: string } & A)[], body: Expr) => {
+    const $match = inner;
+    if ($match.length === 0) {
+      return body;
+    }
+    if ($match.length >= 1) {
+      const [first, ...rest] = $match;
+      const span: SpanAt = spanning(first.span, exprSpan(body));
+      const fn: Expr = Ast.ELambda([first.param], withInner(rest, body), {
+        ...span,
+        start: first.span.end - 1,
+      });
+      return Ast.ECall(fn, [Ast.ERef(first.name, first.span)], None as Option<string>, span);
+    }
+    throw new Error("non-exhaustive match");
+  },
+);
 /**
- * `~name`, `~name?`, `~name: T`, `~name = e`, `~name: T = e` (ADR 0098 §2).
  * A labeled parameter is sugar: `inferLambda` folds a trailing labeled group
  * into ONE record parameter, so there is no second calling convention.
  */
@@ -277,7 +480,10 @@ const parseLabeledParam = (
     b: number,
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
-): Result<[LamParam, number], PErr> =>
+): Result<
+  [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
+  PErr
+> =>
   _Result_flatMap(
     (p0) =>
       _Result_flatMap(
@@ -290,23 +496,38 @@ const parseLabeledParam = (
                     ? _Result_map(
                         ([d, k]: [Expr, number]) =>
                           _tuple(
-                            Ast.LPSpanned(
-                              Ast.LPLabeled(nm.name, annot, optional, Some(d) as Option<Expr>),
-                              [nm.span],
-                            ),
+                            {
+                              param: Ast.LPSpanned(
+                                Ast.LPLabeled(nm.name, annot, optional, Some(d) as Option<Expr>),
+                                [nm.span],
+                              ),
+                              inner: [] as { param: LamParam; name: string; span: SpanAt }[],
+                            },
                             k,
                           ),
                         parseExpr$(toks, p3 + 1, hooks),
                       )
                     : (Ok(
                         _tuple(
-                          Ast.LPSpanned(
-                            Ast.LPLabeled(nm.name, annot, optional, None as Option<Expr>),
-                            [nm.span],
-                          ),
+                          {
+                            param: Ast.LPSpanned(
+                              Ast.LPLabeled(nm.name, annot, optional, None as Option<Expr>),
+                              [nm.span],
+                            ),
+                            inner: [] as { param: LamParam; name: string; span: SpanAt }[],
+                          },
                           p3,
                         ),
-                      ) as Result<[LamParam, number], PErr>),
+                      ) as Result<
+                        [
+                          {
+                            param: LamParam;
+                            inner: { param: LamParam; name: string; span: SpanAt }[];
+                          },
+                          number,
+                        ],
+                        PErr
+                      >),
                 parseAnnot(toks, p2),
               ))(optional ? p1 + 1 : p1))(tokAt(toks, p1).tok._tag === "TQuestion"),
         expectLabel(toks, p0),
@@ -321,7 +542,10 @@ const parseLamParam$ = (
     b: number,
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
-): Result<[LamParam, number], PErr> =>
+): Result<
+  [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
+  PErr
+> =>
   tokAt(toks, pos).tok._tag === "TTilde"
     ? parseLabeledParam(toks, pos, hooks)
     : parseParam(toks, pos);
@@ -335,7 +559,10 @@ const parseLamParam: _Curry<
       c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
     ) => Result<Option<[Expr, number]>, PErr>)[],
   ],
-  Result<[LamParam, number], PErr>
+  Result<
+    [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
+    PErr
+  >
 > = _curry(3, parseLamParam$);
 /**
  * True when every labeled parameter (if any) sits after every positional one.
@@ -394,23 +621,48 @@ const parseLambda = (
       return _Result_flatMap(
         (p) =>
           _Result_flatMap(
-            ([params, p3]) =>
-              labeledTrailing(params, false)
-                ? _Result_flatMap(
-                    (p4) =>
-                      _Result_flatMap(
-                        ([body, p5]) =>
-                          Ok(
-                            _tuple(Ast.ELambda(params, body, toEnd(start, toks, p5)), p5),
-                          ) as Result<[Expr, number], PErr>,
-                        parseLambdaBody(toks, p4, hooks),
-                      ),
-                    expectTok(TArrow as Tok, toks, p3),
-                  )
-                : (errAt("labeled parameters must be a trailing group", tokAt(toks, p)) as Result<
-                    [Expr, number],
-                    PErr
-                  >),
+            ([found, p3]) =>
+              ((params: LamParam[]) =>
+                labeledTrailing(params, false)
+                  ? _Result_flatMap(
+                      (p4) =>
+                        _Result_flatMap(
+                          ([body, p5]) =>
+                            Ok(
+                              _tuple(
+                                Ast.ELambda(
+                                  params,
+                                  withInner(
+                                    _Array_flatMap(
+                                      (f: {
+                                        inner: { span: SpanAt; param: LamParam; name: string }[];
+                                        param: LamParam;
+                                      }) => f.inner,
+                                      found,
+                                    ),
+                                    body,
+                                  ),
+                                  toEnd(start, toks, p5),
+                                ),
+                                p5,
+                              ),
+                            ) as Result<[Expr, number], PErr>,
+                          parseLambdaBody(toks, p4, hooks),
+                        ),
+                      expectTok(TArrow as Tok, toks, p3),
+                    )
+                  : (errAt("labeled parameters must be a trailing group", tokAt(toks, p)) as Result<
+                      [Expr, number],
+                      PErr
+                    >))(
+                map(
+                  (f: {
+                    param: LamParam;
+                    inner: { span: SpanAt; param: LamParam; name: string }[];
+                  }) => f.param,
+                  found,
+                ),
+              ),
             listTo(TRparen as Tok, hooked(parseLamParam, hooks), toks, p),
           ),
         expectTok(TLparen as Tok, toks, pos),
@@ -427,9 +679,37 @@ const parseLambdaBody = (
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Expr, number], PErr> =>
-  tokAt(toks, pos).tok._tag === "TLbrace" && arrowBodyIsDoBlock(toks, pos, 0)
+  tokAt(toks, pos).tok._tag === "TLbrace" &&
+  (!startsRecord(toks, pos + 1) || arrowBodyIsDoBlock(toks, pos, 0))
     ? parseDoBlock(toks, pos, hooks)
     : parseExpr$(toks, pos, hooks);
+const startsRecord = (toks: LocTok[], pos: number): boolean => {
+  const $match = tokAt(toks, pos).tok;
+  switch ($match._tag) {
+    case "TSpread": {
+      return true;
+    }
+    case "TRbrace": {
+      return true;
+    }
+    case "TEof": {
+      return true;
+    }
+    default: {
+      return (
+        _Result_isOk(expectLabel(toks, pos)) &&
+        ((_v) =>
+          _v._tag === "TColon"
+            ? true
+            : _v._tag === "TComma"
+              ? true
+              : _v._tag === "TRbrace"
+                ? true
+                : false)(tokAt(toks, pos + 1).tok)
+      );
+    }
+  }
+};
 const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean => {
   while (true) {
     {
@@ -566,11 +846,21 @@ const parseLetBind = (
 ): Result<[Expr, number], PErr> => {
   const paramSpan: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    ([param, p]) =>
+    ([found, p]) =>
       _Result_flatMap(
         ([value, body, p1]) =>
           Ok(
-            _tuple(Ast.ELetBind(param, paramSpan, monad, value, body, toEnd(start, toks, p1)), p1),
+            _tuple(
+              Ast.ELetBind(
+                found.param,
+                paramSpan,
+                monad,
+                value,
+                withInner(found.inner, body),
+                toEnd(start, toks, p1),
+              ),
+              p1,
+            ),
           ) as Result<[Expr, number], PErr>,
         bindingRest(toks, p, inBlock, hooks),
       ),
@@ -600,7 +890,7 @@ const parseLetIn = (
       if ($match._tag === "TLparen" || $match._tag === "TLbrace") {
         const paramStart: SpanAt = spanOf(tokAt(toks, p));
         return _Result_flatMap(
-          ([param, p1]) =>
+          ([found, p1]) =>
             _Result_flatMap(
               ([value, body, p2]) =>
                 ((fn: Expr) =>
@@ -610,7 +900,11 @@ const parseLetIn = (
                       p2,
                     ),
                   ) as Result<[Expr, number], PErr>)(
-                  Ast.ELambda([param], body, toEnd(paramStart, toks, p2)),
+                  Ast.ELambda(
+                    [found.param],
+                    withInner(found.inner, body),
+                    toEnd(paramStart, toks, p2),
+                  ),
                 ),
               bindingRest(toks, p1, inBlock, hooks),
             ),
@@ -633,7 +927,7 @@ const parseLetIn = (
               ),
             parseAnnot(toks, p1),
           ),
-        expectId(toks, p),
+        expectLetName(toks, p),
       );
     },
     expectTok(TLet as Tok, toks, pos),

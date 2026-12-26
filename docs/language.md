@@ -85,6 +85,10 @@ let draw = ctx => {
 }
 ```
 
+A `{` after `=>` starts a record when `}`, `...`, or a label with `:`, `,` or `}` comes next, and a
+block in every other case, so `x => { log(x) }` is a block too
+([ADR 0309](adr/0309-small-gaps-that-the-games-showed.md)). The formatter writes that one as `do { log(x) }`.
+
 A `let` in a block can end with `;`, and then its name is in scope for the
 statements after it ([ADR 0272](adr/0272-a-let-statement-in-a-block.md)). `let?`,
 `let!` and a tuple `let` work in the same way:
@@ -326,6 +330,11 @@ lambda params (`({ x, y }) => …`, `((a, b)) => …`) and in `let` (`let { x, y
 `x =>`); `(a, b) =>` is two arguments; `((a, b)) =>` is one tuple. Mixing them
 (`f((1, 2))` on a two-arg lambda, or `f(1, 2)` on a tuple-param lambda) is a type
 error that names this rule.
+
+A tuple pattern can have tuple and record patterns in it: `((a, (b, { c }))) => a + b + c`
+([ADR 0309](adr/0309-small-gaps-that-the-games-showed.md)). A tuple `let` takes the same patterns.
+The type comes after the whole pattern: `((a, (b, c)): (number, (number, string))) => a`.
+An array pattern belongs in `switch`, because an array can have another length.
 
 Use `_` to discard tuple positions: `((a, _, _)) => a` takes one three-element
 tuple and returns its first element. Discards may repeat, including in
