@@ -8,6 +8,7 @@ import { exprSpan, patSpan, restOfBlock, typeSpan } from "../ast/spans.mochi"
 import { annotOf } from "../ast/walk.mochi"
 import {
   cat,
+  endsInSuffix,
   flat,
   forcesBreak,
   group,
@@ -88,7 +89,18 @@ let formOf = (ctx: FmtCtx, e) => surfaceOf(ctx.names, ctx->hooked(e))
 let noted = (ctx: FmtCtx, e, doc) =>
   withComments(ctx.notes, EXPR, exprSpan(e), doc)
 
-let isLed = (ctx: FmtCtx, e) => hasLead(ctx.notes, EXPR, exprSpan(e))
+/// Does `e` print with a comment above it? The source of `!(a == b)` starts before
+/// `a`, so a comment above `a` is not one above the whole.
+let isLed = (ctx: FmtCtx, e) =>
+  let isFirstLed = () => switch ctx->formOf(e) {
+    | Forms.SfInfix(_, first, _) => ctx->isLed(first)
+    | _ => false
+  } in
+    hasLead(
+      ctx.notes,
+      EXPR,
+      exprSpan(e)
+    ) || (Map.size(ctx.notes.leading) > 0 && isFirstLed())
 
 let anyNoted = (ctx: FmtCtx, exprs) =>
   exprs |> Array.some(e => hasNotes(ctx.notes, EXPR, exprSpan(e)))
@@ -129,9 +141,11 @@ let labeledD = (ctx, label, e) =>
 
 /// `doc`, which prints `e`, after `marker` on the same line. A comment above `e`
 /// starts its own line: after the marker it would read as a comment on what the
-/// marker follows, and move there on the next format.
+/// marker follows, and move there on the next format. A comment that ends the
+/// line of `marker` also puts `e` on a new line: the comment would print after the
+/// first line of `e`.
 let afterD = (ctx, marker, gap, e, doc) =>
-  ctx->isLed(e)
+  ctx->isLed(e) || (Map.size(ctx.notes.trailing) > 0 && endsInSuffix(marker))
     ? cat([marker, indent(cat([hardline, ctx->noted(e, doc)]))])
     : cat([marker, txt(gap), ctx->noted(e, doc)])
 
@@ -151,12 +165,16 @@ let infixD = (ctx, op, first, rest) =>
     op.symbol == "++"
       ? ctx->chainD(op.symbol, firstD, rest, operand)
       : group(
-        cat(
-          [
-            firstD,
-            ...rest
-              |> map(e => ctx->afterD(txt(" ${op.symbol}"), " ", e, operand(e)))
-          ]
+        Array.reduce(
+          (before, e) =>
+            ctx->afterD(
+              cat([before, txt(" ${op.symbol}")]),
+              " ",
+              e,
+              operand(e)
+            ),
+          firstD,
+          rest
         )
       )
 
@@ -587,11 +605,11 @@ let elemsD = (ctx, elements) =>
     })
 
 let entryD = (ctx, x: Ast.MapEntry) =>
-  cat(
-    [
-      ctx->exprD(x.key),
-      ctx->afterD(txt(":"), " ", x.value, ctx->bareD(x.value))
-    ]
+  ctx->afterD(
+    cat([ctx->exprD(x.key), txt(":")]),
+    " ",
+    x.value,
+    ctx->bareD(x.value)
   )
 
 let nodeD = (ctx, e) => switch e {
@@ -712,7 +730,7 @@ let formatApi = (ctx: FmtCtx) =>
     flat,
     strLit,
     sourceText: (start, end) => Str.slice(start, end, ctx.src),
-    commented: e => hasNotes(ctx.notes, EXPR, exprSpan(e))
+    commented: e => ctx->isLed(e) || hasNotes(ctx.notes, EXPR, exprSpan(e))
   }
 
 /// An expression without its own comments. Every path sees the hooks; a

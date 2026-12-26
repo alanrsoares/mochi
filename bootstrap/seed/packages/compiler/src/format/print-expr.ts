@@ -46,6 +46,7 @@ import {
   _Array_some,
   _Array_take,
   _List_concat,
+  _Map_size,
   _Option_exists,
   _Option_isNone,
   _Option_mapOr,
@@ -61,6 +62,7 @@ import {
   eq,
   length,
   map,
+  reduce,
   show,
 } from "@mochi-lang/compiler/runtime";
 
@@ -71,6 +73,7 @@ import { exprSpan, patSpan, restOfBlock, typeSpan } from "../ast/spans";
 import { annotOf } from "../ast/walk";
 import {
   cat,
+  endsInSuffix,
   flat,
   forcesBreak,
   group,
@@ -126,7 +129,27 @@ const formOf = (ctx: FmtCtx, e: Expr): Surface => surfaceOf(ctx.names, hooked(ct
  */
 const noted = (ctx: FmtCtx, e: Expr, doc: Doc): Doc =>
   withComments(ctx.notes, EXPR, exprSpan(e), doc);
-const isLed = (ctx: FmtCtx, e: Expr): boolean => hasLead(ctx.notes, EXPR, exprSpan(e));
+/**
+ * Does `e` print with a comment above it? The source of `!(a == b)` starts before
+ * `a`, so a comment above `a` is not one above the whole.
+ */
+const isLed = (ctx: FmtCtx, e: Expr): boolean => {
+  const isFirstLed: () => boolean = () => {
+    const $match = formOf(ctx, e);
+    switch ($match._tag) {
+      case "SfInfix": {
+        const { _1: first } = $match;
+        return isLed(ctx, first);
+      }
+      default: {
+        return false;
+      }
+    }
+  };
+  return (
+    hasLead(ctx.notes, EXPR, exprSpan(e)) || (_Map_size(ctx.notes.leading) > 0 && isFirstLed())
+  );
+};
 const anyNoted = (ctx: FmtCtx, exprs: Expr[]): boolean =>
   _Array_some((e: Expr) => hasNotes(ctx.notes, EXPR, exprSpan(e)), exprs);
 /**
@@ -178,10 +201,12 @@ const labeledD = (ctx: FmtCtx, label: string, e: Expr): Doc =>
 /**
  * `doc`, which prints `e`, after `marker` on the same line. A comment above `e`
  * starts its own line: after the marker it would read as a comment on what the
- * marker follows, and move there on the next format.
+ * marker follows, and move there on the next format. A comment that ends the
+ * line of `marker` also puts `e` on a new line: the comment would print after the
+ * first line of `e`.
  */
 const afterD = (ctx: FmtCtx, marker: Doc, gap: string, e: Expr, doc: Doc): Doc =>
-  isLed(ctx, e)
+  isLed(ctx, e) || (_Map_size(ctx.notes.trailing) > 0 && endsInSuffix(marker))
     ? cat([marker, indent(cat([hardline, noted(ctx, e, doc)]))])
     : cat([marker, txt(gap), noted(ctx, e, doc)]);
 /**
@@ -207,10 +232,13 @@ const infixD = (ctx: FmtCtx, op: OperatorInfo, first: Expr, rest: Expr[]): Doc =
   return op.symbol === "++"
     ? chainD(ctx, op.symbol, firstD, rest, operand)
     : group(
-        cat([
+        reduce(
+          _curry(2, (before: Doc, e: Expr) =>
+            afterD(ctx, cat([before, txt(` ${op.symbol}`)]), " ", e, operand(e)),
+          ),
           firstD,
-          ...map((e: Expr) => afterD(ctx, txt(` ${op.symbol}`), " ", e, operand(e)), rest),
-        ]),
+          rest,
+        ),
       );
 };
 const sectionD = (ctx: FmtCtx, op: OperatorInfo, operand: Expr, opFirst: boolean): Doc => {
@@ -845,7 +873,7 @@ const elemsD = (ctx: FmtCtx, elements: SeqElem[]): Doc[] =>
     }
   }, elements);
 const entryD = (ctx: FmtCtx, x: MapEntry): Doc =>
-  cat([exprD$(ctx, x.key), afterD(ctx, txt(":"), " ", x.value, bareD(ctx, x.value))]);
+  afterD(ctx, cat([exprD$(ctx, x.key), txt(":")]), " ", x.value, bareD(ctx, x.value));
 const nodeD = (ctx: FmtCtx, e: Expr): Doc => {
   const $match = e;
   switch ($match._tag) {
@@ -1007,7 +1035,7 @@ const formatApi: (ctx: FmtCtx) => FormatApi = (ctx: FmtCtx) => ({
   flat: flat,
   strLit: strLit,
   sourceText: _curry(2, (start: number, end: number) => _Str_slice(start, end, ctx.src)),
-  commented: (e: Expr) => hasNotes(ctx.notes, EXPR, exprSpan(e)),
+  commented: (e: Expr) => isLed(ctx, e) || hasNotes(ctx.notes, EXPR, exprSpan(e)),
 });
 /**
  * An expression without its own comments. Every path sees the hooks; a

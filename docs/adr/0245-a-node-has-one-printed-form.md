@@ -52,13 +52,17 @@ the JS runtime.
   the arms of a `switch` and each closing bracket have marks too. A comment there
   prints beside its item, or above the bracket. A comment with no mark after it in
   its own statement prints above that statement, and not above the next one.
+  A comment on a part of a hole in an element keeps the hole open on its own lines:
+  after the `}` it would be text on the page. A comment after an operator, or after
+  the `:` of a map entry, puts the next operand on a new line.
 - The same test loses no comment and changes no program.
 - A comment above a record field, a labeled argument or a pipe stage prints above
   the label or the `|>`. It printed between the label and the value. A comment in a
   `switch` guard moves to the body of the arm. 22 files in this repository changed.
 - A file with CRLF line ends keeps its blank lines.
 - Some trailing comments inside an expression need two passes to settle: the first
-  pass breaks a line that the second one joins. No text is lost.
+  pass breaks a line that the second one joins, as with a comment between `p` and
+  `.x`. No text is lost.
 - A comment inside a `${…}` hole of a string is still lost. The comment scan skips
   strings.
 - An array of a function type that an alias pinned (ADR 0106) printed as

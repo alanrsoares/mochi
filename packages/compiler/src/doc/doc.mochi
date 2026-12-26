@@ -172,6 +172,20 @@ export let forcesBreak = d => switch d {
   | DMark(_) => false
 }
 
+/// Does a `lineSuffix` still wait for the next newline where `d` ends? What comes
+/// after `d` on its line then prints before that suffix.
+export let endsInSuffix = d => waitsAfter(false, d)
+
+let waitsAfter = (waits, d) => switch d {
+  | DLineSuffix(_) => true
+  // Only a group that breaks is entered, so a line here is a newline.
+  | DLine(_, _) => false
+  | DCat(parts) => Array.reduce(waitsAfter, waits, parts)
+  | DIndent(inner) => waitsAfter(waits, inner)
+  | DGroup(inner, breaks) => breaks ? waitsAfter(waits, inner) : waits
+  | _ => waits
+}
+
 let spaces = n =>
   loop (k = n, acc = "") { k <= 0 ? acc : recur(k - 1, "${acc} ") }
 

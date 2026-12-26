@@ -1,5 +1,5 @@
 import { assertEq, test, testEach } from "@mochi-lang/test"
-import { lex } from "../lexer/lexer.mochi"
+import { lex, TJsxText } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import { formatProgram } from "./format.mochi"
 
@@ -412,6 +412,62 @@ testEach("a comment at any place prints once, and the output is stable", [
       assertEq((text, count(text)), (text, count(once)));
       assertEq(once, fmt(once))
     }))
+
+/// Whether `// why` is text of an element, which the page shows.
+let isOnPage = src =>
+  lex(src)
+    |> Result.unwrapOr([])
+    |> Array.some(t => switch t.tok {
+      | TJsxText(text) => Str.contains("// why", text)
+      | _ => false
+    })
+
+let isProgram = src => lex(src) |> Result.flatMap(parse) |> Result.isOk
+
+testEach("a comment in a hole of an element does not become text", [
+  "let a = <div>{p.y.z}<b />{f(p.z, 1)} text {...p.xs}</div>",
+  "let a = <div>{a |> f}{x->g(1)}{!(a == b)}{b ? c : d}</div>",
+  "let a = <A.B id={p.x} {...p} isOpen>{p.y}{(n, m) => n}</A.B>",
+  "let a = <>{<b id={p.x}>{a + b}</b>}{[1, a.b]}{{ x: a.b }}</>"
+], src =>
+  ["\n// why\n", " // why\n"]
+    |> Array.flatMap(comment => commented(comment, src))
+    |> filter(isProgram)
+    |> Array.forEach(text => {
+      let once = fmt(text);
+      assertEq(
+        (text, count(text), isOnPage(text)),
+        (text, count(once), isOnPage(once))
+      );
+      assertEq(once, fmt(once))
+    }))
+
+testEach("a comment before an operand keeps its line, in one pass", [
+  {
+    label: "the next operand breaks",
+    src: "let a = b && // why\n  f(n => { g(n); n }, 2)",
+    want: "let a = b && // why\n  f(\n    n => {\n      g(n);\n      n\n    },\n    2\n  )\n"
+  },
+  {
+    label: "the value of a map breaks",
+    src: "let a = #{ 1: // why\n  { x: y => { g(y); y } } }",
+    want: "let a = #{\n  1: // why\n    {\n      x: y => {\n        g(y);\n        y\n      }\n    }\n}\n"
+  },
+  {
+    label: "after `!(`",
+    src: "let c = a || !( // why\n  b == d) ? x : y",
+    want: "let c = a ||\n  // why\n  b != d\n  ? x\n  : y\n"
+  }
+], row => {
+  assertEq(row.want, fmt(row.src));
+  assertEq(row.want, fmt(row.want))
+})
+
+test("a hole with a comment has its own lines", () => {
+  let want = "let a = p =>\n  <div>\n    {\n      p.y // why\n    }\n    <b />\n  </div>\n";
+  assertEq(want, fmt("let a = p => <div>{p // why\n.y}<b /></div>"));
+  assertEq(want, fmt(want))
+})
 
 // --- meaning -----------------------------------------------------------------
 
