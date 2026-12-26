@@ -60,7 +60,7 @@ const compileGraphGlsl$ = (
     ];
     return _Result_mapErr(
       (errs: GlslErr[]) => map((e: GlslErr) => atPath("check", e.path, e), errs),
-      (($pipe: GlslSource[]) => glslShader(stage, $pipe, entry.path, name))(
+      (($··pipe: GlslSource[]) => glslShader(stage, $··pipe, entry.path, name))(
         map(
           (m: {
             published: Published;

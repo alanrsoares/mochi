@@ -68,7 +68,7 @@ import {
   operatorOf,
   PIPE_PREC,
 } from "../ast/operators";
-import { innerName, paramBinds } from "../ast/names";
+import { composeName, innerName, paramBinds, sectionName } from "../ast/names";
 import { exprSpan, patSpan, restOfBlock } from "../ast/spans";
 import { annotOf, labelOf } from "../ast/walk";
 import { runParseHooks } from "../extensions/extensions";
@@ -1049,7 +1049,11 @@ const opCall = (op: OperatorInfo, opSpan: SpanAt, left: Expr, right: Expr): Expr
     : call(op.fnName, [left, right]);
 };
 const section = (bodyOf: (a: Expr) => Expr, opSpan: SpanAt, whole: SpanAt): Expr =>
-  Ast.ELambda([Ast.LPName("$s", None as Option<TypeExpr>)], bodyOf(Ast.ERef("$s", opSpan)), whole);
+  Ast.ELambda(
+    [Ast.LPName(sectionName, None as Option<TypeExpr>)],
+    bodyOf(Ast.ERef(sectionName, opSpan)),
+    whole,
+  );
 const parseRightSection = (
   toks: LocTok[],
   op: OperatorInfo,
@@ -1131,7 +1135,7 @@ const parseInfix = (
                 Ok(
                   _tuple(
                     Ast.ELambda(
-                      [Ast.LPName("$x", None as Option<TypeExpr>)],
+                      [Ast.LPName(composeName, None as Option<TypeExpr>)],
                       Ast.ECall(right, [innerCall], None as Option<string>, whole),
                       whole,
                     ),
@@ -1140,7 +1144,7 @@ const parseInfix = (
                 ) as Result<[Expr, number], PErr>)(
                 Ast.ECall(
                   left,
-                  [Ast.ERef("$x", opSpan)],
+                  [Ast.ERef(composeName, opSpan)],
                   None as Option<string>,
                   spanning(exprSpan(left), opSpan),
                 ),

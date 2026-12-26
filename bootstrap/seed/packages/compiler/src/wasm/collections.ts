@@ -31,6 +31,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { tempMark } from "../ast/names";
 import { exprSpan, spanKey, synSpan } from "../ast/spans";
 import { children, mapChildren, mapElems } from "../ast/walk";
 import * as Types from "../infer/types";
@@ -140,7 +141,7 @@ const lowerCollections$ = (e: Expr, tyAt: Map<string, Ty>): Expr => {
   if ($match._tag === "EMatch") {
     const { scrutinee: scrut, arms, span: sp } = $match;
     if (lazySwitch(arms)) {
-      const v: string = `$ls${show(sp.start)}`;
+      const v: string = `${tempMark}ls${show(sp.start)}`;
       const ref: Expr = Ast.ERef(v, exprSpan(scrut));
       const lowered: MatchArm[] = map((a: MatchArm) => ({ ...a, body: go(a.body) }), arms);
       return Ast.ELetIn(
@@ -312,7 +313,7 @@ const lazyArm: <A>(
       const num: (a: number, b: number) => Expr = (x: number, j: number) =>
         Ast.ENum(x, show(x), synSpan(sp, b + j));
       const rsp: SpanAt = exprSpan(ref0);
-      const v: string = `$lb${show(sp.start)}_${show(i)}`;
+      const v: string = `${tempMark}lb${show(sp.start)}_${show(i)}`;
       const ref: Expr = Ast.ERef(v, rsp);
       const pull: Expr = Ast.ECall(
         Ast.ERef("prelude:List.lpull", synSpan(sp, b + 1)),

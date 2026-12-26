@@ -289,6 +289,15 @@ let tsxCall = (ctx: Gen.GCtx, fn, args, origin) =>
       | _ => None
     }
 
+/// The key of a field in a record literal. `__proto__: v` sets the prototype in
+/// JavaScript, and a computed key makes a field (ADR 0321).
+let recordKey = name =>
+  name == "__proto__"
+    ? "[\"__proto__\"]"
+    : isJsIdent(name)
+    ? name
+    : jsStringLit(name)
+
 /// The arrow for a lambda, collapsed over its curried spine, and its collapsed
 /// arity. Shared by the `_curry`-wrapped expression form and a top-level raw
 /// twin (ADR 0149).
@@ -438,9 +447,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // === 0` (bare `{}`) is only possible with no spread and no fields.
     let fieldStrs = Str.join(
       ", ",
-      fields
-        |> map(f =>
-          "${isJsIdent(f.name) ? f.name : jsStringLit(f.name)}: ${ctx->genExpr(f.value)}")
+      fields |> map(f => "${recordKey(f.name)}: ${ctx->genExpr(f.value)}")
     ) in
       switch spread {
         | None => Array.length(fields) == 0 ? "{}" : "{ ${fieldStrs} }"
@@ -455,7 +462,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
         // A bare `new Set()` infers `Set<never>`, so the TS backend names the
         // element type (ADR 0035).
         "new ${Option.unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()"
-      | FfRuntime(rt) => rt
+      | FfRuntime(_, (text, _)) => text
       | FfMember => let member = "${ctx->genMember(target)}.${name}" in
           optional ? "_opt(${member})" : member
     }
@@ -747,14 +754,15 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
   | Ast.EMatch(scrutinee, arms, sp) => hasRecur(e)
       ? switch loopStep(e, arms, sp, params) {
         | None => ctx->genLoopMatch(scrutinee, arms, params)
-        | Some(step) => let rebind = switch params {
-            | [p] => "${p.name} = _step.args[0];"
-            | _ => "[${loopParamNames(params)}] = _step.args;"
+        | Some(step) => let name = ctx->tempName("_step") in
+          let rebind = switch params {
+            | [p] => "${p.name} = ${name}.args[0];"
+            | _ => "[${loopParamNames(params)}] = ${name}.args;"
           } in
-          let head = "const _step = ${ctx->genExpr(step.body)};" in
+          let head = "const ${name} = ${ctx->genExpr(step.body)};" in
             step.always
               ? "${head} ${rebind} continue;"
-              : "${head} if (_step._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return _step.value;"
+              : "${head} if (${name}._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return ${name}.value;"
       }
       : ctx->genLeave(e)
   | _ => ctx->genLeave(e)
@@ -1139,18 +1147,25 @@ let catchAllParam = (ctx: Gen.GCtx, p) => switch p {
   | _ => let slot = ctx.keys->patSlot(p) in slot == "" ? "()" : "(${slot})"
 }
 
+/// The names that a lazy-List switch declares around the bodies of its arms.
+let listTemps = (ctx: Gen.GCtx) =>
+  {
+    it: ctx->tempName("_it"),
+    buf: ctx->tempName("_b"),
+    ended: ctx->tempName("_ended"),
+    pull: ctx->tempName("_pull")
+  }
+
 // A lazy tail/rest: replay the still-buffered elements from index `from`,
 // then drain whatever's left in the iterator. `_list` makes it re-iterable + lazy.
-let listTail = from =>
-  "_list(function* () { for (let _i = "
-    ++ show(from)
-    ++ "; _i < _b.length; _i++) yield _b[_i]; "
-    ++ "if (!_done) { let _s; while (!(_s = _it.next()).done) yield _s.value; } })"
+let listTail = (ctx: Gen.GCtx, from) =>
+  let { it, buf, ended } = listTemps(ctx) in
+    "_list(function* () { for (let _i = ${show(from)}; _i < ${buf}.length; _i++) yield ${buf}[_i]; if (!${ended}) { let _s; while (!(_s = ${it}.next()).done) yield _s.value; } })"
 
 let listArmGuards = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
   | None => []
   | Some(el) => Array.concat(
-      ctx.keys->patConds(el, "_b[${show(i)}]"),
+      ctx.keys->patConds(el, "${listTemps(ctx).buf}[${show(i)}]"),
       ctx->listArmGuards(elems, i + 1)
     )
 }
@@ -1161,7 +1176,10 @@ let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
     // An element that needs more than one read (an alias) takes one
     // argument per read.
     let reads = ctx.keys->patReads(el) in
-      (reads ++ restParams, (reads |> map(_ => "_b[${show(i)}]")) ++ restArgs)
+      (
+        reads ++ restParams,
+        (reads |> map(_ => "${listTemps(ctx).buf}[${show(i)}]")) ++ restArgs
+      )
 }
 
 // One narrowing lazy-List arm -> an `if (cond) return call;`. A fixed arm
@@ -1171,16 +1189,17 @@ let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
 // against the buffer (`_b[i]` is already pulled, nested tests force nothing extra).
 let genListArm = (ctx: Gen.GCtx, p, body) => switch p {
   | Ast.PList(elems, rest, _) => let n = Array.length(elems) in
+    let { buf, pull } = listTemps(ctx) in
     let guards = ctx->listArmGuards(elems, 0) in
     let head = Option.isSome(rest)
-      ? "_pull(${show(n)})"
-      : "!_pull(${show(n + 1)}) && _b.length === ${show(n)}" in
+      ? "${pull}(${show(n)})"
+      : "!${pull}(${show(n + 1)}) && ${buf}.length === ${show(n)}" in
     let cond = Str.join(" && ", Array.prepend(head, guards)) in
     let (params0, args0) = ctx->listArmBinds(elems, 0) in
     let (params, args) = switch rest {
       | Some(Ast.PBind(name, _)) => (
           Array.append(name, params0),
-          Array.append(listTail(n), args0)
+          Array.append(ctx->listTail(n), args0)
         )
       | _ => (params0, args0)
     } in
@@ -1205,7 +1224,7 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
         | _ => None
       } in
       let fallback = switch restName {
-        | Some(name) => "((${name}) => ${ctx->genLambdaBody(a.body)})(${listTail(0)})"
+        | Some(name) => "((${name}) => ${ctx->genLambdaBody(a.body)})(${ctx->listTail(0)})"
         | None => ctx->genExpr(a.body)
       } in
         ([], fallback)
@@ -1217,10 +1236,11 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
 // re-forcing the iterator — @onrails/pattern isn't length-indexable.
 // check.ts proved totality.
 let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
+  let { it, buf, ended, pull } = listTemps(ctx) in
   let (armLines, fallback) = ctx->listMatchLoop(arms, 0) in
-    "((_it) => { const _b = []; let _done = false; "
-      ++ "const _pull = (_n) => { while (_b.length < _n && !_done) { const _s = _it.next(); "
-      ++ "if (_s.done) _done = true; else _b.push(_s.value); } return _b.length >= _n; };\n"
+    "((${it}) => { const ${buf} = []; let ${ended} = false; "
+      ++ "const ${pull} = (_n) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); "
+      ++ "if (_s.done) ${ended} = true; else ${buf}.push(_s.value); } return ${buf}.length >= _n; };\n"
       ++ Str.join("\n", armLines)
       ++ "\n  return "
       ++ fallback
@@ -1275,10 +1295,15 @@ let underBinds = (ctx: Gen.GCtx, p, view, body) => switch p {
 }
 
 let ternArmTest = (ctx: Gen.GCtx, p, guardOpt, base) =>
-  let conds = ctx.keys->patConds(p, "_v") in
+  let value = ctx->tempName("_v") in
+  let conds = ctx.keys->patConds(p, value) in
   let all = switch guardOpt {
     | Some(g) => Array.append(
-        ctx->underBinds(p, ctx->armView(p, "_v", base), "(${ctx->genExpr(g)})"),
+        ctx->underBinds(
+          p,
+          ctx->armView(p, value, base),
+          "(${ctx->genExpr(g)})"
+        ),
         conds
       )
     | None => conds
@@ -1291,9 +1316,9 @@ let ternArms = (ctx: Gen.GCtx, arms, i, base) => switch Array.get(i, arms) {
       Option.isNone(a.guard) && isCatchAll(a.pattern)
         ? switch ctx->catchAllParam(a.pattern) {
           | "()" => body
-          | param => "(${param} => ${body})(_v)"
+          | param => "(${param} => ${body})(${ctx->tempName("_v")})"
         }
-        : "${ctx->ternArmTest(a.pattern, a.guard, base)}\n    ? ${ctx->underBinds(a.pattern, ctx->armView(a.pattern, "_v", base), body)}\n    : ${ctx->ternArms(arms, i + 1, base)}"
+        : "${ctx->ternArmTest(a.pattern, a.guard, base)}\n    ? ${ctx->underBinds(a.pattern, ctx->armView(a.pattern, ctx->tempName("_v"), base), body)}\n    : ${ctx->ternArms(arms, i + 1, base)}"
 }
 
 let genFusedMatch = (ctx: Gen.GCtx, fused: Forms.FusedMatch) =>
@@ -1310,7 +1335,7 @@ let genMatch = (ctx: Gen.GCtx, scrutinee, arms0) => switch ctx->matchForm(scruti
   | MfFused(fused) => ctx->genFusedMatch(fused)
   | MfBuiltin(plan) => ctx->genBuiltinMatch(scrutinee, plan)
   | MfList(arms) => ctx->genListMatch(scrutinee, arms)
-  | MfTernary(arms) => "((_v) => ${ctx->ternArms(arms, 0, ctx->baseType(scrutinee))})(${ctx->genExpr(scrutinee)})"
+  | MfTernary(arms) => "((${ctx->tempName("_v")}) => ${ctx->ternArms(arms, 0, ctx->baseType(scrutinee))})(${ctx->genExpr(scrutinee)})"
   | MfChain(arms) => ctx->genMatchChain(scrutinee, arms)
 }
 
@@ -1350,7 +1375,8 @@ let genMatchChain = (ctx: Gen.GCtx, scrutinee, arms) =>
 // structural tests (&&-short-circuit); the pattern's binds are rebound
 // from `_v` by the same destructuring slot handler uses.
 let genGuardArm = (ctx: Gen.GCtx, p, body, guardOpt) =>
-  let conds0 = ctx.keys->patConds(p, "_v") in
+  let value = ctx->tempName("_v") in
+  let conds0 = ctx.keys->patConds(p, value) in
   let slot = switch p {
     | Ast.PAs(pat, _, _, _) => ctx.keys->patSlot(pat)
     | _ => ctx.keys->patSlot(p)
@@ -1359,14 +1385,14 @@ let genGuardArm = (ctx: Gen.GCtx, p, body, guardOpt) =>
     | Some(g) => switch p {
         | Ast.PAs(_, name, _, _) => Array.append(
             slot == ""
-              ? "((${name}) => ${ctx->genExpr(g)})(_v)"
-              : "((${name}) => ((${slot}) => ${ctx->genExpr(g)})(${name}))(_v)",
+              ? "((${name}) => ${ctx->genExpr(g)})(${value})"
+              : "((${name}) => ((${slot}) => ${ctx->genExpr(g)})(${name}))(${value})",
             conds0
           )
         | _ => Array.append(
             slot == ""
               ? "(${ctx->genExpr(g)})"
-              : "((${slot}) => ${ctx->genExpr(g)})(_v)",
+              : "((${slot}) => ${ctx->genExpr(g)})(${value})",
             conds0
           )
       }
@@ -1379,7 +1405,7 @@ let genGuardArm = (ctx: Gen.GCtx, p, body, guardOpt) =>
   } in
     // No type predicate: a chain is the form for a scrutinee whose type the
     // backend cannot name, so there is nothing to narrow to (ADR 0031).
-    ".with((_v) => ${test}, ${handler})"
+    ".with((${value}) => ${test}, ${handler})"
 
 let recordLits = (fields, i) => switch Array.get(i, fields) {
   | None => []

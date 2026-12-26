@@ -22,6 +22,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { tempMark } from "../ast/names";
 import { annotOf, strayTypeVars } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
 import { recsEnv, rowAliasName, schemeLetters, schemeRender, tsEnv, tsOf } from "../dts/ts-types";
@@ -30,7 +31,7 @@ import { isUnit, TyFn } from "../infer/types";
 /**
  * A parameter's name in the type. A pattern and a `_` get a positional name,
  * because a type can have a name once. A trailing
- * labeled group is the one `$lab` record that the runtime receives (ADR 0098).
+ * labeled group is the one record that the runtime receives (ADR 0098).
  */
 const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i: A) => {
   while (true) {
@@ -51,7 +52,7 @@ const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i
         }
       }
       if ($loopMatch._tag === "LPLabeled") {
-        return "$lab";
+        return `${tempMark}lab`;
       }
       return `_${show(i)}`;
     }

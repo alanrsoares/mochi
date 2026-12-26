@@ -48,7 +48,6 @@ import {
   _PMap,
   _P_MIN,
   _Str_join,
-  _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -74,7 +73,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../ast/operators";
-import { innerPattern, patternLet } from "../ast/names";
+import { composeName, innerPattern, isInner, patternLet, sectionName } from "../ast/names";
 import * as Operators from "../ast/operators";
 import { exprSpan, restOfBlock } from "../ast/spans";
 import { calleeArity, isPrelude, preludeArity } from "./arity";
@@ -359,31 +358,34 @@ const isRef = (e: Expr, name: string): boolean => {
   }
 };
 /**
- * `($s) => op($s, y)` is `(op y)`, and `($s) => op(x, $s)` is `(x op)`.
+ * The section that a lambda with the parameter `sectionName` came from.
  */
 const sectionOf = (names: FmtNames, params: LamParam[], body: Expr): Option<Surface> => {
   const $match = params;
-  if ($match.length === 1 && $match[0]._tag === "LPName" && $match[0].name === "$s") {
-    const $match$ = body;
-    switch ($match$._tag) {
-      case "ECall": {
-        const { fn, args, origin } = $match$;
-        const $match$$ = infixOf(names, fn, args, origin);
-        if ($match$$._tag === "None") {
+  if ($match.length === 1 && $match[0]._tag === "LPName") {
+    const [{ name }] = $match as [Extract<LamParam[][number], { _tag: "LPName" }>];
+    if (name === sectionName) {
+      const $match$ = body;
+      switch ($match$._tag) {
+        case "ECall": {
+          const { fn, args, origin } = $match$;
+          const $match$$ = infixOf(names, fn, args, origin);
+          if ($match$$._tag === "None") {
+            return None as Option<Surface>;
+          }
+          if ($match$$._tag === "Some") {
+            const {
+              value: [op, l, r],
+            } = $match$$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
+            return isRef(l, sectionName)
+              ? (Some(SfSection(op, r, true)) as Option<Surface>)
+              : (Some(SfSection(op, l, false)) as Option<Surface>);
+          }
+          throw new Error("non-exhaustive match");
+        }
+        default: {
           return None as Option<Surface>;
         }
-        if ($match$$._tag === "Some") {
-          const {
-            value: [op, l, r],
-          } = $match$$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
-          return isRef(l, "$s")
-            ? (Some(SfSection(op, r, true)) as Option<Surface>)
-            : (Some(SfSection(op, l, false)) as Option<Surface>);
-        }
-        throw new Error("non-exhaustive match");
-      }
-      default: {
-        return None as Option<Surface>;
       }
     }
   }
@@ -424,8 +426,9 @@ const composeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
       };
     };
     const $match$ = unspan(p);
-    if ($match$._tag === "LPName" && $match$.name === "$x") {
-      if (isRef(inner, "$x")) {
+    if ($match$._tag === "LPName") {
+      const { name } = $match$;
+      if (name === composeName && isRef(inner, name)) {
         return composeStages(left, _Array_prepend(right, acc));
       }
     }
@@ -515,7 +518,7 @@ const etaPartial = (names: FmtNames, params: LamParam[], body: Expr): Option<Exp
       const { name } = $match$ as Extract<LamParam, { _tag: "LPName" }> & {
         annot: Extract<Extract<LamParam, { _tag: "LPName" }>["annot"], { _tag: "None" }>;
       };
-      if (!_Str_startsWith("$", name)) {
+      if (!isInner(name)) {
         const $match$$ = _Option_unwrapOr(body, flatCall(names, body));
         if ($match$$._tag === "ECall" && $match$$.origin._tag === "None") {
           const {

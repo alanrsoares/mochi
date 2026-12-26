@@ -1,6 +1,7 @@
 // packages/compiler/src/query/unused.mochi — unused bindings, for editor warnings.
 // A binding is its declaration span, so a shadowed name is its own binding.
 import * as Ast from "../ast/ast.mochi"
+import { isInner } from "../ast/names.mochi"
 import { index } from "../check/symbols.mochi"
 
 /// An unused binding, at its name. `kind` is "local" or "top-level".
@@ -9,8 +10,7 @@ export type Unused = { name: string, span: Ast.Span, kind: string }
 type TopLevel = { exported: bool, span: Ast.Span }
 
 // `_` parks a name on purpose; `$` marks a synthetic one.
-let parked = (name: string) =>
-  Str.startsWith("_", name) || Str.startsWith("$", name)
+let parked = (name: string) => Str.startsWith("_", name) || isInner(name)
 
 // The module-scope values, by the start of their name span.
 let topLevelOf = (stmts: [Ast.Stmt]) =>

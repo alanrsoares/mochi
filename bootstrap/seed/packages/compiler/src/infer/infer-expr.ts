@@ -60,7 +60,6 @@ import {
   _Str_contains,
   _Str_length,
   _Str_split,
-  _Str_startsWith,
   _curry,
   _eqHash,
   _hashStr,
@@ -91,7 +90,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { groupLambda, isPatternParam, localGroup, splitParams } from "../ast/names";
+import { groupLambda, isInner, isPatternParam, localGroup, splitParams } from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan, patSpan, typeSpan } from "../ast/spans";
 import { slotExpr } from "../ast/walk";
@@ -472,7 +471,7 @@ const inferCallArgs = (
               const [resultT, st2] = freshVar(st1);
               return _Result_flatMap(
                 (st3: St) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
-                unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
+                unifyAt(ctx, tArrow(argT, resultT), fnT, st2, exprSpan(arg)),
               );
             }
           }
@@ -480,7 +479,7 @@ const inferCallArgs = (
             const [resultT, st2] = freshVar(st1);
             return _Result_flatMap(
               (st3: St) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
-              unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
+              unifyAt(ctx, tArrow(argT, resultT), fnT, st2, exprSpan(arg)),
             );
           }
         }
@@ -764,8 +763,8 @@ const inferOperands = (
                 ),
               unifyAt(
                 ctx,
-                fnT,
                 tArrow(_Option_isSome(operand.fields) ? tNumber : argT, resultT),
+                fnT,
                 st2,
                 operand.sp,
               ),
@@ -2669,7 +2668,7 @@ const inferGroupFrom = (
           const {
             value: [pinned, st3],
           } = $match$$ as Extract<Result<[Ty, St], MemberErr>, { _tag: "Ok" }>;
-          const stNamed: St = _Str_startsWith("$", name)
+          const stNamed: St = isInner(name)
             ? st3
             : recordBinder(nameSpan, pinned, "let", name, doc, st3);
           const [restTypes, st4, errs1] = inferGroupFrom(ctx, rest, stNamed, errs);

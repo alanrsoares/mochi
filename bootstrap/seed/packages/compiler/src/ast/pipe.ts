@@ -3,9 +3,19 @@ import type { SpanAt } from "../infer/types";
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { None, _Array_prepend, _Array_some, _curry, map } from "@mochi-lang/compiler/runtime";
+import {
+  None,
+  _Array_prepend,
+  _Array_some,
+  _List_concat,
+  _curry,
+  _list,
+  concat,
+  map,
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
+import { tempMark } from "./names";
 /**
  * A pipe placeholder `_`.
  */
@@ -76,6 +86,7 @@ const pipeAsCall$ = (left: Expr, right: Expr, fast: boolean, sp: SpanAt): Expr =
  */
 export const pipeAsCall: _Curry<[left: Expr, right: Expr, fast: boolean, sp: SpanAt], Expr> =
   _curry(4, pipeAsCall$);
+const pipeName: string = concat(tempMark, "pipe");
 const fillPipeHoles = (
   left: Expr,
   fn: Expr,
@@ -84,12 +95,12 @@ const fillPipeHoles = (
   sp: SpanAt,
 ): Expr => {
   const atom: boolean = isPipeAtom(left);
-  const v: Expr = atom ? left : Ast.ERef("$pipe", sp);
+  const v: Expr = atom ? left : Ast.ERef(pipeName, sp);
   const call: Expr = Ast.ECall(
     fn,
     map((a: Expr) => (isPipeHole(a) ? v : a), args),
     origin,
     sp,
   );
-  return atom ? call : Ast.ELetIn("$pipe", sp, None as Option<TypeExpr>, left, call, sp);
+  return atom ? call : Ast.ELetIn(pipeName, sp, None as Option<TypeExpr>, left, call, sp);
 };

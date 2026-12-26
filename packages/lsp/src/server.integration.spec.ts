@@ -143,7 +143,7 @@ test("watched plugin manifests reload diagnostics without an LSP restart", async
       method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: pathToFileURL(manifest).href, type: 2 }] },
     });
-    await server.waitFor("cannot unify number with string");
+    await server.waitFor("cannot unify string with number");
   } finally {
     server.process.kill();
     await server.process.exited;

@@ -16,7 +16,13 @@ import {
   PIPE_PREC,
   prefixSymbolOf
 } from "../ast/operators.mochi"
-import { innerPattern, patternLet } from "../ast/names.mochi"
+import {
+  composeName,
+  innerPattern,
+  isInner,
+  patternLet,
+  sectionName
+} from "../ast/names.mochi"
 import * as Operators from "../ast/operators.mochi"
 import { exprSpan, restOfBlock } from "../ast/spans.mochi"
 import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
@@ -146,12 +152,12 @@ let concatOperands = (names, e, acc) => switch e {
 
 let isRef = (e, name) => switch e { | Ast.ERef(n, _) => n == name | _ => false }
 
-/// `($s) => op($s, y)` is `(op y)`, and `($s) => op(x, $s)` is `(x op)`.
+/// The section that a lambda with the parameter `sectionName` came from.
 let sectionOf = (names, params, body) => switch params {
-  | [Ast.LPName("$s", _)] => switch body {
+  | [Ast.LPName(name, _)] when name == sectionName => switch body {
       | Ast.ECall(fn, args, origin, _) => switch names->infixOf(fn, args, origin) {
           | None => None
-          | Some((op, l, r)) => isRef(l, "$s")
+          | Some((op, l, r)) => isRef(l, sectionName)
               ? Some(SfSection(op, r, true))
               : Some(SfSection(op, l, false))
         }
@@ -163,7 +169,7 @@ let sectionOf = (names, params, body) => switch params {
 /// `($x) => g(f($x))` is `f >> g`, which groups to the left.
 let composeStages = (e, acc) => switch e {
   | Ast.ELambda([p], Ast.ECall(right, [Ast.ECall(left, [inner], _, _)], _, _), _) => switch unspan(p) {
-      | Ast.LPName("$x", _) when isRef(inner, "$x") => composeStages(
+      | Ast.LPName(name, _) when name == composeName && isRef(inner, name) => composeStages(
           left,
           Array.prepend(right, acc)
         )
@@ -205,7 +211,7 @@ let mentions = (name, e) => switch e {
 /// same-file function does not contract: its TS has no partial overloads.
 let etaPartial = (names: Arity.FmtNames, params, body) => switch params {
   | [only] => switch unspan(only) {
-      | Ast.LPName(name, None) when !Str.startsWith("$", name) => switch names->flatCall(body) |> Option.unwrapOr(body) {
+      | Ast.LPName(name, None) when !isInner(name) => switch names->flatCall(body) |> Option.unwrapOr(body) {
           | Ast.ECall(fn, args, None, sp) => let n = Array.length(args) in
             let kept = Array.take(n - 1, args) in
             let endsInParam = Array.get(n - 1, args)

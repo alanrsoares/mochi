@@ -2,6 +2,8 @@
 // distance, same case class, budget `max(1, floor(len / 3))`. A tie keeps the
 // earlier candidate (`d < best`, not `<=`).
 
+import { isInner } from "../ast/names.mochi"
+
 let at = (xs, i, fallback) => switch Array.get(i, xs) {
   | Some(v) => v
   | None => fallback
@@ -45,8 +47,7 @@ let upperStart = s => switch Str.codeAt(0, s) {
 let sameCaseClass = (a, b) => upperStart(a) == upperStart(b)
 
 let skipName = (want, n) =>
-  n == "" || n == want || Str.startsWith(
-    "$",
+  n == "" || n == want || isInner(
     n
   ) || Str.startsWith("_", n) || !sameCaseClass(want, n)
 

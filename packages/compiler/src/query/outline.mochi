@@ -1,5 +1,6 @@
 // packages/compiler/src/query/outline.mochi — a file's top-level outline, for editors.
 import * as Ast from "../ast/ast.mochi"
+import { isInner } from "../ast/names.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 
@@ -24,7 +25,7 @@ let ctorSym = (owner: string, c: Ast.Ctor) =>
 let stmtSyms : Ast.Stmt -> [DocSym] = s => switch s {
   | Ast.SLet(name, span, _, _, _, _, _) =>
     // `$` marks a synthetic destructure binding.
-    Str.startsWith("$", name) ? [] : [{ name, kind: "let", span, detail: None }]
+    isInner(name) ? [] : [{ name, kind: "let", span, detail: None }]
   | Ast.SExtern(name, span, _, _, _, _, _, _, _, _) => [
       { name, kind: "extern", span, detail: None }
     ]

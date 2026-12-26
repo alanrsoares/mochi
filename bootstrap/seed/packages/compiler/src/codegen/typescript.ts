@@ -89,7 +89,7 @@ const helpersUsed = (
       const $match = _Str_split(" as ", name);
       if ($match.length === 2) {
         const [, alias] = $match;
-        return _Str_contains(`${alias}(`, body);
+        return _Str_contains(alias, body);
       }
       return !_Set_has(name, infixHelpers) || _Str_contains(name, body);
     },

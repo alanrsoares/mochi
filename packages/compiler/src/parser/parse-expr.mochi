@@ -10,7 +10,12 @@ import {
   operatorOf,
   PIPE_PREC
 } from "../ast/operators.mochi"
-import { innerName, paramBinds } from "../ast/names.mochi"
+import {
+  composeName,
+  innerName,
+  paramBinds,
+  sectionName
+} from "../ast/names.mochi"
 import { exprSpan, patSpan, restOfBlock } from "../ast/spans.mochi"
 import { annotOf, labelOf } from "../ast/walk.mochi"
 import { runParseHooks } from "../extensions/extensions.mochi"
@@ -488,9 +493,13 @@ let opCall = (op: Operators.OperatorInfo, opSpan, left, right) =>
       : call(op.fnName, [left, right])
 
 // Haskell-style operator sections: `(x +)` and `(+ x)` are one-parameter
-// lambdas over the same call. `$s` never lexes as a source identifier.
+// lambdas over the same call.
 let section = (bodyOf, opSpan, whole) =>
-  Ast.ELambda([Ast.LPName("$s", None)], bodyOf(Ast.ERef("$s", opSpan)), whole)
+  Ast.ELambda(
+    [Ast.LPName(sectionName, None)],
+    bodyOf(Ast.ERef(sectionName, opSpan)),
+    whole
+  )
 
 // `(op provided)` — called from just after `(`.
 let parseRightSection = (toks, op, lparenSpan, pos, hooks) =>
@@ -548,13 +557,13 @@ let parseInfix = (toks, infix, left, pos, hooks) =>
         // Its own span: the span table keys types by span, and `left` has one.
         let innerCall = Ast.ECall(
           left,
-          [Ast.ERef("$x", opSpan)],
+          [Ast.ERef(composeName, opSpan)],
           None,
           spanning(exprSpan(left), opSpan)
         ) in
           Ok((
             Ast.ELambda(
-              [Ast.LPName("$x", None)],
+              [Ast.LPName(composeName, None)],
               Ast.ECall(right, [innerCall], None, whole),
               whole
             ),

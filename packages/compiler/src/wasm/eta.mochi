@@ -2,6 +2,7 @@
 // values, for the wasm backend. `gen.mochi` builds a variant only in a saturated call, so
 // `Array.map(Some, xs)` becomes `Array.map($c_0 => Some($c_0), xs)`.
 import * as Ast from "../ast/ast.mochi"
+import { tempMark } from "../ast/names.mochi"
 import { spanKey, synSpan } from "../ast/spans.mochi"
 import {
   freeRefs,
@@ -61,7 +62,7 @@ let etaIn = (e, arity) => switch e {
   | Ast.ERef(c, sp) => switch arity(c, sp) {
       | Some(n) => let at = ctorCallSpan(sp) in
         let names = Array.range(0, n)
-          |> map(i => "$c${show(sp.start)}_${show(i)}") in
+          |> map(i => "${tempMark}c${show(sp.start)}_${show(i)}") in
           Ast.ELambda(
             names |> map(x => Ast.LPName(x, None)),
             Ast.ECall(
@@ -153,7 +154,7 @@ let ownValues = (group, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
         | _ => []
       })
 
-let selfName = n => "$self_${n}"
+let selfName = n => "${tempMark}self_${n}"
 
 // Element 0 of the array of `n`, for the reference at `sp`.
 let selfAt = (n, sp) =>
@@ -215,7 +216,7 @@ export let holdSelves = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
           |> Array.reduce(
             (acc, g) =>
               Ast.ELetIn(
-                "$set_${g.name}",
+                "${tempMark}set_${g.name}",
                 synSpan(g.sp, 1),
                 None,
                 Ast.ECall(
@@ -371,7 +372,7 @@ export let externFns = (stmts, values, arities: Map<string, number>, env: Map<st
 
 let externFnOf : string -> Schemes.Scheme -> Ast.Span -> ExternFn = (n, sc, sp) =>
   let params = indexed(paramsOfTy(sc.ty)) in
-  let name = i => "$a${show(i)}" in
+  let name = i => "${tempMark}a${show(i)}" in
   let at = k => synSpan(sp, k) in
     {
       name: externFn(n),

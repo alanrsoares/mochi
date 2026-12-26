@@ -14,7 +14,7 @@ import type { SpanAt } from "../infer/types";
 import type { EqField, ParamAnnots } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 import type { Grow, LoopState } from "./loops";
-import type { BuiltinMatchPlan, CallForm, FusedMatch, TailForm } from "./forms";
+import type { BuiltinMatchPlan, CallForm, FieldForm, FusedMatch, TailForm } from "./forms";
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -555,6 +555,12 @@ const tsxCall = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Opt
     return None as Option<string>;
   }
 };
+/**
+ * The key of a field in a record literal. `__proto__: v` sets the prototype in
+ * JavaScript, and a computed key makes a field (ADR 0321).
+ */
+const recordKey: (name: string) => string = (name: string) =>
+  name === "__proto__" ? '["__proto__"]' : isJsIdent(name) ? name : jsStringLit(name);
 const genArrow$ = (
   ctx: GCtx,
   params: LamParam[],
@@ -798,11 +804,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     const { fields, spread } = $match;
     const fieldStrs: string = _Str_join(
       ", ",
-      map(
-        (f: Field) =>
-          `${isJsIdent(f.name) ? f.name : jsStringLit(f.name)}: ${genExpr$(ctx, f.value)}`,
-        fields,
-      ),
+      map((f: Field) => `${recordKey(f.name)}: ${genExpr$(ctx, f.value)}`, fields),
     );
     const $match$ = spread;
     switch ($match$._tag) {
@@ -830,8 +832,10 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       return `new ${_Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()`;
     }
     if ($match$._tag === "FfRuntime") {
-      const { _0: rt } = $match$;
-      return rt;
+      const {
+        _1: [text],
+      } = $match$ as Extract<FieldForm, { _tag: "FfRuntime" }>;
+      return text;
     }
     if ($match$._tag === "FfMember") {
       const member: string = `${genMember(ctx, target)}.${name}`;
@@ -1415,14 +1419,15 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
           }
           case "Some": {
             const { value: step } = $match$;
+            const name: string = tempName(ctx, "_step");
             const rebind: string = ((_v) =>
               _v.length === 1
-                ? (([p]) => `${p.name} = _step.args[0];`)(_v)
-                : `[${loopParamNames(params)}] = _step.args;`)(params);
-            const head: string = `const _step = ${genExpr$(ctx, step.body)};`;
+                ? (([p]) => `${p.name} = ${name}.args[0];`)(_v)
+                : `[${loopParamNames(params)}] = ${name}.args;`)(params);
+            const head: string = `const ${name} = ${genExpr$(ctx, step.body)};`;
             return step.always
               ? `${head} ${rebind} continue;`
-              : `${head} if (_step._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return _step.value;`;
+              : `${head} if (${name}._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return ${name}.value;`;
           }
           default: {
             throw new Error("non-exhaustive match");
@@ -2061,14 +2066,21 @@ const catchAllParam = (ctx: GCtx, p: Pattern): string => {
     }
   }
 };
-const listTail: <A>(from: A) => string = <A>(from: A) =>
-  concat(
-    concat(
-      concat("_list(function* () { for (let _i = ", show(from)),
-      "; _i < _b.length; _i++) yield _b[_i]; ",
-    ),
-    "if (!_done) { let _s; while (!(_s = _it.next()).done) yield _s.value; } })",
-  );
+/**
+ * The names that a lazy-List switch declares around the bodies of its arms.
+ */
+const listTemps: (ctx: GCtx) => { it: string; buf: string; ended: string; pull: string } = (
+  ctx: GCtx,
+) => ({
+  it: tempName(ctx, "_it"),
+  buf: tempName(ctx, "_b"),
+  ended: tempName(ctx, "_ended"),
+  pull: tempName(ctx, "_pull"),
+});
+const listTail: <A>(ctx: GCtx, from: A) => string = _curry(2, <A>(ctx: GCtx, from: A) => {
+  const { it, buf, ended } = listTemps(ctx);
+  return `_list(function* () { for (let _i = ${show(from)}; _i < ${buf}.length; _i++) yield ${buf}[_i]; if (!${ended}) { let _s; while (!(_s = ${it}.next()).done) yield _s.value; } })`;
+});
 const listArmGuards = (ctx: GCtx, elems: Pattern[], i: number): string[] => {
   const $match = _Array_get(i, elems);
   switch ($match._tag) {
@@ -2078,7 +2090,7 @@ const listArmGuards = (ctx: GCtx, elems: Pattern[], i: number): string[] => {
     case "Some": {
       const { value: el } = $match;
       return _Array_concat(
-        patConds(ctx.keys, el, `_b[${show(i)}]`),
+        patConds(ctx.keys, el, `${listTemps(ctx).buf}[${show(i)}]`),
         listArmGuards(ctx, elems, i + 1),
       );
     }
@@ -2100,7 +2112,7 @@ const listArmBinds = (ctx: GCtx, elems: Pattern[], i: number): [string[], string
       return _tuple(
         concat(reads, restParams),
         concat(
-          map((_: string) => `_b[${show(i)}]`, reads),
+          map((_: string) => `${listTemps(ctx).buf}[${show(i)}]`, reads),
           restArgs,
         ),
       );
@@ -2116,16 +2128,17 @@ const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
     case "PList": {
       const { elems, rest } = $match;
       const n: number = length(elems);
+      const { buf, pull } = listTemps(ctx);
       const guards: string[] = listArmGuards(ctx, elems, 0);
       const head: string = _Option_isSome(rest)
-        ? `_pull(${show(n)})`
-        : `!_pull(${show(n + 1)}) && _b.length === ${show(n)}`;
+        ? `${pull}(${show(n)})`
+        : `!${pull}(${show(n + 1)}) && ${buf}.length === ${show(n)}`;
       const cond: string = _Str_join(" && ", _Array_prepend(head, guards));
       const [params0, args0] = listArmBinds(ctx, elems, 0);
       const [params, args] = ((_v) =>
         _v._tag === "Some" && _v.value._tag === "PBind"
           ? (({ value: { name } }) =>
-              _tuple(_Array_append(name, params0), _Array_append(listTail(n), args0)))(
+              _tuple(_Array_append(name, params0), _Array_append(listTail(ctx, n), args0)))(
               _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
                 value: Extract<
                   Extract<Option<Pattern>, { _tag: "Some" }>["value"],
@@ -2182,7 +2195,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
           const fallback: string = _Option_match(
             restName,
             () => genExpr$(ctx, a.body),
-            (name) => `((${name}) => ${genLambdaBody(ctx, a.body)})(${listTail(0)})`,
+            (name) => `((${name}) => ${genLambdaBody(ctx, a.body)})(${listTail(ctx, 0)})`,
           );
           return _tuple([] as string[], fallback);
         } else {
@@ -2196,6 +2209,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
   }
 };
 const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
+  const { it, buf, ended, pull } = listTemps(ctx);
   const [armLines, fallback] = listMatchLoop(ctx, arms, 0);
   return concat(
     concat(
@@ -2205,10 +2219,11 @@ const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
             concat(
               concat(
                 concat(
-                  "((_it) => { const _b = []; let _done = false; ",
-                  "const _pull = (_n) => { while (_b.length < _n && !_done) { const _s = _it.next(); ",
+                  `((${it}) => { const ${buf} = []; let ${ended} = false; `,
+                  `const ${pull} = (_n) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); `,
                 ),
-                "if (_s.done) _done = true; else _b.push(_s.value); } return _b.length >= _n; };\n",
+                `if (_s.done) ${ended} = true; else ${buf}.push(_s.value); } return ${buf}.length >= _n; };
+`,
               ),
               _Str_join("\n", armLines),
             ),
@@ -2310,13 +2325,14 @@ const ternArmTest = (
   guardOpt: Option<Expr>,
   base: Option<string>,
 ): string => {
-  const conds: string[] = patConds(ctx.keys, p, "_v");
+  const value: string = tempName(ctx, "_v");
+  const conds: string[] = patConds(ctx.keys, p, value);
   const all: string[] = _Option_match(
     guardOpt,
     () => conds,
     (g) =>
       _Array_append(
-        underBinds(ctx, p, armView(ctx, p, "_v", base), `(${genExpr$(ctx, g)})`),
+        underBinds(ctx, p, armView(ctx, p, value, base), `(${genExpr$(ctx, g)})`),
         conds,
       ),
   );
@@ -2338,11 +2354,11 @@ const ternArms = (ctx: GCtx, arms: MatchArm[], i: number, base: Option<string>):
         }
         {
           const param = $match$;
-          return `(${param} => ${body})(_v)`;
+          return `(${param} => ${body})(${tempName(ctx, "_v")})`;
         }
       } else {
         return `${ternArmTest(ctx, a.pattern, a.guard, base)}
-    ? ${underBinds(ctx, a.pattern, armView(ctx, a.pattern, "_v", base), body)}
+    ? ${underBinds(ctx, a.pattern, armView(ctx, a.pattern, tempName(ctx, "_v"), base), body)}
     : ${ternArms(ctx, arms, i + 1, base)}`;
       }
     }
@@ -2377,7 +2393,7 @@ const genMatch = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): string => {
     }
     case "MfTernary": {
       const { _0: arms } = $match;
-      return `((_v) => ${ternArms(ctx, arms, 0, baseType(ctx, scrutinee))})(${genExpr$(ctx, scrutinee)})`;
+      return `((${tempName(ctx, "_v")}) => ${ternArms(ctx, arms, 0, baseType(ctx, scrutinee))})(${genExpr$(ctx, scrutinee)})`;
     }
     case "MfChain": {
       const { _0: arms } = $match;
@@ -2419,7 +2435,8 @@ const genMatchChain = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => 
   );
 };
 const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>): string => {
-  const conds0: string[] = patConds(ctx.keys, p, "_v");
+  const value: string = tempName(ctx, "_v");
+  const conds0: string[] = patConds(ctx.keys, p, value);
   const slot: string = ((_v) =>
     _v._tag === "PAs" ? (({ pat }) => patSlot(ctx.keys, pat))(_v) : patSlot(ctx.keys, p))(p);
   const conds: string[] = _Option_match(
@@ -2432,14 +2449,14 @@ const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>):
           const { name } = $match;
           return _Array_append(
             slot === ""
-              ? `((${name}) => ${genExpr$(ctx, g)})(_v)`
-              : `((${name}) => ((${slot}) => ${genExpr$(ctx, g)})(${name}))(_v)`,
+              ? `((${name}) => ${genExpr$(ctx, g)})(${value})`
+              : `((${name}) => ((${slot}) => ${genExpr$(ctx, g)})(${name}))(${value})`,
             conds0,
           );
         }
         default: {
           return _Array_append(
-            slot === "" ? `(${genExpr$(ctx, g)})` : `((${slot}) => ${genExpr$(ctx, g)})(_v)`,
+            slot === "" ? `(${genExpr$(ctx, g)})` : `((${slot}) => ${genExpr$(ctx, g)})(${value})`,
             conds0,
           );
         }
@@ -2454,7 +2471,7 @@ const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>):
           _v,
         )
       : `${slot === "" ? "()" : `(${slot})`} => ${genLambdaBody(ctx, body)}`)(p);
-  return `.with((_v) => ${test}, ${handler})`;
+  return `.with((${value}) => ${test}, ${handler})`;
 };
 const recordLits: <A>(fields: ({ pat: Pattern; label: string } & A)[], i: number) => string[] =
   _curry(2, <A>(fields: ({ pat: Pattern; label: string } & A)[], i: number) => {

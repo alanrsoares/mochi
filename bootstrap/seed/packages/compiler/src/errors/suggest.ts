@@ -18,6 +18,7 @@ import {
   min,
 } from "@mochi-lang/compiler/runtime";
 
+import { isInner } from "../ast/names";
 const at: <A>(xs: A[], i: number, fallback: A) => A = _curry(
   3,
   <A>(xs: A[], i: number, fallback: A) => {
@@ -127,11 +128,7 @@ const upperStart: (s: string) => boolean = (s: string) => {
 };
 const sameCaseClass = (a: string, b: string): boolean => eq(upperStart(a), upperStart(b));
 const skipName = (want: string, n: string): boolean =>
-  n === "" ||
-  n === want ||
-  _Str_startsWith("$", n) ||
-  _Str_startsWith("_", n) ||
-  !sameCaseClass(want, n);
+  n === "" || n === want || isInner(n) || _Str_startsWith("_", n) || !sameCaseClass(want, n);
 const consider = (
   want: string,
   budget: number,

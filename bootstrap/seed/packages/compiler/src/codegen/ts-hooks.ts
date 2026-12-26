@@ -33,7 +33,6 @@ import {
   _Set_has,
   _Set_toArray,
   _Set_union,
-  _Str_startsWith,
   _curry,
   _keyOf,
   _list,
@@ -46,6 +45,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isInner } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
@@ -138,7 +138,7 @@ const genericFns = (
             Extract<[Expr, Option<Scheme>][0], { _tag: "ELambda" }>,
             Extract<[Expr, Option<Scheme>][1], { _tag: "Some" }>,
           ];
-          if (_Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0) {
+          if (isInner(name) || length(sc.vars) + length(sc.rvars) === 0) {
             return [] as GenericFn[];
           } else {
             const rendered = bindingRender(sc, annot, value, recs);
@@ -286,7 +286,7 @@ export const tsGenOpts: <A, B, C>(
       ...jsGenOpts,
       annotateLet: Some(
         _curry(2, (name: string, value: Expr) => {
-          if (_Str_startsWith("$", name)) {
+          if (isInner(name)) {
             return None as Option<string>;
           } else {
             const $match = value;
@@ -307,7 +307,7 @@ export const tsGenOpts: <A, B, C>(
       ) as Option<(a: string, b: Expr) => Option<string>>,
       annotateRaw: Some(
         _curry(2, (name: string, value: Expr) => {
-          if (_Str_startsWith("$", name)) {
+          if (isInner(name)) {
             return None as Option<string>;
           } else {
             const $match = value;

@@ -2,6 +2,7 @@
 import { assertEq, test, testEach } from "@mochi-lang/test"
 import {
   errorOf,
+  errorSpan,
   formatted,
   has,
   isFormatted,
@@ -127,3 +128,18 @@ test("the () atom leaves other parentheses alone", () => {
   assertEq(2, switch (1, 2) { | (_, b) => b });
   assertEq("let r = 1\n", formatted("let r = (1)"))
 })
+
+testEach("an unknown escape in a string is an error", [
+  "let a = \"x\\q\"",
+  "let a = \"x\\u00e9\"",
+  "let a = \"x\\0\""
+], src => {
+  has("lex: unknown escape '\\", errorOf(src));
+  assertEq(Some((10, 12)), errorSpan(src))
+})
+
+test("the known escapes give their characters", () =>
+  assertEq(
+    [Some(10), Some(9), Some(13), Some(92), Some(34), Some(36)],
+    ["\n", "\t", "\r", "\\", "\"", "$"] |> map(Str.codeAt(0))
+  ))

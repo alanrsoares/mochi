@@ -171,6 +171,8 @@ let scanWhile = (pred, src, j) => switch Str.get(j, src) {
   | _ => j
 }
 
+// The characters that can follow a backslash in a string.
+let escapes = Set.fromArray(["n", "t", "r", "\\", "\"", "$"])
 let escChar = n => switch n { | "n" => "\n" | "t" => "\t" | "r" => cr | c => c }
 
 // One chunk of a scanned "..." literal: a decoded literal run, or the raw
@@ -194,25 +196,31 @@ let literalTok = (idx, total, value) =>
 
 // Scan a "..." literal (which may contain `${expr}` holes) starting at its
 // opening quote `i`. Returns the alternating lit/hole chunks (oldest first)
-// and the index just past the closing quote; None if unterminated.
+// and the index just past the closing quote; None if unterminated. `badEscape` is the
+// place of the first unknown escape, or -1.
 let scanTemplateLoop = (src, j0, value0, parts0) =>
-  loop (j = j0, value = value0, parts = parts0) {
+  loop (j = j0, value = value0, parts = parts0, badEscape = -1) {
     switch Str.get(j, src) {
       | None => None
       | Some("\"") => Some(
-          { parts: Array.append(PLit(value), parts), end: j + 1 }
+          { parts: Array.append(PLit(value), parts), end: j + 1, badEscape }
         )
       | Some("\\") => switch Str.get(j + 1, src) {
-          | Some(n) => recur(j + 2, "${value}${escChar(n)}", parts)
-          | None => recur(j + 1, "${value}\\", parts)
+          | Some(n) => recur(
+              j + 2,
+              "${value}${escChar(n)}",
+              parts,
+              badEscape < 0 && !Set.has(n, escapes) ? j : badEscape
+            )
+          | None => recur(j + 1, "${value}\\", parts, badEscape)
         }
       | Some("$") when Str.get(j + 1, src) |> Option.contains("{") => switch findHoleEnd(src, j + 2) {
           | None => None
           | Some(holeEnd) => let withLit = Array.append(PLit(value), parts) in
             let withHole = Array.append(PHole(j + 2, holeEnd - 1), withLit) in
-              recur(holeEnd, "", withHole)
+              recur(holeEnd, "", withHole, badEscape)
         }
-      | Some(c) => recur(j + 1, "${value}${c}", parts)
+      | Some(c) => recur(j + 1, "${value}${c}", parts, badEscape)
     }
   }
 let scanTemplate = (src, i) => scanTemplateLoop(src, i + 1, "", [])
@@ -342,6 +350,11 @@ let lexParts = (src, parts, idx, total, wholeStart, wholeEnd, doc, toks) => swit
 // where the scan goes on.
 let lexString = (src, i, doc, toks) => switch scanTemplate(src, i) {
   | None => lexError("unterminated string literal", i, Str.length(src))
+  | Some({ badEscape }) when badEscape >= 0 => lexError(
+      "unknown escape '${Str.slice(badEscape, badEscape + 2, src)}' in a string: write `\\\\` for a backslash",
+      badEscape,
+      badEscape + 2
+    )
   | Some(scanned) => lexParts(
       src,
       scanned.parts,

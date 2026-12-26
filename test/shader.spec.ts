@@ -112,7 +112,7 @@ describe("errors", () => {
       "'vertexShader' needs the name of a top-level function",
     ],
     ["let s = Gpu.vertexShader", "Gpu.vertexShader", "'vertexShader' is not a value"],
-    ["let s = Gpu.vertexShader(Lib.red)", "Lib.red", "vertex"],
+    ["let s = Gpu.vertexShader(Lib.red)", "Lib.red", "record has extra field 'vAt'"],
     [
       "let s : Shader<{ uTime: string }> = shader(Lib.red)",
       "Shader<{ uTime: string }>",

@@ -3,7 +3,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { builtinTypeDecls } from "../ast/ctors.mochi"
-import { declaredTypeNames } from "../ast/names.mochi"
+import { declaredTypeNames, isInner } from "../ast/names.mochi"
 import { RowExtend, TyCon, TyFn, TyOneOf, TyRecord } from "../infer/types.mochi"
 
 let namesInAll = (ts, acc) =>
@@ -36,7 +36,7 @@ export let builtinTypesUsed = (stmts, env, header, body) =>
   let declared = declaredTypeNames(stmts) in
   let inTypes = stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SLet(name, _, _, _, _, _, _) when !Str.startsWith("$", name) => switch Map.get(name, env) {
+      | Ast.SLet(name, _, _, _, _, _, _) when !isInner(name) => switch Map.get(name, env) {
           | Some(sc) => [sc.ty]
           | None => []
         }

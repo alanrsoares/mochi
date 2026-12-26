@@ -16,21 +16,21 @@ testEach("inference reports one error per top-level let", [
     label: "two lets",
     src: "let a = add(1, true)\nlet b = mul(\"x\", 2)",
     want: [
-      "type: cannot unify number with bool",
-      "type: cannot unify number with \"x\""
+      "type: cannot unify bool with number",
+      "type: cannot unify \"x\" with number"
     ]
   },
   {
     label: "one nested call",
     src: "let bad = add(true, add(false, 1))",
-    want: ["type: cannot unify number with bool"]
+    want: ["type: cannot unify bool with number"]
   }
 ], c => assertEq(c.want, errorsOf(c.src)))
 
 test("a let that fails its annotation keeps its type for a wrong call", () => switch errorsOf("let f : string = (n: number) => n + 1\nlet bad = f(\"oops\")") {
   | [first, second] => do {
       has("with string", first);
-      assertEq("type: cannot unify number with \"oops\"", second)
+      assertEq("type: cannot unify \"oops\" with number", second)
     }
   | other => assertEq([], other)
 })

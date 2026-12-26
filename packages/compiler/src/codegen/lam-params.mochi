@@ -2,7 +2,7 @@
 // spine, and the names they bind.
 
 import * as Ast from "../ast/ast.mochi"
-import { bindAll, paramBinds, splitParams } from "../ast/names.mochi"
+import { bindAll, paramBinds, splitParams, tempMark } from "../ast/names.mochi"
 
 // Collapse `(x) => (y) => e` (curried lambdas), `(x, y) => e`, or a mix
 // into one flat parameter list plus a final body. mochi types treat
@@ -17,7 +17,9 @@ let absorbParams = (params, acc, fills, labN) =>
   let acc1 = Array.concat(acc, positional) in
     switch labeled {
       | [] => (acc1, fills, labN)
-      | _ => let labVar = labN == 0 ? "$lab" : "$lab${show(labN)}" in
+      | _ => let labVar = labN == 0
+          ? "${tempMark}lab"
+          : "${tempMark}lab${show(labN)}" in
           (
             Array.append(Ast.LPName(labVar, None), acc1),
             Array.append({ labVar, labs: labeled }, fills),

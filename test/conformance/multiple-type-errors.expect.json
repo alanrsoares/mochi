@@ -1,13 +1,13 @@
 [
   {
     "kind": "type",
-    "message": "cannot unify number with bool",
+    "message": "cannot unify bool with number",
     "start": 12,
     "end": 16
   },
   {
     "kind": "type",
-    "message": "cannot unify number with \"x\"",
+    "message": "cannot unify \"x\" with number",
     "start": 25,
     "end": 28
   }

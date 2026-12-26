@@ -20,14 +20,15 @@ import {
   _Option_mapOr,
   _Option_unwrapOr,
   _PMap,
+  _PSet,
   _P_MIN,
+  _Set_add,
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
   _Set_union,
   _Str_join,
   _Str_split,
-  _Str_startsWith,
   _built,
   _curry,
   _eqHash,
@@ -48,6 +49,7 @@ import {
   _pSame,
   _setAdd,
   _tuple,
+  add,
   filter,
   length,
   map,
@@ -56,7 +58,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { localBinderNames } from "../ast/names";
+import { isInner, localBinderNames } from "../ast/names";
 import { lowerStmtVectors } from "../infer/vectors";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
@@ -86,7 +88,7 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> => {
     } = $match as Extract<Stmt, { _tag: "SLet" }> & {
       value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
     };
-    if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
+    if (!isInner(name) && !_Set_has(name, locals)) {
       const [cparams, , fills] = collapseLambda(params, body);
       return length(cparams) >= 2 && length(fills) === 0
         ? (Some(length(cparams)) as Option<number>)
@@ -106,7 +108,7 @@ const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
         } = $match as Extract<Stmt, { _tag: "SLet" }> & {
           value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
         };
-        if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
+        if (!isInner(name) && !_Set_has(name, locals)) {
           const [cparams, , fills] = collapseLambda(params, body);
           return length(fills) === 0 ? acc.set(name, length(cparams)) : acc;
         }
@@ -118,7 +120,7 @@ const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
         } = $match as Extract<Stmt, { _tag: "SLet" }> & {
           value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
         };
-        if (!_Str_startsWith("$", name) && !_Set_has(name, locals)) {
+        if (!isInner(name) && !_Set_has(name, locals)) {
           const $match$ = _Map_get(target, acc);
           switch ($match$._tag) {
             case "Some": {
@@ -183,9 +185,11 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
         const {
           value: [name, n, raw],
         } = $match$ as Extract<Option<[string, number, string]>, { _tag: "Some" }>;
+        const twin: string = tempName(ctx, raw);
         const next: GCtx = {
           ...ctx,
-          rawNames: _Map_set(name, tempName(ctx, raw), ctx.rawNames),
+          userNames: _Set_add(twin, ctx.userNames),
+          rawNames: _Map_set(name, twin, ctx.rawNames),
           rawArity: _Map_set(name, n, ctx.rawArity),
         };
         return withRawTwins(next, locals, stmts, i + 1);
@@ -232,8 +236,8 @@ export { ${name} };`
     }
     case "SLet": {
       const { name, value, exported, doc } = $match;
-      const doExport: boolean = exported && !_Str_startsWith("$", name);
-      const docComment: string = ctx.docs && !_Str_startsWith("$", name) ? jsDoc(doc) : "";
+      const doExport: boolean = exported && !isInner(name);
+      const docComment: string = ctx.docs && !isInner(name) ? jsDoc(doc) : "";
       const annot: string = _Option_unwrapOr("", hook2(ctx.annotateLet, name, value));
       const head: string = `${docComment}${doExport ? "export " : ""}const ${name}${annot} = `;
       const $match$ = _tuple(_Map_get(name, ctx.rawNames), value);

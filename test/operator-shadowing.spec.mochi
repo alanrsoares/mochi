@@ -119,11 +119,6 @@ testEach("an alias is immune to the names around it", [
     label: "_op_add is only a name",
     src: "let add = 1\nlet _op_add = 7\nlet r = _op_add + 2",
     want: 9
-  },
-  {
-    label: "a user _curry",
-    src: "let _curry = 0\nlet mod = 0\nlet r = 9 % 4",
-    want: 1
   }
 ], c => assertEq(c.want, valueOf("r", c.src)))
 

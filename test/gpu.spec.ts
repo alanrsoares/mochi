@@ -71,7 +71,7 @@ describe("errors", () => {
     ["(v: Vec2) => dot(v)", "this function takes 2 vectors"],
     ["(v: Vec2) => mix(v, v)", "with a vector, this function needs all its arguments"],
     ["(v: Vec2) => sin(v, 1)", "cannot unify"],
-    ["(v: Vec2) => cross(v, v)", "record has extra field 'z'"],
+    ["(v: Vec2) => cross(v, v)", "record missing field 'z'"],
   ])("%s", async (body, want) => {
     expect(await errorOf(body)).toContain(want);
   });
@@ -118,7 +118,7 @@ test("a call on vectors is one record, and the output names the compiler's packa
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
   const js = built.value.at(-1)?.js ?? "";
   expect(js).toContain('from "@mochi-lang/compiler/gpu"');
-  expect(js).toContain("x: clamp(mix($v");
+  expect(js).toContain("x: clamp(mix($··v");
 });
 
 test("TypeScript output imports the types from the package", () => {

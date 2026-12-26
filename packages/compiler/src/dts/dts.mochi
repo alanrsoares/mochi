@@ -16,7 +16,7 @@ import {
   packageSpec,
   takesUnit
 } from "../ast/externs.mochi"
-import { declaredTypeNames } from "../ast/names.mochi"
+import { declaredTypeNames, isInner } from "../ast/names.mochi"
 import { typeChildren } from "../ast/walk.mochi"
 import { builtinTypesUsed } from "../codegen/ts-names.mochi"
 import {
@@ -313,7 +313,7 @@ let bindingDeclsFrom = (stmts, env, aliases: Map<string, Schemes.AliasInfo>, key
     ) in
     let decl = (ts, sc) =>
       "${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};" in
-      Str.startsWith("$", name)
+      isInner(name)
         ? rest
         : switch Map.get(name, env) {
           | None => rest

@@ -1,7 +1,7 @@
 [
   {
     "kind": "type",
-    "message": "cannot unify number with string",
+    "message": "cannot unify string with number",
     "start": 835,
     "end": 836
   }

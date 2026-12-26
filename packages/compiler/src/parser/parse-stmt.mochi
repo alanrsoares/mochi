@@ -1,6 +1,7 @@
 // Top-level statements. One can desugar to several, so `parseStmt` returns a list.
 
 import * as Ast from "../ast/ast.mochi"
+import { tempMark } from "../ast/names.mochi"
 import {
   arrowArity,
   conventionModule,
@@ -315,7 +316,7 @@ let importedName = (toks, pos) =>
 let parseFrom = (toks, pos) =>
   let? p = expectWord("from", "in import", toks, pos) in expectStr(toks, p)
 
-// `let { x, y } = e` desugars to a `$dN` temp binding plus one field-access
+// `let { x, y } = e` desugars to a `$··dN` temp binding plus one field-access
 // `let` per name. `tmp` numbers the temps of a program. The temp spans the whole
 // statement; each access keeps the span of its own field.
 let parseRecordDestructure = (toks, head: DeclHead, pos, tmp, hooks) =>
@@ -324,7 +325,7 @@ let parseRecordDestructure = (toks, head: DeclHead, pos, tmp, hooks) =>
   let? (fields, p1) = listTo(TRbrace, expectId, toks, p) in
   let? p2 = expectTok(TEq, toks, p1) in
   let? (value, p3) = parseExpr(toks, p2, hooks) in
-  let tmpName = "$d${show(tmp)}" in
+  let tmpName = "${tempMark}d${show(tmp)}" in
   let bind = (name, nameSpan, init, span) =>
     Ast.SLet(name, nameSpan, None, init, head.exported, head.doc, span) in
   let access = f =>

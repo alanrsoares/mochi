@@ -34,6 +34,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { tempMark } from "../ast/names";
 import { arrowArity, conventionModule, hostWords, isConvention, wordsErr } from "../ast/externs";
 import {
   tokAt,
@@ -669,7 +670,7 @@ const parseRecordDestructure = (
                       return Ok(
                         _tuple(_Array_prepend(header, map(access, fields)), p3, tmp + 1),
                       ) as Result<[Stmt[], number, number], PErr>;
-                    })())(`$d${show(tmp)}`),
+                    })())(`${tempMark}d${show(tmp)}`),
                 parseExpr(toks, p2, hooks),
               ),
             expectTok(TEq as Tok, toks, p1),

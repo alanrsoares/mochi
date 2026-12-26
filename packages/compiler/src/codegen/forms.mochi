@@ -262,7 +262,7 @@ let ownHelper = (ctx: Gen.GCtx, fn) =>
   let name = switch fn {
     | Ast.ERef(name, _) => Set.has(name, ctx.userNames) ? None : Some(name)
     | Ast.EField(target, name, _, _) => switch ctx->fieldForm(target, name) {
-        | FfRuntime(rt) => Some(rt)
+        | FfRuntime(rt, _) => Some(rt)
         | _ => None
       }
     | _ => None
@@ -532,8 +532,8 @@ export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
 export type FieldForm =
   /// `Set.empty` / `Map.empty` / `List.empty` (ADR 0080), by namespace.
   | FfEmpty(string)
-  /// `Ns.member`, by the JS identifier that defines it.
-  | FfRuntime(string)
+  /// `Ns.member`: the JS identifier that defines it, and `helperUse` of it.
+  | FfRuntime(string, (string, string))
   | FfMember
 
 export let fieldForm = (ctx: Gen.GCtx, target, name) => switch target {
@@ -544,7 +544,10 @@ export let fieldForm = (ctx: Gen.GCtx, target, name) => switch target {
       ? FfEmpty(ns)
       : switch Map.get(ns, ctx.ns) {
         | Some(members) => switch Map.get(name, members) {
-            | Some(rt) => FfRuntime(rt)
+            | Some(rt) => FfRuntime(
+                rt,
+                Set.has(rt, ctx.userNames) ? ctx->helperUse(rt) : (rt, rt)
+              )
             | None => FfMember
           }
         | None => FfMember

@@ -47,7 +47,7 @@ test.each(COMMANDS.map((c) => [c.join(" "), c] as const))(
   (_, command) => {
     expect(stderrOf(...command, "type-entry.mochi")).toEndWith(
       [
-        'type.mochi:3:37: cannot unify number with "s"',
+        'type.mochi:3:37: cannot unify "s" with number',
         '3 | export let bad = (x: number) => x + "s"',
         `  | ${" ".repeat(36)}^^^`,
       ].join("\n"),
@@ -56,7 +56,7 @@ test.each(COMMANDS.map((c) => [c.join(" "), c] as const))(
       "parse.mochi:3:20: expected rparen, got colon\n3 | export let bad = (x: number => x\n",
     );
     expect(stderrOf(...command, "own.mochi")).toStartWith(
-      'own.mochi:2:20: cannot unify number with "s"\n2 | export let b = a + "s"\n',
+      'own.mochi:2:20: cannot unify "s" with number\n2 | export let b = a + "s"\n',
     );
   },
 );

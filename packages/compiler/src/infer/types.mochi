@@ -969,13 +969,14 @@ let bindFree = (id, t, st: St) =>
 
 // ---- row unification ----
 
-/// Bring `label` to the head of a row, extending an open tail if needed.
+/// Bring `label` to the head of a row, extending an open tail if needed. A field that an
+/// open tail gets is optional when `opt` says so: it is the field of the other row.
 /// Returns the field's type, optionality, the remaining row, and state.
-let rewriteRow = (row, label, st: St) => switch resolveRow(row, st) {
+let rewriteRow = (row, label, opt, st: St) => switch resolveRow(row, st) {
   | RowEmpty => fail("record missing field '${label}'")
   | RowExtend(rlabel, rtype, ropt, rrest) => rlabel == label
       ? Ok((rtype, ropt, rrest, st))
-      : rewriteRow(rrest, label, st)
+      : rewriteRow(rrest, label, opt, st)
         |> Result.map(((subType, subOpt, subRest, subSt)) =>
           (subType, subOpt, rField(rlabel, rtype, subRest, ropt), subSt))
   | RowVar(rid) => let (freshT, st1) = freshVar(st) in
@@ -983,13 +984,17 @@ let rewriteRow = (row, label, st: St) => switch resolveRow(row, st) {
     let st3 = carryRowFlags(rid, freshT, freshTail, st2) in
       Ok((
         freshT,
-        false,
+        opt,
         freshTail,
-        { ...st3, rv: idSet(rid, rExtend(label, freshT, freshTail), st3.rv) }
+        {
+          ...st3,
+          rv: idSet(rid, rField(label, freshT, freshTail, opt), st3.rv)
+        }
       ))
 }
 
-/// both rows extend: pull a's label out of b, unify the field types, recurse
+/// Both rows extend: pull a's label out of b, unify the field types, recurse. `r1` is the
+/// row of the value, so an error says what is wrong with that one.
 let unifyRows = (r1, r2, st: St) =>
   let a = resolveRow(r1, st) in
   let b = resolveRow(r2, st) in
@@ -1003,7 +1008,9 @@ let unifyRows = (r1, r2, st: St) =>
       | RowExtend(alabel, atype, aopt, arest) => switch b {
           | RowEmpty => fail("record has extra field '${alabel}'")
           | RowVar(bid) => bindRowVar(bid, a, st)
-          | RowExtend(_, _, _, _) => rewriteRow(b, alabel, st)
+          | RowExtend(_, _, _, _) => rewriteRow(b, alabel, aopt, st)
+              |> Result.mapErr(_ =>
+                { message: "record has extra field '${alabel}'" })
               |> Result.flatMap(((btype, bopt, brest, s1)) =>
                 aopt == bopt
                   ? unify(atype, btype, s1)
@@ -1124,6 +1131,7 @@ let fitsRows = (actual, expected, exact, st: St) =>
       | RowExtend(elabel, etype, eopt, erest) => let rw = rewriteRow(
           act,
           elabel,
+          exact && eopt,
           st
         ) in
           switch rw {

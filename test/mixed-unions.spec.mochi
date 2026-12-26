@@ -8,7 +8,7 @@ let width = (s: Size) => switch s { | "auto" => 0 | 5 => 50 | _ => 1 }
 let text = (x: string | number) => "${x}!"
 
 testEach("a union is no member", [
-  { src: "let f = (x: Size) => x + 1", want: "with \"auto\" | number" },
+  { src: "let f = (x: Size) => x + 1", want: "\"auto\" | number with number" },
   { src: "let f = (x: Size) => half(x)", want: "\"auto\" | number" },
   { src: "let f = (s: string) => size(s)", want: "\"auto\" | number" },
   { src: "let f = (x: Size) => x > 1", want: "\"auto\" | number" },

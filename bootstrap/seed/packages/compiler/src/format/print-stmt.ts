@@ -28,7 +28,6 @@ import {
   _Str_length,
   _Str_slice,
   _Str_split,
-  _Str_startsWith,
   _Str_trim,
   _curry,
   _done,
@@ -40,6 +39,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isInner } from "../ast/names";
 import { showAliasField, showTypeExpr } from "../ast/show-type-expr";
 import { cat, group, hardline, indent, join, marksIn, txt, verbatim, WIDTH } from "../doc/doc";
 import { strLit } from "../lexer/str-scan";
@@ -69,7 +69,7 @@ const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
           const stmt = $loopMatch;
           {
             const fields: string[] = ((_v) =>
-              _v._tag === "SLet" && (({ name }) => _Str_startsWith("$", name))(_v)
+              _v._tag === "SLet" && (({ name }) => isInner(name))(_v)
                 ? (({ name }) => destructured(stmts, i + 1, name))(_v)
                 : ([] as string[]))(stmt);
             const $recur0: number = i + 1 + length(fields);
@@ -305,9 +305,7 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
       () => "",
       (te) => ` : ${showTypeExpr(te)}`,
     );
-    const binder: string = _Str_startsWith("$", name)
-      ? `{ ${_Str_join(", ", unit.fields)} }`
-      : `${name}${ann}`;
+    const binder: string = isInner(name) ? `{ ${_Str_join(", ", unit.fields)} }` : `${name}${ann}`;
     return assignD(ctx, `${exported(isExported)}let ${binder} =`, value);
   }
   throw new Error("non-exhaustive match");

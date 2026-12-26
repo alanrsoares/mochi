@@ -83,7 +83,7 @@ import { localAliasNames } from "../codegen/ts-aliases";
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
 import { conventionOf, firstCallArity, packageSpec, takesUnit } from "../ast/externs";
-import { declaredTypeNames } from "../ast/names";
+import { declaredTypeNames, isInner } from "../ast/names";
 import { typeChildren } from "../ast/walk";
 import { builtinTypesUsed } from "../codegen/ts-names";
 import {
@@ -650,7 +650,7 @@ const bindingDeclsFrom: <A>(
             const { name, annot, value, doc } = $loopMatch;
             return ((rest: string[]) =>
               ((decl) => {
-                if (_Str_startsWith("$", name)) {
+                if (isInner(name)) {
                   return rest;
                 } else {
                   const $match = _Map_get(name, env);

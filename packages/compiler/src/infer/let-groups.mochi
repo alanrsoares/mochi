@@ -4,7 +4,7 @@
 // rules.
 
 import * as Ast from "../ast/ast.mochi"
-import { freeRefs } from "../ast/names.mochi"
+import { freeRefs, isInner } from "../ast/names.mochi"
 import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
@@ -249,7 +249,7 @@ let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, held, st: Types
 let noteGroupLets = (group, letOwner, st: Types.St) => switch group {
   | [] => (letOwner, st)
   | [s, ...rest] => switch s {
-      | Ast.SLet(name, _, _, value, _, _, _) when !Str.startsWith("$", name) => let sp = exprSpan(
+      | Ast.SLet(name, _, _, value, _, _, _) when !isInner(name) => let sp = exprSpan(
           value
         ) in
           noteGroupLets(rest, Map.set(name, sp, letOwner), noteLet(sp, st))

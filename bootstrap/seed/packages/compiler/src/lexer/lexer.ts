@@ -354,6 +354,7 @@ const scanWhile = (pred: (a: string) => boolean, src: string, j: number): number
     }
   }
 };
+const escapes: Set<string> = _Set_fromArray(["n", "t", "r", "\\", '"', "$"]);
 const escChar: (n: string) => string = (n: string) => {
   const $match = n;
   if ($match === "n") {
@@ -388,21 +389,23 @@ const scanTemplateLoop = (
   j0: number,
   value0: string,
   parts0: TPart[],
-): Option<{ parts: TPart[]; end: number }> => {
+): Option<{ parts: TPart[]; end: number; badEscape: number }> => {
   let j: number = j0;
   let value: string = value0;
   let parts: TPart[] = parts0;
+  let badEscape: number = -1;
   while (true) {
     {
       const $loopMatch = Number.isInteger(j) && j >= 0 && j < src.length ? src.charAt(j) : "";
       if ($loopMatch === "") {
-        return None as Option<{ parts: TPart[]; end: number }>;
+        return None as Option<{ parts: TPart[]; end: number; badEscape: number }>;
       }
       if ($loopMatch === '"') {
-        return Some({ parts: _Array_append(PLit(value), parts), end: j + 1 }) as Option<{
-          parts: TPart[];
-          end: number;
-        }>;
+        return Some({
+          parts: _Array_append(PLit(value), parts),
+          end: j + 1,
+          badEscape: badEscape,
+        }) as Option<{ parts: TPart[]; end: number; badEscape: number }>;
       }
       if ($loopMatch === "\\") {
         {
@@ -412,18 +415,22 @@ const scanTemplateLoop = (
             const $recur0: number = j + 2;
             const $recur1: string = `${value}${escChar(n)}`;
             const $recur2: TPart[] = parts;
+            const $recur3: number = badEscape < 0 && !_Set_has(n, escapes) ? j : badEscape;
             j = $recur0;
             value = $recur1;
             parts = $recur2;
+            badEscape = $recur3;
             continue;
           }
           if ($loopMatch._tag === "None") {
             const $recur0: number = j + 1;
             const $recur1: string = `${value}\\`;
             const $recur2: TPart[] = parts;
+            const $recur3: number = badEscape;
             j = $recur0;
             value = $recur1;
             parts = $recur2;
+            badEscape = $recur3;
             continue;
           }
           throw new Error("non-exhaustive match");
@@ -434,7 +441,7 @@ const scanTemplateLoop = (
           {
             const $loopMatch = findHoleEnd(src, j + 2);
             if ($loopMatch._tag === "None") {
-              return None as Option<{ parts: TPart[]; end: number }>;
+              return None as Option<{ parts: TPart[]; end: number; badEscape: number }>;
             }
             if ($loopMatch._tag === "Some") {
               const { value: holeEnd } = $loopMatch;
@@ -445,9 +452,11 @@ const scanTemplateLoop = (
                   const $recur0: number = holeEnd;
                   const $recur1: string = "";
                   const $recur2: TPart[] = withHole;
+                  const $recur3: number = badEscape;
                   j = $recur0;
                   value = $recur1;
                   parts = $recur2;
+                  badEscape = $recur3;
                   continue;
                 }
               }
@@ -461,15 +470,20 @@ const scanTemplateLoop = (
         const $recur0: number = j + 1;
         const $recur1: string = `${value}${c}`;
         const $recur2: TPart[] = parts;
+        const $recur3: number = badEscape;
         j = $recur0;
         value = $recur1;
         parts = $recur2;
+        badEscape = $recur3;
         continue;
       }
     }
   }
 };
-const scanTemplate = (src: string, i: number): Option<{ parts: TPart[]; end: number }> =>
+const scanTemplate = (
+  src: string,
+  i: number,
+): Option<{ parts: TPart[]; end: number; badEscape: number }> =>
   scanTemplateLoop(src, i + 1, "", [] as TPart[]);
 const notNewline: (c: string) => boolean = (c: string) => c !== "\n";
 const scanComment = (src: string, start: number, lineTok: boolean): Comment => {
@@ -709,24 +723,38 @@ const lexString = (
   toks: LocTok[][],
 ): Result<{ toks: LocTok[][]; stop: number }, { message: string; start: number; end: number }> => {
   const $match = scanTemplate(src, i);
-  switch ($match._tag) {
-    case "None": {
-      return lexError("unterminated string literal", i, _Str_length(src)) as Result<
+  if ($match._tag === "None") {
+    return lexError("unterminated string literal", i, _Str_length(src)) as Result<
+      { toks: LocTok[][]; stop: number },
+      { message: string; start: number; end: number }
+    >;
+  }
+  if ($match._tag === "Some") {
+    const {
+      value: { badEscape },
+    } = $match as Extract<
+      Option<{ parts: TPart[]; end: number; badEscape: number }>,
+      { _tag: "Some" }
+    >;
+    if (badEscape >= 0) {
+      return lexError(
+        `unknown escape '${_Str_slice(badEscape, badEscape + 2, src)}' in a string: write \`\\\\\` for a backslash`,
+        badEscape,
+        badEscape + 2,
+      ) as Result<
         { toks: LocTok[][]; stop: number },
         { message: string; start: number; end: number }
       >;
     }
-    case "Some": {
-      const { value: scanned } = $match;
-      return _Result_map(
-        (toks2: LocTok[][]) => ({ toks: toks2, stop: scanned.end }),
-        lexParts(src, scanned.parts, 0, length(scanned.parts), i, scanned.end, doc, toks),
-      );
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
   }
+  if ($match._tag === "Some") {
+    const { value: scanned } = $match;
+    return _Result_map(
+      (toks2: LocTok[][]) => ({ toks: toks2, stop: scanned.end }),
+      lexParts(src, scanned.parts, 0, length(scanned.parts), i, scanned.end, doc, toks),
+    );
+  }
+  throw new Error("non-exhaustive match");
 };
 const tokAt = (
   tok: Tok,

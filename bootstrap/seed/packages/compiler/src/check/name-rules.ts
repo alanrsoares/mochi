@@ -185,17 +185,29 @@ const jsReserved: string[] = [
   "arguments",
   "globalThis",
 ];
+const helperNames: string[] = [
+  "_curry",
+  "_opt",
+  "_list",
+  "_host",
+  "_try",
+  "_recur",
+  "_done",
+  "_Task_fromPromise",
+];
 const reservedWord: <C>(name: string, sp: { end: number; start: number } & C) => PErr[] = _curry(
   2,
   <C>(name: string, sp: { end: number; start: number } & C) =>
-    _Array_contains(name, jsReserved)
-      ? [
-          checkErr(
-            `'${name}' is a JavaScript reserved word and can't be used as a binding name; rename it`,
-            sp,
-          ),
-        ]
-      : ([] as PErr[]),
+    _Array_contains(name, helperNames)
+      ? [checkErr(`the emitted code uses the name '${name}'; choose another one`, sp)]
+      : _Array_contains(name, jsReserved)
+        ? [
+            checkErr(
+              `'${name}' is a JavaScript reserved word and can't be used as a binding name; rename it`,
+              sp,
+            ),
+          ]
+        : ([] as PErr[]),
 );
 const reservedInPattern: (pat: Pattern) => PErr[] = (pat: Pattern) => {
   const $match = pat;

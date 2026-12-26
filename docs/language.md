@@ -57,6 +57,12 @@ The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.
 This doc summarizes it.
 
+## Strings
+
+A string is `"…"`, and `${e}` puts a string in it. The escapes are `\n`, `\t`, `\r`, `\\`, `\"` and
+`\$`. Any other escape is an error ([ADR 0321](adr/0321-made-up-names-have-a-mark.md)). Write any
+other character as itself.
+
 ## Bindings and functions
 
 ```mochi
@@ -194,7 +200,9 @@ let translate = (p, dx, dy) => { x: p.x + dx, y: p.y + dy }
 A field marked `?` may be omitted at construction. Reading it yields `Option<T>`;
 a required field still yields `T`. A record that *has* the field may be used where
 an optional field is expected; the reverse is not
-([ADR 0098](adr/0098-optional-record-fields-and-labeled-props.md) §1). The
+([ADR 0098](adr/0098-optional-record-fields-and-labeled-props.md) §1). A function that
+does not read the optional field fits: `r => r.b` is an `{ a?: number, b: number } -> number`
+([ADR 0322](adr/0322-an-open-record-takes-an-optional-field.md)). The
 same holds for what an annotated lambda returns
 ([ADR 0270](adr/0270-a-lambda-returns-its-annotated-type.md)). JS emit leaves the field
 absent at runtime.
@@ -274,7 +282,7 @@ does not narrow the type in the other arms. If a program must get a `number` bac
 type Size = "auto" | number
 let width = (s: Size) => switch s { | "auto" => 0 | 100 => 1 | _ => 2 }
 let a = width(5)
-let bad = (s: Size) => s + 1                 // error: cannot unify number with "auto" | number
+let bad = (s: Size) => s + 1                 // error: cannot unify "auto" | number with number
 ```
 
 **`unit`** is the one-inhabitant type, and `()` is its literal in every position — value,

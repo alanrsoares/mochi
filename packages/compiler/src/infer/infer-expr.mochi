@@ -5,6 +5,7 @@
 import * as Ast from "../ast/ast.mochi"
 import {
   groupLambda,
+  isInner,
   isPatternParam,
   localGroup,
   splitParams
@@ -244,16 +245,16 @@ let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch 
               ctx->inferCallArgs(toT, rest, st2, callSpan)
             : let (resultT, st2) = freshVar(st1) in
             let? st3 = ctx->unifyAt(
-              fnT,
               tArrow(argT, resultT),
+              fnT,
               st2,
               exprSpan(arg)
             ) in
               ctx->inferCallArgs(resultT, rest, st3, callSpan)
         | _ => let (resultT, st2) = freshVar(st1) in
           let? st3 = ctx->unifyAt(
-            fnT,
             tArrow(argT, resultT),
+            fnT,
             st2,
             exprSpan(arg)
           ) in
@@ -437,8 +438,8 @@ let inferOperands = (ctx: Env.Ctx, fnT, args, st: Types.St) => switch args {
     let operand = operandOf(arg, argT, st1) in
     let (resultT, st2) = freshVar(st1) in
     let? st3 = ctx->unifyAt(
-      fnT,
       tArrow(Option.isSome(operand.fields) ? tNumber : argT, resultT),
+      fnT,
       st2,
       operand.sp
     ) in
@@ -1437,8 +1438,8 @@ let inferGroupFrom = (ctx: Env.Ctx, group, st: Types.St, errs: [Errors.IErr]) =>
             )
           | Ok((pinned, st3)) =>
             // The name itself, so hover leads with `let x: T` (+ its `///`).
-            // Synthetic destructure temps (`$d…`) are skipped.
-            let stNamed = Str.startsWith("$", name)
+            // Synthetic destructure temps (`$··d…`) are skipped.
+            let stNamed = isInner(name)
               ? st3
               : recordBinder(nameSpan, pinned, "let", name, doc, st3) in
             let (restTypes, st4, errs1) = ctx->inferGroupFrom(

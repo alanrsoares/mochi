@@ -43,7 +43,7 @@ let helpersUsed = (stmts, ctorKeys, opts, body) =>
   ) in
     (Str.contains("_tuple(", body) ? Array.append("_tuple", found) : found)
       |> filter(name => switch Str.split(" as ", name) {
-        | [_, alias] => Str.contains("${alias}(", body)
+        | [_, alias] => Str.contains(alias, body)
         | _ => !Set.has(name, infixHelpers) || Str.contains(name, body)
       })
 
