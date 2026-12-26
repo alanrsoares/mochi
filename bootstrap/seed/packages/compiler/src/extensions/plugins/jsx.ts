@@ -257,7 +257,7 @@ const jsxAttrValue = (
       return _Result_flatMap(
         ([value, p]) =>
           _Result_flatMap(
-            (p1) => Ok(_tuple(value, p1)) as Result<[Expr, number], PErr>,
+            (p1: number) => Ok(_tuple(value, p1)) as Result<[Expr, number], PErr>,
             expectTok(TRbrace as Tok, toks, p),
           ),
         parseExpr(toks, pos + 1),
@@ -284,11 +284,11 @@ const parseJsxAttributes = (
     ? (Ok(_tuple(fieldsAcc, spreadAcc, pos)) as Result<[Field[], Option<Expr>, number], PErr>)
     : tk._tag === "TLbrace"
       ? _Result_flatMap(
-          (p1) =>
+          (p1: number) =>
             _Result_flatMap(
               ([spExpr, p2]: [Expr, number]) =>
                 _Result_flatMap(
-                  (p3) =>
+                  (p3: number) =>
                     parseJsxAttributes(
                       toks,
                       p3,
@@ -403,7 +403,7 @@ const decodeText: (text: string) => Result<string, string> = (text: string) => {
     const [head, ...rest] = $match;
     return reduce(
       _curry(2, (acc: Result<string, string>, part: string) =>
-        _Result_flatMap((done) => {
+        _Result_flatMap((done: string) => {
           const $match$ = _Str_split(";", part);
           if ($match$.length >= 2) {
             const [name, next, ...more] = $match$;
@@ -530,13 +530,13 @@ const parseJsxChildren = (
   return lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash"
     ? expectedTag === ""
       ? _Result_flatMap(
-          (p1) => Ok(_tuple(acc, p1)) as Result<[SeqElem[], number], PErr>,
+          (p1: number) => Ok(_tuple(acc, p1)) as Result<[SeqElem[], number], PErr>,
           expectTok(TGt as Tok, toks, pos + 2),
         )
       : _Result_flatMap(
           ([closing, p1]) =>
             _Result_flatMap(
-              (p2) =>
+              (p2: number) =>
                 closing.name === expectedTag
                   ? (Ok(_tuple(acc, p2)) as Result<[SeqElem[], number], PErr>)
                   : (errAt("mismatched JSX closing tag", lt) as Result<[SeqElem[], number], PErr>),
@@ -561,7 +561,7 @@ const parseJsxChildren = (
           ? _Result_flatMap(
               ([spChild, p1]: [Expr, number]) =>
                 _Result_flatMap(
-                  (p2) =>
+                  (p2: number) =>
                     parseJsxChildren(
                       expectedTag,
                       toks,
@@ -576,7 +576,7 @@ const parseJsxChildren = (
           : _Result_flatMap(
               ([childExpr, p1]: [Expr, number]) =>
                 _Result_flatMap(
-                  (p2) =>
+                  (p2: number) =>
                     parseJsxChildren(
                       expectedTag,
                       toks,
@@ -589,7 +589,7 @@ const parseJsxChildren = (
               parseExpr(toks, pos + 1),
             )
         : _Result_flatMap(
-            (child) =>
+            (child: Option<SeqElem>) =>
               parseJsxChildren(
                 expectedTag,
                 toks,
@@ -632,7 +632,7 @@ const parseJsx = (
             ([fields, spreadOpt, p2]: [Field[], Option<Expr>, number]) => {
               const isSelfClosing: boolean = tokAt(toks, p2).tok._tag === "TSlash";
               return _Result_flatMap(
-                (p3) =>
+                (p3: number) =>
                   isSelfClosing
                     ? (Ok(
                         _tuple(
@@ -1170,7 +1170,7 @@ const inferIntrinsicFields: <A>(
                             return _Result_flatMap(
                               ([valT, st1]) =>
                                 _Result_flatMap(
-                                  (st2) => cont(noteProp(f, expectedT, st2)),
+                                  (st2: St) => cont(noteProp(f, expectedT, st2)),
                                   api.unify(valT, expectedT, st1, exprSpan(f.value)),
                                 ),
                               api.inferExpr(f.value, st),

@@ -507,7 +507,7 @@ export const inferPreactCall: <A, D>(
     } & D,
   ) =>
     _Result_flatMap(
-      (first) => {
+      (first: Option<[Ty, St]>) => {
         const $match = first;
         switch ($match._tag) {
           case "Some": {
@@ -515,7 +515,7 @@ export const inferPreactCall: <A, D>(
           }
           case "None": {
             return _Result_flatMap(
-              (lazy) => {
+              (lazy: Option<[Ty, St]>) => {
                 const $match$ = lazy;
                 switch ($match$._tag) {
                   case "Some": {
@@ -523,7 +523,7 @@ export const inferPreactCall: <A, D>(
                   }
                   case "None": {
                     return _Result_flatMap(
-                      (ref) => {
+                      (ref: Option<[Ty, St]>) => {
                         const $match$$ = ref;
                         switch ($match$$._tag) {
                           case "Some": {
@@ -531,7 +531,7 @@ export const inferPreactCall: <A, D>(
                           }
                           case "None": {
                             return _Result_flatMap(
-                              (effect) => {
+                              (effect: Option<[Ty, St]>) => {
                                 const $match$$$ = effect;
                                 switch ($match$$$._tag) {
                                   case "Some": {
@@ -539,7 +539,7 @@ export const inferPreactCall: <A, D>(
                                   }
                                   case "None": {
                                     return _Result_flatMap(
-                                      (layout) => {
+                                      (layout: Option<[Ty, St]>) => {
                                         const $match$$$$ = layout;
                                         switch ($match$$$$._tag) {
                                           case "Some": {
@@ -547,7 +547,7 @@ export const inferPreactCall: <A, D>(
                                           }
                                           case "None": {
                                             return _Result_flatMap(
-                                              (callback) => {
+                                              (callback: Option<[Ty, St]>) => {
                                                 const $match$$$$$ = callback;
                                                 switch ($match$$$$$._tag) {
                                                   case "Some": {
@@ -558,7 +558,7 @@ export const inferPreactCall: <A, D>(
                                                   }
                                                   case "None": {
                                                     return _Result_flatMap(
-                                                      (memo) => {
+                                                      (memo: Option<[Ty, St]>) => {
                                                         const $match$$$$$$ = memo;
                                                         switch ($match$$$$$$._tag) {
                                                           case "Some": {

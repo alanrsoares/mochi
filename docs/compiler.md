@@ -164,7 +164,8 @@ one closed record type compares the fields
 `mod`, which is floored. The main difference is that some generic nested patterns need a
 TS matcher fallback.
 The self-hosted graph typechecks under
-`tsc --strict` with no `any` and no escape hatches.
+`tsc --strict`. The only `any` is inside an extern, because its host has no types; its name has the
+type of the signature ([ADR 0315](adr/0315-an-extern-has-its-type-in-typescript.md)).
 
 What ships runs `packages/compiler/src/codegen/typescript.mochi` and
 `packages/compiler/src/dts/dts.mochi`. That covers the CLI `ts`/`dts`/`build --emit=ts`
@@ -347,8 +348,8 @@ Three invariants are enforced in CI-style scripts:
   emitted output, diagnostics, graph behavior, runtime behavior, and typed TS.
 - **`bun run bootstrap:self-tsc`** — emit the whole graph with the self-hosted
   backend as TypeScript and count
-  `tsc --strict` errors. The north-star number is **0**; a ratchet fails the build if it
-  regresses above 0.
+  `tsc --strict` errors. It does the same for `packages/web`, which is made of externs. The
+  north-star number is **0**; a ratchet fails the build if it regresses above 0.
 
 `qa:full` runs these invariants alongside `seed:check`. The duplicate
 TypeScript-oracle `bootstrap:tsc` ratchet was folded into `bootstrap:self-tsc`

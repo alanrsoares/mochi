@@ -99,10 +99,10 @@ let r = [part(2), parseInt("11", 16), pow(2)(5), pow(2, 5)]`;
   expect(compileAndEval(src, "r")).toEqual([3, 17, 32, 32]);
 });
 
-test("the TypeScript backend prints the same host", () => {
+test("the TypeScript backend gives a host its type (ADR 0315)", () => {
   const src = `extern pow : number -> number -> number = global "Math" "pow"\nlet r = pow(2, 5)`;
   expect(unwrapOk(compileTargets(src)).ts).toContain(
-    'const pow = _curry(2, globalThis["Math"]["pow"]?.bind(globalThis["Math"]));',
+    'const pow: _Curry<[a: number, b: number], number> = _curry(2, (globalThis as any)["Math"]["pow"]?.bind((globalThis as any)["Math"]));',
   );
 });
 
@@ -131,7 +131,9 @@ let r = max([3, 9, 4])`;
   expect(compileAndEval(src, "r")).toBe(9);
   expect(unwrapOk(format(src))).toBe(`${src}\n`);
   const targets = unwrapOk(compileTargets(src));
-  expect(targets.ts).toContain('globalThis["Math"]["max"](...$a0)');
+  expect(targets.ts).toContain(
+    'const max: (a: number[]) => number = ($a0: any) => (globalThis as any)["Math"]["max"](...$a0);',
+  );
   expect(isErr(compile(`${src}\nlet bad = max(1)`))).toBe(true);
   expect(isErr(compile('extern f : number -> number = variadic "Math" "abs"'))).toBe(true);
   expect(isErr(compile('extern f : [number] -> number -> number = variadic "Math" "max"'))).toBe(

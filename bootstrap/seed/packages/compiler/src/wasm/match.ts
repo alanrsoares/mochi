@@ -252,7 +252,7 @@ const patPlan$ = (
     };
     if (rep._tag === "RNever") {
       return _Result_flatMap(
-        (subs) =>
+        (subs: WasmPlan[]) =>
           Ok({
             checks: [] as number[][],
             binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
@@ -275,7 +275,7 @@ const patPlan$ = (
         const { value: c } = $match$;
         const field: number[] = concat(path, refCast(c.idx));
         return _Result_flatMap(
-          (subs) =>
+          (subs: WasmPlan[]) =>
             Ok({
               checks: concat(
                 [
@@ -339,7 +339,7 @@ const patPlan$ = (
       return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
     };
     return _Result_flatMap(
-      (subs) =>
+      (subs: WasmPlan[]) =>
         Ok({
           checks: _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
           binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
@@ -352,9 +352,9 @@ const patPlan$ = (
     const $match$ = _tuple(rep, arrOf(ctx, rep));
     if ($match$[0]._tag === "RNever") {
       return _Result_flatMap(
-        (subs) =>
+        (subs: WasmPlan[]) =>
           _Result_flatMap(
-            (restBinds) =>
+            (restBinds: WasmBind[]) =>
               Ok({
                 checks: [] as number[][],
                 binds: concat(
@@ -404,9 +404,9 @@ const patPlan$ = (
       ];
       const n: number = length(elems);
       return _Result_flatMap(
-        (subs) =>
+        (subs: WasmPlan[]) =>
           _Result_flatMap(
-            (restBinds) =>
+            (restBinds: WasmBind[]) =>
               Ok({
                 checks: concat(
                   [
@@ -469,7 +469,7 @@ const patPlan$ = (
   if ($match._tag === "POr") {
     const { alts } = $match;
     return _Result_flatMap(
-      (plans) =>
+      (plans: WasmPlan[]) =>
         ((binds: WasmBind[]) =>
           _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
             ? (Ok({ checks: [] as number[][], binds: binds }) as Result<WasmPlan, HookErr[]>)

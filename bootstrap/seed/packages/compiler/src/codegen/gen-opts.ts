@@ -37,6 +37,7 @@ export type CtorLike = {
 export type GenOpts = {
   annotateLet: Option<(a: string, b: Expr) => Option<string>>;
   annotateRaw: Option<(a: string, b: Expr) => Option<string>>;
+  annotateExtern: Option<(a: string) => Option<string>>;
   annotateCtor: Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>;
   annotateParams: Option<(a: SpanAt, b: number) => ParamAnnots>;
   annotateEmpty: Option<(a: Expr) => Option<string>>;
@@ -101,6 +102,7 @@ import {
 export const jsGenOpts: GenOpts = {
   annotateLet: None as Option<(a: string, b: Expr) => Option<string>>,
   annotateRaw: None as Option<(a: string, b: Expr) => Option<string>>,
+  annotateExtern: None as Option<(a: string) => Option<string>>,
   annotateCtor: None as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
   annotateParams: None as Option<(a: SpanAt, b: number) => ParamAnnots>,
   annotateEmpty: None as Option<(a: Expr) => Option<string>>,

@@ -230,7 +230,7 @@ const unifyRecurArgsFrom = (
             case "Some": {
               const { value: pt } = $match$;
               return _Result_flatMap(
-                (st2) => unifyRecurArgsFrom(ctx, args, frame, i + 1, st2),
+                (st2: St) => unifyRecurArgsFrom(ctx, args, frame, i + 1, st2),
                 unifyAt(ctx, at, pt, st1, exprSpan(a)),
               );
             }
@@ -255,7 +255,7 @@ const inferRecur = (ctx: Ctx, args: Expr[], sp: SpanAt, st: St): Result<[Ty, St]
   if ($match.length >= 1) {
     const [frame] = $match;
     return _Result_flatMap(
-      (st1) =>
+      (st1: St) =>
         (([t, st2]: [Ty, St]) => Ok(_tuple(t, st2)) as Result<[Ty, St], IErr>)(freshVar(st1)),
       unifyRecurArgsFrom(ctx, args, frame, 0, st),
     );
@@ -398,14 +398,14 @@ const labFieldsFrom = (
                   switch ($match$$._tag) {
                     case "Some": {
                       return _Result_flatMap(
-                        (s3) => Ok(_tuple(fieldT, s3)) as Result<[Ty, St], IErr>,
+                        (s3: St) => Ok(_tuple(fieldT, s3)) as Result<[Ty, St], IErr>,
                         fitsAt(ctx, dt, fieldT, s2, exprSpan(d)),
                       );
                     }
                     case "None": {
                       const widened: Ty = settledType(dt, s2);
                       return _Result_flatMap(
-                        (s3) => Ok(_tuple(widened, s3)) as Result<[Ty, St], IErr>,
+                        (s3: St) => Ok(_tuple(widened, s3)) as Result<[Ty, St], IErr>,
                         unifyAt(ctx, fieldT, widened, s2, exprSpan(d)),
                       );
                     }
@@ -447,13 +447,13 @@ const inferCallArgs = (
             const { from: fromT, to: toT } = $match$;
             if (acceptsLess(fromT, st1)) {
               return _Result_flatMap(
-                (st2) => inferCallArgs(ctx, toT, rest, st2, callSpan),
+                (st2: St) => inferCallArgs(ctx, toT, rest, st2, callSpan),
                 fitsAt(ctx, argT, fromT, st1, exprSpan(arg)),
               );
             } else {
               const [resultT, st2] = freshVar(st1);
               return _Result_flatMap(
-                (st3) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
+                (st3: St) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
                 unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
               );
             }
@@ -461,7 +461,7 @@ const inferCallArgs = (
           default: {
             const [resultT, st2] = freshVar(st1);
             return _Result_flatMap(
-              (st3) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
+              (st3: St) => inferCallArgs(ctx, resultT, rest, st3, callSpan),
               unifyAt(ctx, fnT, tArrow(argT, resultT), st2, exprSpan(arg)),
             );
           }
@@ -582,13 +582,13 @@ const inferAppliedAt = (
         const { from: fromT, to: toT } = $match$;
         if (domainIsOmittableRecord(fromT, st1)) {
           return _Result_flatMap(
-            (st2) => Ok(_tuple(toT, st2)) as Result<[Ty, St], IErr>,
+            (st2: St) => Ok(_tuple(toT, st2)) as Result<[Ty, St], IErr>,
             fitsAt(ctx, tRecord(RowEmpty as Row), fromT, st1, exprSpan(fn)),
           );
         } else {
           const [resultT, st2] = freshVar(st1);
           return _Result_flatMap(
-            (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+            (st3: St) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
             unifyAt(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
           );
         }
@@ -596,7 +596,7 @@ const inferAppliedAt = (
       default: {
         const [resultT, st2] = freshVar(st1);
         return _Result_flatMap(
-          (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+          (st3: St) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
           unifyAt(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
         );
       }
@@ -649,7 +649,7 @@ const inferOperands = (
         ((operand: { ty: Ty; sp: SpanAt; fields: Option<string>; known: boolean }) =>
           (([resultT, st2]: [Ty, St]) =>
             _Result_flatMap(
-              (st3) =>
+              (st3: St) =>
                 _Result_flatMap(
                   ([operands, leftT, st4]) =>
                     Ok(_tuple([operand, ...operands], leftT, st4)) as Result<
@@ -1077,13 +1077,13 @@ const inferTernary = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    (st1) =>
+    (st1: St) =>
       _Result_flatMap(
         ([thenT, st2]) =>
           _Result_flatMap(
             ([elseT, st3]) =>
               _Result_flatMap(
-                (st4) => Ok(_tuple(thenT, st4)) as Result<[Ty, St], IErr>,
+                (st4: St) => Ok(_tuple(thenT, st4)) as Result<[Ty, St], IErr>,
                 unifyAt(ctx, thenT, elseT, st3, exprSpan(elseE)),
               ),
             inferExpr$(ctx, elseE, st2),
@@ -1180,7 +1180,7 @@ const branchTypes = (
     case "ETernary": {
       const { cond, thenE, elseE, span: sp } = $match;
       return _Result_flatMap(
-        (st1) =>
+        (st1: St) =>
           _Result_flatMap(
             ([thenTs, st2]) =>
               _Result_flatMap(
@@ -1279,7 +1279,7 @@ const inferBindBody = (
             (([resT, st4]: [Ty, St]) => {
               const wantBody: Ty = mkBody(resT);
               return _Result_flatMap(
-                (st5) => Ok(_tuple(wantBody, st5)) as Result<[Ty, St], IErr>,
+                (st5: St) => Ok(_tuple(wantBody, st5)) as Result<[Ty, St], IErr>,
                 unifyAt(ctx, bodyT, wantBody, st4, exprSpan(body)),
               );
             })(freshVar(st3)),
@@ -1306,7 +1306,7 @@ const inferTwoSlotBind = (
   const [payloadT, st1] = freshVar(st);
   const [errT, st2] = freshVar(st1);
   return _Result_flatMap(
-    (st3) =>
+    (st3: St) =>
       inferBindBody(
         ctx,
         param,
@@ -1348,7 +1348,7 @@ const inferQuestionBind = (
       if (name === "Option") {
         const [payloadT, st1] = freshVar(mark(bind, "Option", st));
         return _Result_flatMap(
-          (st2) =>
+          (st2: St) =>
             inferBindBody(
               ctx,
               param,
@@ -1454,7 +1454,7 @@ const inferVectorWrites = (
       return _Result_flatMap(
         ([got, st1]) =>
           _Result_flatMap(
-            (st2) => inferVectorWrites(ctx, known, concat(written, f.name), rest, st2),
+            (st2: St) => inferVectorWrites(ctx, known, concat(written, f.name), rest, st2),
             unifyAt(ctx, t, got, st1, exprSpan(f.value)),
           ),
         inferExpr$(ctx, f.value, st),
@@ -1479,7 +1479,7 @@ const inferUpdate = (
             const added: string[] = newFields(zonk(baseT, st2), fields);
             const kept: Row = rowWithout(row, added);
             return _Result_flatMap(
-              (st4) =>
+              (st4: St) =>
                 Ok(
                   _tuple(
                     ((_v) =>
@@ -1576,7 +1576,7 @@ const inferSwizzleUpdate = (
         case "Some": {
           const { value: known } = $match;
           return _Result_flatMap(
-            (st2) => Ok(_tuple(baseT, mark(e, "update", st2))) as Result<[Ty, St], IErr>,
+            (st2: St) => Ok(_tuple(baseT, mark(e, "update", st2))) as Result<[Ty, St], IErr>,
             inferVectorWrites(ctx, known, "", fields, st1),
           );
         }
@@ -1715,7 +1715,7 @@ const inferDuckField = (
   const [fieldT, st2] = freshVar(st);
   const [restRow, st3] = freshRowVar(st2);
   return _Result_flatMap(
-    (st4) => Ok(_tuple(fieldT, st4)) as Result<[Ty, St], IErr>,
+    (st4: St) => Ok(_tuple(fieldT, st4)) as Result<[Ty, St], IErr>,
     unifyAt(ctx, targetT, tRecord(rExtend(name, fieldT, restRow)), st3, sp),
   );
 };
@@ -1785,7 +1785,7 @@ const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IEr
     return _Result_flatMap(
       ([t, st1]) =>
         _Result_flatMap(
-          (st2) => inferInterpParts(ctx, rest, st2),
+          (st2: St) => inferInterpParts(ctx, rest, st2),
           isStringUnion(zonk(t, st1))
             ? (Ok(st1) as Result<St, IErr>)
             : unifyAt(ctx, t, tString, st1, exprSpan(ex)),
@@ -1831,7 +1831,7 @@ const inferSeqSlotsElems = (
       ([et, st1]) =>
         ((want: Ty) =>
           _Result_flatMap(
-            (st2) => inferSeqSlotsElems(ctx, con, elem, rest, st2),
+            (st2: St) => inferSeqSlotsElems(ctx, con, elem, rest, st2),
             unifyAt(ctx, want, et, st1, exprSpan(ex)),
           ))(
           ((_v) =>
@@ -1856,7 +1856,7 @@ const inferSeqSlots = (
 ): Result<[Ty, St], IErr> => {
   const [elem, st1] = freshVar(st);
   return _Result_flatMap(
-    (st2) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
+    (st2: St) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
     inferSeqSlotsElems(ctx, con, elem, elements, st1),
   );
 };
@@ -1870,11 +1870,11 @@ const inferMapEntries = (ctx: Ctx, k: Ty, v: Ty, entries: MapEntry[], st: St): R
     return _Result_flatMap(
       ([kt, st1]) =>
         _Result_flatMap(
-          (st2) =>
+          (st2: St) =>
             _Result_flatMap(
               ([vt, st3]) =>
                 _Result_flatMap(
-                  (st4) => inferMapEntries(ctx, k, v, rest, st4),
+                  (st4: St) => inferMapEntries(ctx, k, v, rest, st4),
                   unifyAt(ctx, v, vt, st3, exprSpan(ent.value)),
                 ),
               inferExpr$(ctx, ent.value, st2),
@@ -1890,7 +1890,7 @@ const inferMapExpr = (ctx: Ctx, entries: MapEntry[], st: St): Result<[Ty, St], I
   const [k, st1] = freshVar(st);
   const [v, st2] = freshVar(st1);
   return _Result_flatMap(
-    (st3) => Ok(_tuple(tCon("Map", [k, v]), st3)) as Result<[Ty, St], IErr>,
+    (st3: St) => Ok(_tuple(tCon("Map", [k, v]), st3)) as Result<[Ty, St], IErr>,
     inferMapEntries(ctx, k, v, entries, st2),
   );
 };
@@ -1930,10 +1930,10 @@ const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx,
   _Result_flatMap(
     ([patT, bindings, st1]) =>
       _Result_flatMap(
-        (st2) =>
+        (st2: St) =>
           ((armCtx: Ctx) =>
             _Result_flatMap(
-              (st3) => Ok(_tuple(armCtx, st3)) as Result<[Ctx, St], IErr>,
+              (st3: St) => Ok(_tuple(armCtx, st3)) as Result<[Ctx, St], IErr>,
               _Option_match(
                 arm.guard,
                 () => Ok(st2) as Result<St, IErr>,
@@ -1966,7 +1966,7 @@ const inferArms = (
         _Result_flatMap(
           ([bodyT, st2]) =>
             _Result_flatMap(
-              (st3) => inferArms(ctx, scrutT, resultT, rest, st3),
+              (st3: St) => inferArms(ctx, scrutT, resultT, rest, st3),
               unifyAt(ctx, resultT, bodyT, st2, exprSpan(arm.body)),
             ),
           inferExpr$(armCtx, arm.body, st1),
@@ -1981,7 +1981,7 @@ const inferMatch = (ctx: Ctx, scrutinee: Expr, arms: MatchArm[], st: St): Result
     ([scrutT, st1]) =>
       (([resultT, st2]: [Ty, St]) =>
         _Result_flatMap(
-          (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+          (st3: St) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
           inferArms(ctx, scrutT, resultT, arms, st2),
         ))(freshVar(st1)),
     inferExpr$(ctx, scrutinee, st),
@@ -2217,7 +2217,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
         ),
       };
       return _Result_flatMap(
-        (claimed) => {
+        (claimed: Option<[Ty, St]>) => {
           const $match$ = claimed;
           switch ($match$._tag) {
             case "Some": {
@@ -2336,7 +2336,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     case "EInterp": {
       const { parts } = $match;
       return _Result_flatMap(
-        (st1) => Ok(_tuple(tString, st1)) as Result<[Ty, St], IErr>,
+        (st1: St) => Ok(_tuple(tString, st1)) as Result<[Ty, St], IErr>,
         inferInterpParts(ctx, parts, st),
       );
     }
@@ -2429,7 +2429,7 @@ const fitsReturn = (
         Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
       ];
       return _Result_flatMap(
-        (st1) => fitsReturn(ctx, arity - 1, body, at, et, st1, sp),
+        (st1: St) => fitsReturn(ctx, arity - 1, body, at, et, st1, sp),
         unifyAt(ctx, af, ef, st, sp),
       );
     }

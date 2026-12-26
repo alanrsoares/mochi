@@ -238,7 +238,7 @@ const constrainParamAnnotsFrom = (
           const { value: te } = $match$$;
           const [annotT, vars1, st1] = lowerAnnot(ctx, te, vars, st);
           return _Result_flatMap(
-            (st2) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
+            (st2: St) => constrainParamAnnotsFrom(ctx, rest, restTypes, vars1, st2),
             unifyAt(ctx, paramT, annotT, st1, typeSpan(te)),
           );
         }
@@ -288,7 +288,7 @@ const bindBinder$ = (
   return _Result_flatMap(
     ([, st2]) =>
       _Result_flatMap(
-        (st3) => Ok(_tuple(paramT, env, st3)) as Result<[Ty, Map<string, Scheme>, St], IErr>,
+        (st3: St) => Ok(_tuple(paramT, env, st3)) as Result<[Ty, Map<string, Scheme>, St], IErr>,
         _Option_isSome(annotOf(param))
           ? fitsAt(ctx, valueT, paramT, st2, sp)
           : unifyAt(ctx, paramT, valueT, st2, sp),

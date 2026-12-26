@@ -280,9 +280,25 @@ const emitDtsForFileWith$ = (
   opts: Opts,
 ): Result<string, MErr> =>
   _Result_flatMap(
-    (graph) =>
+    (graph: Loaded[]) =>
       _Result_flatMap(
-        (typed) =>
+        (typed: {
+          scope: Map<string, Published>;
+          mods: {
+            loaded: Loaded;
+            imports: ModuleImports;
+            keys: Map<string, string[]>;
+            program: {
+              env: Map<string, Scheme>;
+              types: TypeAt[];
+              stmts: Stmt[];
+              aliases: Map<string, AliasInfo>;
+              letParams: TypeAt[];
+              variants: Map<string, VariantInfo>;
+            };
+            published: Published;
+          }[];
+        }) =>
           ((aliases: Map<string, AliasInfo>) =>
             Ok(
               _Option_mapOr(

@@ -14,6 +14,7 @@ import type {
   WasmLocal,
   WasmLoop,
   WasmPap,
+  WasmPlan,
   WasmSeq,
   WasmXPos,
 } from "./context";
@@ -620,7 +621,7 @@ const genArr = (
         ex: WasmRep[],
       ) =>
         _Result_flatMap(
-          (g) => {
+          (g: WasmGen) => {
             const $match$ = collOf(ctx, g.rep);
             switch ($match$._tag) {
               case "Some": {
@@ -674,7 +675,7 @@ const genArr = (
           Extract<Result<Expr[], Expr>[][number], { _tag: "Err" }>,
         ];
         return _Result_flatMap(
-          (g) =>
+          (g: WasmGen) =>
             Ok(concatArrs(ctx, a, g.code, arrNewFixed(a.idx, 0), g.extra)) as Result<
               WasmGen,
               HookErr[]
@@ -685,13 +686,13 @@ const genArr = (
       if ($match$.length >= 1) {
         const [first, ...rest] = $match$;
         return _Result_flatMap(
-          (g0) =>
+          (g0: WasmGen) =>
             reduce(
               _curry(2, (acc: Result<WasmGen, HookErr[]>, part: Result<Expr[], Expr>) =>
                 _Result_flatMap(
-                  (g) =>
+                  (g: WasmGen) =>
                     _Result_flatMap(
-                      (h) =>
+                      (h: WasmGen) =>
                         Ok(concatArrs(ctx, a, g.code, h.code, h.extra)) as Result<
                           WasmGen,
                           HookErr[]
@@ -1416,10 +1417,10 @@ const externCall = (
         >;
       };
       return _Result_flatMap(
-        (codes) =>
+        (codes: number[][]) =>
           ((call: number[]) =>
             _Result_flatMap(
-              (out) =>
+              (out: { code: number[]; rep: WasmRep }) =>
                 Ok({ code: out.code, rep: out.rep, extra: s.extra }) as Result<WasmGen, HookErr[]>,
               ((_v) =>
                 _v._tag === "XRep"
@@ -1532,7 +1533,7 @@ const genJsArr = (
     return None as Option<number[]>;
   };
   return _Result_flatMap(
-    (s) =>
+    (s: WasmSeq) =>
       ((slot: number) => {
         const $match = _tuple(host("arrNew"), host("arrPush"));
         if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
@@ -1541,7 +1542,7 @@ const genJsArr = (
             Extract<[Option<number[]>, Option<number[]>][1], { _tag: "Some" }>,
           ];
           return _Result_flatMap(
-            (pushes) =>
+            (pushes: number[][]) =>
               Ok({
                 code: concat(concat(concat(fresh, set(slot)), flat(pushes)), get(slot)),
                 rep: RStr as WasmRep,
@@ -1629,7 +1630,7 @@ const genOp = (
   if ($match[0] === "negate" && $match[1].length === 1) {
     const [, [a]] = $match;
     return _Result_flatMap(
-      (ga) =>
+      (ga: WasmGen) =>
         Ok({ code: concat(ga.code, [154]), rep: RF64 as WasmRep, extra: ga.extra }) as Result<
           WasmGen,
           HookErr[]
@@ -1640,7 +1641,7 @@ const genOp = (
   if ($match[0] === "not" && $match[1].length === 1) {
     const [, [a]] = $match;
     return _Result_flatMap(
-      (ga) =>
+      (ga: WasmGen) =>
         Ok({ code: concat(ga.code, [69]), rep: RI32 as WasmRep, extra: ga.extra }) as Result<
           WasmGen,
           HookErr[]
@@ -1650,7 +1651,7 @@ const genOp = (
   }
   if ($match[0] === "mod" && $match[1].length === 2) {
     return _Result_flatMap(
-      (s) => {
+      (s: WasmSeq) => {
         const $match$ = _Map_get("floorMod", ctx.rt);
         switch ($match$._tag) {
           case "Some": {
@@ -1677,7 +1678,7 @@ const genOp = (
   }
   if ($match[0] === "concat" && $match[1].length === 2) {
     return _Result_flatMap(
-      (s) =>
+      (s: WasmSeq) =>
         ((rep: WasmRep) => {
           const $match$ = _tuple(s.codes, arrOf(ctx, rep));
           if ($match$[0].length === 2 && $match$[1]._tag === "Some") {
@@ -1711,7 +1712,8 @@ const genOp = (
   if ($match[0] === "eq" && $match[1].length === 2) {
     if (argsRep(ctx, args)._tag === "RStr") {
       return _Result_flatMap(
-        (s) => strCall(ctx, "equals", flat(s.codes), [] as number[], RI32 as WasmRep, s.extra, sp),
+        (s: WasmSeq) =>
+          strCall(ctx, "equals", flat(s.codes), [] as number[], RI32 as WasmRep, s.extra, sp),
         genSeq(ctx, args, extra),
       );
     }
@@ -1719,7 +1721,7 @@ const genOp = (
   if ($match[0] === "eq" && $match[1].length === 2) {
     if (isRef(argsRep(ctx, args))) {
       return _Result_flatMap(
-        (s0) =>
+        (s0: WasmSeq) =>
           ((s: WasmSeq) => {
             const $match$ = reduce(join, RNever as WasmRep, s.reps);
             if ($match$._tag === "RRef") {
@@ -1746,7 +1748,7 @@ const genOp = (
   }
   if ($match[1].length === 2) {
     return _Result_flatMap(
-      (s) => {
+      (s: WasmSeq) => {
         const $match$ = binOp(op, orF64(reduce(join, RNever as WasmRep, s.reps)));
         if ($match$._tag === "Some") {
           const {
@@ -1786,7 +1788,7 @@ const genMixed = (
 ): Result<WasmGen, HookErr[]> => {
   const host: (a: string, b: WasmRep) => Result<WasmGen, HookErr[]> = (imp: string, rep) =>
     _Result_flatMap(
-      (s) =>
+      (s: WasmSeq) =>
         ((codes: number[][]) => {
           const $match = _Map_get(imp, ctx.imports);
           switch ($match._tag) {
@@ -2968,7 +2970,7 @@ const genArm = (
   extra: WasmRep[],
 ): Result<WasmGen, HookErr[]> =>
   _Result_flatMap(
-    (plan) =>
+    (plan: WasmPlan) =>
       ((first: number) =>
         ((binds: [number, WasmBind][]) =>
           ((scope: Map<string, WasmLocal>) =>
@@ -3146,9 +3148,9 @@ const genInterp = (
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> =>
   _Result_flatMap(
-    (s) =>
+    (s: WasmSeq) =>
       (([pieces, ,]: [Result<number[], HookErr[]>[], number]) =>
-        _Result_flatMap((codes) => {
+        _Result_flatMap((codes: number[][]) => {
           const $match = _tuple(codes, _Map_get("concat", ctx.imports), strConst(ctx, ""));
           if ($match[0].length === 0 && $match[2]._tag === "Some") {
             const [, , { value: c }] = $match as [
@@ -3516,8 +3518,11 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
     return _Result_flatMap(
-      (gf) =>
-        _Result_flatMap((s) => applyAll(ctx, gf.code, gf.rep, s, sp), genSeq(ctx, args, gf.extra)),
+      (gf: WasmGen) =>
+        _Result_flatMap(
+          (s: WasmSeq) => applyAll(ctx, gf.code, gf.rep, s, sp),
+          genSeq(ctx, args, gf.extra),
+        ),
       gen$({ ...ctx, tail: false }, fn, extra),
     );
   }
@@ -3641,7 +3646,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
   if ($match._tag === "EField") {
     const { target, name, span: sp } = $match;
     return _Result_flatMap(
-      (g) => {
+      (g: WasmGen) => {
         const $match$ = _Option_flatMap(
           (r: WasmRec) => _Option_map((jr: [number, WasmRep]) => _tuple(r, jr), fieldOf(r, name)),
           recOf(ctx, g.rep),

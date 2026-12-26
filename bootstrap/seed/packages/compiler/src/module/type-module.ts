@@ -852,9 +852,38 @@ const typeGraphFrom$ = (
         loaded: Loaded,
       ) =>
         _Result_flatMap(
-          (st) =>
+          (st: {
+            scope: Map<string, Published>;
+            mods: {
+              loaded: Loaded;
+              imports: ModuleImports;
+              keys: Map<string, string[]>;
+              program: {
+                env: Map<string, Scheme>;
+                types: TypeAt[];
+                stmts: Stmt[];
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              };
+              published: Published;
+            }[];
+          }) =>
             _Result_flatMap(
-              (m) =>
+              (m: {
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              }) =>
                 Ok({
                   scope: _Map_set(loaded.path, m.published, st.scope),
                   mods: _Array_append(m, st.mods),

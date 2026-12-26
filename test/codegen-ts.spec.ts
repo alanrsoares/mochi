@@ -34,14 +34,14 @@ test("let? flattens to the all-at-once flatMap grouping so tsc infers the bind p
   // The value's head must be concrete at the bind site (ADR 0079).
   const out = ts("let chain = n => let? v = Ok(n) in Ok(add(v, 1))");
   expect(out).toContain(
-    "_Result_flatMap((v) => (Ok((v + 1)) as Result<number, A>), (Ok(n) as Result<number, A>))",
+    "_Result_flatMap((v: number) => (Ok((v + 1)) as Result<number, A>), (Ok(n) as Result<number, A>))",
   );
 });
 
 test("Option let? flattens to the all-at-once Option flatMap grouping (ADR 0079)", () => {
   const out = ts("let chain = n => let? v = Some(n) in Some(add(v, 1))");
   expect(out).toContain(
-    "_Option_flatMap((v) => (Some((v + 1)) as Option<number>), (Some(n) as Option<number>))",
+    "_Option_flatMap((v: number) => (Some((v + 1)) as Option<number>), (Some(n) as Option<number>))",
   );
 });
 

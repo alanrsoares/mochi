@@ -253,6 +253,35 @@ const hostValueType: (t: Ty) => string = (t: Ty) =>
     t,
     plainEnv(_Map_fromEntries(map((id: number) => _tuple(id, "any"), freeVars(t, [] as number[])))),
   );
+const arrowCount: (t: Ty) => number = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyFn": {
+      const { to } = $match;
+      return 1 + arrowCount(to);
+    }
+    default: {
+      return 0;
+    }
+  }
+};
+/**
+ * The type of an extern in a module, for a call with any grouping of its arguments.
+ * `_Curry` states that once, but it cannot bind type variables, so a function that
+ * has some gets an overload for each grouping.
+ */
+export const externType: (t: Ty) => string = (t: Ty) => {
+  const arity: number = arrowCount(t);
+  const host: { head: string; params: HostParam[]; ret: string } = hostParts(t, arity);
+  return arity === 0
+    ? hostValueType(t)
+    : arity === 1 || host.head !== ""
+      ? helperType$(t, arity)
+      : `_Curry<[${_Str_join(
+          ", ",
+          map((p: HostParam) => p.text, host.params),
+        )}], ${host.ret}>`;
+};
 /**
  * The type of the host itself, before `try` and `nullable` change what it
  * returns (ADR 0278).

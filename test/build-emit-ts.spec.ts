@@ -148,7 +148,7 @@ test("a `curried` host is declared in its own nested shape (ADR 0064)", () => {
   // `prefix` is curried: one argument per call, and the emitted module adapts it.
   expect(dts?.js).toContain("export declare const prefix: (a: string) => (b: string) => string;");
   const mainTs = readFileSync(join(DIR, "main.ts"), "utf8");
-  expect(mainTs).toContain("($a0, $a1) => $prefix($a0)($a1)");
+  expect(mainTs).toContain("($a0: any, $a1: any) => $prefix($a0)($a1)");
 });
 
 test("a host's `.d.ts` has what it returns before `try` and `nullable` (ADR 0278)", () => {

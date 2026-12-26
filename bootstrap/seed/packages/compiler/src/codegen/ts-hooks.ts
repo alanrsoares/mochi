@@ -57,6 +57,7 @@ import { takeArrows, TyCon, TyFn } from "../infer/types";
 import { isTsPrimTy, jsGenOpts, primOperandAt, recordOperandAt, typeAtTable } from "./gen-opts";
 import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings";
 import { ctorFactoryTs } from "./ts-decls";
+import { externType } from "./ts-externs";
 /**
  * The text of a type, if each variable and row tail in it has a letter here.
  */
@@ -324,6 +325,9 @@ export const tsGenOpts: <A, B, C>(
           }
         }),
       ) as Option<(a: string, b: Expr) => Option<string>>,
+      annotateExtern: Some((name: string) =>
+        _Option_map((sc: Scheme) => externType(sc.ty), _Map_get(name, env)),
+      ) as Option<(a: string) => Option<string>>,
       annotateCtor: Some(
         _curry(2, (s: Stmt, c: Ctor) => {
           const $match = s;

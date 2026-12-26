@@ -337,7 +337,7 @@ const typedProgramWith$ = (
   Stamped[]
 > =>
   _Result_flatMap(
-    (stmts) =>
+    (stmts: Stmt[]) =>
       _Result_mapErr(
         (es: IErr[]) => map(stampType, es),
         _Result_map(
@@ -441,7 +441,7 @@ const inferTypesWith$ = (
     letParams: TypeAt[];
   },
   Stamped[]
-> => _Result_flatMap((stmts) => typedQuery(src, stmts, opts), frontend(src, opts.plugins));
+> => _Result_flatMap((stmts: Stmt[]) => typedQuery(src, stmts, opts), frontend(src, opts.plugins));
 /**
  * inferTypes : string -> Result InferResult Err — strict typed-query seam
  * for host DX. Keeps the recorded span -> type table instead of discarding it.
@@ -837,7 +837,7 @@ const emitWasmTyped = (
   env: Map<string, Scheme>,
   types: TypeAt[],
 ): Result<number[], Stamped[]> =>
-  _Result_flatMap((pre) => emitWasmWith(pre, stmts, env, types), wasmPrelude());
+  _Result_flatMap((pre: WasmPrelude) => emitWasmWith(pre, stmts, env, types), wasmPrelude());
 const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> =>
   _Result_flatMap(
     ([stmts, r]) => emitWasmTyped(stmts, r.env, r.types),

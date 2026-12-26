@@ -1,6 +1,13 @@
 import type { Ctor, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
+/**
+ * What the text of an extern has in one backend. The host has no types, so TypeScript
+ * sees `any` inside, and `typed`, the type of the signature, on the name. `param` comes
+ * after each parameter, `cast` puts a value of the host in place.
+ */
+export type HostText = { typed: string; param: string; cast: (a: string) => string };
+
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
@@ -12,7 +19,10 @@ import {
   _Array_get,
   _Array_mapIndexed,
   _Array_prepend,
+  _Array_range,
   _Map_get,
+  _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
@@ -219,24 +229,16 @@ const genType$ = (ctx: GCtx, s: Stmt): string => {
   }
 };
 export const genType: _Curry<[ctx: GCtx, s: Stmt], string> = _curry(2, genType$);
+
+const jsHostText: HostText = { typed: "", param: "", cast: (text) => text };
 /**
- * `$a0, $a1, …` — must stay byte-for-byte aligned with TS codegen.
+ * `$a0, $a1, …` as parameters.
  */
-const externArgs: (n: number) => string = (n: number) => {
-  let i: number = 0;
-  let acc: string = "";
-  while (true) {
-    if (i >= n) {
-      return acc;
-    } else {
-      const $recur0: number = i + 1;
-      const $recur1: string = acc === "" ? `$a${show(i)}` : `${acc}, $a${show(i)}`;
-      i = $recur0;
-      acc = $recur1;
-      continue;
-    }
-  }
-};
+const externArgs = (n: number, h: HostText): string =>
+  _Str_join(
+    ", ",
+    map((i: number) => `$a${show(i)}${h.param}`, _Array_range(0, n)),
+  );
 /**
  * `arg`, which the host calls with `n` arguments if it is a callback (ADR 0305).
  */
@@ -290,13 +292,19 @@ const wrapped = (words: string[], call: string): string => {
  * that have all the arguments. If it is `name`, there are no other calls, and the
  * curried form is not there (ADR 0294).
  */
-const bindCurried: <A>(name: string, twin: Option<string>, arity: A, fn: string) => string = _curry(
-  4,
-  <A>(name: string, twin: Option<string>, arity: A, fn: string) => {
+const bindCurried: <A>(
+  name: string,
+  twin: Option<string>,
+  arity: A,
+  fn: string,
+  h: HostText,
+) => string = _curry(
+  5,
+  <A>(name: string, twin: Option<string>, arity: A, fn: string, h: HostText) => {
     const $match = twin;
     switch ($match._tag) {
       case "None": {
-        return `const ${name} = _curry(${show(arity)}, ${fn});`;
+        return `const ${name}${h.typed} = _curry(${show(arity)}, ${fn});`;
       }
       case "Some": {
         const { value: raw } = $match;
@@ -320,10 +328,11 @@ const bindHost = (
   arity: number,
   total: number,
   fn: string,
+  h: HostText,
 ): string =>
   arity >= 2
-    ? bindCurried(name, twin, arity, fn)
-    : `const ${name} = ${curriedHost(arity, total, fn)};`;
+    ? bindCurried(name, twin, arity, fn, h)
+    : `const ${name}${h.typed} = ${curriedHost(arity, total, fn)};`;
 /**
  * `name` as a host whose result the words change. `callOf` gives the call from the
  * text of its arguments.
@@ -335,15 +344,17 @@ const bindWrapped = (
   typeExpr: TypeExpr,
   arity: number,
   callOf: (a: string) => string,
+  h: HostText,
 ): string => {
-  const args: string = externArgs(arity);
+  const args: string = externArgs(arity, h);
   return takesUnit(typeExpr)
-    ? `const ${name} = () => ${wrapped(words, callOf(""))};`
+    ? `const ${name}${h.typed} = () => ${wrapped(words, callOf(""))};`
     : bindCurried(
         name,
         twin,
         arity,
         `(${args}) => ${wrapped(words, callOf(hostArgs(callbackArities(typeExpr, arity))))}`,
+        h,
       );
 };
 const callbackAt = (typeExpr: TypeExpr, i: number): number =>
@@ -378,14 +389,14 @@ const metaMember: (name: string) => string = (name: string) =>
  * The import of a `lazy` extern, as a `Task` that starts it. A function of two
  * parameters or more is curried when it arrives.
  */
-const lazyHost = (key: string, imported: string, typeExpr: TypeExpr): string => {
+const lazyHost = (key: string, imported: string, typeExpr: TypeExpr, h: HostText): string => {
   const loaded: TypeExpr = _Option_unwrapOr(typeExpr, lazyType(typeExpr));
   const member: string = `$m[${jsStringLit(imported)}]`;
   const picked: string =
     imported === ""
       ? ""
-      : `.then(($m) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})`;
-  return `_Task_fromPromise(() => import(${key})${picked})`;
+      : `.then(($m${h.param}) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})`;
+  return `_Task_fromPromise(() => ${h.cast(`import(${key})`)}${picked})`;
 };
 /**
  * An extern that names a JS convention: an inline function or value. A method
@@ -401,71 +412,80 @@ const genConvention = (
   imported: string,
   arity: number,
   typeExpr: TypeExpr,
+  h: HostText,
 ): string => {
   const key: string = jsStringLit(target);
-  const base: string = `globalThis[${key}]`;
+  const base: string = `${h.cast("globalThis")}[${key}]`;
   const global: string = imported === "" ? base : `${base}[${jsStringLit(imported)}]`;
   const total: number = arrowArity(typeExpr);
   const $match = word;
   if ($match === "global") {
     const fn: string = imported === "" ? global : `${global}?.bind(${base})`;
     return arity === 0
-      ? `const ${name} = ${wrapped(words, global)};`
+      ? `const ${name}${h.typed} = ${wrapped(words, global)};`
       : wrapsResult(words) || hasCallback(typeExpr, arity)
-        ? bindWrapped(name, twin, words, typeExpr, arity, (args: string) => `${global}(${args})`)
-        : bindHost(name, twin, arity, total, fn);
+        ? bindWrapped(name, twin, words, typeExpr, arity, (args: string) => `${global}(${args})`, h)
+        : bindHost(name, twin, arity, total, fn, h);
   }
   if ($match === "meta") {
-    return `const ${name} = ${wrapped(words, `import.meta${metaMember(target)}${imported === "" ? "" : metaMember(imported)}`)};`;
+    return `const ${name}${h.typed} = ${wrapped(words, `${h.cast("import.meta")}${metaMember(target)}${imported === "" ? "" : metaMember(imported)}`)};`;
   }
   if ($match === "lazy") {
-    return `const ${name} = ${lazyHost(key, imported, typeExpr)};`;
+    return `const ${name}${h.typed} = ${lazyHost(key, imported, typeExpr, h)};`;
   }
   if ($match === "get") {
-    return `const ${name} = ${curriedHost(1, total, `($receiver) => ${wrapped(words, `$receiver[${key}]`)}`)};`;
+    return `const ${name}${h.typed} = ${curriedHost(1, total, `($receiver${h.param}) => ${wrapped(words, `$receiver[${key}]`)}`)};`;
   }
   if ($match === "set") {
     return bindCurried(
       name,
       twin,
       2,
-      `($receiver, $value) => ${wrapped(words, `($receiver[${key}] = ${toHost(callbackAt(typeExpr, 1), "$value")})`)}`,
+      `($receiver${h.param}, $value${h.param}) => ${wrapped(words, `($receiver[${key}] = ${toHost(callbackAt(typeExpr, 1), "$value")})`)}`,
+      h,
     );
   }
   if ($match === "new") {
-    const args: string = externArgs(arity);
+    const args: string = externArgs(arity, h);
     const raw: string = _Str_concat("$", name);
-    const ctor: string = imported === "" ? `new ${base}` : `new ${raw}`;
+    const ctor: string = imported === "" ? `new ${base}` : `new ${h.cast(raw)}`;
     const importLine: string =
       imported === ""
         ? ""
         : `import { ${imported} as ${raw} } from ${key};
 `;
     return arity === 0 || takesUnit(typeExpr)
-      ? `${importLine}const ${name} = () => ${wrapped(words, `${ctor}()`)};`
-      : `${importLine}${bindCurried(name, twin, arity, `(${args}) => ${wrapped(words, `${ctor}(${hostArgs(callbackArities(typeExpr, arity))})`)}`)}`;
+      ? `${importLine}const ${name}${h.typed} = () => ${wrapped(words, `${ctor}()`)};`
+      : `${importLine}${bindCurried(name, twin, arity, `(${args}) => ${wrapped(words, `${ctor}(${hostArgs(callbackArities(typeExpr, arity))})`)}`, h)}`;
   }
   if ($match === "variadic") {
-    return `const ${name} = ($a0) => ${wrapped(words, `${global}(...$a0)`)};`;
+    return `const ${name}${h.typed} = ($a0${h.param}) => ${wrapped(words, `${global}(...$a0)`)};`;
   }
   if ($match === "get_index") {
-    return bindCurried(name, twin, 2, `($receiver, $key) => ${wrapped(words, "$receiver[$key]")}`);
+    return bindCurried(
+      name,
+      twin,
+      2,
+      `($receiver${h.param}, $key${h.param}) => ${wrapped(words, "$receiver[$key]")}`,
+      h,
+    );
   }
   if ($match === "set_index") {
     return bindCurried(
       name,
       twin,
       3,
-      `($receiver, $key, $value) => ${wrapped(words, `($receiver[$key] = ${toHost(callbackAt(typeExpr, 2), "$value")})`)}`,
+      `($receiver${h.param}, $key${h.param}, $value${h.param}) => ${wrapped(words, `($receiver[$key] = ${toHost(callbackAt(typeExpr, 2), "$value")})`)}`,
+      h,
     );
   }
   if ($match === "send") {
-    const args: string = methodTakesUnit(typeExpr) ? "" : externArgs(arity - 1);
+    const args: string = methodTakesUnit(typeExpr) ? "" : externArgs(arity - 1, h);
     const fn: string =
       args === ""
-        ? `($receiver) => ${wrapped(words, `$receiver[${key}]()`)}`
-        : `($receiver, ${args}) => ${wrapped(words, `$receiver[${key}](${hostArgs(_Array_drop(1, callbackArities(typeExpr, arity)))})`)}`;
-    return bindHost(name, twin, arity, total, fn);
+        ? `($receiver${h.param}) => ${wrapped(words, `$receiver[${key}]()`)}`
+        : `($receiver${h.param}, ${args}) => ${wrapped(words, `$receiver[${key}](${hostArgs(_Array_drop(1, callbackArities(typeExpr, arity)))})`)}`;
+    return bindHost(name, twin, arity, total, fn, h);
   }
   return "";
 };
@@ -485,7 +505,7 @@ export const externTwin: (s: Stmt) => Option<[number, string]> = (s: Stmt) => {
     case "SExtern": {
       const { name, typeExpr, module: modName } = $match;
       const arity: number = firstCallArity(modName, typeExpr);
-      const text: string = genExtern(s, None as Option<string>);
+      const text: string = genExtern(s, None as Option<string>, jsHostText);
       const curried: string = `const ${name} = _curry(${show(arity)}, `;
       const hostName: string = _Str_concat("$", name);
       return arity < 2 || !_Str_contains(curried, text)
@@ -520,7 +540,7 @@ const methodTakesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) => {
  * `imported == "default"` emits a default import (ADR 0009 / styled-cva).
  * `twin` is the name for the host itself, as in `bindCurried`.
  */
-const genExtern = (s: Stmt, twin: Option<string>): string => {
+const genExtern = (s: Stmt, twin: Option<string>, h: HostText): string => {
   const $match = s;
   switch ($match._tag) {
     case "SExtern": {
@@ -531,7 +551,7 @@ const genExtern = (s: Stmt, twin: Option<string>): string => {
         const {
           value: { word, target },
         } = $match$ as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
-        return genConvention(name, twin, words, word, target, imported, arity, typeExpr);
+        return genConvention(name, twin, words, word, target, imported, arity, typeExpr, h);
       }
       if ($match$._tag === "None") {
         if (
@@ -545,8 +565,8 @@ const genExtern = (s: Stmt, twin: Option<string>): string => {
               : `${raw}(${args})`;
           const binding: string =
             arity === 0
-              ? `const ${name} = ${wrapped(words, raw)};`
-              : bindWrapped(name, twin, words, typeExpr, arity, callOf);
+              ? `const ${name}${h.typed} = ${wrapped(words, raw)};`
+              : bindWrapped(name, twin, words, typeExpr, arity, callOf, h);
           return `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
 ${binding}`;
         }
@@ -560,16 +580,16 @@ ${binding}`;
           } else {
             if (_Array_contains("curried", words)) {
               const raw: string = _Str_concat("$", name);
-              const flat: string = `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`;
+              const flat: string = `(${externArgs(arity, h)}) => ${raw}${externApplied(arity)}`;
               return `${importAs(imported, raw, modName)}
-${bindCurried(name, twin, arity, flat)}`;
+${bindCurried(name, twin, arity, flat, h)}`;
             } else {
               const raw: string = _Option_unwrapOr(_Str_concat("$", name), twin);
               const line: string = importAs(imported, raw, modName);
               return raw === name
                 ? line
                 : `${line}
-${bindCurried(name, None as Option<string>, arity, raw)}`;
+${bindCurried(name, None as Option<string>, arity, raw, h)}`;
             }
           }
         }
@@ -622,12 +642,25 @@ export const genImport: _Curry<[s: Stmt, ext: string], string> = _curry(2, genIm
  * The helpers that the text of an extern can call.
  */
 const externHelpers: string[] = ["_curry", "_host", "_opt", "_try", "_Task_fromPromise"];
+const tsHostText: (ty: Option<string>) => HostText = (ty: Option<string>) => ({
+  typed: _Option_mapOr("", (t: string) => `: ${t}`, ty),
+  param: ": any",
+  cast: (text: string) => `(${text} as any)`,
+});
 const externText$ = (ctx: GCtx, s: Stmt): string => {
   const $match = s;
   switch ($match._tag) {
     case "SExtern": {
       const { name } = $match;
-      return genExtern(s, _Map_get(name, ctx.rawNames));
+      return genExtern(
+        s,
+        _Map_get(name, ctx.rawNames),
+        _Option_match(
+          ctx.annotateExtern,
+          () => jsHostText,
+          (typeOf) => tsHostText(typeOf(name)),
+        ),
+      );
     }
     default: {
       return "";

@@ -36,8 +36,9 @@ export type ParamAnnots = { generics: string, params: [Option<string>] }
 //   its collapsed arity (ADR 0028 / 0032).
 // - `annotateEmpty` — concrete type for an EMPTY collection literal or a
 //   nullary ctor (ADR 0035 / 0039).
+// - `annotateExtern` — the type of an extern, by its name.
 // - `annotateLetin` — monomorphic type for a `let x = v in …` IIFE param.
-// - `annotateBind` — type of a local `let`, `let?` or `let!` binder with a written
+// - `annotateBind` — type of a `let?` or `let!` binder, or of a local `let` with a written
 //   type, at the span of the binder.
 // - `annotateCall` — type to cast a ref call to: an applied ctor or a
 //   phantom-result helper (ADR 0043 / 0164).
@@ -68,6 +69,7 @@ export type CtorLike = {
 export type GenOpts = {
   annotateLet: Option<string -> Ast.Expr -> Option<string>>,
   annotateRaw: Option<string -> Ast.Expr -> Option<string>>,
+  annotateExtern: Option<string -> Option<string>>,
   annotateCtor: Option<Ast.Stmt -> CtorLike -> Option<CtorFactoryTs>>,
   annotateParams: Option<Ast.Span -> number -> ParamAnnots>,
   annotateEmpty: Option<Ast.Expr -> Option<string>>,
@@ -92,6 +94,7 @@ export type GenOpts = {
 export let jsGenOpts : GenOpts = {
   annotateLet: None,
   annotateRaw: None,
+  annotateExtern: None,
   annotateCtor: None,
   annotateParams: None,
   annotateEmpty: None,

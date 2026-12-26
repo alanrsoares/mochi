@@ -346,6 +346,8 @@ What else was on the table and why not.
 | [0311](0311-typed-queries-as-data.md) | Typed queries, as data that a database or Drizzle can run | Accepted |
 | [0312](0312-drizzle-keeps-the-schema.md) | Drizzle keeps the schema, and Mochi gets its columns from it | Accepted |
 | [0313](0313-packages-on-npm-for-bun.md) | The packages are on npm, for Bun | Accepted |
+| [0314](0314-no-native-target.md) | Mochi programs have no native target | Accepted |
+| [0315](0315-an-extern-has-its-type-in-typescript.md) | An extern has its type in the TypeScript output | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

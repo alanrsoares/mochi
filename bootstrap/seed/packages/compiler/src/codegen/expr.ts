@@ -725,9 +725,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
   if ($match._tag === "ELetBind") {
     const { param, paramSpan, monad, value, body } = $match;
     const rt: string = bindRuntime(monad);
-    const ann: Option<string> = _Option_isSome(annotOf(param))
-      ? hook1(ctx.annotateBind, paramSpan)
-      : (None as Option<string>);
+    const ann: Option<string> = hook1(ctx.annotateBind, paramSpan);
     const f: string = `(${suffixOr(genParam(param), ann)}) => ${genLetBody(ctx, body)}`;
     const v: string = genExpr$(ctx, value);
     const $match$ = bindTwin(ctx, monad);

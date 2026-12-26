@@ -122,7 +122,7 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
   }
   if ($match._tag === "TAt") {
     return _Result_flatMap(
-      (open) =>
+      (open: number) =>
         _Result_flatMap(
           ([elems, rest, p]) =>
             Ok(_tuple(Ast.PList(elems, rest, toEnd(sp, toks, p)), p)) as Result<

@@ -84,13 +84,16 @@ export let genType = (ctx: Gen.GCtx, s) => switch s {
   | _ => ""
 }
 
-/// `$a0, $a1, …` — must stay byte-for-byte aligned with TS codegen.
-let externArgs = n =>
-  loop (i = 0, acc = "") {
-    i >= n
-      ? acc
-      : recur(i + 1, acc == "" ? "$a${show(i)}" : "${acc}, $a${show(i)}")
-  }
+/// What the text of an extern has in one backend. The host has no types, so TypeScript
+/// sees `any` inside, and `typed`, the type of the signature, on the name. `param` comes
+/// after each parameter, `cast` puts a value of the host in place.
+type HostText = { typed: string, param: string, cast: string -> string }
+
+let jsHostText = { typed: "", param: "", cast: text => text }
+
+/// `$a0, $a1, …` as parameters.
+let externArgs = (n, h: HostText) =>
+  Array.range(0, n) |> map(i => "$a${show(i)}${h.param}") |> Str.join(", ")
 
 /// `arg`, which the host calls with `n` arguments if it is a callback (ADR 0305).
 let toHost = (n, arg) => n == 0 ? arg : "_host(${show(n)}, ${arg})"
@@ -120,30 +123,31 @@ let wrapped = (words, call) =>
 /// `name` as the curried form of `fn`. `twin` is the name of `fn` itself, for the calls
 /// that have all the arguments. If it is `name`, there are no other calls, and the
 /// curried form is not there (ADR 0294).
-let bindCurried = (name, twin, arity, fn) => switch twin {
-  | None => "const ${name} = _curry(${show(arity)}, ${fn});"
+let bindCurried = (name, twin, arity, fn, h: HostText) => switch twin {
+  | None => "const ${name}${h.typed} = _curry(${show(arity)}, ${fn});"
   | Some(raw) => raw == name
       ? "const ${name} = ${fn};"
       : "const ${raw} = ${fn};\nconst ${name} = _curry(${show(arity)}, ${raw});"
 }
 
 /// `name` as `fn`, a host of `arity`, for a signature with `total` parameters.
-let bindHost = (name, twin, arity, total, fn) =>
+let bindHost = (name, twin, arity, total, fn, h: HostText) =>
   arity >= 2
-    ? bindCurried(name, twin, arity, fn)
-    : "const ${name} = ${curriedHost(arity, total, fn)};"
+    ? bindCurried(name, twin, arity, fn, h)
+    : "const ${name}${h.typed} = ${curriedHost(arity, total, fn)};"
 
 /// `name` as a host whose result the words change. `callOf` gives the call from the
 /// text of its arguments.
-let bindWrapped = (name, twin, words, typeExpr, arity, callOf) =>
-  let args = externArgs(arity) in
+let bindWrapped = (name, twin, words, typeExpr, arity, callOf, h: HostText) =>
+  let args = externArgs(arity, h) in
     takesUnit(typeExpr)
-      ? "const ${name} = () => ${wrapped(words, callOf(""))};"
+      ? "const ${name}${h.typed} = () => ${wrapped(words, callOf(""))};"
       : bindCurried(
         name,
         twin,
         arity,
-        "(${args}) => ${wrapped(words, callOf(hostArgs(callbackArities(typeExpr, arity))))}"
+        "(${args}) => ${wrapped(words, callOf(hostArgs(callbackArities(typeExpr, arity))))}",
+        h
       )
 
 let callbackAt = (typeExpr, i) =>
@@ -169,20 +173,20 @@ let metaMember = name => isIdent(name) ? ".${name}" : "[${jsStringLit(name)}]"
 
 /// The import of a `lazy` extern, as a `Task` that starts it. A function of two
 /// parameters or more is curried when it arrives.
-let lazyHost = (key, imported, typeExpr) =>
+let lazyHost = (key, imported, typeExpr, h: HostText) =>
   let loaded = lazyType(typeExpr) |> Option.unwrapOr(typeExpr) in
   let member = "$m[${jsStringLit(imported)}]" in
   let picked = imported == ""
     ? ""
-    : ".then(($m) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})" in
-    "_Task_fromPromise(() => import(${key})${picked})"
+    : ".then(($m${h.param}) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})" in
+    "_Task_fromPromise(() => ${h.cast("import(${key})")}${picked})"
 
 /// An extern that names a JS convention: an inline function or value. A method
 /// of a global keeps that object as `this`, and its `?.` lets a module load on a
 /// host that lacks the method.
-let genConvention = (name, twin, words, word, target, imported, arity, typeExpr) =>
+let genConvention = (name, twin, words, word, target, imported, arity, typeExpr, h: HostText) =>
   let key = jsStringLit(target) in
-  let base = "globalThis[${key}]" in
+  let base = "${h.cast("globalThis")}[${key}]" in
   let global = imported == "" ? base : "${base}[${jsStringLit(imported)}]" in
   let total = arrowArity(typeExpr) in
     switch word {
@@ -190,49 +194,59 @@ let genConvention = (name, twin, words, word, target, imported, arity, typeExpr)
           ? global
           : "${global}?.bind(${base})" in
           arity == 0
-            ? "const ${name} = ${wrapped(words, global)};"
+            ? "const ${name}${h.typed} = ${wrapped(words, global)};"
             : wrapsResult(words) || hasCallback(typeExpr, arity)
-            ? bindWrapped(name, twin, words, typeExpr, arity, args =>
-              "${global}(${args})")
-            : bindHost(name, twin, arity, total, fn)
-      | "meta" => "const ${name} = ${wrapped(words, "import.meta${metaMember(target)}${imported == "" ? "" : metaMember(imported)}")};"
-      | "lazy" => "const ${name} = ${lazyHost(key, imported, typeExpr)};"
-      | "get" => "const ${name} = ${curriedHost(1, total, "($receiver) => ${wrapped(words, "$receiver[${key}]")}")};"
+            ? bindWrapped(
+              name,
+              twin,
+              words,
+              typeExpr,
+              arity,
+              args => "${global}(${args})",
+              h
+            )
+            : bindHost(name, twin, arity, total, fn, h)
+      | "meta" => "const ${name}${h.typed} = ${wrapped(words, "${h.cast("import.meta")}${metaMember(target)}${imported == "" ? "" : metaMember(imported)}")};"
+      | "lazy" => "const ${name}${h.typed} = ${lazyHost(key, imported, typeExpr, h)};"
+      | "get" => "const ${name}${h.typed} = ${curriedHost(1, total, "($receiver${h.param}) => ${wrapped(words, "$receiver[${key}]")}")};"
       | "set" => bindCurried(
           name,
           twin,
           2,
-          "($receiver, $value) => ${wrapped(words, "($receiver[${key}] = ${toHost(callbackAt(typeExpr, 1), "$value")})")}"
+          "($receiver${h.param}, $value${h.param}) => ${wrapped(words, "($receiver[${key}] = ${toHost(callbackAt(typeExpr, 1), "$value")})")}",
+          h
         )
-      | "new" => let args = externArgs(arity) in
+      | "new" => let args = externArgs(arity, h) in
         let raw = Str.concat("$", name) in
-        let ctor = imported == "" ? "new ${base}" : "new ${raw}" in
+        let ctor = imported == "" ? "new ${base}" : "new ${h.cast(raw)}" in
         let importLine = imported == ""
           ? ""
           : "import { ${imported} as ${raw} } from ${key};\n" in
           arity == 0 || takesUnit(typeExpr)
-            ? "${importLine}const ${name} = () => ${wrapped(words, "${ctor}()")};"
-            : "${importLine}${bindCurried(name, twin, arity, "(${args}) => ${wrapped(words, "${ctor}(${hostArgs(callbackArities(typeExpr, arity))})")}")}"
-      | "variadic" => "const ${name} = ($a0) => ${wrapped(words, "${global}(...$a0)")};"
+            ? "${importLine}const ${name}${h.typed} = () => ${wrapped(words, "${ctor}()")};"
+            : "${importLine}${bindCurried(name, twin, arity, "(${args}) => ${wrapped(words, "${ctor}(${hostArgs(callbackArities(typeExpr, arity))})")}", h)}"
+      | "variadic" => "const ${name}${h.typed} = ($a0${h.param}) => ${wrapped(words, "${global}(...$a0)")};"
       | "get_index" => bindCurried(
           name,
           twin,
           2,
-          "($receiver, $key) => ${wrapped(words, "$receiver[$key]")}"
+          "($receiver${h.param}, $key${h.param}) => ${wrapped(words, "$receiver[$key]")}",
+          h
         )
       | "set_index" => bindCurried(
           name,
           twin,
           3,
-          "($receiver, $key, $value) => ${wrapped(words, "($receiver[$key] = ${toHost(callbackAt(typeExpr, 2), "$value")})")}"
+          "($receiver${h.param}, $key${h.param}, $value${h.param}) => ${wrapped(words, "($receiver[$key] = ${toHost(callbackAt(typeExpr, 2), "$value")})")}",
+          h
         )
       | "send" => let args = methodTakesUnit(typeExpr)
           ? ""
-          : externArgs(arity - 1) in
+          : externArgs(arity - 1, h) in
         let fn = args == ""
-          ? "($receiver) => ${wrapped(words, "$receiver[${key}]()")}"
-          : "($receiver, ${args}) => ${wrapped(words, "$receiver[${key}](${hostArgs(Array.drop(1, callbackArities(typeExpr, arity)))})")}" in
-          bindHost(name, twin, arity, total, fn)
+          ? "($receiver${h.param}) => ${wrapped(words, "$receiver[${key}]()")}"
+          : "($receiver${h.param}, ${args}) => ${wrapped(words, "$receiver[${key}](${hostArgs(Array.drop(1, callbackArities(typeExpr, arity)))})")}" in
+          bindHost(name, twin, arity, total, fn, h)
       | _ => ""
     }
 
@@ -249,7 +263,7 @@ export let externTwin = s => switch s {
       modName,
       typeExpr
     ) in
-    let text = genExtern(s, None) in
+    let text = genExtern(s, None, jsHostText) in
     let curried = "const ${name} = _curry(${show(arity)}, " in
     let hostName = Str.concat("$", name) in
       arity < 2 || !Str.contains(curried, text)
@@ -271,7 +285,7 @@ let methodTakesUnit = te => switch te {
 /// a function, gets a `_curry` (ADR 0005, 0267).
 /// `imported == "default"` emits a default import (ADR 0009 / styled-cva).
 /// `twin` is the name for the host itself, as in `bindCurried`.
-let genExtern = (s, twin) => switch s {
+let genExtern = (s, twin, h: HostText) => switch s {
   | Ast.SExtern(name, _, _, typeExpr, modName, imported, words, _, _, _) => let arity = hostArity(
       modName,
       typeExpr
@@ -285,7 +299,8 @@ let genExtern = (s, twin) => switch s {
             target,
             imported,
             arity,
-            typeExpr
+            typeExpr,
+            h
           )
         | None when wrapsResult(words) || (hasCallback(typeExpr, arity) && !Array.contains("curried", words)) => let raw = Str.concat(
             "$",
@@ -296,8 +311,8 @@ let genExtern = (s, twin) => switch s {
               ? "${raw}${externApplied(arity)}"
               : "${raw}(${args})" in
           let binding = arity == 0
-            ? "const ${name} = ${wrapped(words, raw)};"
-            : bindWrapped(name, twin, words, typeExpr, arity, callOf) in
+            ? "const ${name}${h.typed} = ${wrapped(words, raw)};"
+            : bindWrapped(name, twin, words, typeExpr, arity, callOf, h) in
             "import { ${imported} as ${raw} } from ${jsStringLit(modName)};\n${binding}"
         | None => imported == "default" && !(Array.contains(
             "curried",
@@ -311,15 +326,15 @@ let genExtern = (s, twin) => switch s {
               // A `curried` host is already `a => b => c` (ADR 0064), so the flat impl
               // mochi curries must apply it one argument at a time.
               let raw = Str.concat("$", name) in
-              let flat = "(${externArgs(arity)}) => ${raw}${externApplied(arity)}" in
-                "${importAs(imported, raw, modName)}\n${bindCurried(name, twin, arity, flat)}"
+              let flat = "(${externArgs(arity, h)}) => ${raw}${externApplied(arity)}" in
+                "${importAs(imported, raw, modName)}\n${bindCurried(name, twin, arity, flat, h)}"
             :
               // The import itself is the twin.
               let raw = twin |> Option.unwrapOr(Str.concat("$", name)) in
               let line = importAs(imported, raw, modName) in
                 raw == name
                   ? line
-                  : "${line}\n${bindCurried(name, None, arity, raw)}"
+                  : "${line}\n${bindCurried(name, None, arity, raw, h)}"
       }
   | _ => ""
 }
@@ -360,11 +375,22 @@ export let genImport = (s, ext) => switch s {
 /// The helpers that the text of an extern can call.
 let externHelpers = ["_curry", "_host", "_opt", "_try", "_Task_fromPromise"]
 
+let tsHostText = ty =>
+  {
+    typed: ty |> Option.mapOr("", t => ": ${t}"),
+    param: ": any",
+    cast: text => "(${text} as any)"
+  }
+
 /// An extern as this module prints it, with its twin if it has one.
 export let externText = (ctx: Gen.GCtx, s) => switch s {
   | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => genExtern(
       s,
-      Map.get(name, ctx.rawNames)
+      Map.get(name, ctx.rawNames),
+      switch ctx.annotateExtern {
+        | None => jsHostText
+        | Some(typeOf) => tsHostText(typeOf(name))
+      }
     )
   | _ => ""
 }

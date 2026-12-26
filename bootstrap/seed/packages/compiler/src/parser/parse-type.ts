@@ -112,9 +112,9 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
         ([elem, p]) =>
           tokAt(toks, p).tok._tag === "TSemi"
             ? _Result_flatMap(
-                (size) =>
+                (size: number) =>
                   _Result_flatMap(
-                    (p2) =>
+                    (p2: number) =>
                       ((sizeSpan: SpanAt) =>
                         Ok(
                           _tuple(Ast.TySized(elem, size, sizeSpan, toEnd(sp, toks, p2)), p2),
@@ -124,7 +124,7 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
                 arraySize(tokAt(toks, p + 1)),
               )
             : _Result_flatMap(
-                (p2) =>
+                (p2: number) =>
                   Ok(_tuple(Ast.TyList(elem, toEnd(sp, toks, p2)), p2)) as Result<
                     [TypeExpr, number],
                     PErr
@@ -338,7 +338,7 @@ const parseAliasField$ = (toks: LocTok[], pos: number): Result<[AliasField, numb
           ((optional: boolean) =>
             ((p1: number) =>
               _Result_flatMap(
-                (p2) =>
+                (p2: number) =>
                   _Result_flatMap(
                     ([t, p3]) =>
                       Ok(

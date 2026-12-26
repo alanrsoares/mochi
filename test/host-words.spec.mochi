@@ -121,9 +121,36 @@ testEach("the emitted host", [
   )
 ], ((src, out)) => {
   has(out, js(src));
-  has(out, ts(src));
   assertEq("${src}\n", formatted(src))
 })
+
+// The host has no types, so it is `any` inside and has the type of its signature outside.
+testEach("the emitted host in TypeScript", [
+  (
+    "extern a : D -> string -> Option<E> = nullable send \"q\"",
+    "const a: _Curry<[a: D, b: string], Option<E>> = _curry(2, ($receiver: any, $a0: any) => _opt($receiver[\"q\"]($a0)));"
+  ),
+  (
+    "extern a : D -> string = get \"q\"",
+    "const a: (a: D) => string = ($receiver: any) => $receiver[\"q\"];"
+  ),
+  (
+    "extern a : () -> D = new \"D\"",
+    "const a: (a?: undefined) => D = () => new (globalThis as any)[\"D\"]();"
+  ),
+  (
+    "extern a : string = meta \"env\" \"BASE_URL\"",
+    "const a: string = (import.meta as any).env.BASE_URL;"
+  ),
+  (
+    "extern a : [b] -> (b -> c) -> [c] = send \"map\"",
+    "const a: { <A, B>(a: A[]): (b: (a: A) => B) => B[]; <A, B>(a: A[], b: (a: A) => B): B[]; } = _curry(2,"
+  ),
+  (
+    "extern a : string -> Option<E> = nullable \"./x\" \"b\"",
+    "const a: (a: string) => Option<E> = _curry(1, ($a0: any) => _opt($a($a0)));"
+  )
+], ((src, out)) => has(out, ts(src)))
 
 test("fmt puts the words in one order", () =>
   assertEq(

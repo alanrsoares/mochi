@@ -485,7 +485,7 @@ const parseLabeledParam = (
   PErr
 > =>
   _Result_flatMap(
-    (p0) =>
+    (p0: number) =>
       _Result_flatMap(
         ([nm, p1]) =>
           ((optional: boolean) =>
@@ -595,7 +595,7 @@ const parseLambda = (
     case "TId": {
       const { value: name } = $match;
       return _Result_flatMap(
-        (p) =>
+        (p: number) =>
           _Result_flatMap(
             ([body, p2]) =>
               Ok(
@@ -619,13 +619,13 @@ const parseLambda = (
     }
     default: {
       return _Result_flatMap(
-        (p) =>
+        (p: number) =>
           _Result_flatMap(
             ([found, p3]) =>
               ((params: LamParam[]) =>
                 labeledTrailing(params, false)
                   ? _Result_flatMap(
-                      (p4) =>
+                      (p4: number) =>
                         _Result_flatMap(
                           ([body, p5]) =>
                             Ok(
@@ -767,7 +767,7 @@ const bindingRest = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Expr, Expr, number], PErr> =>
   _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
         ([value, p1]) => {
           const $match = tokAt(toks, p1).tok;
@@ -788,7 +788,7 @@ const bindingRest = (
             }
           }
           return _Result_flatMap(
-            (p2) =>
+            (p2: number) =>
               _Result_flatMap(
                 ([body, p3]) => Ok(_tuple(value, body, p3)) as Result<[Expr, Expr, number], PErr>,
                 parseExpr$(toks, p2, hooks),
@@ -879,7 +879,7 @@ const parseLetIn = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) => {
+    (p: number) => {
       const $match = tokAt(toks, p).tok;
       if ($match._tag === "TQuestion") {
         return parseLetBind(toks, start, "Result", p + 1, inBlock, hooks);
@@ -1065,7 +1065,7 @@ const parseRightSection = (
   return _Result_flatMap(
     ([y, p1]) =>
       _Result_flatMap(
-        (p2) =>
+        (p2: number) =>
           Ok(
             _tuple(
               section((x: Expr) => opCall(op, opSpan, x, y), opSpan, toEnd(lparenSpan, toks, p2)),
@@ -1155,7 +1155,7 @@ const parseInfix = (
       return _Result_flatMap(
         ([fnExpr, p1]) =>
           _Result_flatMap(
-            (p2) =>
+            (p2: number) =>
               _Result_flatMap(
                 ([right, p3]) =>
                   Ok(
@@ -1240,7 +1240,7 @@ const ternaryTail = (
     ? _Result_flatMap(
         ([thenE, p1]) =>
           _Result_flatMap(
-            (p2) =>
+            (p2: number) =>
               _Result_flatMap(
                 ([elseE, p3]) =>
                   Ok(
@@ -1670,7 +1670,7 @@ const parseAtom = (
     }
     default: {
       return _Result_flatMap(
-        (claimed) => {
+        (claimed: Option<[Expr, number]>) => {
           const $match$ = claimed;
           if ($match$._tag === "Some") {
             const {
@@ -1854,12 +1854,12 @@ const parseRecord = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       tokAt(toks, p).tok._tag === "TSpread"
         ? _Result_flatMap(
             ([spreadExpr, p1]) =>
               _Result_flatMap(
-                (p2) =>
+                (p2: number) =>
                   _Result_flatMap(
                     ([fields, p3]) =>
                       Ok(
@@ -1944,7 +1944,7 @@ const parseArr = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
         ([elements, p2]) =>
           Ok(_tuple(Ast.EArr(elements, toEnd(start, toks, p2)), p2)) as Result<
@@ -1967,9 +1967,9 @@ const parseList = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
-        (p1) =>
+        (p1: number) =>
           _Result_flatMap(
             ([elements, p2]) =>
               Ok(_tuple(Ast.EList(elements, toEnd(start, toks, p2)), p2)) as Result<
@@ -1995,7 +1995,7 @@ const parseMapEntry$ = (
   _Result_flatMap(
     ([key, p]) =>
       _Result_flatMap(
-        (p2) =>
+        (p2: number) =>
           _Result_flatMap(
             ([value, p3]) =>
               Ok(_tuple({ key: key, value: value }, p3)) as Result<[MapEntry, number], PErr>,
@@ -2028,9 +2028,9 @@ const parseHash = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
-        (p1) => {
+        (p1: number) => {
           const $match = tokAt(toks, p1).tok;
           switch ($match._tag) {
             case "TRbrace": {
@@ -2151,7 +2151,7 @@ const armsLoop = (
                 _Result_flatMap(
                   ([guard, p3]) =>
                     _Result_flatMap(
-                      (p4) =>
+                      (p4: number) =>
                         _Result_flatMap(
                           ([body, p5]) =>
                             armsLoop(
@@ -2182,7 +2182,7 @@ const parseDo = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) => parseDoBlockFrom(toks, start, p, hooks),
+    (p: number) => parseDoBlockFrom(toks, start, p, hooks),
     expectTok(TDo as Tok, toks, pos),
   );
 };
@@ -2206,7 +2206,7 @@ const parseDoBlockFrom = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Expr, number], PErr> =>
   _Result_flatMap(
-    (p1) =>
+    (p1: number) =>
       tokAt(toks, p1).tok._tag === "TRbrace"
         ? (errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
             [Expr, number],
@@ -2215,7 +2215,7 @@ const parseDoBlockFrom = (
         : _Result_flatMap(
             ([exprs, p2]) =>
               _Result_flatMap(
-                (p3) =>
+                (p3: number) =>
                   Ok(_tuple(Ast.EDo(exprs, toEnd(start, toks, p3)), p3)) as Result<
                     [Expr, number],
                     PErr
@@ -2273,15 +2273,15 @@ const parseLoop = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
-        (p1) =>
+        (p1: number) =>
           _Result_flatMap(
             ([params, p2]) =>
               _Result_flatMap(
-                (p3) =>
+                (p3: number) =>
                   _Result_flatMap(
-                    (p4) =>
+                    (p4: number) =>
                       _Result_flatMap(
                         ([body, p5]) =>
                           _Result_map(
@@ -2315,7 +2315,7 @@ const loopParamsLoop = (
   _Result_flatMap(
     ([id, pid]) =>
       _Result_flatMap(
-        (p) =>
+        (p: number) =>
           _Result_flatMap(
             ([init, p1]) =>
               ((next: LoopParam[]) => {
@@ -2346,9 +2346,9 @@ const parseRecur = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
-        (p1) => {
+        (p1: number) => {
           const $match = tokAt(toks, p1).tok;
           switch ($match._tag) {
             case "TRparen": {
@@ -2384,11 +2384,11 @@ const parseMatch = (
 ): Result<[Expr, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
         ([scrutinee, p1]) =>
           _Result_flatMap(
-            (p2) =>
+            (p2: number) =>
               _Result_flatMap(
                 ([arms, p3]) => {
                   const $match = length(arms);

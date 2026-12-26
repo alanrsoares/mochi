@@ -310,6 +310,7 @@ const moduleCtx: <A>(
     const ctx: GCtx = {
       annotateLet: opts.annotateLet,
       annotateRaw: opts.annotateRaw,
+      annotateExtern: opts.annotateExtern,
       annotateCtor: opts.annotateCtor,
       annotateParams: opts.annotateParams,
       annotateEmpty: opts.annotateEmpty,
