@@ -3370,7 +3370,17 @@ const fitsValue = (
     const { params, body, span: lamSpan } = $match;
     if (returnsLess(value, expected, st)) {
       return _Result_map(
-        (st1: St) => recordAt(lamSpan, expected, st1),
+        (st1: St) => {
+          const $match$ = resolve(expected, st1);
+          switch ($match$._tag) {
+            case "TyFn": {
+              return recordAt(lamSpan, expected, st1);
+            }
+            default: {
+              return st1;
+            }
+          }
+        },
         fitsReturn(ctx, lambdaArity(params), body, actual, expected, st, sp),
       );
     }

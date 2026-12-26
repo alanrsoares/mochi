@@ -1841,7 +1841,8 @@ let returnsLess = (value, expected, st: Types.St) => switch value {
 
 // `fitsAt` for the type of `value`. What a lambda returns may leave out an
 // optional field too (ADR 0270), or be a smaller union. The lambda then has the expected type, so each
-// backend makes that type where the lambda returns.
+// backend makes that type where the lambda returns. Under a union it keeps its own type, which says
+// the member that it is.
 let fitsValue = (ctx: Env.Ctx, value, actual, expected, st: Types.St, sp) => switch value {
   | Ast.ELambda(params, body, lamSpan) when returnsLess(value, expected, st) => ctx->fitsReturn(
       lambdaArity(params),
@@ -1851,7 +1852,10 @@ let fitsValue = (ctx: Env.Ctx, value, actual, expected, st: Types.St, sp) => swi
       st,
       sp
     )
-      |> Result.map(st1 => recordAt(lamSpan, expected, st1))
+      |> Result.map(st1 => switch resolve(expected, st1) {
+        | TyFn(_, _) => recordAt(lamSpan, expected, st1)
+        | _ => st1
+      })
   | _ => ctx->fitsAt(actual, expected, st, sp)
 }
 

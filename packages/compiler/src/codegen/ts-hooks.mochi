@@ -57,9 +57,29 @@ let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
         |> Array.some(id => Set.has(id, inResult) && !Set.has(id, seen.tv)))
 }
 
+/// The function that a lambda of type `t` is. A union can have one as a member. With
+/// two of them, the type does not say which one the lambda is.
+let fnOf = t => switch t {
+  | Types.TyOneOf(ms) => switch ms |> Array.filter(m => switch m { | TyFn(_, _) => true | _ => false }) {
+      | [only] => only
+      | _ => t
+    }
+  | _ => t
+}
+
+/// The type that a lambda with `arity` parameters returns. `() -> T` has one arrow too.
+let resultOf = (t, arity) => switch fnOf(t) {
+  | TyFn(from, to) => let (_, ret) = takeArrows(
+      Types.TyFn(from, to),
+      arity == 0 ? 1 : arity
+    ) in
+      Some(ret)
+  | _ => None
+}
+
 /// One annotation for each of a lambda's `arity` parameters.
 let paramTypes = (t, arity, textOf) =>
-  let (args, _ret) = takeArrows(t, arity) in
+  let (args, _ret) = takeArrows(fnOf(t), arity) in
     Array.range(0, arity)
       |> map(i => Array.get(i, args) |> Option.flatMap(textOf))
 
@@ -108,6 +128,34 @@ let askedSpans = e => switch e {
 let askedSpansIn = e =>
   askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
 
+/// The type that a call to a generic function wants for each lambda it gets, by the
+/// span of the lambda. The lambda can give a narrower type, which leaves an optional
+/// field out (ADR 0323), and `tsc` would take that one for the function's variable.
+let wantedIn = (e, typeAt, isGeneric) =>
+  let here = switch e {
+    | Ast.ECall(Ast.ERef(name, fnSpan), args, _, _) when isGeneric(name) => let want = Map.get(
+        spanKey(fnSpan),
+        typeAt
+      )
+        |> Option.mapOr([], t =>
+          let (params, _ret) = takeArrows(t, Array.length(args)) in params) in
+        Array.range(0, Array.length(args))
+          |> Array.flatMap(i => switch (Array.get(i, args), Array.get(i, want)) {
+            | (Some(Ast.ELambda(_, _, sp)), Some(t)) => [(spanKey(sp), t)]
+            | _ => []
+          })
+    | _ => []
+  } in
+    here ++ (children(e) |> Array.flatMap(c => wantedIn(c, typeAt, isGeneric)))
+
+/// Whether `tsc` can narrow a union that starts with this value. A literal or a generic
+/// call can have the type of the union here, and a narrower one in `tsc`.
+let narrows = e => switch e {
+  | Ast.ERef(_, _) => false
+  | Ast.EField(_, _, _, _) => false
+  | _ => true
+}
+
 /// The TypeScript backend's options, from the results of inference. Letters go by
 /// position, so one variable can have two letters in two bindings: each binding's
 /// nodes keep its own map.
@@ -133,6 +181,26 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
         askedSpansIn(g.value) |> map(sp => (spanKey(sp), g.env)))
   ) in
   let envAt = key => Map.getOr(concrete, key, lettersAt) in
+  let isGeneric = name =>
+    Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
+  let wantedAt = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) => wantedIn(
+            value,
+            typeAt,
+            isGeneric
+          )
+        | Ast.SExpr(value, _) => wantedIn(value, typeAt, isGeneric)
+        | _ => []
+      })
+  ) in
+  let resultAt = (key, arity) => switch (Map.get(key, wantedAt), Map.get(key, typeAt)) {
+    | (Some(want), Some(own)) => resultOf(want, arity)
+        |> Option.flatMap(ret =>
+          Some(ret) == resultOf(own, arity) ? None : nameable(ret, envAt(key)))
+    | _ => None
+  } in
   let spanTextAt = sp =>
     let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
@@ -174,7 +242,8 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
           switch Map.get(key, genericAt) {
             | Some(g) => {
                 generics: g.head,
-                params: paramTypes(g.ty, arity, t => Some(tsOf(t, g.env)))
+                params: paramTypes(g.ty, arity, t => Some(tsOf(t, g.env))),
+                result: None
               }
             | None => {
                 generics: "",
@@ -182,12 +251,24 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
                   | Some(t) => paramTypes(t, arity, p =>
                       nameable(p, envAt(key)))
                   | None => []
-                }
+                },
+                result: resultAt(key, arity)
               }
           }),
       annotateEmpty: Some(typeTextAt),
       annotateLetin: Some(letTypeAt),
       annotateBind: Some(spanTextAt),
+      annotateUnion: Some((nameSpan, value) =>
+        let key = spanKey(nameSpan) in
+          switch Map.get(key, typeAt) {
+            | Some(Types.TyOneOf(ms)) => let union = Types.TyOneOf(ms) in
+                narrows(
+                  value
+                ) || Map.get(spanKey(exprSpan(value)), typeAt) != Some(union)
+                  ? nameable(union, envAt(key))
+                  : None
+            | _ => None
+          }),
       annotateCall: Some(e => switch e {
         | Ast.ECall(_, _, Some("glsl"), _) => typeTextAt(e)
         | Ast.ECall(Ast.ERef(name, _), args, _, _) => isUpperStart(

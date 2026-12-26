@@ -329,7 +329,11 @@ let stubOpts = {
   ...jsGenOpts,
   annotateLet: Some((name, _) => name == "pair" ? Some(": Pair") : None),
   annotateParams: Some((_, arity) =>
-    { generics: arity >= 2 ? "<A, B>" : "", params: [Some("A"), Some("B")] }),
+    {
+      generics: arity >= 2 ? "<A, B>" : "",
+      params: [Some("A"), Some("B")],
+      result: None
+    }),
   annotateEmpty: Some(_ => Some("Map<string, number>")),
   annotateLetin: Some(_ => Some("number")),
   annotateCall: Some(_ => Some("Result<number, string>")),
