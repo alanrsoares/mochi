@@ -57,6 +57,16 @@ export let over = (under: Paint, next: Vec3, part: number) =>
     alpha: under.alpha * (1 - part) + part
   }
 
+/// Fur that becomes the pale blue fire of a fox spirit, by the part `spirit`.
+export let ghostly = (paint: Paint, spirit: number) =>
+  let bright = dot(paint.color, v3(0.3, 0.6, 0.1)) in
+  let fire = v3(0.28, 0.70, 1.0) * (bright * 1.7 + paint.alpha * 0.10) in
+  let clear = 1 - 0.25 * spirit in
+    {
+      color: mix(paint.color, fire, spirit * 0.85) * clear,
+      alpha: paint.alpha * clear
+    }
+
 /// The light of `paint` as sRGB, multiplied by its alpha, as the canvas wants it.
 export let shown = (paint: Paint) =>
   let c = display(paint.color / max(paint.alpha, 0.001)) * paint.alpha in

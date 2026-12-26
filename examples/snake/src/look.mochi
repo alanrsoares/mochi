@@ -29,6 +29,14 @@ export let rock = 7
 export let lantern = 8
 /// A light that flies to the dango: how bright it is.
 export let mote = 9
+/// The gate of a shrine: how much of it is there, and the time for its light.
+export let torii = 10
+/// A fox of stone at the gate: how much of it is there, and the side of its tail.
+export let fox = 11
+/// Fox fire: how bright it is, and the time for its flame.
+export let fire = 12
+/// The light below a fox spirit: how bright it is.
+export let aura = 13
 /// The colours of a crumb that is a tuft of fur.
 export let whiteFur = 3
 export let redFur = 4

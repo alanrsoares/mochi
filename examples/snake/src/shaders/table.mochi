@@ -4,12 +4,13 @@ import { objectsInRow, tableHeight, tableWidth } from "../look.mochi"
 import { View } from "./light.mochi"
 
 /// `uFirst` is the place in the table of the first object of the layer. `uShadow` is 1 for the
-/// shadow of the layer.
+/// shadow of the layer, and `uSpirit` is 1 for a corgi that is a fox spirit.
 export type Uniforms = {
   uView: View,
   uObjects: Texture,
   uFirst: number,
-  uShadow: number
+  uShadow: number,
+  uSpirit: number
 }
 
 /// The first or the second half of the object `i`.

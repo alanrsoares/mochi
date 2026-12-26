@@ -40,7 +40,7 @@ export let treeIn = (col, row) =>
       )
 
 /// A crown would hide a stone, so no stone is below one.
-let isBelowTree = (x, y) =>
+export let isBelowTree = (x, y) =>
   let col = floor(x / treePlot) in
   let row = floor(y / treePlot) in
     [-1, 0, 1]

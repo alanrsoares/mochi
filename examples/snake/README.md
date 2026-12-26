@@ -3,6 +3,12 @@
 The snake game, and the snake is a corgi. It eats dango in a garden that has no end, and each
 dango makes it one cell longer. It must not run into itself or into a stone. When it goes away from
 the dango, the garden becomes dark, lights fly to the dango, and low knocks warn the player.
+
+The third dango brings an Inari shrine, and then each fourth one does. When the corgi goes through
+its red gate, it is a fox spirit for about eight seconds: it goes through stones and through its own
+body. The two stone foxes at the gate stop it, so the way through goes up or down. The spirit
+flickers before its end, and it never ends inside a stone.
+
 Everything is Mochi: the rules, the page and the WebGL 2 shaders. Play it in the
 [docs](https://alanrsoares.github.io/mochi/docs/examples/), or run it here:
 
@@ -30,7 +36,7 @@ corgi does not wiggle, and nothing shakes or flies.
 | `src/scene.mochi` | Turns a state into objects: the walk of the corgi, the crash, the trees and the camera |
 | `src/look.mochi` | The numbers of an object that the scene and the shaders agree on |
 | `src/stage.mochi` | The GPU: all objects go there in one table, and each layer is one draw call |
-| `src/shaders/*.mochi` | The look: `garden` is the moss, `body` is the fur along the spine, `things` are the head, the feet, the dango and the stones, and `trees` are the crowns, in the light of `light.mochi` |
+| `src/shaders/*.mochi` | The look: `garden` is the moss, `body` is the fur along the spine, `things` are the head, the feet, the dango, the stones and the shrine, and `trees` are the crowns, in the light of `light.mochi` |
 | `src/*.spec.mochi` | Tests for the rules, the keys, the sounds and the scene |
 
 The body is one band along a smooth line through the cells, so it bends without seams, however

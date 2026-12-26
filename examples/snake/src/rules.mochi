@@ -1,5 +1,5 @@
 /// The rules of the game. The field has no end. A stone or its own body stops the snake.
-import { isStone } from "./garden.mochi"
+import { isBelowTree, isStone, luckOf } from "./garden.mochi"
 
 export type Direction =
   | Up
@@ -14,7 +14,8 @@ export type Status =
   | GameOver
 
 /// `garden` says which stones there are, and `lost` counts the steps in a row that went away from
-/// the food.
+/// the food. `shrine` is the place of a gate, and `spirit` is how many steps the snake is still a
+/// fox spirit, which nothing stops.
 export type State = {
   snake: [(number, number)],
   food: (number, number),
@@ -24,7 +25,9 @@ export type State = {
   highScore: number,
   status: Status,
   garden: number,
-  lost: number
+  lost: number,
+  shrine: Option<(number, number)>,
+  spirit: number
 }
 
 /// Calculate next head position based on direction
@@ -60,15 +63,73 @@ let lastIntendedDir = state => switch Array.head(Array.reverse(state.dirQueue)) 
 /// Check if position is contained within the snake body
 let checkSelfCollision = (head, body) => Array.contains(head, body)
 
+/// A fox of stone stands at each side of the gate, so the way through goes up or down.
+let isFox = (state: State, (x, y)) =>
+  state.shrine
+    |> Option.mapOr(false, ((gateX, gateY)) =>
+      y == gateY && abs(x - gateX) == 1)
+
+export let isBlocked = (state: State, cell) =>
+  isStone(state.garden, cell) || isFox(state, cell)
+
 /// An unbounded world still needs a finite sampling window for the next food.
 /// Around the last food, it stays in reach.
-export let freeCells = ((x, y), snake, garden) =>
-  range(x - 12, x + 13)
+export let freeCells = (state: State) =>
+  let (x, y) = state.food in
+    range(x - 12, x + 13)
+      |> toArray
+      |> Array.flatMap(x =>
+        range(y - 12, y + 13) |> toArray |> Array.map(y => (x, y)))
+      |> Array.filter(cell =>
+        !Array.contains(
+          cell,
+          state.snake
+        ) && !isBlocked(state, cell) && state.shrine != Some(cell))
+
+/// A fox spirit lives for this many steps, about eight seconds.
+export let spiritSteps = 66
+
+/// This many steps before its end, a fox spirit begins to go.
+export let fading = 24
+
+let farBetween = ((ax, ay), (bx, by)) => abs(ax - bx) + abs(ay - by)
+
+/// A place for a gate near the food. It has room on all its sides, and no tree hides it.
+let placeForShrine = (state: State) =>
+  let (foodX, foodY) = state.food in
+  let isOpen = cell =>
+    cell != state.food && !Array.contains(
+      cell,
+      state.snake
+    ) && !isStone(state.garden, cell) in
+  let places = range(foodX - 6, foodX + 7)
     |> toArray
     |> Array.flatMap(x =>
-      range(y - 12, y + 13) |> toArray |> Array.map(y => (x, y)))
-    |> Array.filter(cell =>
-      !Array.contains(cell, snake) && !isStone(garden, cell))
+      range(foodY - 6, foodY + 7) |> toArray |> Array.map(y => (x, y)))
+    |> Array.filter(((x, y)) =>
+      farBetween(
+        (x, y),
+        state.food
+      ) > 2 && farBetween(
+        (x, y),
+        Option.unwrapOr((0, 0), Array.head(state.snake))
+      ) > 4 && !isBelowTree(
+        x,
+        y
+      ) && ([(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+        |> Array.every(isOpen))) in
+    Array.get(
+      floor(luckOf(state.score, state.garden, 3) * Array.length(places)),
+      places
+    )
+
+/// The third food brings a shrine, and then each fourth one. A shrine that is still near stays.
+let withShrine = (state: State, head) =>
+  let isNear = state.shrine
+    |> Option.mapOr(false, gate => farBetween(gate, head) < 14) in
+    state.score / 10 % 4 != 3 || state.spirit > 0 || isNear
+      ? state
+      : { ...state, shrine: placeForShrine(state) }
 
 /// Initialize a fresh game state
 export let initGame : number -> number -> State = (highScore, garden) =>
@@ -83,7 +144,9 @@ export let initGame : number -> number -> State = (highScore, garden) =>
       highScore,
       status: Ready,
       garden,
-      lost: 0
+      lost: 0,
+      shrine: None,
+      spirit: 0
     }
 
 /// Queue directional input for guaranteed ordered handling
@@ -137,11 +200,12 @@ export let step = (state, randomFood) => switch state.status {
       } in
       let head = Array.head(state.snake) |> Option.unwrapOr((0, 0)) in
       let newHead = nextHead(head, currentDir) in
-      let isHit = checkSelfCollision(
+      let isInside = checkSelfCollision(
         newHead,
         state.snake
-      ) || isStone(state.garden, newHead) in
-        isHit
+      ) || isBlocked(state, newHead) in
+      let isThrough = state.shrine == Some(newHead) in
+        isInside && state.spirit == 0
           ? let finalHighScore = max(state.score, state.highScore) in
             { ...state, status: GameOver, highScore: finalHighScore }
           : let eating = newHead == state.food in
@@ -151,16 +215,23 @@ export let step = (state, randomFood) => switch state.status {
           let snakeLen = Array.length(state.snake) in
           let newSnake = eating ? rawBody : rawBody |> Array.take(snakeLen) in
           let newFood = eating ? randomFood : state.food in
-            {
-              ...state,
-              snake: newSnake,
-              food: newFood,
-              dir: currentDir,
-              dirQueue: remainingQueue,
-              score: newScore,
-              highScore: newHigh,
-              lost: lostAfter(state, head, newHead)
-            }
+          // A spirit stays one while its head is inside a stone or its own body.
+          let spirit = isThrough
+            ? spiritSteps
+            : max(isInside ? 1 : 0, state.spirit - 1) in
+          let next : State = {
+            ...state,
+            snake: newSnake,
+            food: newFood,
+            dir: currentDir,
+            dirQueue: remainingQueue,
+            score: newScore,
+            highScore: newHigh,
+            lost: lostAfter(state, head, newHead),
+            shrine: isThrough ? None : state.shrine,
+            spirit
+          } in
+            eating ? withShrine(next, newHead) : next
     }
   | _ => state
 }
