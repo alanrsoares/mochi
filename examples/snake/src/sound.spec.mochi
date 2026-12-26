@@ -9,6 +9,6 @@ test("each gust in a row is stronger", () => {
 })
 
 test("each fifth dango has more notes", () => {
-  let count = score => Array.length(soundsOf(Ate(score)));
-  ok(count(50) > count(40) && count(40) == count(10))
+  let count = eaten => Array.length(soundsOf(Ate(eaten)));
+  ok(count(5) > count(4) && count(4) == count(1))
 })

@@ -107,8 +107,31 @@ test("nothing stops a fox spirit, and it does not end inside a stone", () => {
   assertEq((Playing, 0), (steps(3, near).status, steps(3, near).spirit))
 })
 
-test("the third dango brings a shrine that the corgi can go through", () => {
-  let gateIn = garden => steps(5, { ...play, garden, score: 20 }).shrine;
+/// A snake in a row to the left of the first dango, and it ate `count` of them.
+let after = count =>
+  { ...play, snake: Array.range(0, count + 3) |> Array.map(i => (10 - i, 10)) }
+
+test("the last cell leaves in the same step, so it does not stop the snake", () => {
+  let round = { ...play, snake: [(5, 5), (4, 5), (4, 6), (5, 6)], dir: Right };
+  assertEq(Playing, steps(1, Rules.changeDir(round, Down)).status)
+})
+
+test("each five dangos make the snake faster, to a limit", () =>
+  assertEq(
+    [130, 130, 125, 90, 90],
+    [0, 4, 5, 40, 200] |> Array.map(n => Rules.stepTime(after(n)))
+  ))
+
+test("a dango counts double for a fox spirit", () =>
+  assertEq(20, steps(5, { ...play, spirit: 60 }).score))
+
+test("a score above the best one is the best one, and an equal one is not", () => {
+  let bestAt = highScore => steps(5, { ...play, highScore }).isBest;
+  assertEq((true, false), (bestAt(0), bestAt(10)))
+})
+
+test("the eleventh dango brings a shrine that the corgi can go through", () => {
+  let gateIn = garden => steps(5, { ...after(10), garden }).shrine;
   let gardens = Array.range(0, 30);
   let isGood = garden =>
     gateIn(garden)
@@ -117,7 +140,7 @@ test("the third dango brings a shrine that the corgi can go through", () => {
           x,
           y
         ) && !([y - 1, y, y + 1] |> Array.some(y => isStone(garden, (x, y)))));
-  assertEq(None, steps(5, play).shrine);
+  assertEq([None, None], [2, 9] |> Array.map(n => steps(5, after(n)).shrine));
   ok(
     Array.length(
       gardens |> Array.filter(garden => Option.isSome(gateIn(garden)))

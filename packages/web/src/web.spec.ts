@@ -62,6 +62,8 @@ type Page = {
   tables: (gl: object) => void;
   press: (event: object) => string;
   origin: (event: object) => string;
+  music: () => { value?: () => Promise<{ _tag: string }> };
+  quiet: () => { value?: () => Promise<{ _tag: string }> };
   hasSound: () => boolean | number;
   look: (canvas: object) => number;
   glowing: (gl: object) => { value?: (uniforms: object) => void };
@@ -495,6 +497,12 @@ const fakeAudio = (resume: () => Promise<void>, state = "suspended"): { calls: u
       calls.push([name, "type", type]);
     },
     connect: (to: FakeNode) => void calls.push([name, "to", to.name]),
+    set loopStart(at: number) {
+      calls.push([name, "from", at]);
+    },
+    set loopEnd(at: number) {
+      calls.push([name, "to second", at]);
+    },
     start: note(name, "start"),
     stop: note(name, "stop"),
   });
@@ -507,6 +515,11 @@ const fakeAudio = (resume: () => Promise<void>, state = "suspended"): { calls: u
       destination = { name: "speakers" };
       state = state;
       resume = resume;
+      suspend = async () => void calls.push(["suspend"]);
+      decodeAudioData = async (bytes: ArrayBuffer) => {
+        if (bytes.byteLength === 0) throw new Error("no sound in it");
+        return { bytes };
+      };
       createGain = () => {
         gains += 1;
         return node(`gain${gains}`);
@@ -569,6 +582,32 @@ test.each(backends)(
     expect((await opened.value?.())?._tag).toBe("Ok");
   },
 );
+
+test.each(backends)("a recording plays again and again until it stops, on %s", async (backend) => {
+  const { music, quiet } = await pages[backend]();
+  const { calls } = fakeAudio(async () => undefined);
+  const songs = [new Response("song"), new Response("")];
+  put("fetch", async (url: string) => {
+    calls.push(["fetch", url]);
+    return songs.shift();
+  });
+  expect((await music().value?.())?._tag).toBe("Ok");
+  expect(calls.slice(1)).toEqual([
+    ["fetch", "/song.m4a"],
+    ["noise", "from", 0.5],
+    ["noise", "to second", 129],
+    ["gain2.gain", "set", 0, 10],
+    ["gain2.gain", "line", 0.25, 14],
+    ["noise", "to", "gain2"],
+    ["gain2", "to", "gain1"],
+    ["noise", "start", 10],
+    ["noise", "stop"],
+  ]);
+  // A file with no sound in it, such as an error page.
+  expect((await music().value?.())?._tag).toBe("Err");
+  expect((await quiet().value?.())?._tag).toBe("Ok");
+  expect(calls.at(-1)).toEqual(["suspend"]);
+});
 
 test.each(backends)("the sound is on only while its clock runs, on %s", async (backend) => {
   const { hasSound } = await pages[backend]();

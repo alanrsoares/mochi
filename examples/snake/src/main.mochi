@@ -4,7 +4,7 @@ import { Cell, cell, change, write } from "@mochi/web/cell"
 import * as Dom from "@mochi/web/dom"
 import { Gamepad, gamepads } from "@mochi/web/gamepad"
 import { mediaMatches } from "@mochi/web/media"
-import { storedText } from "@mochi/web/storage"
+import { storedText, storeText } from "@mochi/web/storage"
 import { everyFrame, performanceNow } from "@mochi/web/time"
 import { Go, keyOf, padKeys, Restart, Turn } from "./keys.mochi"
 import * as Rules from "./rules.mochi"
@@ -27,14 +27,23 @@ import { bestKey, createGame } from "./store.mochi"
 extern random : () -> number = global "Math" "random"
 extern logError : string -> () = global "console" "error"
 
-/// The snake takes one step in this many milliseconds.
-let stepTime = 120
+/// The page keeps "off" here when the player turned the sound off.
+let soundKey = "mochi-snake-sound"
+
+/// The wind waits for this many steps away from the dango in a row, so a way around a stone
+/// brings none.
+let stepsToWind = 5
+
+/// A touch turns the snake after this many pixels. After `tapReach` pixels it is no tap.
+let swipeReach = 16
+let tapReach = 8
 
 /// The times that only the picture needs. `before` is the snake one step ago, and `due` is the time since that step. `bite` and `end`
 /// are the times of the last dango and of the crash. `came` and `taken` are the times of the last
 /// shrine and of the last way through one, and `gone` is the place of that one. `wind` is the way
 /// and the strength of the wind to the dango, and `blown` is how far it went. `gusts` counts the
-/// sounds of this wind, and `nextGust` is the time for the next one.
+/// sounds of this wind, and `nextGust` is the time for the next one. `away` counts the steps
+/// away from the dango in a row.
 type Clock = {
   before: [(number, number)],
   due: number,
@@ -48,6 +57,7 @@ type Clock = {
   blown: (number, number),
   gusts: number,
   nextGust: number,
+  away: number,
   came: number,
   taken: number,
   gone: (number, number),
@@ -80,7 +90,7 @@ let fresh = (state: State, time) =>
   let (x, y) = Option.unwrapOr((0, 0), Array.head(state.snake)) in
     {
       before: [1, 2, 3, 4, 5] |> Array.map(i => (x - i, y)),
-      due: stepTime,
+      due: Rules.stepTime(state),
       last: time,
       bite: -9999,
       eaten: (0, 0),
@@ -91,6 +101,7 @@ let fresh = (state: State, time) =>
       blown: (0, 0),
       gusts: 0,
       nextGust: 0,
+      away: 0,
       came: -9999,
       taken: -9999,
       gone: (0, 0),
@@ -118,6 +129,13 @@ let run = (canvas, stage) => {
       showScore: score => say("score", show(score)),
       showBest: best => say("best", show(best)),
       showStatus: status => mark(phaseOf(status)),
+      showSpirit: isSpirit =>
+        Dom.setAttribute(
+          Dom.rootElement(Dom.document()),
+          "data-spirit",
+          show(isSpirit)
+        ),
+      showEnd: text => say("result", text),
       play: sound.play
     }
   );
@@ -142,12 +160,33 @@ let run = (canvas, stage) => {
     }
   };
   let listen = (name, run) => ignore(Dom.onEvent(Dom.document(), name, run));
-  listen("keydown", event =>
+  let isSoundOn = cell(storedText(soundKey) != Ok(Some("off")));
+  let turnSound = on => {
+    write(isSoundOn, on);
+    sound.turnOn(on);
+    element("sound")
+      |> Option.mapOr((), el => Dom.setAttribute(el, "aria-pressed", show(on)));
+    // Without storage, the next visit has the sound on again.
+    ignore(storeText(soundKey, on ? "on" : "off"))
+  };
+  turnSound(isSoundOn.value);
+  element("sound")
+    |> Option.mapOr((), el => {
+      ignore(Dom.onEvent(el, "pointerdown", Dom.stopEvent));
+      Dom.onClick(el, () => turnSound(!isSoundOn.value))
+    });
+  let pressOf = event =>
     keyOf(Dom.codeOf(event))
       |> Option.mapOr((), key => {
         Dom.preventDefault(event);
         Dom.isRepeat(event) || Dom.hasCommand(event) ? () : press(key)
-      }));
+      });
+  listen("keydown", event =>
+    Dom.codeOf(
+      event
+    ) == "KeyM" && !Dom.isRepeat(event) && !Dom.hasCommand(event)
+      ? turnSound(!isSoundOn.value)
+      : pressOf(event));
   // A swipe turns as soon as it is long enough, and the next turn needs no new touch. A touch
   // that does not move is a tap.
   let from : Cell<Option<(number, number)>> = cell(None);
@@ -172,17 +211,21 @@ let run = (canvas, stage) => {
         let p = Dom.pointerOf(event);
         let x = p.x - startX;
         let y = p.y - startY;
-        max(abs(x), abs(y)) < 22
+        let far = max(abs(x), abs(y));
+        far > tapReach ? write(isTap, false) : ();
+        far < swipeReach
           ? ()
           : do {
             write(from, Some((p.x, p.y)));
-            write(isTap, false);
             press(
               Turn(abs(x) > abs(y) ? x > 0 ? Right : Left : y > 0 ? Down : Up)
             )
           }
       }));
-  listen("visibilitychange", _ => game.actions.leave());
+  listen("visibilitychange", _ => {
+    game.actions.leave();
+    sound.show(Dom.isPageShown())
+  });
   let padBefore : Cell<Option<Gamepad>> = cell(None);
   // A browser has no events for a gamepad, so each frame reads it.
   let readPad = () => {
@@ -201,7 +244,7 @@ let run = (canvas, stage) => {
     let isThrough = state.spirit > old.spirit;
     {
       before: isOver ? c.before : trailOf(old.snake, c.before),
-      due: c.due - stepTime,
+      due: c.due - Rules.stepTime(old),
       last: time,
       bite: ate ? time : c.bite,
       eaten: ate ? old.food : c.eaten,
@@ -212,6 +255,7 @@ let run = (canvas, stage) => {
       blown: c.blown,
       gusts: c.gusts,
       nextGust: c.nextGust,
+      away: Rules.isLeaving(state) && !ate ? c.away + 1 : 0,
       came: Option.isSome(state.shrine) && state.shrine != old.shrine
         ? time
         : c.came,
@@ -227,12 +271,10 @@ let run = (canvas, stage) => {
       isPlaying()
         ? min(1, clock.value.pace + change)
         : max(0, clock.value.pace - change);
-  // A wind blows when the corgi goes away from a dango that the screen does not show.
+  // A wind blows when the corgi goes on away from a dango that the screen does not show.
   let isWindy = () =>
     let state = game.getState() in
-      isPlaying() && Rules.isLeaving(
-        state
-      ) && isHidden(
+      isPlaying() && clock.value.away >= stepsToWind && isHidden(
         state,
         Canvas.shownWidth(canvas),
         Canvas.shownHeight(canvas)
@@ -272,7 +314,9 @@ let run = (canvas, stage) => {
         ? min(time - clock.value.last, 400)
         : 0)
     }) {
-      isPlaying() && c.due >= stepTime ? recur(stepOnce(c, time)) : c
+      isPlaying() && c.due >= Rules.stepTime(game.getState())
+        ? recur(stepOnce(c, time))
+        : c
     };
   // The sound of a wind has four gusts, so that a long way does not tire the ear.
   let blow = (c: Clock) =>
@@ -302,7 +346,9 @@ let run = (canvas, stage) => {
         taken: (time - c.taken) / 1000,
         gone: c.gone,
         spirit: c.spirit,
-        part: state.status == GameOver ? 1 : min(1, c.due / stepTime),
+        part: state.status == GameOver
+          ? 1
+          : min(1, c.due / Rules.stepTime(state)),
         bite: (time - c.bite) / 1000,
         eaten: c.eaten,
         end: (time - c.end) / 1000,

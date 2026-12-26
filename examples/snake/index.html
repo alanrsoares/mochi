@@ -29,7 +29,27 @@
         font-variant-numeric: lining-nums tabular-nums;
       }
       #score { font-size: 3rem; line-height: 1; letter-spacing: -0.02em; }
+      #score { flex: 1; transition: color 0.4s; }
+      [data-spirit="true"] #score { color: #a9dcff; }
       .best { opacity: 0.75; }
+      #sound {
+        align-self: center;
+        transform: translateY(0.6rem);
+        width: 2.75rem;
+        height: 2.75rem;
+        margin: -0.5rem -0.6rem -0.5rem 0.75rem;
+        padding: 0.6rem;
+        border: 0;
+        background: none;
+        color: inherit;
+        opacity: 0.75;
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      #sound:hover { opacity: 1; }
+      #sound svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+      #sound .horn { fill: currentColor; stroke-linejoin: round; }
+      #sound[aria-pressed="true"] .off, #sound[aria-pressed="false"] .wave { display: none; }
       /* The crowns of the trees are bright, and the text must stay easy to read over them. */
       header { background: linear-gradient(#10140cb3, #10140c00); }
       .panel { background: linear-gradient(#10140c00, #10140cd9 60%); }
@@ -67,10 +87,17 @@
   </head>
   <body>
     <canvas id="stage" role="img" aria-label="Mochi Snake, a game. Turn with the arrow keys, and pause with the space bar."></canvas>
-    <header><span id="score">0</span><span class="best">Best <span id="best">0</span></span></header>
+    <header>
+      <span id="score">0</span>
+      <span class="best">Best <span id="best">0</span></span>
+      <button id="sound" type="button" aria-label="Sound" aria-pressed="true" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="horn" d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5z"/><path class="wave" d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="off" d="M15.5 9.5l5 5m0-5l-5 5"/></svg>
+      </button>
+    </header>
     <section class="panel" id="ready">
       <h1>Mochi Snake</h1><span class="seal" lang="ja" aria-hidden="true">餅</span>
-      <p><span class="keys">Arrow keys or WASD to turn, space to pause. A gamepad works too.</span><span class="touch">Swipe to turn, tap to start and to pause</span></p>
+      <p>Stones, lanterns and your own body stop you. A red gate makes you a fox spirit: nothing stops it, and each dango counts double.</p>
+      <p><span class="keys">Arrow keys or WASD to turn, space to pause, M for the sound. A gamepad works too.</span><span class="touch">Swipe to turn, tap to start and to pause</span></p>
     </section>
     <section class="panel" id="paused">
       <h2>Paused</h2>
@@ -78,6 +105,7 @@
     </section>
     <section class="panel" id="over" role="status">
       <h2>Ouch!</h2>
+      <p id="result"></p>
       <p><span class="keys">Space to play again</span><span class="touch">Tap to play again</span></p>
     </section>
     <section class="panel" id="broken"><h2>No picture</h2><p>This game needs a browser with WebGL 2.</p></section>

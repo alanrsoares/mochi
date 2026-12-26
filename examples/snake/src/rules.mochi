@@ -14,7 +14,7 @@ export type Status =
   | GameOver
 
 /// `garden` says which stones there are. `shrine` is the place of a gate, and `spirit` is how many steps the snake is still a
-/// fox spirit, which nothing stops.
+/// fox spirit, which nothing stops. `isBest` says whether this game made the best score.
 export type State = {
   snake: [(number, number)],
   food: (number, number),
@@ -22,6 +22,7 @@ export type State = {
   dirQueue: [Direction],
   score: number,
   highScore: number,
+  isBest: bool,
   status: Status,
   garden: number,
   shrine: Option<(number, number)>,
@@ -58,8 +59,16 @@ let lastIntendedDir = state => switch Array.head(Array.reverse(state.dirQueue)) 
   | None => state.dir
 }
 
-/// Check if position is contained within the snake body
-let checkSelfCollision = (head, body) => Array.contains(head, body)
+/// Whether the head runs into the body. The last cell leaves in the same step, so it is free.
+let checkSelfCollision = (head, body) =>
+  Array.contains(head, body |> Array.take(Array.length(body) - 1))
+
+/// The snake starts with three cells, and each dango adds one.
+export let eatenBy = (state: State) => Array.length(state.snake) - 3
+
+/// The snake takes one step in this many milliseconds. Each five dangos make it faster.
+export let stepTime = (state: State) =>
+  max(90, 130 - 5 * floor(eatenBy(state) / 5))
 
 /// A fox of stone stands at each side of the gate, so the way through goes up or down.
 let isFox = (state: State, (x, y)) =>
@@ -84,7 +93,7 @@ export let freeCells = (state: State) =>
           state.snake
         ) && !isBlocked(state, cell) && state.shrine != Some(cell))
 
-/// A fox spirit lives for this many steps, about eight seconds.
+/// A fox spirit lives for this many steps, from six to eight seconds.
 export let spiritSteps = 66
 
 /// This many steps before its end, a fox spirit begins to go.
@@ -92,40 +101,48 @@ export let fading = 24
 
 let farBetween = ((ax, ay), (bx, by)) => abs(ax - bx) + abs(ay - by)
 
-/// A place for a gate near the food. It has room on all its sides, and no tree hides it.
+/// A place for a gate that the screen shows, so near the head. It has room on all its sides, and
+/// no tree hides it.
 let placeForShrine = (state: State) =>
-  let (foodX, foodY) = state.food in
+  let (headX, headY) = Option.unwrapOr((0, 0), Array.head(state.snake)) in
   let isOpen = cell =>
     cell != state.food && !Array.contains(
       cell,
       state.snake
     ) && !isStone(state.garden, cell) in
-  let places = range(foodX - 6, foodX + 7)
+  let places = range(headX - 5, headX + 6)
     |> toArray
     |> Array.flatMap(x =>
-      range(foodY - 6, foodY + 7) |> toArray |> Array.map(y => (x, y)))
+      range(headY - 5, headY + 6) |> toArray |> Array.map(y => (x, y)))
     |> Array.filter(((x, y)) =>
       farBetween(
         (x, y),
         state.food
       ) > 2 && farBetween(
         (x, y),
-        Option.unwrapOr((0, 0), Array.head(state.snake))
+        (headX, headY)
       ) > 4 && !isBelowTree(
         x,
         y
       ) && ([(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
         |> Array.every(isOpen))) in
     Array.get(
-      floor(luckOf(state.score, state.garden, 3) * Array.length(places)),
+      floor(luckOf(eatenBy(state), state.garden, 3) * Array.length(places)),
       places
     )
 
-/// The third food brings a shrine, and then each fourth one. A shrine that is still near stays.
+/// The first food that brings a shrine. Before it, a snake is too short to need one.
+let firstShrine = 11
+
+/// The food `firstShrine` brings a shrine, and then each fourth one. A shrine that is still near stays.
 let withShrine = (state: State, head) =>
   let isNear = state.shrine
     |> Option.mapOr(false, gate => farBetween(gate, head) < 14) in
-    state.score / 10 % 4 != 3 || state.spirit > 0 || isNear
+    eatenBy(
+      state
+    ) < firstShrine || (eatenBy(
+      state
+    ) - firstShrine) % 4 != 0 || state.spirit > 0 || isNear
       ? state
       : { ...state, shrine: placeForShrine(state) }
 
@@ -140,6 +157,7 @@ export let initGame : number -> number -> State = (highScore, garden) =>
       dirQueue: [],
       score: 0,
       highScore,
+      isBest: false,
       status: Ready,
       garden,
       shrine: None,
@@ -204,10 +222,11 @@ export let step = (state, randomFood) => switch state.status {
       ) || isBlocked(state, newHead) in
       let isThrough = state.shrine == Some(newHead) in
         isInside && state.spirit == 0
-          ? let finalHighScore = max(state.score, state.highScore) in
-            { ...state, status: GameOver, highScore: finalHighScore }
+          ? { ...state, status: GameOver }
           : let eating = newHead == state.food in
-          let newScore = eating ? state.score + 10 : state.score in
+          let newScore = eating
+            ? state.score + (state.spirit > 0 ? 20 : 10)
+            : state.score in
           let newHigh = max(newScore, state.highScore) in
           let rawBody = [newHead, ...state.snake] in
           let snakeLen = Array.length(state.snake) in
@@ -225,6 +244,7 @@ export let step = (state, randomFood) => switch state.status {
             dirQueue: remainingQueue,
             score: newScore,
             highScore: newHigh,
+            isBest: state.isBest || newScore > state.highScore,
             shrine: isThrough ? None : state.shrine,
             spirit
           } in

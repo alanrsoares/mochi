@@ -363,44 +363,46 @@ let rockAt = (p: Vec2, high: number, seed: number, toSun: Vec3, soft: number) =>
         cover(-form.x, soft + 0.015)
       )
 
-/// A stone lantern from above: a roof with six sides, a stone bud on it, and light below it.
+/// A stone lantern from above: a dark square foot that fills the cell, a roof with eight sides
+/// and a stone bud on it. Only a little light comes out, so that it does not look like food.
 let lanternAt = (p: Vec2, luck: number, time: number, soft: number) =>
   let r = length(p) in
-  let side = 1.0472 in
-  let a = atan(p.y, p.x) + luck in
-  let turn = mod(a, side) - side / 2 in
-  let edge = r * cos(turn) - 0.72 in
-  let face = a - turn - luck in
-  let n = normalize(v3(cos(face) * 0.75, sin(face) * 0.75, 1)) in
-  let ridge = smoothstep(0.045, 0.0, (side / 2 - abs(turn)) * r) in
+  let square = v2(abs(p.x), abs(p.y)) in
+  let foot = max(square.x, square.y) - 0.90 in
+  let slope = (square.x + square.y) * 0.7071 in
+  let edge = max(slope - 0.74, max(square.x, square.y) - 0.76) in
+  let isSide = slope > max(square.x, square.y) ? 1 : 0 in
+  let turned = normalize(v2(sign(p.x), sign(p.y))) in
+  let straight = square.x > square.y ? v2(sign(p.x), 0) : v2(0, sign(p.y)) in
+  let face = mix(straight, turned, isSide) in
+  let n = normalize(v3(face.x * 0.8, face.y * 0.8, 1)) in
+  let ridge = 1 - smoothstep(0.0, 0.05, abs(slope - max(square.x, square.y))) in
   let bud = normalize(
     v3(p.x * 5, p.y * 5, sqrt(max(1.05 - r * r * 25, 0.05)))
   ) in
   let q = p + luck * 9 in
   let skin = mix(granite(q), mossColor(q), mossOn(q, luck * 30) * 0.8) in
   let flame = 1 + 0.10 * sin(time * 7) * sin(time * 3.1) in
-  let glow = exp(
-    -max(r - 0.66, 0) * 2.3
-  ) * (1 - smoothstep(1.7, 2.6, r)) * flame in
-  let roof = p + sun.xy * 0.30 in
-    { color: v3(1.0, 0.50, 0.15) * glow * 0.95, alpha: glow * 0.25 }
-      |> over(_, v3(0, 0, 0), (1 - smoothstep(0.62, 0.90, length(roof))) * 0.55)
+  let light = smoothstep(0.16, 0.0, edge) * flame in
+  let shade = p + sun.xy * 0.22 in
+    {
+      color: v3(0, 0, 0),
+      alpha: (1 - smoothstep(0.80, 1.15, max(abs(shade.x), abs(shade.y)))) * 0.6
+    }
       |> over(
         _,
-        skin * lightOn(
-          n,
-          sun
-        ) * (0.72 + 0.35 * ridge + 0.25 * r) + v3(
-          1.0,
-          0.45,
-          0.12
-        ) * smoothstep(-0.13, 0.01, edge) * 1.1 * flame,
+        granite(q * 1.3) * 0.34 + v3(0.55, 0.22, 0.05) * light * 0.45,
+        cover(foot, soft + 0.03)
+      )
+      |> over(
+        _,
+        skin * lightOn(n, sun) * (0.50 + 0.22 * ridge + 0.12 * r),
         cover(edge, soft + 0.02)
       )
       |> over(_, v3(0, 0, 0), (1 - smoothstep(0.16, 0.34, r)) * 0.4)
       |> over(
         _,
-        granite(q) * lightOn(bud, sun) * 1.1,
+        granite(q) * lightOn(bud, sun) * 0.8,
         cover(r - 0.19, soft + 0.02)
       )
 

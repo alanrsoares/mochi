@@ -9,6 +9,7 @@ import {
 import {
   changeDir,
   Direction,
+  eatenBy,
   fading,
   GameOver,
   initGame,
@@ -43,13 +44,21 @@ export type Page = {
   showScore: number -> (),
   showBest: number -> (),
   showStatus: Status -> (),
+  showSpirit: bool -> (),
+  showEnd: string -> (),
   play: Cue -> ()
 }
 
-/// The first turn also starts the game.
+/// The first turn also starts the game. A turn back starts it too, and the snake goes on.
 let turn = (state: State, to: Direction) =>
   let next = changeDir(state, to) in
-    state.status == Ready && next != state ? startGame(next) : next
+    state.status == Ready ? startGame(next) : next
+
+/// What the page says about the score at the end.
+export let endOf = (state: State) =>
+  state.isBest
+    ? "New best: ${show(state.score)}."
+    : "You got ${show(state.score)}. Your best is ${show(state.highScore)}."
 
 let cueOfStatus = (state: State) => switch state.status {
   | Ready => None
@@ -93,9 +102,9 @@ export let createGame = (best: number, garden: number, page: Page) =>
                 page.showStatus(s.status);
                 []
               }),
-              fx.onChange(s => s.score.value, (score, before, _) => {
+              fx.onChange(s => s.score.value, (score, before, ctx) => {
                 page.showScore(score);
-                play(score > before ? Some(Ate(score)) : None)
+                play(score > before ? Some(Ate(eatenBy(ctx.getState()))) : None)
               }),
               fx.onChange(s =>
                 s.dirQueue.value, (queue, before, _) =>
@@ -104,9 +113,10 @@ export let createGame = (best: number, garden: number, page: Page) =>
                     ? Some(Turned)
                     : None
                 )),
-              fx.onChange(s =>
-                s.spirit.value, (spirit, before, _) =>
-                play(cueOfSpirit(spirit, before))),
+              fx.onChange(s => s.spirit.value, (spirit, before, _) => {
+                spirit > 0 != (before > 0) ? page.showSpirit(spirit > 0) : ();
+                play(cueOfSpirit(spirit, before))
+              }),
               fx.onChange(s =>
                 s.shrine.value, (shrine, _, _) =>
                 play(Option.isSome(shrine) ? Some(ShrineCame) : None)),
@@ -115,6 +125,7 @@ export let createGame = (best: number, garden: number, page: Page) =>
                 [Intent.storageSet(bestKey, highScore)]
               }),
               fx.onChange(s => s.status.value, (status, _, ctx) => {
+                status == GameOver ? page.showEnd(endOf(ctx.getState())) : ();
                 page.showStatus(status);
                 play(cueOfStatus(ctx.getState()))
               })
