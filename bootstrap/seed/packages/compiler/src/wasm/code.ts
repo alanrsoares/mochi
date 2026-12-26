@@ -21,7 +21,13 @@ export type WasmRep =
  * `ord` marks a type with a last field that holds the build order of its
  * labels, which `show` prints (ADR 0239).
  */
-export type WasmRec = { idx: number; labels: string[]; fields: WasmRep[]; ord: boolean };
+export type WasmRec = {
+  idx: number;
+  labels: string[];
+  fields: WasmRep[];
+  opts: string[];
+  ord: boolean;
+};
 /**
  * An array type `[T]` (ADR 0169): `(array (mut T))`, a ref element stored
  * nullable so `array.new_default` makes any array.

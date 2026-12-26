@@ -117,7 +117,7 @@ import {
   OwnTy,
   slotsOf,
 } from "./code";
-import { optTy, widenLits, repOf } from "./keys";
+import { looseHolders, optTy, widenLits, repOf } from "./keys";
 import { sigOf, sigIn, collectTypes } from "./layout";
 import { collRoots, globalGet } from "./context";
 import { eqShape, eqParts, eqReach, eqTypes, cmpTypes, eqFns, cmpFns } from "./compare";
@@ -324,7 +324,7 @@ const fnOf: <A, B, C>(
   },
 );
 const noExport = (part: string, name: string): string =>
-  `Set, Map, Task or optional record field in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`;
+  `Set, Map or Task in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`;
 const globalOf = (
   name: string,
   body: Expr,
@@ -1229,315 +1229,19 @@ const emitWasm$ = (
     failed: string[];
     tasks: boolean;
   } = externsOf(stmts, low, tys);
-  const cross: {
-    ids: number[];
-    wrapped: Set<string>;
-    given: WasmGiven[];
-    clos: WasmArrow[];
-    toJs: number[];
-    fromJs: number[];
-    values: boolean;
-    unions: boolean;
-    units: boolean;
-    order: boolean;
-  } = crossings(low, ext.ok, tys);
-  const strs: { names: string[]; errs: HookErr[]; used: boolean } = stringsOf(
-    low,
-    tys,
-    concat(
-      crossText(cross.ids, tys),
-      _Array_flatMap((i: number) => showText(eqShape(tys, i)), showIds),
-    ),
-  );
-  const host: WasmImport[] = hostImports({
-    strings: strs.used,
-    values: cross.values,
-    unions: cross.unions,
-    shows: length(showIds) > 0,
-    tasks: ext.tasks,
-    closures: length(cross.clos) > 0,
-    units: cross.units,
-    order: cross.order,
-  });
-  const imports: WasmImport[] = concat(
-    host,
-    map((ni: [string, WasmImport]) => {
-      const [, i] = ni;
-      return i;
-    }, externImports(ext.ok)),
-  );
-  const vals: WasmImport[] = map((nv: [string, WasmImport]) => {
-    const [, v] = nv;
-    return v;
-  }, externVals(ext.ok));
-  const firstFn: number = length(imports);
-  const user: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
-    collectFns(
-      low.items,
-      low.env,
-      _curry(2, (ty: Ty, arity: number) => sigIn(ty, arity, tys)),
-      tys.bases,
-      firstFn,
-      true,
-      cross.wrapped,
-    );
-  const firstHelper: number = firstFn + length(user.fns);
-  const helpers: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
-    collectFns(
-      map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
-      rtEnv,
-      _curry(2, (ty: Ty, arity: number) => sigOf(ty, arity, new Map<string, number>())),
-      new Map<string, number>(),
-      firstHelper,
-      false,
-      new Set<string>(),
-    );
-  const firstGlobal: number = length(strs.names) + length(vals);
-  const globals: WasmGlobal[] = map((ig: [number, WasmGlobal]) => {
-    const [i, g] = ig;
-    return { ...g, index: firstGlobal + i };
-  }, indexed(user.globals));
-  const firstStub: number = firstHelper + length(helpers.fns);
-  const made: { stubs: WasmStub[]; errs: HookErr[] } = stubsOf(
-    user.fns,
-    map((g: WasmGlobal) => g.body, globals),
-    low.env,
-    tys,
-    length(tys.types),
-    firstStub,
-  );
-  const startAt: number = firstStub + length(made.stubs);
-  const hasInit: boolean = !tys.capped && length(globals) > 0;
-  const eqIds: number[] = eqTypes(user.fns, globals, low.env, tys, strs.used);
-  const cmpIds: number[] = cmpTypes(user.fns, globals, low.env, tys, strs.used);
-  const firstEq: number = startAt + (hasInit ? 1 : 0);
-  const firstCmp: number = firstEq + length(eqIds);
-  const firstShow: number = firstCmp + length(cmpIds);
-  const slots: {
-    toJs: Map<number, number>;
-    fromJs: Map<number, number>;
-    wraps: [string, number][];
-    clos: Map<number, WasmJsClo>;
-    next: number;
-  } = crossSlots(
-    cross,
-    user.fns,
-    firstShow + length(showIds),
-    length(tys.types) + length(made.stubs),
-  );
-  const eqs: Map<number, number> = slotsOf(firstEq, eqIds);
-  const cmps: Map<number, number> = slotsOf(firstCmp, cmpIds);
-  const shows: Map<number, number> = slotsOf(firstShow, showIds);
-  const bnd: WasmBnd = {
-    imports: _Map_fromEntries(
-      map((im: [number, WasmImport]) => {
-        const [i, m] = im;
-        return _tuple(m.name, i);
-      }, indexed(host)),
-    ),
-    strs: _Map_fromEntries(
-      map((iv: [number, string]) => {
-        const [i, v] = iv;
-        return _tuple(v, i);
-      }, indexed(strs.names)),
-    ),
-    toJs: slots.toJs,
-    fromJs: slots.fromJs,
-    clos: slots.clos,
-  };
-  const convertersOf: (a: number[], b: Map<number, number>) => Map<number, number> = (
-    ids: number[],
-    m: Map<number, number>,
-  ) => _Map_fromEntries(map((i: number) => _tuple(i, _Option_unwrapOr(0, _Map_get(i, m))), ids));
-  const given: WasmGiven[] = filter((g: WasmGiven) => length(g.calls) === 0, cross.given);
-  const firstGiven: number = firstGlobal + length(globals);
-  const shared: {
-    fns: Map<string, WasmFn>;
-    rt: Map<string, WasmFn>;
-    ctors: Map<string, WasmCtor>;
-    byBase: Map<number, WasmCtor[]>;
-    recs: Map<string, WasmRec>;
-    names: Map<number, string>;
-    bases: Map<string, number>;
-    arrows: Map<number, WasmArrow>;
-    arrs: Map<number, WasmArr>;
-    paps: Map<string, WasmPap>;
-    failed: Set<string>;
-    strs: Map<string, number>;
-    imports: Map<string, number>;
-    externs: Map<string, WasmExtern>;
-    globals: Map<string, WasmGlobal>;
-    eqs: Map<number, number>;
-    cmps: Map<number, number>;
-    shows: Map<number, number>;
-    tojs: Map<number, number>;
-    froms: Map<number, number>;
-  } = {
-    fns: tableOf(user.fns),
-    rt: tableOf(helpers.fns),
-    ctors: tys.ctors,
-    byBase: tys.byBase,
-    recs: tys.recs,
-    names: tys.names,
-    bases: tys.bases,
-    arrows: tys.arrows,
-    arrs: tys.arrs,
-    paps: papsOf(made.stubs, firstStub, firstGiven + length(given)),
-    failed: _Set_fromArray(concat(concat(user.failed, low.generic), ext.failed)),
-    strs: bnd.strs,
-    imports: bnd.imports,
-    externs: externCalls(ext.ok, bnd, length(host), length(strs.names)),
-    globals: _Map_fromEntries(map((g: WasmGlobal) => _tuple(g.name, g), globals)),
-    eqs: eqs,
-    cmps: cmps,
-    shows: shows,
-    tojs: convertersOf(cross.toJs, bnd.toJs),
-    froms: convertersOf(cross.fromJs, bnd.fromJs),
-  };
-  const userBodies: Result<number[], HookErr[]>[] = tys.capped
-    ? ([] as Result<number[], HookErr[]>[])
-    : map((f: WasmFn) => fnBody(shared, f), user.fns);
-  const helperBodies: Result<number[], HookErr[]>[] = tys.capped
-    ? ([] as Result<number[], HookErr[]>[])
-    : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
-  const loadValue: (a: string) => number[] = (name: string) =>
-    _Option_mapOr([] as number[], globalGet, _Map_get(name, shared.globals));
-  const inits: Result<WasmGen[], HookErr[]> = hasInit
-    ? initParts(shared, globals)
-    : (Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>);
-  const parts: WasmGen[] = _Result_unwrapOr([] as WasmGen[], inits);
-  const laterParts: WasmGen[] = _Array_drop(1, parts);
-  const startFns: { name: string; sig: WasmFnTy; body: number[] }[] = _Option_mapOr(
-    [] as { name: string; sig: WasmFnTy; body: number[] }[],
-    (p: WasmGen) => [
-      {
-        name: "__wasm_init",
-        sig: OwnTy([96, 0, 0]),
-        body: entry(
-          p.extra,
-          concat(
-            concat(
-              p.code,
-              flat(
-                map((jp: [number, WasmGen]) => {
-                  const [j, ,] = jp;
-                  return concat([16], uleb(slots.next + j));
-                }, indexed(laterParts)),
-              ),
-            ),
-            flat(
-              map((jg: [number, WasmGiven]) => {
-                const [j, g] = jg;
-                return concat(
-                  concat(givenCode(g, bnd, loadValue(g.name)), [36]),
-                  uleb(firstGiven + j),
-                );
-              }, indexed(given)),
-            ),
-          ),
-        ),
-      },
-    ],
-    _Array_head(parts),
-  );
-  const anyImport: (a: string, b: string) => number = (any: string, str: string) => {
-    const $match = _Map_get(any, bnd.imports);
-    switch ($match._tag) {
-      case "Some": {
-        const { value: i } = $match;
-        return i;
-      }
-      case "None": {
-        return _Option_unwrapOr(0, _Map_get(str, bnd.imports));
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
+  const emit: (a: Ty[]) => Result<number[], HookErr[]> = (holders: Ty[]) =>
+    emitWith(stmts, low, tys, showIds, ext, rtStmts, rtEnv, holders);
+  const $match = emit([] as Ty[]);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: errs } = $match;
+      const holders: Ty[] = looseHolders(low.types);
+      return eq(holders, [] as Ty[]) ? (Err(errs) as Result<number[], HookErr[]>) : emit(holders);
     }
-  };
-  const roots: Map<number, number> = collRoots(user.fns);
-  const $match = concat(
-    concat(
-      concat(
-        concat(
-          concat(
-            concat(
-              concat(concat(concat(concat(low.errs, tys.errs), strs.errs), low.taskErrs), ext.errs),
-              user.errs,
-            ),
-            helpers.errs,
-          ),
-          made.errs,
-        ),
-        _Array_flatMap(errsOf, concat(userBodies, helperBodies)),
-      ),
-      earlyReads(user.fns, globals, topOrder(stmts)),
-    ),
-    errsOf(inits),
-  );
-  if ($match.length === 0) {
-    return Ok(
-      encodeModule({
-        types: concat(concat(tys.types, map(envType, made.stubs)), map(jsCloType, cross.clos)),
-        imports: imports,
-        strs: strs.names,
-        vals: vals,
-        fns: concat(
-          concat(
-            concat(
-              concat(
-                concat(
-                  concat(
-                    concat(
-                      concat(fnDefs(user.fns, userBodies), fnDefs(helpers.fns, helperBodies)),
-                      stubFns(made.stubs),
-                    ),
-                    startFns,
-                  ),
-                  eqFns(eqIds, tys, eqs, anyImport("eqAny", "equals"), roots),
-                ),
-                cmpFns(cmpIds, tys, cmps, anyImport("compareAny", "compare"), roots),
-              ),
-              showFns(showIds, tys, bnd, shows, roots),
-            ),
-            crossFns(cross, user.fns, tys, bnd, loadValue),
-          ),
-          map((jp: [number, WasmGen]) => {
-            const [j, p] = jp;
-            return {
-              name: `__wasm_init${show(j + 1)}`,
-              sig: OwnTy([96, 0, 0]),
-              body: entry(p.extra, p.code),
-            };
-          }, indexed(laterParts)),
-        ),
-        globals: concat(
-          map((g: WasmGlobal) => g.rep, globals),
-          map(givenRep, given),
-        ),
-        exports: concat(
-          map(
-            (f: WasmFn) => _tuple(f.name, f.index),
-            filter((f: WasmFn) => f.exported && !_Set_has(f.name, cross.wrapped), user.fns),
-          ),
-          slots.wraps,
-        ),
-        consts: map(heldGlobal, heldStubs(made.stubs)),
-        values: map((jg: [number, WasmGiven]) => {
-          const [j, g] = jg;
-          return _tuple(g.name, firstGiven + j);
-        }, indexed(given)),
-        start: hasInit ? (Some(startAt) as Option<number>) : (None as Option<number>),
-        refs: concat(
-          map((st: WasmStub) => st.index, made.stubs),
-          _Array_flatMap((c: WasmJsClo) => [c.wrapper, c.stub], _Map_values(slots.clos)),
-        ),
-      }),
-    ) as Result<number[], HookErr[]>;
-  }
-  {
-    const errs = $match;
-    return Err(errs) as Result<number[], HookErr[]>;
+    default: {
+      const done = $match;
+      return done;
+    }
   }
 };
 /**
@@ -1556,3 +1260,415 @@ export const emitWasm: _Curry<
   ],
   Result<number[], HookErr[]>
 > = _curry(6, emitWasm$);
+const emitWith: <A, B, C, D, E, F>(
+  stmts: Stmt[],
+  low: {
+    env: Map<string, Scheme>;
+    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+    types: Ty[];
+    generic: string[];
+    errs: HookErr[];
+    taskErrs: HookErr[];
+  } & B,
+  tys: {
+    jsArrows: Map<number, WasmArrow>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    repSeen: (a: Ty) => Option<WasmRep>;
+    bases: Map<string, number>;
+    arrows: Map<number, WasmArrow>;
+    roots: number[];
+    types: number[][];
+    capped: boolean;
+    dicts: boolean;
+    ctors: Map<string, WasmCtor>;
+    errs: HookErr[];
+  } & C,
+  showIds: number[],
+  ext: {
+    ok: ({
+      sig: WasmSig;
+      params: WasmXPos[];
+      result: WasmXPos;
+      val: Option<{ module: string; name: string; ty: number[] } & D>;
+      name: string;
+      imp: Option<WasmImport>;
+      callbacks: number[];
+      field: Option<string>;
+      op: number[];
+    } & E)[];
+    tasks: boolean;
+    failed: string[];
+    errs: HookErr[];
+  } & F,
+  rtStmts: Stmt[],
+  rtEnv: Map<string, Scheme>,
+  holders: Ty[],
+) => Result<number[], HookErr[]> = _curry(
+  8,
+  <A, B, C, D, E, F>(
+    stmts: Stmt[],
+    low: {
+      env: Map<string, Scheme>;
+      items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+      types: Ty[];
+      generic: string[];
+      errs: HookErr[];
+      taskErrs: HookErr[];
+    } & B,
+    tys: {
+      jsArrows: Map<number, WasmArrow>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      repSeen: (a: Ty) => Option<WasmRep>;
+      bases: Map<string, number>;
+      arrows: Map<number, WasmArrow>;
+      roots: number[];
+      types: number[][];
+      capped: boolean;
+      dicts: boolean;
+      ctors: Map<string, WasmCtor>;
+      errs: HookErr[];
+    } & C,
+    showIds: number[],
+    ext: {
+      ok: ({
+        sig: WasmSig;
+        params: WasmXPos[];
+        result: WasmXPos;
+        val: Option<{ module: string; name: string; ty: number[] } & D>;
+        name: string;
+        imp: Option<WasmImport>;
+        callbacks: number[];
+        field: Option<string>;
+        op: number[];
+      } & E)[];
+      tasks: boolean;
+      failed: string[];
+      errs: HookErr[];
+    } & F,
+    rtStmts: Stmt[],
+    rtEnv: Map<string, Scheme>,
+    holders: Ty[],
+  ) => {
+    const cross: {
+      ids: number[];
+      wrapped: Set<string>;
+      given: WasmGiven[];
+      clos: WasmArrow[];
+      toJs: number[];
+      fromJs: number[];
+      values: boolean;
+      unions: boolean;
+      units: boolean;
+      optional: boolean;
+      order: boolean;
+    } = crossings(low, ext.ok, tys, holders);
+    const strs: { names: string[]; errs: HookErr[]; used: boolean } = stringsOf(
+      low,
+      tys,
+      concat(
+        crossText(cross.ids, tys),
+        _Array_flatMap((i: number) => showText(eqShape(tys, i)), showIds),
+      ),
+    );
+    const host: WasmImport[] = hostImports({
+      strings: strs.used,
+      values: cross.values,
+      unions: cross.unions,
+      shows: length(showIds) > 0,
+      tasks: ext.tasks,
+      closures: length(cross.clos) > 0,
+      units: cross.units,
+      optional: cross.optional,
+      order: cross.order,
+    });
+    const imports: WasmImport[] = concat(
+      host,
+      map((ni: [string, WasmImport]) => {
+        const [, i] = ni;
+        return i;
+      }, externImports(ext.ok)),
+    );
+    const vals = map((nv: [string, { module: string; name: string; ty: number[] } & D]) => {
+      const [, v] = nv;
+      return v;
+    }, externVals(ext.ok));
+    const firstFn: number = length(imports);
+    const user: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
+      collectFns(
+        low.items,
+        low.env,
+        _curry(2, (ty: Ty, arity: number) => sigIn(ty, arity, tys)),
+        tys.bases,
+        firstFn,
+        true,
+        cross.wrapped,
+      );
+    const firstHelper: number = firstFn + length(user.fns);
+    const helpers: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
+      collectFns(
+        map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
+        rtEnv,
+        _curry(2, (ty: Ty, arity: number) => sigOf(ty, arity, new Map<string, number>())),
+        new Map<string, number>(),
+        firstHelper,
+        false,
+        new Set<string>(),
+      );
+    const firstGlobal: number = length(strs.names) + length(vals);
+    const globals: WasmGlobal[] = map((ig: [number, WasmGlobal]) => {
+      const [i, g] = ig;
+      return { ...g, index: firstGlobal + i };
+    }, indexed(user.globals));
+    const firstStub: number = firstHelper + length(helpers.fns);
+    const made: { stubs: WasmStub[]; errs: HookErr[] } = stubsOf(
+      user.fns,
+      map((g: WasmGlobal) => g.body, globals),
+      low.env,
+      tys,
+      length(tys.types),
+      firstStub,
+    );
+    const startAt: number = firstStub + length(made.stubs);
+    const hasInit: boolean = !tys.capped && length(globals) > 0;
+    const eqIds: number[] = eqTypes(user.fns, globals, low.env, tys, strs.used);
+    const cmpIds: number[] = cmpTypes(user.fns, globals, low.env, tys, strs.used);
+    const firstEq: number = startAt + (hasInit ? 1 : 0);
+    const firstCmp: number = firstEq + length(eqIds);
+    const firstShow: number = firstCmp + length(cmpIds);
+    const slots: {
+      toJs: Map<number, number>;
+      fromJs: Map<number, number>;
+      wraps: [string, number][];
+      clos: Map<number, WasmJsClo>;
+      next: number;
+    } = crossSlots(
+      cross,
+      user.fns,
+      firstShow + length(showIds),
+      length(tys.types) + length(made.stubs),
+    );
+    const eqs: Map<number, number> = slotsOf(firstEq, eqIds);
+    const cmps: Map<number, number> = slotsOf(firstCmp, cmpIds);
+    const shows: Map<number, number> = slotsOf(firstShow, showIds);
+    const bnd: WasmBnd = {
+      imports: _Map_fromEntries(
+        map((im: [number, WasmImport]) => {
+          const [i, m] = im;
+          return _tuple(m.name, i);
+        }, indexed(host)),
+      ),
+      strs: _Map_fromEntries(
+        map((iv: [number, string]) => {
+          const [i, v] = iv;
+          return _tuple(v, i);
+        }, indexed(strs.names)),
+      ),
+      toJs: slots.toJs,
+      fromJs: slots.fromJs,
+      clos: slots.clos,
+    };
+    const convertersOf: (a: number[], b: Map<number, number>) => Map<number, number> = (
+      ids: number[],
+      m: Map<number, number>,
+    ) => _Map_fromEntries(map((i: number) => _tuple(i, _Option_unwrapOr(0, _Map_get(i, m))), ids));
+    const given: WasmGiven[] = filter((g: WasmGiven) => length(g.calls) === 0, cross.given);
+    const firstGiven: number = firstGlobal + length(globals);
+    const shared: {
+      fns: Map<string, WasmFn>;
+      rt: Map<string, WasmFn>;
+      ctors: Map<string, WasmCtor>;
+      byBase: Map<number, WasmCtor[]>;
+      recs: Map<string, WasmRec>;
+      names: Map<number, string>;
+      bases: Map<string, number>;
+      arrows: Map<number, WasmArrow>;
+      arrs: Map<number, WasmArr>;
+      paps: Map<string, WasmPap>;
+      failed: Set<string>;
+      strs: Map<string, number>;
+      imports: Map<string, number>;
+      externs: Map<string, WasmExtern>;
+      globals: Map<string, WasmGlobal>;
+      eqs: Map<number, number>;
+      cmps: Map<number, number>;
+      shows: Map<number, number>;
+      tojs: Map<number, number>;
+      froms: Map<number, number>;
+    } = {
+      fns: tableOf(user.fns),
+      rt: tableOf(helpers.fns),
+      ctors: tys.ctors,
+      byBase: tys.byBase,
+      recs: tys.recs,
+      names: tys.names,
+      bases: tys.bases,
+      arrows: tys.arrows,
+      arrs: tys.arrs,
+      paps: papsOf(made.stubs, firstStub, firstGiven + length(given)),
+      failed: _Set_fromArray(concat(concat(user.failed, low.generic), ext.failed)),
+      strs: bnd.strs,
+      imports: bnd.imports,
+      externs: externCalls(ext.ok, bnd, length(host), length(strs.names)),
+      globals: _Map_fromEntries(map((g: WasmGlobal) => _tuple(g.name, g), globals)),
+      eqs: eqs,
+      cmps: cmps,
+      shows: shows,
+      tojs: convertersOf(cross.toJs, bnd.toJs),
+      froms: convertersOf(cross.fromJs, bnd.fromJs),
+    };
+    const userBodies: Result<number[], HookErr[]>[] = tys.capped
+      ? ([] as Result<number[], HookErr[]>[])
+      : map((f: WasmFn) => fnBody(shared, f), user.fns);
+    const helperBodies: Result<number[], HookErr[]>[] = tys.capped
+      ? ([] as Result<number[], HookErr[]>[])
+      : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
+    const loadValue: (a: string) => number[] = (name: string) =>
+      _Option_mapOr([] as number[], globalGet, _Map_get(name, shared.globals));
+    const inits: Result<WasmGen[], HookErr[]> = hasInit
+      ? initParts(shared, globals)
+      : (Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>);
+    const parts: WasmGen[] = _Result_unwrapOr([] as WasmGen[], inits);
+    const laterParts: WasmGen[] = _Array_drop(1, parts);
+    const startFns: { name: string; sig: WasmFnTy; body: number[] }[] = _Option_mapOr(
+      [] as { name: string; sig: WasmFnTy; body: number[] }[],
+      (p: WasmGen) => [
+        {
+          name: "__wasm_init",
+          sig: OwnTy([96, 0, 0]),
+          body: entry(
+            p.extra,
+            concat(
+              concat(
+                p.code,
+                flat(
+                  map((jp: [number, WasmGen]) => {
+                    const [j, ,] = jp;
+                    return concat([16], uleb(slots.next + j));
+                  }, indexed(laterParts)),
+                ),
+              ),
+              flat(
+                map((jg: [number, WasmGiven]) => {
+                  const [j, g] = jg;
+                  return concat(
+                    concat(givenCode(g, bnd, loadValue(g.name)), [36]),
+                    uleb(firstGiven + j),
+                  );
+                }, indexed(given)),
+              ),
+            ),
+          ),
+        },
+      ],
+      _Array_head(parts),
+    );
+    const anyImport: (a: string, b: string) => number = (any: string, str: string) => {
+      const $match = _Map_get(any, bnd.imports);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: i } = $match;
+          return i;
+        }
+        case "None": {
+          return _Option_unwrapOr(0, _Map_get(str, bnd.imports));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    };
+    const roots: Map<number, number> = collRoots(user.fns);
+    const $match = concat(
+      concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(
+                  concat(concat(concat(low.errs, tys.errs), strs.errs), low.taskErrs),
+                  ext.errs,
+                ),
+                user.errs,
+              ),
+              helpers.errs,
+            ),
+            made.errs,
+          ),
+          _Array_flatMap(errsOf, concat(userBodies, helperBodies)),
+        ),
+        earlyReads(user.fns, globals, topOrder(stmts)),
+      ),
+      errsOf(inits),
+    );
+    if ($match.length === 0) {
+      return Ok(
+        encodeModule({
+          types: concat(concat(tys.types, map(envType, made.stubs)), map(jsCloType, cross.clos)),
+          imports: imports,
+          strs: strs.names,
+          vals: vals,
+          fns: concat(
+            concat(
+              concat(
+                concat(
+                  concat(
+                    concat(
+                      concat(
+                        concat(fnDefs(user.fns, userBodies), fnDefs(helpers.fns, helperBodies)),
+                        stubFns(made.stubs),
+                      ),
+                      startFns,
+                    ),
+                    eqFns(eqIds, tys, eqs, anyImport("eqAny", "equals"), roots),
+                  ),
+                  cmpFns(cmpIds, tys, cmps, anyImport("compareAny", "compare"), roots),
+                ),
+                showFns(showIds, tys, bnd, shows, roots),
+              ),
+              crossFns(cross, user.fns, tys, bnd, loadValue),
+            ),
+            map((jp: [number, WasmGen]) => {
+              const [j, p] = jp;
+              return {
+                name: `__wasm_init${show(j + 1)}`,
+                sig: OwnTy([96, 0, 0]),
+                body: entry(p.extra, p.code),
+              };
+            }, indexed(laterParts)),
+          ),
+          globals: concat(
+            map((g: WasmGlobal) => g.rep, globals),
+            map(givenRep, given),
+          ),
+          exports: concat(
+            map(
+              (f: WasmFn) => _tuple(f.name, f.index),
+              filter((f: WasmFn) => f.exported && !_Set_has(f.name, cross.wrapped), user.fns),
+            ),
+            slots.wraps,
+          ),
+          consts: map(heldGlobal, heldStubs(made.stubs)),
+          values: map((jg: [number, WasmGiven]) => {
+            const [j, g] = jg;
+            return _tuple(g.name, firstGiven + j);
+          }, indexed(given)),
+          start: hasInit ? (Some(startAt) as Option<number>) : (None as Option<number>),
+          refs: concat(
+            map((st: WasmStub) => st.index, made.stubs),
+            _Array_flatMap((c: WasmJsClo) => [c.wrapper, c.stub], _Map_values(slots.clos)),
+          ),
+        }),
+      ) as Result<number[], HookErr[]>;
+    }
+    {
+      const errs = $match;
+      return Err(errs) as Result<number[], HookErr[]>;
+    }
+  },
+);

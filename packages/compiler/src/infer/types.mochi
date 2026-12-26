@@ -1043,17 +1043,17 @@ let READ_ONLY = Set.fromArray(
   ["Array", "List", "Set", "Map", "Dict", "Option", "Result", "Task", TUPLE]
 )
 
-/// Whether `t`, a type with its known variables filled in, has a union with a member
-/// that is not a string.
-export let hasMixedUnion = t => switch t {
+/// Whether `t`, a type with its known variables filled in, can take a value of another
+/// type: it has a union with a member that is not a string, or an optional field.
+export let isLoose = t => switch t {
   | TyOneOf(members) => !isLitOnlyUnion(members)
-  | TyCon(_, args) => Array.some(hasMixedUnion, args)
-  | TyFn(from, to) => hasMixedUnion(from) || hasMixedUnion(to)
-  | TyRecord(row) => rowHasMixedUnion(row)
+  | TyCon(_, args) => Array.some(isLoose, args)
+  | TyFn(from, to) => isLoose(from) || isLoose(to)
+  | TyRecord(row) => rowIsLoose(row)
   | _ => false
 }
-let rowHasMixedUnion = row => switch row {
-  | RowExtend(_, t, _, rest) => hasMixedUnion(t) || rowHasMixedUnion(rest)
+let rowIsLoose = row => switch row {
+  | RowExtend(_, t, opt, rest) => opt || isLoose(t) || rowIsLoose(rest)
   | _ => false
 }
 
@@ -1077,7 +1077,9 @@ export let fits = (actual, expected, st: St) =>
               | _ => unifyMemberAgainstUnionFrom(ra, emembers, 0, st)
             }
           | TyFn(efrom, eto) => switch ra {
-              | TyFn(afrom, ato) => (hasMixedUnion(zonk(afrom, st))
+              | TyFn(afrom, ato) => (isLoose(
+                  zonk(afrom, st)
+                ) || isLoose(zonk(efrom, st))
                   ? fitsInside(efrom, afrom, st)
                   : unify(afrom, efrom, st))
                   |> Result.flatMap(s1 => fitsInside(ato, eto, s1))
@@ -1088,20 +1090,34 @@ export let fits = (actual, expected, st: St) =>
         }
     }
 
-/// `fits` for a part of a type. Only a union with a member that is not a string may
-/// differ: each other part is exact.
+/// `fits` for a part of a type. A union of strings is exact there, as is each part that
+/// can change.
 export let fitsInside = (actual, expected, st: St) =>
+  fitsPart(actual, expected, false, st)
+
+/// `fitsInside` for a pattern and the type of its value. A pattern reads a field as it is,
+/// so it cannot name an optional field.
+export let fitsPattern = (pattern, value, st: St) =>
+  fitsPart(pattern, value, true, st)
+
+// `exact`: each field that both have is optional on both sides, or on neither.
+let fitsPart = (actual, expected, exact, st: St) =>
   let ra = resolve(actual, st) in
   let rb = resolve(expected, st) in
     switch (ra, rb) {
       | (TyFn(_, _), TyFn(_, _)) => fits(ra, rb, st)
-      | _ => hasMixedUnion(zonk(rb, st)) || hasMixedUnion(zonk(ra, st))
+      | _ => isLoose(zonk(rb, st)) || isLoose(zonk(ra, st))
           ? switch (ra, rb) {
-            | (TyRecord(arow), TyRecord(erow)) => fitsRows(arow, erow, true, st)
+            | (TyRecord(arow), TyRecord(erow)) => fitsRows(
+                arow,
+                erow,
+                exact,
+                st
+              )
             | (TyCon(aname, aargs), TyCon(bname, bargs)) => aname == bname && Array.length(
                 aargs
               ) == Array.length(bargs) && Set.has(aname, READ_ONLY)
-                ? fitsArgs(aargs, bargs, 0, st)
+                ? fitsArgs(aargs, bargs, 0, exact, st)
                 : unify(ra, rb, st)
             | (_, TyOneOf(_)) => fits(ra, rb, st)
             | _ => unify(ra, rb, st)
@@ -1109,13 +1125,12 @@ export let fitsInside = (actual, expected, st: St) =>
           : unify(ra, rb, st)
     }
 
-let fitsArgs = (as_, bs, i, st: St) => switch (Array.get(i, as_), Array.get(i, bs)) {
-  | (Some(a), Some(b)) => fitsInside(a, b, st)
-      |> Result.flatMap(s1 => fitsArgs(as_, bs, i + 1, s1))
+let fitsArgs = (as_, bs, i, exact, st: St) => switch (Array.get(i, as_), Array.get(i, bs)) {
+  | (Some(a), Some(b)) => fitsPart(a, b, exact, st)
+      |> Result.flatMap(s1 => fitsArgs(as_, bs, i + 1, exact, s1))
   | _ => Ok(st)
 }
 
-// `exact`: the two rows have the same fields, and the same ones are optional.
 let fitsRows = (actual, expected, exact, st: St) =>
   let exp = resolveRow(expected, st) in
   let act = resolveRow(actual, st) in
@@ -1131,19 +1146,23 @@ let fitsRows = (actual, expected, exact, st: St) =>
       | RowExtend(elabel, etype, eopt, erest) => let rw = rewriteRow(
           act,
           elabel,
-          exact && eopt,
+          eopt,
           st
         ) in
           switch rw {
-            | Err(_) => eopt && !exact
+            | Err(_) => eopt
                 ? fitsRows(act, erest, exact, st)
                 : fail("record missing field '${elabel}'")
             | Ok(hit) => let (htype, hopt, hrest, s1) = hit in
-                hopt && !eopt || (exact && hopt != eopt)
+                hopt && !eopt
                   ? fail(
                     "record field '${elabel}' is required but missing or optional"
                   )
-                  : fitsInside(htype, etype, s1)
+                  : exact && hopt != eopt
+                  ? fail(
+                    "record field '${elabel}' is optional but required on the other side"
+                  )
+                  : fitsPart(htype, etype, exact, s1)
                     |> Result.flatMap(s2 => fitsRows(hrest, erest, exact, s2))
           }
     }

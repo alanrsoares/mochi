@@ -132,7 +132,15 @@ let isMixed = ty => switch ty {
   | _ => false
 }
 
-// Whether `a` and `b` are the same type except for a mixed union in one of them.
+// Whether another record can stand for the record `ty`: it has an optional field.
+let hasOptional = ty => switch ty {
+  | Types.TyRecord(row) => rowAll(row)
+      |> Array.some(f => let (_, _, opt) = f in opt)
+  | _ => false
+}
+
+// Whether a value of `a` can stand for one of `b`, or the reverse: the same type except
+// for a mixed union, or an optional field, in one of them.
 let meets = (a, b) =>
   isMixed(
     a
@@ -148,26 +156,40 @@ let meets = (a, b) =>
           let (i, x) = ix in
             Array.get(i, ys) |> Option.mapOr(false, y => meets(x, y))))
     | (Types.TyFn(p, q), Types.TyFn(r, s)) => meets(p, r) && meets(q, s)
-    | (Types.TyRecord(p), Types.TyRecord(q)) => let ys = rowAll(q) in
-        Array.length(
-          rowAll(p)
-        ) == Array.length(
-          ys
-        ) && (rowAll(p)
-          |> Array.every(f =>
-            let (l, x, _) = f in
-              ys
-                |> Array.some(g => let (m, y, _) = g in l == m && meets(x, y))))
+    | (Types.TyRecord(p), Types.TyRecord(q)) => fieldsMeet(
+        rowAll(p),
+        rowAll(q)
+      ) && fieldsMeet(rowAll(q), rowAll(p))
     | _ => widenLits(a) == widenLits(b)
   }
 
-/// The types whose values can stand for each other though their layouts differ, because one
-/// holds a mixed union where the other holds a member (ADR 0318).
-export let unionHolders = (types: [Types.Ty]) =>
+// Whether each field of `xs` meets its field in `ys`, or can be absent there.
+let fieldsMeet = (xs, ys) =>
+  xs
+    |> Array.every(f =>
+      let (l, x, opt) = f in
+        ys
+          |> Array.find(g => let (m, _, _) = g in l == m)
+          |> Option.mapOr(opt, g =>
+            let (_, y, o) = g in meets(fieldTy(x, opt), fieldTy(y, o))))
+
+// The type that the source gives a field: `rowAll` gives `Option<T>` for an optional one.
+let fieldTy = (t, opt) => switch (t, opt) {
+  | (Types.TyCon("Option", [inner]), true) => inner
+  | _ => t
+}
+
+/// The types whose values can stand for each other though their layouts differ, because of
+/// a part of them: one holds a mixed union where the other holds a member (ADR 0318), or an
+/// optional field that the other leaves out (ADR 0323).
+export let looseHolders = (types: [Types.Ty]) =>
+  // A record alone fits without a converter (ADR 0194), so only a part counts here.
+  let holds = t =>
+    Array.tail(typesIn(t)) |> Array.some(i => isMixed(i) || hasOptional(i)) in
   // An `extern type` is no mixed union here, so most programs stop at once.
   let holders = types
     |> Array.flatMap(typesIn)
-    |> Array.filter(t => !isMixed(t) && Array.some(isMixed, typesIn(t)))
+    |> Array.filter(t => !isMixed(t) && holds(t))
     |> distinctTys in
     Array.length(holders) == 0
       ? []

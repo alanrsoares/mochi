@@ -139,17 +139,31 @@ let rowRoots = (row, bases: Map<string, number>) => switch row {
   | _ => []
 }
 
+/// The rep that both operands of a `==` or a `compare` get. The operator at `fsp` has the
+/// type that both fit, so one operand can be without an optional field of it (ADR 0323).
+export let comparedRep = (fsp, args, tys: Map<string, Types.Ty>, bases: Map<string, number>) =>
+  let own = switch Map.get(spanKey(fsp), tys) {
+    | Some(Types.TyFn(t, Types.TyFn(_, _))) => repOf(t, bases)
+    | _ => None
+  } in
+    switch own {
+      | Some(RRef(i)) => RRef(i)
+      | _ => args
+          |> map(a =>
+            Map.get(spanKey(exprSpan(a)), tys)
+              |> Option.flatMap(t => repOf(t, bases))
+              |> Option.unwrapOr(RNever))
+          |> Array.reduce(join, RNever)
+    }
+
 // The struct types that a `==` in `e` compares, from the span table. A
 // saturated `eq(a, b)` is a `==` too (ADR 0208).
 let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef(f, _), args, origin, _) when f == "eq" && origin == Some("op") || (helperStem(f) == "__wasm_eqv" && Array.length(args) == 2) => let rep = args
-      |> map(a =>
-        Map.get(spanKey(exprSpan(a)), tys)
-          |> Option.flatMap(t => repOf(t, bases))
-          |> Option.unwrapOr(RNever))
-      |> Array.reduce(join, RNever) in
-      switch rep { | RRef(i) => [i] | _ => [] }
-        ++ Array.flatMap(c => eqRoots(c, tys, bases), args)
+  | Ast.ECall(Ast.ERef(f, fsp), args, origin, _) when f == "eq" && origin == Some("op") || (helperStem(f) == "__wasm_eqv" && Array.length(args) == 2) => switch comparedRep(fsp, args, tys, bases) {
+      | RRef(i) => [i]
+      | _ => []
+    }
+      ++ Array.flatMap(c => eqRoots(c, tys, bases), args)
   | _ => Array.flatMap(c => eqRoots(c, tys, bases), children(e))
 }
 
@@ -157,12 +171,10 @@ let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => swi
 // dependency's `compare` has the prelude spelling (ADR 0198), and a
 // saturated call to the helper is a `compare` too (ADR 0208).
 let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef(f, _), [a, b], _, _) when f == "compare" || f == "prelude:compare" || helperStem(f) == "__wasm_compare" => (Map.get(
-      spanKey(exprSpan(a)),
-      tys
-    )
-      |> Option.flatMap(t => repOf(t, bases))
-      |> Option.mapOr([], r => switch r { | RRef(i) => [i] | _ => [] }))
+  | Ast.ECall(Ast.ERef(f, fsp), [a, b], _, _) when f == "compare" || f == "prelude:compare" || helperStem(f) == "__wasm_compare" => switch comparedRep(fsp, [a, b], tys, bases) {
+      | RRef(i) => [i]
+      | _ => []
+    }
       ++ cmpRoots(a, tys, bases)
       ++ cmpRoots(b, tys, bases)
   | _ => Array.flatMap(c => cmpRoots(c, tys, bases), children(e))

@@ -2452,10 +2452,10 @@ const READ_ONLY: Set<string> = _Set_fromArray([
   TUPLE,
 ]);
 /**
- * Whether `t`, a type with its known variables filled in, has a union with a member
- * that is not a string.
+ * Whether `t`, a type with its known variables filled in, can take a value of another
+ * type: it has a union with a member that is not a string, or an optional field.
  */
-export const hasMixedUnion: (t: Ty) => boolean = (t: Ty) => {
+export const isLoose: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
     case "TyOneOf": {
@@ -2464,27 +2464,27 @@ export const hasMixedUnion: (t: Ty) => boolean = (t: Ty) => {
     }
     case "TyCon": {
       const { args } = $match;
-      return _Array_some(hasMixedUnion, args);
+      return _Array_some(isLoose, args);
     }
     case "TyFn": {
       const { from, to } = $match;
-      return hasMixedUnion(from) || hasMixedUnion(to);
+      return isLoose(from) || isLoose(to);
     }
     case "TyRecord": {
       const { row } = $match;
-      return rowHasMixedUnion(row);
+      return rowIsLoose(row);
     }
     default: {
       return false;
     }
   }
 };
-const rowHasMixedUnion: (row: Row) => boolean = (row: Row) => {
+const rowIsLoose: (row: Row) => boolean = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: t, rest } = $match;
-      return hasMixedUnion(t) || rowHasMixedUnion(rest);
+      const { fieldType: t, optional: opt, rest } = $match;
+      return opt || isLoose(t) || rowIsLoose(rest);
     }
     default: {
       return false;
@@ -2541,7 +2541,7 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
               const { from: afrom, to: ato } = $match$$;
               return _Result_flatMap(
                 (s1: St) => fitsInside$(ato, eto, s1),
-                hasMixedUnion(zonk$(afrom, st))
+                isLoose(zonk$(afrom, st)) || isLoose(zonk$(efrom, st))
                   ? fitsInside$(efrom, afrom, st)
                   : unify$(afrom, efrom, st),
               );
@@ -2571,21 +2571,41 @@ export const fits: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr
   3,
   fits$,
 );
-const fitsInside$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
+const fitsInside$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> =>
+  fitsPart(actual, expected, false, st);
+/**
+ * `fits` for a part of a type. A union of strings is exact there, as is each part that
+ * can change.
+ */
+export const fitsInside: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr>> = _curry(
+  3,
+  fitsInside$,
+);
+const fitsPattern$ = (pattern: Ty, value: Ty, st: St): Result<St, TypeErr> =>
+  fitsPart(pattern, value, true, st);
+/**
+ * `fitsInside` for a pattern and the type of its value. A pattern reads a field as it is,
+ * so it cannot name an optional field.
+ */
+export const fitsPattern: _Curry<[pattern: Ty, value: Ty, st: St], Result<St, TypeErr>> = _curry(
+  3,
+  fitsPattern$,
+);
+const fitsPart = (actual: Ty, expected: Ty, exact: boolean, st: St): Result<St, TypeErr> => {
   const ra: Ty = resolve$(actual, st);
   const rb: Ty = resolve$(expected, st);
   const $match = _tuple(ra, rb);
   if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyFn") {
     return fits$(ra, rb, st);
   }
-  if (hasMixedUnion(zonk$(rb, st)) || hasMixedUnion(zonk$(ra, st))) {
+  if (isLoose(zonk$(rb, st)) || isLoose(zonk$(ra, st))) {
     const $match$ = _tuple(ra, rb);
     if ($match$[0]._tag === "TyRecord" && $match$[1]._tag === "TyRecord") {
       const [{ row: arow }, { row: erow }] = $match$ as [
         Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
         Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
       ];
-      return fitsRows(arow, erow, true, st);
+      return fitsRows(arow, erow, exact, st);
     }
     if ($match$[0]._tag === "TyCon" && $match$[1]._tag === "TyCon") {
       const [{ name: aname, args: aargs }, { name: bname, args: bargs }] = $match$ as [
@@ -2593,7 +2613,7 @@ const fitsInside$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
         Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
       ];
       return aname === bname && length(aargs) === length(bargs) && _Set_has(aname, READ_ONLY)
-        ? fitsArgs(aargs, bargs, 0, st)
+        ? fitsArgs(aargs, bargs, 0, exact, st)
         : unify$(ra, rb, st);
     }
     if ($match$[1]._tag === "TyOneOf") {
@@ -2604,22 +2624,17 @@ const fitsInside$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
     return unify$(ra, rb, st);
   }
 };
-/**
- * `fits` for a part of a type. Only a union with a member that is not a string may
- * differ: each other part is exact.
- */
-export const fitsInside: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr>> = _curry(
-  3,
-  fitsInside$,
-);
-const fitsArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> => {
+const fitsArgs = (as_: Ty[], bs: Ty[], i: number, exact: boolean, st: St): Result<St, TypeErr> => {
   const $match = _tuple(_Array_get(i, as_), _Array_get(i, bs));
   if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: a }, { value: b }] = $match as [
       Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
       Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
     ];
-    return _Result_flatMap((s1: St) => fitsArgs(as_, bs, i + 1, s1), fitsInside$(a, b, st));
+    return _Result_flatMap(
+      (s1: St) => fitsArgs(as_, bs, i + 1, exact, s1),
+      fitsPart(a, b, exact, st),
+    );
   }
   return Ok(st) as Result<St, TypeErr>;
 };
@@ -2667,16 +2682,11 @@ const fitsRows = (actual: Row, expected: Row, exact: boolean, st: St): Result<St
           if ($loopMatch._tag === "RowExtend") {
             const { label: elabel, fieldType: etype, optional: eopt, rest: erest } = $loopMatch;
             {
-              const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(
-                act,
-                elabel,
-                exact && eopt,
-                st,
-              );
+              const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(act, elabel, eopt, st);
               {
                 const $loopMatch = rw;
                 if ($loopMatch._tag === "Err") {
-                  if (eopt && !exact) {
+                  if (eopt) {
                     const $recur0 = act;
                     const $recur1 = erest;
                     const $recur2 = exact;
@@ -2693,14 +2703,18 @@ const fitsRows = (actual: Row, expected: Row, exact: boolean, st: St): Result<St
                 if ($loopMatch._tag === "Ok") {
                   const { value: hit } = $loopMatch;
                   return (([htype, hopt, hrest, s1]: [Ty, boolean, Row, St]) =>
-                    (hopt && !eopt) || (exact && !eq(hopt, eopt))
+                    hopt && !eopt
                       ? (fail(
                           `record field '${elabel}' is required but missing or optional`,
                         ) as Result<St, TypeErr>)
-                      : _Result_flatMap(
-                          (s2: St) => fitsRows(hrest, erest, exact, s2),
-                          fitsInside$(htype, etype, s1),
-                        ))(hit);
+                      : exact && !eq(hopt, eopt)
+                        ? (fail(
+                            `record field '${elabel}' is optional but required on the other side`,
+                          ) as Result<St, TypeErr>)
+                        : _Result_flatMap(
+                            (s2: St) => fitsRows(hrest, erest, exact, s2),
+                            fitsPart(htype, etype, exact, s1),
+                          ))(hit);
                 }
                 throw new Error("non-exhaustive match");
               }

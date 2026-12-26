@@ -88,7 +88,8 @@ import {
   eqShape,
   numHash,
   strHash,
-  structHash
+  structHash,
+  comparedRep
 } from "./compare.mochi"
 import { jsArrName } from "./boundary.mochi"
 import { mathOp } from "./extern.mochi"
@@ -304,12 +305,15 @@ let genArr = (ctx: Context.WasmCtx, elems, extra: [Code.WasmRep], sp) => switch 
     // A set literal spreads a `Set`: its array (ADR 0201).
     let spread = (x, ex) =>
       let? g = gen(inner, x, ex) in
-        switch collOf(ctx, g.rep) {
-          | Some(_) => unwrapColl(ctx, [g.rep], g.code, g.extra, sp)
-          | None => Ok(g)
-        } in
+      let? s = switch collOf(ctx, g.rep) {
+        | Some(_) => unwrapColl(ctx, [g.rep], g.code, g.extra, sp)
+        | None => Ok(g)
+      } in
+        fitAt(ctx, s, RRef(a.idx), sp) in
+    // An element can be a record that leaves out an optional field (ADR 0323).
     let one = (part, ex) => switch part {
       | Ok(xs) => genSeq(inner, xs, ex)
+          |> Result.flatMap(q => fitArgs(ctx, q, xs |> map(_ => a.elem), sp))
           |> Result.map(q =>
             {
               code: flat(q.codes) ++ arrNewFixed(a.idx, Array.length(xs)),
@@ -681,10 +685,11 @@ let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, s
       | (Some((i, j, rep)), [rcv]) => Ok(
           { code: rcv ++ structGet(i, j), rep, extra: s.extra }
         )
-      | (Some((i, j, rep)), [_, _]) => let fit = fitSeq(
+      | (Some((i, j, rep)), [_, _]) => let? fit = fitArgs(
           ctx,
           s,
-          [RRef(i), rep]
+          [RRef(i), rep],
+          sp
         ) in
           Ok(
             {
@@ -811,7 +816,7 @@ let genCond = (ctx: Context.WasmCtx, c, extra: [Code.WasmRep]) =>
 
 // `a && b` is `if a then b else false`; `a || b` is `if a then true else b`.
 // 0x04 if, 0x05 else, 0x0B end; 0x41 i32.const.
-let genOp = (ctx: Context.WasmCtx, op, args, extra: [Code.WasmRep], sp) => switch (op, args) {
+let genOp = (ctx: Context.WasmCtx, op, fsp, args, extra: [Code.WasmRep], sp) => switch (op, args) {
   | ("and", [a, b]) => let ga = genCond(ctx, a, extra) in
     let gb = genCond({ ...ctx, depth: ctx.depth + 1 }, b, extraOr(ga, extra)) in
       both(ga, gb, (x, y) =>
@@ -841,7 +846,8 @@ let genOp = (ctx: Context.WasmCtx, op, args, extra: [Code.WasmRep], sp) => switc
           )
         | None => unsupported("operator 'mod' (runtime helper missing)", sp)
       }
-  | ("concat", [_, _]) => let? s = genSeq(ctx, args, extra) in
+  | ("concat", [_, _]) => let? s0 = genSeq(ctx, args, extra) in
+    let? s = fitPair(ctx, s0, repAt(ctx, sp), sp) in
     let rep = s.reps |> Array.reduce(join, RNever) in
       switch (s.codes, arrOf(ctx, rep)) {
         | ([ca, cb], Some(a)) => Ok(concatArrs(ctx, a, ca, cb, s.extra))
@@ -856,18 +862,19 @@ let genOp = (ctx: Context.WasmCtx, op, args, extra: [Code.WasmRep], sp) => switc
           )
         | _ => unsupported("operator 'concat' (only on arrays and strings)", sp)
       }
-  | ("eq", [_, _]) when argsRep(ctx, args) == RStr => let? s = genSeq(
+  | ("eq", [_, _]) when comparedRep(fsp, args, ctx.tys, ctx.bases) == RStr => let? s = genSeq(
       ctx,
       args,
       extra
     ) in
       strCall(ctx, "equals", flat(s.codes), [], RI32, s.extra, sp)
-  | ("eq", [_, _]) when isRef(argsRep(ctx, args)) => let? s0 = genSeq(
+  | ("eq", [_, _]) when isRef(comparedRep(fsp, args, ctx.tys, ctx.bases)) => let? s0 = genSeq(
       ctx,
       args,
       extra
     ) in
-    let s = fitPair(ctx, s0) in
+    let rep = comparedRep(fsp, args, ctx.tys, ctx.bases) in
+    let? s = fitPair(ctx, s0, rep, sp) in
       switch s.reps |> Array.reduce(join, RNever) {
         | RRef(i) when Map.has(i, ctx.eqs) => Ok(
             {
@@ -957,15 +964,12 @@ let isBound = (ctx: Context.WasmCtx, name) =>
     ctx.fns
   ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed)
 
-let argsRep = (ctx: Context.WasmCtx, args) =>
-  args |> map(a => repAt(ctx, exprSpan(a))) |> Array.reduce(join, RNever)
-
 // A saturated call to a top-level function the module defines, or a
 // saturated constructor. A binding shadows a constructor of the same name, as
 // in inference. A call to a function that already failed adds no second
 // diagnostic. A name in the prelude spelling is the prelude's, and no
 // binding or extern shadows it (ADR 0198).
-let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =>
+let genCall = (ctx: Context.WasmCtx, spelled, fsp, args, extra: [Code.WasmRep], sp) =>
   let s = genSeq(ctx, args, extra) in
   let prelude = unprelude(spelled) in
   let name = prelude |> Option.unwrapOr(spelled) in
@@ -979,7 +983,8 @@ let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =
         // bools the same in i32; on a struct type its compare function (ADR 0193).
         // Two records of different types fit one type first (ADR 0194).
         s
-          |> Result.map(s0 => fitPair(ctx, s0))
+          |> Result.flatMap(s0 =>
+            fitPair(ctx, s0, comparedRep(fsp, args, ctx.tys, ctx.bases), sp))
           |> Result.flatMap(ok => switch ok.reps {
             | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
               let both = get(slot) ++ get(slot + 1) in
@@ -1286,7 +1291,7 @@ export let fitTo = (ctx: Context.WasmCtx, g, target) =>
         fitRec(
           ctx,
           g,
-          { idx: 0, labels: [], fields: [], ord: false },
+          { idx: 0, labels: [], fields: [], opts: [], ord: false },
           b,
           slot,
           [26],
@@ -1296,12 +1301,12 @@ export let fitTo = (ctx: Context.WasmCtx, g, target) =>
     }
 
 // Whether `rep` is still another struct type than `target` after `fitTo`: a `Set`, `Map`
-// or `List` that holds a member does not convert (ADR 0318).
+// or `List` whose elements only fit does not convert (ADR 0318, 0323).
 let unfit = (rep, target) => isRef(rep) && isRef(target) && rep != target
 
 let unfitAt = sp =>
   unsupported(
-    "'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
+    "'Set', 'Map' or 'List' of a type that only fits the expected one",
     sp
   )
 
@@ -1311,13 +1316,15 @@ export let fitAt = (ctx: Context.WasmCtx, g, target, sp) =>
 
 // `fitSeq`, or a diagnostic at `sp` when a value cannot convert.
 let fitArgs = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep], sp) =>
-  let f = fitSeq(ctx, s, targets) in
-    indexed(f.reps)
-      |> Array.some(ir =>
-        let (i, rep) = ir in
-          Array.get(i, targets) |> Option.mapOr(false, t => unfit(rep, t)))
-      ? unfitAt(sp)
-      : Ok(f)
+  checkFit(fitSeq(ctx, s, targets), targets, sp)
+
+let checkFit = (s: Context.WasmSeq, targets: [Code.WasmRep], sp) =>
+  indexed(s.reps)
+    |> Array.some(ir =>
+      let (i, rep) = ir in
+        Array.get(i, targets) |> Option.mapOr(false, t => unfit(rep, t)))
+    ? unfitAt(sp)
+    : Ok(s)
 
 // A member's value as a mixed union's JS value, and back for a number or a
 // bool (ADR 0217): the host boxes it; a data struct converts as an export's
@@ -1368,7 +1375,8 @@ let fitRec = (ctx: Context.WasmCtx, g, a: Code.WasmRec, b: Code.WasmRec, slot, k
             a,
             slot,
             l,
-            Array.get(j, b.fields) |> Option.unwrapOr(RNever)
+            Array.get(j, b.fields) |> Option.unwrapOr(RNever),
+            Array.contains(l, b.opts)
           ))
   )
     |> Option.mapOr(g, cs =>
@@ -1383,32 +1391,35 @@ let fitRec = (ctx: Context.WasmCtx, g, a: Code.WasmRec, b: Code.WasmRec, slot, k
         extra
       })
 
-// The code for field `l` of type `want`, from the record `a` in `slot`.
-let fitField = (ctx: Context.WasmCtx, a: Code.WasmRec, slot, l, want) => switch fieldOf(a, l) {
-  | Some((j, have)) when have == want => Some(
-      [32] ++ uleb(slot) ++ structGet(a.idx, j)
+// The code of field `l` of type `want`, from the record `a` in `slot`. `optional` says
+// that the field is an optional one.
+let fitField = (ctx: Context.WasmCtx, a: Code.WasmRec, slot, l, want, optional) => switch fieldOf(a, l) {
+  | Some((j, have)) => fitValue(
+      ctx,
+      [32] ++ uleb(slot) ++ structGet(a.idx, j),
+      have,
+      want,
+      optional && !Array.contains(l, a.opts)
     )
-  | Some((j, have)) =>
-    // An optional field takes `Some`; a union field boxes the member
-    // (ADR 0217). An option of a member converts as a whole (ADR 0318).
-    let get = [32] ++ uleb(slot) ++ structGet(a.idx, j) in
-    let fitted = target =>
-      let g = fitUnion(ctx, { code: get, rep: have, extra: [] }, target) in
-        g.rep == target ? Some(g.code) : None in
-      switch ctorAt(ctx, have == RUnit ? "None" : "Some", want) {
-        | Some(_) when have == RUnit =>
-          // Present unit is `undefined` in JS, which reads as absent.
-          ctorAt(ctx, "None", want) |> Option.map(c => newCtor(c, [], []).code)
-        | Some(c) => let payload = Array.get(0, c.fields)
-            |> Option.unwrapOr(have) in
-            payload != have && Option.isSome(ctorAt(ctx, "Some", have))
-              ? fitted(want)
-              : fitted(payload) |> Option.map(code => newCtor(c, code, []).code)
-        | None => fitted(want)
-      }
   | None => ctorAt(ctx, "None", want)
       |> Option.map(c => newCtor(c, [], []).code)
 }
+
+// `code`, a value of type `have`, as the value of a field of type `want`. A value that is
+// there gets a `Some` when it goes into an optional field: `wraps`. Its own type can be an
+// `Option` too. A union field boxes the member (ADR 0217).
+let fitValue = (ctx: Context.WasmCtx, code, have, want, wraps) =>
+  let fitted = target =>
+    let g = fitUnion(ctx, { code, rep: have, extra: [] }, target) in
+      g.rep == target ? Some(g.code) : None in
+    switch wraps ? ctorAt(ctx, have == RUnit ? "None" : "Some", want) : None {
+      | Some(c) when have == RUnit =>
+        // Present unit is `undefined` in JS, which reads as absent.
+        Some(code ++ [26] ++ newCtor(c, [], []).code)
+      | Some(c) => fitted(Array.get(0, c.fields) |> Option.unwrapOr(have))
+          |> Option.map(code => newCtor(c, code, []).code)
+      | None => fitted(want)
+    }
 
 // Each argument in `s` as its parameter type in `targets`.
 let fitSeq = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep]) =>
@@ -1430,53 +1441,37 @@ let fitSeq = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep]) =>
       { codes: [], reps: [], extra: s.extra }
     )
 
-// Each value in `s` boxed or unboxed to its field type in `targets`, as a
-// union field takes a member (ADR 0217). A value whose rep is the field's
-// does not change.
-let fitUnions = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep]) =>
-  indexed(s.codes)
-    |> Array.reduce(
-      (acc, ic) =>
-        let (i, code) = ic in
-        let rep = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
-        let g = fitUnion(
-          ctx,
-          { code, rep, extra: acc.extra },
-          Array.get(i, targets) |> Option.unwrapOr(rep)
-        ) in
-          {
-            codes: acc.codes ++ [g.code],
-            reps: acc.reps ++ [g.rep],
-            extra: g.extra
-          },
-      { codes: [], reps: [], extra: s.extra }
-    )
-
-// The struct field types of record `r` for `labels`, in that order.
-let fieldReps = (r: Code.WasmRec, labels: [string], reps: [Code.WasmRep]) =>
-  indexed(labels)
+// Each value in `s` as the field of `r` that `labels` names.
+let fitFields = (ctx: Context.WasmCtx, s: Context.WasmSeq, r: Code.WasmRec, labels: [string], sp) =>
+  let wants = indexed(labels)
     |> map(il =>
       let (i, l) = il in
         fieldOf(r, l)
-          |> Option.mapOr(Array.get(i, reps)
-            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep))
+          |> Option.mapOr(Array.get(i, s.reps)
+            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep)) in
+    allSome(
+      indexed(labels)
+        |> map(il =>
+          let (i, l) = il in
+          let code = Array.get(i, s.codes) |> Option.unwrapOr([]) in
+          let have = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+            have == RNever
+              ? Some(code)
+              : fitValue(
+                ctx,
+                code,
+                have,
+                Array.get(i, wants) |> Option.unwrapOr(have),
+                Array.contains(l, r.opts)
+              ))
+    )
+      |> Option.mapOr(unfitAt(sp), codes => Ok({ ...s, codes, reps: wants }))
 
-// The two operands of `==` or `compare` as one record type (ADR 0194). The
-// target is the operand whose labels hold the other's, so the fit keeps
-// every field. Other operands do not change.
-let fitPair = (ctx: Context.WasmCtx, s) => switch s.reps {
-  | [ra, rb] when ra != rb => switch (recOf(ctx, ra), recOf(ctx, rb)) {
-      | (Some(a), Some(b)) => let wide = Array.every(
-          l => Array.contains(l, a.labels),
-          b.labels
-        )
-          ? ra
-          : rb in
-          fitSeq(ctx, s, [wide, wide])
-      | _ => s
-    }
-  | _ => s
-}
+// The two operands of `==` or `compare` as one type, when their layouts differ.
+let fitPair = (ctx: Context.WasmCtx, s, rep, sp) =>
+  Array.contains(RNever, s.reps) || !isRef(rep)
+    ? Ok(s)
+    : fitArgs(ctx, s, [rep, rep], sp)
 
 // The parameter types of a closure type and of the closures it returns.
 let paramsOf = (ctx: Context.WasmCtx, rep) => switch recOfArrow(ctx, rep) {
@@ -1582,9 +1577,8 @@ let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code
                   |> Option.flatMap(k => Map.get(k, ctx.recs))
               )
         } in
-        let s = found
-          |> Option.mapOr(s0, r =>
-            fitUnions(ctx, s0, fieldReps(r, labels, s0.reps))) in
+        let? s = found
+          |> Option.mapOr(Ok(s0), r => fitFields(ctx, s0, r, labels, sp)) in
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
                 {
@@ -1667,21 +1661,14 @@ let genArm = (ctx: Context.WasmCtx, arm, slot, srep, out, extra: [Code.WasmRep])
         extra: b.extra
       })
 
-// The type of a value with a branch of each type in `reps`. Branches that differ
-// are a mixed union when the type of the node says so (ADR 0217, 0271).
+// The type of a value with a branch of each type in `reps`. Branches that differ have the
+// type of the node, which all of them fit: a mixed union (ADR 0217, 0271), or a type with a
+// union or an optional field that one of them leaves out (ADR 0318, 0323).
 let branchRep = (ctx: Context.WasmCtx, reps: [Code.WasmRep], sp) =>
   let rep = reps |> Array.reduce((acc, r) => join(acc, r), RNever) in
-  let differ = reps
-    |> Array.find(r => r != rep && r != RNever)
-    |> Option.isSome in
-  // Branches that hold a member and the union take the one with the union (ADR 0318).
+  let differ = reps |> Array.some(r => r != rep && r != RNever) in
   let want = differ ? repAt(ctx, sp) : rep in
-    want == RStr || switch want {
-      | RRef(i) => Map.has(i, ctx.froms)
-      | _ => false
-    }
-      ? want
-      : rep
+    want == RStr || isRef(want) ? want : rep
 
 // `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
 // blocks so arm k starts where block k ends. A dispatch on the tag enters the
@@ -1865,9 +1852,10 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
       extra,
       sp
     )
-  | Ast.ECall(Ast.ERef(op, _), args, Some("op"), sp) => genOp(
+  | Ast.ECall(Ast.ERef(op, fsp), args, Some("op"), sp) => genOp(
       ctx,
       op,
+      fsp,
       args,
       extra,
       sp
@@ -1882,6 +1870,7 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
       | Some((n, InlineOp(op))) when n == Array.length(args) && !Map.has(name, ctx.scope) => genOp(
           ctx,
           op,
+          rsp,
           args,
           extra,
           sp
@@ -1891,7 +1880,7 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
           Ast.ECall(Ast.ERef(to, rsp), args, None, sp),
           extra
         )
-      | _ => genCall(ctx, name, args, extra, sp)
+      | _ => genCall(ctx, name, rsp, args, extra, sp)
     }
   | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when !Map.has(ns, ctx.scope) && !Map.has(ns, ctx.globals) =>
     // A local or a top-level value is a record whose field is called.

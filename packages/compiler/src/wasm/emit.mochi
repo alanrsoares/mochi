@@ -30,7 +30,7 @@ import {
   OwnTy,
   slotsOf
 } from "./code.mochi"
-import { optTy, widenLits, repOf } from "./keys.mochi"
+import { looseHolders, optTy, widenLits, repOf } from "./keys.mochi"
 import { sigOf, sigIn, collectTypes } from "./layout.mochi"
 import { collRoots, globalGet } from "./context.mochi"
 import {
@@ -112,7 +112,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       }
 
 let noExport = (part, name) =>
-  "Set, Map, Task or optional record field in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)"
+  "Set, Map or Task in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)"
 
 // A top-level value, as a global whose index the module assigns later.
 let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) => switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
@@ -421,7 +421,19 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     jsArrows: jsArrowsOf(laid.arrows, laid.names, low.tasks)
   } in
   let ext = externsOf(stmts, low, tys) in
-  let cross = crossings(low, ext.ok, tys) in
+  let emit = holders =>
+    emitWith(stmts, low, tys, showIds, ext, rtStmts, rtEnv, holders) in
+    // The converters of the holders need the JS host, and most programs have both types
+    // but no value that goes from one to the other. Without its converter such a value is a
+    // diagnostic, so only then the module gets them.
+    switch emit([]) {
+      | Err(errs) => let holders = looseHolders(low.types) in
+          holders == [] ? Err(errs) : emit(holders)
+      | done => done
+    }
+
+let emitWith = (stmts, low, tys, showIds, ext, rtStmts, rtEnv: Map<string, Schemes.Scheme>, holders) =>
+  let cross = crossings(low, ext.ok, tys, holders) in
   let strs = stringsOf(
     low,
     tys,
@@ -437,6 +449,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       tasks: ext.tasks,
       closures: Array.length(cross.clos) > 0,
       units: cross.units,
+      optional: cross.optional,
       order: cross.order
     }
   ) in

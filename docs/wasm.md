@@ -96,8 +96,8 @@ loop inside the module.
 Each of these is a diagnostic with a source position. None is a silent
 difference:
 
-- An export cannot take or return a `Set`, a `Map`, a `Dict`, a `List`, a `Task`
-  or a record with an optional field, and cannot be generic in a parameter. An
+- An export cannot take or return a `Set`, a `Map`, a `Dict`, a `List` or a
+  `Task`, and cannot be generic in a parameter. An
   exported value has the same limits, and cannot be generic at all: write
   `let none: Option<number> = None`.
 - In a program that uses `Task`, a function from `string` to a `Result` does not

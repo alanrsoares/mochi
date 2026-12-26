@@ -30,7 +30,7 @@ import * as Plugins from "../extensions/plugin";
 import { nameAliases, typeErr, typeErrHelp } from "./infer-err";
 import { typeExprToType } from "./schemes";
 import * as Schemes from "./schemes";
-import { fits, fitsInside, lazyListMsg, unify } from "./types";
+import { fits, fitsInside, fitsPattern, lazyListMsg, unify } from "./types";
 import * as Types from "./types";
 
 const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
@@ -122,6 +122,29 @@ export const fitsInsideAt: _Curry<
   [ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt],
   Result<St, IErr>
 > = _curry(5, fitsInsideAt$);
+const fitsPatternAt$ = (ctx: Ctx, pattern: Ty, value: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
+  const $match = fitsPattern(pattern, value, st);
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: newSt } = $match;
+      return Ok(newSt) as Result<St, IErr>;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      return Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * `fitsInsideAt` for a pattern and the type of its value.
+ */
+export const fitsPatternAt: _Curry<
+  [ctx: Ctx, pattern: Ty, value: Ty, st: St, sp: SpanAt],
+  Result<St, IErr>
+> = _curry(5, fitsPatternAt$);
 const lowerAnnot$ = (
   ctx: Ctx,
   te: TypeExpr,

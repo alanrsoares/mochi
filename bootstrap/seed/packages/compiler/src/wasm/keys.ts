@@ -9,12 +9,14 @@ import {
   _Array_dedupe,
   _Array_dedupeBy,
   _Array_every,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Array_some,
   _Array_sort,
   _Array_sortBy,
+  _Array_tail,
   _List_concat,
   _Map_get,
   _Map_has,
@@ -244,6 +246,21 @@ const isMixed: (ty: Ty) => boolean = (ty: Ty) => {
     }
   }
 };
+const hasOptional: (ty: Ty) => boolean = (ty: Ty) => {
+  const $match = ty;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      return _Array_some((f: [string, Ty, boolean]) => {
+        const [, , opt] = f;
+        return opt;
+      }, rowAll(row));
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const meets = (a: Ty, b: Ty): boolean =>
   isMixed(a) ||
   isMixed(b) ||
@@ -264,31 +281,55 @@ const meets = (a: Ty, b: Ty): boolean =>
           )
         : _v[0]._tag === "TyRecord" && _v[1]._tag === "TyRecord"
           ? (([{ row: p }, { row: q }]) =>
-              ((ys: [string, Ty, boolean][]) =>
-                length(rowAll(p)) === length(ys) &&
-                _Array_every((f: [string, Ty, boolean]) => {
-                  const [l, x, ,] = f;
-                  return _Array_some((g: [string, Ty, boolean]) => {
-                    const [m, y, ,] = g;
-                    return l === m && meets(x, y);
-                  }, ys);
-                }, rowAll(p)))(rowAll(q)))(
+              fieldsMeet(rowAll(p), rowAll(q)) && fieldsMeet(rowAll(q), rowAll(p)))(
               _v as [
                 Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
                 Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
               ],
             )
           : eq(widenLits(a), widenLits(b)))(_tuple(a, b));
+const fieldsMeet = (xs: [string, Ty, boolean][], ys: [string, Ty, boolean][]): boolean =>
+  _Array_every((f: [string, Ty, boolean]) => {
+    const [l, x, opt] = f;
+    return _Option_mapOr(
+      opt,
+      (g: [string, Ty, boolean]) => {
+        const [, y, o] = g;
+        return meets(fieldTy(x, opt), fieldTy(y, o));
+      },
+      _Array_find((g: [string, Ty, boolean]) => {
+        const [m, , ,] = g;
+        return l === m;
+      }, ys),
+    );
+  }, xs);
+const fieldTy = (t: Ty, opt: boolean): Ty => {
+  const $match = _tuple(t, opt);
+  if (
+    $match[0]._tag === "TyCon" &&
+    $match[0].name === "Option" &&
+    $match[0].args.length === 1 &&
+    $match[1] === true
+  ) {
+    const [
+      {
+        args: [inner],
+      },
+    ] = $match as [Extract<[Ty, boolean][0], { _tag: "TyCon" }>, [Ty, boolean][1]];
+    return inner;
+  }
+  return t;
+};
 /**
- * The types whose values can stand for each other though their layouts differ, because one
- * holds a mixed union where the other holds a member (ADR 0318).
+ * The types whose values can stand for each other though their layouts differ, because of
+ * a part of them: one holds a mixed union where the other holds a member (ADR 0318), or an
+ * optional field that the other leaves out (ADR 0323).
  */
-export const unionHolders: (types: Ty[]) => Ty[] = (types: Ty[]) => {
+export const looseHolders: (types: Ty[]) => Ty[] = (types: Ty[]) => {
+  const holds: (a: Ty) => boolean = (t: Ty) =>
+    _Array_some((i: Ty) => isMixed(i) || hasOptional(i), _Array_tail(typesIn(t)));
   const holders: Ty[] = distinctTys(
-    filter(
-      (t: Ty) => !isMixed(t) && _Array_some(isMixed, typesIn(t)),
-      _Array_flatMap(typesIn, types),
-    ),
+    filter((t: Ty) => !isMixed(t) && holds(t), _Array_flatMap(typesIn, types)),
   );
   if (length(holders) === 0) {
     return [] as Ty[];

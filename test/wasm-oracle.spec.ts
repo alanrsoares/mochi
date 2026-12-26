@@ -446,6 +446,51 @@ let xs : [string | number] = [3]
 let out = (texts(ns), texts(xs), first(Some(4)), ids(ps), Array.length(xs) > 0 ? xs : ns)`,
   ),
   inline(
+    "a value that holds a record without its optional field (ADR 0323)",
+    `type O = { a?: number, b: number }
+type W = { o: O }
+let bs = [{ b: 1 }, { b: 2 }]
+let sum = (xs: [O]) => Array.reduce((n: number, o: O) => n + o.b + Option.unwrapOr(10, o.a), 0, xs)
+let one = (o: Option<O>) => switch o { | None => 0 | Some(v) => v.b + Option.unwrapOr(5, v.a) }
+let deep = (w: W) => w.o.b + Option.unwrapOr(7, w.o.a)
+let xs : [O] = bs
+let nest : [[O]] = [bs, [{ b: 3 }]]
+let pair : (O, number) = ({ b: 4 }, 5)
+let full = [{ a: 1, b: 1 }]
+let call : (O -> number) -> number = f => f({ b: 8 })
+let make = (b: number) => { b }
+let made : number -> O = make
+let twice = (os: [O]) => Array.reduce((acc: [O], x) => acc ++ [{ ...x, b: 1 }, x], [], os)
+let more = (made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
+let some : [O] = [{ a: 1, b: 1 }]
+let mixed = (bs == [{ b: 1 }, { b: 2 }], full == some, some == full, bs == xs, some == [{ b: 1 }], compare(some, bs), Some(full) == Some(some))
+let joined = (some ++ bs, bs ++ some, true ? some : bs, { ...{ b: 3 }, a: 1 }, xs |> map((o: O) => { ...o, a: 9 }))
+let out = (sum(bs), sum(full), sum(xs), one(Some({ b: 1 })), deep({ o: { b: 1 } }), nest, pair, bs |> map((o: O) => o.a), call(o => o.b))`,
+    ["out", "more", "mixed", "joined"],
+  ),
+  // No value here needs a converter, and with converters the branches had the right type.
+  inline(
+    "branches with and without an optional field (ADR 0323)",
+    `type O = { a?: number, b: number }
+let size = (o: O) => Option.unwrapOr(7, o.a)
+let less = { b: 1 }
+let pick = (n: number) => (size(n > 1 ? less : full1), size(n > 1 ? full1 : less), size(switch n { | 2 => less | _ => full1 }), size(n > 1 ? { b: 1 } : full1))
+let full1 : O = { a: 3, b: 1 }
+let out = (pick(1), pick(2))`,
+  ),
+  inline(
+    "an optional field whose type is an option (ADR 0323)",
+    `type O = { a?: number, b: number }
+type V = { v?: Option<O> }
+let less = { b: 1 }
+let none : Option<O> = None
+let read = (q: V) => switch q.v { | None => 0 | Some(None) => 1 | Some(Some(o)) => 2 + o.b }
+let bare = { v: Some(less) }
+let fits : V = bare
+let made : [V] = [{ v: Some(less) }]
+let out = (read({ v: Some(less) }), read({ v: none }), read({}), read(fits), made |> map(read))`,
+  ),
+  inline(
     "a lambda returns a record with an optional field",
     `type Item = { label: string, detail?: string }
 let item : string -> number -> Item = (label, n) => { label, detail: show(n) }

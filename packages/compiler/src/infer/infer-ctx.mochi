@@ -6,7 +6,13 @@ import * as Plugins from "../extensions/plugin.mochi"
 import { nameAliases, typeErr, typeErrHelp } from "./infer-err.mochi"
 import { typeExprToType } from "./schemes.mochi"
 import * as Schemes from "./schemes.mochi"
-import { fits, fitsInside, lazyListMsg, unify } from "./types.mochi"
+import {
+  fits,
+  fitsInside,
+  fitsPattern,
+  lazyListMsg,
+  unify
+} from "./types.mochi"
 import * as Types from "./types.mochi"
 
 /// What the names of an expression mean. Annotate every `ctx` parameter with it,
@@ -48,6 +54,12 @@ export let fitsAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fit
 /// `fitsAt` for a part of a value: only a union with a member that is not a string
 /// may differ (ADR 0316).
 export let fitsInsideAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fitsInside(actual, expected, st) {
+  | Ok(newSt) => Ok(newSt)
+  | Err(e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
+}
+
+/// `fitsInsideAt` for a pattern and the type of its value.
+export let fitsPatternAt = (ctx: Ctx, pattern, value, st: Types.St, sp) => switch fitsPattern(pattern, value, st) {
   | Ok(newSt) => Ok(newSt)
   | Err(e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
 }

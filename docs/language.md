@@ -202,7 +202,9 @@ a required field still yields `T`. A record that *has* the field may be used whe
 an optional field is expected; the reverse is not
 ([ADR 0098](adr/0098-optional-record-fields-and-labeled-props.md) §1). A function that
 does not read the optional field fits: `r => r.b` is an `{ a?: number, b: number } -> number`
-([ADR 0322](adr/0322-an-open-record-takes-an-optional-field.md)). The
+([ADR 0322](adr/0322-an-open-record-takes-an-optional-field.md)). A record without the
+field also fits inside another type: `[{ b: 1 }]` is an `[{ a?: number, b: number }]`
+([ADR 0323](adr/0323-an-optional-field-can-be-absent-inside-a-type.md)). The
 same holds for what an annotated lambda returns
 ([ADR 0270](adr/0270-a-lambda-returns-its-annotated-type.md)). JS emit leaves the field
 absent at runtime.

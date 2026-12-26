@@ -354,6 +354,7 @@ What else was on the table and why not.
 | [0320](0320-new-code-gets-the-state-of-the-page.md) | New code gets the state of the page | Accepted |
 | [0321](0321-made-up-names-have-a-mark.md) | Names that the compiler makes up have a mark | Accepted |
 | [0322](0322-an-open-record-takes-an-optional-field.md) | An open record takes an optional field | Accepted |
+| [0323](0323-an-optional-field-can-be-absent-inside-a-type.md) | An optional field can be absent inside a type | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
