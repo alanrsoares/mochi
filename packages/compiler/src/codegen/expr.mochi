@@ -180,16 +180,24 @@ let recordEq = (op, left, right, fields: [Hooks.EqField], eqName) =>
   let same = "(${left} === ${right} || (${Str.join(" && ", tests)}))" in
     op == "===" ? same : "!${same}"
 
+/// The type arguments that `e` needs, or nothing.
+let typeArgsOf = (ctx: Gen.GCtx, e) =>
+  hook1(ctx.annotateArgs, e) |> Option.unwrapOr("")
+
 /// A call in the form that `callForm` chose. An applied parametric ctor
 /// (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
 /// to `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
 /// on a bare-ref callee; the hook decides which callees need it.
 let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
   let applied = callee =>
-    castOr(
-      "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})",
-      isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
-    ) in
+    let given = "(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
+      switch hook1(ctx.annotateArgs, e) {
+        | Some(typeArgs) => "${callee}${typeArgs}${given}"
+        | None => castOr(
+            "${callee}${given}",
+            isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
+          )
+      } in
     switch ctx->callForm(fn, args, origin) {
       | CfInfix(op, left, right) => "(${ctx->genExpr(left)} ${op} ${ctx->genExpr(right)})"
       | CfTagTest(op, value, ctor) => let (key, lit) = ctx.keys->tagOf(ctor) in
@@ -486,9 +494,10 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // Native `new Set` keeps members by identity; a member that may be
     // composite joins by `==` through `_Set_fromArray`, as on wasm.
     let items = Str.join(", ", elements |> map(el => ctx->genSeqSlot(el))) in
+    let typeArgs = ctx->typeArgsOf(e) in
       switch ctx->setHelper(elements) {
-        | None => "new Set([${items}])"
-        | Some((callee, _)) => "${callee}([${items}])"
+        | None => "new Set${typeArgs}([${items}])"
+        | Some((callee, _)) => "${callee}${typeArgs}([${items}])"
       }
   | Ast.EMap(entries, _) =>
     // Empty `#{}` infers `Map<unknown, unknown>` — emit `new Map<K, V>()` with
@@ -508,9 +517,10 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
                   ? "_tuple(${kv})"
                   : "[${kv}]")
         ) in
+        let typeArgs = ctx->typeArgsOf(e) in
           switch helper {
-            | None => "new Map([${pairs}])"
-            | Some((callee, _)) => "${callee}([${pairs}])"
+            | None => "new Map${typeArgs}([${pairs}])"
+            | Some((callee, _)) => "${callee}${typeArgs}([${pairs}])"
           }
     }
   | Ast.EInterp(parts, _) =>

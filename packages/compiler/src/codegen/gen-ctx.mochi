@@ -24,6 +24,7 @@ export type GCtx = {
   annotateLetin: Option<Ast.Span -> Option<string>>,
   annotateBind: Option<Ast.Span -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
+  annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
   tupleHelper: bool,

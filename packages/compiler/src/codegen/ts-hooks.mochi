@@ -44,6 +44,22 @@ let castType = (t, env: TsTypes.TsEnv) => switch t {
   | _ => None
 }
 
+/// The type arguments of a value of type `t`, if two parts of the value can have different
+/// types. A constructor has the type parameters of its type, in the same order.
+let typeArgs = (t, env: TsTypes.TsEnv) => switch t {
+  | TyCon(_, args) when Types.isLoose(t) => nameable(t, env)
+      |> Option.map(_ => "<${Str.join(", ", args |> map(a => tsOf(a, env)))}>")
+  | _ => None
+}
+
+/// Does `e` make a value with more than one part, or a collection that can get more?
+let hasTypeArgs = e => switch e {
+  | Ast.ECall(Ast.ERef(name, _), [_, _, ..._], _, _) => isUpperStart(name)
+  | Ast.EMap(_, _) => true
+  | Ast.ESet(_, _) => true
+  | _ => false
+}
+
 /// Whether a call with `n` arguments has a variable in its result that none of
 /// the arguments mention (ADR 0164). A partial application is left to `tsc`.
 let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
@@ -200,6 +216,12 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
             : None
         | _ => None
       }),
+      annotateArgs: Some(e =>
+        let key = spanKey(exprSpan(e)) in
+          hasTypeArgs(e)
+            ? Map.get(key, typeAt)
+              |> Option.flatMap(t => typeArgs(t, envAt(key)))
+            : None),
       guardBaseType: Some(typeTextAt),
       flattenPipe: true,
       tupleHelper: true,

@@ -42,6 +42,8 @@ export type ParamAnnots = { generics: string, params: [Option<string>] }
 //   type, at the span of the binder.
 // - `annotateCall` — type to cast a ref call to: an applied ctor or a
 //   phantom-result helper (ADR 0043 / 0164).
+// - `annotateArgs` — type arguments of a constructor call or a `Map` or `Set` literal, when
+//   its parts can have different types: `tsc` takes the type of the first part for all.
 // - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
 // - `flattenPipe` — lower `a |> f(x)` to `f(x, a)`, so tsc infers from all args
 //   at once.
@@ -76,6 +78,7 @@ export type GenOpts = {
   annotateLetin: Option<Ast.Span -> Option<string>>,
   annotateBind: Option<Ast.Span -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
+  annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
   tupleHelper: bool,
@@ -101,6 +104,7 @@ export let jsGenOpts : GenOpts = {
   annotateLetin: None,
   annotateBind: None,
   annotateCall: None,
+  annotateArgs: None,
   guardBaseType: None,
   flattenPipe: false,
   tupleHelper: false,
