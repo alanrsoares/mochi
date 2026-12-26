@@ -27,23 +27,36 @@ export type Comment = {
   trailing: bool
 }
 
-/// The comments of each node, by its kind and span.
+/// The comments of each node, by its kind and span. `src` is empty when there
+/// are none.
 export type FmtNotes = {
   marking: bool,
+  src: string,
   leading: Map<string, [Comment]>,
   trailing: Map<string, [Comment]>
 }
 
-export let noNotes : FmtNotes = { marking: false, leading: #{}, trailing: #{} }
+export let noNotes : FmtNotes = {
+  marking: false,
+  src: "",
+  leading: #{},
+  trailing: #{}
+}
 
 /// Prints a mark for each node, in place of its comments.
-export let markingNotes : FmtNotes = { ...noNotes, marking: true }
+export let markingNotes = src => { ...noNotes, marking: true, src }
 
 /// The kinds of node that take comments. A statement and its expression can have
 /// one span, so the span alone does not tell them apart.
 export let STMT = "s"
 export let EXPR = "e"
 export let CTOR = "c"
+/// A part of a type, a parameter or an imported name.
+export let ITEM = "i"
+/// A place that takes only the comments above it: the arm of a `switch`, a type
+/// after `:`, or a closing bracket. A comment after it on its line goes on to
+/// the next node.
+export let FRONT = "f"
 
 let noteKey = (kind, sp: Ast.Span) =>
   "${kind}:${show(sp.start)}:${show(sp.end)}"
@@ -157,7 +170,11 @@ export let hasCommentIn = (comments: [Comment], sp: Ast.Span) =>
 
 /// The marks twice over: by start for leading comments, and stably by end for
 /// trailing ones. Both lookups bisect.
-type MarkIndex = { byStart: [Layout.Mark], byEnd: [Layout.Mark] }
+type MarkIndex = {
+  byStart: [Layout.Mark],
+  byEnd: [Layout.Mark],
+  stmts: [Layout.Mark]
+}
 
 /// By start, then by end DESCENDING, so the outermost node comes first among
 /// equal starts. One number holds both, which lets the native sort do the work.
@@ -183,44 +200,103 @@ let lineStartFrom = (src, from, to, known) =>
       : recur(i - 1)
   }
 
-/// Does `text` end in the arrow of a function or an arm, with or without the
-/// brace of a block after it?
-let endsInArrow = text =>
-  let code = Str.trim(text) in
-  let head = Str.endsWith("{", code)
-    ? Str.trim(Str.slice(0, Str.length(code) - 1, code))
-    : code in
-    Str.endsWith("=>", head) || Str.endsWith("=> do", head)
+/// Is the comment `c`, which comes after the node `m`, about the code after it?
+/// It is when an arrow or an opening bracket is before it, or when it is between a
+/// function and its arguments. The function in `x->f(` has no mark, so a comment
+/// there prints after `x`.
+let leadsOn = (src, m: Layout.Mark, c: Comment) =>
+  let gap = Str.trim(Str.slice(m.end, c.start, src)) in
+  let inFastPipe = m.kind == EXPR && Str.startsWith("->", gap) in
+    gap == ""
+      ? Str.get(tokenAfter(src, c.start), src) |> Option.contains("(")
+      : Str.endsWith("(", gap)
+      ? !inFastPipe
+      : ["=>", "{", "["] |> Array.some(end => Str.endsWith(end, gap))
+
+/// Where the next token starts, past blanks and comments.
+let tokenAfter = (src, from) =>
+  loop (i = from) {
+    switch Str.get(i, src) {
+      | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
+          skipLineCommentTo(src, i)
+        )
+      | Some(c) when Str.trim(c) == "" => recur(i + 1)
+      | _ => i
+    }
+  }
 
 /// The node a trailing comment most tightly follows ON ITS OWN LINE: the
 /// largest `end` at or before the comment's start, with no newline between.
-/// Among marks sharing that end, the outermost wins. No node when an arrow is
-/// between them: a parameter has no mark, so `f(n => // why` would give the comment
-/// to `f`, but it leads the body.
+/// Among marks sharing that end, the outermost wins. No node when the
+/// comment leads what follows: in `f(n => // why` it leads the body.
 let trailedBy = (idx: MarkIndex, c: Comment, src) =>
   let n = Array.length(idx.byEnd) in
   let past = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n) in
-    switch Array.get(past - 1, idx.byEnd) {
-      | Some(last) when last.end >= lineStartOf(src, c.start) && !endsInArrow(Str.slice(last.end, c.start, src)) => Array.get(
-          lowerBound(idx.byEnd, endOf, last.end, 0, n),
-          idx.byEnd
-        )
-      | _ => None
-    }
+    Array.get(past - 1, idx.byEnd)
+      |> only(last => last.end >= lineStartOf(src, c.start))
+      |> Option.flatMap(last =>
+        Array.get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd))
+      |> only(m => m.kind != FRONT && !leadsOn(src, m, c))
+
+let only = (keep, m: Option<Layout.Mark>) => switch m {
+  | Some(found) when keep(found) => m
+  | _ => None
+}
+
+/// The statement that has the comment inside it.
+let stmtAround = (idx: MarkIndex, c: Comment) =>
+  let next = lowerBound(
+    idx.stmts,
+    startOf,
+    c.start,
+    0,
+    Array.length(idx.stmts)
+  ) in
+    Array.get(next - 1, idx.stmts) |> only(m => c.start < m.end)
+
+/// Does a `{` come between `from` and the item `m`? It then starts a record type
+/// or an import list, and what is before it is not about the first item.
+let entersBraces = (src, from, m: Layout.Mark) =>
+  loop (i = tokenAfter(src, from)) {
+    m.kind != ITEM || i >= m.start
+      ? false
+      : Str.get(i, src) |> Option.contains("{")
+      ? true
+      : recur(tokenAfter(src, i + 1))
+  }
 
 /// The node an own-line comment most tightly precedes: the first mark that
-/// starts at or after the comment ends, outermost first.
-let ledBy = (idx: MarkIndex, c: Comment) =>
-  Array.get(
-    lowerBound(idx.byStart, startOf, c.end, 0, Array.length(idx.byStart)),
-    idx.byStart
-  )
+/// starts at or after the comment ends, outermost first. With no such mark in its
+/// own statement, the comment goes above that statement: below it, it would read
+/// as a comment on the next one.
+let ledBy = (idx: MarkIndex, c: Comment, src) =>
+  let at = lowerBound(
+    idx.byStart,
+    startOf,
+    c.end,
+    0,
+    Array.length(idx.byStart)
+  ) in
+  let next = Array.get(at, idx.byStart) in
+    switch stmtAround(idx, c) {
+      | Some(own) => let isHead = Array.get(at - 1, idx.byStart)
+          |> Option.exists(m => m.kind == STMT) in
+          next
+            |> only(m =>
+              m.start < own.end && !(isHead && entersBraces(src, c.end, m)))
+            |> Option.orElse(Some(own))
+      | None => next
+    }
 
+/// A comment from inside a statement goes before the ones already above it: a
+/// comment between a doc comment and its statement would part the two.
 let addNote = (table, m: Layout.Mark, c: Comment) =>
   let key = noteKey(m.kind, { start: m.start, end: m.end }) in
+  let found = Map.get(key, table) |> Option.unwrapOr([]) in
+  let isAbove = (x: Comment) => c.start > m.start && x.start < m.start in
     Map.set(
       key,
-      Array.append(c, Map.get(key, table) |> Option.unwrapOr([])),
+      [...found |> filter(x => !isAbove(x)), c, ...found |> filter(isAbove)],
       table
     )
 
@@ -228,8 +304,12 @@ let addNote = (table, m: Layout.Mark, c: Comment) =>
 /// marks with one span, the first in `marks` takes the comment.
 export let attachComments = (comments: [Comment], marks: [Layout.Mark], src) =>
   let byStart = Array.sortBy(outerFirst, marks) in
-  let idx : MarkIndex = { byStart, byEnd: Array.sortBy(endOf, byStart) } in
-    loop (i = 0, notes = noNotes, tail = []) {
+  let idx : MarkIndex = {
+    byStart,
+    byEnd: Array.sortBy(endOf, byStart),
+    stmts: byStart |> filter(m => m.kind == STMT)
+  } in
+    loop (i = 0, notes = { ...noNotes, src }, tail = []) {
       switch Array.get(i, comments) {
         | None => (notes, tail)
         | Some(c) => switch c.trailing ? trailedBy(idx, c, src) : None {
@@ -238,7 +318,7 @@ export let attachComments = (comments: [Comment], marks: [Layout.Mark], src) =>
                 { ...notes, trailing: addNote(notes.trailing, m, c) },
                 tail
               )
-            | None => switch ledBy(idx, c) {
+            | None => switch ledBy(idx, c, src) {
                 | Some(m) => recur(
                     i + 1,
                     { ...notes, leading: addNote(notes.leading, m, c) },
@@ -270,6 +350,57 @@ let trailingDocs = (notes: FmtNotes, kind, sp: Ast.Span) =>
   notesAt(notes.trailing, kind, sp)
     |> Array.flatMap(c => [lineSuffix(txt(" ${c.text}")), breakParent])
 
+/// The comments above the bracket `close` that ends at `end`, each on its own
+/// line after the last item. The source can have something else there: a type
+/// without its brackets, or parentheses that do not print.
+export let closingDocs = (notes: FmtNotes, close, end) =>
+  let sp : Ast.Span = { start: end - 1, end } in
+    !(Str.get(sp.start, notes.src) |> Option.contains(close))
+      ? []
+      : notes.marking
+      ? [mark({ kind: FRONT, start: sp.start, end })]
+      : notesAt(notes.leading, FRONT, sp) |> ownLines([hardline])
+
+let ownLines = (gap, comments: [Comment]) => switch comments {
+  | [] => []
+  | [c, ...rest] => [
+      ...gap,
+      txt(c.text),
+      ...ownLines(c.blankAfter ? [hardline, hardline] : [hardline], rest)
+    ]
+}
+
+/// Where the bracket after `from` ends. An import or a parameter list has no
+/// span to read it from.
+export let bracketAfter = (notes: FmtNotes, from) =>
+  tokenAfter(notes.src, from) + 1
+
+/// Where the last `)` after `from` ends. The first can be one that does not
+/// print, as in `(a: (b -> c)) =>`.
+export let parensAfter = (notes: FmtNotes, from) =>
+  loop (end = from) {
+    let next = tokenAfter(notes.src, end) in
+      Str.get(next, notes.src) |> Option.contains(")") ? recur(next + 1) : end
+  }
+
+/// Where the bracket before `from` starts, past blanks and comments.
+export let bracketBefore = (comments: [Comment], src, from) =>
+  loop (i = from) {
+    let next = lowerBound(
+      comments,
+      commentStart,
+      i,
+      0,
+      Array.length(comments)
+    ) in
+      switch Array.get(next - 1, comments) {
+        | Some(c) when i <= c.end => recur(c.start)
+        | _ => Str.get(i - 1, src) |> Option.exists(c => Str.trim(c) == "")
+            ? recur(i - 1)
+            : i - 1
+      }
+  }
+
 export let hasLead = (notes: FmtNotes, kind, sp: Ast.Span) =>
   Array.length(notesAt(notes.leading, kind, sp)) > 0
 
@@ -280,11 +411,14 @@ export let hasNotes = (notes: FmtNotes, kind, sp: Ast.Span) =>
     sp
   ) || Array.length(notesAt(notes.trailing, kind, sp)) > 0
 
-/// Where a node's text begins in the source, its leading comments included.
-export let startWithLead = (notes: FmtNotes, kind, sp: Ast.Span) => switch notesAt(notes.leading, kind, sp) {
-  | [first, ..._] => first.start
-  | [] => sp.start
-}
+/// Where a node's text begins in the source, its leading comments included. One
+/// of them can come from inside the node.
+export let startWithLead = (notes: FmtNotes, kind, sp: Ast.Span) =>
+  Array.reduce(
+    (start, c: Comment) => min(start, c.start),
+    sp.start,
+    notesAt(notes.leading, kind, sp)
+  )
 
 /// Leading comments print above the node, trailing ones inline after it.
 export let withComments = (notes: FmtNotes, kind, sp: Ast.Span, doc) => switch (leadingDocs(notes, kind, sp), trailingDocs(notes, kind, sp)) {

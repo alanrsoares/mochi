@@ -48,6 +48,10 @@ the JS runtime.
 
 ## Consequences
 
+- **Amended 2026-12-27:** the parts of a type, the parameters, the imported names,
+  the arms of a `switch` and each closing bracket have marks too. A comment there
+  prints beside its item, or above the bracket. A comment with no mark after it in
+  its own statement prints above that statement, and not above the next one.
 - The same test loses no comment and changes no program.
 - A comment above a record field, a labeled argument or a pipe stage prints above
   the label or the `|>`. It printed between the label and the value. A comment in a

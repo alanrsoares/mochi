@@ -159,7 +159,7 @@ let anyForcesBreak = (parts, i) => switch Array.get(i, parts) {
 /// enclosing group must break — a group can never print flat across a forced
 /// newline. Comments introduce hardlines, so a commented node breaks its parents.
 /// A nested group already knows its own answer, so the walk stops there.
-let forcesBreak = d => switch d {
+export let forcesBreak = d => switch d {
   | DBreakParent => true
   | DVerbatim(_) => true
   | DLine(hard, _) => hard

@@ -302,7 +302,7 @@ const anyForcesBreak = (parts: Doc[], i: number): boolean => {
  * newline. Comments introduce hardlines, so a commented node breaks its parents.
  * A nested group already knows its own answer, so the walk stops there.
  */
-const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
+export const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
   while (true) {
     {
       const $loopMatch = d;

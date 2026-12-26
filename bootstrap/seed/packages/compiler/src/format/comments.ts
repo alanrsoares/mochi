@@ -9,10 +9,12 @@ export type Comment = {
   trailing: boolean;
 };
 /**
- * The comments of each node, by its kind and span.
+ * The comments of each node, by its kind and span. `src` is empty when there
+ * are none.
  */
 export type FmtNotes = {
   marking: boolean;
+  src: string;
   leading: Map<string, Comment[]>;
   trailing: Map<string, Comment[]>;
 };
@@ -23,6 +25,7 @@ export type FmtNotes = {
 export type MarkIndex = {
   byStart: { kind: string; start: number; end: number }[];
   byEnd: { kind: string; start: number; end: number }[];
+  stmts: { kind: string; start: number; end: number }[];
 };
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
@@ -33,13 +36,16 @@ import {
   _Array_append,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _Array_sortBy,
   _Map_get,
   _Map_set,
   _Map_size,
   _Option_contains,
   _Option_exists,
+  _Option_flatMap,
   _Option_mapOr,
+  _Option_orElse,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -48,6 +54,7 @@ import {
   _Str_get,
   _Str_length,
   _Str_slice,
+  _Str_startsWith,
   _Str_trim,
   _compare,
   _compareFieldNames,
@@ -75,9 +82,12 @@ import {
   _tuple,
   compare,
   eq,
+  filter,
   floor,
   length,
   max,
+  min,
+  reduce,
   show,
 } from "@mochi-lang/compiler/runtime";
 
@@ -88,20 +98,35 @@ import { skipLineCommentTo, skipStringLiteral } from "../lexer/str-scan";
 
 export const noNotes: FmtNotes = {
   marking: false,
+  src: "",
   leading: new Map<string, Comment[]>(),
   trailing: new Map<string, Comment[]>(),
 };
 /**
  * Prints a mark for each node, in place of its comments.
  */
-export const markingNotes = { ...noNotes, marking: true };
+export const markingNotes: (src: string) => FmtNotes = (src: string) => ({
+  ...noNotes,
+  marking: true,
+  src: src,
+});
 /**
  * The kinds of node that take comments. A statement and its expression can have
  * one span, so the span alone does not tell them apart.
  */
-export const STMT = "s";
-export const EXPR = "e";
+export const STMT: string = "s";
+export const EXPR: string = "e";
 export const CTOR = "c";
+/**
+ * A part of a type, a parameter or an imported name.
+ */
+export const ITEM: string = "i";
+/**
+ * A place that takes only the comments above it: the arm of a `switch`, a type
+ * after `:`, or a closing bracket. A comment after it on its line goes on to
+ * the next node.
+ */
+export const FRONT: string = "f";
 const noteKey = (kind: string, sp: SpanAt): string => `${kind}:${show(sp.start)}:${show(sp.end)}`;
 const notesAt: <A>(table: Map<string, A[]>, kind: string, sp: SpanAt) => A[] = _curry(
   3,
@@ -381,22 +406,54 @@ const lineStartFrom = (src: string, from: number, to: number, known: number): nu
   }
 };
 /**
- * Does `text` end in the arrow of a function or an arm, with or without the
- * brace of a block after it?
+ * Is the comment `c`, which comes after the node `m`, about the code after it?
+ * It is when an arrow or an opening bracket is before it, or when it is between a
+ * function and its arguments. The function in `x->f(` has no mark, so a comment
+ * there prints after `x`.
  */
-const endsInArrow: (text: string) => boolean = (text: string) => {
-  const code: string = _Str_trim(text);
-  const head: string = _Str_endsWith("{", code)
-    ? _Str_trim(_Str_slice(0, _Str_length(code) - 1, code))
-    : code;
-  return _Str_endsWith("=>", head) || _Str_endsWith("=> do", head);
+const leadsOn = (
+  src: string,
+  m: { kind: string; start: number; end: number },
+  c: Comment,
+): boolean => {
+  const gap: string = _Str_trim(_Str_slice(m.end, c.start, src));
+  const inFastPipe: boolean = m.kind === EXPR && _Str_startsWith("->", gap);
+  return gap === ""
+    ? _Option_contains("(", _Str_get(tokenAfter(src, c.start), src))
+    : _Str_endsWith("(", gap)
+      ? !inFastPipe
+      : _Array_some((end: string) => _Str_endsWith(end, gap), ["=>", "{", "["]);
+};
+/**
+ * Where the next token starts, past blanks and comments.
+ */
+const tokenAfter = (src: string, from: number): number => {
+  let i: number = from;
+  while (true) {
+    {
+      const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
+      if ($loopMatch === "/") {
+        if (_Option_contains("/", _Str_get(i + 1, src))) {
+          i = skipLineCommentTo(src, i);
+          continue;
+        }
+      }
+      {
+        const c = $loopMatch;
+        if (c > "" && _Str_trim(c) === "") {
+          i = i + 1;
+          continue;
+        }
+      }
+      return i;
+    }
+  }
 };
 /**
  * The node a trailing comment most tightly follows ON ITS OWN LINE: the
  * largest `end` at or before the comment's start, with no newline between.
- * Among marks sharing that end, the outermost wins. No node when an arrow is
- * between them: a parameter has no mark, so `f(n => // why` would give the comment
- * to `f`, but it leads the body.
+ * Among marks sharing that end, the outermost wins. No node when the
+ * comment leads what follows: in `f(n => // why` it leads the body.
  */
 const trailedBy = (
   idx: MarkIndex,
@@ -405,30 +462,121 @@ const trailedBy = (
 ): Option<{ kind: string; start: number; end: number }> => {
   const n: number = length(idx.byEnd);
   const past: number = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n);
-  const $match = _Array_get(past - 1, idx.byEnd);
+  return only(
+    (m: { kind: string; start: number; end: number }) => m.kind !== FRONT && !leadsOn(src, m, c),
+    _Option_flatMap(
+      (last: { end: number; kind: string; start: number }) =>
+        _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd),
+      only(
+        (last: { end: number; kind: string; start: number }) =>
+          last.end >= lineStartOf(src, c.start),
+        _Array_get(past - 1, idx.byEnd),
+      ),
+    ),
+  );
+};
+const only = (
+  keep: (a: { kind: string; start: number; end: number }) => boolean,
+  m: Option<{ kind: string; start: number; end: number }>,
+): Option<{ kind: string; start: number; end: number }> => {
+  const $match = m;
   if ($match._tag === "Some") {
-    const { value: last } = $match;
-    if (last.end >= lineStartOf(src, c.start) && !endsInArrow(_Str_slice(last.end, c.start, src))) {
-      return _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd);
+    const { value: found } = $match;
+    if (keep(found)) {
+      return m;
     }
   }
   return None as Option<{ kind: string; start: number; end: number }>;
 };
 /**
- * The node an own-line comment most tightly precedes: the first mark that
- * starts at or after the comment ends, outermost first.
+ * The statement that has the comment inside it.
  */
-const ledBy = (idx: MarkIndex, c: Comment): Option<{ kind: string; start: number; end: number }> =>
-  _Array_get(lowerBound(idx.byStart, startOf, c.end, 0, length(idx.byStart)), idx.byStart);
+const stmtAround = (
+  idx: MarkIndex,
+  c: Comment,
+): Option<{ kind: string; start: number; end: number }> => {
+  const next: number = lowerBound(idx.stmts, startOf, c.start, 0, length(idx.stmts));
+  return only(
+    (m: { end: number; kind: string; start: number }) => c.start < m.end,
+    _Array_get(next - 1, idx.stmts),
+  );
+};
+/**
+ * Does a `{` come between `from` and the item `m`? It then starts a record type
+ * or an import list, and what is before it is not about the first item.
+ */
+const entersBraces = (
+  src: string,
+  from: number,
+  m: { kind: string; start: number; end: number },
+): boolean => {
+  let i: number = tokenAfter(src, from);
+  while (true) {
+    if (m.kind !== ITEM || i >= m.start) {
+      return false;
+    } else {
+      if (_Option_contains("{", _Str_get(i, src))) {
+        return true;
+      } else {
+        i = tokenAfter(src, i + 1);
+        continue;
+      }
+    }
+  }
+};
+/**
+ * The node an own-line comment most tightly precedes: the first mark that
+ * starts at or after the comment ends, outermost first. With no such mark in its
+ * own statement, the comment goes above that statement: below it, it would read
+ * as a comment on the next one.
+ */
+const ledBy = (
+  idx: MarkIndex,
+  c: Comment,
+  src: string,
+): Option<{ kind: string; start: number; end: number }> => {
+  const at: number = lowerBound(idx.byStart, startOf, c.end, 0, length(idx.byStart));
+  const next: Option<{ kind: string; start: number; end: number }> = _Array_get(at, idx.byStart);
+  const $match = stmtAround(idx, c);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: own } = $match;
+      const isHead: boolean = _Option_exists(
+        (m: { kind: string; start: number; end: number }) => m.kind === STMT,
+        _Array_get(at - 1, idx.byStart),
+      );
+      return _Option_orElse(
+        Some(own) as Option<{ kind: string; start: number; end: number }>,
+        only(
+          (m: { start: number; kind: string; end: number }) =>
+            m.start < own.end && !(isHead && entersBraces(src, c.end, m)),
+          next,
+        ),
+      );
+    }
+    case "None": {
+      return next;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * A comment from inside a statement goes before the ones already above it: a
+ * comment between a doc comment and its statement would part the two.
+ */
 const addNote = (
   table: Map<string, Comment[]>,
   m: { kind: string; start: number; end: number },
   c: Comment,
 ): Map<string, Comment[]> => {
   const key: string = noteKey(m.kind, { start: m.start, end: m.end });
+  const found: Comment[] = _Option_unwrapOr([] as Comment[], _Map_get(key, table));
+  const isAbove: (a: Comment) => boolean = (x: Comment) => c.start > m.start && x.start < m.start;
   return _Map_set(
     key,
-    _Array_append(c, _Option_unwrapOr([] as Comment[], _Map_get(key, table))),
+    [...filter((x: Comment) => !isAbove(x), found), c, ...filter(isAbove, found)],
     table,
   );
 };
@@ -438,9 +586,13 @@ const attachComments$ = (
   src: string,
 ): [FmtNotes, Comment[]] => {
   const byStart: { kind: string; start: number; end: number }[] = _Array_sortBy(outerFirst, marks);
-  const idx: MarkIndex = { byStart: byStart, byEnd: _Array_sortBy(endOf, byStart) };
+  const idx: MarkIndex = {
+    byStart: byStart,
+    byEnd: _Array_sortBy(endOf, byStart),
+    stmts: filter((m: { kind: string; start: number; end: number }) => m.kind === STMT, byStart),
+  };
   let i: number = 0;
-  let notes: FmtNotes = noNotes;
+  let notes: FmtNotes = { ...noNotes, src: src };
   let tail: Comment[] = [] as Comment[];
   while (true) {
     if (Number.isInteger(i) && i >= 0 && i < comments.length) {
@@ -464,7 +616,7 @@ const attachComments$ = (
             }
             if ($loopMatch._tag === "None") {
               {
-                const $loopMatch = ledBy(idx, c);
+                const $loopMatch = ledBy(idx, c, src);
                 if ($loopMatch._tag === "Some") {
                   const { value: m } = $loopMatch;
                   const $recur0: number = i + 1;
@@ -525,6 +677,95 @@ const trailingDocs = (notes: FmtNotes, kind: string, sp: SpanAt): Doc[] =>
     (c: Comment) => [lineSuffix(txt(` ${c.text}`)), breakParent],
     notesAt(notes.trailing, kind, sp),
   );
+const closingDocs$ = (notes: FmtNotes, close: string, end: number): Doc[] => {
+  const sp: SpanAt = { start: end - 1, end: end };
+  return !_Option_contains(close, _Str_get(sp.start, notes.src))
+    ? ([] as Doc[])
+    : notes.marking
+      ? [mark({ kind: FRONT, start: sp.start, end: end })]
+      : ownLines([hardline], notesAt(notes.leading, FRONT, sp));
+};
+/**
+ * The comments above the bracket `close` that ends at `end`, each on its own
+ * line after the last item. The source can have something else there: a type
+ * without its brackets, or parentheses that do not print.
+ */
+export const closingDocs: _Curry<[notes: FmtNotes, close: string, end: number], Doc[]> = _curry(
+  3,
+  closingDocs$,
+);
+const ownLines = (gap: Doc[], comments: Comment[]): Doc[] => {
+  const $match = comments;
+  if ($match.length === 0) {
+    return [] as Doc[];
+  }
+  if ($match.length >= 1) {
+    const [c, ...rest] = $match;
+    return [
+      ...gap,
+      txt(c.text),
+      ...ownLines(c.blankAfter ? [hardline, hardline] : [hardline], rest),
+    ];
+  }
+  throw new Error("non-exhaustive match");
+};
+const bracketAfter$ = (notes: FmtNotes, from: number): number => tokenAfter(notes.src, from) + 1;
+/**
+ * Where the bracket after `from` ends. An import or a parameter list has no
+ * span to read it from.
+ */
+export const bracketAfter: _Curry<[notes: FmtNotes, from: number], number> = _curry(
+  2,
+  bracketAfter$,
+);
+const parensAfter$ = (notes: FmtNotes, from: number): number => {
+  let end: number = from;
+  while (true) {
+    {
+      const next: number = tokenAfter(notes.src, end);
+      if (_Option_contains(")", _Str_get(next, notes.src))) {
+        end = next + 1;
+        continue;
+      } else {
+        return end;
+      }
+    }
+  }
+};
+/**
+ * Where the last `)` after `from` ends. The first can be one that does not
+ * print, as in `(a: (b -> c)) =>`.
+ */
+export const parensAfter: _Curry<[notes: FmtNotes, from: number], number> = _curry(2, parensAfter$);
+const bracketBefore$ = (comments: Comment[], src: string, from: number): number => {
+  let i: number = from;
+  while (true) {
+    {
+      const next: number = lowerBound(comments, commentStart, i, 0, length(comments));
+      {
+        const $loopMatch = _Array_get(next - 1, comments);
+        if ($loopMatch._tag === "Some") {
+          const { value: c } = $loopMatch;
+          if (i <= c.end) {
+            i = c.start;
+            continue;
+          }
+        }
+        if (_Option_exists((c: string) => _Str_trim(c) === "", _Str_get(i - 1, src))) {
+          i = i - 1;
+          continue;
+        } else {
+          return i - 1;
+        }
+      }
+    }
+  }
+};
+/**
+ * Where the bracket before `from` starts, past blanks and comments.
+ */
+export const bracketBefore: _Curry<[comments: Comment[], src: string, from: number], number> =
+  _curry(3, bracketBefore$);
 const hasLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): boolean =>
   length(notesAt(notes.leading, kind, sp)) > 0;
 export const hasLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boolean> = _curry(
@@ -537,19 +778,15 @@ export const hasNotes: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boole
   3,
   hasNotes$,
 );
-const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number => {
-  const $match = notesAt(notes.leading, kind, sp);
-  if ($match.length >= 1) {
-    const [first] = $match;
-    return first.start;
-  }
-  if ($match.length === 0) {
-    return sp.start;
-  }
-  throw new Error("non-exhaustive match");
-};
+const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number =>
+  reduce(
+    _curry(2, (start: number, c: Comment) => min(start, c.start)),
+    sp.start,
+    notesAt(notes.leading, kind, sp),
+  );
 /**
- * Where a node's text begins in the source, its leading comments included.
+ * Where a node's text begins in the source, its leading comments included. One
+ * of them can come from inside the node.
  */
 export const startWithLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], number> = _curry(
   3,

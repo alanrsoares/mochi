@@ -2,12 +2,14 @@
 // that form out, and asks it where parentheses go.
 
 import * as Ast from "../ast/ast.mochi"
+import { isPatternParam } from "../ast/names.mochi"
 import { FAST_PIPE_PREC, PIPE_PREC } from "../ast/operators.mochi"
-import { showTypeExpr } from "../ast/show-type-expr.mochi"
-import { exprSpan, restOfBlock } from "../ast/spans.mochi"
+import { exprSpan, patSpan, restOfBlock, typeSpan } from "../ast/spans.mochi"
+import { annotOf } from "../ast/walk.mochi"
 import {
   cat,
   flat,
+  forcesBreak,
   group,
   hardline,
   indent,
@@ -24,10 +26,15 @@ import { escStrBody, strLit } from "../lexer/str-scan.mochi"
 import * as Arity from "./arity.mochi"
 import * as Comments from "./comments.mochi"
 import {
+  bracketAfter,
+  bracketBefore,
+  closingDocs,
   EXPR,
+  FRONT,
   hasCommentIn,
   hasLead,
   hasNotes,
+  parensAfter,
   withComments
 } from "./comments.mochi"
 import * as Fmt from "./format-api.mochi"
@@ -41,7 +48,17 @@ import {
   surfaceOf,
   unspan
 } from "./surface.mochi"
-import { braced, bracketed, commaJoin, pattern } from "./text.mochi"
+import {
+  braced,
+  bracedPartsD,
+  bracketed,
+  ListPart,
+  namePart,
+  partsD,
+  pattern,
+  typeAfterD,
+  typeD
+} from "./text.mochi"
 
 /// What the printers read. `comments` has every comment of the source, and
 /// `notes` has the ones that print with each node.
@@ -74,7 +91,12 @@ let noted = (ctx: FmtCtx, e, doc) =>
 
 let isLed = (ctx: FmtCtx, e) => hasLead(ctx.notes, EXPR, exprSpan(e))
 
-let anyLed = (ctx, exprs) => Array.some(e => ctx->isLed(e), exprs)
+let anyNoted = (ctx: FmtCtx, exprs) =>
+  exprs |> Array.some(e => hasNotes(ctx.notes, EXPR, exprSpan(e)))
+
+/// The comments above the bracket `close`, the last one of `e`.
+let footD = (ctx: FmtCtx, close, e) =>
+  closingDocs(ctx.notes, close, exprSpan(e).end)
 
 /// An operand of an infix form, without its comments. An open-ended operand
 /// always takes parentheses. Else precedence decides, and on the right EQUAL
@@ -111,8 +133,8 @@ let labeledD = (ctx, label, e) =>
 /// marker follows, and move there on the next format.
 let afterD = (ctx, marker, gap, e, doc) =>
   ctx->isLed(e)
-    ? cat([txt(marker), indent(cat([hardline, ctx->noted(e, doc)]))])
-    : cat([txt("${marker}${gap}"), ctx->noted(e, doc)])
+    ? cat([marker, indent(cat([hardline, ctx->noted(e, doc)]))])
+    : cat([marker, txt(gap), ctx->noted(e, doc)])
 
 /// `firstD`, then each of `rest` after `marker`, on a line each if they overflow.
 /// A comment on one of them prints above its marker.
@@ -134,7 +156,7 @@ let infixD = (ctx, op, first, rest) =>
           [
             firstD,
             ...rest
-              |> map(e => ctx->afterD(" ${op.symbol}", " ", e, operand(e)))
+              |> map(e => ctx->afterD(txt(" ${op.symbol}"), " ", e, operand(e)))
           ]
         )
       )
@@ -142,7 +164,7 @@ let infixD = (ctx, op, first, rest) =>
 let sectionD = (ctx, op, operand, opFirst) =>
   let d = ctx->operandD(operand, op.prec, opFirst) in
     opFirst
-      ? cat([ctx->afterD("(${op.symbol}", " ", operand, d), txt(")")])
+      ? cat([ctx->afterD(txt("(${op.symbol}"), " ", operand, d), txt(")")])
       : cat([txt("("), ctx->noted(operand, d), txt(" ${op.symbol})")])
 
 // --- calls -------------------------------------------------------------------
@@ -154,7 +176,7 @@ let labeledArgD = (ctx, f: Ast.Field) => switch f.value {
   | _ => ctx->labeledD("~${f.name}=", f.value)
 }
 
-/// The arguments as written, and whether a comment leads one of them.
+/// The arguments as written, and whether one of them has a comment.
 let argDocs = (ctx: FmtCtx, args, origin) =>
   let plain = xs => xs |> map(x => ctx->exprD(x)) in
     switch (origin, Array.get(Array.length(args) - 1, args)) {
@@ -167,9 +189,9 @@ let argDocs = (ctx: FmtCtx, args, origin) =>
               plain(positional),
               fields |> map(f => ctx->labeledArgD(f))
             ),
-            ctx->anyLed(Array.concat(positional, fields |> map(f => f.value)))
+            ctx->anyNoted(Array.concat(positional, fields |> map(f => f.value)))
           )
-      | _ => (plain(args), ctx->anyLed(args))
+      | _ => (plain(args), ctx->anyNoted(args))
     }
 
 /// How the last argument shapes the call.
@@ -197,10 +219,10 @@ let hasBraces = (ctx, body) => switch body {
   | _ => switch ctx->formOf(body) { | Forms.SfDo(_) => true | _ => false }
 }
 
-let callD = (ctx: FmtCtx, fnD, args, origin, asCallee) =>
-  let (docs, led) = ctx->argDocs(args, origin) in
-  let ownLines = () => cat([fnD, bracketed("(", ")", docs)]) in
-    led
+let callD = (ctx: FmtCtx, fnD, args, origin, asCallee, foot) =>
+  let (docs, isNoted) = ctx->argDocs(args, origin) in
+  let ownLines = () => cat([fnD, bracketed("(", ")", docs, foot)]) in
+    isNoted || Array.length(foot) > 0
       ? ownLines()
       : switch args {
         | [Ast.ETuple(_, _)] =>
@@ -229,51 +251,148 @@ let calleeD = (ctx, e) => switch ctx->formOf(e) {
       ctx->noted(fn, ctx->calleeD(fn)),
       args,
       origin,
-      true
+      true,
+      ctx->footD(")", e)
     )
-  | _ => ctx->targetD(e)
+  | _ => switch e {
+      | Ast.EField(Ast.ERef(alias, _), name, _, _) =>
+        // A comment on the alias would split the name.
+        txt("${alias}.${name}")
+      | _ => ctx->targetD(e)
+    }
 }
 
 // --- parameters and `let` ----------------------------------------------------
 
-let annotText = (sep, annot) => switch annot {
-  | Some(te) => "${sep}${showTypeExpr(te)}"
-  | None => ""
+/// `head` and the type after it, if any. `colon` comes between them.
+export let typedD = (ctx: FmtCtx, head, colon, annot) => switch annot {
+  | Some(te) => typeAfterD(ctx.notes, cat([head, txt(colon)]), te)
+  | None => head
 }
 
-let paramText = (ctx, p) => ctx->paramTextWith(": ", p)
+let nameParts = (names, spans: [Ast.Span]) => switch (names, spans) {
+  | ([name, ...rest], [sp, ...after]) => Array.prepend(
+      namePart(name, sp),
+      nameParts(rest, after)
+    )
+  | _ => names |> map(name => { spans: [], doc: txt(name) })
+}
 
-// `sep` comes before the type.
-let paramTextWith = (ctx, sep, p) => switch p {
-  | Ast.LPName(name, annot) => "${name}${annotText(sep, annot)}"
-  | Ast.LPTuple(names, annot) => "(${Str.join(", ", names)})${annotText(sep, annot)}"
-  | Ast.LPRecord(fields, annot) => "{ ${Str.join(", ", fields)} }${annotText(sep, annot)}"
-  | Ast.LPLabeled(name, annot, optional, dflt) => let value = switch dflt {
-      | Some(d) => " = ${flat(ctx->exprD(d))}"
-      | None => ""
+/// Where the last of `spans` ends; 0 for a parameter that the compiler made.
+export let endOfLast = (spans: [Ast.Span]) =>
+  Array.get(Array.length(spans) - 1, spans) |> Option.mapOr(0, sp => sp.end)
+
+/// What a parameter binds, without its type or its default.
+let binderD = (ctx: FmtCtx, p, spans) =>
+  let end = () => bracketAfter(ctx.notes, endOfLast(spans)) in
+    switch p {
+      | Ast.LPName(name, _) => txt(name)
+      | Ast.LPTuple(names, _) => partsD(
+          ctx.notes,
+          "(",
+          ")",
+          nameParts(names, spans),
+          end()
+        )
+      | Ast.LPRecord(names, _) => bracedPartsD(
+          ctx.notes,
+          nameParts(names, spans),
+          end()
+        )
+      | Ast.LPLabeled(name, _, optional, _) => txt(
+          "~${name}${optional ? "?" : ""}"
+        )
+      | Ast.LPSpanned(inner, own) => ctx->binderD(inner, own)
+    }
+
+let defaultOf = p => switch p {
+  | Ast.LPLabeled(_, _, _, value) => value
+  | Ast.LPSpanned(inner, _) => defaultOf(inner)
+  | _ => None
+}
+
+/// The places of a parameter: the whole of it, and its last part, which a
+/// comment after the `:` or the `=` comes before.
+let paramSpans = (ctx: FmtCtx, p) => switch p {
+  | Ast.LPSpanned(shape, [first, ...rest]) => let isPattern = isPatternParam(
+      shape
+    ) in
+    let start = isPattern
+      ? bracketBefore(ctx.comments, ctx.src, first.start)
+      : first.start in
+    let last = switch (defaultOf(shape), annotOf(shape)) {
+      | (Some(value), _) => Some(exprSpan(value))
+      | (None, Some(te)) => Some(typeSpan(te))
+      | _ => None
     } in
-      "~${name}${optional ? "?" : ""}${annotText(sep, annot)}${value}"
-  | Ast.LPSpanned(inner, _) => ctx->paramTextWith(sep, inner)
+      switch last {
+        | Some(sp) => [sp, { start, end: sp.end }]
+        | None => [
+            {
+              start,
+              end: isPattern
+                ? bracketAfter(ctx.notes, endOfLast([first, ...rest]))
+                : first.end
+            }
+          ]
+      }
+  | _ => []
 }
 
-/// A lone un-annotated name drops its parens (`x => …`); annotations and every
-/// other shape keep them (`(x: number) => …`, `(a, b) => …`, `({ x }) => …`).
-let paramsText = (ctx, ps) => switch ps |> map(unspan) {
-  | [Ast.LPName(name, None)] => name
-  | shapes => "(${commaJoin(p => ctx->paramText(p), shapes)})"
-}
+let paramPart = (ctx: FmtCtx, p) =>
+  let typeDocs = switch annotOf(p) {
+    | Some(te) => [txt(": "), typeD(ctx.notes, te)]
+    | None => []
+  } in
+  let valueDocs = switch defaultOf(p) {
+    | Some(value) => [txt(" = ${flat(ctx->exprD(value))}")]
+    | None => []
+  } in
+    {
+      spans: ctx.notes.src == "" ? [] : ctx->paramSpans(p),
+      doc: cat([ctx->binderD(p, []), ...typeDocs, ...valueDocs])
+    }
 
-let letHeadText = (ctx, head) => switch head {
-  | Forms.LhName(name, annot) => "let ${name}${annotText(" : ", annot)}"
-  | Forms.LhPattern(p) => "let ${ctx->paramTextWith(" : ", p)}"
-  | Forms.LhBind(monad, p) => "let${monad == "Task" ? "!" : "?"} ${ctx->paramText(p)}"
+/// A lone un-annotated name drops its parens (`x => …`); a comment on it,
+/// annotations and every other shape keep them (`(x: number) => …`,
+/// `(a, b) => …`, `({ x }) => …`).
+let paramsD = (ctx: FmtCtx, ps) =>
+  let parts = ps |> map(p => ctx->paramPart(p)) in
+  let last = Array.get(Array.length(parts) - 1, parts)
+    |> Option.mapOr(0, part => endOfLast(part.spans)) in
+  let listed = partsD(
+    ctx.notes,
+    "(",
+    ")",
+    parts,
+    parensAfter(ctx.notes, last)
+  ) in
+    switch ps |> map(unspan) {
+      | [Ast.LPName(name, None)] when !ctx.notes.marking && !forcesBreak(listed) => txt(
+          name
+        )
+      | _ => listed
+    }
+
+let letHeadD = (ctx, head) => switch head {
+  | Forms.LhName(name, annot) => ctx->typedD(txt("let ${name}"), " :", annot)
+  | Forms.LhPattern(p) => ctx->typedD(
+      cat([txt("let "), ctx->binderD(p, [])]),
+      " :",
+      annotOf(p)
+    )
+  | Forms.LhBind(monad, p) => ctx->typedD(
+      cat([txt("let${monad == "Task" ? "!" : "?"} "), ctx->binderD(p, [])]),
+      ":",
+      annotOf(p)
+    )
 }
 
 /// `let x = v` and then `end`, which comes before a comment that ends the
 /// value's line.
 let bindD = (ctx, head, value, end) =>
   let valueD = cat([ctx->bareD(value, false), txt(end)]) in
-    ctx->afterD("${ctx->letHeadText(head)} =", " ", value, valueD)
+    ctx->afterD(cat([ctx->letHeadD(head), txt(" =")]), " ", value, valueD)
 
 /// `let x = v in body`; when it overflows, `in` stays at the end of the value
 /// line. A chain of `let … in let … in …` stays left-aligned, but a terminal
@@ -305,10 +424,10 @@ let stmtD = (ctx, e) => switch ctx->formOf(e) {
   | _ => ctx->exprD(e)
 }
 
-let doBlockD = (ctx, exprs) =>
-  cat(
-    [txt("{"), indent(cat([hardline, ctx->stmtsD(exprs)])), hardline, txt("}")]
-  )
+/// The block `e`, of the statements `exprs`.
+let doBlockD = (ctx, e, exprs) =>
+  let body = [hardline, ctx->stmtsD(exprs), ...ctx->footD("}", e)] in
+    cat([txt("{"), indent(cat(body)), hardline, txt("}")])
 
 /// After `=>`, the parser reads `{` as a block only when it finds a `;` there, so
 /// a block with one expression keeps its `do`: `n => { n }` is a record.
@@ -318,12 +437,12 @@ let needsDo = exprs => switch exprs {
 }
 
 let lambdaD = (ctx: FmtCtx, params, body) =>
-  let head = "${ctx->paramsText(params)} =>" in
+  let head = cat([ctx->paramsD(params), txt(" =>")]) in
   let sp = exprSpan(body) in
   let commented = doc => withComments(ctx.notes, EXPR, sp, doc) in
   let below = () =>
-    group(
-      cat([txt(head), indent(cat([line, commented(ctx->bareD(body, true))]))])
+    cat(
+      [head, group(indent(cat([line, commented(ctx->bareD(body, true))])))]
     ) in
     // A comment above the body stays on its own line.
     hasLead(ctx.notes, EXPR, sp)
@@ -331,12 +450,13 @@ let lambdaD = (ctx: FmtCtx, params, body) =>
       : switch body {
         | Ast.EMatch(_, _, _) =>
           // A `switch` brings its own braces, so it hugs the arrow.
-          cat([txt("${head} "), ctx->exprD(body)])
+          cat([head, txt(" "), ctx->exprD(body)])
         | _ => switch ctx->formOf(body) {
             | Forms.SfDo(exprs) => cat(
                 [
-                  txt(needsDo(exprs) ? "${head} do " : "${head} "),
-                  commented(ctx->doBlockD(exprs))
+                  head,
+                  txt(needsDo(exprs) ? " do " : " "),
+                  commented(ctx->doBlockD(body, exprs))
                 ]
               )
             | _ => below()
@@ -368,12 +488,12 @@ let condD = (ctx, c) =>
 /// at one indent — a flat chain, not a nested pyramid.
 let ternaryD = (ctx, first: Forms.TernaryArm, rest: [Forms.TernaryArm], otherwise) =>
   let branch = (marker, e) =>
-    [line, ctx->afterD(marker, " ", e, ctx->bareD(e, false))] in
+    [line, ctx->afterD(txt(marker), " ", e, ctx->bareD(e, false))] in
   let arms = rest
     |> Array.flatMap(a =>
       [
         line,
-        ctx->afterD(":", " ", a.cond, ctx->condD(a.cond)),
+        ctx->afterD(txt(":"), " ", a.cond, ctx->condD(a.cond)),
         ...branch("?", a.thenE)
       ]) in
     group(
@@ -402,22 +522,29 @@ let matchArmD = (ctx: FmtCtx, a: Ast.MatchArm) =>
     | None => ""
   } in
   let gap = ctx->isLed(a.body) ? hardline : txt(" ") in
-    cat(
-      [
-        txt("| ${pattern(a.pattern)}${guard} =>"),
-        indent(cat([gap, ctx->exprD(a.body)]))
-      ]
+    withComments(
+      ctx.notes,
+      FRONT,
+      patSpan(a.pattern),
+      cat(
+        [
+          txt("| ${pattern(a.pattern)}${guard} =>"),
+          indent(cat([gap, ctx->exprD(a.body)]))
+        ]
+      )
     )
 
 /// Inline `switch s { | A => x | _ => y }` when it fits, else one arm per line.
 /// A multi-line arm body nests one level past the arm's `|`, so its own lines
 /// never align with the parent's arms.
-let matchD = (ctx, scrutinee, arms) =>
+let matchD = (ctx, scrutinee, arms, foot) =>
   group(
     cat(
       [
         txt("switch ${flat(ctx->exprD(scrutinee))} {"),
-        indent(cat(arms |> map(a => cat([line, ctx->matchArmD(a)])))),
+        indent(
+          cat([...arms |> map(a => cat([line, ctx->matchArmD(a)])), ...foot])
+        ),
         line,
         txt("}")
       ]
@@ -426,12 +553,19 @@ let matchD = (ctx, scrutinee, arms) =>
 
 /// `loop (acc = 0, i = 0) { body }` (ADR 0056) — inline when it fits, else the
 /// body indents on its own lines, brace layout matching `switch`.
-let loopD = (ctx, params: [Ast.LoopParam], body) =>
+let loopD = (ctx: FmtCtx, params: [Ast.LoopParam], body, foot) =>
   let inits = params |> map(p => ctx->labeledD("${p.name} = ", p.init)) in
-  let header = ctx->anyLed(params |> map(p => p.init))
-    ? bracketed("loop (", ") {", inits)
+  let exprs = params |> map(p => p.init) in
+  let end = parensAfter(ctx.notes, endOfLast(exprs |> map(exprSpan))) in
+  let headFoot = closingDocs(ctx.notes, ")", end) in
+  let header = ctx->anyNoted(exprs) || Array.length(headFoot) > 0
+    ? bracketed("loop (", ") {", inits, headFoot)
     : cat([txt("loop ("), join(txt(", "), inits), txt(") {")]) in
-    group(cat([header, indent(cat([line, ctx->exprD(body)])), line, txt("}")]))
+    group(
+      cat(
+        [header, indent(cat([line, ctx->exprD(body), ...foot])), line, txt("}")]
+      )
+    )
 
 // --- literals ----------------------------------------------------------------
 
@@ -441,9 +575,9 @@ let recordFieldD = (ctx, f: Ast.Field) => switch f.value {
   | _ => ctx->labeledD("${f.name}: ", f.value)
 }
 
-let spreadD = (ctx, e) => cat([txt("..."), ctx->exprD(e)])
+let spreadD = (ctx, e) => ctx->labeledD("...", e)
 
-let recordD = (ctx, fields, spread) =>
+let recordD = (ctx, fields, spread, foot) =>
   let fieldDocs = fields |> map(f => ctx->recordFieldD(f)) in
     braced(
       "{",
@@ -451,7 +585,8 @@ let recordD = (ctx, fields, spread) =>
       switch spread {
         | Some(s) => Array.prepend(ctx->spreadD(s), fieldDocs)
         | None => fieldDocs
-      }
+      },
+      foot
     )
 
 let elemsD = (ctx, elements) =>
@@ -465,7 +600,7 @@ let entryD = (ctx, x: Ast.MapEntry) =>
   cat(
     [
       ctx->exprD(x.key),
-      ctx->afterD(":", " ", x.value, ctx->bareD(x.value, false))
+      ctx->afterD(txt(":"), " ", x.value, ctx->bareD(x.value, false))
     ]
   )
 
@@ -476,27 +611,55 @@ let nodeD = (ctx, e) => switch e {
   | Ast.EStr(value, _) => txt(strLit(value))
   | Ast.EInterp(parts, _) => txt(ctx->interpText(parts))
   | Ast.ERef(name, _) => txt(name)
-  | Ast.ERecord(fields, spread, _) => ctx->recordD(fields, spread)
+  | Ast.ERecord(fields, spread, _) => ctx->recordD(
+      fields,
+      spread,
+      ctx->footD("}", e)
+    )
   | Ast.EField(target, name, _, _) => cat(
       [ctx->noted(target, ctx->targetD(target)), txt(".${name}")]
     )
-  | Ast.EMatch(scrutinee, arms, _) => ctx->matchD(scrutinee, arms)
-  | Ast.ELoop(params, body, _) => ctx->loopD(params, body)
+  | Ast.EMatch(scrutinee, arms, _) => ctx->matchD(
+      scrutinee,
+      arms,
+      ctx->footD("}", e)
+    )
+  | Ast.ELoop(params, body, _) => ctx->loopD(params, body, ctx->footD("}", e))
   | Ast.ERecur(args, _) => cat(
-      [txt("recur"), bracketed("(", ")", args |> map(x => ctx->exprD(x)))]
+      [
+        txt("recur"),
+        bracketed("(", ")", args |> map(x => ctx->exprD(x)), ctx->footD(")", e))
+      ]
     )
   | Ast.ETuple(elements, _) => bracketed(
       "(",
       ")",
-      elements |> map(x => ctx->exprD(x))
+      elements |> map(x => ctx->exprD(x)),
+      ctx->footD(")", e)
     )
-  | Ast.EArr(elements, _) => bracketed("[", "]", ctx->elemsD(elements))
-  | Ast.EList(elements, _) => bracketed("@{", "}", ctx->elemsD(elements))
-  | Ast.ESet(elements, _) => bracketed("#{", "}", ctx->elemsD(elements))
+  | Ast.EArr(elements, _) => bracketed(
+      "[",
+      "]",
+      ctx->elemsD(elements),
+      ctx->footD("]", e)
+    )
+  | Ast.EList(elements, _) => bracketed(
+      "@{",
+      "}",
+      ctx->elemsD(elements),
+      ctx->footD("}", e)
+    )
+  | Ast.ESet(elements, _) => bracketed(
+      "#{",
+      "}",
+      ctx->elemsD(elements),
+      ctx->footD("}", e)
+    )
   | Ast.EMap(entries, _) => braced(
       "#{",
       "}",
-      entries |> map(x => ctx->entryD(x))
+      entries |> map(x => ctx->entryD(x)),
+      ctx->footD("}", e)
     )
   | _ =>
     // `surfaceOf` gives every other node a form.
@@ -511,7 +674,7 @@ let formD = (ctx, e, form) => switch form {
       isCompound(ctx->formOf(operand)),
       ctx->bareD(operand, false)
     ) in
-      ctx->afterD(symbol, "", operand, d)
+      ctx->afterD(txt(symbol), "", operand, d)
   | Forms.SfSection(op, operand, opFirst) => ctx->sectionD(op, operand, opFirst)
   | Forms.SfCompose(first, rest) => let firstD = ctx->noted(
       first,
@@ -526,21 +689,33 @@ let formD = (ctx, e, form) => switch form {
   | Forms.SfFastPipe(left, fn, args, origin) =>
     // A comment on `fn` would split `x->f`, so it goes to the next node.
     let leftD = ctx->noted(left, ctx->operandD(left, FAST_PIPE_PREC, false)) in
-      cat([leftD, txt("->"), ctx->callD(ctx->calleeD(fn), args, origin, false)])
+      cat(
+        [
+          leftD,
+          txt("->"),
+          ctx->callD(ctx->calleeD(fn), args, origin, false, ctx->footD(")", e))
+        ]
+      )
   | Forms.SfLet(head, value, body) => ctx->letD(head, value, body)
-  | Forms.SfDo(exprs) => cat([txt("do "), ctx->doBlockD(exprs)])
+  | Forms.SfDo(exprs) => cat([txt("do "), ctx->doBlockD(e, exprs)])
   | Forms.SfTernary(first, rest, otherwise) => ctx->ternaryD(
       first,
       rest,
       otherwise
     )
   | Forms.SfLambda(params, body) => ctx->lambdaD(params, body)
-  | Forms.SfCall(fn, args, origin) => ctx->callD(
-      ctx->noted(fn, ctx->calleeD(fn)),
-      args,
-      origin,
-      false
-    )
+  | Forms.SfCall(fn, args, origin) =>
+    // `x => f(1, x)` prints as `f(1)`: a comment on `f` would print on the line
+    // of what is before the lambda, so it goes to the next node.
+    let isLambda = switch e { | Ast.ELambda(_, _, _) => true | _ => false } in
+    let fnD = ctx->calleeD(fn) in
+      ctx->callD(
+        isLambda ? fnD : ctx->noted(fn, fnD),
+        args,
+        origin,
+        false,
+        ctx->footD(")", e)
+      )
   | Forms.SfNode => ctx->nodeD(e)
 }
 

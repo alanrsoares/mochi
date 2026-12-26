@@ -285,6 +285,134 @@ testEach("a comment that has no place of its own is not lost", [
   }
 ], row => assertEq(row.want, fmt(row.src)))
 
+/// Lines of source, as one text.
+let lines = Str.join("\n")
+
+testEach("a comment in a list stays beside its item", [
+  ["type P = {", "  // the x", "  x: number,", "  y: number // the y", "}"],
+  [
+    "type P = {",
+    "  /// the x",
+    "  x: number,",
+    "  // one",
+    "  // two",
+    "  ...Q",
+    "}"
+  ],
+  ["type P = {", "  x: {", "    // why", "    y: number", "  }", "}"],
+  ["import {", "  // the a", "  a,", "  b, // the b", "  c", "} from \"./m\""],
+  [
+    "type T =",
+    "  | A(",
+    "    // the x",
+    "    x: number,",
+    "    y: number // the y",
+    "  )",
+    "  | B"
+  ],
+  ["type T =", "  // one", "  | \"a\"", "  | \"b\" // two"],
+  ["type T = (", "  // one", "  number,", "  string // two", ")"],
+  ["type T = [Map<string, {", "  // why", "  x: number", "}>]"],
+  [
+    "extern f :",
+    "  // the url",
+    "  string ->",
+    "  // the size",
+    "  number ->",
+    "  () = \"m\" \"f\""
+  ],
+  ["let f = (", "  // the a", "  a: number,", "  ~b = 1 // the b", ") => a"],
+  ["let f = (", "  a // why", ") => a"],
+  ["let f = ({", "  // the x", "  x,", "  y // the y", "}, z) => x"],
+  ["let {", "  // the x", "  x,", "  y", "} = r"],
+  ["let a = [", "  1,", "  // why", "  ...xs", "]"],
+  ["let a = switch x {", "  // the first", "  | A => 1", "  | B => 2", "}"],
+  ["let a = f(", "  1, // why", "  x => x", ")"]
+], rows => sameText(lines(rows)))
+
+testEach("a comment above a closing bracket stays in the brackets", [
+  ["type P = {", "  x: number", "  // end", "}"],
+  ["type P = {", "  x: number // the x", "  /// one", "  // two", "}"],
+  ["type P = {", "  // empty", "}"],
+  ["type T =", "  | A(", "    number", "    // end", "  )"],
+  ["import {", "  a", "  // end", "} from \"./m\""],
+  ["let f = x => {", "  g(x);", "  h(x)", "  // end", "}"],
+  [
+    "let f = x => {",
+    "  let y = g(x);",
+    "  y // the y",
+    "  /// one",
+    "  // two",
+    "}"
+  ],
+  ["let f = (", "  a: number | (number -> number)", "  // end", ") => a"],
+  ["let a = do {", "  f(1)", "  // end", "}"],
+  ["let a = switch x {", "  | A => 1", "  // end", "}"],
+  ["let a = loop (i = 0) {", "  i", "  // end", "}"],
+  ["let a = [", "  1", "  // end", "]"],
+  ["let a = (", "  1,", "  2", "  // end", ")"],
+  ["let a = #{", "  1: 2", "  // end", "}"],
+  ["let a = {", "  x: 1", "  // end", "}"],
+  ["let a = f(", "  1", "  // end", ")(", "  2", "  // end", ")"],
+  ["let a = x->f(", "  1", "  // end", ")"]
+], rows => sameText("${lines(rows)}\nlet next = 1"))
+
+testEach("a comment that moves stays with its statement", [
+  {
+    label: "no part of the statement comes after it",
+    src: "/// doc\nimport { a } from\n  // why\n  \"./m\"\nlet b = 1",
+    want: "// why\n/// doc\nimport { a } from \"./m\"\nlet b = 1\n"
+  },
+  {
+    label: "it is not about the first item",
+    src: "type P =\n  // why\n  { x: number }",
+    want: "// why\ntype P = { x: number }\n"
+  },
+  {
+    label: "an opening bracket is before it",
+    src: "type P = { // why\n  x: number\n}",
+    want: "type P = {\n  // why\n  x: number\n}\n"
+  },
+  {
+    label: "an empty line is before it",
+    src: "type P = {\n  x: number,\n\n  // why\n  y: number\n\n  // end\n}",
+    want: "type P = {\n  x: number,\n  // why\n  y: number\n  // end\n}\n"
+  }
+], row => {
+  assertEq(row.want, fmt(row.src));
+  assertEq(row.want, fmt(row.want))
+})
+
+let count = src => Array.length(Str.split("// why", src)) - 1
+
+/// `src` with `comment` before each of its tokens, one at a time.
+let commented = (comment, src) =>
+  lex(src)
+    |> Result.unwrapOr([])
+    |> map(t =>
+      Str.slice(0, t.start, src)
+        ++ comment
+        ++ Str.slice(t.start, Str.length(src), src))
+
+testEach("a comment at any place prints once, and the output is stable", [
+  "type P<a> = { f: number -> a, g?: { h: (a, [b]) }, ...M.Q<a> }",
+  "type T = | A(x: number, (a -> b)) | @as(\"b\") B | C",
+  "type T = \"a\" | \"b\"",
+  "import { a, b } from \"./m\"",
+  "extern f<a> : { x: number } -> (a -> a) -> () = curried \"m\" \"f\"",
+  "let f : { x: number } -> number = ({ x, y }, (a, b), ~c?: [number], ~d = 1) => x",
+  "let { x, y } = f(1, g(2), n => { g(n); let (a, b) = n; h(a, b) })",
+  "let f = x => switch x { | A(y) => [1, ...y] | [a, ...b] when b => { ...a, x: 1 } | _ => #{ 1: 2 } }",
+  "let a = loop (i = 0, n = []) { i > 3 ? n : recur(i + 1, x->f(i)->g()) }"
+], src =>
+  ["\n// why\n", " // why\n", "\n\n/// why\n"]
+    |> Array.flatMap(comment => commented(comment, src))
+    |> Array.forEach(text => {
+      let once = fmt(text);
+      assertEq((text, count(text)), (text, count(once)));
+      assertEq(once, fmt(once))
+    }))
+
 // --- meaning -----------------------------------------------------------------
 
 testEach(
