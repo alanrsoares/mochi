@@ -220,12 +220,6 @@ testEach("a program does not type", [
     want: "record field 'note' is required but optional"
   },
   {
-    label: "a function value keeps its own result type",
-    src: opt
-      ++ "let mk = (name: string) => { name, note: \"n\" }\nlet bad : string -> Item = mk",
-    want: "record field 'note' is required but optional"
-  },
-  {
     label: "missing required label",
     src: "let f = (~tone: string) => tone\nlet r = f()",
     want: ""

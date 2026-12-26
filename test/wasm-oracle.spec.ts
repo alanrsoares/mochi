@@ -446,6 +446,26 @@ let xs : [string | number] = [3]
 let out = (texts(ns), texts(xs), first(Some(4)), ids(ps), Array.length(xs) > 0 ? xs : ns)`,
   ),
   inline(
+    "a value that holds a record without its optional field (ADR 0323)",
+    `type O = { a?: number, b: number }
+type W = { o: O }
+let bs = [{ b: 1 }, { b: 2 }]
+let sum = (xs: [O]) => Array.reduce((n: number, o: O) => n + o.b + Option.unwrapOr(10, o.a), 0, xs)
+let one = (o: Option<O>) => switch o { | None => 0 | Some(v) => v.b + Option.unwrapOr(5, v.a) }
+let deep = (w: W) => w.o.b + Option.unwrapOr(7, w.o.a)
+let xs : [O] = bs
+let nest : [[O]] = [bs, [{ b: 3 }]]
+let pair : (O, number) = ({ b: 4 }, 5)
+let full = [{ a: 1, b: 1 }]
+let call : (O -> number) -> number = f => f({ b: 8 })
+let make = (b: number) => { b }
+let made : number -> O = make
+let twice = (os: [O]) => Array.reduce((acc: [O], x) => acc ++ [{ ...x, b: 1 }, x], [], os)
+let more = (made(2).a, made(2).b, twice(bs), twice([{ a: 1, b: 2 }]))
+let out = (sum(bs), sum(full), sum(xs), one(Some({ b: 1 })), deep({ o: { b: 1 } }), nest, pair, bs |> map((o: O) => o.a), call(o => o.b))`,
+    ["out", "more"],
+  ),
+  inline(
     "a lambda returns a record with an optional field",
     `type Item = { label: string, detail?: string }
 let item : string -> number -> Item = (label, n) => { label, detail: show(n) }

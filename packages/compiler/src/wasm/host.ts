@@ -212,6 +212,8 @@ export const wasmImports = (
         o[k] = v;
       },
       objGet: (o: Record<string, unknown>, k: string) => o[k],
+      // Whether an optional field is absent, as `_opt` of the runtime reads it (ADR 0323).
+      isNil: (v: unknown) => v == null,
       // A record's build order as base-16 digits, the first key lowest (ADR 0239).
       keyOrder: (o: Record<string, unknown>, labels: string) => {
         const ls = labels.split("\n");

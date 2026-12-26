@@ -138,7 +138,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
-  hasMixedUnion,
+  isLoose,
   isStrVar,
   shownIn,
   takeArrows,
@@ -262,30 +262,6 @@ const inferRecur = (ctx: Ctx, args: Expr[], sp: SpanAt, st: St): Result<[Ty, St]
   }
   throw new Error("non-exhaustive match");
 };
-const rowHasOptional: (row: Row) => boolean = (row: Row) => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { optional, rest } = $match;
-      return optional || rowHasOptional(rest);
-    }
-    default: {
-      return false;
-    }
-  }
-};
-const hasOptionalField = (t: Ty, st: St): boolean => {
-  const $match = zonk(t, st);
-  switch ($match._tag) {
-    case "TyRecord": {
-      const { row } = $match;
-      return rowHasOptional(row);
-    }
-    default: {
-      return false;
-    }
-  }
-};
 /**
  * Whether a value of another type may stand for a `t`: it can leave out an optional
  * field, or have fewer strings than a union (ADR 0304).
@@ -297,16 +273,16 @@ const acceptsLess = (t: Ty, st: St): boolean => {
       return true;
     }
     default: {
-      return hasOptionalField(t, st) || hasMixedUnion(zonk(t, st));
+      return isLoose(zonk(t, st));
     }
   }
 };
 const oneWay = (argT: Ty, paramT: Ty, st: St): boolean =>
-  acceptsLess(paramT, st) || hasMixedUnion(zonk(argT, st));
+  acceptsLess(paramT, st) || isLoose(zonk(argT, st));
 const passTo = (ctx: Ctx, argT: Ty, paramT: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
   oneWay(argT, paramT, st) ? fitsAt(ctx, argT, paramT, st, sp) : unifyAt(ctx, argT, paramT, st, sp);
 const takePart = (ctx: Ctx, whole: Ty, part: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
-  hasMixedUnion(zonk(whole, st))
+  isLoose(zonk(whole, st))
     ? fitsInsideAt(ctx, part, whole, st, sp)
     : unifyAt(ctx, whole, part, st, sp);
 /**
@@ -551,7 +527,7 @@ const inferUnionsFirst = (
         const pairs: [[Ty, SpanAt], Ty][] = pairUp(argTs, params);
         const isUnion: (a: [[Ty, SpanAt], Ty]) => boolean = ([$·argT, ,]) => {
           const [argT, ,] = $·argT;
-          return hasMixedUnion(zonk(argT, st1));
+          return isLoose(zonk(argT, st1));
         };
         return length(params) === length(args) && _Array_some(isUnion, pairs)
           ? _Result_mapErr(
@@ -1227,7 +1203,7 @@ const joinBranch = (ctx: Ctx, t: Ty, next: Ty, st: St, sp: SpanAt): Result<[Ty, 
     }
     case "Err": {
       const { error: e } = $match;
-      return hasMixedUnion(zonk(next, st))
+      return isLoose(zonk(next, st))
         ? _Result_mapErr(
             (_: IErr) => e,
             _Result_map((st1: St) => _tuple(next, st1), takePart(ctx, next, t, st, sp)),

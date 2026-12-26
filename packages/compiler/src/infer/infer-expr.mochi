@@ -67,7 +67,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
-  hasMixedUnion,
+  isLoose,
   isStrVar,
   shownIn,
   takeArrows,
@@ -133,27 +133,17 @@ let inferRecur = (ctx: Env.Ctx, args, sp, st: Types.St) => switch ctx.loopStack 
     let (t, st2) = freshVar(st1) in Ok((t, st2))
 }
 
-let rowHasOptional = row => switch row {
-  | RowExtend(_, _, optional, rest) => optional || rowHasOptional(rest)
-  | _ => false
-}
-
-let hasOptionalField = (t, st: Types.St) => switch zonk(t, st) {
-  | TyRecord(row) => rowHasOptional(row)
-  | _ => false
-}
-
 /// Whether a value of another type may stand for a `t`: it can leave out an optional
 /// field, or have fewer strings than a union (ADR 0304).
 let acceptsLess = (t, st: Types.St) => switch resolve(t, st) {
   | TyOneOf(_) => true
-  | _ => hasOptionalField(t, st) || hasMixedUnion(zonk(t, st))
+  | _ => isLoose(zonk(t, st))
 }
 
 // Whether the types of an argument and its parameter relate in one direction: also
 // for a function that takes a union (ADR 0316).
 let oneWay = (argT, paramT, st: Types.St) =>
-  acceptsLess(paramT, st) || hasMixedUnion(zonk(argT, st))
+  acceptsLess(paramT, st) || isLoose(zonk(argT, st))
 
 let passTo = (ctx: Env.Ctx, argT, paramT, st: Types.St, sp) =>
   oneWay(argT, paramT, st)
@@ -164,7 +154,7 @@ let passTo = (ctx: Env.Ctx, argT, paramT, st: Types.St, sp) =>
 // pattern to its value, new fields to their record. `whole` may have a union where
 // `part` has a member.
 let takePart = (ctx: Env.Ctx, whole, part, st: Types.St, sp) =>
-  hasMixedUnion(zonk(whole, st))
+  isLoose(zonk(whole, st))
     ? ctx->fitsInsideAt(part, whole, st, sp)
     : ctx->unifyAt(whole, part, st, sp)
 
@@ -297,7 +287,7 @@ let inferUnionsFirst = (ctx: Env.Ctx, fnT, args, st: Types.St, err) =>
   let? (argTs, st1) = ctx->inferArgTypes(args, st) in
   let (params, ret) = takeArrows(zonk(fnT, st1), Array.length(args)) in
   let pairs = pairUp(argTs, params) in
-  let isUnion = (((argT, _), _)) => hasMixedUnion(zonk(argT, st1)) in
+  let isUnion = (((argT, _), _)) => isLoose(zonk(argT, st1)) in
     Array.length(params) == Array.length(args) && Array.some(isUnion, pairs)
       ? ctx->passAll(
         Array.filter(isUnion, pairs)
@@ -659,7 +649,7 @@ let unifyAny = (ctx: Env.Ctx, types, t, st: Types.St, sp) => switch types {
 // the union that the other gives (ADR 0316).
 let joinBranch = (ctx: Env.Ctx, t, next, st: Types.St, sp) => switch ctx->takePart(t, next, st, sp) {
   | Ok(st1) => Ok((t, st1))
-  | Err(e) => hasMixedUnion(zonk(next, st))
+  | Err(e) => isLoose(zonk(next, st))
       ? ctx->takePart(next, t, st, sp)
         |> Result.map(st1 => (next, st1))
         |> Result.mapErr(_ => e)

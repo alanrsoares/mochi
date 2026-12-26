@@ -31,7 +31,7 @@ export type WasmFnShape = { key: string; from: Ty; to: Ty; fromKey: string; toKe
 export type WasmOwn = {
   stamp: number;
   key: Option<string>;
-  recs: [string, [string, Ty][]][];
+  recs: [string, [string, Ty, boolean][]][];
   arrows: WasmFnShape[];
   arrs: [string, Ty][];
   insts: WasmVariant[];
@@ -301,7 +301,19 @@ const ownOf = (
         return _tuple(show(i), k);
       }, indexed(kks)),
     );
-    return { ...none, key: key, recs: keyed(key, (k: string) => _tuple(k, tupleFields(ts))) };
+    return {
+      ...none,
+      key: key,
+      recs: keyed(key, (k: string) =>
+        _tuple(
+          k,
+          map((lt: [string, Ty]) => {
+            const [l, t] = lt;
+            return _tuple(l, t, false);
+          }, tupleFields(ts)),
+        ),
+      ),
+    };
   }
   if ($match._tag === "TyCon" && $match.args.length >= 1) {
     const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
@@ -346,19 +358,7 @@ const ownOf = (
           }, indexed(fs)),
         )
       : (None as Option<string>);
-    return {
-      ...none,
-      key: key,
-      recs: keyed(key, (k: string) =>
-        _tuple(
-          k,
-          map((f: [string, Ty, boolean]) => {
-            const [l, t, ,] = f;
-            return _tuple(l, t);
-          }, fs),
-        ),
-      ),
-    };
+    return { ...none, key: key, recs: keyed(key, (k: string) => _tuple(k, fs)) };
   }
   if ($match._tag === "TyFn") {
     const { from: a, to: b } = $match;
@@ -476,7 +476,7 @@ const scanAll$ = (
 ): {
   keyAt: (a: Ty) => Option<string>;
   keys: Option<string>[];
-  recs: [string, [string, Ty][]][];
+  recs: [string, [string, Ty, boolean][]][];
   arrows: WasmFnShape[];
   arrs: [string, Ty][];
   insts: WasmVariant[];
@@ -540,7 +540,7 @@ export const scanAll: _Curry<
   {
     keyAt: (a: Ty) => Option<string>;
     keys: Option<string>[];
-    recs: [string, [string, Ty][]][];
+    recs: [string, [string, Ty, boolean][]][];
     arrows: WasmFnShape[];
     arrs: [string, Ty][];
     insts: WasmVariant[];
@@ -552,14 +552,14 @@ const scanTy$ = (
   bases: Map<string, number>,
 ): {
   key: Option<string>;
-  recs: [string, [string, Ty][]][];
+  recs: [string, [string, Ty, boolean][]][];
   arrows: WasmFnShape[];
   arrs: [string, Ty][];
 } => {
   const s: {
     keyAt: (a: Ty) => Option<string>;
     keys: Option<string>[];
-    recs: [string, [string, Ty][]][];
+    recs: [string, [string, Ty, boolean][]][];
     arrows: WasmFnShape[];
     arrs: [string, Ty][];
     insts: WasmVariant[];
@@ -576,7 +576,7 @@ export const scanTy: _Curry<
   [ty: Ty, bases: Map<string, number>],
   {
     key: Option<string>;
-    recs: [string, [string, Ty][]][];
+    recs: [string, [string, Ty, boolean][]][];
     arrows: WasmFnShape[];
     arrs: [string, Ty][];
   }
@@ -1275,7 +1275,7 @@ export const collectTypes: <A>(
     const first: {
       keyAt: (a: Ty) => Option<string>;
       keys: Option<string>[];
-      recs: [string, [string, Ty][]][];
+      recs: [string, [string, Ty, boolean][]][];
       arrows: WasmFnShape[];
       arrs: [string, Ty][];
       insts: WasmVariant[];
@@ -1414,7 +1414,7 @@ export const collectTypes: <A>(
     const scans: {
       keyAt: (a: Ty) => Option<string>;
       keys: Option<string>[];
-      recs: [string, [string, Ty][]][];
+      recs: [string, [string, Ty, boolean][]][];
       arrows: WasmFnShape[];
       arrs: [string, Ty][];
       insts: WasmVariant[];
@@ -1423,14 +1423,14 @@ export const collectTypes: <A>(
       bare || length(errs) > 0 ? scanAll$(types, noGens, vbases) : first,
       scanAll$(ctorTys, noGens, vbases),
     ];
-    const shapes: [string, [string, Ty][]][] = _Array_dedupeBy(
-      (kf: [string, [string, Ty][]]) => {
+    const shapes: [string, [string, Ty, boolean][]][] = _Array_dedupeBy(
+      (kf: [string, [string, Ty, boolean][]]) => {
         const [k, ,] = kf;
         return k;
       },
       _Array_flatMap(
         (s: {
-          recs: [string, [string, Ty][]][];
+          recs: [string, [string, Ty, boolean][]][];
           keyAt: (a: Ty) => Option<string>;
           keys: Option<string>[];
           arrows: WasmFnShape[];
@@ -1448,7 +1448,7 @@ export const collectTypes: <A>(
           arrows: WasmFnShape[];
           keyAt: (a: Ty) => Option<string>;
           keys: Option<string>[];
-          recs: [string, [string, Ty][]][];
+          recs: [string, [string, Ty, boolean][]][];
           arrs: [string, Ty][];
           insts: WasmVariant[];
           bareGen: boolean;
@@ -1466,7 +1466,7 @@ export const collectTypes: <A>(
           arrs: [string, Ty][];
           keyAt: (a: Ty) => Option<string>;
           keys: Option<string>[];
-          recs: [string, [string, Ty][]][];
+          recs: [string, [string, Ty, boolean][]][];
           arrows: WasmFnShape[];
           insts: WasmVariant[];
           bareGen: boolean;
@@ -1481,7 +1481,7 @@ export const collectTypes: <A>(
         concat(
           concat(
             ventries,
-            map((ik: [number, [string, [string, Ty][]]]) => {
+            map((ik: [number, [string, [string, Ty, boolean][]]]) => {
               const [i, kf] = ik;
               const [k, ,] = kf;
               return _tuple(k, count + i);
@@ -1517,7 +1517,7 @@ export const collectTypes: <A>(
         (s: {
           keys: Option<string>[];
           keyAt: (a: Ty) => Option<string>;
-          recs: [string, [string, Ty][]][];
+          recs: [string, [string, Ty, boolean][]][];
           arrows: WasmFnShape[];
           arrs: [string, Ty][];
           insts: WasmVariant[];
@@ -1565,10 +1565,10 @@ export const collectTypes: <A>(
                       return [`${k}.${target}`];
                     }
                     case "None": {
-                      return _Array_flatMap((kf: [string, [string, Ty][]]) => {
+                      return _Array_flatMap((kf: [string, [string, Ty, boolean][]]) => {
                         const [k, fs] = kf;
-                        return _Array_some((lt: [string, Ty]) => {
-                          const [l, ,] = lt;
+                        return _Array_some((lto: [string, Ty, boolean]) => {
+                          const [l, , ,] = lto;
                           return l === target;
                         }, fs)
                           ? [`${k}.${target}`]
@@ -1596,18 +1596,22 @@ export const collectTypes: <A>(
         }
       }, stmts),
     );
-    const recList: [string, WasmRec][] = map((ik: [number, [string, [string, Ty][]]]) => {
+    const recList: [string, WasmRec][] = map((ik: [number, [string, [string, Ty, boolean][]]]) => {
       const [i, kf] = ik;
       const [k, fs] = kf;
       const labels: string[] = _Array_sort(
-        map((lt: [string, Ty]) => {
-          const [l, ,] = lt;
+        map((lto: [string, Ty, boolean]) => {
+          const [l, , ,] = lto;
           return l;
         }, fs),
       );
       return _tuple(k, {
         idx: count + i,
         ord: false,
+        opts: _Array_flatMap((lto: [string, Ty, boolean]) => {
+          const [l, , o] = lto;
+          return o ? [l] : ([] as string[]);
+        }, fs),
         labels: labels,
         fields: _Array_flatMap(
           (l: string) =>
@@ -1615,12 +1619,12 @@ export const collectTypes: <A>(
               [] as WasmRep[],
               (r: WasmRep) => [r],
               _Option_flatMap(
-                (lt: [string, Ty]) => {
-                  const [, t] = lt;
+                (lto: [string, Ty, boolean]) => {
+                  const [, t, ,] = lto;
                   return repOf(t, bases);
                 },
-                _Array_find((lt: [string, Ty]) => {
-                  const [m, ,] = lt;
+                _Array_find((lto: [string, Ty, boolean]) => {
+                  const [m, , ,] = lto;
                   return m === l;
                 }, fs),
               ),
@@ -1670,7 +1674,7 @@ export const collectTypes: <A>(
             (s: {
               keyAt: (a: Ty) => Option<string>;
               keys: Option<string>[];
-              recs: [string, [string, Ty][]][];
+              recs: [string, [string, Ty, boolean][]][];
               arrows: WasmFnShape[];
               arrs: [string, Ty][];
               insts: WasmVariant[];

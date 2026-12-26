@@ -324,7 +324,7 @@ const fnOf: <A, B, C>(
   },
 );
 const noExport = (part: string, name: string): string =>
-  `Set, Map, Task or optional record field in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`;
+  `Set, Map or Task in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)`;
 const globalOf = (
   name: string,
   body: Expr,
@@ -1239,6 +1239,7 @@ const emitWasm$ = (
     values: boolean;
     unions: boolean;
     units: boolean;
+    optional: boolean;
     order: boolean;
   } = crossings(low, ext.ok, tys);
   const strs: { names: string[]; errs: HookErr[]; used: boolean } = stringsOf(
@@ -1257,6 +1258,7 @@ const emitWasm$ = (
     tasks: ext.tasks,
     closures: length(cross.clos) > 0,
     units: cross.units,
+    optional: cross.optional,
     order: cross.order,
   });
   const imports: WasmImport[] = concat(

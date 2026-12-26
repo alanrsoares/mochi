@@ -106,6 +106,65 @@ test("a function that does not read an optional field fits", () => {
   assertEq([5], Array.sort([opt]) |> map(r => r.b))
 })
 
+// A record without an optional field also fits inside a type (ADR 0323).
+let less = [{ b: 1 }, { b: 2 }]
+let total = (xs: [Opt]) =>
+  Array.reduce((n: number, o: Opt) => n + o.b + Option.unwrapOr(10, o.a), 0, xs)
+
+test("a record without its optional field fits inside a type", () => {
+  let xs : [Opt] = less;
+  let nested : [[Opt]] = [less];
+  let pair : (Opt, number) = ({ b: 4 }, 5);
+  let some : Option<Opt> = Some({ b: 1 });
+  let field : { o: Opt } = { o: { b: 3 } };
+  let byKey : Map<string, Opt> = #{ "k": { b: 6 } };
+  assertEq((23, 23), (total(xs), total(less)));
+  assertEq(
+    23,
+    Array.reduce((n: number, ys: [Opt]) => n + total(ys), 0, nested)
+  );
+  assertEq([None, None], less |> map((o: Opt) => o.a));
+  assertEq((4, 3), (switch pair { | (o, _) => o.b }, field.o.b));
+  assertEq(
+    (Some(1), Some(6)),
+    (
+      Option.map((o: Opt) => o.b, some),
+      Map.get("k", byKey) |> Option.map((o: Opt) => o.b)
+    )
+  )
+})
+
+test("a function that takes the optional field takes a record without it", () => {
+  let call : ({ b: number } -> number) -> number = f => f({ b: 8 });
+  assertEq(18, call((o: Opt) => total([o])))
+})
+
+test("a function value can give a record without the optional field", () => {
+  let make = (b: number) => { b };
+  let full = (b: number) => { a: 1, b };
+  let one : number -> Opt = make;
+  let two : number -> Opt = full;
+  assertEq((None, Some(1)), (one(2).a, two(2).a))
+})
+
+test("a record of unknown type gets the field as an optional one", () => {
+  let twice = (xs: [Opt]) =>
+    Array.reduce((acc: [Opt], x) => acc ++ [{ ...x, b: 1 }, x], [], xs);
+  assertEq([1, 5], twice([opt]) |> map((o: Opt) => o.b))
+})
+
+testEach("a value with an optional field does not fit where it is required", [
+  "let f = (xs: [{ a: number }]) => xs\nlet g = (ys: [{ a?: number }]) => f(ys)",
+  "type O = { a?: number }\nlet g = (h: O -> number) => 1\nlet f = g((o: { a: number }) => o.a)",
+  "let f = (o: Option<{ a: number }>) => o\nlet g = (y: Option<{ a?: number }>) => f(y)"
+], src => has("optional", errorOf(src)))
+
+test("a field that the type does not name is an error inside it too", () =>
+  has(
+    "extra field 'c'",
+    errorOf("let xs : [{ a?: number, b: number }] = [{ b: 1, c: 2 }]")
+  ))
+
 testEach("an error is about the value, not the parameter", [
   (
     "let f = (p: { x: number }) => p.x\nlet a = f({ x: 1, y: 2 })",

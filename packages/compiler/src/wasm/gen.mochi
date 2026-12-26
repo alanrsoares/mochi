@@ -304,12 +304,15 @@ let genArr = (ctx: Context.WasmCtx, elems, extra: [Code.WasmRep], sp) => switch 
     // A set literal spreads a `Set`: its array (ADR 0201).
     let spread = (x, ex) =>
       let? g = gen(inner, x, ex) in
-        switch collOf(ctx, g.rep) {
-          | Some(_) => unwrapColl(ctx, [g.rep], g.code, g.extra, sp)
-          | None => Ok(g)
-        } in
+      let? s = switch collOf(ctx, g.rep) {
+        | Some(_) => unwrapColl(ctx, [g.rep], g.code, g.extra, sp)
+        | None => Ok(g)
+      } in
+        fitAt(ctx, s, RRef(a.idx), sp) in
+    // An element can be a record that leaves out an optional field (ADR 0323).
     let one = (part, ex) => switch part {
       | Ok(xs) => genSeq(inner, xs, ex)
+          |> Result.flatMap(q => fitArgs(ctx, q, xs |> map(_ => a.elem), sp))
           |> Result.map(q =>
             {
               code: flat(q.codes) ++ arrNewFixed(a.idx, Array.length(xs)),
@@ -1286,7 +1289,7 @@ export let fitTo = (ctx: Context.WasmCtx, g, target) =>
         fitRec(
           ctx,
           g,
-          { idx: 0, labels: [], fields: [], ord: false },
+          { idx: 0, labels: [], fields: [], opts: [], ord: false },
           b,
           slot,
           [26],
@@ -1296,12 +1299,12 @@ export let fitTo = (ctx: Context.WasmCtx, g, target) =>
     }
 
 // Whether `rep` is still another struct type than `target` after `fitTo`: a `Set`, `Map`
-// or `List` that holds a member does not convert (ADR 0318).
+// or `List` whose elements only fit does not convert (ADR 0318, 0323).
 let unfit = (rep, target) => isRef(rep) && isRef(target) && rep != target
 
 let unfitAt = sp =>
   unsupported(
-    "'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
+    "'Set', 'Map' or 'List' of a type that only fits the expected one",
     sp
   )
 

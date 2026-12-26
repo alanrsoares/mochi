@@ -98,6 +98,13 @@ let closureImports = [
 // Unit's JS value, `undefined` (ADR 0238).
 let unitImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] }
 
+// Whether a JS value is `undefined` or `null`, as an absent optional field reads (ADR 0323).
+let nilImport = {
+  name: "isNil",
+  module: "mochi:host",
+  ty: [96, 1, 111, 1, 127]
+}
+
 // The build order of a JS object's fields (ADR 0239), and the literal that
 // names the struct's labels to it.
 let orderImport = {
@@ -108,7 +115,7 @@ let orderImport = {
 
 /// The imports for what a program does: use strings, pass values to JS, hold
 /// a mixed union, `show` a struct, await a `Task`, pass a closure, pass a unit
-/// inside a value, and pass a record whose build order `show` prints.
+/// inside a value, pass a record with an optional field, and pass a record whose build order `show` prints.
 export let hostImports = need =>
   (need.strings ? strImports : [])
     ++ (need.values ? bndImports : [])
@@ -118,4 +125,5 @@ export let hostImports = need =>
     ++ (need.tasks ? [taskImport] : [])
     ++ (need.closures ? closureImports : [])
     ++ (need.units ? [unitImport] : [])
+    ++ (need.optional ? [nilImport] : [])
     ++ (need.order ? [orderImport] : [])

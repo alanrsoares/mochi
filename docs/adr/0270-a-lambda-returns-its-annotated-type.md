@@ -29,7 +29,8 @@ field has another layout there than a record that always has the field.
   `(props: Props) =>`, where it wrote out the record before.
 - The rule is only for a lambda that is the value of the binding. These stay errors:
   - A function value: `let item : string -> Item = make`. WebAssembly has no conversion for a
-    closure that exists already.
+    closure that exists already. (It has one since
+    [ADR 0323](0323-an-optional-field-can-be-absent-inside-a-type.md), and such a value is accepted.)
   - A lambda after a `let`: `label => let n = 1 in k => { ... }`.
   - A lambda argument without a name: `Array.map(label => { label }, labels)` is an array of
     `{ label: string }`. Give the lambda a name and an annotation.

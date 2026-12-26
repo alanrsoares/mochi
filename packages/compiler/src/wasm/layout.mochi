@@ -83,7 +83,7 @@ type WasmFnShape = {
 type WasmOwn = {
   stamp: number,
   key: Option<string>,
-  recs: [(string, [(string, Types.Ty)])],
+  recs: [(string, [(string, Types.Ty, bool)])],
   arrows: [WasmFnShape],
   arrs: [(string, Types.Ty)],
   insts: [WasmVariant],
@@ -166,7 +166,15 @@ let ownOf = (ty, w, kks: [Option<string>], gens: Map<string, WasmGeneric>, bases
       | Types.TyCon("tuple", ts) => let key = recKey(
           indexed(kks) |> map(ik => let (i, k) = ik in (show(i), k))
         ) in
-          { ...none, key, recs: keyed(key, k => (k, tupleFields(ts))) }
+          {
+            ...none,
+            key,
+            recs: keyed(key, k =>
+              (
+                k,
+                tupleFields(ts) |> map(lt => let (l, t) = lt in (l, t, false))
+              ))
+          }
       | Types.TyCon(name, [_, ..._]) => let key = allSome(kks)
           |> Option.map(ks => "${name}<${Str.join(",", ks)}>")
           |> Option.flatMap(k =>
@@ -199,12 +207,7 @@ let ownOf = (ty, w, kks: [Option<string>], gens: Map<string, WasmGeneric>, bases
                 let (l, _, o) = f in (o ? "${l}?" : l, kk(i)))
           )
           : None in
-          {
-            ...none,
-            key,
-            recs: keyed(key, k =>
-              (k, fs |> map(f => let (l, t, _) = f in (l, t))))
-          }
+          { ...none, key, recs: keyed(key, k => (k, fs)) }
       | Types.TyFn(a, b) => switch (kk(0), kk(1)) {
           | (Some(ka), Some(kb)) => let k = "(${ka}->${kb})" in
               {
@@ -795,7 +798,10 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
                       shapes
                         |> Array.flatMap(kf =>
                           let (k, fs) = kf in
-                            Array.some(lt => let (l, _) = lt in l == target, fs)
+                            Array.some(
+                              lto => let (l, _, _) = lto in l == target,
+                              fs
+                            )
                               ? ["${k}.${target}"]
                               : [])
                   }
@@ -810,17 +816,20 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
     |> map(ik =>
       let (i, kf) = ik in
       let (k, fs) = kf in
-      let labels = Array.sort(fs |> map(lt => let (l, _) = lt in l)) in
+      let labels = Array.sort(fs |> map(lto => let (l, _, _) = lto in l)) in
         (
           k,
           {
             idx: count + i,
             ord: false,
+            opts: fs
+              |> Array.flatMap(lto => let (l, _, o) = lto in o ? [l] : []),
             labels,
             fields: labels
               |> Array.flatMap(l =>
-                Array.find(lt => let (m, _) = lt in m == l, fs)
-                  |> Option.flatMap(lt => let (_, t) = lt in repOf(t, bases))
+                Array.find(lto => let (m, _, _) = lto in m == l, fs)
+                  |> Option.flatMap(lto =>
+                    let (_, t, _) = lto in repOf(t, bases))
                   |> Option.mapOr([], r => [r]))
           }
         )) in

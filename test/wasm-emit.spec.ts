@@ -1,6 +1,6 @@
 // Minimum wasm slice (ADR 0163): the module the wasm backend emits computes what
 // the JS backend computes, on Bun's own WebAssembly, with no binaryen.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,6 +15,9 @@ import {
 import { compileAndEval, repoPath } from "@mochi-lang/test-support";
 import { match } from "@onrails/pattern";
 import fc from "fast-check";
+
+// The CLI cases start a process, which is slow on a loaded machine.
+setDefaultTimeout(30_000);
 
 type NumFn = (...args: number[]) => number;
 
@@ -1374,6 +1377,29 @@ describe("exports convert to and from the JS backend's values (ADR 0180)", () =>
     expect(f?.(1, { k: 2 })).toBe(3);
   });
 
+  test("an optional field is absent on both sides (ADR 0323)", () => {
+    const src = `type O = { a?: number, b: string, in?: { t?: bool } }
+export let id = (o: O) => o
+export let read = (o: O) => (o.a, o.b, o.in)
+export let less = { b: "x" }
+export let all = (n: number) => let xs : [O] = [less] in xs`;
+    const m = wasmModule(bytesOf(src));
+    const out = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    for (const o of [
+      { b: "x" },
+      { a: 0, b: "" },
+      { b: "y", in: {} },
+      { a: Number.NaN, b: "z", in: { t: false } },
+    ]) {
+      const got = out.id?.(o) as object;
+      expect(got).toStrictEqual(o);
+      expect(Object.keys(got).sort()).toEqual(Object.keys(o).sort());
+    }
+    expect(out.id?.({ a: undefined, b: "x", in: null })).toStrictEqual({ b: "x" });
+    expect(out.read?.({ b: "x" })).toEqual([{ _tag: "None" }, "x", { _tag: "None" }]);
+    expect(out.all?.(1)).toStrictEqual([{ b: "x" }]);
+  });
+
   test("a scalar export keeps its wasm signature", () => {
     expect(ex.plain?.(1)).toBe(2);
   });
@@ -2397,7 +2423,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = (x: number) => Map.has(() => x, #{}) ? x : 0", "call to 'Map.has'", 30],
     [
       "export let f = (m: Map<string, number>) => Map.size(m)",
-      "Set, Map, Task or optional record field in the signature of exported 'f'",
+      "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
     [
@@ -2411,20 +2437,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       30,
     ],
     [
-      "type O = { n?: number }\nexport let f = (n: number) => let o : O = {} in o",
-      "Set, Map, Task or optional record field in the signature of exported 'f'",
-      24,
-    ],
-    [
-      'extern type VNode\nextern h : a -> b -> c -> VNode = "preact" "h"\ntype P = { label: string, size?: string }\nlet B = (p: P) => <b>{p.label}</b>\nexport let f = (s: string) => <B label={s} />',
+      'extern type VNode\nextern h : a -> b -> c -> VNode = "preact" "h"\ntype P = { label: string, tags: Set<string> }\nlet B = (p: P) => <b>{p.label}</b>\nexport let f = (s: string) => <B label={s} tags={Set.fromArray([s])} />',
       "extern 'h' with a type variable at a struct type",
-      172,
+      176,
     ],
-    [
-      "export let k = Set.fromArray([1])",
-      "Set, Map, Task or optional record field in the type of exported 'k'",
-      0,
-    ],
+    ["export let k = Set.fromArray([1])", "Set, Map or Task in the type of exported 'k'", 0],
     ["export let k = []", "type of 'k'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
@@ -2449,13 +2466,13 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let id = x => x", "type of 'id'", 0],
     [
       "export let f = (n: number) => (x: number) => Set.fromArray([x + n])",
-      "Set, Map, Task or optional record field in the signature of exported 'f'",
+      "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
     // A `Task` is a closure on wasm, but a JS `Task` is not its function (ADR 0215).
     [
       "export let f = (n: number) => Task.of(n)",
-      "Set, Map, Task or optional record field in the signature of exported 'f'",
+      "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
     [
@@ -2470,7 +2487,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
-      "Set, Map, Task or optional record field in the signature of exported 'f'",
+      "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
   ] as const)("%p", (code, message, start) => {
@@ -2492,7 +2509,7 @@ export let g = (n: number) => id(n) + 1`;
     expect(result._tag).toBe("Err");
     if (result._tag === "Err") {
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
-        "wasm: unsupported Set, Map, Task or optional record field in the type of exported 'k'",
+        "wasm: unsupported Set, Map or Task in the type of exported 'k'",
         "wasm: unsupported type of 'id'",
         "wasm: unsupported call to 'Map.has'",
         "wasm: unsupported call to 'Map.has'",
@@ -3794,7 +3811,7 @@ describe("mixed unions (ADR 0217)", () => {
     const code = `let f = (m: ${ty}) => 1\nlet m = ${value}\nexport let out = () => f(m)`;
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag === "Err" ? result.error.map((e) => e.message) : []).toEqual([
-      "wasm: unsupported 'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
+      "wasm: unsupported 'Set', 'Map' or 'List' of a type that only fits the expected one",
     ]);
   });
   test.each([

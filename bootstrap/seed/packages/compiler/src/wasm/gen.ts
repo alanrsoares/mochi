@@ -621,20 +621,15 @@ const genArr = (
         ex: WasmRep[],
       ) =>
         _Result_flatMap(
-          (g: WasmGen) => {
-            const $match$ = collOf(ctx, g.rep);
-            switch ($match$._tag) {
-              case "Some": {
-                return unwrapColl(ctx, [g.rep], g.code, g.extra, sp);
-              }
-              case "None": {
-                return Ok(g) as Result<WasmGen, HookErr[]>;
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          },
+          (g: WasmGen) =>
+            _Result_flatMap(
+              (s: WasmGen) => fitAt$(ctx, s, RRef(a.idx), sp),
+              _Option_match(
+                collOf(ctx, g.rep),
+                () => Ok(g) as Result<WasmGen, HookErr[]>,
+                () => unwrapColl(ctx, [g.rep], g.code, g.extra, sp),
+              ),
+            ),
           gen$(inner, x, ex),
         );
       const one: (a: Result<Expr[], Expr>, b: WasmRep[]) => Result<WasmGen, HookErr[]> = (
@@ -651,7 +646,16 @@ const genArr = (
                 rep: RRef(a.idx),
                 extra: q.extra,
               }),
-              genSeq(inner, xs, ex),
+              _Result_flatMap(
+                (q: WasmSeq) =>
+                  fitArgs(
+                    ctx,
+                    q,
+                    map((_: Expr) => a.elem, xs),
+                    sp,
+                  ),
+                genSeq(inner, xs, ex),
+              ),
             );
           }
           case "Err": {
@@ -2459,7 +2463,13 @@ const fitTo$ = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
       return fitRec(
         ctx,
         g,
-        { idx: 0, labels: [] as string[], fields: [] as WasmRep[], ord: false },
+        {
+          idx: 0,
+          labels: [] as string[],
+          fields: [] as WasmRep[],
+          opts: [] as string[],
+          ord: false,
+        },
         b,
         slot,
         [26],
@@ -2476,10 +2486,10 @@ export const fitTo: _Curry<[ctx: WasmCtx, g: WasmGen, target: WasmRep], WasmGen>
 const unfit = (rep: WasmRep, target: WasmRep): boolean =>
   isRef(rep) && isRef(target) && !eq(rep, target);
 const unfitAt: <A>(sp: SpanAt) => Result<A, HookErr[]> = <A>(sp: SpanAt) =>
-  unsupported(
-    "'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
-    sp,
-  ) as Result<A, HookErr[]>;
+  unsupported("'Set', 'Map' or 'List' of a type that only fits the expected one", sp) as Result<
+    A,
+    HookErr[]
+  >;
 const fitAt$ = (
   ctx: WasmCtx,
   g: WasmGen,
@@ -3856,7 +3866,10 @@ export const ctxOf: <X>(
     arrows: Map<number, { clo: number; code: number; param: WasmRep; result: WasmRep }>;
     bases: Map<string, number>;
     names: Map<number, string>;
-    recs: Map<string, { fields: WasmRep[]; idx: number; labels: string[]; ord: boolean }>;
+    recs: Map<
+      string,
+      { fields: WasmRep[]; idx: number; labels: string[]; opts: string[]; ord: boolean }
+    >;
     byBase: Map<
       number,
       {
@@ -3951,7 +3964,10 @@ export const ctxOf: <X>(
       arrows: Map<number, { clo: number; code: number; param: WasmRep; result: WasmRep }>;
       bases: Map<string, number>;
       names: Map<number, string>;
-      recs: Map<string, { fields: WasmRep[]; idx: number; labels: string[]; ord: boolean }>;
+      recs: Map<
+        string,
+        { fields: WasmRep[]; idx: number; labels: string[]; opts: string[]; ord: boolean }
+      >;
       byBase: Map<
         number,
         {

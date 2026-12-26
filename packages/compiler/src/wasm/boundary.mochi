@@ -12,6 +12,7 @@ import {
   RF64,
   RI32,
   RUnit,
+  RNever,
   RStr,
   RRef,
   sleb,
@@ -36,7 +37,7 @@ import {
   TyIndex,
   slotsOf
 } from "./code.mochi"
-import { mixedMembers, isTupleRec, repOf, unionHolders } from "./keys.mochi"
+import { mixedMembers, isTupleRec, repOf, looseHolders } from "./keys.mochi"
 import { sigIn, structFn } from "./layout.mochi"
 import { XRep, XAny, pipeCall } from "./context.mochi"
 import {
@@ -263,16 +264,84 @@ export let fromJsVal = (b: WasmBnd, rep, code) => switch rep {
   | _ => code
 }
 
+// The `Some` and the `None` of the `Option` that an optional field holds (ADR 0194).
+let optCtors = shape => switch shape {
+  | EqVariant(_, cs) => let find = has =>
+      Array.find(
+        (c: Layout.WasmCtor) => Array.length(c.fields) > 0 == has,
+        cs
+      ) in
+      switch (find(true), find(false)) {
+        | (Some(some), Some(none)) => Some({ some, none })
+        | _ => None
+      }
+  | _ => None
+}
+
+// The constructors of the `Option` in field `j` of `r`, when the field is optional.
+let optAt = (shapeOf, r: Code.WasmRec, j) => switch (Array.get(j, r.labels), Array.get(j, r.fields)) {
+  | (Some(l), Some(RRef(i))) when Array.contains(l, r.opts) => optCtors(
+      shapeOf(i)
+    )
+  | _ => None
+}
+
+// Field `j` of the record `r` in local 0, set on the JS object in local 1. An absent
+// optional field sets no key, and a present one sets its value (ADR 0323).
+let setRecField = (b: WasmBnd, shapeOf, r: Code.WasmRec, j, f) =>
+  let load = get(0) ++ structGet(r.idx, j) in
+    switch optAt(shapeOf, r, j) {
+      | Some({ some }) => let value = Array.head(some.fields)
+          |> Option.unwrapOr(RNever) in
+          load
+            ++ structGet(some.base, 0)
+            ++ [65]
+            ++ sleb(some.tag)
+            ++ [70, 4, 64]
+            ++ setField(
+              b,
+              labelAt(r.labels, j),
+              value,
+              load ++ refCast(some.idx) ++ structGet(some.idx, 1)
+            )
+            ++ [11]
+      | None => setField(b, labelAt(r.labels, j), f, load)
+    }
+
+// Field `j` of the record `r` from the JS object in local 0.
+let getRecField = (b: WasmBnd, shapeOf, r: Code.WasmRec, j, f) =>
+  let load = get(0)
+    ++ keyConst(b, labelAt(r.labels, j))
+    ++ hostCall(b, "objGet") in
+    switch optAt(shapeOf, r, j) {
+      | Some({ some, none }) => let value = Array.head(some.fields)
+          |> Option.unwrapOr(RNever) in
+          load
+            ++ hostCall(b, "isNil")
+            ++ [4]
+            ++ valType(RRef(some.base))
+            ++ [65]
+            ++ sleb(none.tag)
+            ++ structNew(none.idx)
+            ++ [5, 65]
+            ++ sleb(some.tag)
+            ++ fromJsVal(b, value, load)
+            ++ structNew(some.idx)
+            ++ [11]
+      | None => fromJsVal(b, f, load)
+    }
+
+let labelAt = (labels: [string], j) =>
+  Array.get(j, labels) |> Option.unwrapOr("")
+
+let setField = (b: WasmBnd, key, rep, load) =>
+  get(1) ++ keyConst(b, key) ++ toJsVal(b, rep, load) ++ hostCall(b, "objSet")
+
 // Each field, loaded by `load(j)`, set on the JS object in local 1 under its key.
 let setFields = (b: WasmBnd, keys, fields: [Code.WasmRep], load) =>
   flat(
     indexed(fields)
-      |> map(jf =>
-        let (j, f) = jf in
-          get(1)
-            ++ keyConst(b, Array.get(j, keys) |> Option.unwrapOr(""))
-            ++ toJsVal(b, f, load(j))
-            ++ hostCall(b, "objSet"))
+      |> map(jf => let (j, f) = jf in setField(b, labelAt(keys, j), f, load(j)))
   )
 
 // A loop over `i` (local 3) from 0 to the length in local 2: 0x02 block,
@@ -290,14 +359,17 @@ export let eachIndex = step =>
 // The converter of a struct type to the JS backend's value: a record is an
 // object of its labels, a variant value an object of its tag key and its
 // field keys, an array a JS array. Param 0 is the value, local 1 the result.
-let toJsBody = (shape, b: WasmBnd) =>
+let toJsBody = (shape, shapeOf, b: WasmBnd) =>
   let fresh = hostCall(b, "objNew") ++ [33, 1] in
     switch shape {
       | EqRecord(r) => entry(
           [RStr],
           (isTupleRec(r) ? hostCall(b, "arrNew") ++ [33, 1] : fresh)
-            ++ setFields(b, r.labels, r.fields, j =>
-              get(0) ++ structGet(r.idx, j))
+            ++ flat(
+              indexed(r.fields)
+                |> map(jf =>
+                  let (j, f) = jf in setRecField(b, shapeOf, r, j, f))
+            )
             ++ get(1)
         )
       | EqVariant(base, cs) => entry(
@@ -343,20 +415,12 @@ let toJsBody = (shape, b: WasmBnd) =>
 
 // The converter of a JS value back to a struct type. A variant value whose
 // tag no constructor has traps (0x00 unreachable).
-let fromJsBody = (shape, b: WasmBnd) => switch shape {
+let fromJsBody = (shape, shapeOf, b: WasmBnd) => switch shape {
   | EqRecord(r) => entry(
       [],
       flat(
         indexed(r.fields)
-          |> map(jf =>
-            let (j, f) = jf in
-              fromJsVal(
-                b,
-                f,
-                get(0)
-                  ++ keyConst(b, Array.get(j, r.labels) |> Option.unwrapOr(""))
-                  ++ hostCall(b, "objGet")
-              ))
+          |> map(jf => let (j, f) = jf in getRecField(b, shapeOf, r, j, f))
       )
         ++ (r.ord
           ? get(0) ++ keyConst(b, ordKey(r)) ++ hostCall(b, "keyOrder")
@@ -439,16 +503,8 @@ export let bndReach = (tys, sig: Layout.WasmSig) =>
         )
       | _ => []
     }) in
-  // shortcut: an optional field (`?:` in its key) does not convert yet; JS
-  // leaves it out when absent, so it needs a skip in both converters.
   let opaque = Array.find(
-    i =>
-      !(Map.has(
-        i,
-        tys.jsArrows
-      ) || converts(
-        eqShape(tys, i)
-      )) || (Map.get(i, tys.names) |> Option.mapOr(false, Str.contains("?:"))),
+    i => !(Map.has(i, tys.jsArrows) || converts(eqShape(tys, i))),
     reach
   ) in
     Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
@@ -571,7 +627,7 @@ let outerTy = (params: [Code.WasmRep], result) =>
 /// wrapper (ADR 0180) and the exported values, `given` those values, `clos` the closure types among `ids` (ADR 0296),
 /// and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
 /// result (ADR 0215), a mixed union's member (ADR 0217), a value that holds one
-/// (ADR 0318) and a value at an
+/// or an optional field (ADR 0318, 0323) and a value at an
 /// extern's type variable. The rest say which imports the values need.
 export let crossings = (low, externs, tys) =>
   // An export converts when every struct type its signature reaches is a
@@ -627,11 +683,9 @@ export let crossings = (low, externs, tys) =>
   let memberIds = members
     |> Array.flatMap(t => valueReach(tys, t))
     |> Array.dedupe in
-  let holderIds = unions
-    ? unionHolders(low.types)
-      |> Array.flatMap(t => valueReach(tys, t))
-      |> Array.dedupe
-    : [] in
+  let holderIds = looseHolders(low.types)
+    |> Array.flatMap(t => valueReach(tys, t))
+    |> Array.dedupe in
   let anyFlags = Map.fromEntries(
     externs
       |> Array.flatMap(x =>
@@ -684,6 +738,10 @@ export let crossings = (low, externs, tys) =>
             t,
             tys.bases
           ) == Some(RUnit))) || (given |> Array.some(g => g.rep == RUnit)),
+      optional: some(s => switch s {
+        | EqRecord(r) => Array.length(r.opts) > 0
+        | _ => false
+      }),
       order: some(s => switch s { | EqRecord(r) => r.ord | _ => false })
     }
 
@@ -737,65 +795,69 @@ export let crossSlots = (cross, fns: [Context.WasmFn], first, firstTy) =>
 /// wrapper and the stub of each closure type. `crossSlots` counts on this order.
 /// `load` gives the code that reads a top-level value.
 export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd, load) =>
-  (cross.ids
-    |> Array.flatMap(i =>
-      let shape = eqShape(tys, i) in
-      let (to, from) = switch Map.get(i, bnd.clos) {
-        | Some(c) => (cloToJs(c, bnd), cloFromJs(c, bnd))
-        | None => (toJsBody(shape, bnd), fromJsBody(shape, bnd))
-      } in
-        [
-          structFn(
-            "__toJs",
-            tys,
-            i,
-            [96, 1] ++ valType(RRef(i)) ++ [1, 111],
-            to
-          ),
-          structFn(
-            "__fromJs",
-            tys,
-            i,
-            [96, 1, 111, 1] ++ valType(RRef(i)),
-            from
-          )
-        ]))
-    ++ (fns
-      |> Array.filter(f => f.exported && Set.has(f.name, cross.wrapped))
-      |> map(f =>
-        {
-          name: "${f.name}@export",
-          sig: outerTy(f.sig.params, f.sig.result),
-          body: wrapBody(f, bnd)
-        }))
-    ++ (fnValues(cross.given)
-      |> map(g =>
-        let sig = givenSig(g) in
-          {
-            name: "${g.name}@export",
-            sig: outerTy(sig.params, sig.result),
-            body: givenBody(g, bnd, load(g.name))
-          }))
-    ++ (cross.clos
-      |> Array.flatMap((a: Layout.WasmArrow) => switch Map.get(a.clo, bnd.clos) {
-        | Some(c) => [
+  let shapeOf = i => eqShape(tys, i) in
+    (cross.ids
+      |> Array.flatMap(i =>
+        let shape = eqShape(tys, i) in
+        let (to, from) = switch Map.get(i, bnd.clos) {
+          | Some(c) => (cloToJs(c, bnd), cloFromJs(c, bnd))
+          | None => (
+              toJsBody(shape, shapeOf, bnd),
+              fromJsBody(shape, shapeOf, bnd)
+            )
+        } in
+          [
             structFn(
-              "__callback",
+              "__toJs",
               tys,
-              a.clo,
-              [96, 2, 111, 111, 1, 111],
-              callbackBody(a, bnd)
+              i,
+              [96, 1] ++ valType(RRef(i)) ++ [1, 111],
+              to
             ),
+            structFn(
+              "__fromJs",
+              tys,
+              i,
+              [96, 1, 111, 1] ++ valType(RRef(i)),
+              from
+            )
+          ]))
+      ++ (fns
+        |> Array.filter(f => f.exported && Set.has(f.name, cross.wrapped))
+        |> map(f =>
+          {
+            name: "${f.name}@export",
+            sig: outerTy(f.sig.params, f.sig.result),
+            body: wrapBody(f, bnd)
+          }))
+      ++ (fnValues(cross.given)
+        |> map(g =>
+          let sig = givenSig(g) in
             {
-              ...structFn(
-                "__jsClosure",
+              name: "${g.name}@export",
+              sig: outerTy(sig.params, sig.result),
+              body: givenBody(g, bnd, load(g.name))
+            }))
+      ++ (cross.clos
+        |> Array.flatMap((a: Layout.WasmArrow) => switch Map.get(a.clo, bnd.clos) {
+          | Some(c) => [
+              structFn(
+                "__callback",
                 tys,
                 a.clo,
-                [],
-                cloStub(c, tys.jsArrows, bnd)
+                [96, 2, 111, 111, 1, 111],
+                callbackBody(a, bnd)
               ),
-              sig: TyIndex(a.code)
-            }
-          ]
-        | None => []
-      }))
+              {
+                ...structFn(
+                  "__jsClosure",
+                  tys,
+                  a.clo,
+                  [],
+                  cloStub(c, tys.jsArrows, bnd)
+                ),
+                sig: TyIndex(a.code)
+              }
+            ]
+          | None => []
+        }))

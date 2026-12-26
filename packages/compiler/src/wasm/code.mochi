@@ -24,6 +24,7 @@ export type WasmRec = {
   idx: number,
   labels: [string],
   fields: [WasmRep],
+  opts: [string],
   ord: bool
 }
 

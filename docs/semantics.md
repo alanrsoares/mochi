@@ -490,9 +490,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - An extern call passes the JS backend's values. A record, a variant or an
   array argument converts to the JS value, and a bool argument is a JS
   boolean. A record, a variant or an array result converts back
-  ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
-  `Map` or a record with an optional field, also one nested in a parameter or
-  result, that an extern takes or returns is a diagnostic.
+  ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set` or a
+  `Map`, also one nested in a parameter or result, that an extern takes or returns
+  is a diagnostic. An absent optional field sets no key, and a key that is absent,
+  `undefined` or `null` reads as `None`
+  ([ADR 0323](adr/0323-an-optional-field-can-be-absent-inside-a-type.md)).
 - A function crosses to JS and back, in a signature, a record, a variant or an
   array ([ADR 0296](adr/0296-a-function-crosses-between-wasm-and-js.md)). JS gets the
   same function for the same closure each time, and a function that JS gave goes back
@@ -597,5 +599,5 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
   change the program. Difference: on JS, the export is the value itself
   ([ADR 0297](adr/0297-a-wasm-export-can-be-a-value.md)).
 - An exported value with a function type, such as `add(1)`, is an exported function.
-- An export that takes, returns or is a `Set`, a `Map`, or a record
-  with an optional field is not in the wasm slice.
+- An export that takes, returns or is a `Set` or a `Map` is not in the
+  wasm slice.
