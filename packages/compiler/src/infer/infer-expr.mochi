@@ -353,26 +353,37 @@ let inferLambdasLast = (ctx: Env.Ctx, fnT, args, known, st: Types.St, err) =>
         |> Result.mapErr(e => isAtArg(e, args) ? err : e)
       : Err(err)
 
-// Whether an expression in `exprs` uses a name with an open type. The first read of such a
-// name can set its type.
-let usesOpen = (ctx: Env.Ctx, exprs, st: Types.St) =>
+// Whether `e` uses a name with an open type. The first read of such a name can set its
+// type.
+let usesOpen = (ctx: Env.Ctx, e, st: Types.St) =>
   let isOpen = ((name, _)) => switch Map.get(name, ctx.env) {
     | Some(sc) => let vars = openVars(sc, st) in
         Set.size(vars.tv) + Set.size(vars.rv) > 0
     | None => false
   } in
-    exprs
-      |> Array.flatMap(e => freeRefs(e, Set.fromArray([])))
-      |> Array.some(isOpen)
+    freeRefs(e, Set.fromArray([])) |> Array.some(isOpen)
 
-// Whether `args` can be read before `exprs`, which are first in the text. When both use a
-// name with an open type, the first read in the text must stay the first one.
-let canGoFirst = (ctx: Env.Ctx, args, exprs, st: Types.St) =>
-  !usesOpen(ctx, args, st) || !usesOpen(ctx, exprs, st)
+// Whether the arguments `plain` can be read before the call fits anything. If two parts of
+// a call use a name with an open type, a read or a fit of the first can change the type of
+// the second, so they must keep the order of the text. `rest` is the function and the
+// lambdas.
+let canGoFirst = (ctx: Env.Ctx, plain, rest, st: Types.St) =>
+  let isOpen = e => ctx->usesOpen(e, st) in
+  let open = Array.length(Array.filter(isOpen, plain)) in
+    open == 0 || open == 1 && !Array.some(isOpen, rest)
 
-// `inferKnown` for a call that failed with `err`.
-let inferKnownAfter = (ctx: Env.Ctx, args, st: Types.St, err) =>
-  ctx->inferKnown(args, st) |> Result.mapErr(_ => err)
+// Whether `e` is about something in a lambda of `args`.
+let isInLambda = (e: Errors.IErr, args) =>
+  args
+    |> Array.some(a =>
+      let sp = exprSpan(a) in
+        isLambda(a) && sp.start <= e.start && e.end <= sp.end)
+
+// `inferKnown` for a call that failed with `err`. An error in an argument that is not a
+// lambda goes before one in a lambda, as when `inferKnown` runs first.
+let inferKnownAfter = (ctx: Env.Ctx, args, lambdas, st: Types.St, err) =>
+  ctx->inferKnown(args, st)
+    |> Result.mapErr(e => isInLambda(err, lambdas) ? e : err)
 
 // The arguments of a call that has a lambda.
 let inferWithLambda = (ctx: Env.Ctx, fn, fnT, args, st: Types.St) =>
@@ -387,7 +398,7 @@ let inferWithLambda = (ctx: Env.Ctx, fn, fnT, args, st: Types.St) =>
     switch ctx->inferCallArgs(fnT, args, known, st1, callSpan) {
       | Err(err) => let? (found, st2) = early
           ? Ok((known, st1))
-          : ctx->inferKnownAfter(args, st, err) in
+          : ctx->inferKnownAfter(args, args, st, err) in
           ctx->inferLambdasLast(fnT, args, found, st2, err)
       | done => done
     }
@@ -403,39 +414,52 @@ let askPlugins = (ctx: Env.Ctx, fn, args, origin, st: Types.St) =>
     runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api)
 
 // `xs |> map(o => o.size)` is the call `map(…)(xs)`, so `fn` has the lambda. A plugin
-// that has an answer for `fn` has the last word: its call is not read as one with `args`.
+// that has an answer for `fn` gives it before all else, and it is the last word: that call
+// is not read as one with `args`.
 let inferPiped = (ctx: Env.Ctx, fn, inner, firstArgs, args, st: Types.St) =>
+  let? claimed = ctx->askPlugins(inner, firstArgs, None, st) in
+    switch claimed {
+      | Some((fnT, st1)) => ctx->inferCallArgs(
+          fnT,
+          args,
+          [],
+          recordNode(fn, fnT, st1),
+          exprSpan(fn)
+        )
+      | None => ctx->inferPipedCall(fn, inner, firstArgs, args, st)
+    }
+
+let inferPipedCall = (ctx: Env.Ctx, fn, inner, firstArgs, args, st: Types.St) =>
   let early = ctx->canGoFirst(args, [fn], st) in
   let? (known, st1) = early ? ctx->inferKnown(args, st) : Ok(([], st)) in
   let inOrder = () =>
-    let? (fnT, st2) = ctx->inferExpr(fn, st1) in
-      ctx->inferCallArgs(fnT, args, known, st2, exprSpan(fn)) in
+    let? (fnT, st2) = ctx->inferNormalCall(fn, inner, firstArgs, st1) in
+      ctx->inferCallArgs(
+        fnT,
+        args,
+        known,
+        recordNode(fn, fnT, st2),
+        exprSpan(fn)
+      ) in
     switch inOrder() {
       | Err(err) => let? (found, st2) = early
           ? Ok((known, st1))
-          : ctx->inferKnownAfter(args, st, err) in
+          : ctx->inferKnownAfter(args, firstArgs, st, err) in
         let isLooseArg = t =>
           t |> Option.exists(ty => isLoose(zonk(ty, st2))) in
           !Array.some(isLooseArg, found)
             ? Err(err)
-            : let? claimed = ctx->askPlugins(inner, firstArgs, None, st2) in
-              switch claimed {
-                | Some(_) => Err(err)
-                | None => let? (innerT, st3) = ctx->inferExpr(inner, st2) in
-                  let? (firstKnown, st4) = ctx->inferKnown(firstArgs, st3) in
-                  let? (ret, st5) = ctx->inferLambdasLast(
-                    innerT,
-                    firstArgs ++ args,
-                    firstKnown ++ found,
-                    st4,
-                    err
-                  ) in
-                  let (_, partT) = takeArrows(
-                    innerT,
-                    Array.length(firstArgs)
-                  ) in
-                    Ok((ret, recordNode(fn, partT, st5)))
-              }
+            : let? (innerT, st3) = ctx->inferExpr(inner, st2) in
+            let? (firstKnown, st4) = ctx->inferKnown(firstArgs, st3) in
+            let? (ret, st5) = ctx->inferLambdasLast(
+              innerT,
+              firstArgs ++ args,
+              firstKnown ++ found,
+              st4,
+              err
+            ) in
+            let (_, partT) = takeArrows(innerT, Array.length(firstArgs)) in
+              Ok((ret, recordNode(fn, partT, st5)))
       | done => done
     }
 

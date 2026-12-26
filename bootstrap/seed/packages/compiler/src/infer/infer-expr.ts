@@ -36,7 +36,6 @@ import {
   _Array_dedupeBy,
   _Array_every,
   _Array_find,
-  _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Array_reverse,
@@ -677,7 +676,7 @@ const inferLambdasLast = (
       )
     : (Err(err) as Result<[Ty, St], IErr>);
 };
-const usesOpen = (ctx: Ctx, exprs: Expr[], st: St): boolean => {
+const usesOpen = (ctx: Ctx, e: Expr, st: St): boolean => {
   const isOpen: (a: [string, SpanAt]) => boolean = ([name, ,]) => {
     const $match = _Map_get(name, ctx.env);
     switch ($match._tag) {
@@ -694,19 +693,26 @@ const usesOpen = (ctx: Ctx, exprs: Expr[], st: St): boolean => {
       }
     }
   };
-  return _Array_some(
-    isOpen,
-    _Array_flatMap((e: Expr) => freeRefs(e, _Set_fromArray([] as string[])), exprs),
-  );
+  return _Array_some(isOpen, freeRefs(e, _Set_fromArray([] as string[])));
 };
-const canGoFirst = (ctx: Ctx, args: Expr[], exprs: Expr[], st: St): boolean =>
-  !usesOpen(ctx, args, st) || !usesOpen(ctx, exprs, st);
+const canGoFirst = (ctx: Ctx, plain: Expr[], rest: Expr[], st: St): boolean => {
+  const isOpen: (a: Expr) => boolean = (e: Expr) => usesOpen(ctx, e, st);
+  const open: number = length(filter(isOpen, plain));
+  return (open === 0 || open === 1) && !_Array_some(isOpen, rest);
+};
+const isInLambda = (e: IErr, args: Expr[]): boolean =>
+  _Array_some((a: Expr) => {
+    const sp: SpanAt = exprSpan(a);
+    return isLambda(a) && sp.start <= e.start && e.end <= sp.end;
+  }, args);
 const inferKnownAfter = (
   ctx: Ctx,
   args: Expr[],
+  lambdas: Expr[],
   st: St,
   err: IErr,
-): Result<[Option<Ty>[], St], IErr> => _Result_mapErr((_: IErr) => err, inferKnown(ctx, args, st));
+): Result<[Option<Ty>[], St], IErr> =>
+  _Result_mapErr((e: IErr) => (isInLambda(err, lambdas) ? e : err), inferKnown(ctx, args, st));
 const inferWithLambda = (
   ctx: Ctx,
   fn: Expr,
@@ -727,7 +733,7 @@ const inferWithLambda = (
             ([found, st2]) => inferLambdasLast(ctx, fnT, args, found, st2, err),
             early
               ? (Ok(_tuple(known, st1)) as Result<[Option<Ty>[], St], IErr>)
-              : inferKnownAfter(ctx, args, st, err),
+              : inferKnownAfter(ctx, args, args, st, err),
           );
         }
         default: {
@@ -769,6 +775,37 @@ const inferPiped = (
   firstArgs: Expr[],
   args: Expr[],
   st: St,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    (claimed: Option<[Ty, St]>) => {
+      const $match = claimed;
+      if ($match._tag === "Some") {
+        const {
+          value: [fnT, st1],
+        } = $match as Extract<Option<[Ty, St]>, { _tag: "Some" }>;
+        return inferCallArgs(
+          ctx,
+          fnT,
+          args,
+          [] as Option<Ty>[],
+          recordNode(fn, fnT, st1),
+          exprSpan(fn),
+        );
+      }
+      if ($match._tag === "None") {
+        return inferPipedCall(ctx, fn, inner, firstArgs, args, st);
+      }
+      throw new Error("non-exhaustive match");
+    },
+    askPlugins(ctx, inner, firstArgs, None as Option<string>, st),
+  );
+const inferPipedCall = (
+  ctx: Ctx,
+  fn: Expr,
+  inner: Expr,
+  firstArgs: Expr[],
+  args: Expr[],
+  st: St,
 ): Result<[Ty, St], IErr> => {
   const early: boolean = canGoFirst(ctx, args, [fn], st);
   return _Result_flatMap(
@@ -784,48 +821,32 @@ const inferPiped = (
                   !_Array_some(isLooseArg, found)
                     ? (Err(err) as Result<[Ty, St], IErr>)
                     : _Result_flatMap(
-                        (claimed: Option<[Ty, St]>) => {
-                          const $match$ = claimed;
-                          switch ($match$._tag) {
-                            case "Some": {
-                              return Err(err) as Result<[Ty, St], IErr>;
-                            }
-                            case "None": {
-                              return _Result_flatMap(
-                                ([innerT, st3]) =>
-                                  _Result_flatMap(
-                                    ([firstKnown, st4]) =>
-                                      _Result_flatMap(
-                                        ([ret, st5]) =>
-                                          (([, partT]: [Ty[], Ty]) =>
-                                            Ok(_tuple(ret, recordNode(fn, partT, st5))) as Result<
-                                              [Ty, St],
-                                              IErr
-                                            >)(takeArrows(innerT, length(firstArgs))),
-                                        inferLambdasLast(
-                                          ctx,
-                                          innerT,
-                                          concat(firstArgs, args),
-                                          concat(firstKnown, found),
-                                          st4,
-                                          err,
-                                        ),
-                                      ),
-                                    inferKnown(ctx, firstArgs, st3),
-                                  ),
-                                inferExpr$(ctx, inner, st2),
-                              );
-                            }
-                            default: {
-                              throw new Error("non-exhaustive match");
-                            }
-                          }
-                        },
-                        askPlugins(ctx, inner, firstArgs, None as Option<string>, st2),
+                        ([innerT, st3]) =>
+                          _Result_flatMap(
+                            ([firstKnown, st4]) =>
+                              _Result_flatMap(
+                                ([ret, st5]) =>
+                                  (([, partT]: [Ty[], Ty]) =>
+                                    Ok(_tuple(ret, recordNode(fn, partT, st5))) as Result<
+                                      [Ty, St],
+                                      IErr
+                                    >)(takeArrows(innerT, length(firstArgs))),
+                                inferLambdasLast(
+                                  ctx,
+                                  innerT,
+                                  concat(firstArgs, args),
+                                  concat(firstKnown, found),
+                                  st4,
+                                  err,
+                                ),
+                              ),
+                            inferKnown(ctx, firstArgs, st3),
+                          ),
+                        inferExpr$(ctx, inner, st2),
                       ))((t: Option<Ty>) => _Option_exists((ty: Ty) => isLoose(zonk(ty, st2)), t)),
               early
                 ? (Ok(_tuple(known, st1)) as Result<[Option<Ty>[], St], IErr>)
-                : inferKnownAfter(ctx, args, st, err),
+                : inferKnownAfter(ctx, args, firstArgs, st, err),
             );
           }
           default: {
@@ -835,8 +856,9 @@ const inferPiped = (
         }
       })(() =>
         _Result_flatMap(
-          ([fnT, st2]) => inferCallArgs(ctx, fnT, args, known, st2, exprSpan(fn)),
-          inferExpr$(ctx, fn, st1),
+          ([fnT, st2]) =>
+            inferCallArgs(ctx, fnT, args, known, recordNode(fn, fnT, st2), exprSpan(fn)),
+          inferNormalCall(ctx, fn, inner, firstArgs, st1),
         ),
       ),
     early
