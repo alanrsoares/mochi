@@ -19,6 +19,7 @@ export const DEFAULT_TSCONFIG = {
     strict: true,
     noEmit: true,
     skipLibCheck: true,
+    allowArbitraryExtensions: true,
     moduleResolution: "bundler",
     module: "esnext",
     target: "esnext",

@@ -5,12 +5,13 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HookTok } from "../extensions/plugin";
 import type { Opts } from "../compile/compile";
 
-import type { Option, Result } from "@mochi-lang/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_append,
+  _Array_flatMap,
   _Array_get,
   _Array_sort,
   _List_concat,
@@ -27,6 +28,7 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_union,
   _Str_codeAt,
   _Str_get,
   _Str_join,
@@ -83,9 +85,9 @@ import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope";
 import { resolveImport } from "./load";
 import { mergeMap, withoutTypeImports } from "./type-module";
 import { relSpec as $relSpec } from "./host.mjs";
-const relSpec = _curry(2, $relSpec);
+const relSpec: _Curry<[a: string, b: string], string> = _curry(2, $relSpec);
 import { externDtsPath as $externDtsPath } from "./host.mjs";
-const externDtsPath = _curry(2, $externDtsPath);
+const externDtsPath: _Curry<[a: string, b: string], string> = _curry(2, $externDtsPath);
 const isIdentChar: (c: string) => boolean = (c: string) => {
   const $match = _Str_codeAt(0, c);
   switch ($match._tag) {
@@ -363,6 +365,21 @@ const groupByOwner: <A>(
       }, new Map<string, string[]>()),
     ),
 );
+const ctorNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
+  _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SType": {
+          const { ctors } = $match;
+          return map((c: Ctor) => c.name, ctors);
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
 /**
  * `import type { … }` lines for every non-local type name the EMITTED text
  * references, grouped by declaring module. Builtin variants never appear in
@@ -516,7 +533,7 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
     const lines: string[] = crossModuleTypeImports(
       body,
       m.loaded.path,
-      declaredTypeNames(stmts),
+      _Set_union(declaredTypeNames(stmts), ctorNames(stmts)),
       reduce(
         _curry(2, (acc: Map<string, string>, [name, from]: [string, string]) =>
           _Map_set(name, resolveImport(m.loaded.path, from), acc),

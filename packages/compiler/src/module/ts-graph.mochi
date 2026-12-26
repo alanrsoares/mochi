@@ -156,6 +156,16 @@ let groupByOwner = (names, ctx) =>
       #{}
     )
 
+// A constructor is a value with a name of its own, so a type of that name from another
+// module cannot come in beside it.
+let ctorNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors |> map(c => c.name)
+      | _ => []
+    })
+    |> Set.fromArray
+
 /// `import type { … }` lines for every non-local type name the EMITTED text
 /// references, grouped by declaring module. Builtin variants never appear in
 /// `typeOwner` — the emitter inlines their decls instead (ADR 0031).
@@ -231,7 +241,7 @@ let emitTs = (m, names, owners, runtimeImport, opts: Compile.Opts) =>
   let lines = crossModuleTypeImports(
     body,
     m.loaded.path,
-    declaredTypeNames(stmts),
+    Set.union(declaredTypeNames(stmts), ctorNames(stmts)),
     // A type imported by name comes from the module that the import says.
     importedTypes(stmts, m.imports.named)
       |> Array.reduce(

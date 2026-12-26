@@ -24,6 +24,7 @@ import {
 } from "./gen-opts.mochi"
 import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
 import { ctorFactoryTs } from "./ts-decls.mochi"
+import { externType } from "./ts-externs.mochi"
 
 /// The text of a type, if each variable and row tail in it has a letter here.
 let nameable = (t, env: TsTypes.TsEnv) =>
@@ -160,6 +161,8 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
                   rawReturnTs(sc, Map.get(name, writtenAt), value, recs))
             | _ => None
           }),
+      annotateExtern: Some(name =>
+        Map.get(name, env) |> Option.map(sc => externType(sc.ty))),
       annotateCtor: Some((s, c) => switch s {
         | Ast.SType(name, _, params, _, _, _, _, _, _) => Some(
             ctorFactoryTs(name, params, c, typed.aliases, recs)

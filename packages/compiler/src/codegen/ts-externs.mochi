@@ -121,6 +121,20 @@ let curriedHostType = (t, arity) =>
 let hostValueType = t =>
   tsOf(t, plainEnv(Map.fromEntries(freeVars(t, []) |> map(id => (id, "any")))))
 
+let arrowCount = t => switch t { | TyFn(_, to) => 1 + arrowCount(to) | _ => 0 }
+
+/// The type of an extern in a module, for a call with any grouping of its arguments.
+/// `_Curry` states that once, but it cannot bind type variables, so a function that
+/// has some gets an overload for each grouping.
+export let externType = t =>
+  let arity = arrowCount(t) in
+  let host = hostParts(t, arity) in
+    arity == 0
+      ? hostValueType(t)
+      : arity == 1 || host.head != ""
+      ? helperType(t, arity)
+      : "_Curry<[${Str.join(", ", host.params |> map(p => p.text))}], ${host.ret}>"
+
 /// The type of the host itself, before `try` and `nullable` change what it
 /// returns (ADR 0278).
 let rawType = (words, t, arity) => switch (t, arity) {

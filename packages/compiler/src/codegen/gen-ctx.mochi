@@ -17,6 +17,7 @@ export type GCtx = {
   ns: Map<string, Map<string, string>>,
   annotateLet: Option<string -> Ast.Expr -> Option<string>>,
   annotateRaw: Option<string -> Ast.Expr -> Option<string>>,
+  annotateExtern: Option<string -> Option<string>>,
   annotateCtor: Option<Ast.Stmt -> Hooks.CtorLike -> Option<Hooks.CtorFactoryTs>>,
   annotateParams: Option<Ast.Span -> number -> Hooks.ParamAnnots>,
   annotateEmpty: Option<Ast.Expr -> Option<string>>,

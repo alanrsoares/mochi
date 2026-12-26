@@ -577,7 +577,7 @@ const altMapsFrom: <A, B>(
               }
               case "None": {
                 return _Result_flatMap(
-                  (m) => altMapsFrom(alts, i + 1, reg, _Array_append(m, acc)),
+                  (m: Map<string, string>) => altMapsFrom(alts, i + 1, reg, _Array_append(m, acc)),
                   binderPaths(alt, "", new Map<string, string>()),
                 );
               }

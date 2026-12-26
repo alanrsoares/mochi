@@ -181,6 +181,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
   let ctx : Gen.GCtx = {
     annotateLet: opts.annotateLet,
     annotateRaw: opts.annotateRaw,
+    annotateExtern: opts.annotateExtern,
     annotateCtor: opts.annotateCtor,
     annotateParams: opts.annotateParams,
     annotateEmpty: opts.annotateEmpty,

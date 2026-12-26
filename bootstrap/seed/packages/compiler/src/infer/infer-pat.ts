@@ -151,7 +151,7 @@ const inferPatCtorArgs = (
         return _Result_flatMap(
           ([subT, subBindings, st1]) =>
             _Result_flatMap(
-              (st2) =>
+              (st2: St) =>
                 inferPatCtorArgs(
                   ctx,
                   ctor,
@@ -229,7 +229,7 @@ const inferSeqPatElems = (
     return _Result_flatMap(
       ([subT, subBindings, st1]) =>
         _Result_flatMap(
-          (st2) =>
+          (st2: St) =>
             _Result_flatMap(
               ([restBindings, st3]) =>
                 Ok(_tuple(mergeBindingMaps(restBindings, subBindings), st3)) as Result<
@@ -266,7 +266,7 @@ const inferSeqPat = (
           return _Result_flatMap(
             ([subT, subBindings, st3]) =>
               _Result_flatMap(
-                (st4) =>
+                (st4: St) =>
                   Ok(_tuple(seqT, mergeBindingMaps(bindings, subBindings), st4)) as Result<
                     [Ty, Map<string, Ty>, St],
                     IErr
@@ -487,7 +487,7 @@ const unifyOrPatBindings: <A>(
     if ($match.length >= 1) {
       const [name, ...rest] = $match;
       return _Result_flatMap(
-        (st1) => unifyOrPatBindings(ctx, rest, altBindings, bindings, st1, sp),
+        (st1: St) => unifyOrPatBindings(ctx, rest, altBindings, bindings, st1, sp),
         unifyOrPatBinding(ctx, name, altBindings, bindings, st, sp),
       );
     }
@@ -512,9 +512,9 @@ const inferOrPatAlts = (
       return _Result_flatMap(
         ([altT, altBindings, st1]) =>
           _Result_flatMap(
-            (st2) =>
+            (st2: St) =>
               _Result_flatMap(
-                (st3) => inferOrPatAlts(ctx, alts, i + 1, t, bindings, st3),
+                (st3: St) => inferOrPatAlts(ctx, alts, i + 1, t, bindings, st3),
                 unifyOrPatBindings(
                   ctx,
                   _Map_keys(altBindings),
@@ -552,7 +552,7 @@ const inferOrPat = (
     return _Result_flatMap(
       ([t, bindings, st1]) =>
         _Result_flatMap(
-          (st2) => Ok(_tuple(t, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
+          (st2: St) => Ok(_tuple(t, bindings, st2)) as Result<[Ty, Map<string, Ty>, St], IErr>,
           inferOrPatAlts(ctx, rest, 0, t, bindings, st1),
         ),
       inferPat$(ctx, first, st),

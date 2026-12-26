@@ -73,7 +73,7 @@ import * as Errors from "../infer/infer-err";
 const noSuggestions: Suggestion[] = [] as Suggestion[];
 import { readFile } from "./host.mjs";
 import { resolveImport as $hostResolve } from "./host.mjs";
-const hostResolve = _curry(2, $hostResolve);
+const hostResolve: _Curry<[a: string, b: string], string> = _curry(2, $hostResolve);
 import { absPath as hostAbsPath } from "./host.mjs";
 const resolveImport$ = (importer: string, from: string): string => hostResolve(importer, from);
 /**
@@ -211,9 +211,9 @@ const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Ac
     case "Ok": {
       const { value: src } = $match$;
       return _Result_flatMap(
-        (stmts) =>
+        (stmts: Stmt[]) =>
           _Result_flatMap(
-            (deps) =>
+            (deps: Acc) =>
               Ok({
                 state: _Map_set(path, "done", deps.state),
                 order: _Array_append({ path: path, src: src, stmts: stmts }, deps.order),
@@ -243,7 +243,7 @@ const visitAll = (
   }
   if ($match.length >= 1) {
     const [path, ...rest] = $match;
-    return _Result_flatMap((next) => visitAll(rest, next, plugins), visit(path, acc, plugins));
+    return _Result_flatMap((next: Acc) => visitAll(rest, next, plugins), visit(path, acc, plugins));
   }
   throw new Error("non-exhaustive match");
 };

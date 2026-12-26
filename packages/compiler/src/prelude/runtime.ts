@@ -43,7 +43,8 @@ export const _Option_match: <A, L, R>(
  * skip a leading argument by passing `undefined` and have `_curry` bind it; and
  * not `[]`, which widens every partial-application result to a union tsc cannot
  * resolve. Both conditionals are wrapped in tuples so a `T` inferred as a union
- * of prefixes does not distribute and leave the result unresolved.
+ * of prefixes does not distribute and leave the result unresolved. The last
+ * argument takes a plain function, so tsc can infer from it as a callback.
  */
 export type _CurryPre<A extends unknown[]> = A extends [infer H, ...infer R]
   ? [H] | [H, ..._CurryPre<R>]
@@ -54,9 +55,11 @@ export type _CurryDrop<A extends unknown[], T extends unknown[]> = T extends [un
   : A;
 export type _Curry<A extends unknown[], R> = [A] extends [[]]
   ? R
-  : <T extends _CurryPre<A>>(
-      ...args: T
-    ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
+  : A extends [unknown]
+    ? (...args: A) => R
+    : <T extends _CurryPre<A>>(
+        ...args: T
+      ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
 
 export const _list = <T>(g: () => Iterator<T>): Iterable<T> => ({ [Symbol.iterator]: g });
 export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[]) => any) => {

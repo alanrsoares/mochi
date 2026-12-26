@@ -406,11 +406,9 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // infers `p`'s type from `v` in the all-at-once overload; the curried split
     // leaves `p` unconstrained. Equivalent under `_curry`.
     let rt = bindRuntime(monad) in
-    // A written type can add an optional field that the payload does not have, so
-    // the callback keeps it (ADR 0301).
-    let ann = Option.isSome(annotOf(param))
-      ? hook1(ctx.annotateBind, paramSpan)
-      : None in
+    // tsc does not always find the type of the payload, and a written type can add an
+    // optional field that the payload does not have (ADR 0301).
+    let ann = hook1(ctx.annotateBind, paramSpan) in
     let f = "(${suffixOr(genParam(param), ann)}) => ${ctx->genLetBody(body)}" in
     let v = ctx->genExpr(value) in
       switch ctx->bindTwin(monad) {

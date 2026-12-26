@@ -202,7 +202,23 @@ const inferGraphTypesFromWith$ = (
   opts: Opts,
 ): Result<InferGraphState, MErr> =>
   _Result_flatMap(
-    (typed) =>
+    (typed: {
+      scope: Map<string, Published>;
+      mods: {
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      }[];
+    }) =>
       Ok(
         reduce(
           _curry(

@@ -112,7 +112,7 @@ const parseCtorField: _Curry<
 > = _curry(2, parseCtorField$);
 const parseAttr = (name: string, toks: LocTok[], pos: number): Result<[string, number], PErr> =>
   _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
         ([id, p1]) =>
           id.name !== name
@@ -121,11 +121,11 @@ const parseAttr = (name: string, toks: LocTok[], pos: number): Result<[string, n
                 PErr
               >)
             : _Result_flatMap(
-                (p2) =>
+                (p2: number) =>
                   _Result_flatMap(
                     ([lit, p3]) =>
                       _Result_flatMap(
-                        (p4) => Ok(_tuple(lit, p4)) as Result<[string, number], PErr>,
+                        (p4: number) => Ok(_tuple(lit, p4)) as Result<[string, number], PErr>,
                         expectTok(TRparen as Tok, toks, p3),
                       ),
                     expectStr(toks, p2),
@@ -246,13 +246,13 @@ const startsTypeSynonym: (t: Tok) => boolean = (t: Tok) => {
 };
 const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, number], PErr> =>
   _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
         ([nm, p1]) =>
           _Result_flatMap(
             ([params, p2]) =>
               _Result_flatMap(
-                (p3) =>
+                (p3: number) =>
                   ((
                     decl: (
                       a: Ctor[],
@@ -462,7 +462,7 @@ const parseHostWords = (
 };
 const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, number], PErr> =>
   _Result_flatMap(
-    (p) =>
+    (p: number) =>
       tokAt(toks, p).tok._tag === "TType"
         ? _Result_flatMap(
             ([nm, p1]) =>
@@ -493,17 +493,17 @@ const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt,
               _Result_flatMap(
                 ([params, p2]) =>
                   _Result_flatMap(
-                    (p3) =>
+                    (p3: number) =>
                       _Result_flatMap(
                         ([te, p4]) =>
                           _Result_flatMap(
-                            (p5) =>
+                            (p5: number) =>
                               _Result_flatMap(
                                 ([words, hostPos]) =>
                                   _Result_flatMap(
                                     ([host, imported, p6]) =>
                                       _Result_flatMap(
-                                        (_ok) =>
+                                        (_ok: undefined) =>
                                           Ok(
                                             _tuple(
                                               Ast.SExtern(
@@ -550,7 +550,7 @@ const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt,
 const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) => {
+    (p: number) => {
       const $match = tokAt(toks, p).tok;
       switch ($match._tag) {
         case "TStr": {
@@ -561,7 +561,7 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
         }
         case "TStar": {
           return _Result_flatMap(
-            (p1) =>
+            (p1: number) =>
               _Result_flatMap(
                 ([alias, p2]) =>
                   _Result_flatMap(
@@ -579,7 +579,7 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
         }
         default: {
           return _Result_flatMap(
-            (p1) =>
+            (p1: number) =>
               _Result_flatMap(
                 ([names, p2]) =>
                   _Result_flatMap(
@@ -615,7 +615,7 @@ const importedName: _Curry<[toks: LocTok[], pos: number], Result<[Name, number],
     ),
 );
 const parseFrom = (toks: LocTok[], pos: number): Result<[string, number], PErr> =>
-  _Result_flatMap((p) => expectStr(toks, p), expectWord("from", "in import", toks, pos));
+  _Result_flatMap((p: number) => expectStr(toks, p), expectWord("from", "in import", toks, pos));
 const parseRecordDestructure = (
   toks: LocTok[],
   head: DeclHead,
@@ -629,11 +629,11 @@ const parseRecordDestructure = (
 ): Result<[Stmt[], number, number], PErr> => {
   const openSp: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
-    (p) =>
+    (p: number) =>
       _Result_flatMap(
         ([fields, p1]) =>
           _Result_flatMap(
-            (p2) =>
+            (p2: number) =>
               _Result_flatMap(
                 ([value, p3]) =>
                   ((tmpName: string) =>
@@ -691,7 +691,7 @@ const parseLet = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Stmt[], number, number], PErr> =>
   _Result_flatMap(
-    (p) =>
+    (p: number) =>
       tokAt(toks, p).tok._tag === "TLbrace"
         ? parseRecordDestructure(toks, head, p, tmp, hooks)
         : _Result_flatMap(
@@ -699,7 +699,7 @@ const parseLet = (
               _Result_flatMap(
                 ([annot, p2]) =>
                   _Result_flatMap(
-                    (p3) =>
+                    (p3: number) =>
                       _Result_flatMap(
                         ([value, p4]) =>
                           Ok(

@@ -495,7 +495,7 @@ const unifyPatch: <A, B, C>(
         case "Some": {
           const { value: field } = $match$;
           return _Result_flatMap(
-            (st1) => unifyPatch(api, rest, state, span, st1),
+            (st1: B) => unifyPatch(api, rest, state, span, st1),
             api.unify(t, field, st, span),
           );
         }
@@ -531,9 +531,9 @@ const inferReducer: <A, B>(
       ([t, st1]) =>
         (([out, st2]: [Ty, St]) =>
           _Result_flatMap(
-            (st3) =>
+            (st3: St) =>
               _Result_flatMap(
-                (st4) => Ok(_tuple(zonk(t, st4), st4)) as Result<[Ty, St], IErr>,
+                (st4: St) => Ok(_tuple(zonk(t, st4), st4)) as Result<[Ty, St], IErr>,
                 ((_v) =>
                   _v[0]._tag === "Some" &&
                   _v[0].value._tag === "TyRecord" &&
@@ -656,7 +656,7 @@ const inferReaction: <A, B, C, D>(
         [Option<string>, Expr[]][1],
       ];
       return _Result_flatMap(
-        (st1) =>
+        (st1: { next: number } & C) =>
           (([payload, st2]: [Ty, { next: number } & C]) =>
             expect(api, run, tArrow(payload, tArrow(ctx, tEmit)), st2))(
             payloadFor(name, reducers, st1),
@@ -671,7 +671,8 @@ const inferReaction: <A, B, C, D>(
       ];
       const [watched, st1] = freshVar(st);
       return _Result_flatMap(
-        (st2) => expect(api, run, tArrow(watched, tArrow(watched, tArrow(ctx, tEmit))), st2),
+        (st2: { next: number } & C) =>
+          expect(api, run, tArrow(watched, tArrow(watched, tArrow(ctx, tEmit))), st2),
         expect(api, select, tArrow(signals, watched), st1),
       );
     }
@@ -681,7 +682,7 @@ const inferReaction: <A, B, C, D>(
         [Option<string>, Expr[]][1],
       ];
       return _Result_flatMap(
-        (st1) => expect(api, run, tArrow(ctx, tEmit), st1),
+        (st1: { next: number } & C) => expect(api, run, tArrow(ctx, tEmit), st1),
         expect(api, pred, tArrow(signals, tBool), st),
       );
     }
@@ -728,7 +729,7 @@ const inferReactions: <A, B, C, D>(
     if ($match.length >= 1) {
       const [site, ...rest] = $match;
       return _Result_flatMap(
-        (st1) => inferReactions(api, rest, signals, reducers, ctx, st1),
+        (st1: { next: number } & C) => inferReactions(api, rest, signals, reducers, ctx, st1),
         inferReaction(api, site, signals, reducers, ctx, st),
       );
     }
@@ -813,7 +814,7 @@ const inferDerive: <A, B, C>(
           ([t, st1]) =>
             (([out, st2]: [Ty, { next: number } & B]) =>
               _Result_flatMap(
-                (st3) =>
+                (st3: St) =>
                   Ok(_tuple([_tuple("derive", zonk(t, st3))], st3)) as Result<
                     [[string, Ty][], St],
                     A
@@ -869,7 +870,7 @@ const inferEffects: <A, B, C, D>(
           ]),
         );
         return _Result_flatMap(
-          (st1) =>
+          (st1: { next: number } & C) =>
             (([fx, st2]: [Ty, { next: number } & C]) =>
               Ok(
                 _tuple([_tuple("effects", tArrow(fx, tArray(tCon("Reaction", [] as Ty[]))))], st2),
@@ -1125,7 +1126,7 @@ const inferUseSelect: <A, B>(
       ([t, st1]) =>
         (([result, st2]: [Ty, St]) =>
           _Result_flatMap(
-            (st3) =>
+            (st3: St) =>
               _Result_flatMap(
                 ([, st4]) => Ok(_tuple(result, st4)) as Result<[Ty, St], A>,
                 inferAll(api, rest, st3),
@@ -1161,7 +1162,7 @@ const inferUseSelectWith: <A, B>(
     _Result_flatMap(
       ([result, st1]) =>
         _Result_flatMap(
-          (st2) =>
+          (st2: St) =>
             _Result_flatMap(
               ([, st3]) => Ok(_tuple(result, st3)) as Result<[Ty, St], A>,
               inferAll(api, rest, st2),
@@ -1196,12 +1197,12 @@ const inferUseWatch: <A, B>(
       ([t, st1]) =>
         (([watched, st2]: [Ty, St]) =>
           _Result_flatMap(
-            (st3) =>
+            (st3: St) =>
               _Result_flatMap(
                 ([runT, st4]) =>
                   (([out, st5]: [Ty, St]) =>
                     _Result_flatMap(
-                      (st6) => Ok(_tuple(tUnit, st6)) as Result<[Ty, St], A>,
+                      (st6: St) => Ok(_tuple(tUnit, st6)) as Result<[Ty, St], A>,
                       api.unify(runT, tArrow(watched, out), st5, exprSpan(run)),
                     ))(freshVar(st4)),
                 api.inferExpr(run, st3),
@@ -1273,7 +1274,7 @@ const inferIntent: <A, B, C, D>(
       return _Result_flatMap(
         ([ts, st1]) =>
           _Result_flatMap(
-            (st2) =>
+            (st2: { next: number } & C) =>
               (([out, st3]: [Ty, { next: number } & C]) =>
                 _Result_map(
                   (st4: { next: number } & C) =>

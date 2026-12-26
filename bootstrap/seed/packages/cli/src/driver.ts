@@ -1,9 +1,10 @@
+import type { LocTok } from "../../compiler/src/lexer/lexer";
 import type { HookErr } from "../../compiler/src/extensions/plugin";
 import type { MErr } from "../../compiler/src/module/load";
 
 export type Diag = { message: string; start: number; end: number };
 
-import type { Option, Result } from "@mochi-lang/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
@@ -37,14 +38,17 @@ import { buildModules, buildModulesTs } from "../../compiler/src/module/module";
 
 import { readFile } from "../../compiler/src/module/host.mjs";
 import { writeFile as $writeFile } from "../../compiler/src/module/host.mjs";
-const writeFile = _curry(2, $writeFile);
+const writeFile: _Curry<[a: string, b: string], Result<string, string>> = _curry(2, $writeFile);
 import { argv } from "../../compiler/src/module/host.mjs";
 import { isCliEntry } from "../../compiler/src/module/host.mjs";
 import { print } from "../../compiler/src/module/host.mjs";
 import { emit } from "../../compiler/src/module/host.mjs";
 import { die } from "../../compiler/src/module/host.mjs";
 import { formatError as $formatError } from "../../compiler/src/module/host.mjs";
-const formatError = _curry(3, $formatError);
+const formatError: _Curry<
+  [a: string, b: string, c: { message: string; start: number; end: number }],
+  string
+> = _curry(3, $formatError);
 const formatErrors: <A>(
   path: string,
   src: string,
@@ -112,17 +116,18 @@ const dtsOutPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.d.mochi.ts`;
 export const formatSrc: (src: string) => Result<string, HookErr> = (src: string) =>
   _Result_flatMap(
-    (toks) => Ok(formatProgram(parseRecovering(toks, None).stmts, src)) as Result<string, HookErr>,
+    (toks: LocTok[]) =>
+      Ok(formatProgram(parseRecovering(toks, None).stmts, src)) as Result<string, HookErr>,
     lex(src),
   );
 const fmtText: (path: string) => Result<string, string> = (path: string) =>
   _Result_flatMap(
-    (src) => _Result_mapErr((e: HookErr) => formatError(path, src, e), formatSrc(src)),
+    (src: string) => _Result_mapErr((e: HookErr) => formatError(path, src, e), formatSrc(src)),
     readFile(path),
   );
 const fmtOne = (path: string, write: boolean): Result<string, string> =>
   _Result_flatMap(
-    (out) =>
+    (out: string) =>
       write
         ? _Result_map((p: string) => print(`wrote ${p}`), writeFile(path, out))
         : (Ok(emit(out)) as Result<string, string>),
@@ -130,27 +135,27 @@ const fmtOne = (path: string, write: boolean): Result<string, string> =>
   );
 export const buildOne: (path: string) => Result<string, string> = (path: string) =>
   _Result_flatMap(
-    (src) =>
+    (src: string) =>
       _Result_flatMap(
-        (js) => writeFile(outPath(path), js),
+        (js: string) => writeFile(outPath(path), js),
         _Result_mapErr((es: MErr[]) => formatErrors(path, src, es), compile(src)),
       ),
     readFile(path),
   );
 const buildOneTs = (path: string, runtimeImport: string): Result<string, string> =>
   _Result_flatMap(
-    (src) =>
+    (src: string) =>
       _Result_flatMap(
-        (ts) => writeFile(tsOutPath(path), ts),
+        (ts: string) => writeFile(tsOutPath(path), ts),
         _Result_mapErr((es: MErr[]) => formatErrors(path, src, es), compileTs(src, runtimeImport)),
       ),
     readFile(path),
   );
 const buildOneDts = (path: string, runtimeImport: string): Result<string, string> =>
   _Result_flatMap(
-    (src) =>
+    (src: string) =>
       _Result_flatMap(
-        (dts) => writeFile(dtsOutPath(path), dts),
+        (dts: string) => writeFile(dtsOutPath(path), dts),
         _Result_mapErr(
           (es: MErr[]) => formatErrors(path, src, es),
           emitDtsText(src, runtimeImport),
