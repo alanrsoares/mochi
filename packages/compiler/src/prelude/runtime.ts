@@ -86,7 +86,10 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
     // partial below: it is never a partial.
     if (a.length === 0) return c(undefined);
     if (a.length < n) return (...b: any[]) => c(...a, ...(b.length === 0 ? [undefined] : b));
-    return a.slice(n).reduce((g: any, x: any) => g(x), apply(a.slice(0, n)));
+    // A host can give a callback more arguments than its type says (ADR 0305).
+    return a
+      .slice(n)
+      .reduce((g: any, x: any) => (typeof g === "function" ? g(x) : g), apply(a.slice(0, n)));
   }
   // Arity 1 wraps a function whose result is a function (ADR 0200).
   if (n === 1) return (...a: any[]): any => (a.length <= 1 ? f(a[0]) : c(...a));

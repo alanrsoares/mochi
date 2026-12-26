@@ -27,6 +27,9 @@ A JS host leaves out arguments often, and TypeScript permits it.
   goes through the runtime helper `_host(n, f)`. The same function gives the same result, so
   `removeEventListener` finds it.
 - WebAssembly does the same through the import `mochi:host.hostFn`.
+- A callback of one parameter goes to the host as it is. If it is a partial call, such as `add(1)`,
+  `_curry` drops each argument after the last parameter, when the result is not a function
+  (2026-12-26). Before that, `items->map(add(1))` through an extern stopped with a `TypeError`.
 - A `()` in the callback's type ends its first call, as in ADR 0267.
 - A `curried` extern keeps the curried form of its callbacks too.
 

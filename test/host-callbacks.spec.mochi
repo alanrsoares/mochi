@@ -73,3 +73,15 @@ test("a host gives more arguments, or fewer", () => {
 
 test("the callback has the number of parameters that the type has", () =>
   assertEq(lengthOf((a, _) => a), 2))
+
+extern mapHost : [number] -> (number -> number) -> [number] = send "map"
+extern flatMapHost : [number] -> (number -> [number]) -> [number] = send "flatMap"
+
+test("a partial call takes one argument, and drops the others of the host", () => {
+  let add = (a: number, b: number) => a + b;
+  let add3 = (a: number, b: number, c: number) => a + b + c;
+  let pair = (a: number, b: number) => [a, b];
+  assertEq([11, 12], [1, 2]->mapHost(add(10)));
+  assertEq([12, 13], [1, 2]->mapHost(add3(1, 10)));
+  assertEq([0, 1, 0, 2], [1, 2]->flatMapHost(pair(0)))
+})
