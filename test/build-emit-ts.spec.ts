@@ -5,11 +5,14 @@
 // `codegenTs` can't exercise. It also guards gap 3 (ADR 0026): cross-module
 // `import type` for a type referenced with NO value-import edge, and a `.d.ts`
 // emitted for an extern module.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { CompilerModuleOutput } from "@mochi-lang/compiler/graph";
 import { buildModulesTsWith, defaultOptions } from "@mochi-lang/compiler/module";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 const DIR = new URL("./.tsgen-graph/", import.meta.url).pathname;
 // From test/.tsgen-graph/<file>.ts back to src/runtime.

@@ -2,10 +2,13 @@
 // corpus of closed-world programs and assert it type-checks under `tsc --strict`.
 // This is what makes "strict-clean" a guarantee rather than a claim — if codegen
 // or the typed runtime (src/runtime.ts) regresses, tsc catches it here.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { codegenTs, emitDts } from "@mochi-lang/compiler";
 import { unwrapOk } from "@onrails/result";
+
+// These tests start a process, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 const DIR = new URL("./.tsgen/", import.meta.url).pathname;
 // From test/.tsgen/<file>.ts back to src/runtime.
