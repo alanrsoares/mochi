@@ -74,8 +74,8 @@ let cueOfSpirit = (spirit, before) =>
     ? Some(Fading)
     : None
 
-/// The rules of the store. A test makes its own store of them.
-export let gameOf = (best: number, garden: number, page: Page) =>
+/// The rules of the store, which starts with `state`. A test makes its own store of them.
+export let gameOf = (state: State, page: Page) =>
   let play = cue => {
     Option.mapOr((), page.play, cue);
     []
@@ -83,7 +83,7 @@ export let gameOf = (best: number, garden: number, page: Page) =>
     defineContainer(
       "mochi-snake",
       {
-        state: initGame(best, garden),
+        state,
         actions: on =>
           {
             turn: on((s, to) => turn(s, to)),
@@ -131,8 +131,5 @@ export let gameOf = (best: number, garden: number, page: Page) =>
       }
     )
 
-export let createGame = (best: number, garden: number, page: Page) =>
-  createContainer(
-    gameOf(best, garden, page),
-    { interpreters: defaultInterpreters }
-  )
+export let createGame = (state: State, page: Page) =>
+  createContainer(gameOf(state, page), { interpreters: defaultInterpreters })

@@ -1,0 +1,39 @@
+/// New code in a page that runs. In dev, `@mochi-lang/vite-plugin` runs the module that imports
+/// `live` again after each change of its code. So the page need not start from the beginning.
+import { Cell, cell, write } from "./cell.mochi"
+
+/// A page that runs. `state` gives all that the next code must keep, and it has only data: a
+/// function in it would be old code. `stops` are the cleanups of the listeners, the timers and
+/// the frames.
+export type Live<S> = { state: () -> S, stops: [() -> ()] }
+
+/// A `Live` of a type that only the page knows.
+extern type Running
+extern hide<S> : Live<S> -> Running = global "Object"
+extern reveal<S> : Option<Running> -> Option<Live<S>> = global "Object"
+extern logError<E> : E -> () = global "console" "error"
+
+// The new code imports the same module, so it finds the page of the old code here.
+let running : Cell<Option<Running>> = cell(None)
+
+/// Starts the page of this document. `start` gets the state of the code that runs now, or None
+/// at the first start. When it gives an error, the old code goes on and the console has the
+/// error. The result is an error only when no code runs.
+///
+/// The plugin loads the document again when the type of the state is a new one. The page is a
+/// module in JavaScript, and it can load its rules as WebAssembly.
+export let live : (Option<s> -> Result<Live<s>, e>) -> Result<(), e> = start =>
+  let old : Option<Live<s>> = reveal(running.value) in
+    switch (start(old |> Option.map(page => page.state())), old) {
+      | (Ok(page), _) => do {
+          old
+            |> Option.mapOr((), o => o.stops |> Array.forEach(stop => stop()));
+          write(running, Some(hide(page)));
+          Ok(())
+        }
+      | (Err(e), Some(_)) => do {
+          logError(e);
+          Ok(())
+        }
+      | (Err(e), None) => Err(e)
+    }

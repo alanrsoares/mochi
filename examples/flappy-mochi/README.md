@@ -8,6 +8,9 @@ the GPU calls as JavaScript. Play it in the
 bun run example:flappy
 ```
 
+A change to the rules, the scene or a shader shows in the game that runs, and the game keeps its
+state (ADR 0320). Another type of the state starts it from the beginning.
+
 | File | Purpose |
 |---|---|
 | `src/rules.mochi` | The rules: pure functions from one game state to the next |

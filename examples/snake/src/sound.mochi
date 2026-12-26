@@ -119,9 +119,9 @@ let musicFile = "./music.m4a"
 let musicLoop = { from: 0.5, to: 129, fade: 4, volume: 0.22 }
 
 /// Plays the cues of a game, and the music from the first key on. `wake` belongs in the listener of a key or a touch, because a
-/// browser starts the sound only there.
-export let speaker = () => {
-  let audio = cell(None);
+/// browser starts the sound only there. `before` is the sound that is open already, with its music.
+export let speaker = (before: Option<Audio.Audio>) => {
+  let audio = cell(before);
   let isOn = cell(true);
   let withAudio = run => Option.mapOr((), run, audio.value);
   let setVolume = () =>
@@ -135,8 +135,9 @@ export let speaker = () => {
       )
     );
   {
+    audio: () => audio.value,
     wake: () => {
-      audio.value == None
+      Option.isNone(audio.value)
         ? do {
           write(
             audio,

@@ -8,7 +8,9 @@ provides the self-hosted core's host façades and foundation (`packages/compiler
 queries; **`@mochi-lang/cli`** composes compiler + DX for the `mochi` binary; **`@mochi-lang/codemod`**
 runs parse → transform → format over `.mochi` globs; **`@mochi-lang/lsp`** is the protocol adapter;
 **`@mochi-lang/vite-plugin`** is the Vite transform; an import with `?wasm` gives the module as
-WebAssembly ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)). Core must not import DX.
+WebAssembly ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)). In dev, a page that starts with
+`live` from `@mochi-lang/web/live` keeps its state when its code changes
+([ADR 0320](adr/0320-new-code-gets-the-state-of-the-page.md)). Core must not import DX.
 
 ## CLI
 

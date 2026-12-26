@@ -1,8 +1,10 @@
 /// The page of Mochi Snake: keys, touches, sounds, the best score, and one picture for each frame.
+import { Audio } from "@mochi-lang/web/audio"
 import * as Canvas from "@mochi-lang/web/canvas"
 import { Cell, cell, change, write } from "@mochi-lang/web/cell"
 import * as Dom from "@mochi-lang/web/dom"
 import { Gamepad, gamepads } from "@mochi-lang/web/gamepad"
+import { live } from "@mochi-lang/web/live"
 import { wantsCalm } from "@mochi-lang/web/media"
 import { storedNumber, storedText, storeText } from "@mochi-lang/web/storage"
 import { everyFrame, performanceNow } from "@mochi-lang/web/time"
@@ -116,11 +118,16 @@ let pickFood = (state: State) =>
     Array.get(floor(random() * Array.length(free)), free)
       |> Option.unwrapOr((0, 0))
 
-let run = (canvas, stage) => {
-  let sound = speaker();
+/// What the next code of this page keeps (ADR 0320).
+type Kept = { game: State, clock: Clock, audio: Option<Audio> }
+
+/// Runs the game from `before`, the page of the code that ran until now, or from the beginning.
+let run = (canvas, stage, before: Option<Kept>) => {
+  let sound = speaker(before |> Option.flatMap(kept => kept.audio));
   let game = createGame(
-    readBest(),
-    newGarden(),
+    before
+      |> Option.map(kept => kept.game)
+      |> Option.unwrapOr(Rules.initGame(readBest(), newGarden())),
     {
       showScore: score => say("score", show(score)),
       showBest: best => say("best", show(best)),
@@ -135,7 +142,11 @@ let run = (canvas, stage) => {
       play: sound.play
     }
   );
-  let clock : Cell<Clock> = cell(fresh(game.getState(), performanceNow()));
+  let clock : Cell<Clock> = cell(
+    before
+      |> Option.map(kept => kept.clock)
+      |> Option.unwrapOr(fresh(game.getState(), performanceNow()))
+  );
   // A key that comes just too late for the crash must not start a new game.
   let canRestart = () =>
     game.getState().status == GameOver && clock.value.last - clock.value.end > 500;
@@ -155,7 +166,7 @@ let run = (canvas, stage) => {
       | Restart => ()
     }
   };
-  let listen = (name, run) => ignore(Dom.onEvent(Dom.document(), name, run));
+  let listen = (name, run) => Dom.onEvent(Dom.document(), name, run);
   let isSoundOn = cell(storedText(soundKey) != Ok(Some("off")));
   let turnSound = on => {
     write(isSoundOn, on);
@@ -166,62 +177,22 @@ let run = (canvas, stage) => {
     ignore(storeText(soundKey, on ? "on" : "off"))
   };
   turnSound(isSoundOn.value);
-  element("sound")
-    |> Option.mapOr((), el => {
-      ignore(Dom.onEvent(el, "pointerdown", Dom.stopEvent));
-      Dom.onClick(el, () => turnSound(!isSoundOn.value))
-    });
+  let soundStops = element("sound")
+    |> Option.mapOr([], el =>
+      [
+        Dom.onEvent(el, "pointerdown", Dom.stopEvent),
+        Dom.onEvent(el, "click", _ => turnSound(!isSoundOn.value))
+      ]);
   let pressOf = event =>
     keyOf(Dom.codeOf(event))
       |> Option.mapOr((), key => {
         Dom.preventDefault(event);
         Dom.isRepeat(event) || Dom.hasCommand(event) ? () : press(key)
       });
-  listen("keydown", event =>
-    Dom.codeOf(
-      event
-    ) == "KeyM" && !Dom.isRepeat(event) && !Dom.hasCommand(event)
-      ? turnSound(!isSoundOn.value)
-      : pressOf(event));
   // A swipe turns as soon as it is long enough, and the next turn needs no new touch. A touch
   // that does not move is a tap.
   let from : Cell<Option<(number, number)>> = cell(None);
   let isTap = cell(false);
-  listen("pointerdown", event => {
-    let p = Dom.pointerOf(event);
-    write(from, Some((p.x, p.y)));
-    write(isTap, true)
-  });
-  listen("pointerup", _ => {
-    write(from, None);
-    isTap.value ? press(Go) : ();
-    write(isTap, false)
-  });
-  listen("pointercancel", _ => {
-    write(from, None);
-    write(isTap, false)
-  });
-  listen("pointermove", event =>
-    from.value
-      |> Option.mapOr((), ((startX, startY)) => {
-        let p = Dom.pointerOf(event);
-        let x = p.x - startX;
-        let y = p.y - startY;
-        let far = max(abs(x), abs(y));
-        far > tapReach ? write(isTap, false) : ();
-        far < swipeReach
-          ? ()
-          : do {
-            write(from, Some((p.x, p.y)));
-            press(
-              Turn(abs(x) > abs(y) ? x > 0 ? Right : Left : y > 0 ? Down : Up)
-            )
-          }
-      }));
-  listen("visibilitychange", _ => {
-    game.actions.leave();
-    sound.show(Dom.isPageShown())
-  });
   let padBefore : Cell<Option<Gamepad>> = cell(None);
   // A browser has no events for a gamepad, so each frame reads it.
   let readPad = () => {
@@ -355,14 +326,65 @@ let run = (canvas, stage) => {
       Canvas.shownHeight(canvas)
     )
   };
-  ignore(everyFrame(frame))
+  {
+    state: () =>
+      { game: game.getState(), clock: clock.value, audio: sound.audio() },
+    stops: [
+      listen("keydown", event =>
+        Dom.codeOf(
+          event
+        ) == "KeyM" && !Dom.isRepeat(event) && !Dom.hasCommand(event)
+          ? turnSound(!isSoundOn.value)
+          : pressOf(event)),
+      listen("pointerdown", event => {
+        let p = Dom.pointerOf(event);
+        write(from, Some((p.x, p.y)));
+        write(isTap, true)
+      }),
+      listen("pointerup", _ => {
+        write(from, None);
+        isTap.value ? press(Go) : ();
+        write(isTap, false)
+      }),
+      listen("pointercancel", _ => {
+        write(from, None);
+        write(isTap, false)
+      }),
+      listen("pointermove", event =>
+        from.value
+          |> Option.mapOr((), ((startX, startY)) => {
+            let p = Dom.pointerOf(event);
+            let x = p.x - startX;
+            let y = p.y - startY;
+            let far = max(abs(x), abs(y));
+            far > tapReach ? write(isTap, false) : ();
+            far < swipeReach
+              ? ()
+              : do {
+                write(from, Some((p.x, p.y)));
+                press(
+                  Turn(
+                    abs(x) > abs(y) ? x > 0 ? Right : Left : y > 0 ? Down : Up
+                  )
+                )
+              }
+          })),
+      listen("visibilitychange", _ => {
+        game.actions.leave();
+        sound.show(Dom.isPageShown())
+      }),
+      ...soundStops,
+      everyFrame(frame),
+      game.destroy
+    ]
+  }
 }
 
 Canvas.canvasById("stage")
-  |> Option.mapOr((), canvas => switch createStage(canvas) {
+  |> Option.mapOr((), canvas => switch live(before => createStage(canvas) |> Result.map(stage => run(canvas, stage, before))) {
     | Err(message) => do {
         logError(message);
         mark("broken")
       }
-    | Ok(stage) => run(canvas, stage)
+    | Ok(_) => ()
   })

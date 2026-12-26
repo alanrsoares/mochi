@@ -1,6 +1,6 @@
 import { createTestStore } from "@mochi-lang/plugin-re-reduced/store"
 import { assertEq, test } from "@mochi-lang/test"
-import { Playing, Right, Up } from "./rules.mochi"
+import { initGame, Playing, Right, Up } from "./rules.mochi"
 import { gameOf } from "./store.mochi"
 
 let silent = {
@@ -13,7 +13,7 @@ let silent = {
 }
 
 test("the first turn starts the game", () => {
-  let store = createTestStore(gameOf(0, 1, silent), {});
+  let store = createTestStore(gameOf(initGame(0, 1), silent), {});
   store.actions.turn(Up);
   assertEq(Playing, store.get("status"));
   assertEq([Up], store.get("dirQueue"));
@@ -22,7 +22,7 @@ test("the first turn starts the game", () => {
 
 test("a new best goes to the storage", () => {
   let store = createTestStore(
-    gameOf(0, 1, silent),
+    gameOf(initGame(0, 1), silent),
     { init: { food: (11, 10), dir: Right, status: Playing } }
   );
   assertEq(0, Array.length(store.intents));

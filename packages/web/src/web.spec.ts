@@ -29,9 +29,14 @@ type Web = {
   cell: <A>(value: A) => Cell<A>;
   change: <A>(at: Cell<A>, next: (value: A) => A) => void;
   onEvent: (target: EventTarget, name: string, run: (event: Event) => void) => Cleanup;
+  live: <S>(start: (before: Before<S>) => Started<S>) => { _tag: string };
 };
+type Before<S> = { readonly _tag: string; readonly value?: S };
+type Started<S> =
+  | { _tag: "Ok"; value: { state: () => S; stops: readonly Cleanup[] } }
+  | { _tag: "Err"; error: string };
 
-const modules = ["dom", "clipboard", "storage", "location", "time", "canvas", "cell"].map(
+const modules = ["dom", "clipboard", "storage", "live", "location", "time", "canvas", "cell"].map(
   (name) => import(new URL(`../${name}.mochi`, import.meta.url).href),
 );
 const web: Web = Object.assign({}, ...(await Promise.all(modules)));
@@ -49,7 +54,8 @@ afterEach(() => {
   for (const restore of undo.splice(0).reverse()) restore();
 });
 
-// The exports of `page.mochi`, a program that uses every module of the package.
+// The exports of `page.mochi`, a program that uses each module of the package but `live`, which
+// is for a page in JavaScript.
 type Page = {
   taken: () => string[];
   start: (button: object) => Cleanup;
@@ -225,6 +231,22 @@ test("a copy that the browser refuses is an error value", async () => {
   put("navigator", {});
   expect((await web.copyText("c")())._tag).toBe("Err");
   expect(copied).toEqual(["a"]);
+});
+
+test("live gives the state to the new code, and an error leaves the old code on", () => {
+  const did: unknown[] = [];
+  const code = (name: string, state: number) => (before: Before<number>) => {
+    did.push([name, before.value]);
+    return { _tag: "Ok", value: { state: () => state, stops: [() => did.push(name)] } } as const;
+  };
+  const broken = () => ({ _tag: "Err", error: "no shader" }) as const;
+  // The page has no other code yet, so it must say what is wrong.
+  expect(web.live(broken)).toEqual(broken());
+  expect(did).toEqual([]);
+  expect(web.live(code("one", 1))._tag).toBe("Ok");
+  expect(web.live(broken)._tag).toBe("Ok");
+  expect(web.live(code("two", 2))._tag).toBe("Ok");
+  expect(did).toEqual([["one", undefined], ["two", 1], "one"]);
 });
 
 test("a cell keeps the newest state between events and frames", () => {

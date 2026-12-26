@@ -12,11 +12,12 @@ import {
   preventDefault,
   setTextContent
 } from "@mochi-lang/web/dom"
+import { live } from "@mochi-lang/web/live"
 import { storedNumber, storeText } from "@mochi-lang/web/storage"
 import { everyFrame, performanceNow } from "@mochi-lang/web/time"
 import { createStage } from "./stage.mochi"
 
-/// A state of the game lives in WebAssembly; the page only passes it back.
+/// The state of the rules. The page does not read it; it only gives it back.
 extern type State
 extern type Instance
 /// The exports of `game.mochi`. `draw` gives the score.
@@ -48,13 +49,17 @@ let nextPage : Game -> number -> Page -> Page = (game, time, page) =>
       : { state, due, last: time, best: max(page.best, game.draw(state)) }
   }
 
-let run = (canvas, note, game: Game) => {
+/// Runs the game from `before`, the page of the code that ran until now, or from the beginning.
+let run = (canvas, note, game: Game, before: Option<Page>) => {
   let at = cell(
-    {
-      state: game.start(clock() % 65536),
-      best: readBest(),
-      last: performanceNow(),
-      due: 0
+    switch before {
+      | Some(page) => page
+      | None => {
+          state: game.start(clock() % 65536),
+          best: readBest(),
+          last: performanceNow(),
+          due: 0
+        }
     }
   );
   let flap = event => {
@@ -67,43 +72,49 @@ let run = (canvas, note, game: Game) => {
       best > 0 ? "Best: ${show(best)}" : "Fly between the dango."
     );
   showBest(at.value.best);
-  ignore(
-    onEvent(canvas, "pointerdown", event => {
-      flap(event);
-      focusPage()
-    })
-  );
-  ignore(
-    onKeyEvent(document(), event =>
-      !isRepeat(event) && (keyOf(event) == " " || keyOf(event) == "ArrowUp")
-        ? flap(event)
-        : ())
-  );
-  ignore(
-    everyFrame(time => {
-      let best = at.value.best;
-      change(at, page => nextPage(game, time, page));
-      at.value.best > best
-        ? do {
-          ignore(storeText(bestKey, show(at.value.best)));
-          showBest(at.value.best)
-        }
-        : ()
-    })
-  )
+  {
+    state: () => at.value,
+    stops: [
+      onEvent(canvas, "pointerdown", event => {
+        flap(event);
+        focusPage()
+      }),
+      onKeyEvent(document(), event =>
+        !isRepeat(event) && (keyOf(event) == " " || keyOf(event) == "ArrowUp")
+          ? flap(event)
+          : ()),
+      everyFrame(time => {
+        let best = at.value.best;
+        change(at, page => nextPage(game, time, page));
+        at.value.best > best
+          ? do {
+            ignore(storeText(bestKey, show(at.value.best)));
+            showBest(at.value.best)
+          }
+          : ()
+      })
+    ]
+  }
 }
 
 let startOn = (canvas, note) =>
   Task.fromResult(createStage(canvas))
     |> Task.andThen(stage =>
       Task.fromPromise(() => load({ stage })) |> Task.mapErr(e => e.message))
-    |> Task.map(instance => run(canvas, note, gameOf(instance)))
-    |> Task.mapErr(message => {
-      logError(message);
-      setTextContent(
-        note,
-        "The game did not start. It needs a browser that has WebGL 2 and WebAssembly with garbage collection."
-      )
+    |> Task.match(instance =>
+      live(before =>
+        Ok(
+          run(canvas, note, gameOf(instance), before)
+        )), message => live(_ => Err(message)))
+    |> Task.map(started => switch started {
+      | Ok(_) => ()
+      | Err(message) => do {
+          logError(message);
+          setTextContent(
+            note,
+            "The game did not start. It needs a browser that has WebGL 2 and WebAssembly with garbage collection."
+          )
+        }
     })
     |> Task.run
     |> ignore

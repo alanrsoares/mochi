@@ -17,6 +17,9 @@ Everything is Mochi: the rules, the page and the WebGL 2 shaders. Play it in the
 bun run example:snake
 ```
 
+A change to the rules, the scene or a shader shows in the game that runs, and the game keeps its
+state (ADR 0320). Another type of the state starts it from the beginning.
+
 | | Turn | Start and pause |
 |---|---|---|
 | Keys | Arrow keys, or `W` `A` `S` `D` | `Space` |
