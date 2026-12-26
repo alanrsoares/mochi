@@ -341,6 +341,8 @@ What else was on the table and why not.
 | [0307](0307-a-template-hole-takes-a-string-union.md) | A template hole takes a string union | Accepted |
 | [0308](0308-a-re-reduced-store-without-preact.md) | A re-reduced store without Preact | Accepted |
 | [0309](0309-small-gaps-that-the-games-showed.md) | Small gaps that the games showed | Accepted |
+||||||| parent of 99888f37 (feat(bun): bind a server, SQLite and sockets)
+| [0310](0310-bindings-for-a-server-and-a-database.md) | Bindings for a server and a database | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

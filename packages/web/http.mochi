@@ -1,0 +1,62 @@
+/// HTTP requests, with the `fetch` of the browser or of Bun.
+
+extern type Response
+extern type Headers
+extern type Init
+
+/// A request. The method is `GET` when there is none. A header is its name and its value.
+export type Ask = {
+  url: string,
+  method?: string,
+  headers?: [(string, string)],
+  body?: string
+}
+
+/// What the server answered. `header` takes a name in any case.
+export type Answer = {
+  status: number,
+  header: string -> Option<string>,
+  body: string
+}
+
+// The second argument of `fetch`. A field that is not set has its default.
+extern init : () -> Init = new "Object"
+extern setMethod : Init -> string -> () = set "method"
+extern setHeaders : Init -> Headers -> () = set "headers"
+extern setBody : Init -> string -> () = set "body"
+extern noHeaders : () -> Headers = new "Headers"
+extern addHeader : Headers -> string -> string -> () = send "append"
+extern fetch : string -> Init -> Promise<Response> = global "fetch"
+extern statusOf : Response -> number = get "status"
+extern headersOf : Response -> Headers = get "headers"
+extern headerOf : Headers -> string -> Option<string> = nullable send "get"
+extern textOf : Response -> Promise<string> = send "text"
+
+let initOf = (ask: Ask) => {
+  let made = init();
+  let headers = noHeaders();
+  Array.forEach(
+    ((name, value)) => addHeader(headers, name, value),
+    ask.headers |> Option.unwrapOr([])
+  );
+  setHeaders(made, headers);
+  Option.mapOr((), method => setMethod(made, method), ask.method);
+  Option.mapOr((), body => setBody(made, body), ask.body);
+  made
+}
+
+/// Sends a request and reads the whole answer as text. A status such as 404 is an answer too;
+/// the task fails only when there is none.
+export let request = (ask: Ask) =>
+  let! response = Task.fromPromise(() => fetch(ask.url, initOf(ask))) in
+  let! body = Task.fromPromise(() => textOf(response)) in
+    Task.of(
+      {
+        status: statusOf(response),
+        header: name => headerOf(headersOf(response), name),
+        body
+      }
+    )
+
+/// Gets the page or the data at `url`.
+export let get : string -> Task<Answer, HostError> = url => request({ url })

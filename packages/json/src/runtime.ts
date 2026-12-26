@@ -18,7 +18,7 @@ const finite = (n: number): number => {
   return n;
 };
 
-const fromHost = (v: unknown): Json => {
+export const fromHost = (v: unknown): Json => {
   if (v === null) return JNull;
   if (typeof v === "boolean") return { _tag: "JBool", value: v };
   if (typeof v === "number") return { _tag: "JNum", value: finite(v) };
@@ -29,7 +29,7 @@ const fromHost = (v: unknown): Json => {
   return { _tag: "JObj", fields };
 };
 
-const toHost = (j: Json): unknown => {
+export const toHost = (j: Json): unknown => {
   switch (j._tag) {
     case "JNull":
       return null;

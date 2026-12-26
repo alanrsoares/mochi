@@ -103,6 +103,11 @@ export let groups : [Group] = [
         summary: "Import a Mochi module into a TypeScript project, with its types."
       },
       {
+        slug: "server",
+        title: "Servers and databases",
+        summary: "Answer requests, keep data in SQLite, and talk through sockets."
+      },
+      {
         slug: "webassembly",
         title: "WebAssembly",
         summary: "Compile a program to one small, fast module."

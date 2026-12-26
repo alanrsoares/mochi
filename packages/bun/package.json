@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     "./cli": "./cli.mochi",
+    "./server": "./server.mochi",
+    "./sqlite": "./sqlite.mochi",
+    "./sqlite-host": "./src/sqlite.ts",
     "./terminal": "./terminal.mochi",
     "./plugin": "./src/plugin.ts",
     "./preload": "./src/preload.ts",
@@ -12,6 +15,7 @@
   },
   "dependencies": {
     "@mochi/compiler": "workspace:*",
+    "@mochi/json": "workspace:*",
     "@onrails/result": "^0.4.2"
   }
 }

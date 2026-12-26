@@ -1,0 +1,40 @@
+/// A connection that stays open, so that the server can speak first. It is for text only.
+
+extern type WebSocket
+extern type Event
+extern type Data
+
+export type SocketEvent =
+  /// `send` works from here.
+  | Opened
+  | Received(text: string)
+  /// The end, also when the connection could not open. No event comes after it.
+  | Closed(code: number, reason: string)
+
+/// `send` does nothing before `Opened` and after `Closed`.
+export type Socket = { send: string -> (), close: () -> () }
+
+extern connectTo : string -> Result<WebSocket, HostError> = try new "WebSocket"
+extern stateOf : WebSocket -> number = get "readyState"
+extern sendText : WebSocket -> string -> () = send "send"
+extern end : WebSocket -> () = send "close"
+extern listen : WebSocket -> string -> (Event -> ()) -> () = send "addEventListener"
+extern dataOf : Event -> Data = get "data"
+extern asText : Data -> string = global "String"
+extern codeOf : Event -> number = get "code"
+extern reasonOf : Event -> string = get "reason"
+
+/// Connects to an address that starts with `ws:` or `wss:`, and runs `hear` with each event.
+/// It is an `Err` when the address is wrong.
+export let connect : string -> (SocketEvent -> ()) -> Result<Socket, HostError> = (url, hear) =>
+  connectTo(url)
+    |> Result.map(socket => {
+      listen(socket, "open", _ => hear(Opened));
+      listen(socket, "message", event => hear(Received(asText(dataOf(event)))));
+      listen(socket, "close", event =>
+        hear(Closed(codeOf(event), reasonOf(event))));
+      {
+        send: text => stateOf(socket) == 1 ? sendText(socket, text) : (),
+        close: () => end(socket)
+      }
+    })

@@ -1,0 +1,151 @@
+// The server of `@mochi/bun/server`, and the requests and sockets of `@mochi/web` to it.
+import { assertEq, ok, test, testTask } from "@mochi/test"
+import { get, request } from "@mochi/web/http"
+import { Closed, connect, Opened, Received } from "@mochi/web/socket"
+import { Cell, cell, change } from "@mochi/web/cell"
+import * as Server from "../server.mochi"
+
+let answer = (ask: Server.Request) => switch (ask.method, ask.path) {
+  | ("GET", "/hello") => Task.of(
+      Server.textReply(
+        200,
+        "hello ${ask.query("name") |> Option.unwrapOr("you")}"
+      )
+    )
+  | ("POST", "/echo") => ask.body
+      |> Task.map(text =>
+        {
+          status: 201,
+          headers: [
+            ("x-kind", ask.header("X-Kind") |> Option.unwrapOr("none"))
+          ],
+          body: text
+        })
+  | ("GET", "/wrong") => Task.of(Server.textReply(9999, "secret"))
+  | ("GET", "/broken") => Task.fail(
+      { name: "Secret", message: "not for the client" }
+    )
+  | _ => Task.of(Server.textReply(404, "no page"))
+}
+
+let started = r => Task.fromResult(r)
+
+testTask(
+  "a server answers requests",
+  let! server = started(Server.serve(0, answer)) in
+  let at = path => "http://127.0.0.1:${show(Server.portOf(server))}${path}" in
+  let! hello = get(at("/hello?name=a%20b")) in
+  let! plain = get(at("/hello")) in
+  let! echo = request(
+    {
+      url: at("/echo"),
+      method: "POST",
+      headers: [("x-kind", "test")],
+      body: "é"
+    }
+  ) in
+  let! missing = get(at("/other")) in
+  let! broken = get(at("/broken")) in
+  let! wrong = get(at("/wrong")) in
+  let! _ = Server.stop(server) in
+    do {
+      assertEq((200, "hello a b"), (hello.status, hello.body));
+      assertEq("hello you", plain.body);
+      assertEq(
+        (201, "é", Some("test")),
+        (echo.status, echo.body, echo.header("X-KIND"))
+      );
+      assertEq(None, echo.header("x-other"));
+      assertEq(404, missing.status);
+      assertEq((500, "Internal Server Error"), (broken.status, broken.body));
+      assertEq((500, "Internal Server Error"), (wrong.status, wrong.body));
+      Task.of(())
+    }
+)
+
+testTask(
+  "a port in use and a server that is gone are errors",
+  let! server = started(Server.serve(0, answer)) in
+  let port = Server.portOf(server) in
+  let second = Server.serve(port, answer) in
+  let! _ = Server.stop(server) in
+  let! gone = get("http://127.0.0.1:${show(port)}/")
+    |> Task.map(_ => false)
+    |> Task.recover(_ => Task.of(true)) in
+    do {
+      ok(!Result.isOk(second));
+      ok(gone);
+      Task.of(())
+    }
+)
+
+// Settles when `isDone` is true, or fails after two seconds.
+let until : (() -> bool) -> number -> Task<(), HostError> = (isDone, left) =>
+  isDone()
+    ? Task.of(())
+    : left == 0
+    ? Task.fail({ name: "Late", message: "it did not happen" })
+    : Task.delay(10, ()) |> Task.andThen(_ => until(isDone, left - 1))
+
+let opened = (url, name, log) =>
+  Task.fromResult(
+    connect(url, event => switch event {
+      | Opened => change(log, Array.append("${name} opens"))
+      | Received(text) => change(log, Array.append("${name} hears ${text}"))
+      | Closed(_, _) => change(log, Array.append("${name} closes"))
+    })
+  )
+
+let has = (log, line) => () => Array.some(eq(line), log.value)
+
+let hear = (client, event) => switch event {
+  | Server.Joined => Server.subscribe(client, "room")
+  | Server.Said(text) => do {
+      Server.say(client, "you said ${text}");
+      Server.sayToOthers(client, "room", text)
+    }
+  | Server.Left => ()
+}
+
+let log : Cell<[string]> = cell([])
+
+testTask(
+  "clients of a topic hear each other",
+  let! server = started(Server.serveSockets(0, answer, hear)) in
+  let port = show(Server.portOf(server)) in
+  let url = "ws://127.0.0.1:${port}/" in
+  let! a = opened(url, "a", log) in
+    do {
+      a.send("too early");
+      let! _ = until(has(log, "a opens"), 200) in
+      let! b = opened(url, "b", log) in
+      let! _ = until(has(log, "b opens"), 200) in
+        do {
+          b.send("hi");
+          let! _ = until(has(log, "a hears hi"), 200) in
+          let! _ = until(has(log, "b hears you said hi"), 200) in
+            do {
+              Server.publish(server, "room", "bye");
+              let! _ = until(has(log, "b hears bye"), 200) in
+              let! page = get("http://127.0.0.1:${port}/hello") in
+                do {
+                  a.close();
+                  let! _ = until(has(log, "a closes"), 200) in
+                    do {
+                      a.send("too late");
+                      let! _ = Server.stop(server) in
+                        do {
+                          assertEq("hello you", page.body);
+                          ok(!has(log, "b hears hi")());
+                          ok(!has(log, "b hears too early")());
+                          Task.of(())
+                        }
+                    }
+                }
+            }
+        }
+    }
+)
+
+test("an address that is no address is an error", () =>
+  ok(!Result.isOk(connect("not an address", _ => ()))))

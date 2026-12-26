@@ -1,0 +1,144 @@
+/// A web server, with `Bun.serve`.
+
+import { error } from "./cli.mochi"
+
+extern type HostRequest
+extern type Headers
+extern type Url
+extern type Params
+extern type Data
+/// What Bun gets back: a response, or nothing when the request became a socket.
+extern type Handled
+export extern type Server
+/// The other end of one open socket.
+export extern type Client
+
+/// `path` has no query: `query("page")` reads it. `header` takes a name in any case.
+export type Request = {
+  method: string,
+  path: string,
+  query: string -> Option<string>,
+  header: string -> Option<string>,
+  body: Task<string, HostError>
+}
+
+/// A header is its name and its value.
+export type Reply = {
+  status: number,
+  headers: [(string, string)],
+  body: string
+}
+
+export type ClientEvent =
+  | Joined
+  | Said(text: string)
+  | Left
+
+type Sockets = {
+  open: Client -> (),
+  message: Client -> Data -> (),
+  close: Client -> ()
+}
+
+type Setup = {
+  port: number,
+  fetch: HostRequest -> Server -> Promise<Handled>,
+  error: HostError -> Handled,
+  development: bool,
+  websocket?: Sockets
+}
+// Bun shows the source of a program to the client without this.
+extern start : Setup -> Result<Server, HostError> = try global "Bun" "serve"
+extern stopNow : Server -> bool -> Promise<()> = send "stop"
+/// The port of the server. It is useful after `serve(0, …)`, which takes a free one.
+export extern portOf : Server -> number = get "port"
+
+extern methodOf : HostRequest -> string = get "method"
+extern urlOf : HostRequest -> string = get "url"
+extern headersOf : HostRequest -> Headers = get "headers"
+extern textOf : HostRequest -> Promise<string> = send "text"
+extern headerOf : Headers -> string -> Option<string> = nullable send "get"
+extern url : string -> Url = new "URL"
+extern pathOf : Url -> string = get "pathname"
+extern paramsOf : Url -> Params = get "searchParams"
+extern paramOf : Params -> string -> Option<string> = nullable send "get"
+extern response : string -> { status: number, headers: [(string, string)] } -> Handled = new "Response"
+extern andThen : Promise<a> -> (a -> b) -> Promise<b> = send "then"
+extern settled : Handled -> Promise<Handled> = global "Promise" "resolve"
+
+extern upgrade : Server -> HostRequest -> bool = send "upgrade"
+extern taken : Handled = global "undefined"
+extern asText : Data -> string = global "String"
+
+/// Sends `text` to one client.
+export extern say : Client -> string -> () = send "send"
+/// Adds a client to a topic. It leaves its topics when it goes away.
+export extern subscribe : Client -> string -> () = send "subscribe"
+/// Sends `text` to each other client of a topic.
+export extern sayToOthers : Client -> string -> string -> () = send "publish"
+/// Sends `text` to each client of a topic.
+export extern publish : Server -> string -> string -> () = send "publish"
+
+export let textReply = (status: number, body: string) =>
+  { status, headers: [("content-type", "text/plain; charset=utf-8")], body }
+
+let requestOf : HostRequest -> Request = host =>
+  let at = url(urlOf(host)) in
+    {
+      method: methodOf(host),
+      path: pathOf(at),
+      query: name => paramOf(paramsOf(at), name),
+      header: name => headerOf(headersOf(host), name),
+      body: Task.fromPromise(() => textOf(host))
+    }
+
+// The client must not see why the program failed, so the text goes to the log only.
+let fail = (e: HostError) => {
+  error("${e.name}: ${e.message}");
+  response("Internal Server Error", { status: 500, headers: [] })
+}
+
+let respond : (Request -> Task<Reply, HostError>) -> HostRequest -> Promise<Handled> = (answer, host) =>
+  Task.run(
+    answer(requestOf(host))
+  )->andThen(result => switch result {
+    | Ok(reply) => response(
+        reply.body,
+        { status: reply.status, headers: reply.headers }
+      )
+    | Err(e) => fail(e)
+  })
+
+/// Starts a server that gives each request to `answer`. When the task of `answer` fails, the
+/// client gets the status 500 and the error goes to the log. It is an `Err` when the port is in use.
+/// Other machines in the network can reach the server too.
+export let serve : number -> (Request -> Task<Reply, HostError>) -> Result<Server, HostError> = (port, answer) =>
+  start(
+    {
+      port,
+      fetch: (host, _) => respond(answer, host),
+      error: fail,
+      development: false
+    }
+  )
+
+/// `serve`, and a client can also open a socket at each path. `hear` gets what it does.
+export let serveSockets : number -> (Request -> Task<Reply, HostError>) -> (Client -> ClientEvent -> ()) -> Result<Server, HostError> = (port, answer, hear) =>
+  start(
+    {
+      port,
+      fetch: (host, server) =>
+        upgrade(server, host) ? settled(taken) : respond(answer, host),
+      error: fail,
+      development: false,
+      websocket: {
+        open: client => hear(client, Joined),
+        message: (client, data) => hear(client, Said(asText(data))),
+        close: client => hear(client, Left)
+      }
+    }
+  )
+
+/// Stops the server and closes each connection.
+export let stop : Server -> Task<(), HostError> = server =>
+  Task.fromPromise(() => stopNow(server, true))
