@@ -1,2 +1,5 @@
 # Windows checkouts keep LF: the smoke script and the seed hashes need it.
 * text=auto eol=lf
+
+# GitHub has no Mochi grammar and takes none from a repository. ReScript is close.
+*.mochi linguist-language=ReScript
