@@ -134,7 +134,7 @@ import {
   set,
   upTo,
 } from "./code";
-import { allSome, setLabel, mapLabel, jsUnion, recKey, tupleFields, repKey } from "./keys";
+import { isColl, allSome, setLabel, mapLabel, jsUnion, recKey, tupleFields, repKey } from "./keys";
 import {
   XRep,
   XUnit,
@@ -2042,10 +2042,10 @@ const genCall = (
   if ($match._tag === "Some") {
     const { value: c } = $match;
     if (length(args) === length(c.fields)) {
-      return _Result_map((ok: WasmSeq) => {
-        const fit: WasmSeq = fitSeq(ctx, ok, c.fields);
-        return newCtor(c, flat(fit.codes), fit.extra);
-      }, s);
+      return _Result_map(
+        (fit: WasmSeq) => newCtor(c, flat(fit.codes), fit.extra),
+        _Result_flatMap((ok: WasmSeq) => fitArgs(ctx, ok, c.fields, sp), s),
+      );
     }
   }
   if ($match._tag === "Some") {
@@ -2097,9 +2097,9 @@ const genFnCall: <A, B>(
           case "Some": {
             const { value: f } = $match$;
             const n: number = length(f.sig.params);
-            const $match$$ = _Result_map(
+            const $match$$ = _Result_flatMap(
               (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
-                fitSeq(ctx, ok, concat(f.sig.params, paramsOf(ctx, f.sig.result))),
+                fitArgs(ctx, ok, concat(f.sig.params, paramsOf(ctx, f.sig.result)), sp),
               s,
             );
             if ($match$$._tag === "Ok") {
@@ -2256,20 +2256,23 @@ const applyAll: <A>(
     rep: WasmRep,
     s0: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
     sp: SpanAt,
-  ) => {
-    const s: WasmSeq = fitSeq(ctx, s0, paramsOf(ctx, rep));
-    if (length(s.codes) < 2) {
-      return genApply(ctx, code, rep, s.codes, s.extra, sp);
-    } else {
-      const st: { code: number[]; gets: number[][]; extra: WasmRep[] } = stash(
-        ctx,
-        s.codes,
-        s.reps,
-        s.extra,
-      );
-      return genApply(ctx, concat(code, st.code), rep, st.gets, st.extra, sp);
-    }
-  },
+  ) =>
+    _Result_flatMap(
+      (s: WasmSeq) => {
+        if (length(s.codes) < 2) {
+          return genApply(ctx, code, rep, s.codes, s.extra, sp);
+        } else {
+          const st: { code: number[]; gets: number[][]; extra: WasmRep[] } = stash(
+            ctx,
+            s.codes,
+            s.reps,
+            s.extra,
+          );
+          return genApply(ctx, concat(code, st.code), rep, st.gets, st.extra, sp);
+        }
+      },
+      fitArgs(ctx, s0, paramsOf(ctx, rep), sp),
+    ),
 );
 const genApply = (
   ctx: WasmCtx,
@@ -2392,7 +2395,7 @@ const genLoop = (
         ...ctx,
         scope: scope,
         depth: label,
-        loopAt: Some({ label: label, slots: slots }) as Option<WasmLoop>,
+        loopAt: Some({ label: label, slots: slots, reps: reps }) as Option<WasmLoop>,
       },
       body,
       concat(ie, reps),
@@ -2443,7 +2446,7 @@ const fitTo$ = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
       Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,
       Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
     ];
-    if (!eq(g.rep, target)) {
+    if (!eq(g.rep, target) && !isColl(a)) {
       return fitRec(ctx, g, a, b, slot, concat([33], uleb(slot)), concat(g.extra, [g.rep]));
     }
   }
@@ -2469,6 +2472,53 @@ const fitTo$ = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
 export const fitTo: _Curry<[ctx: WasmCtx, g: WasmGen, target: WasmRep], WasmGen> = _curry(
   3,
   fitTo$,
+);
+const unfit = (rep: WasmRep, target: WasmRep): boolean =>
+  isRef(rep) && isRef(target) && !eq(rep, target);
+const unfitAt: <A>(sp: SpanAt) => Result<A, HookErr[]> = <A>(sp: SpanAt) =>
+  unsupported(
+    "'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
+    sp,
+  ) as Result<A, HookErr[]>;
+const fitAt$ = (
+  ctx: WasmCtx,
+  g: WasmGen,
+  target: WasmRep,
+  sp: SpanAt,
+): Result<WasmGen, HookErr[]> => {
+  const f: WasmGen = fitTo$(ctx, g, target);
+  return unfit(f.rep, target)
+    ? (unfitAt(sp) as Result<WasmGen, HookErr[]>)
+    : (Ok(f) as Result<WasmGen, HookErr[]>);
+};
+/**
+ * `fitTo`, or a diagnostic at `sp` when the value cannot convert.
+ */
+export const fitAt: _Curry<
+  [ctx: WasmCtx, g: WasmGen, target: WasmRep, sp: SpanAt],
+  Result<WasmGen, HookErr[]>
+> = _curry(4, fitAt$);
+const fitArgs: <A>(
+  ctx: WasmCtx,
+  s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+  targets: WasmRep[],
+  sp: SpanAt,
+) => Result<WasmSeq, HookErr[]> = _curry(
+  4,
+  <A>(
+    ctx: WasmCtx,
+    s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+    targets: WasmRep[],
+    sp: SpanAt,
+  ) => {
+    const f: WasmSeq = fitSeq(ctx, s, targets);
+    return _Array_some((ir: [number, WasmRep]) => {
+      const [i, rep] = ir;
+      return _Option_mapOr(false, (t: WasmRep) => unfit(rep, t), _Array_get(i, targets));
+    }, indexed(f.reps))
+      ? (unfitAt(sp) as Result<WasmSeq, HookErr[]>)
+      : (Ok(f) as Result<WasmSeq, HookErr[]>);
+  },
 );
 const fitUnion: <A>(
   ctx: WasmCtx,
@@ -2511,6 +2561,27 @@ const fitUnion: <A>(
         }),
         _Map_get(i, ctx.tojs),
       );
+    }
+    if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
+      const [{ base: i }, { base: j }] = $match as [
+        Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
+        Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
+      ];
+      if (i !== j) {
+        const $match$ = _tuple(_Map_get(i, ctx.tojs), _Map_get(j, ctx.froms));
+        if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+          const [{ value: to }, { value: from }] = $match$ as [
+            Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
+            Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
+          ];
+          return {
+            ...g,
+            code: concat(concat(concat(concat(g.code, [16]), uleb(to)), [16]), uleb(from)),
+            rep: target,
+          };
+        }
+        return g;
+      }
     }
     if ($match[0]._tag === "RStr" && $match[1]._tag === "RF64") {
       return host("unboxNum");
@@ -3040,7 +3111,11 @@ const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep => {
   const differ: boolean = _Option_isSome(
     _Array_find((r: WasmRep) => !eq(r, rep) && r._tag !== "RNever", reps),
   );
-  return differ && repAt(ctx, sp)._tag === "RStr" ? (RStr as WasmRep) : rep;
+  const want: WasmRep = differ ? repAt(ctx, sp) : rep;
+  return want._tag === "RStr" ||
+    ((_v) => (_v._tag === "RRef" ? (({ base: i }) => _Map_has(i, ctx.froms))(_v) : false))(want)
+    ? want
+    : rep;
 };
 const genMatch = (
   ctx: WasmCtx,
@@ -3079,39 +3154,49 @@ const genMatch = (
         map((g: WasmGen) => g.rep, gens),
         sp,
       );
-      return (([fitted, ex]: [number[][], WasmRep[]]) =>
-        Ok({
-          code: concat(
-            concat(concat(s.code, [33]), uleb(slot)),
-            block(
-              2,
-              rep,
-              concat(
+      return _Result_flatMap(
+        ([fitted, ex]) =>
+          Ok({
+            code: concat(
+              concat(concat(s.code, [33]), uleb(slot)),
+              block(
+                2,
+                rep,
                 concat(
                   concat(
                     concat(
-                      concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
-                      dispatch(ctx, arms, slot, srep, n),
+                      concat(
+                        concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
+                        dispatch(ctx, arms, slot, srep, n),
+                      ),
+                      [11],
                     ),
-                    [11],
+                    flat(map((c: number[]) => concat(c, [11]), fitted)),
                   ),
-                  flat(map((c: number[]) => concat(c, [11]), fitted)),
+                  [0],
                 ),
-                [0],
               ),
             ),
+            rep: rep,
+            extra: ex,
+          }) as Result<WasmGen, HookErr[]>,
+        reduce(
+          _curry(2, (acc: Result<[number[][], WasmRep[]], HookErr[]>, kg: [number, WasmGen]) =>
+            _Result_flatMap(
+              ([done, x]) =>
+                (([k, g]: [number, WasmGen]) =>
+                  _Result_flatMap(
+                    (f: WasmGen) =>
+                      Ok(
+                        _tuple(concat(done, [concat(concat(f.code, [12]), uleb(n - k))]), f.extra),
+                      ) as Result<[number[][], WasmRep[]], HookErr[]>,
+                    fitAt$(ctx, { ...g, extra: x }, rep, sp),
+                  ))(kg),
+              acc,
+            ),
           ),
-          rep: rep,
-          extra: ex,
-        }) as Result<WasmGen, HookErr[]>)(
-        indexed(gens).reduce(
-          (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) => {
-            const [done, x] = acc;
-            const [k, g] = kg;
-            const f: WasmGen = fitTo$(ctx, { ...g, extra: x }, rep);
-            return _tuple(_push(done, concat(concat(f.code, [12]), uleb(n - k))), f.extra);
-          },
-          _tuple([] as number[][], ex),
+          Ok(_tuple([] as number[][], ex)) as Result<[number[][], WasmRep[]], HookErr[]>,
+          indexed(gens),
         ),
       );
     }
@@ -3553,22 +3638,29 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
         >,
       ];
       const rep: WasmRep = branchRep(ctx, [b.rep, d.rep], sp);
-      const box: (a: WasmGen) => WasmGen = (g: WasmGen) =>
-        rep._tag === "RStr" ? fitTo$(ctx, g, rep) : g;
-      const b1: WasmGen = box({ ...b, extra: d.extra });
-      const d1: WasmGen = box({ ...d, extra: b1.extra });
-      return Ok({
-        code: concat(a.code, block(4, rep, concat(concat(b1.code, [5]), d1.code))),
-        rep: rep,
-        extra: d1.extra,
-      }) as Result<WasmGen, HookErr[]>;
+      return _Result_flatMap(
+        (b1: WasmGen) =>
+          _Result_flatMap(
+            (d1: WasmGen) =>
+              Ok({
+                code: concat(a.code, block(4, rep, concat(concat(b1.code, [5]), d1.code))),
+                rep: rep,
+                extra: d1.extra,
+              }) as Result<WasmGen, HookErr[]>,
+            fitAt$(ctx, { ...d, extra: b1.extra }, rep, sp),
+          ),
+        fitAt$(ctx, { ...b, extra: d.extra }, rep, sp),
+      );
     }
     return Err(concat(concat(errsOf(gc), errsOf(gt)), errsOf(gf))) as Result<WasmGen, HookErr[]>;
   }
   if ($match._tag === "ELetIn") {
     const { name, nameSpan, annot, value, body } = $match;
-    const gv: Result<WasmGen, HookErr[]> = _Result_map(
-      (g: WasmGen) => (_Option_isSome(annot) ? fitTo$(ctx, g, repAt(ctx, nameSpan)) : g),
+    const gv: Result<WasmGen, HookErr[]> = _Result_flatMap(
+      (g: WasmGen) =>
+        _Option_isSome(annot)
+          ? fitAt$(ctx, g, repAt(ctx, nameSpan), nameSpan)
+          : (Ok(g) as Result<WasmGen, HookErr[]>),
       gen$({ ...ctx, tail: false }, value, extra),
     );
     const ve: WasmRep[] = extraOr(gv, extra);
@@ -3701,7 +3793,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
             rep: RNever as WasmRep,
             extra: s.extra,
           }),
-          genSeq(ctx, args, extra),
+          _Result_flatMap((s: WasmSeq) => fitArgs(ctx, s, l.reps, sp), genSeq(ctx, args, extra)),
         );
       }
       case "None": {

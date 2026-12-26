@@ -8,7 +8,9 @@ import {
   Some,
   _Array_dedupe,
   _Array_dedupeBy,
+  _Array_every,
   _Array_flatMap,
+  _Array_get,
   _Array_prepend,
   _Array_some,
   _Array_sort,
@@ -37,6 +39,7 @@ import {
   compare,
   concat,
   eq,
+  filter,
   length,
   lt,
   map,
@@ -198,6 +201,97 @@ export const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) => {
     }, rowAll(row));
   }
   return [] as Ty[];
+};
+const typesIn: (ty: Ty) => Ty[] = (ty: Ty) => {
+  const $match = ty;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members: ms } = $match;
+      return [ty, ..._Array_flatMap(typesIn, ms)];
+    }
+    case "TyCon": {
+      const { args: ts } = $match;
+      return [ty, ..._Array_flatMap(typesIn, ts)];
+    }
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return [ty, ...concat(typesIn(a), typesIn(b))];
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return [
+        ty,
+        ..._Array_flatMap((f: [string, Ty, boolean]) => {
+          const [, t, ,] = f;
+          return typesIn(t);
+        }, rowAll(row)),
+      ];
+    }
+    default: {
+      return [ty];
+    }
+  }
+};
+const isMixed: (ty: Ty) => boolean = (ty: Ty) => {
+  const $match = ty;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members: ms } = $match;
+      return jsUnion(ms);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const meets = (a: Ty, b: Ty): boolean =>
+  isMixed(a) ||
+  isMixed(b) ||
+  ((_v) =>
+    _v[0]._tag === "TyCon" && _v[1]._tag === "TyCon"
+      ? (([{ name: m, args: xs }, { name: n, args: ys }]) =>
+          m === n &&
+          length(xs) === length(ys) &&
+          _Array_every((ix: [number, Ty]) => {
+            const [i, x] = ix;
+            return _Option_mapOr(false, (y: Ty) => meets(x, y), _Array_get(i, ys));
+          }, indexed(xs)))(
+          _v as [Extract<[Ty, Ty][0], { _tag: "TyCon" }>, Extract<[Ty, Ty][1], { _tag: "TyCon" }>],
+        )
+      : _v[0]._tag === "TyFn" && _v[1]._tag === "TyFn"
+        ? (([{ from: p, to: q }, { from: r, to: s }]) => meets(p, r) && meets(q, s))(
+            _v as [Extract<[Ty, Ty][0], { _tag: "TyFn" }>, Extract<[Ty, Ty][1], { _tag: "TyFn" }>],
+          )
+        : _v[0]._tag === "TyRecord" && _v[1]._tag === "TyRecord"
+          ? (([{ row: p }, { row: q }]) =>
+              ((ys: [string, Ty, boolean][]) =>
+                length(rowAll(p)) === length(ys) &&
+                _Array_every((f: [string, Ty, boolean]) => {
+                  const [l, x, ,] = f;
+                  return _Array_some((g: [string, Ty, boolean]) => {
+                    const [m, y, ,] = g;
+                    return l === m && meets(x, y);
+                  }, ys);
+                }, rowAll(p)))(rowAll(q)))(
+              _v as [
+                Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
+                Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
+              ],
+            )
+          : tyRepr(Schemes.widenLits(a)) === tyRepr(Schemes.widenLits(b)))(_tuple(a, b));
+/**
+ * The types whose values can stand for each other though their layouts differ, because one
+ * holds a mixed union where the other holds a member (ADR 0318).
+ */
+export const unionHolders: (types: Ty[]) => Ty[] = (types: Ty[]) => {
+  const all: Ty[] = filter((t: Ty) => !isMixed(t), distinctTys(_Array_flatMap(typesIn, types)));
+  const holders: Ty[] = filter((t: Ty) => length(mixedMembers(t)) > 0, all);
+  return distinctTys(
+    _Array_flatMap((h: Ty) => {
+      const others: Ty[] = filter((t: Ty) => !eq(t, h) && meets(t, h), all);
+      return length(others) > 0 ? [h, ...others] : ([] as Ty[]);
+    }, holders),
+  );
 };
 export const widenLits: (ty: Ty) => Ty = (ty: Ty) => {
   const $match = ty;

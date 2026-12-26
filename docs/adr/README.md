@@ -350,6 +350,7 @@ What else was on the table and why not.
 | [0315](0315-an-extern-has-its-type-in-typescript.md) | An extern has its type in the TypeScript output | Accepted |
 | [0316](0316-a-member-fits-its-union.md) | A member fits its union, and not the reverse | Accepted |
 | [0317](0317-a-store-has-its-tests-and-its-own-intents.md) | A store has its tests and its own intents | Accepted |
+| [0318](0318-wasm-a-value-that-holds-a-member-converts.md) | Wasm: a value that holds a member converts to one that holds its union | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

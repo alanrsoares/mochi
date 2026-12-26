@@ -535,6 +535,10 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   `==`, `compare`, `show` and an interpolation hole on it run the runtime's,
   as on JS; another operator on it is a diagnostic
   ([ADR 0218](adr/0218-wasm-union-ops-run-the-runtime.md)).
+- A value that holds a member, such as `[number]`, can stand for one that holds the union,
+  such as `[string | number]`, as on JS. It is a copy, made through the JS value
+  ([ADR 0318](adr/0318-wasm-a-value-that-holds-a-member-converts.md)). A `Set`, a `Map` or a
+  `List` that holds a member is a diagnostic.
 - Difference: `show` on a function in a mixed union is the text of a function
   of the host; on JS it is the text of the program's function.
 - A prelude function such as `add`, `abs`, `compare` or `pow` is a value,

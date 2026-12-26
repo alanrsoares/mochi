@@ -66,9 +66,9 @@ export type WasmSlice = { from: number[]; arr: number };
  */
 export type WasmPlan = { checks: number[][]; binds: WasmBind[] };
 /**
- * The innermost `loop`: its label depth and its parameters' local slots.
+ * The innermost `loop`: its label depth, and its parameters' local slots and value types.
  */
-export type WasmLoop = { label: number; slots: number[] };
+export type WasmLoop = { label: number; slots: number[]; reps: WasmRep[] };
 /**
  * `fns` resolves calls, `rt` the runtime helpers operators call, `ctors`
  * constructors and their patterns, `recs` record struct types by key,

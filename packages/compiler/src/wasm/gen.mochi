@@ -45,6 +45,7 @@ import {
   upTo
 } from "./code.mochi"
 import {
+  isColl,
   allSome,
   setLabel,
   mapLabel,
@@ -1083,10 +1084,9 @@ let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =
             | _ => unsupported("call to '${name}' (only on a number)", sp)
           })
       | Some(c) when Array.length(args) == Array.length(c.fields) => s
-          |> Result.map(ok =>
-            // A record argument fits the payload's record type (ADR 0194).
-            let fit = fitSeq(ctx, ok, c.fields) in
-              newCtor(c, flat(fit.codes), fit.extra))
+          // A record argument fits the payload's record type (ADR 0194).
+          |> Result.flatMap(ok => fitArgs(ctx, ok, c.fields, sp))
+          |> Result.map(fit => newCtor(c, flat(fit.codes), fit.extra))
       | Some(_) => Err(
           unsupportedAt("partial application of constructor '${name}'", sp)
             ++ errsOf(s)
@@ -1103,7 +1103,7 @@ let genFnCall = (ctx: Context.WasmCtx, name, args, s, sp) => switch Map.get(name
         applyAll(ctx, [32] ++ uleb(l.slot), l.rep, ok, sp))
   | None => switch Map.get(name, ctx.fns) {
       | Some(f) => let n = Array.length(f.sig.params) in
-          switch s |> Result.map(ok => fitSeq(ctx, ok, f.sig.params ++ paramsOf(ctx, f.sig.result))) {
+          switch s |> Result.flatMap(ok => fitArgs(ctx, ok, f.sig.params ++ paramsOf(ctx, f.sig.result), sp)) {
             | Ok(ok) when Array.length(args) < n => genPap(ctx, f, ok, sp)
             | Ok(ok) when Array.length(args) == n => Ok(
                 {
@@ -1183,7 +1183,7 @@ let stash = (ctx: Context.WasmCtx, codes, reps: [Code.WasmRep], extra: [Code.Was
 // Apply the closure `code` makes to the arguments of one source call. Every
 // argument runs before the first application runs a body.
 let applyAll = (ctx: Context.WasmCtx, code, rep, s0, sp) =>
-  let s = fitSeq(ctx, s0, paramsOf(ctx, rep)) in
+  let? s = fitArgs(ctx, s0, paramsOf(ctx, rep), sp) in
     Array.length(s.codes) < 2
       ? genApply(ctx, code, rep, s.codes, s.extra, sp)
       : let st = stash(ctx, s.codes, s.reps, s.extra) in
@@ -1253,7 +1253,7 @@ let genLoop = (ctx: Context.WasmCtx, params, body, extra: [Code.WasmRep]) =>
   } in
   let label = ctx.depth + 1 in
   let gb = gen(
-    { ...ctx, scope, depth: label, loopAt: Some({ label, slots }) },
+    { ...ctx, scope, depth: label, loopAt: Some({ label, slots, reps }) },
     body,
     ie ++ reps
   ) in
@@ -1271,7 +1271,7 @@ let genLoop = (ctx: Context.WasmCtx, params, body, extra: [Code.WasmRep]) =>
 export let fitTo = (ctx: Context.WasmCtx, g, target) =>
   let slot = ctx.base + Array.length(g.extra) in
     switch (recOf(ctx, g.rep), recOf(ctx, target)) {
-      | (Some(a), Some(b)) when g.rep != target => fitRec(
+      | (Some(a), Some(b)) when g.rep != target && !isColl(a) => fitRec(
           ctx,
           g,
           a,
@@ -1295,6 +1295,30 @@ export let fitTo = (ctx: Context.WasmCtx, g, target) =>
       | _ => fitUnion(ctx, g, target)
     }
 
+// Whether `rep` is still another struct type than `target` after `fitTo`: a `Set`, `Map`
+// or `List` that holds a member does not convert (ADR 0318).
+let unfit = (rep, target) => isRef(rep) && isRef(target) && rep != target
+
+let unfitAt = sp =>
+  unsupported(
+    "'Set', 'Map' or 'List' of a member of a union where one of the union is expected",
+    sp
+  )
+
+/// `fitTo`, or a diagnostic at `sp` when the value cannot convert.
+export let fitAt = (ctx: Context.WasmCtx, g, target, sp) =>
+  let f = fitTo(ctx, g, target) in unfit(f.rep, target) ? unfitAt(sp) : Ok(f)
+
+// `fitSeq`, or a diagnostic at `sp` when a value cannot convert.
+let fitArgs = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep], sp) =>
+  let f = fitSeq(ctx, s, targets) in
+    indexed(f.reps)
+      |> Array.some(ir =>
+        let (i, rep) = ir in
+          Array.get(i, targets) |> Option.mapOr(false, t => unfit(rep, t)))
+      ? unfitAt(sp)
+      : Ok(f)
+
 // A member's value as a mixed union's JS value, and back for a number or a
 // bool (ADR 0217): the host boxes it; a data struct converts as an export's
 // value does, and a closure is `extern.convert_any` (0xFB 0x1B). The checker
@@ -1316,6 +1340,17 @@ let fitUnion = (ctx: Context.WasmCtx, g, target) =>
             code: g.code ++ [251, 27],
             rep: RStr
           }, c => { ...g, code: g.code ++ [16] ++ uleb(c), rep: RStr })
+      | (RRef(i), RRef(j)) when i != j =>
+        // A value that holds a member, as one that holds the union: through JS, where both
+        // are the same value (ADR 0318).
+        switch (Map.get(i, ctx.tojs), Map.get(j, ctx.froms)) {
+          | (Some(to), Some(from)) => {
+              ...g,
+              code: g.code ++ [16] ++ uleb(to) ++ [16] ++ uleb(from),
+              rep: target
+            }
+          | _ => g
+        }
       | (RStr, RF64) => host("unboxNum")
       | (RStr, RI32) => host("unboxBool")
       | (RStr, RUnit) => { ...g, code: g.code ++ [26, 65, 0], rep: target }
@@ -1637,7 +1672,14 @@ let branchRep = (ctx: Context.WasmCtx, reps: [Code.WasmRep], sp) =>
   let differ = reps
     |> Array.find(r => r != rep && r != RNever)
     |> Option.isSome in
-    differ && repAt(ctx, sp) == RStr ? RStr : rep
+  // Branches that hold a member and the union take the one with the union (ADR 0318).
+  let want = differ ? repAt(ctx, sp) : rep in
+    want == RStr || switch want {
+      | RRef(i) => Map.has(i, ctx.froms)
+      | _ => false
+    }
+      ? want
+      : rep
 
 // `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
 // blocks so arm k starts where block k ends. A dispatch on the tag enters the
@@ -1671,14 +1713,14 @@ let genMatch = (ctx: Context.WasmCtx, scrut, arms, extra: [Code.WasmRep], sp) =>
       | (Ok(s), []) => let rep = branchRep(ctx, gens |> map(g => g.rep), sp) in
         // An arm whose record fits the joined one but is another struct, as
         // a labeled default is (ADR 0195), converts before it leaves.
-        let (fitted, ex) = indexed(gens)
+        let? (fitted, ex) = indexed(gens)
           |> Array.reduce(
             (acc, kg) =>
-              let (done, x) = acc in
+              let? (done, x) = acc in
               let (k, g) = kg in
-              let f = fitTo(ctx, { ...g, extra: x }, rep) in
-                (done ++ [f.code ++ [12] ++ uleb(n - k)], f.extra),
-            ([], ex)
+              let? f = fitAt(ctx, { ...g, extra: x }, rep, sp) in
+                Ok((done ++ [f.code ++ [12] ++ uleb(n - k)], f.extra)),
+            Ok(([], ex))
           ) in
           Ok(
             {
@@ -1877,9 +1919,8 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
             [b.rep, d.rep],
             sp
           ) in
-          let box = g => rep == RStr ? fitTo(ctx, g, rep) : g in
-          let b1 = box({ ...b, extra: d.extra }) in
-          let d1 = box({ ...d, extra: b1.extra }) in
+          let? b1 = fitAt(ctx, { ...b, extra: d.extra }, rep, sp) in
+          let? d1 = fitAt(ctx, { ...d, extra: b1.extra }, rep, sp) in
             Ok(
               {
                 code: a.code ++ block(4, rep, b1.code ++ [5] ++ d1.code),
@@ -1893,8 +1934,10 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
     // A new local per binder, so shadowing needs no restore. An annotated
     // binder takes its declared record type.
     let gv = gen({ ...ctx, tail: false }, value, extra)
-      |> Result.map(g =>
-        Option.isSome(annot) ? fitTo(ctx, g, repAt(ctx, nameSpan)) : g) in
+      |> Result.flatMap(g =>
+        Option.isSome(annot)
+          ? fitAt(ctx, g, repAt(ctx, nameSpan), nameSpan)
+          : Ok(g)) in
     let ve = extraOr(gv, extra) in
     // A failed value's local takes any type, so its uses add no diagnostics.
     let rep = switch gv { | Ok(g) => g.rep | Err(_) => RNever } in
@@ -1955,6 +1998,7 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
     // Store the new values, then 0x0C br back to the loop's label.
     switch ctx.loopAt {
       | Some(l) => genSeq(ctx, args, extra)
+          |> Result.flatMap(s => fitArgs(ctx, s, l.reps, sp))
           |> Result.map(s =>
             {
               code: flat(s.codes)

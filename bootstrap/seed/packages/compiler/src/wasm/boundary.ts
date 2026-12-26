@@ -109,7 +109,7 @@ import {
   TyIndex,
   slotsOf,
 } from "./code";
-import { mixedMembers, isTupleRec, repOf } from "./keys";
+import { mixedMembers, isTupleRec, repOf, unionHolders } from "./keys";
 import { sigIn, structFn } from "./layout";
 import { XRep, XAny, pipeCall } from "./context";
 import {
@@ -967,7 +967,8 @@ const outerTy = (params: WasmRep[], result: WasmRep): WasmFnTy =>
  * converter to JS and one from JS, `wrapped` the exports called through a
  * wrapper (ADR 0180) and the exported values, `given` those values, `clos` the closure types among `ids` (ADR 0296),
  * and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
- * result (ADR 0215), a mixed union's member (ADR 0217) and a value at an
+ * result (ADR 0215), a mixed union's member (ADR 0217), a value that holds one
+ * (ADR 0318) and a value at an
  * extern's type variable. The rest say which imports the values need.
  */
 export const crossings: <A, B, C, D, E, F>(
@@ -1123,6 +1124,9 @@ export const crossings: <A, B, C, D, E, F>(
     const memberIds: number[] = _Array_dedupe(
       _Array_flatMap((t: Ty) => valueReach(tys, t), members),
     );
+    const holderIds: number[] = unions
+      ? _Array_dedupe(_Array_flatMap((t: Ty) => valueReach(tys, t), unionHolders(low.types)))
+      : ([] as number[]);
     const anyFlags: Map<string, boolean[]> = _Map_fromEntries(
       _Array_flatMap(
         (
@@ -1164,22 +1168,25 @@ export const crossings: <A, B, C, D, E, F>(
           concat(
             concat(
               concat(
-                _Array_flatMap((nr: [string, number[]]) => {
-                  const [, r] = nr;
-                  return r;
-                }, exportReach),
-                _Array_flatMap((gr: [WasmGiven, number[]]) => {
-                  const [, r] = gr;
-                  return r;
-                }, givenReach),
+                concat(
+                  _Array_flatMap((nr: [string, number[]]) => {
+                    const [, r] = nr;
+                    return r;
+                  }, exportReach),
+                  _Array_flatMap((gr: [WasmGiven, number[]]) => {
+                    const [, r] = gr;
+                    return r;
+                  }, givenReach),
+                ),
+                externReach,
               ),
-              externReach,
+              anyIds,
             ),
-            anyIds,
+            tasks,
           ),
-          tasks,
+          memberIds,
         ),
-        memberIds,
+        holderIds,
       ),
     );
     const clos: WasmArrow[] = _Array_flatMap(
@@ -1202,8 +1209,8 @@ export const crossings: <A, B, C, D, E, F>(
       ),
       given: given,
       clos: clos,
-      toJs: concat(concat(tasks, memberIds), anyIds),
-      fromJs: tasks,
+      toJs: concat(concat(concat(tasks, memberIds), holderIds), anyIds),
+      fromJs: concat(tasks, holderIds),
       values: length(ids) > 0 || externBool || unions,
       unions: unions,
       units:
