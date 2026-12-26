@@ -2,7 +2,8 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { isInner } from "../ast/names.mochi"
-import { showAliasField, showTypeExpr } from "../ast/show-type-expr.mochi"
+import { showTypeExpr } from "../ast/show-type-expr.mochi"
+import { typeSpan } from "../ast/spans.mochi"
 import {
   cat,
   group,
@@ -18,8 +19,12 @@ import { strLit } from "../lexer/str-scan.mochi"
 import * as Comments from "./comments.mochi"
 import {
   attachComments,
+  bracketAfter,
+  closingDocs,
   CTOR,
   hasCommentIn,
+  hasNotes,
+  ITEM,
   markingNotes,
   noNotes,
   startWithLead,
@@ -27,12 +32,18 @@ import {
   withComments
 } from "./comments.mochi"
 import * as Print from "./print-expr.mochi"
-import { assignD, exprD } from "./print-expr.mochi"
+import { assignD, endOfLast, exprD, typedD } from "./print-expr.mochi"
 import {
+  aliasFieldPart,
   braced,
-  ctorText,
-  externText,
+  bracedPartsD,
+  ctorD,
+  externD,
+  namePart,
+  partD,
   tagText,
+  typeAfterD,
+  typeD,
   typeHeadText
 } from "./text.mochi"
 
@@ -41,7 +52,7 @@ import {
 /// A statement that prints. `fields` has the names of `let { x, y } = e`, which
 /// the parser writes as a `$` temporary and then a `let` for each field. The
 /// temporary has the span of the whole statement.
-type StmtUnit = { stmt: Ast.Stmt, fields: [string], span: Ast.Span }
+type StmtUnit = { stmt: Ast.Stmt, fields: [Ast.Name], span: Ast.Span }
 
 let unitsOf = stmts =>
   loop (i = 0, units = []) {
@@ -66,9 +77,9 @@ let unitsOf = stmts =>
 let destructured = (stmts, from, tmp) =>
   loop (i = from, names = []) {
     switch Array.get(i, stmts) {
-      | Some(Ast.SLet(name, _, _, Ast.EField(Ast.ERef(target, _), field, _, _), _, _, _)) when target == tmp && field == name => recur(
+      | Some(Ast.SLet(name, span, _, Ast.EField(Ast.ERef(target, _), field, _, _), _, _, _)) when target == tmp && field == name => recur(
           i + 1,
-          Array.append(name, names)
+          Array.append({ name, span }, names)
         )
       | _ => names
     }
@@ -82,40 +93,63 @@ let membersOf = te => switch te {
 
 /// What follows `type Name`. A Doc rather than a flat string: a long record
 /// alias breaks one field per line, and a comment can print above a constructor.
-/// `head` is the text before it. A union that is too long has one member on each line.
-let typeBodyD = (ctx: Print.FmtCtx, head, ctors, alias, aliasType) => switch (alias, aliasType) {
+/// `head` is the text before it, and `end` is where the statement ends. A union
+/// that is too long, or that has a comment, has one member on each line.
+let typeBodyD = (ctx: Print.FmtCtx, head, ctors, alias, aliasType, end) => switch (alias, aliasType) {
   | (Some(fields), _) => cat(
-      [txt(" = "), braced("{", "}", fields |> map(f => txt(showAliasField(f))))]
+      [
+        txt("${head} = "),
+        braced(
+          "{",
+          "}",
+          fields |> map(f => partD(ctx.notes, aliasFieldPart(ctx.notes, f))),
+          closingDocs(ctx.notes, "}", end)
+        )
+      ]
     )
-  | (None, Some(te)) => let flat = " = ${showTypeExpr(te)}" in
-      switch te {
-        | Ast.TyUnion(_, sp) when Str.length(head) + Str.length(flat) > WIDTH => cat(
-            [
-              txt(" ="),
-              indent(
-                cat(
-                  membersOf(te)
-                    |> Array.flatMap(m =>
-                      [
-                        hardline,
-                        txt("| ${showTypeExpr(Ast.TyUnion([m], sp))}")
-                      ])
-                )
+  | (None, Some(te)) => switch te {
+      | Ast.TyUnion(_, _) when ctx->breaksUnion(head, te) => cat(
+          [
+            txt("${head} ="),
+            indent(
+              cat(
+                membersOf(te) |> Array.flatMap(m => [hardline, ctx->memberD(m)])
               )
-            ]
-          )
-        | _ => txt(flat)
-      }
+            )
+          ]
+        )
+      | _ => typeAfterD(ctx.notes, txt("${head} ="), te)
+    }
   | (None, None) => let arms = ctors
       |> map((c: Ast.Ctor) =>
         cat(
           [
             hardline,
-            withComments(ctx.notes, CTOR, c.span, txt("| ${ctorText(c)}"))
+            withComments(
+              ctx.notes,
+              CTOR,
+              c.span,
+              cat([txt("| "), ctorD(ctx.notes, c)])
+            )
           ]
         )) in
-      cat([txt(" ="), indent(cat(arms))])
+      cat([txt("${head} ="), indent(cat(arms))])
 }
+
+let breaksUnion = (ctx: Print.FmtCtx, head, te) =>
+  let isNoted = m => hasNotes(ctx.notes, ITEM, typeSpan(m)) in
+    ctx.notes.marking || Array.some(
+      isNoted,
+      membersOf(te)
+    ) || Str.length("${head} = ${showTypeExpr(te)}") > WIDTH
+
+/// A member of a union, on a line of its own.
+let memberD = (ctx: Print.FmtCtx, te) =>
+  let text = switch te {
+    | Ast.TyArrow(_, _, _) => cat([txt("("), typeD(ctx.notes, te), txt(")")])
+    | _ => typeD(ctx.notes, te)
+  } in
+    partD(ctx.notes, { spans: [typeSpan(te)], doc: cat([txt("| "), text]) })
 
 let exported = isExported => isExported ? "export " : ""
 
@@ -125,7 +159,12 @@ let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
       cat(
         [
           txt("import "),
-          braced("{", "}", names |> map((n: Ast.Name) => txt(n.name))),
+          braced(
+            "{",
+            "}",
+            names |> map(n => partD(ctx.notes, namePart(n.name, n.span))),
+            closingDocs(ctx.notes, "}", ctx->afterNames(names))
+          ),
           txt(" from ${strLit(from)}")
         ]
       )
@@ -133,19 +172,27 @@ let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
   | Ast.SImportNs(alias, from, _) => txt(
       "import * as ${alias.name} from ${strLit(from)}"
     )
-  | Ast.SType(name, _, params, ctors, alias, aliasType, isExported, _, _) => let opaque = Array.length(
+  | Ast.SType(name, _, params, ctors, alias, aliasType, isExported, _, sp) => let opaque = Array.length(
       ctors
     ) == 0 && Option.isNone(alias) && Option.isNone(aliasType) in
     let head = "${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}" in
       cat(
         [
           ...tagText(ctors) |> Option.mapOr([], tag => [txt(tag), hardline]),
-          txt(head),
-          opaque ? txt("") : ctx->typeBodyD(head, ctors, alias, aliasType)
+          opaque
+            ? txt(head)
+            : ctx->typeBodyD(head, ctors, alias, aliasType, sp.end)
         ]
       )
-  | Ast.SExtern(name, _, params, te, module, imported, words, isExported, _, _) => txt(
-      "${exported(isExported)}${externText(name, params, te, module, imported, words)}"
+  | Ast.SExtern(name, _, params, te, module, imported, words, isExported, _, _) => externD(
+      ctx.notes,
+      exported(isExported),
+      name,
+      params,
+      te,
+      module,
+      imported,
+      words
     )
   | Ast.SError(sp) =>
     // ADR 0045: the span covers every byte skipped during recovery, so
@@ -153,15 +200,25 @@ let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
     // code it could not parse.
     verbatim(Str.slice(sp.start, sp.end, ctx.src))
   | Ast.SExpr(value, _) => ctx->exprD(value)
-  | Ast.SLet(name, _, annot, value, isExported, _, _) => let ann = switch annot {
-      | Some(te) => " : ${showTypeExpr(te)}"
-      | None => ""
-    } in
-    let binder = isInner(name)
-      ? "{ ${Str.join(", ", unit.fields)} }"
-      : "${name}${ann}" in
-      ctx->assignD("${exported(isExported)}let ${binder} =", value)
+  | Ast.SLet(name, _, annot, value, isExported, _, _) => let lead = "${exported(isExported)}let " in
+    let head = isInner(name)
+      ? cat(
+        [
+          txt(lead),
+          bracedPartsD(
+            ctx.notes,
+            unit.fields |> map(f => namePart(f.name, f.span)),
+            ctx->afterNames(unit.fields)
+          )
+        ]
+      )
+      : ctx->typedD(txt("${lead}${name}"), " :", annot) in
+      ctx->assignD(cat([head, txt(" =")]), value)
 }
+
+/// Where the bracket after the last of `names` ends.
+let afterNames = (ctx: Print.FmtCtx, names: [Ast.Name]) =>
+  bracketAfter(ctx.notes, endOfLast(names |> map(n => n.span)))
 
 // --- a program ---------------------------------------------------------------
 
@@ -188,7 +245,7 @@ let unitMarks = (ctx: Print.FmtCtx, comments, unit: StmtUnit) =>
   [
     { kind: STMT, start: unit.span.start, end: unit.span.end },
     ...hasCommentIn(comments, unit.span)
-      ? marksIn({ ...ctx, notes: markingNotes }->stmtD(unit))
+      ? marksIn({ ...ctx, notes: markingNotes(ctx.src) }->stmtD(unit))
       : []
   ]
 

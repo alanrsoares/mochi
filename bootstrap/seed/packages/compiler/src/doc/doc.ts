@@ -38,6 +38,7 @@ import {
   _curry,
   _push,
   length,
+  reduce,
 } from "@mochi-lang/compiler/runtime";
 
 /**
@@ -302,7 +303,7 @@ const anyForcesBreak = (parts: Doc[], i: number): boolean => {
  * newline. Comments introduce hardlines, so a commented node breaks its parents.
  * A nested group already knows its own answer, so the walk stops there.
  */
-const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
+export const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
   while (true) {
     {
       const $loopMatch = d;
@@ -345,6 +346,50 @@ const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
     }
   }
 };
+/**
+ * Does a `lineSuffix` still wait for the next newline where `d` ends? What comes
+ * after `d` on its line then prints before that suffix.
+ */
+export const endsInSuffix: (d: Doc) => boolean = (d: Doc) => waitsAfter$(false, d);
+const waitsAfter$ = (waits: boolean, d: Doc): boolean => {
+  while (true) {
+    {
+      const $loopMatch = d;
+      if ($loopMatch._tag === "DLineSuffix") {
+        return true;
+      }
+      if ($loopMatch._tag === "DLine") {
+        return false;
+      }
+      if ($loopMatch._tag === "DCat") {
+        const { parts } = $loopMatch;
+        return reduce(waitsAfter, waits, parts);
+      }
+      if ($loopMatch._tag === "DIndent") {
+        const { doc: inner } = $loopMatch;
+        const $recur0 = waits;
+        const $recur1 = inner;
+        waits = $recur0;
+        d = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "DGroup") {
+        const { doc: inner, breaks } = $loopMatch;
+        if (breaks) {
+          const $recur0 = waits;
+          const $recur1 = inner;
+          waits = $recur0;
+          d = $recur1;
+          continue;
+        } else {
+          return waits;
+        }
+      }
+      return waits;
+    }
+  }
+};
+const waitsAfter: _Curry<[waits: boolean, d: Doc], boolean> = _curry(2, waitsAfter$);
 const spaces: (n: number) => string = (n: number) => {
   let k: number = n;
   let acc: string = "";
