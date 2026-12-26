@@ -1,12 +1,8 @@
-import type { LocTok } from "../lexer/lexer";
 import type { AliasField, Ctor, CtorField, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
+import type { Row, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
-import type { Doc } from "../doc/doc";
-import type { FormatApi } from "../format/format-api";
-import type { IErr } from "../infer/infer-err";
-import type { InferApi, TsApi } from "../extensions/plugin";
-import type { StageErr, Stamped } from "../compile/compile";
+import type { TsApi } from "../extensions/plugin";
+import type { Opts, Stamped } from "../compile/compile";
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -1186,39 +1182,7 @@ export const withInferredTypes: <A>(
 const emitDtsTextWith$ = (
   src: string,
   runtimeImport: string,
-  opts: {
-    docs: boolean;
-    plugins: Option<
-      {
-        name: string;
-        parse: Option<
-          (
-            a: LocTok[],
-            b: number,
-            c: (a: LocTok[], b: number) => Result<[Expr, number], StageErr>,
-          ) => Result<Option<[Expr, number]>, StageErr>
-        >;
-        inferCall: Option<
-          (
-            a: Expr,
-            b: Expr[],
-            c: Option<string>,
-            d: St,
-            e: InferApi,
-          ) => Result<Option<[Ty, St]>, IErr>
-        >;
-        format: Option<(a: Expr) => Option<Expr>>;
-        formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
-        dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
-        bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
-      }[]
-    >;
-    dtsTypeNames: Map<string, string>;
-    open: boolean;
-    runtime: boolean;
-    moduleExt: string;
-    strictEntry: boolean;
-  },
+  opts: Opts,
 ): Result<string, Stamped[]> =>
   _Result_map(
     ([stmts, r]: [
@@ -1250,43 +1214,7 @@ const emitDtsTextWith$ = (
  * surface as diagnostics.
  */
 export const emitDtsTextWith: _Curry<
-  [
-    src: string,
-    runtimeImport: string,
-    opts: {
-      docs: boolean;
-      plugins: Option<
-        {
-          name: string;
-          parse: Option<
-            (
-              a: LocTok[],
-              b: number,
-              c: (a: LocTok[], b: number) => Result<[Expr, number], StageErr>,
-            ) => Result<Option<[Expr, number]>, StageErr>
-          >;
-          inferCall: Option<
-            (
-              a: Expr,
-              b: Expr[],
-              c: Option<string>,
-              d: St,
-              e: InferApi,
-            ) => Result<Option<[Ty, St]>, IErr>
-          >;
-          format: Option<(a: Expr) => Option<Expr>>;
-          formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
-          dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
-          bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
-        }[]
-      >;
-      dtsTypeNames: Map<string, string>;
-      open: boolean;
-      runtime: boolean;
-      moduleExt: string;
-      strictEntry: boolean;
-    },
-  ],
+  [src: string, runtimeImport: string, opts: Opts],
   Result<string, Stamped[]>
 > = _curry(3, emitDtsTextWith$);
 const emitDtsText$ = (src: string, runtimeImport: string): Result<string, Stamped[]> =>
@@ -1298,39 +1226,7 @@ export const emitDtsText: _Curry<
 const compileTargetsWith$ = (
   src: string,
   runtimeImport: string,
-  opts: {
-    docs: boolean;
-    plugins: Option<
-      {
-        name: string;
-        parse: Option<
-          (
-            a: LocTok[],
-            b: number,
-            c: (a: LocTok[], b: number) => Result<[Expr, number], StageErr>,
-          ) => Result<Option<[Expr, number]>, StageErr>
-        >;
-        inferCall: Option<
-          (
-            a: Expr,
-            b: Expr[],
-            c: Option<string>,
-            d: St,
-            e: InferApi,
-          ) => Result<Option<[Ty, St]>, IErr>
-        >;
-        format: Option<(a: Expr) => Option<Expr>>;
-        formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
-        dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
-        bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
-      }[]
-    >;
-    dtsTypeNames: Map<string, string>;
-    open: boolean;
-    runtime: boolean;
-    moduleExt: string;
-    strictEntry: boolean;
-  },
+  opts: Opts,
 ): Result<{ js: string; ts: string; dts: string }, Stamped[]> =>
   _Result_map(
     ([stmts, r]: [
@@ -1414,42 +1310,6 @@ const compileTargetsWith$ = (
  * Ports src/compile/compile-targets.ts.
  */
 export const compileTargetsWith: _Curry<
-  [
-    src: string,
-    runtimeImport: string,
-    opts: {
-      docs: boolean;
-      plugins: Option<
-        {
-          name: string;
-          parse: Option<
-            (
-              a: LocTok[],
-              b: number,
-              c: (a: LocTok[], b: number) => Result<[Expr, number], StageErr>,
-            ) => Result<Option<[Expr, number]>, StageErr>
-          >;
-          inferCall: Option<
-            (
-              a: Expr,
-              b: Expr[],
-              c: Option<string>,
-              d: St,
-              e: InferApi,
-            ) => Result<Option<[Ty, St]>, IErr>
-          >;
-          format: Option<(a: Expr) => Option<Expr>>;
-          formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
-          dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
-          bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
-        }[]
-      >;
-      dtsTypeNames: Map<string, string>;
-      open: boolean;
-      runtime: boolean;
-      moduleExt: string;
-      strictEntry: boolean;
-    },
-  ],
+  [src: string, runtimeImport: string, opts: Opts],
   Result<{ js: string; ts: string; dts: string }, Stamped[]>
 > = _curry(3, compileTargetsWith$);

@@ -226,13 +226,21 @@ let labFieldsFrom = (ctx: Env.Ctx, labs, env, vars, st: Types.St) => switch labs
     }
 }
 
-let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch args {
+// `known` has the types that `inferKnown` found, or is empty.
+let inferCallArgs = (ctx: Env.Ctx, fnT, args, known, st: Types.St, callSpan) => switch args {
   | [] => Ok((fnT, st))
-  | [arg, ...rest] => let? (argT, st1) = ctx->inferExpr(arg, st) in
+  | [arg, ...rest] => let (found, others) = switch known {
+      | [t, ...ts] => (t, ts)
+      | [] => (None, [])
+    } in
+    let? (argT, st1) = switch found {
+      | Some(t) => Ok((t, st))
+      | None => ctx->inferExpr(arg, st)
+    } in
       switch resolve(fnT, st1) {
         | TyFn(fromT, toT) => oneWay(argT, fromT, st1)
             ? let? st2 = ctx->fitsAt(argT, fromT, st1, exprSpan(arg)) in
-              ctx->inferCallArgs(toT, rest, st2, callSpan)
+              ctx->inferCallArgs(toT, rest, others, st2, callSpan)
             : let (resultT, st2) = freshVar(st1) in
             let? st3 = ctx->unifyAt(
               tArrow(argT, resultT),
@@ -240,7 +248,7 @@ let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch 
               st2,
               exprSpan(arg)
             ) in
-              ctx->inferCallArgs(resultT, rest, st3, callSpan)
+              ctx->inferCallArgs(resultT, rest, others, st3, callSpan)
         | _ => let (resultT, st2) = freshVar(st1) in
           let? st3 = ctx->unifyAt(
             tArrow(argT, resultT),
@@ -248,7 +256,7 @@ let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch 
             st2,
             exprSpan(arg)
           ) in
-            ctx->inferCallArgs(resultT, rest, st3, callSpan)
+            ctx->inferCallArgs(resultT, rest, others, st3, callSpan)
       }
 }
 
@@ -297,6 +305,87 @@ let inferUnionsFirst = (ctx: Env.Ctx, fnT, args, st: Types.St, err) =>
         |> Result.map(st2 => (ret, st2))
         |> Result.mapErr(_ => err)
       : Err(err)
+
+let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
+
+let hasLambda = Array.some(isLambda)
+
+// The type of each argument that is not a lambda. A call can try more than one order for
+// its arguments, and an argument that is a call does the same, so each order must read
+// these types and not find them again: a chain of `n` calls would need `3 ^ n` steps.
+let inferKnown = (ctx: Env.Ctx, args, st: Types.St) => switch args {
+  | [] => Ok(([], st))
+  | [arg, ...rest] => let? (found, st1) = isLambda(arg)
+      ? Ok((None, st))
+      : ctx->inferExpr(arg, st) |> Result.map(((t, st1)) => (Some(t), st1)) in
+    let? (others, st2) = ctx->inferKnown(rest, st1) in
+      Ok(([found, ...others], st2))
+}
+
+let passKnown = (ctx: Env.Ctx, pairs, st: Types.St) => switch pairs {
+  | [] => Ok(st)
+  | [((arg, found), paramT), ...rest] => let? (argT, st1) = switch found {
+      | Some(t) => Ok((t, st))
+      | None => ctx->inferExprAs(arg, paramT, st)
+    } in
+    let? st2 = ctx->passTo(argT, paramT, st1, exprSpan(arg)) in
+      ctx->passKnown(rest, st2)
+}
+
+// A call with its lambdas last, when a type has an optional field or a union: in
+// `map(o => o.size, xs)` the type of `xs` says that `size` is optional, so `o` must have
+// that type before the lambda reads it (ADR 0324). `None` is for a call that must take
+// its arguments in their order.
+let inferLambdasLast = (ctx: Env.Ctx, fnT, args, known, st: Types.St) =>
+  let (params, ret) = takeArrows(zonk(fnT, st), Array.length(args)) in
+  let pairs = pairUp(pairUp(args, known), params) in
+  let isLooseAt = (((_, found), paramT)) =>
+    isLoose(paramT) || (found |> Option.exists(t => isLoose(zonk(t, st)))) in
+    Array.length(params) == Array.length(args) && Array.some(isLooseAt, pairs)
+      ? switch ctx->passKnown(Array.filter((((arg, _), _)) => !isLambda(arg), pairs) ++ Array.filter((((arg, _), _)) => isLambda(arg), pairs), st) {
+        | Ok(st1) => Some(Ok((ret, st1)))
+        | Err(e) => isAtArg(e, args) ? None : Some(Err(e))
+      }
+      : None
+
+// The arguments of a call that has a lambda.
+let inferWithLambda = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) =>
+  let? (known, st1) = ctx->inferKnown(args, st) in
+    switch ctx->inferLambdasLast(fnT, args, known, st1) {
+      | Some(done) => done
+      | None => switch ctx->inferCallArgs(fnT, args, known, st1, callSpan) {
+          | Err(e) when isAtArg(e, args) => ctx->inferCallArgs(
+              fnT,
+              args,
+              [],
+              st,
+              callSpan
+            )
+          | done => done
+        }
+    }
+
+// `xs |> map(o => o.size)` is the call `map(…)(xs)`, so `fn` has the lambda.
+let inferPiped = (ctx: Env.Ctx, fn, inner, firstArgs, args, st: Types.St) =>
+  let? (known, st1) = ctx->inferKnown(args, st) in
+  let isLooseArg = found =>
+    found |> Option.exists(t => isLoose(zonk(t, st1))) in
+  let? early = Array.some(isLooseArg, known)
+    ? let? (innerT, st2) = ctx->inferExpr(inner, st1) in
+    let? (firstKnown, st3) = ctx->inferKnown(firstArgs, st2) in
+    let (_, partT) = takeArrows(innerT, Array.length(firstArgs)) in
+      switch ctx->inferLambdasLast(innerT, firstArgs ++ args, firstKnown ++ known, st3) {
+        | Some(done) => done
+            |> Result.map(((ret, st4)) =>
+              Some((ret, recordNode(fn, partT, st4))))
+        | None => Ok(None)
+      }
+    : Ok(None) in
+    switch early {
+      | Some(done) => Ok(done)
+      | None => let? (fnT, st2) = ctx->inferExpr(fn, st1) in
+          ctx->inferCallArgs(fnT, args, known, st2, exprSpan(fn))
+    }
 
 // ADR 0138: `==` / `compare` walk their operands structurally and throw on a
 // lazy `List`. The prelude schemes carry `Eq` / `Ord`, and unification
@@ -394,7 +483,7 @@ let inferAppliedAt = (ctx: Env.Ctx, fn, fnT, args, builtin, st1: Types.St) => sw
         ) in
           Ok((resultT, st3))
     }
-  | _ => let? (resultT, st2) = switch ctx->inferCallArgs(fnT, args, st1, exprSpan(fn)) {
+  | _ => let? (resultT, st2) = switch hasLambda(args) ? ctx->inferWithLambda(fnT, args, st1, exprSpan(fn)) : ctx->inferCallArgs(fnT, args, [], st1, exprSpan(fn)) {
       | Err(e) when isAtArg(e, args) => ctx->inferUnionsFirst(fnT, args, st1, e)
       | done => done
     } in
@@ -403,8 +492,16 @@ let inferAppliedAt = (ctx: Env.Ctx, fn, fnT, args, builtin, st1: Types.St) => sw
 }
 
 let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) =>
-  let? (fnT, st1) = ctx->inferExpr(fn, st) in
-    ctx->inferAppliedAt(fn, fnT, args, false, st1)
+  let inOrder = () =>
+    let? (fnT, st1) = ctx->inferExpr(fn, st) in
+      ctx->inferAppliedAt(fn, fnT, args, false, st1) in
+    switch fn {
+      | Ast.ECall(inner, firstArgs, None, _) when hasLambda(firstArgs) && args != [] && !hasLambda(args) => switch ctx->inferPiped(fn, inner, firstArgs, args, st) {
+          | Err(e) when isAtArg(e, args) => inOrder()
+          | done => done
+        }
+      | _ => inOrder()
+    }
 
 // An operand and its type. `fields` are the ones of a vector.
 let operandOf = (arg, t, st: Types.St) =>
@@ -1163,24 +1260,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
               )
           }
     }
-  | Ast.ELambda(params, body, _) =>
-    // A trailing labeled group collapses to one record parameter appended
-    // after the positional prefix (ADR 0098 §2).
-    let (posParams, labParams) = splitParams(params) in
-    let? (posTypes, posEnv, vars, st1) = ctx->bindParams(posParams, st) in
-    let? (labFields, st2) = ctx->labFieldsFrom(labParams, posEnv, vars, st1) in
-    let (types, bodyEnv, st3) = bindLabels(
-      labParams,
-      labFields,
-      posTypes,
-      posEnv,
-      st2
-    ) in
-    let? (bodyT, st4) = ctx->withEnv(bodyEnv)->inferExpr(body, st3) in
-      Ok((
-        arrowChain(types, bodyT),
-        recordNameParamsFrom(posParams, posTypes, st4)
-      ))
+  | Ast.ELambda(params, body, _) => ctx->inferLambda(params, body, None, st)
   | Ast.ELetIn(name, nameSpan, annot, value, body, _span) => switch value {
       | Ast.ELambda(_, _, _) =>
         // Adjacent lambda locals share the top-level SCC machinery (ADR 0067):
@@ -1317,6 +1397,56 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
       Ok((tString, st1))
 }
 
+let isUnknown = t => switch t { | TyVar(_) => true | _ => false }
+
+// Gives each parameter without a type its type in `expected`, when that one has an
+// optional field or a union. The body must know it: it reads an optional field as an
+// `Option`, and any other field as it is (ADR 0324).
+let expectParams = (ctx: Env.Ctx, types, expected, st: Types.St, sp) => switch (types, resolve(expected, st)) {
+  | ([t, ...ts], TyFn(from, to)) => let? st1 = isUnknown(
+      resolve(t, st)
+    ) && isLoose(zonk(from, st))
+      ? ctx->unifyAt(t, from, st, sp)
+      : Ok(st) in
+      ctx->expectParams(ts, to, st1, sp)
+  | _ => Ok(st)
+}
+
+// A trailing labeled group collapses to one record parameter appended after the
+// positional prefix (ADR 0098 §2).
+let inferLambda = (ctx: Env.Ctx, params, body, expected, st: Types.St) =>
+  let (posParams, labParams) = splitParams(params) in
+  let? (posTypes, posEnv, vars, st0) = ctx->bindParams(posParams, st) in
+  let? st1 = switch expected {
+    | Some(t) => ctx->expectParams(posTypes, t, st0, exprSpan(body))
+    | None => Ok(st0)
+  } in
+  let? (labFields, st2) = ctx->labFieldsFrom(labParams, posEnv, vars, st1) in
+  let (types, bodyEnv, st3) = bindLabels(
+    labParams,
+    labFields,
+    posTypes,
+    posEnv,
+    st2
+  ) in
+  let? (bodyT, st4) = ctx->withEnv(bodyEnv)->inferExpr(body, st3) in
+    Ok((
+      arrowChain(types, bodyT),
+      recordNameParamsFrom(posParams, posTypes, st4)
+    ))
+
+// `inferExpr` for a value that goes where an `expected` is.
+let inferExprAs = (ctx: Env.Ctx, e, expected, st: Types.St) => switch e {
+  | Ast.ELambda(params, body, _) => ctx->inferLambda(
+      params,
+      body,
+      Some(expected),
+      st
+    )
+      |> Result.map(((t, st1)) => (t, recordNode(e, t, st1)))
+  | _ => ctx->inferExpr(e, st)
+}
+
 let inferDo = (ctx: Env.Ctx, exprs, st: Types.St) => switch exprs {
   | [] => Err(typeErr("internal: empty do block", { start: 0, end: 0 }))
   | [last] => ctx->inferExpr(last, st)
@@ -1388,33 +1518,54 @@ let fitsReturn = (ctx: Env.Ctx, arity, body, actual, expected, st: Types.St, sp)
 // pinned to its annotation. A lambda that ADR 0270 reads has its annotated type
 // in its own body too, so there the annotation comes first. When the annotation
 // fails, the self var keeps its type, so a wrong use of the member is an error too.
-let tieMember = (ctx: Env.Ctx, selfT, annot, value, t, span, st: Types.St) => switch annot {
+let tieMember = (ctx: Env.Ctx, selfT, written, value, t, span, st: Types.St) => switch written {
   | None => ctx->unifyAt(selfT, t, st, span)
       |> Result.map(st1 => (t, st1))
       |> Result.mapErr(err => { err, st })
-  | Some(te) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
-    let bodyT = returnsLess(value, annotT, st1) ? annotT : t in
-      switch ctx->unifyAt(selfT, bodyT, st1, span) {
+  | Some((annotT, annotSp)) => let bodyT = returnsLess(value, annotT, st)
+      ? annotT
+      : t in
+      switch ctx->unifyAt(selfT, bodyT, st, span) {
         | Err(err) => Err({ err, st })
-        | Ok(st2) => ctx->fitsValue(value, t, annotT, st2, typeSpan(te))
+        | Ok(st2) => ctx->fitsValue(value, t, annotT, st2, annotSp)
             |> Result.map(st3 => (annotT, st3))
             |> Result.mapErr(err => { err, st: st2 })
       }
 }
 
 // One member's body. Returns the type to generalize, or the member's failure.
-let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch ctx->inferExpr(value, st) {
-  | Err(e) => Err({ err: e, st })
-  | Ok((t, st1)) => switch Map.get(name, ctx.env) {
-      | None => Err(
-          {
-            err: typeErr("internal: missing self-binding for '${name}'", span),
-            st: st1
-          }
-        )
-      | Some(selfSc) => ctx->tieMember(selfSc.ty, annot, value, t, span, st1)
+let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) =>
+  let (written, st0) = switch annot {
+    | Some(te) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
+        (Some((annotT, typeSpan(te))), st1)
+    | None => (None, st)
+  } in
+  let found = switch written {
+    | Some((annotT, _)) => ctx->inferExprAs(value, annotT, st0)
+    | None => ctx->inferExpr(value, st0)
+  } in
+    switch found {
+      | Err(e) => Err({ err: e, st })
+      | Ok((t, st1)) => switch Map.get(name, ctx.env) {
+          | None => Err(
+              {
+                err: typeErr(
+                  "internal: missing self-binding for '${name}'",
+                  span
+                ),
+                st: st1
+              }
+            )
+          | Some(selfSc) => ctx->tieMember(
+              selfSc.ty,
+              written,
+              value,
+              t,
+              span,
+              st1
+            )
+        }
     }
-}
 
 // Collect-and-continue per member (ADR 0004 §3): a failed member records its
 // diagnostic, gets no body type (so it keeps its pre-bound mono var), and its

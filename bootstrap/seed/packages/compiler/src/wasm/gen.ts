@@ -2095,7 +2095,7 @@ const genFnCall: <A, B>(
   ctx: WasmCtx,
   name: string,
   args: A[],
-  s: Result<{ reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B, HookErr[]>,
+  s: Result<{ codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B, HookErr[]>,
   sp: SpanAt,
 ) => Result<WasmGen, HookErr[]> = _curry(
   5,
@@ -2103,7 +2103,7 @@ const genFnCall: <A, B>(
     ctx: WasmCtx,
     name: string,
     args: A[],
-    s: Result<{ reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B, HookErr[]>,
+    s: Result<{ codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B, HookErr[]>,
     sp: SpanAt,
   ) => {
     const $match = _Map_get(name, ctx.scope);
@@ -2111,7 +2111,7 @@ const genFnCall: <A, B>(
       case "Some": {
         const { value: l } = $match;
         return _Result_flatMap(
-          (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
+          (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
             applyAll(ctx, concat([32], uleb(l.slot)), l.rep, ok, sp),
           s,
         );
@@ -2123,7 +2123,7 @@ const genFnCall: <A, B>(
             const { value: f } = $match$;
             const n: number = length(f.sig.params);
             const $match$$ = _Result_flatMap(
-              (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
+              (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
                 fitArgs(ctx, ok, concat(f.sig.params, paramsOf(ctx, f.sig.result)), sp),
               s,
             );
@@ -2175,7 +2175,7 @@ const genFnCall: <A, B>(
               case "Some": {
                 const { value: g } = $match$$;
                 return _Result_flatMap(
-                  (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
+                  (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
                     applyAll(ctx, globalGet(g), g.rep, ok, sp),
                   s,
                 );
@@ -2271,7 +2271,7 @@ const applyAll: <A>(
   ctx: WasmCtx,
   code: number[],
   rep: WasmRep,
-  s0: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+  s0: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
   sp: SpanAt,
 ) => Result<WasmGen, HookErr[]> = _curry(
   5,
@@ -2279,7 +2279,7 @@ const applyAll: <A>(
     ctx: WasmCtx,
     code: number[],
     rep: WasmRep,
-    s0: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+    s0: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
     sp: SpanAt,
   ) =>
     _Result_flatMap(
@@ -2531,14 +2531,14 @@ export const fitAt: _Curry<
 > = _curry(4, fitAt$);
 const fitArgs: <A>(
   ctx: WasmCtx,
-  s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+  s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
   targets: WasmRep[],
   sp: SpanAt,
 ) => Result<WasmSeq, HookErr[]> = _curry(
   4,
   <A>(
     ctx: WasmCtx,
-    s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+    s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
     targets: WasmRep[],
     sp: SpanAt,
   ) => checkFit(fitSeq(ctx, s, targets), targets, sp),
@@ -2726,13 +2726,13 @@ const fitValue = (
 };
 const fitSeq: <A>(
   ctx: WasmCtx,
-  s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+  s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
   targets: WasmRep[],
 ) => WasmSeq = _curry(
   3,
   <A>(
     ctx: WasmCtx,
-    s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+    s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
     targets: WasmRep[],
   ) =>
     reduce(

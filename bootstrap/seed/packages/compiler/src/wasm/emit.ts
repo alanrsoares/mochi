@@ -924,11 +924,11 @@ const rowHasStr: (row: Row) => boolean = (row: Row) => {
 const stringsOf: <A, B, C>(
   low: { items: ({ stmt: Stmt } & A)[]; types: Ty[] } & B,
   tys: {
+    roots: number[];
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    roots: number[];
   } & C,
   text: string[],
 ) => { names: string[]; errs: HookErr[]; used: boolean } = _curry(
@@ -936,11 +936,11 @@ const stringsOf: <A, B, C>(
   <A, B, C>(
     low: { items: ({ stmt: Stmt } & A)[]; types: Ty[] } & B,
     tys: {
+      roots: number[];
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      roots: number[];
     } & C,
     text: string[],
   ) => {
@@ -1263,22 +1263,22 @@ export const emitWasm: _Curry<
 const emitWith: <A, B, C, D, E, F>(
   stmts: Stmt[],
   low: {
-    env: Map<string, Scheme>;
     items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+    env: Map<string, Scheme>;
     types: Ty[];
     generic: string[];
     errs: HookErr[];
     taskErrs: HookErr[];
   } & B,
   tys: {
+    repSeen: (a: Ty) => Option<WasmRep>;
+    bases: Map<string, number>;
+    arrows: Map<number, WasmArrow>;
     jsArrows: Map<number, WasmArrow>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    repSeen: (a: Ty) => Option<WasmRep>;
-    bases: Map<string, number>;
-    arrows: Map<number, WasmArrow>;
     roots: number[];
     types: number[][];
     capped: boolean;
@@ -1311,22 +1311,22 @@ const emitWith: <A, B, C, D, E, F>(
   <A, B, C, D, E, F>(
     stmts: Stmt[],
     low: {
-      env: Map<string, Scheme>;
       items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+      env: Map<string, Scheme>;
       types: Ty[];
       generic: string[];
       errs: HookErr[];
       taskErrs: HookErr[];
     } & B,
     tys: {
+      repSeen: (a: Ty) => Option<WasmRep>;
+      bases: Map<string, number>;
+      arrows: Map<number, WasmArrow>;
       jsArrows: Map<number, WasmArrow>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      repSeen: (a: Ty) => Option<WasmRep>;
-      bases: Map<string, number>;
-      arrows: Map<number, WasmArrow>;
       roots: number[];
       types: number[][];
       capped: boolean;

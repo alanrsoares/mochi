@@ -464,15 +464,15 @@ const jsxKids: (es: SeqElem[]) => Expr[] = (es: SeqElem[]) =>
     }
   }, es);
 const propsTy: <A>(
-  fields: ({ name: string; value: Expr } & A)[],
+  fields: ({ value: Expr; name: string } & A)[],
   tyAt: Map<string, Ty>,
 ) => Option<Ty> = _curry(
   2,
-  <A>(fields: ({ name: string; value: Expr } & A)[], tyAt: Map<string, Ty>) =>
+  <A>(fields: ({ value: Expr; name: string } & A)[], tyAt: Map<string, Ty>) =>
     _Option_map(
       (r: Row) => Types.TyRecord(r),
       reduce(
-        _curry(2, (acc: Option<Row>, f: { name: string; value: Expr } & A) =>
+        _curry(2, (acc: Option<Row>, f: { value: Expr; name: string } & A) =>
           _Option_flatMap(
             (r: Row) =>
               _Option_map(

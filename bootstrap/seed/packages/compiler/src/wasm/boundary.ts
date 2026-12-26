@@ -1114,8 +1114,8 @@ const outerTy = (params: WasmRep[], result: WasmRep): WasmFnTy =>
  */
 export const crossings: <A, B, C, D, E, F>(
   low: {
-    env: Map<string, { ty: Ty } & B>;
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & C)[];
+    items: ({ stmt: Stmt; tys: Map<string, Ty> } & B)[];
+    env: Map<string, { ty: Ty } & C>;
     types: Ty[];
   } & D,
   externs: ({
@@ -1126,14 +1126,14 @@ export const crossings: <A, B, C, D, E, F>(
     name: string;
   } & E)[],
   tys: {
+    repSeen: (a: Ty) => Option<WasmRep>;
+    bases: Map<string, number>;
+    arrows: Map<number, WasmArrow>;
     jsArrows: Map<number, WasmArrow>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    repSeen: (a: Ty) => Option<WasmRep>;
-    bases: Map<string, number>;
-    arrows: Map<number, WasmArrow>;
   } & F,
   holders: Ty[],
 ) => {
@@ -1152,8 +1152,8 @@ export const crossings: <A, B, C, D, E, F>(
   4,
   <A, B, C, D, E, F>(
     low: {
-      env: Map<string, { ty: Ty } & B>;
-      items: ({ stmt: Stmt; tys: Map<string, Ty> } & C)[];
+      items: ({ stmt: Stmt; tys: Map<string, Ty> } & B)[];
+      env: Map<string, { ty: Ty } & C>;
       types: Ty[];
     } & D,
     externs: ({
@@ -1164,19 +1164,19 @@ export const crossings: <A, B, C, D, E, F>(
       name: string;
     } & E)[],
     tys: {
+      repSeen: (a: Ty) => Option<WasmRep>;
+      bases: Map<string, number>;
+      arrows: Map<number, WasmArrow>;
       jsArrows: Map<number, WasmArrow>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      repSeen: (a: Ty) => Option<WasmRep>;
-      bases: Map<string, number>;
-      arrows: Map<number, WasmArrow>;
     } & F,
     holders: Ty[],
   ) => {
     const exportReach: [string, number[]][] = _Array_flatMap(
-      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+      (it: { stmt: Stmt; tys: Map<string, Ty> } & B) => {
         const $match = it.stmt;
         if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
           const {
@@ -1197,7 +1197,7 @@ export const crossings: <A, B, C, D, E, F>(
                     : (None as Option<number[]>)
                   : bndReach(tys, sig),
               _Option_flatMap(
-                (s: { ty: Ty } & B) => sigIn(s.ty, length(params), tys),
+                (s: { ty: Ty } & C) => sigIn(s.ty, length(params), tys),
                 exported ? _Map_get(name, low.env) : None,
               ),
             ),
@@ -1208,7 +1208,7 @@ export const crossings: <A, B, C, D, E, F>(
       low.items,
     );
     const givenReach: [WasmGiven, number[]][] = _Array_flatMap(
-      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+      (it: { stmt: Stmt; tys: Map<string, Ty> } & B) => {
         const $match = it.stmt;
         if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
           return [] as [WasmGiven, number[]][];
@@ -1230,7 +1230,7 @@ export const crossings: <A, B, C, D, E, F>(
                 );
               },
               _Option_flatMap(
-                (s: { ty: Ty } & B) => repOf(s.ty, tys.bases),
+                (s: { ty: Ty } & C) => repOf(s.ty, tys.bases),
                 _Map_get(name, low.env),
               ),
             ),
@@ -1293,7 +1293,7 @@ export const crossings: <A, B, C, D, E, F>(
         externs,
       ),
     );
-    const anyAt: Ty[] = _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+    const anyAt: Ty[] = _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & B) => {
       const $match = it.stmt;
       switch ($match._tag) {
         case "SLet": {

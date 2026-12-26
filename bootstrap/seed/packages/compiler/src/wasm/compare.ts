@@ -131,12 +131,12 @@ export const EqMap = _curry(3, (r, arr, entry) => ({ _tag: "EqMap", r, arr, entr
 export const EqList: WasmEqShape = { _tag: "EqList" };
 export const EqOpaque: WasmEqShape = { _tag: "EqOpaque" };
 const collShape: <A, B>(
-  tys: { arrs: Map<number, WasmArr>; recs: Map<A, WasmRec>; names: Map<number, A> } & B,
+  tys: { arrs: Map<number, WasmArr>; names: Map<number, A>; recs: Map<A, WasmRec> } & B,
   r: WasmRec,
 ) => WasmEqShape = _curry(
   2,
   <A, B>(
-    tys: { arrs: Map<number, WasmArr>; recs: Map<A, WasmRec>; names: Map<number, A> } & B,
+    tys: { arrs: Map<number, WasmArr>; names: Map<number, A>; recs: Map<A, WasmRec> } & B,
     r: WasmRec,
   ) => {
     const arr: Option<WasmArr> = ((_v) =>
@@ -1775,11 +1775,11 @@ const compared: <A>(
   globals: WasmGlobal[],
   env: Map<string, Scheme>,
   tys: {
+    bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    bases: Map<string, number>;
   } & A,
 ) => number[] = _curry(
   7,
@@ -1791,11 +1791,11 @@ const compared: <A>(
     globals: WasmGlobal[],
     env: Map<string, Scheme>,
     tys: {
+      bases: Map<string, number>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      bases: Map<string, number>;
     } & A,
   ) =>
     _Array_dedupe(

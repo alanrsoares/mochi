@@ -113,8 +113,8 @@ const inferUseLazyState: <A, B, C, D, E>(
   args: Expr[],
   st: { next: number } & D,
   api: {
-    unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<St, C>;
     inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, B], C>;
+    unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<St, C>;
   } & E,
 ) => Result<Option<[Ty, St]>, C> = _curry(
   4,
@@ -123,8 +123,8 @@ const inferUseLazyState: <A, B, C, D, E>(
     args: Expr[],
     st: { next: number } & D,
     api: {
-      unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<St, C>;
       inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, B], C>;
+      unify: (a: A, b: Ty, c: B, d: SpanAt) => Result<St, C>;
     } & E,
   ) => {
     if (isRef(fn, "useLazyState") && length(args) === 1) {
@@ -201,8 +201,8 @@ const inferDeps: <A, B, E, F>(
   args: Expr[],
   st: A,
   api: {
-    unify: (a: B, b: Ty, c: { next: number } & E, d: SpanAt) => Result<A, BoundErr>;
     inferExpr: (a: Expr, b: A) => Result<[B, { next: number } & E], BoundErr>;
+    unify: (a: B, b: Ty, c: { next: number } & E, d: SpanAt) => Result<A, BoundErr>;
   } & F,
   name: string,
 ) => Result<A, BoundErr> = _curry(
@@ -211,8 +211,8 @@ const inferDeps: <A, B, E, F>(
     args: Expr[],
     st: A,
     api: {
-      unify: (a: B, b: Ty, c: { next: number } & E, d: SpanAt) => Result<A, BoundErr>;
       inferExpr: (a: Expr, b: A) => Result<[B, { next: number } & E], BoundErr>;
+      unify: (a: B, b: Ty, c: { next: number } & E, d: SpanAt) => Result<A, BoundErr>;
     } & F,
     name: string,
   ) => {
@@ -261,13 +261,13 @@ const inferEffectLike: <A, D, E, F>(
   args: Expr[],
   st: { next: number } & D,
   api: {
+    inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, { next: number } & E], BoundErr>;
     unify: (
       a: A,
       b: Ty,
       c: { next: number } & E,
       d: SpanAt,
     ) => Result<{ next: number } & D, BoundErr>;
-    inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, { next: number } & E], BoundErr>;
   } & F,
   name: string,
 ) => Result<Option<[Ty, { next: number } & D]>, BoundErr> = _curry(
@@ -277,13 +277,13 @@ const inferEffectLike: <A, D, E, F>(
     args: Expr[],
     st: { next: number } & D,
     api: {
+      inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, { next: number } & E], BoundErr>;
       unify: (
         a: A,
         b: Ty,
         c: { next: number } & E,
         d: SpanAt,
       ) => Result<{ next: number } & D, BoundErr>;
-      inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, { next: number } & E], BoundErr>;
     } & F,
     name: string,
   ) => {
@@ -334,8 +334,8 @@ const inferUseCallback: <C>(
   args: Expr[],
   st: St,
   api: {
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & C,
 ) => Result<Option<[Ty, St]>, BoundErr> = _curry(
   4,
@@ -344,8 +344,8 @@ const inferUseCallback: <C>(
     args: Expr[],
     st: St,
     api: {
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & C,
   ) => {
     if (isRef(fn, "useCallback") && length(args) >= 1) {
@@ -387,8 +387,8 @@ const inferUseMemo: <A, D, E>(
   args: Expr[],
   st: St,
   api: {
-    unify: (a: A, b: Ty, c: { next: number } & D, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[A, { next: number } & D], BoundErr>;
+    unify: (a: A, b: Ty, c: { next: number } & D, d: SpanAt) => Result<St, BoundErr>;
   } & E,
 ) => Result<Option<[Ty, St]>, BoundErr> = _curry(
   4,
@@ -397,8 +397,8 @@ const inferUseMemo: <A, D, E>(
     args: Expr[],
     st: St,
     api: {
-      unify: (a: A, b: Ty, c: { next: number } & D, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[A, { next: number } & D], BoundErr>;
+      unify: (a: A, b: Ty, c: { next: number } & D, d: SpanAt) => Result<St, BoundErr>;
     } & E,
   ) => {
     if (isRef(fn, "useMemo") && length(args) >= 1) {
