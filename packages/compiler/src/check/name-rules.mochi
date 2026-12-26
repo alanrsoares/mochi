@@ -3,7 +3,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
-import { paramBinds } from "../ast/names.mochi"
+import { innerParams, innerPattern, paramBinds } from "../ast/names.mochi"
 import { typeSpan } from "../ast/spans.mochi"
 import { annotOf, children, stmtExprs, typeChildren } from "../ast/walk.mochi"
 import { writtenTypeExprs } from "./type-rules.mochi"
@@ -223,19 +223,38 @@ let repeatErrs = (what, names) =>
     }
   }
 
-let repeatsInParams = (params, sp) =>
+// `inner` are the patterns that the parser took out of `params`.
+let repeatsInParams = (params, inner, sp) =>
   [
-    ...repeatErrs("parameter", Array.flatMap(p => paramNames(sp, p), params)),
+    ...repeatErrs(
+      "parameter",
+      Array.flatMap(p => paramNames(sp, p), [...params, ...inner])
+    ),
     ...params
       |> Array.flatMap(p => annotOf(p) |> Option.mapOr([], te => [te]))
       |> Array.flatMap(writtenErrs)
   ]
 
-let repeatsInExpr = e =>
+let repeatsInExpr = e => switch innerPattern(e) {
+  | Some((_, _, body)) =>
+    // The lambda that owns the pattern has checked its names.
+    repeatsInExpr(body)
+  | None => repeatsAt(e)
+}
+
+let repeatsAt = e =>
   [
     ...switch e {
-      | Ast.ELambda(params, _, sp) => repeatsInParams(params, sp)
-      | Ast.ELetBind(param, sp, _, _, _, _) => repeatsInParams([param], sp)
+      | Ast.ELambda(params, body, sp) => repeatsInParams(
+          params,
+          innerParams(body),
+          sp
+        )
+      | Ast.ELetBind(param, sp, _, _, body, _) => repeatsInParams(
+          [param],
+          innerParams(body),
+          sp
+        )
       | Ast.ERecord(fields, _, _) => repeatErrs(
           "field",
           fields |> map(f => { name: f.name, span: f.nameSpan })

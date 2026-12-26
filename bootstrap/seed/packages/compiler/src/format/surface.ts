@@ -74,10 +74,9 @@ import {
 
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../ast/operators";
-import { patternLet } from "../ast/names";
+import { innerPattern, patternLet } from "../ast/names";
 import * as Operators from "../ast/operators";
 import { exprSpan, restOfBlock } from "../ast/spans";
-import { showTypeExpr } from "../ast/show-type-expr";
 import { calleeArity, isPrelude, preludeArity } from "./arity";
 import * as Arity from "./arity";
 export const LhName = _curry(2, (_0, _1) => ({ _tag: "LhName", _0, _1 })) as (
@@ -170,23 +169,12 @@ const rejoin = (params: LamParam[], body: Expr): [LamParam[], Expr] => {
       );
 };
 const innerPatterns = (body: Expr, found: Map<string, LamParam>): [Map<string, LamParam>, Expr] => {
-  const $match = patternLet(body);
-  if ($match._tag === "Some" && $match.value[1]._tag === "ERef") {
+  const $match = innerPattern(body);
+  if ($match._tag === "Some") {
     const {
-      value: [p, { name }, rest],
-    } = $match as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }> & {
-      value: [
-        Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][0],
-        Extract<
-          Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][1],
-          { _tag: "ERef" }
-        >,
-        Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>["value"][2],
-      ];
-    };
-    if (_Str_startsWith("$", name)) {
-      return innerPatterns(rest, _Map_set(name, p, found));
-    }
+      value: [name, p, rest],
+    } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
+    return innerPatterns(rest, _Map_set(name, p, found));
   }
   return _tuple(found, body);
 };
@@ -234,36 +222,21 @@ const patternText: (p: LamParam) => string = (p: LamParam) => {
         continue;
       }
       if ($loopMatch._tag === "LPTuple") {
-        const { names, annot } = $loopMatch;
-        return `(${_Str_join(", ", names)})${typeText(annot)}`;
+        const { names } = $loopMatch;
+        return `(${_Str_join(", ", names)})`;
       }
       if ($loopMatch._tag === "LPRecord") {
-        const { fields: names, annot } = $loopMatch;
-        return `{ ${_Str_join(", ", names)} }${typeText(annot)}`;
+        const { fields: names } = $loopMatch;
+        return `{ ${_Str_join(", ", names)} }`;
       }
       if ($loopMatch._tag === "LPName") {
-        const { name, annot } = $loopMatch;
-        return `${name}${typeText(annot)}`;
+        const { name } = $loopMatch;
+        return name;
       }
       if ($loopMatch._tag === "LPLabeled") {
         const { name } = $loopMatch;
         return name;
       }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-const typeText: (annot: Option<TypeExpr>) => string = (annot: Option<TypeExpr>) => {
-  const $match = annot;
-  switch ($match._tag) {
-    case "Some": {
-      const { value: te } = $match;
-      return `: ${showTypeExpr(te)}`;
-    }
-    case "None": {
-      return "";
-    }
-    default: {
       throw new Error("non-exhaustive match");
     }
   }

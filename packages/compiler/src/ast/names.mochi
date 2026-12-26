@@ -32,6 +32,31 @@ export let patternLet = e => switch e {
   | _ => None
 }
 
+// The source cannot write a name with this in it.
+let innerMark = "$·"
+
+/// The name that holds the value of a pattern in a tuple (ADR 0309), from the names in the
+/// pattern and its place in the source. Two patterns with no names have different places.
+export let innerName = (names, start) =>
+  let known = names |> Array.filter(name => name != "_") in
+    innerMark ++ (Array.length(known) == 0 ? show(start) : Str.join("·", known))
+
+/// A pattern that the parser took out of a tuple: `(name, pattern, body)`.
+export let innerPattern = e => switch patternLet(e) {
+  | Some((p, Ast.ERef(name, _), body)) when Str.startsWith(innerMark, name) => Some((
+      name,
+      p,
+      body
+    ))
+  | _ => None
+}
+
+/// The patterns that the parser took out of the parameters of a lambda with this body.
+export let innerParams = body => switch innerPattern(body) {
+  | Some((_, p, rest)) => [p, ...innerParams(rest)]
+  | None => []
+}
+
 /// Does `p` take its value apart?
 export let isPatternParam = p => switch p {
   | Ast.LPSpanned(inner, _) => isPatternParam(inner)

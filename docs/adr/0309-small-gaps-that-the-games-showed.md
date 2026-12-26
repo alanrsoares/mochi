@@ -25,7 +25,8 @@ write instead:
    expression, and `x => { x }` stays a record.
 2. **A pattern in a parameter or a `let` can have patterns in it**, when each of them always matches:
    a tuple or a record in a tuple, as in `((a, (b, { c }))) => …`. A name of its own holds the inner
-   value, and the body takes it apart. No new node reaches the type checker or a backend. The formatter prints the
+   value, and the body takes it apart. That name has a `·` in it, which source code cannot write.
+   A type comes only after the whole pattern. No new node reaches the type checker or a backend. The formatter prints the
    pattern as it was.
 3. **The prelude gets `sin`, `cos`, `atan` and `exp`**, as `mochi:gpu` has them, so `atan` takes `y`
    and `x`. They work as `pow` does on each backend. A program with a name of its own keeps it.

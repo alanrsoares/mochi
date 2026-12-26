@@ -10,9 +10,9 @@ import {
   operatorOf,
   PIPE_PREC
 } from "../ast/operators.mochi"
-import { paramBinds } from "../ast/names.mochi"
+import { innerName, paramBinds } from "../ast/names.mochi"
 import { exprSpan, patSpan, restOfBlock } from "../ast/spans.mochi"
-import { labelOf } from "../ast/walk.mochi"
+import { annotOf, labelOf } from "../ast/walk.mochi"
 import { runParseHooks } from "../extensions/extensions.mochi"
 import {
   tokName,
@@ -122,6 +122,9 @@ let parseParam = (toks, pos) => switch tokAt(toks, pos).tok {
     let inner = Array.flatMap(e => e.inner, elems) in
       Ok(
         switch elems {
+          | [{ inner: [only, ...rest] }] =>
+            // A pattern alone in parentheses is that pattern.
+            ({ param: withAnnot(annot, only.param), inner: rest }, p2)
           | [single] => (
               {
                 param: Ast.LPSpanned(
@@ -160,18 +163,31 @@ let parseParam = (toks, pos) => switch tokAt(toks, pos).tok {
 let parseElem = (toks, pos) => switch tokAt(toks, pos).tok {
   | TLparen | TLbrace => let? (found, p) = parseParam(toks, pos) in
     let span = toEnd(spanOf(tokAt(toks, pos)), toks, p) in
-    let name = "$" ++ Str.join("$", paramBinds(found.param)) in
-      Ok((
-        {
-          name,
-          span,
-          inner: Array.concat([{ name, span, param: found.param }], found.inner)
-        },
-        p
-      ))
+    let name = innerName(paramBinds(found.param), span.start) in
+      // The type of a tuple comes after the whole pattern, as for a name in it.
+      Option.isSome(annotOf(found.param))
+        ? errAt("write the type after the whole pattern", tokAt(toks, pos))
+        : Ok((
+          {
+            name,
+            span,
+            inner: Array.concat(
+              [{ name, span, param: found.param }],
+              found.inner
+            )
+          },
+          p
+        ))
   | _ => expectId(toks, pos)
       |> Result.map(((nm, p)) =>
         ({ name: nm.name, span: nm.span, inner: [] }, p))
+}
+
+let withAnnot = (annot, p) => switch p {
+  | Ast.LPSpanned(shape, spans) => Ast.LPSpanned(withAnnot(annot, shape), spans)
+  | Ast.LPTuple(names, _) => Ast.LPTuple(names, annot)
+  | Ast.LPRecord(names, _) => Ast.LPRecord(names, annot)
+  | _ => p
 }
 
 // Types are found by span, so the call, its lambda and the name have different ones.

@@ -61,7 +61,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { checkErr } from "../ast/ctors";
-import { paramBinds } from "../ast/names";
+import { innerParams, innerPattern, paramBinds } from "../ast/names";
 import { typeSpan } from "../ast/spans";
 import { annotOf, children, stmtExprs, typeChildren } from "../ast/walk";
 import { writtenTypeExprs } from "./type-rules";
@@ -338,10 +338,10 @@ const repeatErrs: <C, D>(
     }
   },
 );
-const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] => [
+const repeatsInParams = (params: LamParam[], inner: LamParam[], sp: SpanAt): PErr[] => [
   ...repeatErrs(
     "parameter",
-    _Array_flatMap((p: LamParam) => paramNames(sp, p), params),
+    _Array_flatMap((p: LamParam) => paramNames(sp, p), [...params, ...inner]),
   ),
   ..._Array_flatMap(
     writtenErrs,
@@ -351,12 +351,25 @@ const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] => [
     ),
   ),
 ];
-const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
+const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => {
+  const $match = innerPattern(e);
+  if ($match._tag === "Some") {
+    const {
+      value: [, , body],
+    } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
+    return repeatsInExpr(body);
+  }
+  if ($match._tag === "None") {
+    return repeatsAt(e);
+  }
+  throw new Error("non-exhaustive match");
+};
+const repeatsAt: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
     _v._tag === "ELambda"
-      ? (({ params, span: sp }) => repeatsInParams(params, sp))(_v)
+      ? (({ params, body, span: sp }) => repeatsInParams(params, innerParams(body), sp))(_v)
       : _v._tag === "ELetBind"
-        ? (({ param, paramSpan: sp }) => repeatsInParams([param], sp))(_v)
+        ? (({ param, paramSpan: sp, body }) => repeatsInParams([param], innerParams(body), sp))(_v)
         : _v._tag === "ERecord"
           ? (({ fields }) =>
               repeatErrs(

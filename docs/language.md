@@ -333,6 +333,7 @@ error that names this rule.
 
 A tuple pattern can have tuple and record patterns in it: `((a, (b, { c }))) => a + b + c`
 ([ADR 0309](adr/0309-small-gaps-that-the-games-showed.md)). A tuple `let` takes the same patterns.
+The type comes after the whole pattern: `((a, (b, c)): (number, (number, string))) => a`.
 An array pattern belongs in `switch`, because an array can have another length.
 
 Use `_` to discard tuple positions: `((a, _, _)) => a` takes one three-element

@@ -16,10 +16,9 @@ import {
   PIPE_PREC,
   prefixSymbolOf
 } from "../ast/operators.mochi"
-import { patternLet } from "../ast/names.mochi"
+import { innerPattern, patternLet } from "../ast/names.mochi"
 import * as Operators from "../ast/operators.mochi"
 import { exprSpan, restOfBlock } from "../ast/spans.mochi"
-import { showTypeExpr } from "../ast/show-type-expr.mochi"
 import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
 import * as Arity from "./arity.mochi"
 
@@ -71,11 +70,8 @@ let rejoin = (params, body) =>
       ? (params, body)
       : (params |> map(p => inPlace(inner, p)), rest)
 
-let innerPatterns = (body, found) => switch patternLet(body) {
-  | Some((p, Ast.ERef(name, _), rest)) when Str.startsWith("$", name) => innerPatterns(
-      rest,
-      Map.set(name, p, found)
-    )
+let innerPatterns = (body, found) => switch innerPattern(body) {
+  | Some((name, p, rest)) => innerPatterns(rest, Map.set(name, p, found))
   | _ => (found, body)
 }
 
@@ -95,15 +91,10 @@ let nameText = (inner, name) => switch Map.get(name, inner) {
 
 let patternText = p => switch p {
   | Ast.LPSpanned(shape, _) => patternText(shape)
-  | Ast.LPTuple(names, annot) => "(${Str.join(", ", names)})${typeText(annot)}"
-  | Ast.LPRecord(names, annot) => "{ ${Str.join(", ", names)} }${typeText(annot)}"
-  | Ast.LPName(name, annot) => "${name}${typeText(annot)}"
+  | Ast.LPTuple(names, _) => "(${Str.join(", ", names)})"
+  | Ast.LPRecord(names, _) => "{ ${Str.join(", ", names)} }"
+  | Ast.LPName(name, _) => name
   | Ast.LPLabeled(name, _, _, _) => name
-}
-
-let typeText = annot => switch annot {
-  | Some(te) => ": ${showTypeExpr(te)}"
-  | None => ""
 }
 
 // --- operators ---------------------------------------------------------------

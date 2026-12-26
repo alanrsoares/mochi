@@ -43,19 +43,15 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
-  _List_concat,
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
   _Result_flatMap,
   _Result_isOk,
   _Result_map,
-  _Str_join,
   _curry,
   _keyOf,
-  _list,
   _tuple,
-  concat,
   eq,
   length,
   lt,
@@ -72,9 +68,9 @@ import {
   operatorOf,
   PIPE_PREC,
 } from "../ast/operators";
-import { paramBinds } from "../ast/names";
+import { innerName, paramBinds } from "../ast/names";
 import { exprSpan, patSpan, restOfBlock } from "../ast/spans";
-import { labelOf } from "../ast/walk";
+import { annotOf, labelOf } from "../ast/walk";
 import { runParseHooks } from "../extensions/extensions";
 import {
   tokName,
@@ -206,7 +202,7 @@ const parseParam = (
   toks: LocTok[],
   pos: number,
 ): Result<
-  [{ param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] }, number],
+  [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
   PErr
 > => {
   const $match = tokAt(toks, pos).tok;
@@ -226,13 +222,13 @@ const parseParam = (
                       ),
                       map((f: Name) => f.span, fields),
                     ),
-                    inner: [] as { name: string; span: SpanAt; param: LamParam }[],
+                    inner: [] as { param: LamParam; name: string; span: SpanAt }[],
                   },
                   p2,
                 ),
               ) as Result<
                 [
-                  { param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] },
+                  { param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] },
                   number,
                 ],
                 PErr
@@ -247,56 +243,62 @@ const parseParam = (
         ([elems, p]) =>
           _Result_flatMap(
             ([annot, p2]) =>
-              ((inner: { name: string; span: SpanAt; param: LamParam }[]) =>
+              ((inner: { param: LamParam; name: string; span: SpanAt }[]) =>
                 Ok(
                   ((_v) =>
-                    _v.length === 1
-                      ? (([single]) =>
-                          _tuple(
-                            {
-                              param: Ast.LPSpanned(Ast.LPName(single.name, annot), [single.span]),
-                              inner: inner,
-                            },
-                            p2,
-                          ))(_v)
-                      : ((many) =>
-                          _tuple(
-                            {
-                              param: Ast.LPSpanned(
-                                Ast.LPTuple(
+                    _v.length === 1 && _v[0].inner.length >= 1
+                      ? (([
+                          {
+                            inner: [only, ...rest],
+                          },
+                        ]) => _tuple({ param: withAnnot(annot, only.param), inner: rest }, p2))(_v)
+                      : _v.length === 1
+                        ? (([single]) =>
+                            _tuple(
+                              {
+                                param: Ast.LPSpanned(Ast.LPName(single.name, annot), [single.span]),
+                                inner: inner,
+                              },
+                              p2,
+                            ))(_v)
+                        : ((many) =>
+                            _tuple(
+                              {
+                                param: Ast.LPSpanned(
+                                  Ast.LPTuple(
+                                    map(
+                                      (n: {
+                                        name: string;
+                                        inner: { param: LamParam; name: string; span: SpanAt }[];
+                                        span: SpanAt;
+                                      }) => n.name,
+                                      many,
+                                    ),
+                                    annot,
+                                  ),
                                   map(
                                     (n: {
-                                      name: string;
-                                      inner: { name: string; span: SpanAt; param: LamParam }[];
                                       span: SpanAt;
-                                    }) => n.name,
+                                      inner: { param: LamParam; name: string; span: SpanAt }[];
+                                      name: string;
+                                    }) => n.span,
                                     many,
                                   ),
-                                  annot,
                                 ),
-                                map(
-                                  (n: {
-                                    span: SpanAt;
-                                    inner: { name: string; span: SpanAt; param: LamParam }[];
-                                    name: string;
-                                  }) => n.span,
-                                  many,
-                                ),
-                              ),
-                              inner: inner,
-                            },
-                            p2,
-                          ))(_v))(elems),
+                                inner: inner,
+                              },
+                              p2,
+                            ))(_v))(elems),
                 ) as Result<
                   [
-                    { param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] },
+                    { param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] },
                     number,
                   ],
                   PErr
                 >)(
                 _Array_flatMap(
                   (e: {
-                    inner: { name: string; span: SpanAt; param: LamParam }[];
+                    inner: { param: LamParam; name: string; span: SpanAt }[];
                     name: string;
                     span: SpanAt;
                   }) => e.inner,
@@ -311,7 +313,7 @@ const parseParam = (
           toks,
           pos + 1,
           [] as {
-            inner: { name: string; span: SpanAt; param: LamParam }[];
+            inner: { param: LamParam; name: string; span: SpanAt }[];
             name: string;
             span: SpanAt;
           }[],
@@ -327,13 +329,13 @@ const parseParam = (
                 _tuple(
                   {
                     param: Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]),
-                    inner: [] as { name: string; span: SpanAt; param: LamParam }[],
+                    inner: [] as { param: LamParam; name: string; span: SpanAt }[],
                   },
                   p2,
                 ),
               ) as Result<
                 [
-                  { param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] },
+                  { param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] },
                   number,
                 ],
                 PErr
@@ -361,29 +363,41 @@ const parseElem$ = (
       ([found, p]) =>
         ((span: SpanAt) =>
           ((name: string) =>
-            Ok(
-              _tuple(
-                {
-                  name: name,
-                  span: span,
-                  inner: _Array_concat(
-                    [{ name: name, span: span, param: found.param }],
-                    found.inner,
+            _Option_isSome(annotOf(found.param))
+              ? (errAt("write the type after the whole pattern", tokAt(toks, pos)) as Result<
+                  [
+                    {
+                      name: string;
+                      span: SpanAt;
+                      inner: { name: string; span: SpanAt; param: LamParam }[];
+                    },
+                    number,
+                  ],
+                  PErr
+                >)
+              : (Ok(
+                  _tuple(
+                    {
+                      name: name,
+                      span: span,
+                      inner: _Array_concat(
+                        [{ name: name, span: span, param: found.param }],
+                        found.inner,
+                      ),
+                    },
+                    p,
                   ),
-                },
-                p,
-              ),
-            ) as Result<
-              [
-                {
-                  name: string;
-                  span: SpanAt;
-                  inner: { name: string; span: SpanAt; param: LamParam }[];
-                },
-                number,
-              ],
-              PErr
-            >)(concat("$", _Str_join("$", paramBinds(found.param)))))(
+                ) as Result<
+                  [
+                    {
+                      name: string;
+                      span: SpanAt;
+                      inner: { name: string; span: SpanAt; param: LamParam }[];
+                    },
+                    number,
+                  ],
+                  PErr
+                >))(innerName(paramBinds(found.param), span.start)))(
           toEnd(spanOf(tokAt(toks, pos)), toks, p),
         ),
       parseParam(toks, pos),
@@ -412,6 +426,26 @@ const parseElem: _Curry<
     PErr
   >
 > = _curry(2, parseElem$);
+const withAnnot = (annot: Option<TypeExpr>, p: LamParam): LamParam => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPSpanned": {
+      const { param: shape, nameSpans: spans } = $match;
+      return Ast.LPSpanned(withAnnot(annot, shape), spans);
+    }
+    case "LPTuple": {
+      const { names } = $match;
+      return Ast.LPTuple(names, annot);
+    }
+    case "LPRecord": {
+      const { fields: names } = $match;
+      return Ast.LPRecord(names, annot);
+    }
+    default: {
+      return p;
+    }
+  }
+};
 const withInner: <A>(
   inner: ({ span: SpanAt; param: LamParam; name: string } & A)[],
   body: Expr,
@@ -447,7 +481,7 @@ const parseLabeledParam = (
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<
-  [{ param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] }, number],
+  [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
   PErr
 > =>
   _Result_flatMap(
@@ -467,7 +501,7 @@ const parseLabeledParam = (
                                 Ast.LPLabeled(nm.name, annot, optional, Some(d) as Option<Expr>),
                                 [nm.span],
                               ),
-                              inner: [] as { name: string; span: SpanAt; param: LamParam }[],
+                              inner: [] as { param: LamParam; name: string; span: SpanAt }[],
                             },
                             k,
                           ),
@@ -480,7 +514,7 @@ const parseLabeledParam = (
                               Ast.LPLabeled(nm.name, annot, optional, None as Option<Expr>),
                               [nm.span],
                             ),
-                            inner: [] as { name: string; span: SpanAt; param: LamParam }[],
+                            inner: [] as { param: LamParam; name: string; span: SpanAt }[],
                           },
                           p3,
                         ),
@@ -488,7 +522,7 @@ const parseLabeledParam = (
                         [
                           {
                             param: LamParam;
-                            inner: { name: string; span: SpanAt; param: LamParam }[];
+                            inner: { param: LamParam; name: string; span: SpanAt }[];
                           },
                           number,
                         ],
@@ -509,7 +543,7 @@ const parseLamParam$ = (
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<
-  [{ param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] }, number],
+  [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
   PErr
 > =>
   tokAt(toks, pos).tok._tag === "TTilde"
@@ -526,7 +560,7 @@ const parseLamParam: _Curry<
     ) => Result<Option<[Expr, number]>, PErr>)[],
   ],
   Result<
-    [{ param: LamParam; inner: { name: string; span: SpanAt; param: LamParam }[] }, number],
+    [{ param: LamParam; inner: { param: LamParam; name: string; span: SpanAt }[] }, number],
     PErr
   >
 > = _curry(3, parseLamParam$);

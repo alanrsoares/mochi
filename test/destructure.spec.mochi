@@ -206,7 +206,7 @@ testEach(
   [
     "let f = ((x, (y, z))) => x + y\n",
     "let f = (((x, y), { z }), k) => x + k\n",
-    "let f = ((x, (y, z): (number, number))) => x + y\n",
+    "let f = ((x, (y, z)): (number, (number, number))) => x + y\n",
     "let f = v => let ((m, n), o) = v in m + n + o\n",
     "let f = v => {\n  let ((m, n), o) = v;\n  let d = m;\n  d + n + o\n}\n",
     "let f = v => let? (a, (b, c)) = v in Ok(a + b + c)\n"
@@ -222,8 +222,40 @@ test("the names in an inner pattern have types", () => {
   )
 })
 
+test("the source cannot write the hidden name of an inner pattern", () => {
+  assertEq(
+    99,
+    valueOf(
+      "out",
+      "let $a$b = 99\nlet f = (((a, b), c)) => $a$b\nlet out = f(((1, 2), 0))"
+    )
+  );
+  assertEq(
+    0,
+    valueOf("out", "let out = ((((_, _), (_, _))) => 0)(((1, 2), (3, 4)))")
+  );
+  // A pattern alone in parentheses is that pattern.
+  assertEq(3, valueOf("out", "let out = (((((a, b)))) => a + b)((1, 2))"))
+})
+
+test("the formatter keeps a let of a name that starts with a dollar sign", () =>
+  isFormatted("let f = $pair => let (a, b) = $pair in a + b\n"))
+
+testEach("two equal names in patterns are an error", [
+  "let f = (((a, b), a)) => a",
+  "let f = ((a, (a, b))) => a",
+  "let f = (((a, b), (c, a))) => a",
+  "let f = (((a, b), c), a) => a",
+  "let f = v => let ((a, b), a) = v in a",
+  "let f = v => let? ((a, b), a) = v in Ok(a)"
+], src => has("duplicate parameter 'a'", errorOf(src)))
+
 testEach("an error says what to write instead", [
   ("let [a, b] = [1]", "write `switch xs"),
+  (
+    "let f = ((x, (y, z): (a, a)), w: a) => y",
+    "write the type after the whole pattern"
+  ),
   ("let f = x => let [a] = x in a", "write `switch xs"),
   ("import { a as b } from \"./m.mochi\"", "then `M.a`")
 ], ((src, want)) => has(want, errorOf(src)))
