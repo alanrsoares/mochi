@@ -16,6 +16,7 @@ import {
   errAt,
   expectTok,
   expectId,
+  expectLetName,
   expectStr,
   expectWord,
   listTo
@@ -297,10 +298,19 @@ let parseImport = (toks, pos) =>
         let? (path, p3) = parseFrom(toks, p2) in
           Ok((Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3))
       | _ => let? p1 = expectTok(TLbrace, toks, p) in
-        let? (names, p2) = listTo(TRbrace, expectId, toks, p1) in
+        let? (names, p2) = listTo(TRbrace, importedName, toks, p1) in
         let? (path, p3) = parseFrom(toks, p2) in
           Ok((Ast.SImport(names, path, toEnd(start, toks, p3)), p3))
     }
+
+let importedName = (toks, pos) =>
+  let? (name, p) = expectId(toks, pos) in
+    tokAt(toks, p).tok == TId("as")
+      ? errAt(
+        "an import keeps its name: write `import * as M from …`, then `M.${name.name}`",
+        tokAt(toks, p)
+      )
+      : Ok((name, p))
 
 let parseFrom = (toks, pos) =>
   let? p = expectWord("from", "in import", toks, pos) in expectStr(toks, p)
@@ -336,7 +346,7 @@ let parseLet = (toks, pos, head: DeclHead, tmp, hooks) =>
   let? p = expectTok(TLet, toks, pos) in
     tokAt(toks, p).tok == TLbrace
       ? toks->parseRecordDestructure(head, p, tmp, hooks)
-      : let? (nm, p1) = expectId(toks, p) in
+      : let? (nm, p1) = expectLetName(toks, p) in
       let? (annot, p2) = parseAnnot(toks, p1) in
       let? p3 = expectTok(TEq, toks, p2) in
       let? (value, p4) = toks->parseExpr(p3, hooks) in

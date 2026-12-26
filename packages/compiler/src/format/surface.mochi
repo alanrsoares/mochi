@@ -19,6 +19,7 @@ import {
 import { patternLet } from "../ast/names.mochi"
 import * as Operators from "../ast/operators.mochi"
 import { exprSpan, restOfBlock } from "../ast/spans.mochi"
+import { showTypeExpr } from "../ast/show-type-expr.mochi"
 import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
 import * as Arity from "./arity.mochi"
 
@@ -58,6 +59,51 @@ export type Surface =
 export let unspan = p => switch p {
   | Ast.LPSpanned(inner, _) => unspan(inner)
   | _ => p
+}
+
+// --- patterns in a tuple -----------------------------------------------------
+
+/// The parser takes a pattern in a tuple apart in the body (ADR 0309). This puts each
+/// one back in its place, as text, and gives the body as it was written.
+let rejoin = (params, body) =>
+  let (inner, rest) = innerPatterns(body, #{}) in
+    Map.size(inner) == 0
+      ? (params, body)
+      : (params |> map(p => inPlace(inner, p)), rest)
+
+let innerPatterns = (body, found) => switch patternLet(body) {
+  | Some((p, Ast.ERef(name, _), rest)) when Str.startsWith("$", name) => innerPatterns(
+      rest,
+      Map.set(name, p, found)
+    )
+  | _ => (found, body)
+}
+
+let inPlace = (inner, p) => switch p {
+  | Ast.LPSpanned(shape, spans) => Ast.LPSpanned(inPlace(inner, shape), spans)
+  | Ast.LPTuple(names, annot) => Ast.LPTuple(
+      names |> map(n => nameText(inner, n)),
+      annot
+    )
+  | _ => p
+}
+
+let nameText = (inner, name) => switch Map.get(name, inner) {
+  | Some(p) => patternText(inPlace(inner, p))
+  | None => name
+}
+
+let patternText = p => switch p {
+  | Ast.LPSpanned(shape, _) => patternText(shape)
+  | Ast.LPTuple(names, annot) => "(${Str.join(", ", names)})${typeText(annot)}"
+  | Ast.LPRecord(names, annot) => "{ ${Str.join(", ", names)} }${typeText(annot)}"
+  | Ast.LPName(name, annot) => "${name}${typeText(annot)}"
+  | Ast.LPLabeled(name, _, _, _) => name
+}
+
+let typeText = annot => switch annot {
+  | Some(te) => ": ${showTypeExpr(te)}"
+  | None => ""
 }
 
 // --- operators ---------------------------------------------------------------
@@ -247,7 +293,8 @@ let ternaryArms = (e, acc) => switch e {
 }
 
 let callSurface = (names: Arity.FmtNames, fn, args, origin, sp) => switch patternLet(Ast.ECall(fn, args, origin, sp)) {
-  | Some((param, value, body)) => SfLet(LhPattern(param), value, body)
+  | Some((param, value, body)) => let (params, rest) = rejoin([param], body) in
+      SfLet(LhPattern(Option.unwrapOr(param, Array.head(params))), value, rest)
   | None => switch names->infixOf(fn, args, origin) {
       | Some((op, l, r)) => let (first, rest) = op.symbol == "++"
           ? names->concatOperands(l, [r])
@@ -271,7 +318,8 @@ let callSurface = (names: Arity.FmtNames, fn, args, origin, sp) => switch patter
 let lambdaSurface = (names: Arity.FmtNames, e, params, body) => switch names->sectionOf(params, body) {
   | Some(form) => form
   | None => switch composeStages(e, []) {
-      | (_, []) => SfLambda(params, body)
+      | (_, []) => let (shown, rest) = rejoin(params, body) in
+          SfLambda(shown, rest)
       | (first, rest) => SfCompose(first, rest)
     }
 }
@@ -300,11 +348,15 @@ export let surfaceOf = (names: Arity.FmtNames, e) => switch e {
       value,
       body
     )
-  | Ast.ELetBind(param, _, monad, value, body, _) => SfLet(
-      LhBind(monad, param),
-      value,
+  | Ast.ELetBind(param, _, monad, value, body, _) => let (params, rest) = rejoin(
+      [param],
       body
-    )
+    ) in
+      SfLet(
+        LhBind(monad, Option.unwrapOr(param, Array.head(params))),
+        value,
+        rest
+      )
   | Ast.ETernary(cond, thenE, elseE, _) => let (rest, otherwise) = ternaryArms(
       elseE,
       []

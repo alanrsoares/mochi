@@ -10,6 +10,7 @@ import {
   operatorOf,
   PIPE_PREC
 } from "../ast/operators.mochi"
+import { paramBinds } from "../ast/names.mochi"
 import { exprSpan, patSpan, restOfBlock } from "../ast/spans.mochi"
 import { labelOf } from "../ast/walk.mochi"
 import { runParseHooks } from "../extensions/extensions.mochi"
@@ -22,6 +23,7 @@ import {
   errAt,
   expectTok,
   expectId,
+  expectLetName,
   keywordText,
   expectLabel,
   expectWord,
@@ -101,39 +103,89 @@ let looksLikeLambda = (toks, pos) => switch tokAt(toks, pos).tok {
 
 // One lambda parameter: a name, `{ a, b }` record-destructuring, or `(a, b)`
 // tuple-destructuring, and then its type. A lone `(x)` is just grouping, not a 1-tuple.
+// `inner` holds the patterns in a tuple, each with the name that its value has.
 let parseParam = (toks, pos) => switch tokAt(toks, pos).tok {
   | TLbrace => let? (fields, p) = listTo(TRbrace, expectId, toks, pos + 1) in
     let? (annot, p2) = parseAnnot(toks, p) in
       Ok((
-        Ast.LPSpanned(
-          Ast.LPRecord(fields |> map(f => f.name), annot),
-          fields |> map(f => f.span)
-        ),
+        {
+          param: Ast.LPSpanned(
+            Ast.LPRecord(fields |> map(f => f.name), annot),
+            fields |> map(f => f.span)
+          ),
+          inner: []
+        },
         p2
       ))
-  | TLparen => let? (names, p) = sepTo(TRparen, expectId, toks, pos + 1, []) in
+  | TLparen => let? (elems, p) = sepTo(TRparen, parseElem, toks, pos + 1, []) in
     let? (annot, p2) = parseAnnot(toks, p) in
+    let inner = Array.flatMap(e => e.inner, elems) in
       Ok(
-        switch names {
+        switch elems {
           | [single] => (
-              Ast.LPSpanned(Ast.LPName(single.name, annot), [single.span]),
+              {
+                param: Ast.LPSpanned(
+                  Ast.LPName(single.name, annot),
+                  [single.span]
+                ),
+                inner
+              },
               p2
             )
           | many => (
-              Ast.LPSpanned(
-                Ast.LPTuple(many |> map(n => n.name), annot),
-                many |> map(n => n.span)
-              ),
+              {
+                param: Ast.LPSpanned(
+                  Ast.LPTuple(many |> map(n => n.name), annot),
+                  many |> map(n => n.span)
+                ),
+                inner
+              },
               p2
             )
         }
       )
   | _ => let? (nm, p) = expectId(toks, pos) in
     let? (annot, p2) = parseAnnot(toks, p) in
-      Ok((Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]), p2))
+      Ok((
+        {
+          param: Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]),
+          inner: []
+        },
+        p2
+      ))
 }
 
-/// `~name`, `~name?`, `~name: T`, `~name = e`, `~name: T = e` (ADR 0098 §2).
+// A name in a tuple pattern, or a pattern. The value of a pattern gets a name made of
+// the names in it, and `withInner` takes it apart (ADR 0309).
+let parseElem = (toks, pos) => switch tokAt(toks, pos).tok {
+  | TLparen | TLbrace => let? (found, p) = parseParam(toks, pos) in
+    let span = toEnd(spanOf(tokAt(toks, pos)), toks, p) in
+    let name = "$" ++ Str.join("$", paramBinds(found.param)) in
+      Ok((
+        {
+          name,
+          span,
+          inner: Array.concat([{ name, span, param: found.param }], found.inner)
+        },
+        p
+      ))
+  | _ => expectId(toks, pos)
+      |> Result.map(((nm, p)) =>
+        ({ name: nm.name, span: nm.span, inner: [] }, p))
+}
+
+// Types are found by span, so the call, its lambda and the name have different ones.
+let withInner = (inner, body) => switch inner {
+  | [] => body
+  | [first, ...rest] => let span = spanning(first.span, exprSpan(body)) in
+    let fn = Ast.ELambda(
+      [first.param],
+      withInner(rest, body),
+      { ...span, start: first.span.end - 1 }
+    ) in
+      Ast.ECall(fn, [Ast.ERef(first.name, first.span)], None, span)
+}
+
 /// A labeled parameter is sugar: `inferLambda` folds a trailing labeled group
 /// into ONE record parameter, so there is no second calling convention.
 let parseLabeledParam = (toks, pos, hooks) =>
@@ -146,14 +198,23 @@ let parseLabeledParam = (toks, pos, hooks) =>
       ? parseExpr(toks, p3 + 1, hooks)
         |> Result.map(((d, k)) =>
           (
-            Ast.LPSpanned(
-              Ast.LPLabeled(nm.name, annot, optional, Some(d)),
-              [nm.span]
-            ),
+            {
+              param: Ast.LPSpanned(
+                Ast.LPLabeled(nm.name, annot, optional, Some(d)),
+                [nm.span]
+              ),
+              inner: []
+            },
             k
           ))
       : Ok((
-        Ast.LPSpanned(Ast.LPLabeled(nm.name, annot, optional, None), [nm.span]),
+        {
+          param: Ast.LPSpanned(
+            Ast.LPLabeled(nm.name, annot, optional, None),
+            [nm.span]
+          ),
+          inner: []
+        },
         p3
       ))
 
@@ -189,19 +250,27 @@ let parseLambda = (toks, pos, hooks) =>
             p2
           ))
       | _ => let? p = expectTok(TLparen, toks, pos) in
-        let? (params, p3) = listTo(
+        let? (found, p3) = listTo(
           TRparen,
           hooked(parseLamParam, hooks),
           toks,
           p
         ) in
+        let params = found |> map(f => f.param) in
           // The guard yields the whole parse, not a position: binding an
           // `errAt` through a ternary would widen its Ok slot to `unknown` in
           // the emitted TS and cost the `bootstrap:tsc` zero.
           labeledTrailing(params, false)
             ? let? p4 = expectTok(TArrow, toks, p3) in
             let? (body, p5) = parseLambdaBody(toks, p4, hooks) in
-              Ok((Ast.ELambda(params, body, toEnd(start, toks, p5)), p5))
+              Ok((
+                Ast.ELambda(
+                  params,
+                  withInner(Array.flatMap(f => f.inner, found), body),
+                  toEnd(start, toks, p5)
+                ),
+                p5
+              ))
             : errAt(
               "labeled parameters must be a trailing group",
               tokAt(toks, p)
@@ -209,9 +278,30 @@ let parseLambda = (toks, pos, hooks) =>
     }
 
 let parseLambdaBody = (toks, pos, hooks) =>
-  tokAt(toks, pos).tok == TLbrace && arrowBodyIsDoBlock(toks, pos, 0)
+  tokAt(
+    toks,
+    pos
+  ).tok == TLbrace && (!startsRecord(
+    toks,
+    pos + 1
+  ) || arrowBodyIsDoBlock(toks, pos, 0))
     ? parseDoBlock(toks, pos, hooks)
     : parseExpr(toks, pos, hooks)
+
+// After `{`: a record starts with a spread, a label or its end (ADR 0309).
+let startsRecord = (toks, pos) => switch tokAt(toks, pos).tok {
+  | TSpread => true
+  | TRbrace => true
+  | TEof => true
+  | _ => Result.isOk(
+      expectLabel(toks, pos)
+    ) && switch tokAt(toks, pos + 1).tok {
+      | TColon => true
+      | TComma => true
+      | TRbrace => true
+      | _ => false
+    }
+}
 
 let arrowBodyIsDoBlock = (toks, pos, depth) => switch tokAt(toks, pos).tok {
   | TLbrace => arrowBodyIsDoBlock(toks, pos + 1, depth + 1)
@@ -260,15 +350,15 @@ let blockRest = (toks, pos, hooks) =>
 /// rewrite it to Option.
 let parseLetBind = (toks, start, monad, pos, inBlock, hooks) =>
   let paramSpan = spanOf(tokAt(toks, pos)) in
-  let? (param, p) = parseParam(toks, pos) in
+  let? (found, p) = parseParam(toks, pos) in
   let? (value, body, p1) = toks->bindingRest(p, inBlock, hooks) in
     Ok((
       Ast.ELetBind(
-        param,
+        found.param,
         paramSpan,
         monad,
         value,
-        body,
+        withInner(found.inner, body),
         toEnd(start, toks, p1)
       ),
       p1
@@ -283,11 +373,15 @@ let parseLetIn = (toks, pos, inBlock, hooks) =>
       | TQuestion => toks->parseLetBind(start, "Result", p + 1, inBlock, hooks)
       | TBang => toks->parseLetBind(start, "Task", p + 1, inBlock, hooks)
       | TLparen | TLbrace => let paramStart = spanOf(tokAt(toks, p)) in
-        let? (param, p1) = parseParam(toks, p) in
+        let? (found, p1) = parseParam(toks, p) in
         let? (value, body, p2) = toks->bindingRest(p1, inBlock, hooks) in
-        let fn = Ast.ELambda([param], body, toEnd(paramStart, toks, p2)) in
+        let fn = Ast.ELambda(
+          [found.param],
+          withInner(found.inner, body),
+          toEnd(paramStart, toks, p2)
+        ) in
           Ok((Ast.ECall(fn, [value], None, toEnd(start, toks, p2)), p2))
-      | _ => let? (nm, p1) = expectId(toks, p) in
+      | _ => let? (nm, p1) = expectLetName(toks, p) in
         // The annotation stays on the node; it is not folded into the value.
         let? (annot, p2) = parseAnnot(toks, p1) in
         let? (value, body, p3) = toks->bindingRest(p2, inBlock, hooks) in

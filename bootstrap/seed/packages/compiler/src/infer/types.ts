@@ -153,6 +153,7 @@ import {
   _tuple,
   add,
   eq,
+  exp,
   floor,
   length,
   map,

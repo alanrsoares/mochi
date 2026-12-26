@@ -106,6 +106,10 @@ export const preludeEnv: Record<string, Type> = {
   square: tArrow(tNumber, tNumber),
   sqrt: tArrow(tNumber, tNumber),
   hypot: num2,
+  sin: tArrow(tNumber, tNumber),
+  cos: tArrow(tNumber, tNumber),
+  atan: num2, // y -> x -> angle
+  exp: tArrow(tNumber, tNumber),
   pi: tNumber,
   concat: tArrow(a, tArrow(a, a)), // a -> a -> a (polymorphic sequence/string concat)
   // eq/compare/show are STRUCTURAL and polymorphic (deep-equal / deep-order /

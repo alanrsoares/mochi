@@ -2266,6 +2266,18 @@ describe("prelude functions agree as calls and as values (ADR 0208)", () => {
     ["pow(n, 0.5) + pow(2, n)", [4, 2.5, -1]],
     ["Array.reduce(add, 0, Array.map(pow(n), [1, 2, 3]))", [2, 3]],
     ["hypot(n, 4)", [3, 1e200]],
+    ["sin(n) + cos(n) + exp(n)", [0, 1.5, -2, Number.NaN]],
+    ["atan(n, 2) + Array.reduce(add, 0, Array.map(atan(n), [1, -2]))", [0, 3, -1]],
+    ["Array.reduce(add, 0, Array.flatMap(f => Array.map(f, [n, 1]), [sin, cos, exp]))", [0.5]],
+    ["(((a, (b, c))) => a + b * c)((n, (2, 3)))", [1]],
+    [
+      "let ((a, { b, c }), (d, (e, _))) = ((n, { b: 2, c: 3 }), (4, (5, 6))) in a + b * c + d * e",
+      [1],
+    ],
+    [
+      "Array.reduce(add, 0, Array.map(((((a, b), c), d)) => a + b * c + d, [(((n, 2), 3), 4)]))",
+      [1],
+    ],
     ["mod(n, 3) + div(n, 4)", [-7, 7.5]],
     ["Array.reduce(add, 0, Array.map(abs, [n, -n, floor(n), ceil(n)]))", [-2.5, 3.2]],
     ["Array.length(Array.filter(eq(n), [n, 1, n]))", [1, 2]],

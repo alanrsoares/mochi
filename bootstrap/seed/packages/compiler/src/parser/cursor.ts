@@ -294,6 +294,20 @@ export const expectTok: _Curry<
   [t: Tok, toks: LocTok[], pos: number],
   Result<number, PErr>
 > = _curry(3, expectTok$);
+const expectLetName$ = (toks: LocTok[], pos: number): Result<[Name, number], PErr> =>
+  tokAt$(toks, pos).tok._tag === "TLbracket"
+    ? (errAt(
+        "an array can have another length, so `let` takes no array pattern: write `switch xs { | [a, b] => … | _ => … }`",
+        tokAt$(toks, pos),
+      ) as Result<[Name, number], PErr>)
+    : expectId$(toks, pos);
+/**
+ * The name after `let`. An array can be shorter than a pattern, so none fits here.
+ */
+export const expectLetName: _Curry<
+  [toks: LocTok[], pos: number],
+  Result<[Name, number], PErr>
+> = _curry(2, expectLetName$);
 const expectId$ = (toks: LocTok[], pos: number): Result<[Name, number], PErr> => {
   const lt = tokAt$(toks, pos);
   const $match = lt.tok;

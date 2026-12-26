@@ -178,6 +178,16 @@ testEach("the constants and functions of a shader", [
     ]
   },
   {
+    label: "sine, cosine and the other curves of the prelude",
+    decls: "let f = (x: number) => sin(x) + cos(x) + atan(x, 2) + exp(x)",
+    use: "f(1)",
+    lines: [
+      "float f(float x) {",
+      "  return sin(x) + cos(x) + atan(x, 2.0) + exp(x);",
+      "}"
+    ]
+  },
+  {
     label: "a ternary",
     decls: "let f = (x: number) => x > 1 ? 1 : x > 0 ? x : 0",
     use: "f(1)",
