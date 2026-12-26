@@ -2536,6 +2536,38 @@ test("an import for effects links a Mochi module and rejects a host file", () =>
   ]);
 });
 
+const importsOf = (files: Record<string, string>): readonly string[] => {
+  const r = buildGraph(files, "main.mochi");
+  if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+  const module = new WebAssembly.Module(r.value as BufferSource);
+  return WebAssembly.Module.imports(module)
+    .filter((i) => i.kind === "function")
+    .map((i) => `${i.module}.${i.name}`);
+};
+
+test("a function of a dependency that nothing calls is not in the module", () => {
+  // `mochi:gpu` has `texture`, which gives JS values to the host.
+  const gpu = 'import { dot, v2 } from "mochi:gpu"\n';
+  const total = "export let total = (n: number) => dot(v2(n, 1), v2(n, 1))\n";
+  const imports = importsOf({ "main.mochi": gpu + total });
+  expect(imports.filter((i) => !i.startsWith("mochi:global:Math."))).toEqual([]);
+
+  const dep = `extern sin : number -> number = global "Math" "sin"
+extern cos : number -> number = global "Math" "cos"
+extern tan : number -> number = global "Math" "tan"
+let inner = (n: number) => sin(n)
+export let outer = (n: number) => inner(n)
+export let unused = (n: number) => n > 0 ? unused(n - 1) : cos(n)
+export let started = tan(1)
+`;
+  const main = 'import { outer } from "./dep.mochi"\nexport let f = (n: number) => outer(n)\n';
+  // `started` is not a function, so it stays: to make it can have an effect.
+  expect([...importsOf({ "dep.mochi": dep, "main.mochi": main })].sort()).toEqual([
+    "mochi:global:Math.sin",
+    "mochi:global:Math.tan",
+  ]);
+});
+
 // A rebuild reuses each module whose source and imports stay the same (ADR 0233).
 test("a cached graph build infers only the edited modules again", () => {
   const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-cache-"));
@@ -2651,11 +2683,12 @@ export let f = (n: number) => sum({ x: n, y: 1 }) + size(Rect(n, 2))`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = (n: number) => show((x: number) => x + n)\n";
+    const dep =
+      "let k = (n: number) => show((x: number) => x + n)\nexport let ok = (x: number) => k(x)\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
-        "main.mochi": `import { ok } from "./dep.mochi"\nexport let f = x => ok(x)`,
+        "main.mochi": `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x) == "" ? 0 : 1`,
       },
       "main.mochi",
     );

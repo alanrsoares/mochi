@@ -2,6 +2,7 @@ import type { Stmt } from "../ast/ast";
 import type { SpanAt, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { HookErr } from "../extensions/plugin";
+import type { MonoLib } from "../wasm/mono";
 import type { Opts, WasmPrelude } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 import type { Published } from "./type-module";
@@ -79,7 +80,7 @@ import { shiftSpan, shiftStmt } from "../ast/shift";
 import * as Compile from "../compile/compile";
 import * as Schemes from "../infer/schemes";
 import * as Types from "../infer/types";
-import { linkModules } from "../wasm/link";
+import { linkModules, withoutUnused } from "../wasm/link";
 import * as Load from "./load";
 import { atPath, importPaths, placeless } from "./load";
 import * as TypeModule from "./type-module";
@@ -341,7 +342,8 @@ const compileGraphWasmCached$ = (
               >;
             }
             case "Ok": {
-              const { value: linked } = $match$$;
+              const { value: all } = $match$$;
+              const linked: MonoLib = withoutUnused(all);
               return _Result_mapErr(
                 (es: MErr[]) => map((e: MErr) => inPlaced(placed, e.kind, e), es),
                 _Result_map(
