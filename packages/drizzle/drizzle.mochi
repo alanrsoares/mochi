@@ -1,0 +1,52 @@
+/// Runs the queries of `@mochi/query` with Drizzle, on SQLite or Postgres (ADR 0312).
+///
+/// `mochi-drizzle schema.ts schema.mochi` makes the tables and columns from a Drizzle schema.
+
+import { Json } from "@mochi/json"
+import { Change, limit, Pick, Query, Sort, Test } from "@mochi/query"
+
+/// A database that Drizzle made with its schema: `drizzle(client, { schema })`.
+export extern type Database
+
+/// A change of any table. Changes of two tables have two types, and a list has one.
+export extern type Step
+export extern step : Change<t> -> Step = "@mochi/drizzle/host" "step"
+
+extern hostRows : Database -> string -> [string] -> Test<t> -> [Sort<t>] -> number -> Promise<[Json]> = "@mochi/drizzle/host" "rows"
+extern hostChange : Database -> [Step] -> Promise<number> = "@mochi/drizzle/host" "change"
+
+/// All rows of a query. A row that does not fit the columns fails the task.
+export let all : Database -> Query<t, a> -> Task<[a], HostError> = (db, query) => switch query {
+  | Query({ table, pick: Pick({ columns, read }), test, sorts, limit: count }) => let! found = Task.fromPromise(() =>
+      hostRows(
+        db,
+        table,
+        columns,
+        test,
+        sorts,
+        Option.mapOr(-1, n => max(0, floor(n)), count)
+      )) in
+      loop (i = 0, out = []) {
+        switch Array.get(i, found) {
+          | None => Task.of(out)
+          | Some(row) => switch read(row) {
+              | Ok(value) => recur(i + 1, [...out, value])
+              | Err(message) => Task.fail(
+                  { name: "RowError", message: "table '${table}': ${message}" }
+                )
+            }
+        }
+      }
+}
+
+/// The first row of a query, or `None` when no row passes.
+export let first : Database -> Query<t, a> -> Task<Option<a>, HostError> = (db, query) =>
+  all(db, query->limit(1)) |> Task.map(Array.head)
+
+/// Does a change, and says how many rows it changed.
+export let change : Database -> Change<t> -> Task<number, HostError> = (db, what) =>
+  Task.fromPromise(() => hostChange(db, [step(what)]))
+
+/// Does all changes, or none when one of them fails. It gives the number of rows that they changed.
+export let changeAll : Database -> [Step] -> Task<number, HostError> = (db, steps) =>
+  Task.fromPromise(() => hostChange(db, steps))

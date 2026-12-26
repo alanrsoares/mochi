@@ -1,0 +1,192 @@
+// The same suite is in `sqlite.spec.mochi`: `generate.spec.ts` compares the two files.
+import { assertEq, ok, testTaskTimeout } from "@mochi/test"
+import { JArr, JNum } from "@mochi/json"
+import * as Q from "@mochi/query"
+import { is } from "@mochi/query"
+import { all, change, changeAll, Database, first, step } from "../drizzle.mochi"
+import {
+  addNotes,
+  addPeople,
+  notes,
+  notesRow,
+  notesTable,
+  people,
+  peopleTable
+} from "./fixtures/schema-pg.mochi"
+
+extern open : () -> Database = "./fixtures/db-pg.ts" "open"
+
+// A new database with four notes.
+let filled = () =>
+  // `map` makes the database when the test runs, and not when the file loads.
+  let! db = Task.of(()) |> Task.map(open) in
+    changeAll(
+      db,
+      [
+        step(addPeople({ name: "Ada" })),
+        step(addNotes({ body: "milk", due: 3000, author: 1 })),
+        step(addNotes({ body: "it's", isDone: true, level: "high" })),
+        step(addNotes({ body: "tea", due: 1000, type: JArr([JNum(1)]) })),
+        step(addNotes({ body: "rice", due: 3000, isDone: true }))
+      ]
+    )
+      |> Task.map(count => (db, count))
+
+let ids = Q.pick(n => n)->Q.get(notes.id)
+let idsWhere = (db, test) =>
+  all(db, notesTable->Q.find(ids)->Q.where(test)->Q.orderBy([Q.up(notes.id)]))
+
+let messageOf = task => Task.match(_ => "", error => error.message, task)
+
+// A new Postgres is slow on a loaded machine.
+let dbTest = (name, task) => testTaskTimeout(30000, name, task)
+
+dbTest(
+  "a row has the types of the schema",
+  let! (db, count) = filled() in
+  let! row = first(
+    db,
+    notesTable->Q.find(notesRow)->Q.where(notes.body->is("it's"))
+  ) in
+  let! tea = first(
+    db,
+    notesTable->Q.find(notesRow)->Q.where(notes.id->is(3))
+  ) in
+    do {
+      assertEq(5, count);
+      assertEq(
+        Some(
+          {
+            id: 2,
+            body: "it's",
+            due: None,
+            isDone: true,
+            level: "high",
+            type: None,
+            author: None
+          }
+        ),
+        row
+      );
+      assertEq(
+        Some((Some(1000), Some(JArr([JNum(1)])))),
+        tea |> Option.map(r => (r.due, r.type))
+      );
+      Task.of(())
+    }
+)
+
+dbTest(
+  "a test keeps the rows that pass",
+  let! (db, _) = filled() in
+    [
+      (notes.due->is(Some(3000)), [1, 4]),
+      (notes.due->is(None), [2]),
+      (notes.due->Q.isNot(Some(3000)), [2, 3]),
+      (notes.due->Q.isNot(None), [1, 3, 4]),
+      (notes.id->Q.above(2), [3, 4]),
+      (notes.id->Q.atLeast(2), [2, 3, 4]),
+      (notes.id->Q.below(2), [1]),
+      (notes.id->Q.atMost(2), [1, 2]),
+      (notes.due->Q.oneOf([None, Some(1000)]), [2, 3]),
+      (notes.id->Q.oneOf([]), []),
+      (notes.id->Q.oneOf(Array.range(2, 2000)), [2, 3, 4]),
+      (notes.level->is("low"), [1, 3, 4]),
+      (
+        Q.both(
+          Q.either(notes.id->is(1), notes.id->is(2)),
+          notes.isDone->is(true)
+        ),
+        [2]
+      ),
+      (Q.opposite(notes.due->Q.above(Some(2000))), [2, 3]),
+      (Q.everyRow, [1, 2, 3, 4])
+    ]
+      |> Task.traverse(((test, want)) =>
+        idsWhere(db, test) |> Task.map(found => assertEq(want, found)))
+      |> Task.map(_ => ())
+)
+
+dbTest(
+  "a query sorts and has a limit",
+  let! (db, _) = filled() in
+    all(
+      db,
+      notesTable->Q.find(
+        ids
+      )->Q.where(
+        notes.due->Q.isNot(None)
+      )->Q.orderBy([Q.down(notes.due), Q.up(notes.id)])->Q.limit(2)
+    )
+      |> Task.map(assertEq([1, 4]))
+)
+
+dbTest(
+  "a limit below zero gives no rows",
+  let! (db, _) = filled() in
+    all(db, notesTable->Q.find(ids)->Q.limit(-1)) |> Task.map(assertEq([]))
+)
+
+dbTest(
+  "a change says how many rows it changed",
+  let! (db, _) = filled() in
+  let! renamed = change(
+    db,
+    notesTable->Q.update(
+      [notes.body->Q.to("x"), notes.due->Q.to(None)],
+      notes.due->is(Some(3000))
+    )
+  ) in
+  let! cleared = idsWhere(
+    db,
+    Q.both(notes.body->is("x"), notes.due->is(None))
+  ) in
+  let! removed = change(db, notesTable->Q.remove(notes.isDone->is(true))) in
+  let! left = idsWhere(db, Q.everyRow) in
+    do {
+      assertEq((2, [1, 4]), (renamed, cleared));
+      assertEq((2, [1, 3]), (removed, left));
+      Task.of(())
+    }
+)
+
+dbTest(
+  "`changeAll` does nothing when one change fails",
+  let! (db, _) = filled() in
+  let! message = messageOf(
+    changeAll(
+      db,
+      [
+        step(peopleTable->Q.update([people.name->Q.to("Bo")], Q.everyRow)),
+        step(addNotes({ id: 1, body: "again" }))
+      ]
+    )
+  ) in
+  let! names = all(
+    db,
+    peopleTable->Q.find(Q.pick(n => n)->Q.get(people.name))
+  ) in
+    do {
+      // The message is the one of the database, and it does not show the values.
+      ok(Str.contains("unique", Str.toLower(message)));
+      ok(!Str.contains("again", message));
+      assertEq(["Ada"], names);
+      Task.of(())
+    }
+)
+
+dbTest(
+  "a wrong column is an error",
+  let! (db, _) = filled() in
+  let read = col => all(db, notesTable->Q.find(Q.pick(v => v)->Q.get(col))) in
+  let! noColumn = messageOf(read(notesTable->Q.column("dew", Q.number))) in
+  let! wrongType = messageOf(read(notesTable->Q.column("body", Q.number))) in
+    do {
+      assertEq("table 'notes' has no column 'dew'", noColumn);
+      assertEq(
+        "table 'notes': column 'body' has a value that does not fit",
+        wrongType
+      );
+      Task.of(())
+    }
+)

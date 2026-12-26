@@ -1,0 +1,98 @@
+// Made by `mochi-drizzle` from the Drizzle schema. Do not edit it.
+
+import { Json } from "@mochi/json"
+import * as Q from "@mochi/query"
+import { Change, Column, Kind, Pick, Table } from "@mochi/query"
+
+export type NotesLevel = "low" | "high"
+let notesLevelKind : Kind<NotesLevel> = Q.choice([
+  "low",
+  "high"
+], value => switch value { | "low" => "low" | "high" => "high" })
+
+export type NotesTable =
+  | NotesTable
+export let notesTable : Table<NotesTable> = Q.table("notes")
+
+export let notes : { id: Column<NotesTable, number>, body: Column<NotesTable, string>, due: Column<NotesTable, Option<number>>, isDone: Column<NotesTable, bool>, level: Column<NotesTable, NotesLevel>, type: Column<NotesTable, Option<Json>>, author: Column<NotesTable, Option<number>> } = {
+  id: notesTable->Q.column("id", Q.number),
+  body: notesTable->Q.column("body", Q.text),
+  due: notesTable->Q.column("due_at", Q.optional(Q.number)),
+  isDone: notesTable->Q.column("is_done", Q.bool),
+  level: notesTable->Q.column("level", notesLevelKind),
+  type: notesTable->Q.column("type", Q.optional(Q.json)),
+  author: notesTable->Q.column("author", Q.optional(Q.number))
+}
+
+export type NotesRow = {
+  id: number,
+  body: string,
+  due: Option<number>,
+  isDone: bool,
+  level: NotesLevel,
+  type: Option<Json>,
+  author: Option<number>
+}
+/// Reads each column.
+export let notesRow : Pick<NotesTable, NotesRow> = Q.pick((c0, c1, c2, c3, c4, c5, c6) =>
+  {
+    id: c0,
+    body: c1,
+    due: c2,
+    isDone: c3,
+    level: c4,
+    type: c5,
+    author: c6
+  })->Q.get(
+  notes.id
+)->Q.get(
+  notes.body
+)->Q.get(
+  notes.due
+)->Q.get(
+  notes.isDone
+)->Q.get(notes.level)->Q.get(notes.type)->Q.get(notes.author)
+
+export type NewNotes = {
+  id?: number,
+  body: string,
+  due?: number,
+  isDone?: bool,
+  level?: NotesLevel,
+  type?: Json,
+  author?: number
+}
+/// Adds a row. A field that is not there gets the default of its column.
+export let addNotes : NewNotes -> Change<NotesTable> = (row: NewNotes) =>
+  notesTable->Q.insert(
+    [
+      ...Q.toSome(notes.id, row.id),
+      notes.body->Q.to(row.body),
+      ...Q.toSome(notes.due, row.due |> Option.map(value => Some(value))),
+      ...Q.toSome(notes.isDone, row.isDone),
+      ...Q.toSome(notes.level, row.level),
+      ...Q.toSome(notes.type, row.type |> Option.map(value => Some(value))),
+      ...Q.toSome(notes.author, row.author |> Option.map(value => Some(value)))
+    ]
+  )
+
+export type PeopleTable =
+  | PeopleTable
+export let peopleTable : Table<PeopleTable> = Q.table("people")
+
+export let people : { id: Column<PeopleTable, number>, name: Column<PeopleTable, string> } = {
+  id: peopleTable->Q.column("id", Q.number),
+  name: peopleTable->Q.column("name", Q.text)
+}
+
+export type PeopleRow = { id: number, name: string }
+/// Reads each column.
+export let peopleRow : Pick<PeopleTable, PeopleRow> = Q.pick((c0, c1) =>
+  { id: c0, name: c1 })->Q.get(people.id)->Q.get(people.name)
+
+export type NewPeople = { id?: number, name: string }
+/// Adds a row. A field that is not there gets the default of its column.
+export let addPeople : NewPeople -> Change<PeopleTable> = (row: NewPeople) =>
+  peopleTable->Q.insert(
+    [...Q.toSome(people.id, row.id), people.name->Q.to(row.name)]
+  )

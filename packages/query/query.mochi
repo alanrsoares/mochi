@@ -70,6 +70,11 @@ export let table : string -> Table<t> = name => Table(name)
 export let number : Kind<number> = Kind({ read: asNumber, write: JNum })
 export let text : Kind<string> = Kind({ read: asString, write: JStr })
 
+/// Data whose shape the program looks at itself.
+export let json : Kind<Json> = Kind(
+  { read: value => Some(value), write: value => value }
+)
+
 /// A database without booleans, such as SQLite, gives 1 or 0.
 export let bool : Kind<bool> = Kind(
   {
@@ -82,6 +87,16 @@ export let bool : Kind<bool> = Kind(
     write: JBool
   }
 )
+
+/// One of `values`, stored as the text that `nameOf` gives. It is for a union of strings and for a
+/// variant without fields.
+export let choice : [a] -> (a -> string) -> Kind<a> = (values, nameOf) =>
+  Kind(
+    {
+      read: json => Array.find(value => JStr(nameOf(value)) == json, values),
+      write: value => JStr(nameOf(value))
+    }
+  )
 
 /// A column that can be empty, which SQL calls `NULL`.
 export let optional : Kind<a> -> Kind<Option<a>> = kind => switch kind {
@@ -193,6 +208,13 @@ export let to : Column<t, a> -> a -> Value<t> = (col, value) => switch col {
   | Column({ name, kind: Kind({ write }) }) => Value(
       { column: name, value: write(value) }
     )
+}
+
+/// The value for a column when there is one, for a list of values that is not always the same:
+/// `[body->to(text), ...level->toSome(given)]`.
+export let toSome : Column<t, a> -> Option<a> -> [Value<t>] = (col, value) => switch value {
+  | Some(v) => [col->to(v)]
+  | None => []
 }
 
 /// Adds a row. A column that is not in the list gets its default from the database.

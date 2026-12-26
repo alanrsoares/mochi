@@ -1,0 +1,29 @@
+{
+  "name": "@mochi/drizzle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "mochi-drizzle": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./drizzle.mochi",
+    "./generate": "./src/generate.ts",
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@mochi/compiler": "workspace:*",
+    "@mochi/dx": "workspace:*",
+    "@mochi/json": "workspace:*",
+    "@mochi/query": "workspace:*",
+    "@onrails/result": "^0.4.2"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "^0.45.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@mochi/test": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}

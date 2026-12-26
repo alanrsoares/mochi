@@ -344,6 +344,7 @@ What else was on the table and why not.
 ||||||| parent of 99888f37 (feat(bun): bind a server, SQLite and sockets)
 | [0310](0310-bindings-for-a-server-and-a-database.md) | Bindings for a server and a database | Accepted |
 | [0311](0311-typed-queries-as-data.md) | Typed queries, as data that a database or Drizzle can run | Accepted |
+| [0312](0312-drizzle-keeps-the-schema.md) | Drizzle keeps the schema, and Mochi gets its columns from it | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
