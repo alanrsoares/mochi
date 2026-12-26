@@ -73,10 +73,9 @@ Done when each function has a Mochi type, and no type says less than you learned
 
 Traps, each one a bug that somebody had:
 
-- **A callback type lists every argument that the host passes.** `array.map` passes three. If you list
-  one, a caller who gives `add(1)` crashes. Bind the callback with all of them, or wrap the caller's
-  function: `x => f(x)`. An argument that you do not use gets an `extern type`, because `()` in a
-  callback's type starts a new call.
+- **A callback type lists the arguments that a caller needs, in the order of the host.** The host may
+  pass more: Mochi drops them. An argument in the middle that nobody uses gets an `extern type`,
+  because `()` in a callback's type starts a new call.
 - **`global "fetch"` and `global "Date" "now"` read the global at load.** A test that replaces it
   changes nothing. For a global that a test or a page can replace, use `send` on `globalThis`:
   `extern self : Window = global "globalThis"` and `extern fetchFrom : Window -> … = send "fetch"`.
