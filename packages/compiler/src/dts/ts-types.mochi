@@ -87,9 +87,16 @@ let qualifiedCon = (name, env: TsEnv) => switch Map.get(name, env.recs) {
   | _ => primitiveTs(name)
 }
 
+/// A plugin's text such as `any` or `(A | B)` takes no arguments, so a type with
+/// arguments keeps its own name (ADR 0326).
 let nominal = (name, args, env: TsEnv) =>
   let shown = qualifiedCon(name, env) in
-    Array.length(args) == 0 ? shown : "${shown}<${namesOf(args, env)}>"
+    Array.length(args) == 0
+      ? shown
+      : let head = shown == "any" || Str.startsWith("(", shown)
+        ? name
+        : shown in
+        "${head}<${namesOf(args, env)}>"
 
 let tsRowFields = (row, env: TsEnv) => switch row {
   | RowEmpty => ([], None)
@@ -270,6 +277,31 @@ let tsOfRaw = (t, env: TsEnv) => switch t {
               | TyCon("Task", [_, _]) => "(${text})"
               | _ => text
             })
+    )
+}
+
+/// `t` with another name for each type in `qualify`: `Shape` -> `D.Shape` for one that
+/// an `import * as D` brings (ADR 0046), or the spelling of a plugin (ADR 0326).
+export let qualifyTy = (t, qualify) => switch t {
+  | TyVar(id) => TyVar(id)
+  | TyCon(name, args) => TyCon(
+      Map.getOr(name, name, qualify),
+      args |> map(a => qualifyTy(a, qualify))
+    )
+  | TyFn(from, to) => TyFn(qualifyTy(from, qualify), qualifyTy(to, qualify))
+  | TyRecord(row) => TyRecord(qualifyRow(row, qualify))
+  | TySingleton(base, value) => TySingleton(base, value)
+  | TyOneOf(members) => TyOneOf(members |> map(m => qualifyTy(m, qualify)))
+}
+
+let qualifyRow = (row, qualify) => switch row {
+  | RowEmpty => RowEmpty
+  | RowVar(id) => RowVar(id)
+  | RowExtend(label, fieldType, optional, rest) => RowExtend(
+      label,
+      qualifyTy(fieldType, qualify),
+      optional,
+      qualifyRow(rest, qualify)
     )
 }
 

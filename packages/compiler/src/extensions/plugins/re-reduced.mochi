@@ -840,6 +840,7 @@ export let inferReReducedCall = (fn, args, _origin, st, api) => switch (fn, args
 // --- declarations ------------------------------------------------------------
 
 let host = "import(\"@re-reduced/preact\")"
+let runtime = "import(\"@mochi-lang/plugin-re-reduced/runtime\")"
 
 let containerDts = (row, api) =>
   let state = switch fieldOf(row, "state") {
@@ -884,5 +885,9 @@ export let reReducedPlugin = {
   format: None,
   formatDoc: None,
   dtsBinding: Some(reReducedDts),
-  bindingType: None
+  bindingType: None,
+  typeNames: [
+    ("Intent", "${runtime}.IntentOf"),
+    ("Reaction", "${runtime}.ReactionOf")
+  ]
 }

@@ -52,7 +52,7 @@ import { isInner } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
-import { recsEnv, tsOf } from "../dts/ts-types";
+import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types";
 import * as Schemes from "../infer/schemes";
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes";
 import * as Types from "../infer/types";
@@ -498,7 +498,7 @@ export const tsGenOpts: <A, B, C>(
         }),
       ) as Option<(a: string, b: Expr) => Option<string>>,
       annotateExtern: Some((name: string) =>
-        _Option_map((sc: Scheme) => externType(sc.ty), _Map_get(name, env)),
+        _Option_map((sc: Scheme) => externType(qualifyTy(sc.ty, recs)), _Map_get(name, env)),
       ) as Option<(a: string) => Option<string>>,
       annotateCtor: Some(
         _curry(2, (s: Stmt, c: Ctor) => {

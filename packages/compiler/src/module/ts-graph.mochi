@@ -8,10 +8,14 @@ import { builtinTypeDecls } from "../ast/ctors.mochi"
 import { hostArity } from "../ast/externs.mochi"
 import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases.mochi"
 import { externModuleDts } from "../codegen/ts-externs.mochi"
+import { qualifyTy } from "../dts/ts-types.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
 import * as Compile from "../compile/compile.mochi"
-import { bindingHooksFor } from "../extensions/extensions.mochi"
+import {
+  bindingHooksFor,
+  withPluginTypes
+} from "../extensions/extensions.mochi"
 import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope.mochi"
 import { resolveImport } from "./load.mochi"
 import { mergeMap, withoutTypeImports } from "./type-module.mochi"
@@ -104,6 +108,12 @@ let typeOwnerOf = mods =>
       { owner: #{}, dups: Set.fromArray([]), dupNames: [] }
     )
 
+/// Every type name that a module of the graph declares.
+export let typeNamesOf = mods =>
+  Set.fromArray(
+    mods |> Array.flatMap(m => Set.toArray(declaredTypeNames(m.loaded.stmts)))
+  )
+
 /// A bare name declared in two modules (`LocTok` in lexer and `HookTok<t>` in
 /// infer) must not be the fold target outside the module whose own alias is
 /// the nullary record. The import table keeps one owner, and it may be the
@@ -182,7 +192,7 @@ let crossModuleTypeImports = (ts, importer, localTypes, typeOwner) =>
 // module lowers inline — a JS convention, not a host import — so it has no
 // sidecar to declare. Duplicates are fine here: two mochi bindings may alias one
 // host export, and `externModuleDts` dedupes on `imported` when it renders.
-let externBindingsInto = (stmts, path, env, acc) =>
+let externBindingsInto = (stmts, path, env, pluginTypes, acc) =>
   stmts
     |> Array.reduce(
       (a, s) => switch s {
@@ -200,7 +210,7 @@ let externBindingsInto = (stmts, path, env, acc) =>
                       Array.append(
                         {
                           imported,
-                          scheme: sc,
+                          scheme: { ...sc, ty: qualifyTy(sc.ty, pluginTypes) },
                           words,
                           arity: hostArity(hostModule, typeExpr)
                         },
@@ -217,21 +227,24 @@ let externBindingsInto = (stmts, path, env, acc) =>
 // need. `names` holds the aliases and the shapes of the modules before it too:
 // inference expands record aliases to rows, so without them an imported type prints
 // inline. The declarations of the module read only its own scope.
-let emitTs = (m, names, owners, runtimeImport, opts: Compile.Opts) =>
+let emitTs = (m, names, owners, pluginTypes, runtimeImport, opts: Compile.Opts) =>
   let stmts = m.loaded.stmts in
   let body = emitTsModule(
     withoutTypeImports(m),
     m.program,
     // A bare name declared twice stays only for the module whose own alias is the
     // nullary record (ADR 0106).
-    aliasNamesFrom(
-      m.program.stmts,
-      aliasesForTs(
-        names.aliases,
-        scopeAliases(stmts, noQuals, m.imports.named),
-        owners.dupNames
-      ),
-      names.shapes
+    mergeMap(
+      pluginTypes,
+      aliasNamesFrom(
+        m.program.stmts,
+        aliasesForTs(
+          names.aliases,
+          scopeAliases(stmts, noQuals, m.imports.named),
+          owners.dupNames
+        ),
+        names.shapes
+      )
     ),
     m.keys,
     runtimeImport,
@@ -283,6 +296,7 @@ let externOutputs = (externs, typeOwner) =>
 /// (ADR 0288).
 export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
   let owners = typeOwnerOf(mods) in
+  let pluginTypes = withPluginTypes(opts.plugins, typeNamesOf(mods), #{}) in
   let done = mods
     |> Array.reduce(
       (st, m) =>
@@ -295,12 +309,20 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
               m.loaded.stmts,
               m.loaded.path,
               m.program.env,
+              pluginTypes,
               st.externs
             ),
             outputs: Array.append(
               {
                 path: m.loaded.path,
-                js: emitTs(m, { aliases, shapes }, owners, runtimeImport, opts)
+                js: emitTs(
+                  m,
+                  { aliases, shapes },
+                  owners,
+                  pluginTypes,
+                  runtimeImport,
+                  opts
+                )
               },
               st.outputs
             )

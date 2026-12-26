@@ -3,6 +3,7 @@ import type {
   LamParam,
   LoopParam,
   MatchArm,
+  Name,
   PatField,
   Pattern,
   Span,
@@ -31,6 +32,7 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_union,
   _Str_join,
   _Str_startsWith,
   _curry,
@@ -85,6 +87,28 @@ export const declaredTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[])
         }
       }
     }, stmts),
+  );
+/**
+ * The names that can be a type from a module: each declared type, and each name that an
+ * import gets. An import does not say if a name is a type.
+ */
+export const ownTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
+  _Set_union(
+    declaredTypeNames(stmts),
+    _Set_fromArray(
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SImport": {
+            const { names } = $match;
+            return map((n: Name) => n.name, names);
+          }
+          default: {
+            return [] as string[];
+          }
+        }
+      }, stmts),
+    ),
   );
 /**
  * Every name a parameter binds.

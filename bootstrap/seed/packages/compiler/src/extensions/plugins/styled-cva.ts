@@ -385,4 +385,5 @@ export const styledCvaPlugin = {
   formatDoc: None,
   dtsBinding: Some(styledCvaDts),
   bindingType: None,
+  typeNames: [],
 };

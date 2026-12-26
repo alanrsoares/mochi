@@ -167,6 +167,28 @@ let bindingHooksFrom = (plugins, i, acc) => switch Array.get(i, plugins) {
     }
 }
 
+/// `names` with the TypeScript of each type that the plugins make. A name in
+/// `declared` is left out: a module declares a type of that name too, and inference
+/// does not keep which one a value has (ADR 0326). The same is true for a name that two
+/// plugins spell in two ways. A text with a space, such as a union, gets parentheses.
+export let withPluginTypes = (pluginsOpt, declared, names) =>
+  let made = resolvePluginsDefault(pluginsOpt)
+    |> Array.flatMap(p => p.typeNames) in
+    made
+      |> Array.reduce(
+        (acc, (name, text)) =>
+          Set.has(
+            name,
+            declared
+          ) || Map.has(
+            name,
+            acc
+          ) || Array.some(((n, other)) => n == name && other != text, made)
+            ? acc
+            : Map.set(name, Str.contains(" ", text) ? "(${text})" : text, acc),
+        names
+      )
+
 export let bindingHooksFor = pluginsOpt =>
   resolvePluginsDefault(pluginsOpt)->bindingHooksFrom(0, [])
 

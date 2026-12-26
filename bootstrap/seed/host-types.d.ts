@@ -157,6 +157,7 @@ export type HostPlugin = {
   formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
   dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
   bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
+  typeNames: [string, string][];
 };
 export type LocTok = { tok: Tok; start: number; end: number; doc: Option<string> };
 export type Tok =

@@ -56,7 +56,8 @@ Declaration hosts can supply `dtsTypeNames`, for example
 `{ VNode: 'import("preact").VNode' }`, to preserve JSX result types and host types
 inside props and containers. Local declarations take precedence. This option
 affects `.d.ts` only; JS and typed TypeScript keep their existing emit contract.
-See [ADR 0144](adr/0144-host-types-in-declarations.md).
+See [ADR 0144](adr/0144-host-types-in-declarations.md). A plugin gives the TypeScript of the
+types that it makes in `typeNames`, for both outputs ([ADR 0326](adr/0326-a-plugin-names-the-types-that-it-makes.md)).
 
 Host interop end state ([ADR 0012](adr/0012-host-interop-end-state.md)): prefer typed
 `extern`, then core literal/union formers, then thin sugar plugins that *assign*

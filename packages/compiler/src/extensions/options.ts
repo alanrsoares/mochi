@@ -96,6 +96,8 @@ export type CompilerPlugin = {
   format?: CompilerFormatHook;
   dtsBinding?: CompilerDtsBindingHook;
   completeMembers?: CompleteMemberHook;
+  /** The TypeScript of each type that `inferCall` makes and no module declares (ADR 0326). */
+  typeNames?: Readonly<Record<string, string>>;
 };
 
 /** The options record as the seed reads it: `plugins` is an `Option`. */
@@ -123,6 +125,7 @@ const toSeedPlugin = (plugin: CompilerPlugin): SeedPlugin => ({
   formatDoc: none,
   dtsBinding: optionOf(plugin.dtsBinding && nullable(plugin.dtsBinding)),
   bindingType: none,
+  typeNames: Object.entries(plugin.typeNames ?? {}),
 });
 
 /** The seed's `pluginsOpt`: omitted = builtins, `[]` = hard opt-out. */

@@ -22,6 +22,7 @@ import {
   _Array_sort,
   _Map_delete,
   _Map_get,
+  _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
@@ -205,9 +206,18 @@ const qualifiedCon = (name: string, env: TsEnv): string => {
   }
   return primitiveTs(name);
 };
+/**
+ * A plugin's text such as `any` or `(A | B)` takes no arguments, so a type with
+ * arguments keeps its own name (ADR 0326).
+ */
 const nominal = (name: string, args: Ty[], env: TsEnv): string => {
   const shown: string = qualifiedCon(name, env);
-  return length(args) === 0 ? shown : `${shown}<${namesOf(args, env)}>`;
+  if (length(args) === 0) {
+    return shown;
+  } else {
+    const head: string = shown === "any" || _Str_startsWith("(", shown) ? name : shown;
+    return `${head}<${namesOf(args, env)}>`;
+  }
 };
 const tsRowFields = (row: Row, env: TsEnv): [string[], Option<number>] => {
   const $match = row;
@@ -576,6 +586,65 @@ const tsOfRaw = (t: Ty, env: TsEnv): string => {
     );
   }
   throw new Error("non-exhaustive match");
+};
+const qualifyTy$ = (t: Ty, qualify: Map<string, string>): Ty => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      const { id } = $match;
+      return TyVar(id);
+    }
+    case "TyCon": {
+      const { name, args } = $match;
+      return TyCon(
+        _Map_getOr(name, name, qualify),
+        map((a: Ty) => qualifyTy$(a, qualify), args),
+      );
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return TyFn(qualifyTy$(from, qualify), qualifyTy$(to, qualify));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return TyRecord(qualifyRow(row, qualify));
+    }
+    case "TySingleton": {
+      const { base, value } = $match;
+      return TySingleton(base, value);
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return TyOneOf(map((m: Ty) => qualifyTy$(m, qualify), members));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * `t` with another name for each type in `qualify`: `Shape` -> `D.Shape` for one that
+ * an `import * as D` brings (ADR 0046), or the spelling of a plugin (ADR 0326).
+ */
+export const qualifyTy: _Curry<[t: Ty, qualify: Map<string, string>], Ty> = _curry(2, qualifyTy$);
+const qualifyRow = (row: Row, qualify: Map<string, string>): Row => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowEmpty": {
+      return RowEmpty as Row;
+    }
+    case "RowVar": {
+      const { id } = $match;
+      return RowVar(id);
+    }
+    case "RowExtend": {
+      const { label, fieldType, optional, rest } = $match;
+      return RowExtend(label, qualifyTy$(fieldType, qualify), optional, qualifyRow(rest, qualify));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 /**
  * A scheme variable prints as `A`, `B`, … then `T26`. A nominal type named
