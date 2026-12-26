@@ -204,8 +204,10 @@ an optional field is expected; the reverse is not
 does not read the optional field fits: `r => r.b` is an `{ a?: number, b: number } -> number`
 ([ADR 0322](adr/0322-an-open-record-takes-an-optional-field.md)). A record without the
 field also fits inside another type: `[{ b: 1 }]` is an `[{ a?: number, b: number }]`
-([ADR 0323](adr/0323-an-optional-field-can-be-absent-inside-a-type.md)). The
-same holds for what an annotated lambda returns
+([ADR 0323](adr/0323-an-optional-field-can-be-absent-inside-a-type.md)). A lambda
+without a written type can read the field when its place says what the parameter is, as in
+`xs |> map(o => o.a)` ([ADR 0324](adr/0324-a-lambda-learns-its-parameter-from-its-place.md)). The
+record that an annotated lambda returns can leave the field out too
 ([ADR 0270](adr/0270-a-lambda-returns-its-annotated-type.md)). JS emit leaves the field
 absent at runtime.
 

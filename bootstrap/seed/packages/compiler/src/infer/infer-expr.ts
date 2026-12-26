@@ -556,6 +556,90 @@ const inferUnionsFirst = (
       })(takeArrows(zonk(fnT, st1), length(args))),
     inferArgTypes(ctx, args, st),
   );
+const passArgs = (ctx: Ctx, pairs: [Expr, Ty][], st: St): Result<St, IErr> => {
+  const $match = pairs;
+  if ($match.length === 0) {
+    return Ok(st) as Result<St, IErr>;
+  }
+  if ($match.length >= 1) {
+    const [[arg, paramT], ...rest] = $match;
+    return _Result_flatMap(
+      ([argT, st1]) =>
+        _Result_flatMap(
+          (st2: St) => passArgs(ctx, rest, st2),
+          passTo(ctx, argT, paramT, st1, exprSpan(arg)),
+        ),
+      inferExprAs(ctx, arg, paramT, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
+const inferLambdasLast = (
+  ctx: Ctx,
+  fnT: Ty,
+  args: Expr[],
+  st: St,
+  err: IErr,
+): Result<[Ty, St], IErr> => {
+  const [params, ret] = takeArrows(zonk(fnT, st), length(args));
+  const pairs: [Expr, Ty][] = pairUp(args, params);
+  return length(params) === length(args) && _Array_some(isLambda, args)
+    ? _Result_mapErr(
+        (e: IErr) => (isAtArg(e, args) ? err : e),
+        _Result_map(
+          (st1: St) => _tuple(ret, st1),
+          passArgs(
+            ctx,
+            concat(
+              filter(([arg, ,]: [Expr, Ty]) => !isLambda(arg), pairs),
+              filter(([arg, ,]: [Expr, Ty]) => isLambda(arg), pairs),
+            ),
+            st,
+          ),
+        ),
+      )
+    : (Err(err) as Result<[Ty, St], IErr>);
+};
+const inferPipedLast = (
+  ctx: Ctx,
+  fn: Expr,
+  args: Expr[],
+  st: St,
+  err: IErr,
+): Result<[Ty, St], IErr> => {
+  const $match = fn;
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+    const { fn: inner, args: firstArgs } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    if (_Array_some(isLambda, firstArgs)) {
+      return _Result_flatMap(
+        ([innerT, st1]) =>
+          _Result_flatMap(
+            ([ret, st2]) =>
+              (([, partT]: [Ty[], Ty]) =>
+                Ok(_tuple(ret, recordNode(fn, partT, st2))) as Result<[Ty, St], IErr>)(
+                takeArrows(innerT, length(firstArgs)),
+              ),
+            inferLambdasLast(ctx, innerT, concat(firstArgs, args), st1, err),
+          ),
+        inferExpr$(ctx, inner, st),
+      );
+    }
+  }
+  return Err(err) as Result<[Ty, St], IErr>;
+};
+const isLambda: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELambda": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
   _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) => {
@@ -694,13 +778,29 @@ const inferAppliedAt = (
       ),
     ((_v) =>
       _v._tag === "Err" && (({ error: e }) => isAtArg(e, args))(_v)
-        ? (({ error: e }) => inferUnionsFirst(ctx, fnT, args, st1, e))(_v)
+        ? (({ error: e }) =>
+            ((_v) =>
+              _v._tag === "Err" ? inferLambdasLast(ctx, fnT, args, st1, e) : ((done) => done)(_v))(
+              inferUnionsFirst(ctx, fnT, args, st1, e),
+            ))(_v)
         : ((done) => done)(_v))(inferCallArgs(ctx, fnT, args, st1, exprSpan(fn))),
   );
 };
 const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
+    ([fnT, st1]) => {
+      const $match = inferAppliedAt(ctx, fn, fnT, args, false, st1);
+      if ($match._tag === "Err") {
+        const { error: e } = $match;
+        if (isAtArg(e, args)) {
+          return inferPipedLast(ctx, fn, args, st, e);
+        }
+      }
+      {
+        const done = $match;
+        return done;
+      }
+    },
     inferExpr$(ctx, fn, st),
   );
 const operandOf = (
@@ -2205,26 +2305,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
     case "ELambda": {
       const { params, body } = $match;
-      const [posParams, labParams] = splitParams(params);
-      return _Result_flatMap(
-        ([posTypes, posEnv, vars, st1]) =>
-          _Result_flatMap(
-            ([labFields, st2]) =>
-              (([types, bodyEnv, st3]: [Ty[], Map<string, Scheme>, St]) =>
-                _Result_flatMap(
-                  ([bodyT, st4]) =>
-                    Ok(
-                      _tuple(
-                        arrowChain(types, bodyT),
-                        recordNameParamsFrom(posParams, posTypes, st4),
-                      ),
-                    ) as Result<[Ty, St], IErr>,
-                  inferExpr$(withEnv(ctx, bodyEnv), body, st3),
-                ))(bindLabels(labParams, labFields, posTypes, posEnv, st2)),
-            labFieldsFrom(ctx, labParams, posEnv, vars, st1),
-          ),
-        bindParams(ctx, posParams, st),
-      );
+      return inferLambda(ctx, params, body, None as Option<Ty>, st);
     }
     case "ELetIn": {
       const { name, nameSpan, annot, value, body, span: _span } = $match;
@@ -2455,6 +2536,90 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     }
   }
 };
+const isUnknown: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const expectParams = (
+  ctx: Ctx,
+  types: Ty[],
+  expected: Ty,
+  st: St,
+  sp: SpanAt,
+): Result<St, IErr> => {
+  const $match = _tuple(types, resolve(expected, st));
+  if ($match[0].length >= 1 && $match[1]._tag === "TyFn") {
+    const [[t, ...ts], { from, to }] = $match as [
+      [Ty[], Ty][0],
+      Extract<[Ty[], Ty][1], { _tag: "TyFn" }>,
+    ];
+    return _Result_flatMap(
+      (st1: St) => expectParams(ctx, ts, to, st1, sp),
+      isUnknown(resolve(t, st)) && isLoose(zonk(from, st))
+        ? unifyAt(ctx, t, from, st, sp)
+        : (Ok(st) as Result<St, IErr>),
+    );
+  }
+  return Ok(st) as Result<St, IErr>;
+};
+const inferLambda = (
+  ctx: Ctx,
+  params: LamParam[],
+  body: Expr,
+  expected: Option<Ty>,
+  st: St,
+): Result<[Ty, St], IErr> => {
+  const [posParams, labParams] = splitParams(params);
+  return _Result_flatMap(
+    ([posTypes, posEnv, vars, st0]) =>
+      _Result_flatMap(
+        (st1: St) =>
+          _Result_flatMap(
+            ([labFields, st2]) =>
+              (([types, bodyEnv, st3]: [Ty[], Map<string, Scheme>, St]) =>
+                _Result_flatMap(
+                  ([bodyT, st4]) =>
+                    Ok(
+                      _tuple(
+                        arrowChain(types, bodyT),
+                        recordNameParamsFrom(posParams, posTypes, st4),
+                      ),
+                    ) as Result<[Ty, St], IErr>,
+                  inferExpr$(withEnv(ctx, bodyEnv), body, st3),
+                ))(bindLabels(labParams, labFields, posTypes, posEnv, st2)),
+            labFieldsFrom(ctx, labParams, posEnv, vars, st1),
+          ),
+        _Option_match(
+          expected,
+          () => Ok(st0) as Result<St, IErr>,
+          (t) => expectParams(ctx, posTypes, t, st0, exprSpan(body)),
+        ),
+      ),
+    bindParams(ctx, posParams, st),
+  );
+};
+const inferExprAs = (ctx: Ctx, e: Expr, expected: Ty, st: St): Result<[Ty, St], IErr> => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body } = $match;
+      return _Result_map(
+        ([t, st1]: [Ty, St]) => _tuple(t, recordNode(e, t, st1)),
+        inferLambda(ctx, params, body, Some(expected) as Option<Ty>, st),
+      );
+    }
+    default: {
+      return inferExpr$(ctx, e, st);
+    }
+  }
+};
 const inferDo = (ctx: Ctx, exprs: Expr[], st: St): Result<[Ty, St], IErr> => {
   const $match = exprs;
   if ($match.length === 0) {
@@ -2549,49 +2714,46 @@ const fitsReturn = (
 const tieMember = (
   ctx: Ctx,
   selfT: Ty,
-  annot: Option<TypeExpr>,
+  written: Option<[Ty, SpanAt]>,
   value: Expr,
   t: Ty,
   span: SpanAt,
   st: St,
 ): Result<[Ty, St], MemberErr> => {
-  const $match = annot;
-  switch ($match._tag) {
-    case "None": {
-      return _Result_mapErr(
-        (err: IErr) => ({ err: err, st: st }),
-        _Result_map((st1: St) => _tuple(t, st1), unifyAt(ctx, selfT, t, st, span)),
-      );
-    }
-    case "Some": {
-      const { value: te } = $match;
-      const [annotT, , st1] = lowerAnnot(ctx, te, new Map<string, Ty>(), st);
-      const bodyT: Ty = returnsLess(value, annotT, st1) ? annotT : t;
-      const $match$ = unifyAt(ctx, selfT, bodyT, st1, span);
-      switch ($match$._tag) {
-        case "Err": {
-          const { error: err } = $match$;
-          return Err({ err: err, st: st }) as Result<[Ty, St], MemberErr>;
-        }
-        case "Ok": {
-          const { value: st2 } = $match$;
-          return _Result_mapErr(
-            (err: IErr) => ({ err: err, st: st2 }),
-            _Result_map(
-              (st3: St) => _tuple(annotT, st3),
-              fitsValue(ctx, value, t, annotT, st2, typeSpan(te)),
-            ),
-          );
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
+  const $match = written;
+  if ($match._tag === "None") {
+    return _Result_mapErr(
+      (err: IErr) => ({ err: err, st: st }),
+      _Result_map((st1: St) => _tuple(t, st1), unifyAt(ctx, selfT, t, st, span)),
+    );
+  }
+  if ($match._tag === "Some") {
+    const {
+      value: [annotT, annotSp],
+    } = $match as Extract<Option<[Ty, SpanAt]>, { _tag: "Some" }>;
+    const bodyT: Ty = returnsLess(value, annotT, st) ? annotT : t;
+    const $match$ = unifyAt(ctx, selfT, bodyT, st, span);
+    switch ($match$._tag) {
+      case "Err": {
+        const { error: err } = $match$;
+        return Err({ err: err, st: st }) as Result<[Ty, St], MemberErr>;
+      }
+      case "Ok": {
+        const { value: st2 } = $match$;
+        return _Result_mapErr(
+          (err: IErr) => ({ err: err, st: st2 }),
+          _Result_map(
+            (st3: St) => _tuple(annotT, st3),
+            fitsValue(ctx, value, t, annotT, st2, annotSp),
+          ),
+        );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
       }
     }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
   }
+  throw new Error("non-exhaustive match");
 };
 const inferMember = (
   ctx: Ctx,
@@ -2601,7 +2763,25 @@ const inferMember = (
   span: SpanAt,
   st: St,
 ): Result<[Ty, St], MemberErr> => {
-  const $match = inferExpr$(ctx, value, st);
+  const [written, st0] = _Option_match(
+    annot,
+    () => _tuple(None as Option<[Ty, SpanAt]>, st),
+    (te) => {
+      const [annotT, , st1] = lowerAnnot(ctx, te, new Map<string, Ty>(), st);
+      return _tuple(Some(_tuple(annotT, typeSpan(te))) as Option<[Ty, SpanAt]>, st1);
+    },
+  );
+  const found: Result<[Ty, St], IErr> = ((_v) =>
+    _v._tag === "Some"
+      ? (({ value: [annotT] }) => inferExprAs(ctx, value, annotT, st0))(
+          _v as Extract<Option<[Ty, SpanAt]>, { _tag: "Some" }>,
+        )
+      : _v._tag === "None"
+        ? inferExpr$(ctx, value, st0)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(written);
+  const $match = found;
   if ($match._tag === "Err") {
     const { error: e } = $match;
     return Err({ err: e, st: st }) as Result<[Ty, St], MemberErr>;
@@ -2620,7 +2800,7 @@ const inferMember = (
       }
       case "Some": {
         const { value: selfSc } = $match$;
-        return tieMember(ctx, selfSc.ty, annot, value, t, span, st1);
+        return tieMember(ctx, selfSc.ty, written, value, t, span, st1);
       }
       default: {
         throw new Error("non-exhaustive match");

@@ -59,7 +59,8 @@ a union with a member that is not a string.
 - `let xs : [Opts] = [{ name: "a" }, { name: "b", size: 1 }]` is an error, because the elements of a
   literal get one type before the written type is known. The first element decides that type.
 - `opts |> map(o => o.size)` needs a type for `o`: a read of a field from an unknown record takes the
-  field as a required one.
+  field as a required one. ([ADR 0324](0324-a-lambda-learns-its-parameter-from-its-place.md)
+  permits it.)
 
 ## Alternatives rejected
 

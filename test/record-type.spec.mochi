@@ -158,6 +158,26 @@ test("a pattern can leave out an optional field", () => {
   assertEq((2, 0), (f(Some({ b: 2 })), f(None)))
 })
 
+test("a lambda without a written type reads an optional field of its place", () => {
+  let absent : Opt = { b: 1 };
+  let present : Opt = { a: 5, b: 2 };
+  let xs = [absent, present];
+  let read : Opt -> Option<number> = o => o.a;
+  assertEq([None, Some(5)], xs |> map(o => o.a));
+  assertEq([None, Some(5)], map(o => o.a, xs));
+  assertEq([None, Some(5)], xs |> map(read));
+  assertEq([2], xs |> filter(o => Option.isSome(o.a)) |> map(o => o.b));
+  assertEq(5, Array.reduce((n, o) => n + Option.unwrapOr(0, o.a), 0, xs));
+  assertEq(Some(5), Array.get(1, xs) |> Option.flatMap(o => o.a));
+  assertEq([[None, Some(5)]], [xs] |> map(ys => ys |> map(o => o.a)))
+})
+
+test("an error in such a lambda is about its body", () => {
+  let src = "type O = { a?: number }\nlet f = (xs: [O]) => xs |> map(o => o.a + 1)";
+  has("cannot unify Option<number> with number", errorOf(src));
+  assertEq(Some((60, 63)), errorSpan(src))
+})
+
 testEach("a value with an optional field does not fit where it is required", [
   "let f = (xs: [{ a: number }]) => xs\nlet g = (ys: [{ a?: number }]) => f(ys)",
   "type O = { a?: number }\nlet g = (h: O -> number) => 1\nlet f = g((o: { a: number }) => o.a)",
