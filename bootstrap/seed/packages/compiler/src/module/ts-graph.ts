@@ -37,6 +37,7 @@ import {
   _built,
   _curry,
   _push,
+  _tuple,
   concat,
   filter,
   length,
@@ -478,68 +479,71 @@ const externBindingsInto: <A>(
         stmts,
       ),
   );
-const genericArities: <A, B, C, D>(
-  m: { loaded: { stmts: Stmt[] } & B; program: { env: Map<string, Scheme> } & C } & D,
-  recs: Map<string, A>,
+const genericArities: <A, B, C>(
+  m: { loaded: { stmts: Stmt[] } & A; program: { env: Map<string, Scheme> } & B } & C,
+  recs: Map<string, string>,
 ) => Map<string, number> = _curry(
   2,
-  <A, B, C, D>(
-    m: { loaded: { stmts: Stmt[] } & B; program: { env: Map<string, Scheme> } & C } & D,
-    recs: Map<string, A>,
+  <A, B, C>(
+    m: { loaded: { stmts: Stmt[] } & A; program: { env: Map<string, Scheme> } & B } & C,
+    recs: Map<string, string>,
   ) => {
     const stmts: Stmt[] = m.loaded.stmts;
     const joined: Map<string, number> = arityTable(_Set_fromArray([] as string[]), stmts);
     const schemeOf: (a: string) => Option<Scheme> = (name: string) => _Map_get(name, m.program.env);
-    const keep: (
-      a: Map<string, number>,
-      b: string,
-      c: Option<TypeExpr>,
-      d: Expr,
-      e: Option<number>,
-    ) => Map<string, number> = (acc, name: string, annot: Option<TypeExpr>, value: Expr, arity) =>
-      _Option_exists(
-        (sc: Scheme) => bindingRender(sc, annot, value, recs).head !== "",
-        schemeOf(name),
-      )
-        ? _Option_mapOr(acc, (n) => _Map_set(name, n, acc), arity)
-        : acc;
+    const arityOf: (a: string, b: Expr, c: Map<string, number>) => Option<number> = (
+      name: string,
+      value: Expr,
+      acc: Map<string, number>,
+    ) => {
+      const $match = value;
+      if ($match._tag === "ELambda") {
+        const { params } = $match;
+        if (_Map_has(name, joined)) {
+          return Some(length(params)) as Option<number>;
+        }
+      }
+      if ($match._tag === "ERef") {
+        const { name: target } = $match;
+        return _Map_get(target, acc);
+      }
+      return None as Option<number>;
+    };
     return reduce(
       _curry(2, (acc: Map<string, number>, s: Stmt) => {
         const $match = s;
-        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
-          const {
-            name,
-            annot,
-            value: { params },
-            value,
-          } = $match as Extract<Stmt, { _tag: "SLet" }>;
-          if (_Map_has(name, joined)) {
-            return keep(acc, name, annot, value, Some(length(params)) as Option<number>);
+        switch ($match._tag) {
+          case "SLet": {
+            const { name, annot, value } = $match;
+            const $match$ = _tuple(arityOf(name, value, acc), schemeOf(name));
+            if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+              const [{ value: n }, { value: sc }] = $match$ as [
+                Extract<[Option<number>, Option<Scheme>][0], { _tag: "Some" }>,
+                Extract<[Option<number>, Option<Scheme>][1], { _tag: "Some" }>,
+              ];
+              if (bindingRender(sc, annot, value, recs).head !== "") {
+                return _Map_set(name, n, acc);
+              }
+            }
+            return acc;
+          }
+          case "SType": {
+            const { ctors } = $match;
+            return reduce(
+              _curry(2, (seen: Map<string, number>, c: Ctor) =>
+                _Map_set(c.name, length(c.fields), seen),
+              ),
+              acc,
+              filter(
+                (c: Ctor) => _Option_exists((sc: Scheme) => length(sc.vars) > 0, schemeOf(c.name)),
+                ctors,
+              ),
+            );
+          }
+          default: {
+            return acc;
           }
         }
-        if ($match._tag === "SLet" && $match.value._tag === "ERef") {
-          const {
-            name,
-            annot,
-            value: { name: target },
-            value,
-          } = $match as Extract<Stmt, { _tag: "SLet" }>;
-          return keep(acc, name, annot, value, _Map_get(target, acc));
-        }
-        if ($match._tag === "SType") {
-          const { ctors } = $match;
-          return reduce(
-            _curry(2, (seen: Map<string, number>, c: Ctor) =>
-              _Map_set(c.name, length(c.fields), seen),
-            ),
-            acc,
-            filter(
-              (c: Ctor) => _Option_exists((sc: Scheme) => length(sc.vars) > 0, schemeOf(c.name)),
-              ctors,
-            ),
-          );
-        }
-        return acc;
       }),
       new Map<string, number>(),
       stmts,

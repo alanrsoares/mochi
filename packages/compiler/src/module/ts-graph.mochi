@@ -230,32 +230,28 @@ let externBindingsInto = (stmts, path, env, pluginTypes, acc) =>
 // of a module: the parameters of the first lambda, as the next one is a type of its own.
 // Not its externs, whose type has a form for each number of arguments, and not a function
 // whose variables a record alias explains: its type is a `_Curry`.
-let genericArities = (m, recs) =>
+let genericArities = (m, recs: Map<string, string>) =>
   let stmts = m.loaded.stmts in
   let joined = arityTable(Set.fromArray([]), stmts) in
   let schemeOf = name => Map.get(name, m.program.env) in
-  let keep = (acc, name, annot, value, arity) =>
-    schemeOf(name)
-      |> Option.exists(sc => bindingRender(sc, annot, value, recs).head != "")
-      ? arity |> Option.mapOr(acc, n => Map.set(name, n, acc))
-      : acc in
+  let arityOf = (name, value, acc: Map<string, number>) => switch value {
+    | Ast.ELambda(params, _, _) when Map.has(name, joined) => Some(
+        Array.length(params)
+      )
+    | Ast.ERef(target, _) => Map.get(target, acc)
+    | _ => None
+  } in
     stmts
       |> Array.reduce(
         (acc, s) => switch s {
-          | Ast.SLet(name, _, annot, Ast.ELambda(params, _, _) as value, _, _, _) when Map.has(name, joined) => keep(
-              acc,
-              name,
-              annot,
-              value,
-              Some(Array.length(params))
-            )
-          | Ast.SLet(name, _, annot, Ast.ERef(target, _) as value, _, _, _) => keep(
-              acc,
-              name,
-              annot,
-              value,
-              Map.get(target, acc)
-            )
+          | Ast.SLet(name, _, annot, value, _, _, _) => switch (arityOf(name, value, acc), schemeOf(name)) {
+              | (Some(n), Some(sc)) when bindingRender(sc, annot, value, recs).head != "" => Map.set(
+                  name,
+                  n,
+                  acc
+                )
+              | _ => acc
+            }
           | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors
               |> Array.filter(c =>
                 schemeOf(c.name)

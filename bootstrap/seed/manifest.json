@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "9cdcfcc9a7b12e5313dfc87a86667c865cad0a7f",
+  "sourceRevision": "ca80b6690932ef5f75b6b10d0b52808e4966c988",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -93,7 +93,7 @@
     "packages/compiler/src/module/load.ts": "be0f3ed1f13c86970737c9ba8c3dce10643eb4ff7f663d8664ce160adc3a2f1c",
     "packages/compiler/src/module/module.ts": "f34e0ab8d5add869dd7697606152d6699a419541983c137d4b8e94712b78c735",
     "packages/compiler/src/module/shaders.ts": "eca5119f7b034a2fd4eb815ef850d0dd8b4cae2d1f8999f7c2e7a5136cbf65ab",
-    "packages/compiler/src/module/ts-graph.ts": "a4d70167c62e9fc760113364e81e1a45e05cc57d000f81a32b1dabc99815044a",
+    "packages/compiler/src/module/ts-graph.ts": "332a81e58cda7bd3ea619253774654dc80163d07f06b4253b374777bb27b3037",
     "packages/compiler/src/module/type-module.ts": "c7dd528aabd1fdf0a732da888a0678db29d561dd7b1e1b0ec356c155d5b1448a",
     "packages/compiler/src/module/wasm-graph.ts": "7b5e8907987b7c8f182be8cbd3931f554ea8eb503a148ae934152b0ccfb17ecb",
     "packages/compiler/src/parser/cursor.ts": "0105267e4fccec1dee563fa383255e13dde46966dfc5300ff4ab6bfa4a4226c5",
@@ -231,7 +231,7 @@
     "packages/compiler/src/module/load.ts": "0477fc4262726ef7abd09b4bea570b8b6f442eec88d15ac734905d8b9f78cd6e",
     "packages/compiler/src/module/module.ts": "4051dcab5e8863e5efada75ab62c7a4b10248acfff194273c7b9977ddd3f6af4",
     "packages/compiler/src/module/shaders.ts": "410083101e79e44e964ed563c721a0e855bb69f3cfa53c2cb3b8eacbcf5edf17",
-    "packages/compiler/src/module/ts-graph.ts": "1313a111b4fa9570ef667b0005756d651dca706219e85c18346e35c917c957e4",
+    "packages/compiler/src/module/ts-graph.ts": "2c60bf08b3cf21fbefa32ac70b45e533aec9580f9e4c3b99855ca9cd8759ba39",
     "packages/compiler/src/module/type-module.ts": "fb3094ce6cd32f206495382677ae8ec800effadc09542231ecf34376ec912497",
     "packages/compiler/src/module/wasm-graph.ts": "37f617f07f4f4085dd9005e7b222c17e7049442c45d9c22ebfa5ec1011a98410",
     "packages/compiler/src/parser/cursor.ts": "c39530e023dc73722abf1bbc79f79aa66cdacb68c4e08f0467aee1a39033dd55",
