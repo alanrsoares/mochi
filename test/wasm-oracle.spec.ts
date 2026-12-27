@@ -425,6 +425,51 @@ let spread : Opts = { ...plain, name: "w" }
 let box : Box = { opts: make(2), n: 1 }
 let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), sizeOr(spread), flag(full), sizeOr(box.opts), sizeOr(fresh(6)))`,
   ),
+  // A member goes to a union parameter of an extern in its JS form.
+  inline(
+    "arguments of an extern with a union parameter (ADR 0217)",
+    `extern json : (number | bool | string | { v: number } | [number]) -> string = global "JSON" "stringify"
+extern isArray : [number | string] -> bool = global "Array" "isArray"
+extern wrap : Option<number | string> -> string = global "JSON" "stringify"
+extern some : { a: number, b?: number } -> string = global "JSON" "stringify"
+extern both : (number | string) -> (bool | string) -> [number | bool | string] = global "Array" "of"
+let xs = [1, 2]
+let r = { a: 1 }
+let each = (n: number) => json(n)
+let out = (
+  [json(1), json(true), json("a"), json({ v: 1 }), json([1, 2]), each(3)],
+  isArray(xs),
+  [wrap(Some(1)), wrap(None), json(1), json("1")],
+  [some(r), some({ a: 1, b: 2 })],
+  both(1, true)
+)`,
+  ),
+  inline(
+    "a set of a new literal in a field of a wider type",
+    `type N = { n: number, w?: number }
+type U = { i: { n: number } | string }
+extern put : { value: a } -> a -> () = set "value"
+extern putN : { value: N } -> N -> () = set "value"
+extern putU : U -> ({ n: number } | string) -> () = set "i"
+let one = (r: { value: N }, k: number) => { put(r, { n: k }); r.value.n }
+let two = (r: { value: [number | string] }) => { put(r, [2]); Array.length(r.value) }
+let three = (r: { value: N }) => { putN(r, { n: 7 }); (r.value.n, r.value.w) }
+let four = (r: U) => { putU(r, { n: 8 }); switch r.i { | "a" => 0 | _ => 1 } }
+let out = (one({ value: { n: 1 } }, 5), two({ value: [] }), three({ value: { n: 1 } }), four({ i: "a" }))`,
+  ),
+  inline(
+    "an argument of an extern that changes the argument before it",
+    `type I = { n: number }
+extern put : I -> number -> () = set "n"
+extern json : (I | string) -> number -> string = global "JSON" "stringify"
+extern plain : I -> [number] -> string = global "JSON" "stringify"
+extern list : number -> I -> number -> [number | I] = global "Array" "of"
+let bump = (i: I) => { put(i, 5); 0 }
+let one = () => { let i : I = { n: 1 }; json(i, bump(i)) }
+let two = () => { let i : I = { n: 1 }; plain(i, [bump(i)]) }
+let three = () => { let i : I = { n: 1 }; list(bump(i), i, i.n) }
+let out = (one(), two(), three())`,
+  ),
   inline(
     "a switch over every member of a string union",
     `type Size = "small" | "large"
