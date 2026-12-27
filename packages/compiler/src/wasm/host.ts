@@ -233,6 +233,21 @@ export const wasmImports = (
           return i < 0 ? n : n * 16 + i + 1;
         }, 0);
       },
+      // The same object with its keys in such an order.
+      inOrder: (o: Record<string, unknown>, labels: string, order: number) => {
+        const ls = labels.split("\n");
+        const keys: string[] = [];
+        for (let n = order; n >= 1; n = Math.floor(n / 16)) keys.push(ls[(n % 16) - 1]!);
+        // A host object can have a field that `keyOrder` does not see, such as a getter.
+        const all = new Set([...keys, ...Object.keys(o)]);
+        return Object.fromEntries([...all].map((k) => [k, o[k]]));
+      },
+      setOf: (members: unknown[]) => new Set(members),
+      mapOf: (parts: unknown[]) => {
+        const m = new Map<unknown, unknown>();
+        for (let i = 0; i < parts.length; i += 2) m.set(parts[i], parts[i + 1]);
+        return m;
+      },
       arrNew: () => [],
       arrPush: (a: unknown[], v: unknown) => {
         a.push(v);

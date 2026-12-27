@@ -34,6 +34,7 @@ import {
   None,
   Some,
   _Array_append,
+  _Array_drop,
   _Array_flatMap,
   _Array_get,
   _Array_some,
@@ -44,14 +45,18 @@ import {
   _Option_contains,
   _Option_exists,
   _Option_flatMap,
+  _Option_map,
   _Option_mapOr,
   _Option_orElse,
   _Option_unwrapOr,
   _Str_codeAt,
+  _Str_contains,
   _Str_endsWith,
   _Str_get,
+  _Str_join,
   _Str_length,
   _Str_slice,
+  _Str_split,
   _Str_startsWith,
   _Str_trim,
   _curry,
@@ -461,6 +466,159 @@ const tokenAfter = (src: string, from: number): number => {
  * comment leads what follows: in `f(n => // why` it leads the body.
  */
 const trailedBy = (
+  idx: MarkIndex,
+  c: Comment,
+  src: string,
+): Option<{ kind: string; start: number; end: number }> =>
+  _Option_map(
+    (m: { kind: string; start: number; end: number }) =>
+      m.kind === EXPR && isStep(src, skipParens(src, c.start, ")"))
+        ? _Option_unwrapOr(
+            m,
+            _Option_flatMap(
+              (end: number) => endingAt(idx, { ...c, start: end, end: end }, src),
+              chainEnd(idx, m.start, m.end, src),
+            ),
+          )
+        : m,
+    endingAt(idx, c, src),
+  );
+/**
+ * Does a field or a fast pipe start at `at`?
+ */
+const isStep = (src: string, at: number): boolean =>
+  eq(_Str_get(at, src), Some(".") as Option<string>) || _Str_slice(at, at + 2, src) === "->";
+/**
+ * Does `gap` have a comment on a line of its own, or after a `)` there? It goes to
+ * the node after it, so a comment before it must not go past that node.
+ */
+const hasOwnLine: (gap: string) => boolean = (gap: string) =>
+  _Array_some(
+    (l: string) => _Str_startsWith("//", _Str_trim(_Str_join("", _Str_split(")", l)))),
+    _Array_drop(1, _Str_split("\n", gap)),
+  );
+/**
+ * Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
+ * print on its line, before a comment that stands between them, and without the
+ * parentheses of the source. `None` when one of them needs more than one line, or when
+ * a comment before it goes inside it: the comment then stays at the start of the chain.
+ */
+const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): Option<number> => {
+  while (true) {
+    {
+      const at: number = skipParens(src, end, ")");
+      {
+        const gap: string = _Str_slice(end, at, src);
+        {
+          const isCall: boolean = eq(_Str_get(at, src), Some("(") as Option<string>);
+          if (!(isStep(src, at) || isCall)) {
+            return Some(end) as Option<number>;
+          } else {
+            if (hasOwnLine(gap) || (isCall && _Str_contains("//", gap))) {
+              return None as Option<number>;
+            } else {
+              {
+                const $loopMatch = nextLink(idx, start, end, src);
+                if ($loopMatch._tag === "Some") {
+                  const { value: link } = $loopMatch;
+                  if (
+                    link.end - at > Layout.WIDTH ||
+                    _Str_contains("\n", _Str_slice(at, link.end, src))
+                  ) {
+                    return None as Option<number>;
+                  }
+                }
+                if ($loopMatch._tag === "Some") {
+                  const { value: link } = $loopMatch;
+                  {
+                    const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
+                      lowerBound(idx.byEnd, endOf, link.end, 0, length(idx.byEnd)),
+                      idx.byEnd,
+                    );
+                    const $recur0 = idx;
+                    const $recur1 = _Option_mapOr(
+                      link.start,
+                      (m: { start: number; kind: string; end: number }) => m.start,
+                      outer,
+                    );
+                    const $recur2 = link.end;
+                    const $recur3 = src;
+                    idx = $recur0;
+                    start = $recur1;
+                    end = $recur2;
+                    src = $recur3;
+                    continue;
+                  }
+                }
+                if ($loopMatch._tag === "None") {
+                  return Some(end) as Option<number>;
+                }
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+};
+/**
+ * The smallest node around `start` to `end` with only parentheses before `start`. No
+ * such node can end after a node that has more there.
+ */
+const nextLink = (
+  idx: MarkIndex,
+  start: number,
+  end: number,
+  src: string,
+): Option<{ kind: string; start: number; end: number }> => {
+  const n: number = length(idx.byEnd);
+  let i: number = lowerBound(idx.byEnd, endOf, end + 1, 0, n);
+  let last: number = _Str_length(src);
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, idx.byEnd);
+      if ($loopMatch._tag === "Some") {
+        const { value: m } = $loopMatch;
+        if (m.end <= last) {
+          if (m.start > start) {
+            const $recur0: number = i + 1;
+            const $recur1: number = last;
+            i = $recur0;
+            last = $recur1;
+            continue;
+          } else {
+            if (skipParens(src, m.start, "(") >= start) {
+              return Some(m) as Option<{ kind: string; start: number; end: number }>;
+            } else {
+              const $recur0: number = i + 1;
+              const $recur1: number = m.end;
+              i = $recur0;
+              last = $recur1;
+              continue;
+            }
+          }
+        }
+      }
+      return None as Option<{ kind: string; start: number; end: number }>;
+    }
+  }
+};
+/**
+ * The first token at or after `from` that is not `paren`.
+ */
+const skipParens = (src: string, from: number, paren: string): number => {
+  let i: number = tokenAfter(src, from);
+  while (true) {
+    if (eq(_Str_get(i, src), Some(paren) as Option<string>)) {
+      i = tokenAfter(src, i + 1);
+      continue;
+    } else {
+      return i;
+    }
+  }
+};
+const endingAt = (
   idx: MarkIndex,
   c: Comment,
   src: string,

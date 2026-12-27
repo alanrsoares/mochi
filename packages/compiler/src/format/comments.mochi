@@ -249,6 +249,82 @@ let tokenAfter = (src, from) =>
 /// Among marks sharing that end, the outermost wins. No node when the
 /// comment leads what follows: in `f(n => // why` it leads the body.
 let trailedBy = (idx: MarkIndex, c: Comment, src) =>
+  endingAt(idx, c, src)
+    |> Option.map(m =>
+      m.kind == EXPR && isStep(src, skipParens(src, c.start, ")"))
+        ? chainEnd(idx, m.start, m.end, src)
+          |> Option.flatMap(end =>
+            endingAt(idx, { ...c, start: end, end }, src))
+          |> Option.unwrapOr(m)
+        : m)
+
+/// Does a field or a fast pipe start at `at`?
+let isStep = (src, at) =>
+  Str.get(at, src) == Some(".") || Str.slice(at, at + 2, src) == "->"
+
+/// Does `gap` have a comment on a line of its own, or after a `)` there? It goes to
+/// the node after it, so a comment before it must not go past that node.
+let hasOwnLine = gap =>
+  Str.split("\n", gap)
+    |> Array.drop(1)
+    |> Array.some(l =>
+      Str.startsWith("//", l |> Str.split(")") |> Str.join("") |> Str.trim))
+
+/// Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
+/// print on its line, before a comment that stands between them, and without the
+/// parentheses of the source. `None` when one of them needs more than one line, or when
+/// a comment before it goes inside it: the comment then stays at the start of the chain.
+let chainEnd = (idx: MarkIndex, start, end, src) =>
+  let at = skipParens(src, end, ")") in
+  let gap = Str.slice(end, at, src) in
+  let isCall = Str.get(at, src) == Some("(") in
+    !(isStep(src, at) || isCall)
+      ? Some(end)
+      : hasOwnLine(gap) || (isCall && Str.contains("//", gap))
+      ? None
+      : switch nextLink(idx, start, end, src) {
+        | Some(link) when link.end - at > Layout.WIDTH || Str.contains("\n", Str.slice(at, link.end, src)) => None
+        | Some(link) => let outer = Array.get(
+            lowerBound(idx.byEnd, endOf, link.end, 0, Array.length(idx.byEnd)),
+            idx.byEnd
+          ) in
+            chainEnd(
+              idx,
+              Option.mapOr(link.start, m => m.start, outer),
+              link.end,
+              src
+            )
+        | None => Some(end)
+      }
+
+/// The smallest node around `start` to `end` with only parentheses before `start`. No
+/// such node can end after a node that has more there.
+let nextLink = (idx: MarkIndex, start, end, src) =>
+  let n = Array.length(idx.byEnd) in
+    loop (i = lowerBound(
+      idx.byEnd,
+      endOf,
+      end + 1,
+      0,
+      n
+    ), last = Str.length(src)) {
+      switch Array.get(i, idx.byEnd) {
+        | Some(m) when m.end <= last => m.start > start
+            ? recur(i + 1, last)
+            : skipParens(src, m.start, "(") >= start
+            ? Some(m)
+            : recur(i + 1, m.end)
+        | _ => None
+      }
+    }
+
+/// The first token at or after `from` that is not `paren`.
+let skipParens = (src, from, paren) =>
+  loop (i = tokenAfter(src, from)) {
+    Str.get(i, src) == Some(paren) ? recur(tokenAfter(src, i + 1)) : i
+  }
+
+let endingAt = (idx: MarkIndex, c: Comment, src) =>
   let n = Array.length(idx.byEnd) in
   let past = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n) in
     Array.get(past - 1, idx.byEnd)

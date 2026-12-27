@@ -62,6 +62,7 @@ import {
   fnResultAt,
   jsGenOpts,
   primOperandAt,
+  isBoolTy,
   recordOperandAt,
   typeAtTable,
 } from "./gen-opts";
@@ -785,6 +786,7 @@ export const tsGenOpts: <A, B, C>(
       preserveInfix: true,
       preserveJsx: true,
       primOperand: primOperandAt(isTsPrimTy, typed.types),
+      boolOperand: primOperandAt(isBoolTy, typed.types),
       recordOperand: recordOperandAt(isTsPrimTy, typed.types),
       moduleExt: "",
       docs: docs,

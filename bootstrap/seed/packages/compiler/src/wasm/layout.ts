@@ -1139,6 +1139,7 @@ export const collectTypes: <A>(
   errs: HookErr[];
   capped: boolean;
   payloads: Ty[];
+  payloadAt: Map<number, Ty[]>;
   roots: number[];
   dicts: A;
 } = _curry(
@@ -1703,6 +1704,17 @@ export const collectTypes: <A>(
       ),
       capped: length(errs) > 0,
       payloads: ctorTys,
+      payloadAt: _Map_fromEntries(
+        _Array_flatMap(
+          (v: WasmVariant) =>
+            _Option_mapOr(
+              [] as [number, Ty[]][],
+              (i: number) => [_tuple(i, payloadsOf(v))],
+              _Map_get(v.key, bases),
+            ),
+          variants,
+        ),
+      ),
       roots: roots,
       dicts: dicts,
     }))(
