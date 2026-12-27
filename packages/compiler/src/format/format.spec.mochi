@@ -462,6 +462,11 @@ testEach("a comment that moves stays with its statement", [
     want: "// why\ntype P = { x: number }\n"
   },
   {
+    label: "a bracket in a call of a fast pipe is open",
+    src: "let a = x->f({ k: ( // why\ng) })",
+    want: "let a = x->f(\n  {\n    // why\n    k: g\n  }\n)\n"
+  },
+  {
     label: "an opening bracket is before it",
     src: "type P = { // why\n  x: number\n}",
     want: "type P = {\n  // why\n  x: number\n}\n"

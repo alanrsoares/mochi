@@ -432,7 +432,7 @@ const leadsOn = (
   return gap === ""
     ? _Option_contains("(", _Str_get(tokenAfter(src, c.start), src))
     : _Str_endsWith("(", gap)
-      ? !inFastPipe
+      ? !inFastPipe || leavesOpen(_Str_slice(0, _Str_length(gap) - 1, gap))
       : (m.kind === ITEM && gap === ":") || _Str_endsWith("=>", gap) || leavesOpen(gap);
 };
 /**

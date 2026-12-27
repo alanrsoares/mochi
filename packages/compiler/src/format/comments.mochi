@@ -229,7 +229,7 @@ let leadsOn = (src, m: Layout.Mark, c: Comment) =>
     gap == ""
       ? Str.get(tokenAfter(src, c.start), src) |> Option.contains("(")
       : Str.endsWith("(", gap)
-      ? !inFastPipe
+      ? !inFastPipe || leavesOpen(Str.slice(0, Str.length(gap) - 1, gap))
       : m.kind == ITEM && gap == ":" || Str.endsWith(
         "=>",
         gap
