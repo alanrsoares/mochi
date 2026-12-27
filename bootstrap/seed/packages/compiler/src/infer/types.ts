@@ -2022,7 +2022,7 @@ const imposeVariant = (
   }
 };
 const isHostOpaque = (name: string, st: St): boolean =>
-  (name === "Task" || name === "Promise") && (_Map_has(name, st.variants) as boolean) === false;
+  (name === "Task" || name === "Promise") && _Map_has(name, st.variants) === false;
 const imposeTy = (
   wantEq: boolean,
   wantOrd: boolean,

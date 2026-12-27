@@ -27,6 +27,7 @@ export let literal = (x: "a" | "b") => switch x == "a" { | true => x == "b" ? 1 
 export let both = (b: bool, c: bool) => switch !b && c { | true => b == true ? 1 : 2 | false => 3 }
 export let ternary = (b: bool) => b ? 1 : b == true ? 3 : 4
 export let chain = (b: bool) => b && false == b
+export let not = (b: bool) => b ? 1 : !b == false ? 3 : 4
 `,
   // A generic type in TypeScript wants all the arguments at once.
   partialGeneric: `

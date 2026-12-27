@@ -379,11 +379,16 @@ const isBoolLit: (e: Expr) => boolean = (e: Expr) => {
 };
 /**
  * `side` of a comparison with `other`. `tsc` refuses `b === true` where a test before it
- * narrowed `b` to `false` (TS2367), so `b` has its whole type again.
+ * narrowed `b` to `false` (TS2367), so `b` has its whole type again. A test cannot narrow
+ * the call of a function.
  */
 const boolSide = (ctx: GCtx, side: Expr, other: Expr): string => {
   const text: string = genExpr$(ctx, side);
-  return isBoolLit(other) && !isBoolLit(side) && _Option_isSome(baseType(ctx, side))
+  const isCall: boolean = ((_v) =>
+    _v._tag === "ECall" ? (({ origin }) => !eq(origin, Some("op") as Option<string>))(_v) : false)(
+    side,
+  );
+  return isBoolLit(other) && !isBoolLit(side) && !isCall && _Option_isSome(baseType(ctx, side))
     ? `(${text} as boolean)`
     : text;
 };

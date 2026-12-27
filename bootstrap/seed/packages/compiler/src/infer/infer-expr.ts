@@ -965,8 +965,7 @@ const inferPipedCall = (
   );
 };
 const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
-  (_Map_has(name, ctx.letOwner) as boolean) === false &&
-  (_Set_has(name, ctx.localNames) as boolean) === false;
+  _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   if ($match._tag === "TyCon" && $match.name === "List") {
