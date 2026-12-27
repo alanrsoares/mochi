@@ -29,7 +29,11 @@ a conditional accept both orders since ADR 0316.
 - When that fails at a part of an array, `List`, `Set` or `Map` literal, inference reads the binding again. In this
   reading, that part may have the wider type: when the parts before it fit its type, the literal takes that type.
   This is the rule of ADR 0316 for branches.
-- Only the part that failed can widen the type. If the next failure is at another part, there is one more reading.
+- When neither of the two takes the other, as in `[{ id: 1 }, { id: 2, text: "b" }, full]`, inference looks for a later
+  part whose type takes both, and reads that part first.
+- Only the part that failed can widen the type. If the next failure is at another part, there is one more reading. After
+  eight parts, the next reading may widen each part of each literal in the binding.
+- When the wider literal then does not fit its place, the error is at the part that made it wider, as before.
 - Only a type that a part already has can be the result. The literal does not make a new type from two parts.
 - A spread must be a collection. A union that has a collection as one member is still an error.
 
@@ -39,7 +43,9 @@ a conditional accept both orders since ADR 0316.
   it never gets the second reading.
 - `[{ a: 1 }, { b: 2 }]` and `[1, "s"]` are still errors, with the same messages.
 - Each part keeps its own type, so another use of `short` does not see the field `text`.
-- A binding with `n` such parts is read `n + 1` times.
+- A binding with such parts is read at most ten times. A table with 800 of them takes about 0.1 s.
+- In a binding with more than eight such parts, a parameter without a type inside a literal can get a narrower type than
+  the place of that literal says. A written type on the parameter prevents this.
 - On wasm, a `Set`, `Map` or `List` that must change the layout of a part after it is made, such as a `Map` with the
   values `short` and `full`, is a diagnostic, in both orders, as before.
 
@@ -49,6 +55,7 @@ a conditional accept both orders since ADR 0316.
   join to a record with both fields. The program must write the type.
 - A parameter without a type takes the type of the parts before it. With `x => [short, full, x]` the function takes a
   `Note`; with `x => [short, x, full]` it takes a `{ id: number }`. A conditional has the same limit.
+- The branches of a conditional or a `switch` do not look at later branches.
 - Two functions whose parameters differ in an optional field do not join, in both orders. A conditional has the same
   limit.
 
@@ -56,5 +63,6 @@ a conditional accept both orders since ADR 0316.
 
 - **Make a record with optional fields from the parts.** ADR 0325 gives the reason: a wrong field name would not be an
   error.
+- **One more reading for each part, without a limit.** A table with 800 such rows took 14 s.
 - **Widen in the first reading.** It is less code, but a literal in a place with a type then succeeds too early. In
   `p => take([short, p, full])`, where `take` has a `[Note]` parameter, `p` lost the field `text`.

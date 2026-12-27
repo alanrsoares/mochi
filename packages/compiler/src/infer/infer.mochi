@@ -6,7 +6,7 @@ import * as Plugins from "../extensions/plugin.mochi"
 import * as Env from "./infer-ctx.mochi"
 import { unifyAt } from "./infer-ctx.mochi"
 import * as Errors from "./infer-err.mochi"
-import { inferExpr, inferGroups, widerCtx } from "./infer-expr.mochi"
+import { inferGroups, inferTop } from "./infer-expr.mochi"
 import { initialCtx } from "./initial-env.mochi"
 import * as Start from "./initial-env.mochi"
 import { literalErrs } from "./literal-switches.mochi"
@@ -22,11 +22,8 @@ import * as Types from "./types.mochi"
 let inferExprStmtsFrom = (ctx: Env.Ctx, stmts, st: Types.St, errs: [Errors.IErr]) => switch stmts {
   | [] => (st, errs)
   | [s, ...rest] => switch s {
-      | Ast.SExpr(value, span) => switch ctx->inferExpr(value, st) {
-          | Err(e) => switch ctx->widerCtx(value, e) {
-              | Some(wider) => wider->inferExprStmtsFrom(stmts, st, errs)
-              | None => ctx->inferExprStmtsFrom(rest, st, Array.append(e, errs))
-            }
+      | Ast.SExpr(value, span) => switch ctx->inferTop(value, st) {
+          | Err(e) => ctx->inferExprStmtsFrom(rest, st, Array.append(e, errs))
           | Ok((t, st1)) => switch ctx->unifyAt(t, tUnit, st1, span) {
               | Err(e) => ctx->inferExprStmtsFrom(
                   rest,

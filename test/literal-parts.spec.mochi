@@ -1,6 +1,6 @@
 // The parts of a literal can have different types in any order (ADR 0331).
 import { assertEq, test, testEach } from "@mochi-lang/test"
-import { errorOf, has, typeOf } from "./support.mochi"
+import { errorOf, errorSpan, has, typeOf } from "./support.mochi"
 
 let start = Str.join(
   "\n",
@@ -64,3 +64,39 @@ test("other uses of a narrow part keep its type", () =>
     "{ b: number }",
     typeOf("y", start ++ "let x = [less, full]\nlet y = less")
   ))
+
+testEach("the parts before the widest one need not fit each other", [
+  ("[less, more, full]", "[${wide}]"),
+  ("[more, less, full]", "[${wide}]"),
+  ("[less, full, more]", "[${wide}]"),
+  ("[less, more, less, full, more]", "[${wide}]"),
+  ("[...[less], more, ...[full]]", "[${wide}]"),
+  ("[1, \"q\", word]", "[number | string]"),
+  ("[\"q\", 1, 2, word, 3]", "[number | string]"),
+  ("#{ less, more, full }", "Set<${wide}>"),
+  ("#{ \"x\": 1, \"y\": \"q\", \"z\": word }", "Map<string, number | string>"),
+  ("#{ less: 1, more: \"q\", full: word }", "Map<${wide}, number | string>")
+], ((value, type_)) =>
+  assertEq(
+    type_,
+    typeOf("x", start ++ "let more = { a: 4, b: 5 }\nlet x = " ++ value)
+  ))
+
+testEach("an error of the wider literal is at the part that made it wider", [
+  "let x = nums([1, 2, word, 3])",
+  "nums([1, word])",
+  "let g = n => n == 0 ? nums([1, word]) : g(n - 1)"
+], code =>
+  let src = start ++ "let nums = (xs: [number]) => ()\n" ++ code in
+  let at = Str.length(
+    src
+  ) - Str.length(Option.unwrapOr("", Array.get(1, Str.split("word", code)))) in
+    assertEq(Some((at - 4, at)), errorSpan(src)))
+
+test("many such literals in one binding take their types", () =>
+  let row = i => "{ id: ${show(i)}, os: [{ b: ${show(i)} }, full] }" in
+  let rows = Array.range(0, 200) |> map(row) |> Str.join(", ") in
+    assertEq(
+      "[{ id: number, os: [${wide}] }]",
+      typeOf("x", start ++ "let x = [" ++ rows ++ "]")
+    ))
