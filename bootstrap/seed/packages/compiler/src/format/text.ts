@@ -335,13 +335,14 @@ const linkPart = (notes: FmtNotes, te: TypeExpr): ListPart => {
 const hasNotedLink = (notes: FmtNotes, te: TypeExpr): boolean =>
   _Array_some((t: TypeExpr) => hasNotes(notes, ITEM, typeSpan(t)), chainOf(te));
 /**
- * Whether the text of a type starts with a name. After `type T =` that is a constructor,
- * so the type needs parentheses there.
+ * Whether the text of a type starts with a name or a `{`. After `type T =` that is a
+ * constructor or a record, so a union or a function type needs parentheses there.
  */
-export const namesFirst: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+export const startsBare: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
   if ($match._tag === "TyName") {
-    return true;
+    const { name } = $match;
+    return name !== "unit";
   }
   if ($match._tag === "TyApp") {
     return true;
@@ -349,17 +350,34 @@ export const namesFirst: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   if ($match._tag === "TyQual") {
     return true;
   }
+  if ($match._tag === "TyFields") {
+    return true;
+  }
   if ($match._tag === "TyArrow") {
     const { from } = $match;
-    return !isArrow(from) && namesFirst(from);
+    return !isArrow(from) && startsBare(from);
   }
   if ($match._tag === "TyUnion" && $match.members.length >= 1) {
     const {
       members: [first],
     } = $match as Extract<TypeExpr, { _tag: "TyUnion" }>;
-    return !isArrow(first) && namesFirst(first);
+    return !isArrow(first) && startsBare(first);
   }
   return false;
+};
+/**
+ * The same for a whole alias, which can be a record.
+ */
+export const needsParens: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyFields": {
+      return false;
+    }
+    default: {
+      return startsBare(te);
+    }
+  }
 };
 export const parens: (doc: Doc) => Doc = (doc: Doc) => cat([txt("("), doc, txt(")")]);
 const chainD = (notes: FmtNotes, te: TypeExpr, isWrapped: boolean): Doc => {
@@ -389,9 +407,9 @@ export const typeAfterD: _Curry<[notes: FmtNotes, marker: Doc, te: TypeExpr], Do
   typeAfterD$,
 );
 const synonymD$ = (notes: FmtNotes, marker: Doc, te: TypeExpr): Doc =>
-  typeIn(notes, marker, te, namesFirst(te));
+  typeIn(notes, marker, te, needsParens(te));
 /**
- * The type of `type T =`: in parentheses when it starts with a name.
+ * The type of `type T =`: in parentheses when it needs them.
  */
 export const synonymD: _Curry<[notes: FmtNotes, marker: Doc, te: TypeExpr], Doc> = _curry(
   3,

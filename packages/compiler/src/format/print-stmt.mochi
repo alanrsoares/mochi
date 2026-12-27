@@ -40,9 +40,10 @@ import {
   ctorD,
   externD,
   namePart,
-  namesFirst,
+  needsParens,
   parens,
   partD,
+  startsBare,
   synonymD,
   tagText,
   typeD,
@@ -147,13 +148,13 @@ let breaksUnion = (ctx: Print.FmtCtx, head, te) =>
       membersOf(te)
     ) || Str.length(
       "${head} = ${showTypeExpr(te)}"
-    ) + (namesFirst(te) ? 2 : 0) > WIDTH
+    ) + (needsParens(te) ? 2 : 0) > WIDTH
 
 /// A member of a union, on a line of its own.
 let memberD = (ctx: Print.FmtCtx, te, isFirst) =>
   let text = switch te {
     | Ast.TyArrow(_, _, _) => parens(typeD(ctx.notes, te))
-    | _ => isFirst && namesFirst(te)
+    | _ => isFirst && startsBare(te)
         ? parens(typeD(ctx.notes, te))
         : typeD(ctx.notes, te)
   } in

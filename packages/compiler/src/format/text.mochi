@@ -193,15 +193,22 @@ let linkPart = (notes, te) =>
 let hasNotedLink = (notes, te) =>
   chainOf(te) |> Array.some(t => hasNotes(notes, ITEM, typeSpan(t)))
 
-/// Whether the text of a type starts with a name. After `type T =` that is a constructor,
-/// so the type needs parentheses there.
-export let namesFirst = te => switch te {
-  | Ast.TyName(_, _) => true
+/// Whether the text of a type starts with a name or a `{`. After `type T =` that is a
+/// constructor or a record, so a union or a function type needs parentheses there.
+export let startsBare = te => switch te {
+  | Ast.TyName(name, _) => name != "unit"
   | Ast.TyApp(_, _, _) => true
   | Ast.TyQual(_, _, _, _, _) => true
-  | Ast.TyArrow(from, _, _) => !isArrow(from) && namesFirst(from)
-  | Ast.TyUnion([first, ..._], _) => !isArrow(first) && namesFirst(first)
+  | Ast.TyFields(_, _) => true
+  | Ast.TyArrow(from, _, _) => !isArrow(from) && startsBare(from)
+  | Ast.TyUnion([first, ..._], _) => !isArrow(first) && startsBare(first)
   | _ => false
+}
+
+/// The same for a whole alias, which can be a record.
+export let needsParens = te => switch te {
+  | Ast.TyFields(_, _) => false
+  | _ => startsBare(te)
 }
 
 export let parens = doc => cat([txt("("), doc, txt(")")])
@@ -223,9 +230,9 @@ let chainD = (notes, te, isWrapped) =>
 export let typeAfterD = (notes, marker: Layout.Doc, te) =>
   typeIn(notes, marker, te, false)
 
-/// The type of `type T =`: in parentheses when it starts with a name.
+/// The type of `type T =`: in parentheses when it needs them.
 export let synonymD = (notes, marker, te) =>
-  typeIn(notes, marker, te, namesFirst(te))
+  typeIn(notes, marker, te, needsParens(te))
 
 let typeIn = (notes, marker: Layout.Doc, te, isWrapped) =>
   let sp = typeSpan(te) in

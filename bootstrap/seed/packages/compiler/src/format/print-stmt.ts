@@ -66,9 +66,10 @@ import {
   ctorD,
   externD,
   namePart,
-  namesFirst,
+  needsParens,
   parens,
   partD,
+  startsBare,
   synonymD,
   tagText,
   typeD,
@@ -270,7 +271,7 @@ const breaksUnion = (ctx: FmtCtx, head: string, te: TypeExpr): boolean => {
   return (
     ctx.notes.marking ||
     _Array_some(isNoted, membersOf(te)) ||
-    _Str_length(`${head} = ${showTypeExpr(te)}`) + (namesFirst(te) ? 2 : 0) > WIDTH
+    _Str_length(`${head} = ${showTypeExpr(te)}`) + (needsParens(te) ? 2 : 0) > WIDTH
   );
 };
 /**
@@ -280,7 +281,7 @@ const memberD = (ctx: FmtCtx, te: TypeExpr, isFirst: boolean): Doc => {
   const text: Doc = ((_v) =>
     _v._tag === "TyArrow"
       ? parens(typeD(ctx.notes, te))
-      : isFirst && namesFirst(te)
+      : isFirst && startsBare(te)
         ? parens(typeD(ctx.notes, te))
         : typeD(ctx.notes, te))(te);
   return partD(ctx.notes, { spans: [typeSpan(te)], doc: cat([txt("| "), text]) });
