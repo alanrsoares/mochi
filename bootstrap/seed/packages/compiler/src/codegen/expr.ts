@@ -71,7 +71,7 @@ import { paramBinds, patBinds, patternLet } from "../ast/names";
 import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
-import { hook1, hook2, hostName, tempName, throwError } from "./gen-ctx";
+import { hook1, hook2, hostName, newOf, tempName, throwError } from "./gen-ctx";
 import { collapseLambda, fillNames, genParam, paramNameSet } from "./lam-params";
 import {
   GrowAll,
@@ -366,6 +366,27 @@ const recordEq = (
  * The type arguments that `e` needs, or nothing.
  */
 const typeArgsOf = (ctx: GCtx, e: Expr): string => _Option_unwrapOr("", hook1(ctx.annotateArgs, e));
+const isBoolLit: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EBool": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * `side` of a comparison with `other`. `tsc` refuses `b === true` where a test before it
+ * narrowed `b` to `false` (TS2367), so `b` has its whole type again.
+ */
+const boolSide = (ctx: GCtx, side: Expr, other: Expr): string => {
+  const text: string = genExpr$(ctx, side);
+  return isBoolLit(other) && !isBoolLit(side) && _Option_isSome(baseType(ctx, side))
+    ? `(${text} as boolean)`
+    : text;
+};
 /**
  * A call in the form that `callForm` chose. An applied parametric ctor
  * (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
@@ -398,7 +419,7 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
   const $match = callForm(ctx, fn, args, origin);
   if ($match._tag === "CfInfix") {
     const { _0: op, _1: left, _2: right } = $match;
-    return `(${genExpr$(ctx, left)} ${op} ${genExpr$(ctx, right)})`;
+    return `(${boolSide(ctx, left, right)} ${op} ${boolSide(ctx, right, left)})`;
   }
   if ($match._tag === "CfTagTest") {
     const { _0: op, _1: value, _2: ctor } = $match;
@@ -453,7 +474,7 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
   }
   if ($match._tag === "CfNew") {
     const { _0: name, _1: xs } = $match;
-    return `new ${name}(${genExpr$(ctx, xs)})`;
+    return `${newOf(ctx, name)}(${genExpr$(ctx, xs)})`;
   }
   if ($match._tag === "CfHelper") {
     const { _0: callee } = $match;
@@ -852,7 +873,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     }
     if ($match$._tag === "FfEmpty") {
       const { _0: ns } = $match$;
-      return `new ${_Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()`;
+      return `${newOf(ctx, _Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e)))}()`;
     }
     if ($match$._tag === "FfRuntime") {
       const {
@@ -898,7 +919,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     const typeArgs: string = typeArgsOf(ctx, e);
     const $match$ = setHelper(ctx, elements);
     if ($match$._tag === "None") {
-      return `new Set${typeArgs}([${items}])`;
+      return `${newOf(ctx, "Set")}${typeArgs}([${items}])`;
     }
     if ($match$._tag === "Some") {
       const {
@@ -914,7 +935,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     switch ($match$._tag) {
       case "Some": {
         const { value: t } = $match$;
-        return `new ${t}()`;
+        return `${newOf(ctx, t)}()`;
       }
       case "None": {
         const helper: Option<[string, string]> = mapHelper(ctx, entries);
@@ -928,7 +949,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
         const typeArgs: string = typeArgsOf(ctx, e);
         const $match$$ = helper;
         if ($match$$._tag === "None") {
-          return `new Map${typeArgs}([${pairs}])`;
+          return `${newOf(ctx, "Map")}${typeArgs}([${pairs}])`;
         }
         if ($match$$._tag === "Some") {
           const {

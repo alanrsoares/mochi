@@ -25,6 +25,27 @@ export let guarded = (b: bool, n: number) => switch b { | false => n | _ => n + 
 export let field = (r: R) => switch r.on { | false => 0 | true => r.on == false ? 1 : r.on == true ? 2 : 3 }
 export let literal = (x: "a" | "b") => switch x == "a" { | true => x == "b" ? 1 : 2 | false => 3 }
 export let both = (b: bool, c: bool) => switch !b && c { | true => b == true ? 1 : 2 | false => 3 }
+export let ternary = (b: bool) => b ? 1 : b == true ? 3 : 4
+export let chain = (b: bool) => b && false == b
+`,
+  // A name that hides a top-level `let` is not a use of it.
+  hiddenLet: `
+export let r = (1, 2)
+export let q = Array.map(r => "\${r}!", ["a"])
+export let t = #{ "k": [(1, 2)] }
+export let v = Array.map(t => t + 1, [1])
+export let p = (1, "a")
+export let u = switch Some(3) { | Some(p) => p | None => 0 }
+export let w = (1, "b")
+export let x = loop (w = 0) { w > 3 ? w : recur(w + 1) }
+`,
+  // A value named `Set` or `Map` hides the global of JavaScript.
+  ownSet: `
+type C = | Set(number) | Map(string)
+export let s = #{1, 2}
+export let m = #{"a": 1}
+export let c = [Set(3), Map("a")]
+export let f = (Set: number, Map: string) => (#{Set, 2}, #{Map: 1})
 `,
   // ADR 0325: the parts of a value can have different types, and `tsc` takes the type of the
   // first part for all of them.

@@ -15,6 +15,10 @@ import {
 } from "./types.mochi"
 import * as Types from "./types.mochi"
 
+/// The `let` that a name reads: the span of its value, and its scheme. A parameter or a
+/// pattern can hide it, and then the scheme of the name in `env` is another one.
+export type LetOwner = { letAt: Ast.Span, letScheme: Schemes.Scheme }
+
 /// What the names of an expression mean. Annotate every `ctx` parameter with it,
 /// so the emitted TypeScript names the type (ADR 0044).
 export type Ctx = {
@@ -25,7 +29,7 @@ export type Ctx = {
   plugins: [Plugins.HostPlugin],
   ops: Map<string, Schemes.Scheme>,
   loopStack: [[Types.Ty]],
-  letOwner: Map<string, Ast.Span>,
+  letOwner: Map<string, LetOwner>,
   localNames: Set<string>,
   scopeNames: [string],
   finding: bool

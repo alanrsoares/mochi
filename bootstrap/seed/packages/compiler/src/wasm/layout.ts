@@ -911,7 +911,7 @@ const instsWalk$ = (
   switch ($match._tag) {
     case "TyCon": {
       const { name, args: xs } = $match;
-      const g = _Map_get(name, gens);
+      const g: Option<WasmGeneric> = _Map_get(name, gens);
       const keep: boolean = need || _Option_isSome(g);
       const ws: [Option<string>, WasmVariant[]][] = map(
         (a: Ty) => instsWalk$(a, keep, gens, keys),

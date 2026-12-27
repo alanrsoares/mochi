@@ -770,7 +770,7 @@ const bindingRest = (
         ([value, p1]) => {
           const $match = tokAt(toks, p1).tok;
           if ($match._tag === "TSemi") {
-            if (inBlock === true) {
+            if ((inBlock as boolean) === true) {
               return _Result_flatMap(
                 ([body, p2]) => Ok(_tuple(value, body, p2)) as Result<[Expr, Expr, number], PErr>,
                 blockRest(toks, p1, hooks),
@@ -778,7 +778,7 @@ const bindingRest = (
             }
           }
           if ($match._tag === "TRbrace") {
-            if (inBlock === true) {
+            if ((inBlock as boolean) === true) {
               return errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
                 [Expr, Expr, number],
                 PErr

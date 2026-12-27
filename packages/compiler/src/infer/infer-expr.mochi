@@ -120,7 +120,7 @@ let inferLoopParamsFrom = (ctx: Env.Ctx, params, i, envAcc, frameAcc, ownerAcc, 
         i + 1,
         Map.set(p.name, mono(t), envAcc),
         Array.append(t, frameAcc),
-        Map.set(p.name, sp, ownerAcc),
+        Map.set(p.name, { letAt: sp, letScheme: mono(t) }, ownerAcc),
         noteLet(sp, recordBinder(p.nameSpan, t, "let", p.name, None, st1))
       )
 }
@@ -1557,7 +1557,7 @@ let inferLetIn = (ctx: Env.Ctx, e, expected, st: Types.St) => switch e {
           let vsp = exprSpan(value) in
           let $ctx = ctx->withLets(
             Map.set(name, sc, ctx.env),
-            Map.set(name, vsp, ctx.letOwner)
+            Map.set(name, { letAt: vsp, letScheme: sc }, ctx.letOwner)
           ) in
             $ctx->inferTail(
               body,
@@ -1582,8 +1582,12 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
           Ok((
             t,
             switch Map.get(name, ctx.letOwner) {
-              | Some(vsp) => noteUse(vsp, t, st1)
-              | None => st1
+              | Some(owner) when owner.letScheme == sc => noteUse(
+                  owner.letAt,
+                  t,
+                  st1
+                )
+              | _ => st1
             }
           ))
       | None => ctx.open

@@ -246,14 +246,21 @@ let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, held, st: Types
 // span in `letOwner` (so a later group's / the tail's references note their
 // instantiation), plus the span itself in `st`. `$`-prefixed synthetic
 // destructure temps are skipped — they are excluded from annotation anyway.
-let noteGroupLets = (group, letOwner, st: Types.St) => switch group {
+let noteGroupLets = (group, env, letOwner, st: Types.St) => switch group {
   | [] => (letOwner, st)
   | [s, ...rest] => switch s {
       | Ast.SLet(name, _, _, value, _, _, _) when !isInner(name) => let sp = exprSpan(
           value
         ) in
-          noteGroupLets(rest, Map.set(name, sp, letOwner), noteLet(sp, st))
-      | _ => noteGroupLets(rest, letOwner, st)
+          noteGroupLets(
+            rest,
+            env,
+            Map.get(name, env)
+              |> Option.mapOr(letOwner, sc =>
+                Map.set(name, { letAt: sp, letScheme: sc }, letOwner)),
+            noteLet(sp, st)
+          )
+      | _ => noteGroupLets(rest, env, letOwner, st)
     }
 }
 
@@ -270,7 +277,7 @@ export let closeGroup = (ctx: Env.Ctx, inner: Env.Ctx, group, bodyTypes, st: Typ
     heldInGroup(group, bodyTypes, st),
     st
   ) in
-  let (letOwner, st1) = noteGroupLets(group, ctx.letOwner, st) in
+  let (letOwner, st1) = noteGroupLets(group, env, ctx.letOwner, st) in
   let scopeNames = (openPlaces(group, env, st) |> map(p => p.name))
     ++ ctx.scopeNames in
     ({ ...ctx, env, letOwner, scopeNames }, st1)

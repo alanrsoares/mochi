@@ -89,7 +89,7 @@ export const plainEnv: (vars: Map<number, string>) => TsEnv = (vars: Map<number,
  */
 export const recsEnv: (recs: Map<string, string>) => TsEnv = (recs: Map<string, string>) =>
   tsEnv$(noVars, recs);
-const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const letters: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 /**
  * `A`, `B`, … then `T26`, `T27`, … past the alphabet.
  */

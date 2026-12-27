@@ -821,7 +821,22 @@ const initialCtx$ = (
       ops: ops,
       loopStack: [] as Ty[][],
       finding: false,
-      letOwner: new Map<string, { end: number; start: number }>(),
+      letOwner: new Map<
+        string,
+        {
+          letAt: { end: number; start: number };
+          letScheme: {
+            eq: number[];
+            eqRows: number[];
+            gpu: boolean;
+            ord: number[];
+            ordRows: number[];
+            rvars: number[];
+            ty: Ty;
+            vars: number[];
+          };
+        }
+      >(),
       localNames: localNames,
       scopeNames: _Set_toArray(localNames),
     },

@@ -2413,7 +2413,7 @@ const monomorphize$ = (
       _Map_keys(fns),
     ),
   );
-  const own = _Set_fromArray(
+  const own: Set<string> = _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
