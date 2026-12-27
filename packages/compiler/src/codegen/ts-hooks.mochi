@@ -25,7 +25,7 @@ import {
 } from "./gen-opts.mochi"
 import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
 import { ctorFactoryTs } from "./ts-decls.mochi"
-import { externType } from "./ts-externs.mochi"
+import { externType, flatHostType } from "./ts-externs.mochi"
 
 /// The text of a type, if each variable and row tail in it has a letter here.
 let nameable = (t, env: TsTypes.TsEnv) =>
@@ -81,7 +81,8 @@ let arrows = t => switch t {
 }
 
 /// The type of a function that gets `given` of its `arity` arguments. A variable of the
-/// other ones can be free, and then the result of the call is generic.
+/// other ones can be free, and then the result of the call is generic. `externType` prints
+/// 2^(n-1) overloads for `n` arguments, so more than four get only the call with all of them.
 let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
   let texts = types =>
     let found = types
@@ -91,6 +92,8 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
         : None in
   let (all, ret) = takeArrows(t, arity) in
   let (first, rest) = takeArrows(t, given) in
+  let left = arity - given in
+  let restType = r => left > 4 ? flatHostType(r, left) : externType(r) in
     switch (texts(all), nameable(ret, env)) {
       | (Some(ps), Some(r)) => Some("_Curry<[${ps}], ${r}>")
       | _ => Map.size(env.vars) == 0
@@ -101,7 +104,7 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
                   Array.get(i, first)
                     |> Option.mapOr([], p =>
                       ["_${show(i)}: ${tsOf(p, env)}"])) in
-                "((${Str.join(", ", named)}) => ${externType(qualifyTy(rest, recs))})")
+                "((${Str.join(", ", named)}) => ${restType(qualifyTy(rest, recs))})")
           : None
     }
 

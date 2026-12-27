@@ -60,7 +60,7 @@ import { takeArrows, TyCon, TyFn } from "../infer/types";
 import { isTsPrimTy, jsGenOpts, primOperandAt, recordOperandAt, typeAtTable } from "./gen-opts";
 import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings";
 import { ctorFactoryTs } from "./ts-decls";
-import { externType } from "./ts-externs";
+import { externType, flatHostType } from "./ts-externs";
 /**
  * The text of a type, if each variable and row tail in it has a letter here.
  */
@@ -169,7 +169,8 @@ const arrows: (t: Ty) => number = (t: Ty) => {
 };
 /**
  * The type of a function that gets `given` of its `arity` arguments. A variable of the
- * other ones can be free, and then the result of the call is generic.
+ * other ones can be free, and then the result of the call is generic. `externType` prints
+ * 2^(n-1) overloads for `n` arguments, so more than four get only the call with all of them.
  */
 const partialType = (
   t: Ty,
@@ -189,6 +190,8 @@ const partialType = (
   };
   const [all, ret] = takeArrows(t, arity);
   const [first, rest] = takeArrows(t, given);
+  const left: number = arity - given;
+  const restType: (a: Ty) => string = (r: Ty) => (left > 4 ? flatHostType(r, left) : externType(r));
   const $match = _tuple(texts(all), nameable(ret, env));
   if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: ps }, { value: r }] = $match as [
@@ -208,7 +211,7 @@ const partialType = (
             ),
           _Array_range(0, given),
         );
-        return `((${_Str_join(", ", named)}) => ${externType(qualifyTy(rest, recs))})`;
+        return `((${_Str_join(", ", named)}) => ${restType(qualifyTy(rest, recs))})`;
       }, texts(first))
     : (None as Option<string>);
 };

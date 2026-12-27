@@ -179,7 +179,7 @@ const overload = (head: string, ret: string, groups: HostParam[][]): string => {
 const helperType$ = (t: Ty, arity: number): string => {
   const host: { head: string; params: HostParam[]; ret: string } = hostParts(t, arity);
   return length(host.params) <= 1
-    ? flatHostType(t, arity)
+    ? flatHostType$(t, arity)
     : `{ ${_Str_join(
         " ",
         map(
@@ -194,17 +194,18 @@ const helperType$ = (t: Ty, arity: number): string => {
  * flat call last (ADR 0037).
  */
 export const helperType: _Curry<[t: Ty, arity: number], string> = _curry(2, helperType$);
-/**
- * The type of an uncurried host function: all the arguments in one call. The
- * emitted code wraps the host in `_curry`, and only the wrapper takes a part of
- * them.
- */
-const flatHostType = (t: Ty, arity: number): string => {
+const flatHostType$ = (t: Ty, arity: number): string => {
   const host: { head: string; params: HostParam[]; ret: string } = hostParts(t, arity);
   return arity === 0
     ? `${host.head}${host.ret}`
     : `${host.head}${callText(host.params)} => ${host.ret}`;
 };
+/**
+ * The type of an uncurried host function: all the arguments in one call. The
+ * emitted code wraps the host in `_curry`, and only the wrapper takes a part of
+ * them.
+ */
+export const flatHostType: _Curry<[t: Ty, arity: number], string> = _curry(2, flatHostType$);
 /**
  * The type of a curried host: one argument for each call, and no overloads.
  */
@@ -315,7 +316,7 @@ const externDecl: <A, B>(
         ? hostValueType(t)
         : _Array_contains("curried", e.words)
           ? curriedHostType(t, arity)
-          : flatHostType(t, arity);
+          : flatHostType$(t, arity);
     return e.imported === "default"
       ? `declare const ${defaultName}: ${ts};
 export default ${defaultName};`

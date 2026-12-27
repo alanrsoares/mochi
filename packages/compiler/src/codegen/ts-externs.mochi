@@ -105,7 +105,7 @@ export let helperType = (t, arity) =>
 /// The type of an uncurried host function: all the arguments in one call. The
 /// emitted code wraps the host in `_curry`, and only the wrapper takes a part of
 /// them.
-let flatHostType = (t, arity) =>
+export let flatHostType = (t, arity) =>
   let host = hostParts(t, arity) in
     arity == 0
       ? "${host.head}${host.ret}"

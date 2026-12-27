@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "3162e184319ec2183f5a2fcb2335453a0f6fc4aa",
+  "sourceRevision": "87cd39eb1912d1846e1bd5b1a6dd837ebca6a22a",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -38,8 +38,8 @@
     "packages/compiler/src/codegen/ts-aliases.ts": "a14b131b5fe69b2b7d7362d964601df52157b9106f2769c208c1bf1ae450c1de",
     "packages/compiler/src/codegen/ts-bindings.ts": "137f3966400749fc2147f9156d2dd1d2cff0e371686d3c91be8dbaf46f95351e",
     "packages/compiler/src/codegen/ts-decls.ts": "793ab8a5f3930e099c07ee4624ab5de660732c39bfa852848bdaf751eb78181e",
-    "packages/compiler/src/codegen/ts-externs.ts": "41b3cff6ac095758065f5aa82442e7fde74bbb1d451cd127993c444ef3f06e13",
-    "packages/compiler/src/codegen/ts-hooks.ts": "7e7523c401a1ff22417cae65bcdb85dddb4d65229e15087d36c935bb221ec1da",
+    "packages/compiler/src/codegen/ts-externs.ts": "6c42f05eb7aa6f53b6717c3ea74658d9c5fa8bf26f30a504b280e5be64d66d48",
+    "packages/compiler/src/codegen/ts-hooks.ts": "bfe2e64bdaf07bf964580b0a357cd889f7b02636be8a54590c5910bb43229485",
     "packages/compiler/src/codegen/ts-names.ts": "e7baaf2e1ff1eeaeaa365eebb8fb1006a5c4ec6e6fb87548d4876eacdc9fc7a4",
     "packages/compiler/src/codegen/typescript.ts": "c68f300c6f562fc862aff7271550b564b3f446ed2b17c655d29558ba1403dd59",
     "packages/compiler/src/compile/compile.ts": "3d4f6e3f7b6b78304a33efd88c5715dda99e6317fabe1dc57b6f9d506f15222f",
@@ -176,8 +176,8 @@
     "packages/compiler/src/codegen/ts-aliases.ts": "fb11e12401b7d1d5ec724d455e885f9109309b6ff15e6b42345baf92f920a2dc",
     "packages/compiler/src/codegen/ts-bindings.ts": "fa2443eda949d8380d8b228415623d019ea2f9a966b8c0c1739e4f1f2ccaeae7",
     "packages/compiler/src/codegen/ts-decls.ts": "52dde5740f5f7c5fa42c8ce5c38f6584595302b608e3d79bceceabb95f082c25",
-    "packages/compiler/src/codegen/ts-externs.ts": "8580c34679d31b0a78b837f8e4f2c32f52f3c99db6af4fd94799e74ede024e83",
-    "packages/compiler/src/codegen/ts-hooks.ts": "db2d29857a2679239e0f674947471e3b403e9b37cf7766460ad7145025ba6d6f",
+    "packages/compiler/src/codegen/ts-externs.ts": "ba1855413d6f9ee0578e0580b9a3d36e3bfd16d54b671b36e6148ec674de70b2",
+    "packages/compiler/src/codegen/ts-hooks.ts": "25797d65f0cabcd298b9d5a82c60133d6b19ed5c88e44987f25a519c18354ce9",
     "packages/compiler/src/codegen/ts-names.ts": "ceaa9bf14d8df77519b7dbb5da7e0096c1d5392dfa41f75f17a766e9367ec017",
     "packages/compiler/src/codegen/typescript.ts": "8b64d2f077546ecac0ce756b841e94bcadf0ff99fa5f2a2128171564a83542d7",
     "packages/compiler/src/compile/compile.ts": "4fe9d65f4f9f91fbef29a5d6f3b8bd350b6cfaa1f3ded3641f56a09316196f66",

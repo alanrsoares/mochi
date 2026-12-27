@@ -46,6 +46,9 @@ export let open = pair(1)
 export let both = (open("s"), open(true))
 let later = (a, b) => () => (a, b)
 export let now = later(1)("x")()
+let many = (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v) => v
+let most = many(1)
+export let end = most(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, "v")
 `,
   // A name that hides a top-level `let` is not a use of it.
   hiddenLet: `
