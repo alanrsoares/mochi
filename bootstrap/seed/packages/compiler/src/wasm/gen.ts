@@ -1361,7 +1361,7 @@ const genericFieldCall = (
 const externCall = (
   ctx: WasmCtx,
   name: string,
-  s: WasmSeq,
+  s0: WasmSeq,
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const $match = _Map_get(name, ctx.externs);
@@ -1379,142 +1379,170 @@ const externCall = (
         >;
       };
     };
-    if (length(s.codes) === length(params)) {
-      return genericFieldCall(ctx, name, label, s, sp);
+    if (length(s0.codes) === length(params)) {
+      return genericFieldCall(ctx, name, label, s0, sp);
     }
   }
   if ($match._tag === "Some") {
     const { value: x } = $match;
-    if (length(s.codes) === length(x.params)) {
-      const host: (a: string, b: number[]) => Result<number[], HookErr[]> = (
-        n: string,
-        code: number[],
-      ) => {
-        const $match$ = _Map_get(n, ctx.imports);
-        switch ($match$._tag) {
-          case "Some": {
-            const { value: i } = $match$;
-            return Ok(concat(concat(code, [16]), uleb(i))) as Result<number[], HookErr[]>;
-          }
-          case "None": {
-            return unsupported(`extern '${name}' (import '${n}' missing)`, sp) as Result<
-              number[],
-              HookErr[]
-            >;
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      };
-      const toJs: (a: WasmRep, b: number[]) => Result<number[], HookErr[]> = (
-        r: WasmRep,
-        c: number[],
-      ) => {
-        const $match$ = r;
-        if ($match$._tag === "RF64") {
-          return host("boxNum", c);
-        }
-        if ($match$._tag === "RI32") {
-          return host("boxBool", c);
-        }
-        if ($match$._tag === "RUnit") {
-          return host("unit", concat(c, [26]));
-        }
-        if ($match$._tag === "RStr") {
-          return Ok(c) as Result<number[], HookErr[]>;
-        }
-        if ($match$._tag === "RRef") {
-          const { base: i } = $match$;
-          if (_Map_has(i, ctx.tojs)) {
-            return Ok(
-              concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
-            ) as Result<number[], HookErr[]>;
-          }
-        }
-        return unsupported(`extern '${name}' with a type variable at a struct type`, sp) as Result<
-          number[],
-          HookErr[]
-        >;
-      };
+    if (length(s0.codes) === length(x.params)) {
       return _Result_flatMap(
-        (codes: number[][]) =>
-          ((call: number[]) =>
-            _Result_flatMap(
-              (out: { code: number[]; rep: WasmRep }) =>
-                Ok({ code: out.code, rep: out.rep, extra: s.extra }) as Result<WasmGen, HookErr[]>,
-              ((_v) =>
-                _v._tag === "XRep"
-                  ? (({ rep: r }) =>
-                      Ok({ code: concat(call, x.back), rep: r }) as Result<
-                        { code: number[]; rep: WasmRep },
-                        HookErr[]
-                      >)(_v)
-                  : _v._tag === "XUnit"
-                    ? (Ok({ code: concat(call, [65, 0]), rep: RUnit as WasmRep }) as Result<
-                        { code: number[]; rep: WasmRep },
-                        HookErr[]
-                      >)
-                    : _v._tag === "XAny"
-                      ? ((_v) =>
-                          _v._tag === "RUnit"
-                            ? (Ok({
-                                code: concat(call, [26, 65, 0]),
-                                rep: RUnit as WasmRep,
-                              }) as Result<{ code: number[]; rep: WasmRep }, HookErr[]>)
-                            : _v._tag === "RF64"
-                              ? _Result_map(
-                                  (c: number[]) => ({ code: c, rep: RF64 as WasmRep }),
-                                  host("unboxNum", call),
-                                )
-                              : _v._tag === "RI32"
-                                ? _Result_map(
-                                    (c: number[]) => ({ code: c, rep: RI32 as WasmRep }),
-                                    host("unboxBool", call),
-                                  )
-                                : _v._tag === "RStr"
-                                  ? (Ok({ code: call, rep: RStr as WasmRep }) as Result<
-                                      { code: number[]; rep: WasmRep },
-                                      HookErr[]
-                                    >)
-                                  : (unsupported(
-                                      `extern '${name}' with a type variable at a struct type`,
-                                      sp,
-                                    ) as Result<{ code: number[]; rep: WasmRep }, HookErr[]>))(
-                          repAt(ctx, sp),
-                        )
-                      : (() => {
-                          throw new Error("non-exhaustive match");
-                        })())(x.result),
-            ))(concat(flat(codes), x.call)),
-        allOk(
-          map((jc: [number, number[]]) => {
-            const [j, c] = jc;
-            const $match$ = _tuple(_Array_get(j, x.params), _Array_get(j, s.reps));
-            if ($match$[0]._tag === "Some" && $match$[0].value._tag === "XUnit") {
-              return Ok(concat(c, [26])) as Result<number[], HookErr[]>;
-            }
-            if (
-              $match$[0]._tag === "Some" &&
-              $match$[0].value._tag === "XAny" &&
-              $match$[1]._tag === "Some"
-            ) {
-              const [, { value: r }] = $match$ as [
-                Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }>["value"],
-                    { _tag: "XAny" }
+        (s: WasmSeq) =>
+          (() => {
+            const host: (a: string, b: number[]) => Result<number[], HookErr[]> = (
+              n: string,
+              code: number[],
+            ) => {
+              const $match$ = _Map_get(n, ctx.imports);
+              switch ($match$._tag) {
+                case "Some": {
+                  const { value: i } = $match$;
+                  return Ok(concat(concat(code, [16]), uleb(i))) as Result<number[], HookErr[]>;
+                }
+                case "None": {
+                  return unsupported(`extern '${name}' (import '${n}' missing)`, sp) as Result<
+                    number[],
+                    HookErr[]
                   >;
-                },
-                Extract<[Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>,
-              ];
-              return toJs(r, c);
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            };
+            const toJs: (a: WasmRep, b: number[]) => Result<number[], HookErr[]> = (
+              r: WasmRep,
+              c: number[],
+            ) => {
+              const $match$ = r;
+              if ($match$._tag === "RF64") {
+                return host("boxNum", c);
+              }
+              if ($match$._tag === "RI32") {
+                return host("boxBool", c);
+              }
+              if ($match$._tag === "RUnit") {
+                return host("unit", concat(c, [26]));
+              }
+              if ($match$._tag === "RStr") {
+                return Ok(c) as Result<number[], HookErr[]>;
+              }
+              if ($match$._tag === "RRef") {
+                const { base: i } = $match$;
+                if (_Map_has(i, ctx.tojs)) {
+                  return Ok(
+                    concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
+                  ) as Result<number[], HookErr[]>;
+                }
+              }
+              return unsupported(
+                `extern '${name}' with a type variable at a struct type`,
+                sp,
+              ) as Result<number[], HookErr[]>;
+            };
+            return _Result_flatMap(
+              (codes: number[][]) =>
+                ((call: number[]) =>
+                  _Result_flatMap(
+                    (out: { code: number[]; rep: WasmRep }) =>
+                      Ok({ code: out.code, rep: out.rep, extra: s.extra }) as Result<
+                        WasmGen,
+                        HookErr[]
+                      >,
+                    ((_v) =>
+                      _v._tag === "XRep"
+                        ? (({ rep: r }) =>
+                            Ok({ code: concat(call, x.back), rep: r }) as Result<
+                              { code: number[]; rep: WasmRep },
+                              HookErr[]
+                            >)(_v)
+                        : _v._tag === "XUnit"
+                          ? (Ok({ code: concat(call, [65, 0]), rep: RUnit as WasmRep }) as Result<
+                              { code: number[]; rep: WasmRep },
+                              HookErr[]
+                            >)
+                          : _v._tag === "XAny"
+                            ? ((_v) =>
+                                _v._tag === "RUnit"
+                                  ? (Ok({
+                                      code: concat(call, [26, 65, 0]),
+                                      rep: RUnit as WasmRep,
+                                    }) as Result<{ code: number[]; rep: WasmRep }, HookErr[]>)
+                                  : _v._tag === "RF64"
+                                    ? _Result_map(
+                                        (c: number[]) => ({ code: c, rep: RF64 as WasmRep }),
+                                        host("unboxNum", call),
+                                      )
+                                    : _v._tag === "RI32"
+                                      ? _Result_map(
+                                          (c: number[]) => ({ code: c, rep: RI32 as WasmRep }),
+                                          host("unboxBool", call),
+                                        )
+                                      : _v._tag === "RStr"
+                                        ? (Ok({ code: call, rep: RStr as WasmRep }) as Result<
+                                            { code: number[]; rep: WasmRep },
+                                            HookErr[]
+                                          >)
+                                        : (unsupported(
+                                            `extern '${name}' with a type variable at a struct type`,
+                                            sp,
+                                          ) as Result<
+                                            { code: number[]; rep: WasmRep },
+                                            HookErr[]
+                                          >))(repAt(ctx, sp))
+                            : (() => {
+                                throw new Error("non-exhaustive match");
+                              })())(x.result),
+                  ))(concat(flat(codes), x.call)),
+              allOk(
+                map((jc: [number, number[]]) => {
+                  const [j, c] = jc;
+                  const $match$ = _tuple(_Array_get(j, x.params), _Array_get(j, s.reps));
+                  if ($match$[0]._tag === "Some" && $match$[0].value._tag === "XUnit") {
+                    return Ok(concat(c, [26])) as Result<number[], HookErr[]>;
+                  }
+                  if (
+                    $match$[0]._tag === "Some" &&
+                    $match$[0].value._tag === "XAny" &&
+                    $match$[1]._tag === "Some"
+                  ) {
+                    const [, { value: r }] = $match$ as [
+                      Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<
+                            [Option<WasmXPos>, Option<WasmRep>][0],
+                            { _tag: "Some" }
+                          >["value"],
+                          { _tag: "XAny" }
+                        >;
+                      },
+                      Extract<[Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>,
+                    ];
+                    return toJs(r, c);
+                  }
+                  return Ok(
+                    concat(c, _Option_unwrapOr([] as number[], _Array_get(j, x.args))),
+                  ) as Result<number[], HookErr[]>;
+                }, indexed(s.codes)),
+              ),
+            );
+          })(),
+        fitArgs(
+          ctx,
+          s0,
+          map(([j, p]: [number, WasmXPos]) => {
+            const $match$ = p;
+            switch ($match$._tag) {
+              case "XRep": {
+                const { rep: r } = $match$;
+                return r;
+              }
+              default: {
+                return _Option_unwrapOr(RNever as WasmRep, _Array_get(j, s0.reps));
+              }
             }
-            return Ok(concat(c, _Option_unwrapOr([] as number[], _Array_get(j, x.args)))) as Result<
-              number[],
-              HookErr[]
-            >;
-          }, indexed(s.codes)),
+          }, indexed(x.params)),
+          sp,
         ),
       );
     }

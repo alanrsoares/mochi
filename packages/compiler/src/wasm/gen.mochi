@@ -743,15 +743,27 @@ let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, s
 // A saturated call to an extern, each value converted at the boundary
 // (ADR 0206). A unit argument is dropped and a unit result is 0; a type
 // variable converts by the rep its value has at the call (ADR 0216).
-let externCall = (ctx: Context.WasmCtx, name, s: Context.WasmSeq, sp) => switch Map.get(name, ctx.externs) {
-  | Some({ field: Some(label), params }) when Array.length(s.codes) == Array.length(params) => genericFieldCall(
+let externCall = (ctx: Context.WasmCtx, name, s0: Context.WasmSeq, sp) => switch Map.get(name, ctx.externs) {
+  | Some({ field: Some(label), params }) when Array.length(s0.codes) == Array.length(params) => genericFieldCall(
       ctx,
       name,
       label,
-      s,
+      s0,
       sp
     )
-  | Some(x) when Array.length(s.codes) == Array.length(x.params) => let host = (n, code) => switch Map.get(n, ctx.imports) {
+  | Some(x) when Array.length(s0.codes) == Array.length(x.params) =>
+    // A member goes to a union parameter in its JS form, as in any other call.
+    let? s = fitArgs(
+      ctx,
+      s0,
+      indexed(x.params)
+        |> map(((j, p)) => switch p {
+          | XRep(r) => r
+          | _ => Array.get(j, s0.reps) |> Option.unwrapOr(RNever)
+        }),
+      sp
+    ) in
+    let host = (n, code) => switch Map.get(n, ctx.imports) {
       | Some(i) => Ok(code ++ [16] ++ uleb(i))
       | None => unsupported("extern '${name}' (import '${n}' missing)", sp)
     } in

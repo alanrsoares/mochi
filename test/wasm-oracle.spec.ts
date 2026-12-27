@@ -425,6 +425,25 @@ let spread : Opts = { ...plain, name: "w" }
 let box : Box = { opts: make(2), n: 1 }
 let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), sizeOr(spread), flag(full), sizeOr(box.opts), sizeOr(fresh(6)))`,
   ),
+  // A member goes to a union parameter of an extern in its JS form.
+  inline(
+    "arguments of an extern with a union parameter (ADR 0217)",
+    `extern json : (number | bool | string | { v: number } | [number]) -> string = global "JSON" "stringify"
+extern isArray : [number | string] -> bool = global "Array" "isArray"
+extern wrap : Option<number | string> -> string = global "JSON" "stringify"
+extern some : { a: number, b?: number } -> string = global "JSON" "stringify"
+extern both : (number | string) -> (bool | string) -> [string] = global "Array" "of"
+let xs = [1, 2]
+let r = { a: 1 }
+let each = (n: number) => json(n)
+let out = (
+  [json(1), json(true), json("a"), json({ v: 1 }), json([1, 2]), each(3)],
+  isArray(xs),
+  [wrap(Some(1)) == wrap(None), json(1) == json("1")],
+  [some(r), some({ a: 1, b: 2 })],
+  Array.length(both(1, true))
+)`,
+  ),
   inline(
     "a switch over every member of a string union",
     `type Size = "small" | "large"
