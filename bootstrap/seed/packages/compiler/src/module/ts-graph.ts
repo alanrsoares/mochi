@@ -483,22 +483,56 @@ const genericArities: <A, B, C>(
   m: { loaded: { stmts: Stmt[] } & A; program: { env: Map<string, Scheme> } & B } & C,
 ) => {
   const stmts: Stmt[] = m.loaded.stmts;
-  const ctors: Ctor[] = _Array_flatMap((s: Stmt) => {
-    const $match = s;
-    switch ($match._tag) {
-      case "SType": {
-        const { ctors: cs } = $match;
-        return cs;
-      }
-      default: {
-        return [] as Ctor[];
-      }
-    }
-  }, stmts);
+  const joined: Map<string, number> = arityTable(_Set_fromArray([] as string[]), stmts);
   const all: Map<string, number> = reduce(
-    _curry(2, (acc: Map<string, number>, c: Ctor) => _Map_set(c.name, length(c.fields), acc)),
-    arityTable(_Set_fromArray([] as string[]), stmts),
-    ctors,
+    _curry(2, (acc: Map<string, number>, s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+        const {
+          name,
+          value: { params },
+        } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+          value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+        };
+        if (_Map_has(name, joined)) {
+          return _Map_set(name, length(params), acc);
+        }
+      }
+      if ($match._tag === "SLet" && $match.value._tag === "ERef") {
+        const {
+          name,
+          value: { name: target },
+        } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+          value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+        };
+        const $match$ = _Map_get(target, acc);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: n } = $match$;
+            return _Map_set(name, n, acc);
+          }
+          case "None": {
+            return acc;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      if ($match._tag === "SType") {
+        const { ctors } = $match;
+        return reduce(
+          _curry(2, (seen: Map<string, number>, c: Ctor) =>
+            _Map_set(c.name, length(c.fields), seen),
+          ),
+          acc,
+          ctors,
+        );
+      }
+      return acc;
+    }),
+    new Map<string, number>(),
+    stmts,
   );
   const isGeneric: (a: string) => boolean = (name: string) =>
     _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, m.program.env));

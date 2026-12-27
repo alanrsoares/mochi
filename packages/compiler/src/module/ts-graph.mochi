@@ -225,19 +225,33 @@ let externBindingsInto = (stmts, path, env, pluginTypes, acc) =>
       acc
     )
 
-// How many arguments each generic function and constructor of a module takes. Not its
-// externs: their type has a form for each number of arguments.
+// How many arguments TypeScript wants at once for each generic function and constructor
+// of a module: the parameters of the first lambda, as the next one is a type of its own.
+// Not its externs, whose type has a form for each number of arguments.
 let genericArities = m =>
   let stmts = m.loaded.stmts in
-  let ctors = stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SType(_, _, _, cs, _, _, _, _, _) => cs
-      | _ => []
-    }) in
-  let all = ctors
+  let joined = arityTable(Set.fromArray([]), stmts) in
+  let all = stmts
     |> Array.reduce(
-      (acc, c: Ast.Ctor) => Map.set(c.name, Array.length(c.fields), acc),
-      arityTable(Set.fromArray([]), stmts)
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, _, _), _, _, _) when Map.has(name, joined) => Map.set(
+            name,
+            Array.length(params),
+            acc
+          )
+        | Ast.SLet(name, _, _, Ast.ERef(target, _), _, _, _) => switch Map.get(target, acc) {
+            | Some(n) => Map.set(name, n, acc)
+            | None => acc
+          }
+        | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors
+            |> Array.reduce(
+              (seen, c: Ast.Ctor) =>
+                Map.set(c.name, Array.length(c.fields), seen),
+              acc
+            )
+        | _ => acc
+      },
+      #{}
     ) in
   let isGeneric = name =>
     Map.get(name, m.program.env)
