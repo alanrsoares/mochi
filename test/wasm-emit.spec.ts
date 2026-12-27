@@ -2262,6 +2262,33 @@ export let f = (_: number) => switch make() { | Ok(c) => n(c) | Err(_) => -1 }`;
     expect(instance(src, { "mochi:new:app": newImports({ C }) }).f?.(0)).toBe(7);
   });
 
+  test("a field that is a getter stays when its record enters a shown union", () => {
+    const src = `extern probe : () -> { b: number, a: string } = global "mochiProbe" "make"
+let show2 = (x: { b: number, a: string } | string) => show(x)
+let keep = (x: { b: number, a: string } | string) => x
+let r = probe()
+let s = show2(r)
+export let out = () => keep(r)`;
+    class Probe {
+      get b() {
+        return 1;
+      }
+      get a() {
+        return "x";
+      }
+    }
+    Object.defineProperty(globalThis, "mochiProbe", {
+      configurable: true,
+      value: { make: () => new Probe() },
+    });
+    try {
+      const { out } = instance(src) as unknown as { readonly out: () => unknown };
+      expect(out()).toEqual({ b: 1, a: "x" });
+    } finally {
+      Reflect.deleteProperty(globalThis, "mochiProbe");
+    }
+  });
+
   test("try holds the read of a global that throws", () => {
     const src = `extern text : string -> Result<Option<string>, HostError> = try nullable global "mochiGuarded" "getItem"
 export let f = (k: string) => switch text(k) { | Ok(Some(v)) => v | Ok(None) => "none" | Err(e) => e.message }`;
@@ -2523,6 +2550,30 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
+    // These have no JS form that a union can hold (ADR 0218).
+    [
+      'export let f = (n: number) => let t : Task<number, string> | string = Task.of(n) in t == "x"',
+      "a member of a union with no JS form",
+      34,
+    ],
+    [
+      'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet m : Map<string, number> | string = #{ "k": 1 }',
+      "a member of a union with no JS form",
+      91,
+    ],
+    // A function in a union that takes the map does not give the map a JS form.
+    [
+      'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet accept = (f: (Map<string, number> -> number) | string) => 0\nlet used = accept((m: Map<string, number>) => Map.size(m))\nlet m : Map<string, number> | string = #{ "k": 1 }',
+      "a member of a union with no JS form",
+      214,
+    ],
+    [
+      'let f = (x: { a: string, b?: number } | string) => show(x)\nlet v : { a: string, b?: number } = { b: 1, a: "x" }\nexport let g = () => f(v)',
+      "show of a union with a record that has an optional field",
+      51,
+    ],
+    // On the JS backend this prints as the variant `Q`.
+    ['export let f = () => show({ _tag: "Q" })', "show of this type", 21],
     // The name has a narrower type than the value, so its struct is another one (ADR 0332).
     [
       "let f = (o: { k: bool | string }) => switch o { | { k: true } as r => !r.k | _ => true }",

@@ -954,14 +954,10 @@ let mixedUse = (ctx: Context.WasmCtx, f, tag, args) =>
 let genMixed = (ctx: Context.WasmCtx, name, args, extra: [Code.WasmRep], sp) =>
   let host = (imp, rep) =>
     let? s = genSeq(ctx, args, extra) in
-    let codes = indexed(s.codes)
-      |> map(ic =>
-        let (i, c) = ic in
-        let r = Array.get(i, s.reps) |> Option.unwrapOr(RStr) in
-          fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr).code) in
+    let? q = fitArgs(ctx, s, args |> map(_ => RStr), sp) in
       switch Map.get(imp, ctx.imports) {
         | Some(i) => Ok(
-            { code: flat(codes) ++ [16] ++ uleb(i), rep, extra: s.extra }
+            { code: flat(q.codes) ++ [16] ++ uleb(i), rep, extra: q.extra }
           )
         | None => unsupported("'${name}' on a union (import missing)", sp)
       } in
@@ -1334,7 +1330,11 @@ export let fitTo = (ctx: Context.WasmCtx, g, target) =>
 
 // Whether `rep` is still another struct type than `target` after `fitTo`: a `Set`, `Map`
 // or `List` whose elements only fit does not convert (ADR 0318, 0323).
-let unfit = (rep, target) => isRef(rep) && isRef(target) && rep != target
+// A struct type is not a string, and no union holds one that has no JS form.
+let unfit = (rep, target) => switch (rep, target) {
+  | (RRef(_), RStr) => true
+  | _ => isRef(rep) && isRef(target) && rep != target
+}
 
 let unfitAt = sp =>
   unsupported(
@@ -1342,25 +1342,33 @@ let unfitAt = sp =>
     sp
   )
 
+// The same for a value that has no JS form, so no union can hold it.
+let noJsForm = sp =>
+  unsupported(
+    "a member of a union with no JS form (a 'List', a 'Dict' or a 'Map' that can be one, a 'Task' or a function like one)",
+    sp
+  )
+
 /// `fitTo`, or a diagnostic at `sp` when the value cannot convert.
 export let fitAt = (ctx: Context.WasmCtx, g, target, sp) =>
-  let f = fitTo(ctx, g, target) in unfit(f.rep, target) ? unfitAt(sp) : Ok(f)
+  let f = fitTo(ctx, g, target) in
+    unfit(f.rep, target) ? target == RStr ? noJsForm(sp) : unfitAt(sp) : Ok(f)
 
 // `fitSeq`, or a diagnostic at `sp` when a value cannot convert.
 let fitArgs = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep], sp) =>
   checkFit(fitSeq(ctx, s, targets), targets, sp)
 
 let checkFit = (s: Context.WasmSeq, targets: [Code.WasmRep], sp) =>
-  indexed(s.reps)
-    |> Array.some(ir =>
+  let bad = indexed(s.reps)
+    |> Array.flatMap(ir =>
       let (i, rep) = ir in
-        Array.get(i, targets) |> Option.mapOr(false, t => unfit(rep, t)))
-    ? unfitAt(sp)
-    : Ok(s)
+        Array.get(i, targets)
+          |> Option.mapOr([], t => unfit(rep, t) ? [t] : [])) in
+    bad == [] ? Ok(s) : Array.contains(RStr, bad) ? noJsForm(sp) : unfitAt(sp)
 
 // A member's value as a mixed union's JS value, and back for a number or a
 // bool (ADR 0217): the host boxes it; a data struct converts as an export's
-// value does, and a closure is `extern.convert_any` (0xFB 0x1B). The checker
+// value does, and one that has no JS form stays as it is, which `unfit` finds. The checker
 // lets a union stand for a member, as JS does.
 let fitUnion = (ctx: Context.WasmCtx, g, target) =>
   let host = n =>
@@ -1374,11 +1382,8 @@ let fitUnion = (ctx: Context.WasmCtx, g, target) =>
           |> Option.mapOr(g, i =>
             { ...g, code: g.code ++ [26, 16] ++ uleb(i), rep: target })
       | (RRef(i), RStr) => Map.get(i, ctx.tojs)
-          |> Option.mapOr({
-            ...g,
-            code: g.code ++ [251, 27],
-            rep: RStr
-          }, c => { ...g, code: g.code ++ [16] ++ uleb(c), rep: RStr })
+          |> Option.mapOr(g, c =>
+            { ...g, code: g.code ++ [16] ++ uleb(c), rep: RStr })
       | (RRef(i), RRef(j)) when i != j =>
         // A value that holds a member, as one that holds the union: through JS, where both
         // are the same value (ADR 0318).

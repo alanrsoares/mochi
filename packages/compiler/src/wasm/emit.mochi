@@ -54,7 +54,15 @@ import {
   jsArrowsOf,
   jsCloType
 } from "./boundary.mochi"
-import { growths, withOrd, showText, showTypes, showFns } from "./show.mochi"
+import {
+  growths,
+  orderTypes,
+  orderErrs,
+  withOrd,
+  showText,
+  showTypes,
+  showFns
+} from "./show.mochi"
 import {
   externsOf,
   externImports,
@@ -418,7 +426,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   ) in
   let showIds = showTypes(low.items, laid) in
   let tys = {
-    ...withOrd(laid, showIds, growths(low.items, laid)),
+    ...withOrd(
+      laid,
+      showIds ++ orderTypes(low.items, laid),
+      growths(low.items, laid)
+    ),
     jsArrows: jsArrowsOf(laid.arrows, laid.names, low.tasks)
   } in
   let ext = externsOf(stmts, low, tys) in
@@ -451,7 +463,8 @@ let emitWith = (stmts, low, tys, showIds, ext, rtStmts, rtEnv: Map<string, Schem
       closures: Array.length(cross.clos) > 0,
       units: cross.units,
       optional: cross.optional,
-      order: cross.order
+      order: cross.order,
+      colls: cross.colls
     }
   ) in
   let imports = host
@@ -598,7 +611,7 @@ let emitWith = (stmts, low, tys, showIds, ext, rtStmts, rtEnv: Map<string, Schem
     | None => Map.get(str, bnd.imports) |> Option.unwrapOr(0)
   } in
   let roots = collRoots(user.fns) in
-    switch low.errs ++ tys.errs ++ strs.errs ++ low.taskErrs ++ ext.errs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, userBodies ++ helperBodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ errsOf(inits) {
+    switch low.errs ++ tys.errs ++ strs.errs ++ orderErrs(low.items, tys) ++ low.taskErrs ++ ext.errs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, userBodies ++ helperBodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ errsOf(inits) {
       | [] => Ok(
           encodeModule(
             {
@@ -628,7 +641,7 @@ let emitWith = (stmts, low, tys, showIds, ext, rtStmts, rtEnv: Map<string, Schem
                   roots
                 )
                 ++ showFns(showIds, tys, bnd, shows, roots)
-                ++ crossFns(cross, user.fns, tys, bnd, loadValue)
+                ++ crossFns(cross, user.fns, tys, bnd, loadValue, roots)
                 ++ (indexed(laterParts)
                   |> map(jp =>
                     let (j, p) = jp in

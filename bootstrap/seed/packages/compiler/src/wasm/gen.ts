@@ -1819,30 +1819,32 @@ const genMixed = (
   const host: (a: string, b: WasmRep) => Result<WasmGen, HookErr[]> = (imp: string, rep) =>
     _Result_flatMap(
       (s: WasmSeq) =>
-        ((codes: number[][]) => {
-          const $match = _Map_get(imp, ctx.imports);
-          switch ($match._tag) {
-            case "Some": {
-              const { value: i } = $match;
-              return Ok({
-                code: concat(concat(flat(codes), [16]), uleb(i)),
-                rep: rep,
-                extra: s.extra,
-              });
+        _Result_flatMap(
+          (q: WasmSeq) => {
+            const $match = _Map_get(imp, ctx.imports);
+            switch ($match._tag) {
+              case "Some": {
+                const { value: i } = $match;
+                return Ok({
+                  code: concat(concat(flat(q.codes), [16]), uleb(i)),
+                  rep: rep,
+                  extra: q.extra,
+                });
+              }
+              case "None": {
+                return unsupported(`'${name}' on a union (import missing)`, sp);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
             }
-            case "None": {
-              return unsupported(`'${name}' on a union (import missing)`, sp);
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        })(
-          map((ic: [number, number[]]) => {
-            const [i, c] = ic;
-            const r: WasmRep = _Option_unwrapOr(RStr as WasmRep, _Array_get(i, s.reps));
-            return fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr as WasmRep).code;
-          }, indexed(s.codes)),
+          },
+          fitArgs(
+            ctx,
+            s,
+            map((_: Expr) => RStr as WasmRep, args),
+            sp,
+          ),
         ),
       genSeq(ctx, args, extra),
     );
@@ -2507,13 +2509,23 @@ export const fitTo: _Curry<[ctx: WasmCtx, g: WasmGen, target: WasmRep], WasmGen>
   3,
   fitTo$,
 );
-const unfit = (rep: WasmRep, target: WasmRep): boolean =>
-  isRef(rep) && isRef(target) && !eq(rep, target);
+const unfit = (rep: WasmRep, target: WasmRep): boolean => {
+  const $match = _tuple(rep, target);
+  if ($match[0]._tag === "RRef" && $match[1]._tag === "RStr") {
+    return true;
+  }
+  return isRef(rep) && isRef(target) && !eq(rep, target);
+};
 const unfitAt: <A>(sp: SpanAt) => Result<A, HookErr[]> = <A>(sp: SpanAt) =>
   unsupported("'Set', 'Map' or 'List' of a type that only fits the expected one", sp) as Result<
     A,
     HookErr[]
   >;
+const noJsForm: <A>(sp: SpanAt) => Result<A, HookErr[]> = <A>(sp: SpanAt) =>
+  unsupported(
+    "a member of a union with no JS form (a 'List', a 'Dict' or a 'Map' that can be one, a 'Task' or a function like one)",
+    sp,
+  ) as Result<A, HookErr[]>;
 const fitAt$ = (
   ctx: WasmCtx,
   g: WasmGen,
@@ -2522,7 +2534,9 @@ const fitAt$ = (
 ): Result<WasmGen, HookErr[]> => {
   const f: WasmGen = fitTo$(ctx, g, target);
   return unfit(f.rep, target)
-    ? (unfitAt(sp) as Result<WasmGen, HookErr[]>)
+    ? target._tag === "RStr"
+      ? (noJsForm(sp) as Result<WasmGen, HookErr[]>)
+      : (unfitAt(sp) as Result<WasmGen, HookErr[]>)
     : (Ok(f) as Result<WasmGen, HookErr[]>);
 };
 /**
@@ -2546,13 +2560,21 @@ const fitArgs: <A>(
     sp: SpanAt,
   ) => checkFit(fitSeq(ctx, s, targets), targets, sp),
 );
-const checkFit = (s: WasmSeq, targets: WasmRep[], sp: SpanAt): Result<WasmSeq, HookErr[]> =>
-  _Array_some((ir: [number, WasmRep]) => {
+const checkFit = (s: WasmSeq, targets: WasmRep[], sp: SpanAt): Result<WasmSeq, HookErr[]> => {
+  const bad: WasmRep[] = _Array_flatMap((ir: [number, WasmRep]) => {
     const [i, rep] = ir;
-    return _Option_mapOr(false, (t: WasmRep) => unfit(rep, t), _Array_get(i, targets));
-  }, indexed(s.reps))
-    ? (unfitAt(sp) as Result<WasmSeq, HookErr[]>)
-    : (Ok(s) as Result<WasmSeq, HookErr[]>);
+    return _Option_mapOr(
+      [] as WasmRep[],
+      (t: WasmRep) => (unfit(rep, t) ? [t] : ([] as WasmRep[])),
+      _Array_get(i, targets),
+    );
+  }, indexed(s.reps));
+  return eq(bad, [] as WasmRep[])
+    ? (Ok(s) as Result<WasmSeq, HookErr[]>)
+    : _Array_contains(RStr as WasmRep, bad)
+      ? (noJsForm(sp) as Result<WasmSeq, HookErr[]>)
+      : (unfitAt(sp) as Result<WasmSeq, HookErr[]>);
+};
 const fitUnion: <A>(
   ctx: WasmCtx,
   g: { code: number[]; rep: WasmRep } & A,
@@ -2586,7 +2608,7 @@ const fitUnion: <A>(
         Extract<[WasmRep, WasmRep][1], { _tag: "RStr" }>,
       ];
       return _Option_mapOr(
-        { ...g, code: concat(g.code, [251, 27]), rep: RStr as WasmRep },
+        g,
         (c: number) => ({
           ...g,
           code: concat(concat(g.code, [16]), uleb(c)),
