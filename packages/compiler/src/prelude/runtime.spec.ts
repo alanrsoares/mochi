@@ -167,6 +167,10 @@ test("structural comparison refuses reached lazy Lists without pulling them", ()
     "compare on List",
   );
   expect(() => compare({ values: {} }, { values: b })).toThrow("compare on List");
+  // A value of another kind does not hide the List (ADR 0328).
+  expect(() => compare({ values: a }, { values: 1 })).toThrow("compare on List");
+  expect(() => compare({ values: "a" }, { values: b })).toThrow("compare on List");
+  expect(compare<unknown>(new Map([[1, 2]]), "a")).toBe(-1);
   expect(compare({ a: 1, values: a }, { a: 2, values: b })).toBe(-1);
   expect(compare({ values: a }, { values: a })).toBe(0);
   expect(pulls).toBe(0);

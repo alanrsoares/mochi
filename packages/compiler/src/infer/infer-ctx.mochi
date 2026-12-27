@@ -27,8 +27,10 @@ export type Ctx = {
   loopStack: [[Types.Ty]],
   letOwner: Map<string, Ast.Span>,
   localNames: Set<string>,
-  scopeNames: [string]
+  scopeNames: [string],
+  finding: bool
 }
+/// The value has an error against its written type, and this pass looks for the part of it.
 /// An unbound name is a host global.
 /// The prelude's schemes. An operator call finds its callee here even when the
 /// module binds the name again (ADR 0161).

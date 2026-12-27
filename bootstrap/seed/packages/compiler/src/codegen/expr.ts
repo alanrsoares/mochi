@@ -34,6 +34,7 @@ import {
   _Array_take,
   _List_concat,
   _Map_get,
+  _Map_has,
   _Option_contains,
   _Option_isNone,
   _Option_isSome,
@@ -205,6 +206,18 @@ const isRefCallee: (fn: Expr) => boolean = (fn: Expr) => {
     }
   }
 };
+const isCtorRef = (ctx: GCtx, fn: Expr): boolean => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return _Map_has(name, ctx.keys);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 /**
  * `name: T` when annotated, bare name otherwise.
  */
@@ -370,20 +383,38 @@ const recordEq = (
   return op === "===" ? same : `!${same}`;
 };
 /**
+ * The type arguments that `e` needs, or nothing.
+ */
+const typeArgsOf = (ctx: GCtx, e: Expr): string => _Option_unwrapOr("", hook1(ctx.annotateArgs, e));
+/**
  * A call in the form that `callForm` chose. An applied parametric ctor
  * (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
  * to `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
  * on a bare-ref callee; the hook decides which callees need it.
  */
 const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<string>): string => {
-  const applied: (a: string) => string = (callee: string) =>
-    castOr(
-      `${callee}(${_Str_join(
-        ", ",
-        map((a: Expr) => genExpr$(ctx, a), args),
-      )})`,
-      isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
-    );
+  const applied: (a: string) => string = (callee: string) => {
+    const given: string = `(${_Str_join(
+      ", ",
+      map((a: Expr) => genExpr$(ctx, a), args),
+    )})`;
+    const $match = isCtorRef(ctx, fn) ? hook1(ctx.annotateArgs, e) : (None as Option<string>);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: typeArgs } = $match;
+        return `${callee}${typeArgs}${given}`;
+      }
+      case "None": {
+        return castOr(
+          `${callee}${given}`,
+          isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
+        );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  };
   const $match = callForm(ctx, fn, args, origin);
   if ($match._tag === "CfInfix") {
     const { _0: op, _1: left, _2: right } = $match;
@@ -876,15 +907,16 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       ", ",
       map((el: SeqElem) => genSeqSlot(ctx, el), elements),
     );
+    const typeArgs: string = typeArgsOf(ctx, e);
     const $match$ = setHelper(ctx, elements);
     if ($match$._tag === "None") {
-      return `new Set([${items}])`;
+      return `new Set${typeArgs}([${items}])`;
     }
     if ($match$._tag === "Some") {
       const {
         value: [callee],
       } = $match$ as Extract<Option<[string, string]>, { _tag: "Some" }>;
-      return `${callee}([${items}])`;
+      return `${callee}${typeArgs}([${items}])`;
     }
     throw new Error("non-exhaustive match");
   }
@@ -905,15 +937,16 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
             return ctx.tupleHelper && _Option_isSome(helper) ? `_tuple(${kv})` : `[${kv}]`;
           }, entries),
         );
+        const typeArgs: string = typeArgsOf(ctx, e);
         const $match$$ = helper;
         if ($match$$._tag === "None") {
-          return `new Map([${pairs}])`;
+          return `new Map${typeArgs}([${pairs}])`;
         }
         if ($match$$._tag === "Some") {
           const {
             value: [callee],
           } = $match$$ as Extract<Option<[string, string]>, { _tag: "Some" }>;
-          return `${callee}([${pairs}])`;
+          return `${callee}${typeArgs}([${pairs}])`;
         }
         throw new Error("non-exhaustive match");
       }

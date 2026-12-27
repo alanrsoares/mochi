@@ -17,6 +17,27 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // ADR 0325: the parts of a value can have different types, and `tsc` takes the type of the
+  // first part for all of them.
+  partsWithTypes: `
+type O = { a?: number, b: number }
+type Box<x> = | Box(x) | Two(x, x)
+type Tri<x, y> = | Tri(y, x, y)
+let short = { b: 3 }
+let full = { a: 2, b: 3 }
+export let two: Box<O> = Two({ b: 7 }, full)
+export let deep: Box<Box<number | string>> = Two(Two(1, "a"), Two("b", 2))
+export let tri: Tri<O, number | string> = Tri(1, short, "a")
+export let map: Map<string, number | string> = #{ "a": 1, "b": "c" }
+export let keys: Map<number | string, number> = #{ 1: 1, "b": 2 }
+export let nested: Map<string, Map<string, O>> = #{ "a": #{ "x": short, "y": full } }
+export let records: Map<O, number> = #{ short: 1, full: 2 }
+export let set: Set<O> = #{ short, full }
+export let more = Set.add({ b: 9 }, set)
+let size = (m: Map<string, number | string>) => Map.size(m)
+let Keep = (m: Map<string, number | string>, n: number) => m
+export let kept = Keep(Map.empty, 0)
+export let count = size(#{ "a": 1, "b": "c" })`,
   // `tsc` narrows a union to the type of its first value, and a `Set` or a `Map` of it
   // then has the narrow type.
   unionValues: `

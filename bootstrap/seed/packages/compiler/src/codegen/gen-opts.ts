@@ -45,6 +45,7 @@ export type GenOpts = {
   annotateBind: Option<(a: SpanAt) => Option<string>>;
   annotateUnion: Option<(a: SpanAt, b: Expr) => Option<string>>;
   annotateCall: Option<(a: Expr) => Option<string>>;
+  annotateArgs: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
   tupleHelper: boolean;
@@ -111,6 +112,7 @@ export const jsGenOpts: GenOpts = {
   annotateBind: None as Option<(a: SpanAt) => Option<string>>,
   annotateUnion: None as Option<(a: SpanAt, b: Expr) => Option<string>>,
   annotateCall: None as Option<(a: Expr) => Option<string>>,
+  annotateArgs: None as Option<(a: Expr) => Option<string>>,
   guardBaseType: None as Option<(a: Expr) => Option<string>>,
   flattenPipe: false,
   tupleHelper: false,

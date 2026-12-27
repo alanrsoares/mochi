@@ -276,6 +276,41 @@ testEach("a binding with a wrong part still has its type (ADR 0325)", [
     )
   ))
 
+let orderTypes = "type Opt = { size?: number, name: string }\ntype Order = { id: number, items: [Opt], one: Opt, v: number | string }\nlet base : Order = { id: 1, items: [], one: { name: \"o\" }, v: 1 }\n"
+
+testEach("a field of an update takes the type of the base (ADR 0327)", [
+  "let r = { ...base, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }",
+  "let f = (o: Order) => { ...o, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }",
+  "let f = (o: Order, big) => { ...o, one: big ? { size: 9, name: \"c\" } : { name: \"c\" } }",
+  "let f = (o: Order, big) => { ...o, v: big ? 1 : \"a\" }",
+  "type Shop = { order: Order }\nlet f = (s: Shop) => { ...s, order: { ...s.order, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] } }",
+  "let r : [Order] = [{ ...base, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }, base]",
+  "type Small = { id: number }\ntype Big = { id: number, items: [Opt] }\nlet s : Small = { id: 1 }\nlet r : Big = { ...s, items: [{ name: \"a\" }, { size: 1, name: \"b\" }] }"
+], src => assertEq("", errorOf(orderTypes ++ src)))
+
+testEach("a wrong part of an update is an error about that part (ADR 0327)", [
+  (
+    "{ ...base, items: [{ name: \"a\" }, { c: 1, name: \"b\" }] }",
+    "extra field 'c'"
+  ),
+  (
+    "{ ...base, items: [{ name: \"a\" }, { size: \"x\", name: \"b\" }] }",
+    "\"x\" with number"
+  ),
+  ("{ ...base, id: \"x\", items: [{ name: \"a\" }] }", "\"x\" with number")
+], ((value, want)) => has(want, errorOf("${orderTypes}let r = ${value}")))
+
+test("nested updates with an error are read once (ADR 0327)", () =>
+  let nested = Array.reduce(
+    (inner, _) => "{ ...base, value: ${inner} }",
+    "[1, true]",
+    Array.range(0, 30)
+  ) in
+    has(
+      "number with bool",
+      errorOf("let base = { value: 0 }\nlet x = ${nested}")
+    ))
+
 test("a long chain of literals is read once (ADR 0325)", () =>
   let chain = Array.reduce(
     (inner, _) => "add(${inner}, [{ b: 1 }, { a: 1, b: 1 }])",
@@ -367,6 +402,60 @@ test("a long chain of lambdas without types has a value (ADR 0324)", () =>
     "Array.filter(o => Option.unwrapOr(1, o.a) > 0, ${e})") in
   let src = "type O = { a?: number, b: number }\nlet xs : [O] = [{ a: 2, b: 1 }]\nlet x = Array.length(${piped}) + Array.length(${nested})" in
     assertEq(2, valueOf("x", src)))
+
+let errorText = src =>
+  errorSpan(src) |> Option.map(((from, to)) => Str.slice(from, to, src))
+
+testEach("a value that does not fit its written type is an error at the wrong part", [
+  ("\"b\"", "let x : [number] = [\"b\"]"),
+  ("\"c\"", "let x : { a: number } = { a: \"c\" }"),
+  ("{ b: 1 }", "let x : { a: number } = { b: 1 }"),
+  ("\"d\"", "let x : Option<number> = Some(\"d\")"),
+  ("n + 1", "let f : number -> string = n => n + 1"),
+  ("n", "let f = (n: number) => let x : string = n in x"),
+  ("22", "let x : (number, string) = (1, 22)"),
+  ("n => n", "let f : number = n => n"),
+  ("\"no\"", "let f : unit -> number = () => \"no\""),
+  (
+    "\"no\"",
+    "let f : number -> number = x => let id : a -> a = z => z in \"no\""
+  ),
+  (
+    "\"no\"",
+    "let n : number = let h : unit -> \"up\" | \"down\" = () => \"up\" in \"no\""
+  ),
+  (
+    "\"no\"",
+    "type O = { a?: number, b: number }\nlet xs : [O] = [{ b: 1 }]\nlet bs = [{ b: 1 }]\nlet t = true\nlet n : number = let k = Array.length(t ? bs : xs) in \"no\""
+  ),
+  (
+    "\"no\"",
+    "type O = { a?: number, b: number }\nlet xs : [O] = [{ b: 1 }]\nlet bs = [{ b: 1 }]\nlet t = true\nlet n : number = let k = Some(bs) == Some(xs) in \"no\""
+  ),
+  (
+    "\"no\"",
+    "type O = { a?: number, b: number }\nlet xs : [O] = [{ b: 1 }]\nlet bs = [{ b: 1 }]\nlet t = true\nlet n : number = Some(bs) == Some(xs) ? \"no\" : \"no\""
+  ),
+  (
+    "\"no\"",
+    "type O = { a?: number, b: number }\nlet xs : [O] = [{ b: 1 }]\nlet bs = [{ b: 1 }]\nlet t = true\nlet n : number = switch Array.length(t ? bs : xs) { | k when (bs, 1) == (xs, 1) => \"no\" | _ => \"no\" }"
+  )
+], ((part, src)) => assertEq(Some(part), errorText(src)))
+
+testEach("an error stays at the written type when no part of the value is wrong for sure", [
+  ("a -> (a, number)", "let f : a -> (a, number) = x => (x, \"no\")"),
+  ("number -> number", "let f : number -> number = x => x.a"),
+  (
+    "R",
+    "type R = { c: string, a: number, b: number | string }\nlet f = q => let w : R = { c: 5, a: q, b: q } in w"
+  )
+], ((written, src)) => assertEq(Some(written), errorText(src)))
+
+test("an error in the body of a `() =>` compares the body with the result", () =>
+  assertEq(
+    "type: cannot unify \"no\" with number",
+    errorOf("let f : unit -> number = () => \"no\"")
+  ))
 
 testEach("an error is about the value, not the parameter", [
   (

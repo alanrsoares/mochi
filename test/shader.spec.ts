@@ -115,7 +115,7 @@ describe("errors", () => {
     ["let s = Gpu.vertexShader(Lib.red)", "Lib.red", "record has extra field 'vAt'"],
     [
       "let s : Shader<{ uTime: string }> = shader(Lib.red)",
-      "Shader<{ uTime: string }>",
+      "shader(Lib.red)",
       "cannot unify number with string",
     ],
     [

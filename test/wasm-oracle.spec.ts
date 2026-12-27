@@ -501,6 +501,15 @@ let held : Option<{ os: [O] }> = Some({ os: [{ b: 1 }, { a: 6, b: 1 }] })
 let out = (parts, branch(0), branch(1), branch(2), held)`,
   ),
   inline(
+    "a field of an update takes the type of the base (ADR 0327)",
+    `type O = { a?: number, b: number }
+type S = { id: number, os: [O], one: O }
+let base : S = { id: 1, os: [], one: { b: 0 } }
+let many = (s: S) => { ...s, os: [{ b: 1 }, { a: 2, b: 1 }] }
+let pick = (s: S, big: bool) => { ...s, one: big ? { a: 3, b: 1 } : { b: 1 } }
+let out = (many(base), pick(base, true), pick(base, false), many(base).os |> map(o => Option.unwrapOr(9, o.a)))`,
+  ),
+  inline(
     "a lambda returns a record with an optional field",
     `type Item = { label: string, detail?: string }
 let item : string -> number -> Item = (label, n) => { label, detail: show(n) }

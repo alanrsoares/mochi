@@ -50,6 +50,7 @@ import {
 import { mark } from "./marks.mochi"
 import {
   emptyVarSets,
+  freeInType,
   generalizeOver,
   heldVars,
   instantiate,
@@ -298,7 +299,7 @@ let partsOf = e => switch e {
   | Ast.EMap(entries, _) => entries
       |> Array.flatMap(entry => [entry.key, entry.value])
   | Ast.ETuple(elements, _) => elements
-  | Ast.ERecord(fields, None, _) => fields |> map(f => f.value)
+  | Ast.ERecord(fields, _, _) => fields |> map(f => f.value)
   | Ast.ECall(fn, args, None, _) => isCtor(fn) ? args : []
   | _ => []
 }
@@ -1175,8 +1176,64 @@ let inferVectorWrites = (ctx: Env.Ctx, known, written, fields, st: Types.St) => 
 // other field is a new one at its end (ADR 0292). An open base must carry every listed
 // field (extra base fields flow through the fresh tail), and the result has its type.
 let inferUpdate = (ctx: Env.Ctx, base, fields: [Ast.Field], sp, st: Types.St) =>
-  let? (row, st1) = ctx->inferRecordRow(fields, st) in
+  let plain = let? (row, st1) = ctx->inferRecordRow(fields, st) in
   let? (baseT, st2) = ctx->inferExpr(base, st1) in
+    ctx->updateType(baseT, row, fields, sp, st2) in
+    switch plain {
+      | Err(e) => switch fields |> Array.filter(f => hasParts(f.value) && ctx->canGuide(f.value, e)) {
+          | [] => plain
+          | wrong => let? (baseT, st1) = ctx->inferExpr(base, st) in
+            let old = fieldsOf(baseT, st1) in
+              // A second reading with a type that says nothing new gives the same error. At
+              // each level of nested updates it would need `2 ^ n` steps.
+              wrong |> Array.some(f => givesType(f.name, old))
+                ? ctx->updateFrom(baseT, fields, old, sp, st1)
+                : plain
+        }
+      | _ => plain
+    }
+
+let fieldsOf = (t, st: Types.St) => switch zonk(t, st) {
+  | TyRecord(row) => row
+  | _ => RowEmpty
+}
+
+// Whether `row` has a type for the field `name` that a value cannot show by itself.
+let givesType = (name, row) => switch lookupField(row, name) {
+  | Some((t, _)) => isLoose(t)
+  | None => false
+}
+
+// An update after a reading without expected types failed. A field takes its type in `want`,
+// or else the one that the base has for it.
+let inferUpdateAs = (ctx: Env.Ctx, base, fields: [Ast.Field], want, sp, st: Types.St) =>
+  let? (baseT, st1) = ctx->inferExpr(base, st) in
+    ctx->updateFrom(
+      baseT,
+      fields,
+      joinRows(want, fieldsOf(baseT, st1)),
+      sp,
+      st1
+    )
+
+// `row` has the types for the fields.
+let updateFrom = (ctx: Env.Ctx, baseT, fields: [Ast.Field], row, sp, st: Types.St) =>
+  let? (got, st1) = ctx->inferRecordRowAs(fields, row, st) in
+    ctx->updateType(baseT, got, fields, sp, st1)
+
+// The fields of `row`, then those of `rest`.
+let joinRows = (row, rest) => switch row {
+  | RowExtend(label, t, optional, more) => rField(
+      label,
+      t,
+      joinRows(more, rest),
+      optional
+    )
+  | _ => rest
+}
+
+// The type of a base with the fields of `row` written on it.
+let updateType = (ctx: Env.Ctx, baseT, row, fields: [Ast.Field], sp, st2: Types.St) =>
   let (tailVar, st3) = freshRowVar(st2) in
   let added = newFields(zonk(baseT, st2), fields) in
   let kept = rowWithout(row, added) in
@@ -1422,11 +1479,17 @@ let inferMatch = (ctx: Env.Ctx, scrutinee, arms, expected, st: Types.St) =>
   let (resultT, st2) = freshVar(st1) in
     ctx->inferArms(scrutT, resultT, arms, expected, st2)
 
+// What a reading without an expected type finds in the pass of `atPart`: it has no position.
+let notAtPart = typeErr("internal: not at a part", { start: 0, end: 0 })
+
 /// The type of `e` and the state. Records every node's type at its span, so the
 /// TypeScript backend can annotate lambda parameters and empty literals
 /// (ADR 0090).
 export let inferExpr = (ctx: Env.Ctx, e, st: Types.St) =>
-  let? (t, st1) = ctx->inferExprRaw(e, st) in Ok((t, recordNode(e, t, st1)))
+  ctx.finding
+    ? { ...ctx, finding: false }->inferExpr(e, st)
+      |> Result.mapErr(_ => notAtPart)
+    : let? (t, st1) = ctx->inferExprRaw(e, st) in Ok((t, recordNode(e, t, st1)))
 
 let recordNode = (e, t, st: Types.St) => switch e {
   | Ast.EField(_, name, _, sp) => recordBinder(
@@ -1442,60 +1505,69 @@ let recordNode = (e, t, st: Types.St) => switch e {
 
 // A `let … in`, whose body has the `expected` type, if there is one.
 let inferLetIn = (ctx: Env.Ctx, e, expected, st: Types.St) => switch e {
-  | Ast.ELetIn(name, nameSpan, annot, value, body, _span) => switch value {
-      | Ast.ELambda(_, _, _) =>
-        // Adjacent lambda locals share the top-level SCC machinery (ADR 0067):
-        // pre-bind monomorphically, infer dependency-first, then generalize.
-        let (group, tail) = localGroup(e) in
-        let lets = group
-          |> map(g =>
-            Ast.SLet(
-              g.name,
-              g.ns,
-              g.annot,
-              groupLambda(g),
-              false,
-              None,
-              g.sp
-            )) in
-        // Inside one expression the first error still wins (ADR 0004 §3):
-        // report the first local failure.
-        let (localCtx, localSt, localErrs) = ctx->inferGroups(
-          letGroups(lets),
-          st,
-          noErrs
-        ) in
-          switch Array.get(0, localErrs) {
-            | Some(firstErr) => Err(firstErr)
-            | None => localCtx->inferTail(tail, expected, localSt)
-          }
-      | _ => let? (pinned, st2) = switch annot {
-          | Some(te) => ctx->inferPinned(te, value, st)
-          | None => ctx->inferExpr(value, st)
-        } in
-        let widen = switch annot { | Some(_) => false | None => true } in
-        let held = isValue(value)
-          ? emptyVarSets
-          : heldVars(pinned, st2, emptyVarSets) in
-        let sc = generalizeOver(
-          ctx.env,
-          ctx.scopeNames,
-          held,
-          pinned,
-          st2,
-          widen
-        ) in
-        let vsp = exprSpan(value) in
-        let $ctx = ctx->withLets(
-          Map.set(name, sc, ctx.env),
-          Map.set(name, vsp, ctx.letOwner)
-        ) in
-          $ctx->inferTail(
-            body,
-            expected,
-            noteLet(vsp, recordBinder(nameSpan, pinned, "let", name, None, st2))
-          )
-    }
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _span) =>
+    // The value has no part of the `expected` type.
+    let own = { ...ctx, finding: false } in
+      switch value {
+        | Ast.ELambda(_, _, _) =>
+          // Adjacent lambda locals share the top-level SCC machinery (ADR 0067):
+          // pre-bind monomorphically, infer dependency-first, then generalize.
+          let (group, tail) = localGroup(e) in
+          let lets = group
+            |> map(g =>
+              Ast.SLet(
+                g.name,
+                g.ns,
+                g.annot,
+                groupLambda(g),
+                false,
+                None,
+                g.sp
+              )) in
+          // Inside one expression the first error still wins (ADR 0004 §3):
+          // report the first local failure.
+          let (localCtx, localSt, localErrs) = own->inferGroups(
+            letGroups(lets),
+            st,
+            noErrs
+          ) in
+            switch Array.get(0, localErrs) {
+              | Some(firstErr) => Err(firstErr)
+              | None => {
+                  ...localCtx,
+                  finding: ctx.finding
+                }->inferTail(tail, expected, localSt)
+            }
+        | _ => let? (pinned, st2) = switch annot {
+            | Some(te) => own->inferPinned(te, value, st)
+            | None => ctx->inferExpr(value, st)
+          } in
+          let widen = switch annot { | Some(_) => false | None => true } in
+          let held = isValue(value)
+            ? emptyVarSets
+            : heldVars(pinned, st2, emptyVarSets) in
+          let sc = generalizeOver(
+            ctx.env,
+            ctx.scopeNames,
+            held,
+            pinned,
+            st2,
+            widen
+          ) in
+          let vsp = exprSpan(value) in
+          let $ctx = ctx->withLets(
+            Map.set(name, sc, ctx.env),
+            Map.set(name, vsp, ctx.letOwner)
+          ) in
+            $ctx->inferTail(
+              body,
+              expected,
+              noteLet(
+                vsp,
+                recordBinder(nameSpan, pinned, "let", name, None, st2)
+              )
+            )
+      }
   | _ => ctx->inferTail(e, expected, st)
 }
 
@@ -1628,7 +1700,7 @@ let isUnknown = t => switch t { | TyVar(_) => true | _ => false }
 let expectParams = (ctx: Env.Ctx, types, expected, st: Types.St, sp) => switch (types, resolve(expected, st)) {
   | ([t, ...ts], TyFn(from, to)) => let? st1 = isUnknown(
       resolve(t, st)
-    ) && isLoose(zonk(from, st))
+    ) && (ctx.finding || isLoose(zonk(from, st)))
       ? ctx->unifyAt(t, from, st, sp)
       : Ok(st) in
       ctx->expectParams(ts, to, st1, sp)
@@ -1668,29 +1740,55 @@ let resultOf = (t, arity, st: Types.St) =>
 // The body of a lambda. Its parameters can have the type of their place already, so the body
 // too is read as before first, and only after an error as a `want`.
 let inferBody = (ctx: Env.Ctx, body, want, st: Types.St) =>
-  let plain = ctx->inferExpr(body, st) in
-    switch want {
-      | Some(w) when isLoose(zonk(w, st)) && hasParts(body) => let fitted = let? (t, st1) = plain in
-          ctx->fitsValue(body, t, w, st1, exprSpan(body)) in
-          switch fitted {
-            | Err(e) when ctx->canGuide(body, e) => ctx->inferExprAs(
-                body,
-                w,
-                st
-              )
-            | _ => plain
-          }
-      | _ => plain
-    }
+  ctx.finding
+    ? ctx->inferTail(body, want, st)
+    : let plain = ctx->inferExpr(body, st) in
+      switch want {
+        | Some(w) when isLoose(zonk(w, st)) && hasParts(body) => let fitted = let? (t, st1) = plain in
+            ctx->fitsValue(body, t, w, st1, exprSpan(body)) in
+            switch fitted {
+              | Err(e) when ctx->canGuide(body, e) => ctx->inferExprAs(
+                  body,
+                  w,
+                  st
+                )
+              | _ => plain
+            }
+        | _ => plain
+      }
 
 // `inferExpr` for a value that goes where an `expected` type is, after a reading without that
 // type failed. When the type has an optional field or a union, each part of the value gets its
 // own part of it (ADR 0325).
 let inferExprAs = (ctx: Env.Ctx, e, expected, st: Types.St) =>
-  isLoose(zonk(expected, st))
+  ctx.finding
+    ? let? (t, st1) = ctx->inferPartsAs(e, resolve(expected, st), st) in
+      ctx->fitsValue(e, t, expected, st1, exprSpan(e))
+        |> Result.map(st2 => (expected, st2))
+    : isLoose(zonk(expected, st))
     ? ctx->inferPartsAs(e, resolve(expected, st), st)
       |> Result.map(((t, st1)) => (t, recordNode(e, t, st1)))
     : ctx->inferExpr(e, st)
+
+// Is `err` about a part of `e`? A part that uses a name with an open type can be correct: an
+// earlier part can have set that type.
+let isAtPart = (ctx: Env.Ctx, err: Errors.IErr, e, st: Types.St) =>
+  let isWrong = isAt(err, e) && !usesOpen(ctx, e, st) in
+    isWrong || Array.some(part => ctx->isAtPart(err, part, st), partsOf(e))
+
+// `err` about the whole written type `annotT` of `value`, or the error at the smallest part of
+// `value` that is wrong. An error of another kind keeps `err`: the pass gives each parameter
+// its written type, so it can find one that says less. A type variable of `annotT` can be any
+// type, so it says nothing about a part.
+let atPart = (ctx: Env.Ctx, value, annotT, annotSp: Ast.Span, err: Errors.IErr, st: Types.St) =>
+  let vars = freeInType(zonk(annotT, st)) in
+  let isAbout = err.start == annotSp.start && err.end == annotSp.end in
+    isAbout && Set.size(vars.tv) + Set.size(vars.rv) == 0
+      ? switch { ...ctx, finding: true }->inferExprAs(value, annotT, st) {
+        | Err(found) when ctx->isAtPart(found, value, st) => found
+        | _ => err
+      }
+      : err
 
 let inferPartsAs = (ctx: Env.Ctx, e, want, st: Types.St) => switch (e, want) {
   | (Ast.ELambda(params, body, _), _) => ctx->inferLambda(
@@ -1754,6 +1852,10 @@ let inferPartsAs = (ctx: Env.Ctx, e, want, st: Types.St) => switch (e, want) {
   | (Ast.ERecord(fields, None, _), TyRecord(_)) => switch zonk(want, st) {
       | TyRecord(row) => ctx->inferRecordRowAs(fields, row, st)
           |> Result.map(((got, st1)) => (tRecord(got), st1))
+      | _ => ctx->inferExpr(e, st)
+    }
+  | (Ast.ERecord(fields, Some(base), sp), TyRecord(_)) when !(fields |> Array.some(f => isSwizzle(f.name))) => switch zonk(want, st) {
+      | TyRecord(row) => ctx->inferUpdateAs(base, fields, row, sp, st)
       | _ => ctx->inferExprRaw(e, st)
     }
   | (Ast.ECall(fn, args, None, _), _) when isCtor(fn) => ctx->inferCtorAs(
@@ -1763,7 +1865,7 @@ let inferPartsAs = (ctx: Env.Ctx, e, want, st: Types.St) => switch (e, want) {
       want,
       st
     )
-  | _ => ctx->inferExprRaw(e, st)
+  | _ => ctx->inferExpr(e, st)
 }
 
 let inferSeqAs = (ctx: Env.Ctx, con, elem, elements, st: Types.St) =>
@@ -1780,7 +1882,7 @@ let inferCtorAs = (ctx: Env.Ctx, e, fn, args, want, st: Types.St) =>
           st2
         )
           |> Result.map(st3 => (ret, st3))
-      | _ => ctx->inferExprRaw(e, st)
+      | _ => ctx->inferExpr(e, st)
     }
 
 let inferDo = (ctx: Env.Ctx, exprs, expected, st: Types.St) => switch exprs {
@@ -1815,11 +1917,14 @@ let inferPinned = (ctx: Env.Ctx, te, value, st: Types.St) =>
     ctx->pinTo(te, value, t, st1) in
     switch plain {
       | Err(err) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
-          ctx->isWorthPlacing(value, annotT, err, st1)
-            ? let? (t, st2) = ctx->inferExprAs(value, annotT, st1) in
-              ctx->fitsValue(value, t, annotT, st2, typeSpan(te))
-                |> Result.map(st3 => (annotT, st3))
-            : Err(err)
+        let placed = ctx->isWorthPlacing(value, annotT, err, st1)
+          ? let? (t, st2) = ctx->inferExprAs(value, annotT, st1) in
+            ctx->fitsValue(value, t, annotT, st2, typeSpan(te))
+              |> Result.map(st3 => (annotT, st3))
+          : Err(err) in
+          placed
+            |> Result.mapErr(e =>
+              ctx->atPart(value, annotT, typeSpan(te), e, st1))
       | done => done
     }
 
@@ -1935,13 +2040,22 @@ let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.S
           )
       }
   } in
-    switch (tied(ctx->inferExpr(value, st0)), written) {
-      | (Err(first), Some((annotT, _))) when ctx->isWorthPlacing(value, annotT, first.err, st0) => tied(
-          let? st1 = ctx->tieFirst(name, value, annotT, span, st0) in
-            ctx->inferExprAs(value, annotT, st1)
+  let read = switch (tied(ctx->inferExpr(value, st0)), written) {
+    | (Err(first), Some((annotT, _))) when ctx->isWorthPlacing(value, annotT, first.err, st0) => tied(
+        let? st1 = ctx->tieFirst(name, value, annotT, span, st0) in
+          ctx->inferExprAs(value, annotT, st1)
+      )
+        |> Result.mapErr(second => { err: second.err, st: first.st })
+    | (done, _) => done
+  } in
+    switch (read, written) {
+      | (Err(last), Some((annotT, annotSp))) => Err(
+          {
+            err: ctx->atPart(value, annotT, annotSp, last.err, st0),
+            st: last.st
+          }
         )
-          |> Result.mapErr(second => { err: second.err, st: first.st })
-      | (done, _) => done
+      | _ => read
     }
 
 // Collect-and-continue per member (ADR 0004 §3): a failed member records its

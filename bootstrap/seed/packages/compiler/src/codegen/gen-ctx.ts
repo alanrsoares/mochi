@@ -27,6 +27,7 @@ export type GCtx = {
   annotateBind: Option<(a: SpanAt) => Option<string>>;
   annotateUnion: Option<(a: SpanAt, b: Expr) => Option<string>>;
   annotateCall: Option<(a: Expr) => Option<string>>;
+  annotateArgs: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
   tupleHelper: boolean;

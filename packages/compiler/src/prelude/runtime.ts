@@ -385,13 +385,27 @@ export const _compareRecords: (a: object, b: object) => number = (x: any, y: any
   }
   return _compare(kx.length, ky.length);
 };
+export const _compareListError = "compare on List: force it first with List.toArray";
+export const _isLazyList: (v: any) => boolean = (v) =>
+  typeof v === "object" &&
+  !Array.isArray(v) &&
+  !(v instanceof Map) &&
+  !(v instanceof Set) &&
+  typeof v[Symbol.iterator] === "function";
+// `"10" < "2"`, `"2" < 3` and `3 < "10"`: values of two kinds need an order of the kinds (ADR 0328).
+export const _compareKinds: (x: any, y: any) => number = (x, y) => {
+  if (_isLazyList(x) || _isLazyList(y)) throw new TypeError(_compareListError);
+  return typeof x < typeof y ? -1 : 1;
+};
 export const _compare: (a: unknown, b: unknown) => number = (x: any, y: any) => {
   if (x === y) return 0;
   // Optional host fields can be explicitly undefined or null. Keep these
   // distinct from each other and from populated values (ADR 0145).
   if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
   if (x === null || y === null) return x === null ? -1 : 1;
-  const t = typeof x;
+  const t = typeof x,
+    u = typeof y;
+  if (t !== u) return _compareKinds(x, y);
   if (t === "number" || t === "string" || t === "boolean") return x < y ? -1 : x > y ? 1 : 0;
   if (Array.isArray(x) && Array.isArray(y)) {
     const n = Math.min(x.length, y.length);
@@ -429,7 +443,7 @@ export const _compare: (a: unknown, b: unknown) => number = (x: any, y: any) => 
     ((!Array.isArray(x) && typeof x[Symbol.iterator] === "function") ||
       (typeof y === "object" && !Array.isArray(y) && typeof y[Symbol.iterator] === "function"))
   )
-    throw new TypeError("compare on List: force it first with List.toArray");
+    throw new TypeError(_compareListError);
   if (typeof x !== "object" || typeof y !== "object") return 0;
   return _compareRecords(x, y);
 };

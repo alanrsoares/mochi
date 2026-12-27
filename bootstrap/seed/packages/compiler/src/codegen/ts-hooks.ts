@@ -34,6 +34,7 @@ import {
   _Set_has,
   _Set_toArray,
   _Set_union,
+  _Str_join,
   _curry,
   _keyOf,
   _list,
@@ -87,6 +88,43 @@ const castType = (t: Ty, env: TsEnv): Option<string> => {
     return nameable(t, env);
   }
   return None as Option<string>;
+};
+/**
+ * The type arguments of a value of type `t`, if two parts of the value can have different
+ * types. A constructor has the type parameters of its type, in the same order.
+ */
+const typeArgs = (t: Ty, env: TsEnv): Option<string> => {
+  const $match = t;
+  if ($match._tag === "TyCon") {
+    const { args } = $match;
+    if (Types.isLoose(t)) {
+      return _Option_map(
+        (_: string) =>
+          `<${_Str_join(
+            ", ",
+            map((a: Ty) => tsOf(a, env), args),
+          )}>`,
+        nameable(t, env),
+      );
+    }
+  }
+  return None as Option<string>;
+};
+/**
+ * Does `e` make a value with more than one part, or a collection that can get more?
+ */
+const hasTypeArgs: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.args.length >= 2) {
+    return true;
+  }
+  if ($match._tag === "EMap") {
+    return true;
+  }
+  if ($match._tag === "ESet") {
+    return true;
+  }
+  return false;
 };
 /**
  * Whether a call with `n` arguments has a variable in its result that none of
@@ -595,6 +633,12 @@ export const tsGenOpts: <A, B, C>(
           }
         }
         return None as Option<string>;
+      }) as Option<(a: Expr) => Option<string>>,
+      annotateArgs: Some((e: Expr) => {
+        const key: string = spanKey(exprSpan(e));
+        return hasTypeArgs(e)
+          ? _Option_flatMap((t: Ty) => typeArgs(t, envAt(key)), _Map_get(key, typeAt))
+          : (None as Option<string>);
       }) as Option<(a: Expr) => Option<string>>,
       guardBaseType: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
       flattenPipe: true,
