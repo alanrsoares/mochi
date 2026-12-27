@@ -1627,6 +1627,70 @@ const boolTernary: <A, B>(
     return None as Option<Expr>;
   },
 );
+const litTernary: <A, B>(
+  cond: Expr,
+  arms: ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[],
+  sp: SpanAt,
+) => Option<Expr> = _curry(
+  3,
+  <A, B>(
+    cond: Expr,
+    arms: ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[],
+    sp: SpanAt,
+  ) => {
+    const $match = arms;
+    if (
+      $match.length === 2 &&
+      $match[0].pattern._tag === "PBool" &&
+      $match[0].guard._tag === "None" &&
+      $match[1].pattern._tag === "PWild" &&
+      $match[1].guard._tag === "None"
+    ) {
+      const [
+        {
+          pattern: { value: v, span: vsp },
+          body,
+        },
+        { body: other },
+      ] = $match as [
+        ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number] & {
+          pattern: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["pattern"],
+            { _tag: "PBool" }
+          >;
+          guard: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["guard"],
+            { _tag: "None" }
+          >;
+        },
+        ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number] & {
+          pattern: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["pattern"],
+            { _tag: "PWild" }
+          >;
+          guard: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["guard"],
+            { _tag: "None" }
+          >;
+        },
+      ];
+      return Some(
+        Ast.ETernary(
+          Ast.ECall(
+            Ast.ERef("@is", sp),
+            [cond, Ast.EBool(v, vsp)],
+            None as Option<string>,
+            exprSpan(cond),
+          ),
+          body,
+          other,
+          sp,
+        ),
+      ) as Option<Expr>;
+    }
+    return None as Option<Expr>;
+  },
+);
 const narrows: (c: Expr) => boolean = (c: Expr) => {
   const $match = c;
   if ($match._tag === "ERef") {
@@ -1652,7 +1716,7 @@ const loopsIn = (own: Own, e: Expr): Expr => {
         e,
         _Option_exists((f: (a: Expr) => boolean) => f(cond), own.bool)
           ? boolTernary(cond, arms, sp)
-          : (None as Option<Expr>),
+          : litTernary(cond, arms, sp),
       );
       return ownedIn(
         own,

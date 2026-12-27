@@ -24,7 +24,6 @@ import {
   _Option_orElse,
   _Option_unwrapOr,
   _Result_flatMap,
-  _Result_map,
   _curry,
   _tuple,
   concat,
@@ -193,6 +192,52 @@ const unionLit = (
     HookErr[]
   >;
 };
+const litValue = (
+  ctx: WasmCtx,
+  p: Pattern,
+  path: number[],
+  sp: SpanAt,
+): Result<{ path: number[]; rep: WasmRep }, HookErr[]> => {
+  const unbox: (a: string, b: WasmRep) => Result<{ path: number[]; rep: WasmRep }, HookErr[]> = (
+    name: string,
+    rep,
+  ) => {
+    const $match = _Map_get(name, ctx.imports);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: i } = $match;
+        return Ok({ path: concat(concat(path, [16]), uleb(i)), rep: rep });
+      }
+      case "None": {
+        return unsupported("literal pattern on a union (import missing)", sp);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  };
+  const $match = p;
+  if ($match._tag === "PLit") {
+    return unbox("unboxNum", RF64 as WasmRep);
+  }
+  if ($match._tag === "PBool") {
+    return unbox("unboxBool", RI32 as WasmRep);
+  }
+  if ($match._tag === "PAs") {
+    const { pat: inner } = $match;
+    return litValue(ctx, inner, path, sp);
+  }
+  if ($match._tag === "POr" && $match.alts.length >= 1) {
+    const {
+      alts: [first],
+    } = $match as Extract<Pattern, { _tag: "POr" }>;
+    return litValue(ctx, first, path, sp);
+  }
+  return Ok({ path: path, rep: RStr as WasmRep }) as Result<
+    { path: number[]; rep: WasmRep },
+    HookErr[]
+  >;
+};
 const patPlan$ = (
   ctx: WasmCtx,
   p: Pattern,
@@ -226,14 +271,19 @@ const patPlan$ = (
     }) as Result<WasmPlan, HookErr[]>;
   }
   if ($match._tag === "PAs") {
-    const { pat: inner, name } = $match;
-    return _Result_map(
-      (pl: WasmPlan) => ({
-        ...pl,
-        binds: concat(pl.binds, [
-          { name: name, path: path, rep: rep, slice: None as Option<WasmSlice> },
-        ]),
-      }),
+    const { pat: inner, name, span: sp } = $match;
+    return _Result_flatMap(
+      (pl: WasmPlan) =>
+        _Result_flatMap(
+          (own: { path: number[]; rep: WasmRep }) =>
+            Ok({
+              ...pl,
+              binds: concat(pl.binds, [{ ...own, name: name, slice: None as Option<WasmSlice> }]),
+            }) as Result<WasmPlan, HookErr[]>,
+          rep._tag === "RStr"
+            ? litValue(ctx, inner, path, sp)
+            : (Ok({ path: path, rep: rep }) as Result<{ path: number[]; rep: WasmRep }, HookErr[]>),
+        ),
       patPlan$(ctx, inner, path, rep),
     );
   }

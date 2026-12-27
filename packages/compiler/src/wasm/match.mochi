@@ -105,6 +105,21 @@ let unionLit = (ctx: Context.WasmCtx, path, lit, box, sp) => switch (Map.get(box
   | _ => unsupported("literal pattern on a union (import missing)", sp)
 }
 
+// The value of a union that matched `p`: a plain number or bool when `p` is a literal of
+// one, as inference types a name for it.
+let litValue = (ctx: Context.WasmCtx, p, path, sp) =>
+  let unbox = (name, rep) => switch Map.get(name, ctx.imports) {
+    | Some(i) => Ok({ path: path ++ [16] ++ uleb(i), rep })
+    | None => unsupported("literal pattern on a union (import missing)", sp)
+  } in
+    switch p {
+      | Ast.PLit(_, _, _) => unbox("unboxNum", RF64)
+      | Ast.PBool(_, _) => unbox("unboxBool", RI32)
+      | Ast.PAs(inner, _, _, _) => litValue(ctx, inner, path, sp)
+      | Ast.POr([first, ..._], _) => litValue(ctx, first, path, sp)
+      | _ => Ok({ path, rep: RStr })
+    }
+
 // A pattern against the value `path` loads. A constructor tests its tag first,
 // so the casts in its payload's tests run only on a value of that constructor.
 // Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
@@ -125,9 +140,11 @@ export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
   | Ast.PBind(name, _) => Ok(
       { checks: [], binds: [{ name, path, rep, slice: None }] }
     )
-  | Ast.PAs(inner, name, _, _) => patPlan(ctx, inner, path, rep)
-      |> Result.map(pl =>
-        { ...pl, binds: pl.binds ++ [{ name, path, rep, slice: None }] })
+  | Ast.PAs(inner, name, _, sp) => let? pl = patPlan(ctx, inner, path, rep) in
+    let? own = rep == RStr
+      ? litValue(ctx, inner, path, sp)
+      : Ok({ path, rep }) in
+      Ok({ ...pl, binds: pl.binds ++ [{ ...own, name, slice: None }] })
   | Ast.PLit(v, _, _) when rep == RF64 || rep == RNever => Ok(
       { checks: [path ++ [68] ++ f64Bytes(v) ++ [97]], binds: [] }
     )

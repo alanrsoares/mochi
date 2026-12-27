@@ -574,6 +574,14 @@ let out = (
   [t((1, true)), t(("z", "q")), t(("1", true))]
 )`,
   ),
+  // The name for a literal is a plain number or bool.
+  inline(
+    "a name for a literal pattern on a union (ADR 0218)",
+    `let n = (x: number | string) => switch x { | 1 as a => a + 1 | 2 as b | 3 as b => -b | _ => 0 }
+let b = (x: bool | string) => switch x { | true as a => !a | _ => true }
+let o = (x: Option<number | string>) => switch x { | Some(1 as a) => [a, 7] | _ => [] }
+let out = ([n(1), n(2), n(3), n("1")], [b(true), b("true")], [o(Some(1)), o(None)])`,
+  ),
   // The value of a union in a struct is a JS value, not always a string.
   ...Object.entries({
     "a number in an array": "show([nan, inf, one, w])",

@@ -523,6 +523,13 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
       const [, [c]] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]];
       return CfBool(c);
     }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@is" && $match[1].length === 2) {
+      const [, [c, lit]] = $match as [
+        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+        [Expr, Expr[]][1],
+      ];
+      return CfInfix("===", c, lit);
+    }
     if ($match[0]._tag === "ERef" && $match[0].name === "@at" && $match[1].length === 2) {
       const [, [i, xs]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,

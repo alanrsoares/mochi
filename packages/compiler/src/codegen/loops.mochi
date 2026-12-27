@@ -846,6 +846,24 @@ let boolTernary = (cond, arms, sp) => switch arms {
   | _ => None
 }
 
+// The same for a value that can be a string: `c === true ? a : b`.
+let litTernary = (cond, arms, sp) => switch arms {
+  | [{ pattern: Ast.PBool(v, vsp), guard: None, body }, { pattern: Ast.PWild(_), guard: None, body: other }] => Some(
+      Ast.ETernary(
+        Ast.ECall(
+          Ast.ERef("@is", sp),
+          [cond, Ast.EBool(v, vsp)],
+          None,
+          exprSpan(cond)
+        ),
+        body,
+        other,
+        sp
+      )
+    )
+  | _ => None
+}
+
 // Does a test of `c` tell TypeScript more about a name? A second test of that name in an
 // arm is then an error: `false` has no overlap with `true`.
 let narrows = c => switch c {
@@ -860,7 +878,7 @@ let loopsIn = (own, e) => switch e {
   | Ast.EMatch(cond, arms, sp) => let plain = (own.bool
       |> Option.exists(f => f(cond))
       ? boolTernary(cond, arms, sp)
-      : None)
+      : litTernary(cond, arms, sp))
       |> Option.unwrapOr(e) in
       ownedIn(own, mapChildren(plain, x => loopsIn(own, x)))
   | _ => ownedIn(own, mapChildren(e, x => loopsIn(own, x)))

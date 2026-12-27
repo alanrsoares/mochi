@@ -233,6 +233,7 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
         | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
         | (Ast.ERef("@has", _), [i, xs]) => CfHas(i, xs)
         | (Ast.ERef("@bool", _), [c]) => CfBool(c)
+        | (Ast.ERef("@is", _), [c, lit]) => CfInfix("===", c, lit)
         | (Ast.ERef("@at", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("@scan", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("and", _), [left, right]) when origin == Some("op") => CfInfix(
