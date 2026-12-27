@@ -213,6 +213,7 @@ const inferProgram$ = (
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
     variants: Map<string, VariantInfo>;
+    namespaces: Map<string, Map<string, Scheme>>;
   },
   IErr[]
 > => {
@@ -288,6 +289,7 @@ const inferProgram$ = (
       aliases: after.aliasMap,
       letParams: resolveLetParams(st2),
       variants: st2.variants,
+      namespaces: imports.namespaces,
     }) as Result<
       {
         env: Map<string, Scheme>;
@@ -296,6 +298,7 @@ const inferProgram$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       },
       IErr[]
     >;
@@ -308,6 +311,7 @@ const inferProgram$ = (
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
+      namespaces: Map<string, Map<string, Scheme>>;
     },
     IErr[]
   >;
@@ -336,6 +340,7 @@ export const inferProgram: _Curry<
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
+      namespaces: Map<string, Map<string, Scheme>>;
     },
     IErr[]
   >

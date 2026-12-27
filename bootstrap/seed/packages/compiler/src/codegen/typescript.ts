@@ -76,7 +76,8 @@ const importLine = (keyword: string, names: string[], from: string): string =>
     : `${keyword} { ${_Str_join(", ", _Array_sort(names))} } from "${from}";`;
 /**
  * One module as TypeScript. `typed` is what inference returns for it: `env`,
- * `types`, `letParams` and the record `aliases` in scope. `recs` is the index of
+ * `types`, `letParams`, the record `aliases` in scope and the members of the imported
+ * `namespaces`. `recs` is the index of
  * the record names that can print (`aliasNames`). `ctorKeys` has the field keys of
  * the constructors that it imports.
  *
@@ -90,6 +91,7 @@ export const emitTsModule: <A, B, C>(
     env: Map<string, Scheme>;
     types: ({ span: SpanAt; ty: Ty } & A)[];
     letParams: ({ span: SpanAt; ty: Ty } & B)[];
+    namespaces: Map<string, Map<string, Scheme>>;
   } & C,
   recs: Map<string, string>,
   ctorKeys: Map<string, string[]>,
@@ -105,6 +107,7 @@ export const emitTsModule: <A, B, C>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & A)[];
       letParams: ({ span: SpanAt; ty: Ty } & B)[];
+      namespaces: Map<string, Map<string, Scheme>>;
     } & C,
     recs: Map<string, string>,
     ctorKeys: Map<string, string[]>,

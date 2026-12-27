@@ -486,6 +486,7 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & D)[];
       letParams: ({ span: SpanAt; ty: Ty } & E)[];
+      namespaces: Map<string, Map<string, Scheme>>;
     } & F;
     keys: Map<string, string[]>;
   } & G,
@@ -509,6 +510,7 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
         env: Map<string, Scheme>;
         types: ({ span: SpanAt; ty: Ty } & D)[];
         letParams: ({ span: SpanAt; ty: Ty } & E)[];
+        namespaces: Map<string, Map<string, Scheme>>;
       } & F;
       keys: Map<string, string[]>;
     } & G,
@@ -623,6 +625,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & C)[];
       letParams: ({ span: SpanAt; ty: Ty } & D)[];
+      namespaces: Map<string, Map<string, Scheme>>;
     } & E;
     imports: {
       values: Map<string, A>;
@@ -643,6 +646,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         env: Map<string, Scheme>;
         types: ({ span: SpanAt; ty: Ty } & C)[];
         letParams: ({ span: SpanAt; ty: Ty } & D)[];
+        namespaces: Map<string, Map<string, Scheme>>;
       } & E;
       imports: {
         values: Map<string, A>;
@@ -683,6 +687,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
             env: Map<string, Scheme>;
             types: ({ span: SpanAt; ty: Ty } & C)[];
             letParams: ({ span: SpanAt; ty: Ty } & D)[];
+            namespaces: Map<string, Map<string, Scheme>>;
           } & E;
           loaded: { stmts: Stmt[]; path: string; src: string } & B;
           imports: {

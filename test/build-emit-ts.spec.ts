@@ -73,11 +73,35 @@ type Style = { fill: string }
 export type Mark = { at: Point, style?: Style }
 export type Pair<a> = { fst: a, snd: a }
 export type User = User(string, Point)`,
+  // A generic type in TypeScript wants all the arguments at once, also through a namespace.
+  "generic.mochi": `
+export type Two<a, b> = | Two(a, b)
+export type Named<a> = { name: string, value: a }
+export let pair = (a, b) => (a, b)
+export let tri = (a, b, c) => (a, b, c)
+export let named : string -> a -> Named<a> = (name, value) => { name, value }
+export let okay = a => Ok(a)
+export let plain = (a: number, b: string) => b`,
+  "partials.mochi": `
+import * as G from "./generic"
+export let half = G.pair(1)
+export let both = (half("s"), half(true))
+export let used = G.pair(1)("s")
+export let steps = G.tri(1)("x")(true)
+export let last = [true] |> Array.map(G.tri(1, "a"))
+export let ps = ["x"] |> Array.map(G.pair({ a: 1 }))
+export let ctors = ["x"] |> Array.map(G.Two(1))
+export let gen = x => ["x"] |> Array.map(G.pair(x))
+export let named = [Some(2)] |> Array.map(G.named("n"))
+export let plain = ["x"] |> Array.map(G.plain(1))
+export let failed = G.okay(1) |> Result.mapErr((e: string) => Str.length(e))
+export let local = ((G: { pair: number -> string -> string }) => G.pair(1)("s"))({ pair: a => b => b })`,
   "types.mochi": `
 import { Point, Mark, Pair, User } from "./models"
 import { Shape } from "./shapes"
 import { unit } from "./ops"
 import "./main"
+import "./partials"
 export type Scene = { mark: Mark, shape: Shape, users: [User] }
 export let shown = (s: Shape) => s
 export let x : Point -> number = p => p.x

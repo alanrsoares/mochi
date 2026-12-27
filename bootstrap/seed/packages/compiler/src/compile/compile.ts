@@ -287,6 +287,7 @@ const inferSource = (
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
     variants: Map<string, VariantInfo>;
+    namespaces: Map<string, Map<string, Scheme>>;
   },
   IErr[]
 > =>
@@ -311,6 +312,7 @@ const typedProgramWith$ = (
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
+      namespaces: Map<string, Map<string, Scheme>>;
     },
   ],
   Stamped[]
@@ -327,6 +329,7 @@ const typedProgramWith$ = (
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, VariantInfo>;
+            namespaces: Map<string, Map<string, Scheme>>;
           }) => _tuple(r.stmts, r),
           inferSource(src, stmts, opts),
         ),
@@ -350,6 +353,7 @@ export const typedProgramWith: _Curry<
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       },
     ],
     Stamped[]
@@ -365,6 +369,7 @@ export const typedProgram: (src: string) => Result<
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
+      namespaces: Map<string, Map<string, Scheme>>;
     },
   ],
   Stamped[]
@@ -392,6 +397,7 @@ const typedQuery = (
         env: Map<string, Scheme>;
         stmts: Stmt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       }) => ({
         env: r.env,
         types: map(
@@ -672,6 +678,7 @@ export const emitTsWith: <A, B, C>(
     env: Map<string, Scheme>;
     types: ({ span: SpanAt; ty: Ty } & A)[];
     letParams: ({ span: SpanAt; ty: Ty } & B)[];
+    namespaces: Map<string, Map<string, Scheme>>;
   } & C,
   runtimeImport: string,
   opts: Opts,
@@ -684,6 +691,7 @@ export const emitTsWith: <A, B, C>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & A)[];
       letParams: ({ span: SpanAt; ty: Ty } & B)[];
+      namespaces: Map<string, Map<string, Scheme>>;
     } & C,
     runtimeImport: string,
     opts: Opts,

@@ -248,6 +248,21 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
   let isGeneric = name =>
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
   let own = ownNames(stmts) in
+  // The scheme of a function: a name, or `Alias.name` of a module.
+  let schemeOf = fn => switch fn {
+    | Ast.ERef(name, _) => Map.get(name, env)
+    | Ast.EField(Ast.ERef(alias, _), name, _, _) when !Map.has(alias, env) => Map.get(
+        alias,
+        typed.namespaces
+      )
+        |> Option.flatMap(Map.get(name))
+    | _ => None
+  } in
+  // The prelude's functions have a curried type of their own.
+  let isOwn = fn => switch fn {
+    | Ast.ERef(name, _) => Set.has(name, own)
+    | _ => true
+  } in
   let wantedAt = Map.fromEntries(
     stmts
       |> Array.flatMap(s => switch s {
@@ -337,9 +352,10 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
           }),
       annotateCall: Some(e => switch e {
         | Ast.ECall(_, _, Some("glsl"), _) => typeTextAt(e)
-        | Ast.ECall(Ast.ERef(name, _), args, _, _) => isUpperStart(
-            name
-          ) || (Map.get(name, env)
+        | Ast.ECall(fn, args, _, _) => switch fn {
+            | Ast.ERef(name, _) => isUpperStart(name)
+            | _ => false
+          } || (schemeOf(fn)
             |> Option.exists(sc => hasPhantomResult(sc, Array.length(args))))
             ? let key = spanKey(exprSpan(e)) in
               Map.get(key, typeAt)
@@ -348,13 +364,12 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
         | _ => None
       }),
       annotatePartial: Some(e => switch e {
-        | Ast.ECall(Ast.ERef(name, fnSpan), [_, ..._] as args, _, sp) when Set.has(name, own) && isGeneric(name) => let arity = Map.get(
-            name,
-            env
+        | Ast.ECall(fn, [_, ..._] as args, _, sp) when isOwn(fn) => let arity = schemeOf(
+            fn
           )
-            |> Option.mapOr(0, sc => arrows(sc.ty)) in
+            |> Option.mapOr(0, sc => sc.vars == [] ? 0 : arrows(sc.ty)) in
             Array.length(args) < arity
-              ? Map.get(spanKey(fnSpan), typeAt)
+              ? Map.get(spanKey(exprSpan(fn)), typeAt)
                 |> Option.flatMap(t =>
                   partialType(
                     t,

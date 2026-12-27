@@ -53,6 +53,7 @@ const checkModule = (
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
+      namespaces: Map<string, Map<string, Scheme>>;
     };
     published: Published;
   }>;
@@ -70,6 +71,7 @@ const checkModule = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }>;
@@ -103,6 +105,7 @@ const checkModule = (
               aliases: Map<string, AliasInfo>;
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
+              namespaces: Map<string, Map<string, Scheme>>;
             };
             published: Published;
           }>,
@@ -152,6 +155,7 @@ const checkGraph$ = (
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
+      namespaces: Map<string, Map<string, Scheme>>;
     };
     published: Published;
   }[];
@@ -172,6 +176,7 @@ const checkGraph$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }[];
@@ -192,6 +197,7 @@ const checkGraph$ = (
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, VariantInfo>;
+            namespaces: Map<string, Map<string, Scheme>>;
           };
           published: Published;
         }[];
@@ -212,6 +218,7 @@ const checkGraph$ = (
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, VariantInfo>;
+            namespaces: Map<string, Map<string, Scheme>>;
           };
           published: Published;
         }>;
@@ -234,6 +241,7 @@ const checkGraph$ = (
                 aliases: Map<string, AliasInfo>;
                 letParams: TypeAt[];
                 variants: Map<string, VariantInfo>;
+                namespaces: Map<string, Map<string, Scheme>>;
               };
               published: Published;
             }[],
@@ -248,6 +256,7 @@ const checkGraph$ = (
                 aliases: Map<string, AliasInfo>;
                 letParams: TypeAt[];
                 variants: Map<string, VariantInfo>;
+                namespaces: Map<string, Map<string, Scheme>>;
               };
               published: Published;
             }) => [m],
@@ -271,6 +280,7 @@ const checkGraph$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
+          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       }[],
@@ -298,6 +308,7 @@ export const checkGraph: _Curry<
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }[];
@@ -326,6 +337,7 @@ const recoverModuleWith$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }>;

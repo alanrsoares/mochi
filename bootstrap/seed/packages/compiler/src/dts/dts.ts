@@ -1144,6 +1144,7 @@ const emitDtsTextWith$ = (
         types: TypeAt[];
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
+        namespaces: Map<string, Map<string, Scheme>>;
       },
     ]) =>
       emitDtsFromTypedWith$(
@@ -1256,6 +1257,7 @@ const compileTargetsWith$ = (
         aliases: Map<string, AliasInfo>;
         types: TypeAt[];
         letParams: TypeAt[];
+        namespaces: Map<string, Map<string, Scheme>>;
         stmts: Stmt[];
         variants: Map<string, VariantInfo>;
       },
@@ -1284,6 +1286,7 @@ const compileTargetsWith$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
+          namespaces: Map<string, Map<string, Scheme>>;
         },
       ]) => {
         const $match = singleFileErrors(stmts, r.types, opts);
@@ -1298,6 +1301,7 @@ const compileTargetsWith$ = (
                 aliases: Map<string, AliasInfo>;
                 letParams: TypeAt[];
                 variants: Map<string, VariantInfo>;
+                namespaces: Map<string, Map<string, Scheme>>;
               },
             ],
             Stamped[]
@@ -1315,6 +1319,7 @@ const compileTargetsWith$ = (
                 aliases: Map<string, AliasInfo>;
                 letParams: TypeAt[];
                 variants: Map<string, VariantInfo>;
+                namespaces: Map<string, Map<string, Scheme>>;
               },
             ],
             Stamped[]

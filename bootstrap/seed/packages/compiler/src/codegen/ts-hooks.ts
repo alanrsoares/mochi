@@ -492,6 +492,7 @@ export const tsGenOpts: <A, B, C>(
     env: Map<string, Scheme>;
     types: ({ span: SpanAt; ty: Ty } & A)[];
     letParams: ({ span: SpanAt; ty: Ty } & B)[];
+    namespaces: Map<string, Map<string, Scheme>>;
     aliases: Map<string, AliasInfo>;
   } & C,
   recs: Map<string, string>,
@@ -505,6 +506,7 @@ export const tsGenOpts: <A, B, C>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & A)[];
       letParams: ({ span: SpanAt; ty: Ty } & B)[];
+      namespaces: Map<string, Map<string, Scheme>>;
       aliases: Map<string, AliasInfo>;
     } & C,
     recs: Map<string, string>,
@@ -544,6 +546,37 @@ export const tsGenOpts: <A, B, C>(
     const isGeneric: (a: string) => boolean = (name: string) =>
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
     const own: Set<string> = ownNames(stmts);
+    const schemeOf: (a: Expr) => Option<Scheme> = (fn: Expr) => {
+      const $match = fn;
+      if ($match._tag === "ERef") {
+        const { name } = $match;
+        return _Map_get(name, env);
+      }
+      if ($match._tag === "EField" && $match.target._tag === "ERef") {
+        const {
+          target: { name: alias },
+          name,
+        } = $match as Extract<Expr, { _tag: "EField" }> & {
+          target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+        };
+        if (!_Map_has(alias, env)) {
+          return _Option_flatMap(_Map_get(name), _Map_get(alias, typed.namespaces));
+        }
+      }
+      return None as Option<Scheme>;
+    };
+    const isOwn: (a: Expr) => boolean = (fn: Expr) => {
+      const $match = fn;
+      switch ($match._tag) {
+        case "ERef": {
+          const { name } = $match;
+          return _Set_has(name, own);
+        }
+        default: {
+          return true;
+        }
+      }
+    };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
         const $match = s;
@@ -709,16 +742,11 @@ export const tsGenOpts: <A, B, C>(
         ) {
           return typeTextAt(e);
         }
-        if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
-          const {
-            fn: { name },
-            args,
-          } = $match as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          };
+        if ($match._tag === "ECall") {
+          const { fn, args } = $match;
           if (
-            isUpperStart(name) ||
-            _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), _Map_get(name, env))
+            ((_v) => (_v._tag === "ERef" ? (({ name }) => isUpperStart(name))(_v) : false))(fn) ||
+            _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), schemeOf(fn))
           ) {
             const key: number = spanKey(exprSpan(e));
             return _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt));
@@ -730,24 +758,18 @@ export const tsGenOpts: <A, B, C>(
       }) as Option<(a: Expr) => Option<string>>,
       annotatePartial: Some((e: Expr) => {
         const $match = e;
-        if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length >= 1) {
-          const {
-            fn: { name, span: fnSpan },
-            args,
-            span: sp,
-          } = $match as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          };
-          if (_Set_has(name, own) && isGeneric(name)) {
+        if ($match._tag === "ECall" && $match.args.length >= 1) {
+          const { fn, args, span: sp } = $match as Extract<Expr, { _tag: "ECall" }>;
+          if (isOwn(fn)) {
             const arity: number = _Option_mapOr(
               0,
-              (sc: Scheme) => arrows(sc.ty),
-              _Map_get(name, env),
+              (sc: Scheme) => (eq(sc.vars, [] as number[]) ? 0 : arrows(sc.ty)),
+              schemeOf(fn),
             );
             return length(args) < arity
               ? _Option_flatMap(
                   (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
-                  _Map_get(spanKey(fnSpan), typeAt),
+                  _Map_get(spanKey(exprSpan(fn)), typeAt),
                 )
               : (None as Option<string>);
           }
