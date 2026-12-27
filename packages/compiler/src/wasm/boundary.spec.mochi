@@ -1,0 +1,55 @@
+// A program with an extern, a comparison or `show` becomes a module, or a diagnostic
+// when the value cannot cross to JavaScript.
+
+import { testEach, assertEq } from "@mochi-lang/test"
+import { compileWasmWith, defaultOpts } from "../compile/compile.mochi"
+
+let outcome = src => switch compileWasmWith(src, defaultOpts) {
+  | Ok(bytes) => Array.length(bytes) > 8 ? "module" : "empty"
+  | Err([first, ..._]) => first.message
+  | Err(_) => "no message"
+}
+
+let json = "extern json : (number | bool | string | { v: number } | [number]) -> string = global \"JSON\" \"stringify\"\n"
+
+testEach("each argument of an extern goes to JavaScript in the form of its type", [
+  "${json}export let f = (n: number) => [json(n), json(true), json(\"a\"), json({ v: n }), json([n])]",
+  "extern wrap : Option<number | string> -> string = global \"JSON\" \"stringify\"\nexport let f = (n: number) => wrap(Some(n))",
+  "extern each : (number -> string) -> [string] = global \"Array\" \"from\"\nexport let f = (n: number) => each(k => show(k + n))",
+  "type T = | A(number, string) | B({ x: bool }) | C\nexport let f = (n: number) => n > 0 ? A(n, \"a\") : B({ x: n < 0 })\nexport let g = (t: T) => switch t { | A(n, _) => n | B({ x }) => x ? 1 : 2 | C => 3 }"
+], src => assertEq("module", outcome(src)))
+
+testEach("show and the comparisons of each kind of value", [
+  "type T = | A(number, [string]) | B({ x: bool, y: (number, string) }) | C(Option<T>)\nexport let f = (n: number) => show(C(Some(A(n, [\"a\"])))) ++ show(B({ x: true, y: (n, \"b\") }))",
+  "type T = | A(number, [string]) | B({ x: bool, y: (number, string) }) | C(Option<T>)\nexport let f = (n: number) => A(n, []) == C(None) || compare(A(n, []), B({ x: true, y: (n, \"b\") })) < 0",
+  "export let f = (n: number) => show([Some((n, \"a\")), None]) ++ show(#{ \"a\": n }) ++ show(())",
+  "type T = | A(number | string) | B\nexport let f = (n: number) => show(A(n)) ++ (A(n) == B ? \"same\" : \"other\")"
+], src => assertEq("module", outcome(src)))
+
+let copy = name =>
+  "wasm: unsupported extern '${name}' that gets or sets a record field through a copy, because the types differ"
+
+let types = "type I = { n: number, w?: number }\ntype R = { i: I }\ntype U = { i: { n: number } | string }\n"
+
+testEach("a get or set through a copy is a diagnostic", [
+  (
+    "extern put : I -> number -> () = set \"n\"\nexport let f = () => { let r = { n: 1 }; put(r, 5); r.n }",
+    copy("put")
+  ),
+  (
+    "extern inner : R -> I = get \"i\"\nexport let f = () => let r = { i: { n: 1 } } in inner(r).n",
+    copy("inner")
+  ),
+  (
+    "extern put : U -> ({ n: number } | string) -> () = set \"i\"\nexport let f = (r: U, i: { n: number }) => put(r, i)",
+    copy("put")
+  ),
+  (
+    "extern n : I -> number = get \"n\"\nexport let f = () => let r = { n: 1 } in n(r)",
+    "module"
+  ),
+  (
+    "extern put : I -> number -> () = set \"n\"\nexport let f = (r: I) => put(r, 5)",
+    "module"
+  )
+], ((src, want)) => assertEq(want, outcome("${types}${src}")))

@@ -510,7 +510,8 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   so a `set` is seen through every reference, as on JS. Difference: a record that
   goes where its type has more optional fields, or a union, is a copy on wasm. A
   `set` on one of the two does not change the other. A `get` or `set` that is
-  sure to use a copy is a diagnostic. An `extern type`
+  sure to use a copy is a diagnostic. A `set` of a new record or
+  array literal is no such case. An `extern type`
   value is an `externref`. An extern that is a value, such as
   `extern pi : number`, is an imported global, read at each use. A unit
   parameter passes no JS argument, and a unit
