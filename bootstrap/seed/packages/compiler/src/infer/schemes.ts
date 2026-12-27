@@ -41,6 +41,7 @@ import {
   _Array_find,
   _Array_get,
   _Array_prepend,
+  _Array_some,
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
@@ -776,8 +777,51 @@ export const closedScheme: _Curry<[t: Ty, st: St], Scheme> = _curry(2, closedSch
  * Bare string/number singletons widen to their base prim at generalization
  * of an unannotated binding (TypeScript `let`). Written types skip this
  * pass so `"hi"` stays `"hi"` (ADR 0081). Finite unions of lits stay precise.
+ * A type without them comes back as it is, not as a copy: most types are large records.
  */
-export const widenLits: (t: Ty) => Ty = (t: Ty) => {
+export const widenLits: (t: Ty) => Ty = (t: Ty) => (holdsLits(t) ? widened(t) : t);
+const holdsLits: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TySingleton": {
+      return true;
+    }
+    case "TyOneOf": {
+      return true;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_some(holdsLits, args);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return holdsLits(from) || holdsLits(to);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowHoldsLits(row);
+    }
+    case "TyVar": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const rowHoldsLits: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return holdsLits(t) || rowHoldsLits(rest);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const widened: (t: Ty) => Ty = (t: Ty) => {
   const $match = t;
   if ($match._tag === "TySingleton" && $match.base === "string") {
     return tString;
@@ -795,7 +839,7 @@ export const widenLits: (t: Ty) => Ty = (t: Ty) => {
             return m;
           }
           default: {
-            return widenLits(m);
+            return widened(m);
           }
         }
       }, members),
@@ -803,11 +847,11 @@ export const widenLits: (t: Ty) => Ty = (t: Ty) => {
   }
   if ($match._tag === "TyCon") {
     const { name, args } = $match;
-    return tCon(name, map(widenLits, args));
+    return tCon(name, map(widened, args));
   }
   if ($match._tag === "TyFn") {
     const { from: fromT, to: toT } = $match;
-    return tArrow(widenLits(fromT), widenLits(toT));
+    return tArrow(widened(fromT), widened(toT));
   }
   if ($match._tag === "TyRecord") {
     const { row } = $match;
@@ -829,7 +873,7 @@ const widenRow: (row: Row) => Row = (row: Row) => {
     }
     case "RowExtend": {
       const { label, fieldType, optional, rest } = $match;
-      return rField(label, widenLits(fieldType), widenRow(rest), optional);
+      return rField(label, widened(fieldType), widenRow(rest), optional);
     }
     default: {
       throw new Error("non-exhaustive match");

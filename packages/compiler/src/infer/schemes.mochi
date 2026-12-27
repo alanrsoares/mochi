@@ -330,15 +330,32 @@ export let closedScheme = (t, st: Types.St) =>
 /// Bare string/number singletons widen to their base prim at generalization
 /// of an unannotated binding (TypeScript `let`). Written types skip this
 /// pass so `"hi"` stays `"hi"` (ADR 0081). Finite unions of lits stay precise.
-export let widenLits = t => switch t {
+/// A type without them comes back as it is, not as a copy: most types are large records.
+export let widenLits = t => holdsLits(t) ? widened(t) : t
+
+let holdsLits = t => switch t {
+  | TySingleton(_, _) => true
+  | TyOneOf(_) => true
+  | TyCon(_, args) => args |> Array.some(holdsLits)
+  | TyFn(from, to) => holdsLits(from) || holdsLits(to)
+  | TyRecord(row) => rowHoldsLits(row)
+  | TyVar(_) => false
+}
+
+let rowHoldsLits = row => switch row {
+  | RowExtend(_, t, _, rest) => holdsLits(t) || rowHoldsLits(rest)
+  | _ => false
+}
+
+let widened = t => switch t {
   | TySingleton("string", _) => tString
   | TySingleton(_, _) => tNumber
   | TyOneOf(members) => tUnion(
       members
-        |> map(m => switch m { | TySingleton(_, _) => m | _ => widenLits(m) })
+        |> map(m => switch m { | TySingleton(_, _) => m | _ => widened(m) })
     )
-  | TyCon(name, args) => tCon(name, args |> map(widenLits))
-  | TyFn(fromT, toT) => tArrow(widenLits(fromT), widenLits(toT))
+  | TyCon(name, args) => tCon(name, args |> map(widened))
+  | TyFn(fromT, toT) => tArrow(widened(fromT), widened(toT))
   | TyRecord(row) => tRecord(widenRow(row))
   | TyVar(_) => t
 }
@@ -348,7 +365,7 @@ let widenRow = row => switch row {
   | RowVar(_) => row
   | RowExtend(label, fieldType, optional, rest) => rField(
       label,
-      widenLits(fieldType),
+      widened(fieldType),
       widenRow(rest),
       optional
     )

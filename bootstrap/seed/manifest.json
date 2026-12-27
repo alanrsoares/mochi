@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "ace7d6167e2ebbc022d7c1b1e465939aa7b3fb94",
+  "sourceRevision": "b1fe604a31aee658e907be0f835ddb55649a1c7c",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -78,7 +78,7 @@
     "packages/compiler/src/infer/literal-switches.ts": "30c230e31fbd855eab3508583fde01f69b4c68b495107a7c221104b062427194",
     "packages/compiler/src/infer/marks.ts": "25bd79127bbbd06c1d38eb1dbf534a1296b06a8cc48f894a2f9dbee0c442f936",
     "packages/compiler/src/infer/scc.ts": "a1247e403a28a102f7a10dcebd1982f02888b82e538350920b2ed3fd500bf371",
-    "packages/compiler/src/infer/schemes.ts": "7a13327795b28ee7399e0b555e69b1f27ae85e523d763aacba8571a227147208",
+    "packages/compiler/src/infer/schemes.ts": "b6dec9c4c3062d5a34313c183de1bb90719a0af7315fef8c516e27e5d5539ef2",
     "packages/compiler/src/infer/sized-arrays.ts": "79467dd8c6a3a0fa91ff65294f199b7e3314dec3701dfd743a8deb9d826ed4b0",
     "packages/compiler/src/infer/type-scope.ts": "618978b8eb01e97410d9ea514ea423c1c633f47cee0cde2a6c1aec45740c4fd6",
     "packages/compiler/src/infer/types.ts": "cf8bdcf6e27c32efac92b84e9b81d8f5a2414ddd3c73cedac69bbe1c01272aa6",
@@ -216,7 +216,7 @@
     "packages/compiler/src/infer/literal-switches.ts": "940ffa1883c6247e88c555c0ba71a2061be182715d8095079b154b26e4ffc408",
     "packages/compiler/src/infer/marks.ts": "68e57645eaa6aab52e6c240a0ab3d96619eef9e078d5cfa0ab064d2cc9aefb93",
     "packages/compiler/src/infer/scc.ts": "774894298392ccc755fd9ee1df656553de5965a1eeac2f4cad9e44093e8bd1bd",
-    "packages/compiler/src/infer/schemes.ts": "520d1a9c9088465236f2ceaa03bb3c50bb00bddd55654a4a2628e0937c4fd69f",
+    "packages/compiler/src/infer/schemes.ts": "054f10ded9a61bda982739745d456d6899c9f5f52f9f8a23a26a930446419396",
     "packages/compiler/src/infer/sized-arrays.ts": "beceacd0329c366c4591bf6aa1181a95312d2a3231a23b9475d6de264d279281",
     "packages/compiler/src/infer/type-scope.ts": "7489f88be29687566db209b8b189821997593ca166b4b55837bf3c01e10c955c",
     "packages/compiler/src/infer/types.ts": "213090f278512ce3f8259771cc08a60e3f5b9be56447afdc3665a9d6cb24a6ee",
