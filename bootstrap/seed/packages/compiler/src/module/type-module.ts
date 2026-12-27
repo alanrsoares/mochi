@@ -45,6 +45,7 @@ import {
   _Map_keys,
   _Map_set,
   _Option_map,
+  _Option_mapOr,
   _Option_match,
   _Result_flatMap,
   _Set_has,
@@ -65,6 +66,7 @@ import { declaredTypeNames } from "../ast/names";
 import { checkAllWith } from "../check/check";
 import * as Compile from "../compile/compile";
 import { openMode } from "../compile/compile";
+import { closestName } from "../errors/suggest";
 import * as Env from "../infer/initial-env";
 import { noImports } from "../infer/initial-env";
 import { exportedSchemes, inferProgram } from "../infer/infer";
@@ -252,7 +254,7 @@ const importName = (
       }
       if ($match$._tag === "None") {
         return withError(
-          `'${from}' has no export '${name}'`,
+          `'${from}' has no export '${name}'${_Option_mapOr("", (hint: string) => `: did you mean '${hint}'?`, closestName(name, _Map_keys(d.values)))}`,
           span,
           withValue(name, placeholder, res),
         );

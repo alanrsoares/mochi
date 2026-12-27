@@ -14,6 +14,7 @@ import { declaredTypeNames } from "../ast/names.mochi"
 import { checkAllWith } from "../check/check.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { openMode } from "../compile/compile.mochi"
+import { closestName } from "../errors/suggest.mochi"
 import * as Env from "../infer/initial-env.mochi"
 import { noImports } from "../infer/initial-env.mochi"
 import { exportedSchemes, inferProgram } from "../infer/infer.mochi"
@@ -150,7 +151,7 @@ let importName = (name, span: Ast.Span, from, dep: Option<Published>, local: Set
             ? withError("duplicate type '${name}'", span, typed)
             : typed
         | None => withError(
-            "'${from}' has no export '${name}'",
+            "'${from}' has no export '${name}'${closestName(name, Map.keys(d.values)) |> Option.mapOr("", hint => ": did you mean '${hint}'?")}",
             span,
             withValue(name, placeholder, res)
           )

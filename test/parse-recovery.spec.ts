@@ -22,9 +22,9 @@ test("two parse errors in one file are both reported, with correct spans", () =>
   const diags = unwrapErr(compile(src));
   expect(diags).toHaveLength(2);
   expect(diags.every((d) => d.kind === "parse")).toBe(true);
-  expect(diags[0]!.message).toBe("unexpected token rparen");
+  expect(diags[0]!.message).toBe("unexpected ')'");
   expect(diags[0]!.span).toEqual({ start: src.indexOf(")"), end: src.indexOf(")") + 1 });
-  expect(diags[1]!.message).toBe("unexpected token star");
+  expect(diags[1]!.message).toBe("unexpected '*'");
   expect(diags[1]!.span).toEqual({ start: src.indexOf("*"), end: src.indexOf("*") + 1 });
 });
 

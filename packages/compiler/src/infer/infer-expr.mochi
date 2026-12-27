@@ -30,7 +30,13 @@ import {
   withLets
 } from "./infer-ctx.mochi"
 import * as Errors from "./infer-err.mochi"
-import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err.mochi"
+import {
+  noErrs,
+  typeErr,
+  typeErrClosest,
+  typeErrHelp,
+  typeErrSuggest
+} from "./infer-err.mochi"
 import {
   arrowChain,
   bindLabels,
@@ -1313,6 +1319,11 @@ export let lookupField = (row, name) => switch row {
   | _ => None
 }
 
+let fieldNames = row => switch row {
+  | RowExtend(label, _, _, rest) => [label, ...fieldNames(rest)]
+  | _ => []
+}
+
 let rowEndsEmpty = row => switch row {
   | RowEmpty => true
   | RowExtend(_, _, _, rest) => rowEndsEmpty(rest)
@@ -1330,7 +1341,14 @@ let inferFieldAccess = (ctx: Env.Ctx, field, target, name, sp, st: Types.St) =>
           | None => switch vectorFields(zonked) |> Option.flatMap(fields => swizzleTy(fields, name)) {
               | Some(t) => Ok((t, mark(field, "swizzle", st1)))
               | None => rowEndsEmpty(row)
-                  ? Err(typeErr("record missing field '${name}'", sp))
+                  ? Err(
+                    typeErrClosest(
+                      "record missing field '${name}'",
+                      sp,
+                      name,
+                      fieldNames(row)
+                    )
+                  )
                   : ctx->inferDuckField(targetT, name, sp, st1)
             }
         }
@@ -1351,7 +1369,14 @@ let inferDuckField = (ctx: Env.Ctx, targetT, name, sp, st: Types.St) =>
 let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.get(name, Map.getOr(#{}, tname, ctx.ns)) {
   | Some(sc) when isShader(name, sc) => Err(shaderNameErr(name, sp))
   | Some(sc) => let (t, st1) = instantiate(sc, st) in Ok((t, st1))
-  | None => Err(typeErr("'${tname}' has no member '${name}'", sp))
+  | None => Err(
+      typeErrClosest(
+        "'${tname}' has no member '${name}'",
+        sp,
+        name,
+        Map.keys(Map.getOr(#{}, tname, ctx.ns))
+      )
+    )
 }
 
 let isStringLit = t => switch t {
@@ -1757,7 +1782,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
               )
             )
             : let (t, st1) = freshVar(st) in Ok((t, st1))
-          : switch closestName(name, Map.keys(ctx.env)) {
+          : switch closestName(name, Map.keys(ctx.env) ++ Map.keys(ctx.ns)) {
             | Some(hint) => Err(
                 typeErrSuggest(
                   "unbound variable '${name}'",

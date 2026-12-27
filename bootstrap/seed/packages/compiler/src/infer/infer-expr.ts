@@ -100,7 +100,7 @@ import {
   withLets,
 } from "./infer-ctx";
 import * as Errors from "./infer-err";
-import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err";
+import { noErrs, typeErr, typeErrClosest, typeErrHelp, typeErrSuggest } from "./infer-err";
 import {
   arrowChain,
   bindLabels,
@@ -2329,6 +2329,18 @@ export const lookupField: _Curry<[row: Row, name: string], Option<[Ty, boolean]>
   2,
   lookupField$,
 );
+const fieldNames: (row: Row) => string[] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label, rest } = $match;
+      return [label, ...fieldNames(rest)];
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
 const rowEndsEmpty: (row: Row) => boolean = (row: Row) => {
   while (true) {
     {
@@ -2387,7 +2399,9 @@ const inferFieldAccess = (
                 }
                 case "None": {
                   return rowEndsEmpty(row)
-                    ? (Err(typeErr(`record missing field '${name}'`, sp)) as Result<[Ty, St], IErr>)
+                    ? (Err(
+                        typeErrClosest(`record missing field '${name}'`, sp, name, fieldNames(row)),
+                      ) as Result<[Ty, St], IErr>)
                     : inferDuckField(ctx, targetT, name, sp, st1);
                 }
                 default: {
@@ -2438,7 +2452,14 @@ const inferNsField = (
     return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
   }
   if ($match._tag === "None") {
-    return Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>;
+    return Err(
+      typeErrClosest(
+        `'${tname}' has no member '${name}'`,
+        sp,
+        name,
+        _Map_keys(_Map_getOr(new Map<string, Scheme>(), tname, ctx.ns)),
+      ),
+    ) as Result<[Ty, St], IErr>;
   }
   throw new Error("non-exhaustive match");
 };
@@ -3220,7 +3241,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
             return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
           }
         } else {
-          const $match$$ = closestName(name, _Map_keys(ctx.env));
+          const $match$$ = closestName(name, concat(_Map_keys(ctx.env), _Map_keys(ctx.ns)));
           switch ($match$$._tag) {
             case "Some": {
               const { value: hint } = $match$$;

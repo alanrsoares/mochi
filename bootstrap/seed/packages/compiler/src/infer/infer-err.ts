@@ -30,6 +30,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { closestName } from "../errors/suggest";
 import { mkSt, rField, showType, tRecord, RowEmpty } from "./types";
 import { typeExprToType } from "./schemes";
 
@@ -66,6 +67,37 @@ const typeErrSuggest$ = (msg: string, sp: SpanAt, help: string, hint: string): I
 });
 export const typeErrSuggest: _Curry<[msg: string, sp: SpanAt, help: string, hint: string], IErr> =
   _curry(4, typeErrSuggest$);
+const typeErrClosest$ = (msg: string, sp: SpanAt, name: string, names: string[]): IErr => {
+  const $match = closestName(name, names);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: hint } = $match;
+      return {
+        ...typeErrSuggest$(
+          msg,
+          { start: sp.end - _Str_length(name), end: sp.end },
+          `did you mean '${hint}'?`,
+          hint,
+        ),
+        start: sp.start,
+      };
+    }
+    case "None": {
+      return typeErr$(msg, sp);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * An error at `sp`, which ends with the misspelled `name`: it suggests the closest of
+ * `names`.
+ */
+export const typeErrClosest: _Curry<
+  [msg: string, sp: SpanAt, name: string, names: string[]],
+  IErr
+> = _curry(4, typeErrClosest$);
 const lastSeg: (name: string) => string = (name: string) => {
   const parts: string[] = _Str_split(".", name);
   return _Option_unwrapOr(name, _Array_get(length(parts) - 1, parts));

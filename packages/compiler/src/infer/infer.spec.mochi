@@ -255,6 +255,21 @@ test("unbound name suggests a close binding", () => switch lex("let count = 1\nl
     }
 })
 
+testEach("a misspelled member or field suggests the closest one", [
+  ("let n = Array.lenght([1])", "length", 14),
+  ("let r = { total: 1 }\nlet n = r.totl", "total", 31),
+  ("let n = Aray.length([1])", "Array", 8)
+], ((src, want, start)) => switch lex(src) |> Result.flatMap(parse) {
+  | Err(_) => false |> ok
+  | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false, noImports, None) {
+      | Err([{ suggestions: [s, ..._] }, ..._]) => assertEq(
+          (want, start),
+          (s.replaceWith, s.start)
+        )
+      | _ => false |> ok
+    }
+})
+
 let inferOpen = src =>
   lex(src)
     |> Result.flatMap(parse)
