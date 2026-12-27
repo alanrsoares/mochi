@@ -604,7 +604,7 @@ export const tsGenOpts: <A, B, C>(
           }
           if ($loopMatch._tag === "ERef") {
             const { name } = $loopMatch;
-            return !_Set_has(name, locals) && _Set_has(name, imported);
+            return _Set_has(name, imported);
           }
           if ($loopMatch._tag === "EField") {
             const { target } = $loopMatch;
@@ -619,6 +619,22 @@ export const tsGenOpts: <A, B, C>(
       const typed: () => number = () =>
         _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
       const $match = fn;
+      if ($match._tag === "EField" && $match.target._tag === "ERef") {
+        const {
+          target: { name: alias },
+          name,
+        } = $match as Extract<Expr, { _tag: "EField" }> & {
+          target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+        };
+        if (isUpperStart(alias) && !_Set_has(alias, locals)) {
+          return _Map_getOr(0, `${alias}.${name}`, nsArity);
+        }
+      }
+      {
+        if (isImported(fn)) {
+          return 0;
+        }
+      }
       if ($match._tag === "ERef") {
         const { name } = $match;
         if (_Set_has(name, locals) || _Set_has(name, plain)) {
@@ -634,18 +650,7 @@ export const tsGenOpts: <A, B, C>(
       if ($match._tag === "ERef") {
         return 0;
       }
-      if ($match._tag === "EField" && $match.target._tag === "ERef") {
-        const {
-          target: { name: alias },
-          name,
-        } = $match as Extract<Expr, { _tag: "EField" }> & {
-          target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-        };
-        if (isUpperStart(alias) && !_Set_has(alias, locals)) {
-          return _Map_getOr(0, `${alias}.${name}`, nsArity);
-        }
-      }
-      return isImported(fn) ? 0 : typed();
+      return typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
