@@ -28,6 +28,20 @@ export let both = (b: bool, c: bool) => switch !b && c { | true => b == true ? 1
 export let ternary = (b: bool) => b ? 1 : b == true ? 3 : 4
 export let chain = (b: bool) => b && false == b
 `,
+  // A generic type in TypeScript wants all the arguments at once.
+  partialGeneric: `
+type T<a, b> = | Two(a, b)
+let pair = (a, b) => (a, b)
+let tri = (a, b, c) => (a, b, c)
+export let ps = Array.map(pair(1), ["x"])
+export let ts = Array.map(Two(1), ["x"])
+export let half = pair(1)
+export let used = half("s")
+export let steps = tri(1)("x")(true)
+export let gen = (x) => Array.map(pair(x), ["x"])
+export let last = [true] |> Array.map(tri(1, "a"))
+export let rec = Array.map(pair({ a: 1 }), [Some(2)])
+`,
   // A name that hides a top-level `let` is not a use of it.
   hiddenLet: `
 export let r = (1, 2)

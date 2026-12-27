@@ -73,6 +73,22 @@ let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
         |> Array.some(id => Set.has(id, inResult) && !Set.has(id, seen.tv)))
 }
 
+/// How many arguments a function of type `t` takes, in all of its arrows.
+let arrows = t => switch t { | TyFn(_, to) => 1 + arrows(to) | _ => 0 }
+
+/// The names that the module binds at its top or imports, so not those of the prelude.
+let ownNames = stmts =>
+  Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
+        | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors |> map(c => c.name)
+        | Ast.SImport(names, _, _) => names |> map(n => n.name)
+        | _ => []
+      })
+  )
+
 /// The function that a lambda of type `t` is. A union can have one as a member. With
 /// two of them, the type does not say which one the lambda is.
 let fnOf = t => switch t {
@@ -199,6 +215,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
   let envAt = key => Map.getOr(concrete, key, lettersAt) in
   let isGeneric = name =>
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
+  let own = ownNames(stmts) in
   let wantedAt = Map.fromEntries(
     stmts
       |> Array.flatMap(s => switch s {
@@ -296,6 +313,28 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
               Map.get(key, typeAt)
                 |> Option.flatMap(t => castType(t, envAt(key)))
             : None
+        | _ => None
+      }),
+      annotatePartial: Some(e => switch e {
+        | Ast.ECall(Ast.ERef(name, fnSpan), [_, ..._] as args, _, sp) when Set.has(name, own) && isGeneric(name) => let arity = Map.get(
+            name,
+            env
+          )
+            |> Option.mapOr(0, sc => arrows(sc.ty)) in
+            Array.length(args) < arity
+              ? Map.get(spanKey(fnSpan), typeAt)
+                |> Option.flatMap(t =>
+                  let (params, ret) = takeArrows(t, arity) in
+                  let text = p => nameable(p, envAt(spanKey(sp))) in
+                  let texts = params
+                    |> Array.flatMap(p =>
+                      text(p) |> Option.mapOr([], x => [x])) in
+                    Array.length(texts) == arity
+                      ? text(ret)
+                        |> Option.map(r =>
+                          "_Curry<[${Str.join(", ", texts)}], ${r}>")
+                      : None)
+              : None
         | _ => None
       }),
       annotateArgs: Some(e =>

@@ -407,7 +407,11 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
       }
       case "None": {
         return castOr(
-          `${callee}${given}`,
+          _Option_match(
+            hook1(ctx.annotatePartial, e),
+            () => `${callee}${given}`,
+            (t) => `(${callee} as unknown as ${t})${given}`,
+          ),
           isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
         );
       }

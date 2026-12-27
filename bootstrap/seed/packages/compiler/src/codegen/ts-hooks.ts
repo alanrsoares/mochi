@@ -1,4 +1,4 @@
-import type { Ctor, Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { Ctor, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { AliasInfo, Scheme, VarSets } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
@@ -11,7 +11,7 @@ import type { TsEnv } from "../dts/ts-types";
  */
 export type GenericFn = { value: Expr; ty: Ty; head: string; env: TsEnv };
 
-import type { Option, Result } from "@mochi-lang/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -30,6 +30,7 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_match,
+  _Set_fromArray,
   _Set_has,
   _Set_toArray,
   _Set_union,
@@ -148,6 +149,51 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
     }
   },
 );
+/**
+ * How many arguments a function of type `t` takes, in all of its arrows.
+ */
+const arrows: (t: Ty) => number = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyFn": {
+      const { to } = $match;
+      return 1 + arrows(to);
+    }
+    default: {
+      return 0;
+    }
+  }
+};
+/**
+ * The names that the module binds at its top or imports, so not those of the prelude.
+ */
+const ownNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
+  _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name } = $match;
+          return [name];
+        }
+        case "SExtern": {
+          const { name } = $match;
+          return [name];
+        }
+        case "SType": {
+          const { ctors } = $match;
+          return map((c: Ctor) => c.name, ctors);
+        }
+        case "SImport": {
+          const { names } = $match;
+          return map((n: Name) => n.name, names);
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
 /**
  * The function that a lambda of type `t` is. A union can have one as a member. With
  * two of them, the type does not say which one the lambda is.
@@ -446,6 +492,7 @@ export const tsGenOpts: <A, B, C>(
     const envAt: (a: number) => TsEnv = (key: number) => _Map_getOr(concrete, key, lettersAt);
     const isGeneric: (a: string) => boolean = (name: string) =>
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
+    const own: Set<string> = ownNames(stmts);
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
         const $match = s;
@@ -626,6 +673,46 @@ export const tsGenOpts: <A, B, C>(
             return _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt));
           } else {
             return None as Option<string>;
+          }
+        }
+        return None as Option<string>;
+      }) as Option<(a: Expr) => Option<string>>,
+      annotatePartial: Some((e: Expr) => {
+        const $match = e;
+        if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length >= 1) {
+          const {
+            fn: { name, span: fnSpan },
+            args,
+            span: sp,
+          } = $match as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          };
+          if (_Set_has(name, own) && isGeneric(name)) {
+            const arity: number = _Option_mapOr(
+              0,
+              (sc: Scheme) => arrows(sc.ty),
+              _Map_get(name, env),
+            );
+            return length(args) < arity
+              ? _Option_flatMap(
+                  (t: Ty) => {
+                    const [params, ret] = takeArrows(t, arity);
+                    const text: (a: Ty) => Option<string> = (p: Ty) =>
+                      nameable(p, envAt(spanKey(sp)));
+                    const texts: string[] = _Array_flatMap(
+                      (p: Ty) => _Option_mapOr([] as string[], (x: string) => [x], text(p)),
+                      params,
+                    );
+                    return length(texts) === arity
+                      ? _Option_map(
+                          (r: string) => `_Curry<[${_Str_join(", ", texts)}], ${r}>`,
+                          text(ret),
+                        )
+                      : (None as Option<string>);
+                  },
+                  _Map_get(spanKey(fnSpan), typeAt),
+                )
+              : (None as Option<string>);
           }
         }
         return None as Option<string>;

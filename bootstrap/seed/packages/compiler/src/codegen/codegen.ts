@@ -301,6 +301,7 @@ const moduleCtx: <A>(
       annotateBind: opts.annotateBind,
       annotateUnion: opts.annotateUnion,
       annotateCall: opts.annotateCall,
+      annotatePartial: opts.annotatePartial,
       annotateArgs: opts.annotateArgs,
       guardBaseType: opts.guardBaseType,
       flattenPipe: opts.flattenPipe,

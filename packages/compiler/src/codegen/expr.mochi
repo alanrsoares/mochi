@@ -223,7 +223,10 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
       switch ctx->isCtorRef(fn) ? hook1(ctx.annotateArgs, e) : None {
         | Some(typeArgs) => "${callee}${typeArgs}${given}"
         | None => castOr(
-            "${callee}${given}",
+            switch hook1(ctx.annotatePartial, e) {
+              | Some(t) => "(${callee} as unknown as ${t})${given}"
+              | None => "${callee}${given}"
+            },
             isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
           )
       } in
