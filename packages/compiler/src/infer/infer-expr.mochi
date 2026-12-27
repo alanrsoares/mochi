@@ -13,7 +13,7 @@ import {
 } from "../ast/names.mochi"
 import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan, patSpan, typeSpan } from "../ast/spans.mochi"
-import { elemExprs, slotExpr } from "../ast/walk.mochi"
+import { children, elemExprs, slotExpr } from "../ast/walk.mochi"
 import { closestName } from "../errors/suggest.mochi"
 import {
   inferCallHooksOf,
@@ -1393,11 +1393,34 @@ let inferTupleElems = (ctx: Env.Ctx, elements, wants, st: Types.St) => switch el
       Ok((Array.prepend(t, restTs), st2))
 }
 
-// `t` or a wider type that `next` has (ADR 0331). An expected type (`placed`) stays as it is.
-let widerPart = (ctx: Env.Ctx, t, next, placed, st: Types.St, sp) =>
-  placed
+// The type of the parts before `next`, or the wider type of `next` where `ctx.widened` says so
+// (ADR 0331). An expected type (`placed`) stays as it is.
+let widerPart = (ctx: Env.Ctx, t, next, placed, st: Types.St, sp: Ast.Span) =>
+  placed || !Set.has(sp.start, ctx.widened)
     ? ctx->takePart(t, next, st, sp) |> Result.map(st1 => (t, st1))
     : ctx->joinBranch(t, next, st, sp)
+
+// Whether `err` is at a part of an array, `List`, `Set` or `Map` literal in `e`.
+let isAtSlot = (e, err: Errors.IErr) =>
+  let slots = switch e {
+    | Ast.EArr(elements, _) => elemExprs(elements)
+    | Ast.EList(elements, _) => elemExprs(elements)
+    | Ast.ESet(elements, _) => elemExprs(elements)
+    | Ast.EMap(_, _) => partsOf(e)
+    | _ => []
+  } in
+    Array.some(
+      slot => isAt(err, slot),
+      slots
+    ) || Array.some(child => isAtSlot(child, err), children(e))
+
+/// The scope for one more reading of `e` after `err`, when a part of a literal in it is
+/// wrong: that part can have the type that takes the others. A program that is correct
+/// without it never gets here, so it keeps its types (ADR 0331).
+export let widerCtx = (ctx: Env.Ctx, e, err: Errors.IErr) =>
+  Set.has(err.start, ctx.widened) || !isAtSlot(e, err)
+    ? None
+    : Some({ ...ctx, widened: Set.add(err.start, ctx.widened) })
 
 // `placed`: `elem` is the expected type of an element, and not the type of the ones before.
 // Gives the type of an element too.
@@ -1411,7 +1434,13 @@ let inferSeqSlotsElems = (ctx: Env.Ctx, con, elem, elements, placed, st: Types.S
     let? (et, st1) = placed
       ? ctx->inferExprAs(ex, want, st)
       : ctx->inferExpr(ex, st) in
-    let? (joined, st2) = ctx->widerPart(want, et, placed, st1, exprSpan(ex)) in
+    // A union can hold the collection and other types, so only a collection can be spread.
+    let isFixed = placed || switch (slot, resolve(et, st1)) {
+      | (Ast.SESpread(_), TyCon(_, [_])) => false
+      | (Ast.SESpread(_), _) => true
+      | _ => false
+    } in
+    let? (joined, st2) = ctx->widerPart(want, et, isFixed, st1, exprSpan(ex)) in
     let elem1 = switch (slot, resolve(joined, st2)) {
       | (Ast.SESpread(_), TyCon(_, [inner])) => inner
       | (Ast.SESpread(_), _) => elem
@@ -2044,9 +2073,18 @@ let tieFirst = (ctx: Env.Ctx, name, value, annotT, span, st: Types.St) => switch
   | _ => Ok(st)
 }
 
+// One member of a group, read again for each part of a literal that has a wider type.
+let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch ctx->readMember(name, annot, value, span, st) {
+  | Err(me) => switch ctx->widerCtx(value, me.err) {
+      | Some(wider) => wider->inferMember(name, annot, value, span, st)
+      | None => Err(me)
+    }
+  | done => done
+}
+
 // One member's body. Returns the type to generalize, or the member's failure. The written
 // type goes into the body only after an error, so a correct program keeps its types (ADR 0324).
-let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) =>
+let readMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) =>
   let (written, st0) = switch annot {
     | Some(te) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
         (Some((annotT, typeSpan(te))), st1)

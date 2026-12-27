@@ -1,0 +1,66 @@
+// The parts of a literal can have different types in any order (ADR 0331).
+import { assertEq, test, testEach } from "@mochi-lang/test"
+import { errorOf, has, typeOf } from "./support.mochi"
+
+let start = Str.join(
+  "\n",
+  [
+    "",
+    "type O = { a?: number, b: number }",
+    "let full : O = { a: 3, b: 1 }",
+    "let less = { b: 2 }",
+    "let word : number | string = \"s\"",
+    "let take = (os: [O]) => os |> map(o => o.b)",
+    ""
+  ]
+)
+
+let wide = "{ a?: number, b: number }"
+
+testEach("the widest part gives the type", [
+  ("[less, full]", "[${wide}]"),
+  ("[...[less], ...[full]]", "[${wide}]"),
+  ("[less, ...[full], less]", "[${wide}]"),
+  ("[[less], [full]]", "[[${wide}]]"),
+  ("[(1, less), (2, full)]", "[(number, ${wide})]"),
+  ("#{ less, full }", "Set<${wide}>"),
+  ("@{ less, full }", "List<${wide}>"),
+  ("#{ less: 1, full: word }", "Map<${wide}, number | string>"),
+  ("[1, word, 2]", "[number | string]"),
+  ("(() => (let both = [less, full] in both))()", "[${wide}]")
+], ((value, type_)) =>
+  assertEq(type_, typeOf("x", start ++ "let x = " ++ value)))
+
+testEach("a type that no part has is an error", [
+  "[1, \"s\"]",
+  "[{ a: 1 }, { b: 2 }]",
+  "#{ \"x\": 1, \"y\": \"s\" }"
+], value => has("type: ", errorOf("let x = " ++ value)))
+
+testEach("only a collection can be spread, also when a union holds one", [
+  ("[number] | string", "[...u]"),
+  ("[number] | number", "[1, ...u]"),
+  ("[number] | [string]", "[1, ...u]"),
+  ("Set<number> | string", "#{ 1, ...u }"),
+  ("List<number> | string", "@{ 1, ...u }")
+], ((type_, value)) =>
+  has("cannot unify", errorOf("let f = (u: ${type_}) => ${value}")))
+
+testEach("a place with a type gives it to each part first", [
+  "take([less, p, full])",
+  "take([{ a: 1, b: 1 }, p, full])",
+  "[less, p, full] |> map((o: O) => o.b)",
+  "(let z : [O] = [less, p, full] in take(z))",
+  // Another literal in the same binding takes its widest part.
+  "(let m = [less, full] in take([...m, less, p, full]))"
+], body =>
+  assertEq(
+    "${wide} -> [number]",
+    typeOf("f", start ++ "let f = p => " ++ body)
+  ))
+
+test("other uses of a narrow part keep its type", () =>
+  assertEq(
+    "{ b: number }",
+    typeOf("y", start ++ "let x = [less, full]\nlet y = less")
+  ))

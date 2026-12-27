@@ -25,6 +25,7 @@ export type Ctx = {
   localNames: Set<string>;
   scopeNames: string[];
   finding: boolean;
+  widened: Set<number>;
 };
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
@@ -58,6 +59,7 @@ const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St,
   }
 };
 /**
+ * Where a part starts whose literal takes the wider type of that part (ADR 0331).
  * The value has an error against its written type, and this pass looks for the part of it.
  * An unbound name is a host global.
  * The prelude's schemes. An operator call finds its callee here even when the

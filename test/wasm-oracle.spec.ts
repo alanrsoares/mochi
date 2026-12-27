@@ -529,6 +529,17 @@ let out = ${value}`,
     ),
   ),
   inline(
+    "a written type goes before the widest part (ADR 0331)",
+    `type O = { a?: number, b: number }
+type D = { a?: number, c?: number, b: number }
+let full : O = { a: 3, b: 1 }
+let less = { b: 2 }
+let take = (os: [O]) => os |> map(o => o.b)
+let wide : Set<D> = #{ less, full }
+let f = p => take([less, p, full])
+let out = (Set.toArray(wide), f({ a: 1, b: 2 }))`,
+  ),
+  inline(
     "a field of an update takes the type of the base (ADR 0327)",
     `type O = { a?: number, b: number }
 type S = { id: number, os: [O], one: O }

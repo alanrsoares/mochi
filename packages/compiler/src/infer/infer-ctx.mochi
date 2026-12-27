@@ -32,8 +32,10 @@ export type Ctx = {
   letOwner: Map<string, LetOwner>,
   localNames: Set<string>,
   scopeNames: [string],
-  finding: bool
+  finding: bool,
+  widened: Set<number>
 }
+/// Where a part starts whose literal takes the wider type of that part (ADR 0331).
 /// The value has an error against its written type, and this pass looks for the part of it.
 /// An unbound name is a host global.
 /// The prelude's schemes. An operator call finds its callee here even when the

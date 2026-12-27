@@ -252,6 +252,7 @@ export let initialCtx = (stmts, builtins, namespaces, open, imports: ModuleImpor
         ops,
         loopStack: [],
         finding: false,
+        widened: Set.empty,
         letOwner: #{},
         localNames,
         scopeNames: Set.toArray(localNames)

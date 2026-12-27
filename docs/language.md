@@ -396,7 +396,7 @@ for example from `Set.toArray`.
 Array / List / Set literals may splice with `...` (`[a, ...xs]`, `@{a, ...xs}`,
 `#{a, ...s}` — ADR 0001). Each spread must be the **same** collection kind.
 The parts can have different types when one of them has a type that takes all the
-others, such as a record type with an optional field; their order does not matter
+others, such as a record type with an optional field. It can be the first part or a later one
 ([ADR 0331](adr/0331-a-literal-takes-its-widest-part.md)).
 Empty `#{}` is Map; `#{k: v}` is Map; `#{a, b}` (no colons) is Set.
 There is no empty-Set literal — write `Set.empty`. `List.empty` / `Map.empty`

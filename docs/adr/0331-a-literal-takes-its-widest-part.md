@@ -24,26 +24,37 @@ a conditional accept both orders since ADR 0316.
 
 ## Decision
 
-- An array, `List`, `Set` or `Map` literal without an expected type joins its parts as the branches of a
-  conditional do. When a part does not fit the type of the parts before it, and that type fits the part, the
-  literal takes the type of the part.
+- Inference first reads each top-level binding by the old rule: the parts before give the type of the next one, or
+  the place gives it (ADR 0325).
+- When that fails at a part of an array, `List`, `Set` or `Map` literal, inference reads the binding again. In this
+  reading, that part may have the wider type: when the parts before it fit its type, the literal takes that type.
+  This is the rule of ADR 0316 for branches.
+- Only the part that failed can widen the type. If the next failure is at another part, there is one more reading.
 - Only a type that a part already has can be the result. The literal does not make a new type from two parts.
-- With an expected type, nothing changes (ADR 0325).
+- A spread must be a collection. A union that has a collection as one member is still an error.
 
 ## Consequences
 
-- Each program that was correct before is still correct, and has the same types and the same emitted code.
-- `[{ a: 1 }, { b: 2 }]` and `[1, "s"]` are still errors.
+- Each program that was correct before is still correct, and has the same types and the same emitted code, because
+  it never gets the second reading.
+- `[{ a: 1 }, { b: 2 }]` and `[1, "s"]` are still errors, with the same messages.
 - Each part keeps its own type, so another use of `short` does not see the field `text`.
-- On wasm, the parts of an array, a `List` or a `Set` are converted to the layout of the result. A `Map` with such
-  parts is a diagnostic there, in both orders, as before.
+- A binding with `n` such parts is read `n + 1` times.
+- On wasm, a `Set`, `Map` or `List` that must change the layout of a part after it is made, such as a `Map` with the
+  values `short` and `full`, is a diagnostic, in both orders, as before.
 
 ## Not covered
 
 - Three parts where no part has the widest type: `{ a?: number, c: number }` and `{ b?: number, c: number }` do not
   join to a record with both fields. The program must write the type.
+- A parameter without a type takes the type of the parts before it. With `x => [short, full, x]` the function takes a
+  `Note`; with `x => [short, x, full]` it takes a `{ id: number }`. A conditional has the same limit.
+- Two functions whose parameters differ in an optional field do not join, in both orders. A conditional has the same
+  limit.
 
 ## Alternatives rejected
 
 - **Make a record with optional fields from the parts.** ADR 0325 gives the reason: a wrong field name would not be an
   error.
+- **Widen in the first reading.** It is less code, but a literal in a place with a type then succeeds too early. In
+  `p => take([short, p, full])`, where `take` has a `[Note]` parameter, `p` lost the field `text`.

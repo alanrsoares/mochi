@@ -38,7 +38,7 @@ import * as Plugins from "../extensions/plugin";
 import * as Env from "./infer-ctx";
 import { unifyAt } from "./infer-ctx";
 import * as Errors from "./infer-err";
-import { inferExpr, inferGroups } from "./infer-expr";
+import { inferExpr, inferGroups, widerCtx } from "./infer-expr";
 import { initialCtx } from "./initial-env";
 import * as Start from "./initial-env";
 import { literalErrs } from "./literal-switches";
@@ -62,7 +62,19 @@ const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St,
         const $match$$ = inferExpr(ctx, value, st);
         if ($match$$._tag === "Err") {
           const { error: e } = $match$$;
-          return inferExprStmtsFrom(ctx, rest, st, _Array_append(e, errs));
+          const $match$$$ = widerCtx(ctx, value, e);
+          switch ($match$$$._tag) {
+            case "Some": {
+              const { value: wider } = $match$$$;
+              return inferExprStmtsFrom(wider, stmts, st, errs);
+            }
+            case "None": {
+              return inferExprStmtsFrom(ctx, rest, st, _Array_append(e, errs));
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
         }
         if ($match$$._tag === "Ok") {
           const {
@@ -256,6 +268,7 @@ const inferProgram$ = (
       ops: Map<string, Scheme>;
       loopStack: Ty[][];
       finding: boolean;
+      widened: Set<number>;
       letOwner: Map<string, LetOwner>;
       localNames: Set<string>;
       scopeNames: string[];
