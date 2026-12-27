@@ -205,6 +205,14 @@ let go = (_, n, _) => n > 3 ? n : go(0, n + 1, "x")
 export let out = go(0, 0, "")
 let shown = (~size = 1, ~name?) => switch name { | Some(n) => n ++ show(size + 1) | None => "" }
 export let text = shown(~name = "a")`,
+  // The lambda in an argument gives a function, and only the call knows the type of `y`.
+  functionResults: `
+let made = [1] |> map(x => x > 0 ? y => x : y => 0)
+export let numbers : [number] = made |> map(g => g("q"))
+export let named = [1] |> map(x => { let k = x; y => k })
+export let nested = [1] |> map(x => Array.map(y => (x, y)))
+let app = (f: a -> b, x: a) => f(x)
+export let whole : number = app(x => { let k = x; y => k }, 1)("s")`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"
