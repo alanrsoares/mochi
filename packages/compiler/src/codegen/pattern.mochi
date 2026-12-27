@@ -193,7 +193,7 @@ let seqTests = (kinds, own, path) =>
 // `others`: the number of members of the kind "object" that are not the pattern's own. Such
 // a type can be an `extern type`, which the host can give as a string.
 let objectTests = (kinds, others, path) =>
-  (kinds |> Array.every(isObjectKind)) && others == 0
+  (kinds |> Array.every(isObjectKind)) && others <= 0
     ? []
     : ["typeof ${path} === \"object\""]
 

@@ -72,9 +72,9 @@ const taskArity: (ty: Ty) => Option<number> = (ty: Ty) => {
   let n: number = 0;
   while (true) {
     const _step = ((_v) =>
-      typeof _v === "object" && _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
+      _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
         ? _done(Some(n) as Option<number>)
-        : typeof _v === "object" && _v._tag === "TyFn"
+        : _v._tag === "TyFn"
           ? (({ to: b }) => _recur(b, n + 1))(_v)
           : _done(None as Option<number>))(t);
     if (_step._tag === "recur") {
@@ -98,16 +98,11 @@ const taskRaw: (ty: Ty) => Ty = (ty: Ty) => {
 };
 const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<number>): Option<Expr> => {
   const c: Expr = ((_v) =>
-    typeof _v === "object" && _v._tag === "EPipe"
+    _v._tag === "EPipe"
       ? (({ left, right, fast, span: sp }) => pipeCall(left, right, fast, sp))(_v)
       : e)(e);
   const $match = c;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef"
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
     const {
       fn: { name: n, span: rsp },
       args,
@@ -135,14 +130,7 @@ const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<number> =>
   );
 const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<number>): Expr => {
   const $match = asTaskCall(e, exts, free);
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ECall" &&
-    typeof $match.value.fn === "object" &&
-    $match.value.fn._tag === "ERef"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "ECall" && $match.value.fn._tag === "ERef") {
     const {
       value: {
         fn: { name: n },
@@ -182,12 +170,7 @@ const taskCallTys = (
   tyAt: Map<number, Ty>,
 ): TypeAt[] => {
   const mine = ((_v) =>
-    typeof _v === "object" &&
-    _v._tag === "Some" &&
-    typeof _v.value === "object" &&
-    _v.value._tag === "ECall" &&
-    typeof _v.value.fn === "object" &&
-    _v.value.fn._tag === "ERef"
+    _v._tag === "Some" && _v.value._tag === "ECall" && _v.value.fn._tag === "ERef"
       ? (({
           value: {
             fn: { name: n },
@@ -195,10 +178,7 @@ const taskCallTys = (
           },
         }) =>
           ((_v) =>
-            typeof _v[0] === "object" &&
-            _v[0]._tag === "Some" &&
-            typeof _v[1] === "object" &&
-            _v[1]._tag === "Some"
+            _v[0]._tag === "Some" && _v[1]._tag === "Some"
               ? (([{ value: task }, { value: sc }]) =>
                   ((str: Ty) => [
                     { span: synSpan(csp, 1), ty: Types.TyFn(str, task), sym: None },
@@ -228,12 +208,7 @@ const taskCallTys = (
 };
 const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<number>): HookErr[] => {
   const $match = asTaskCall(e, exts, free);
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ECall"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "ECall") {
     const {
       value: { args },
     } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
@@ -242,7 +217,7 @@ const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<number>): Ho
     return _Array_flatMap((a: Expr) => bareTaskRefs(a, exts, free), args);
   }
   const $match$ = e;
-  if (typeof $match$ === "object" && $match$._tag === "ERef") {
+  if ($match$._tag === "ERef") {
     const { name: n, span: sp } = $match$;
     if (_Set_has(spanKey(sp), free)) {
       return unsupportedAt(
@@ -318,12 +293,9 @@ const lowerProgram$ = (
         _Array_flatMap((s: Stmt) => {
           const $match = s;
           if (
-            typeof $match === "object" &&
             $match._tag === "SType" &&
             $match.ctors.length === 0 &&
-            typeof $match.alias === "object" &&
             $match.alias._tag === "None" &&
-            typeof $match.aliasType === "object" &&
             $match.aliasType._tag === "None"
           ) {
             const { name: n } = $match as Extract<Stmt, { _tag: "SType" }> & {
@@ -401,7 +373,7 @@ const lowerProgram$ = (
   const given: Ty[] = distinctTys(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if (typeof $match === "object" && $match._tag === "SExtern") {
+      if ($match._tag === "SExtern") {
         const { name, module: modName } = $match;
         if (modName !== "wasm") {
           return _Option_mapOr([] as Ty[], (sc: Scheme) => givenFnTys(sc.ty), _Map_get(name, env));
@@ -420,7 +392,7 @@ const lowerProgram$ = (
   const arities: Map<string, number> = _Map_fromEntries(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if (typeof $match === "object" && $match._tag === "SExtern") {
+      if ($match._tag === "SExtern") {
         const { name, module: modName } = $match;
         if (modName !== "wasm" && !_Map_has(name, taskExts)) {
           return _Option_mapOr(

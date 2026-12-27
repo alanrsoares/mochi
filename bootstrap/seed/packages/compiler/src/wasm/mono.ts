@@ -159,12 +159,7 @@ const applyOpt = (s: Subst, t: Ty): Option<Ty> => {
     case "TyFn": {
       const { from: a, to: b } = $match;
       const $match$ = _tuple(applyOpt(s, a), applyOpt(s, b));
-      if (
-        typeof $match$[0] === "object" &&
-        $match$[0]._tag === "None" &&
-        typeof $match$[1] === "object" &&
-        $match$[1]._tag === "None"
-      ) {
+      if ($match$[0]._tag === "None" && $match$[1]._tag === "None") {
         return None as Option<Ty>;
       }
       {
@@ -208,12 +203,7 @@ const applyRowOpt = (s: Subst, row: Row): Option<Row> => {
     case "RowExtend": {
       const { label: l, fieldType: t, optional: o, rest } = $match;
       const $match$ = _tuple(applyOpt(s, t), applyRowOpt(s, rest));
-      if (
-        typeof $match$[0] === "object" &&
-        $match$[0]._tag === "None" &&
-        typeof $match$[1] === "object" &&
-        $match$[1]._tag === "None"
-      ) {
+      if ($match$[0]._tag === "None" && $match$[1]._tag === "None") {
         return None as Option<Row>;
       }
       {
@@ -247,7 +237,7 @@ const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], R
   while (true) {
     {
       const $loopMatch = r;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType: ty, optional, rest } = $loopMatch;
         const $recur0: Row = rest;
         acc.push({ label: label, ty: ty, optional: optional });
@@ -263,16 +253,11 @@ const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], R
 };
 const matchTy$ = (p: Ty, c: Ty, s: Subst): Option<Subst> => {
   const $match = _tuple(p, c);
-  if (typeof $match[0] === "object" && $match[0]._tag === "TyVar") {
+  if ($match[0]._tag === "TyVar") {
     const [{ id }] = $match as [Extract<[Ty, Ty][0], { _tag: "TyVar" }>, [Ty, Ty][1]];
     return Some(_Map_has(id, s.tv) ? s : { ...s, tv: _Map_set(id, c, s.tv) }) as Option<Subst>;
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "TyCon" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyCon"
-  ) {
+  if ($match[0]._tag === "TyCon" && $match[1]._tag === "TyCon") {
     const [{ name: n, args: ps }, { name: m, args: cs }] = $match as [
       Extract<[Ty, Ty][0], { _tag: "TyCon" }>,
       Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
@@ -282,12 +267,7 @@ const matchTy$ = (p: Ty, c: Ty, s: Subst): Option<Subst> => {
       let acc: Option<Subst> = Some(s) as Option<Subst>;
       while (true) {
         const _step = ((_v) =>
-          typeof _v[0] === "object" &&
-          _v[0]._tag === "Some" &&
-          typeof _v[1] === "object" &&
-          _v[1]._tag === "Some" &&
-          typeof _v[2] === "object" &&
-          _v[2]._tag === "Some"
+          _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[2]._tag === "Some"
             ? (([{ value: a }, { value: b }, { value: sa }]) => _recur(i + 1, matchTy$(a, b, sa)))(
                 _v as [
                   Extract<[Option<Ty>, Option<Ty>, Option<Subst>][0], { _tag: "Some" }>,
@@ -306,34 +286,24 @@ const matchTy$ = (p: Ty, c: Ty, s: Subst): Option<Subst> => {
       return None as Option<Subst>;
     }
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "TyFn" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyFn"
-  ) {
+  if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyFn") {
     const [{ from: pa, to: pb }, { from: ca, to: cb }] = $match as [
       Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
       Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
     ];
     return _Option_flatMap((s1: Subst) => matchTy$(pb, cb, s1), matchTy$(pa, ca, s));
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "TyRecord" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyRecord"
-  ) {
+  if ($match[0]._tag === "TyRecord" && $match[1]._tag === "TyRecord") {
     const [{ row: pr }, { row: cr }] = $match as [
       Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
       Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
     ];
     return matchRow(pr, cr, s);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "TySingleton") {
+  if ($match[0]._tag === "TySingleton") {
     return Some(s) as Option<Subst>;
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "TyOneOf") {
+  if ($match[0]._tag === "TyOneOf") {
     return Some(s) as Option<Subst>;
   }
   return None as Option<Subst>;
@@ -453,7 +423,7 @@ const rename$ = (e: Expr, renames: Map<string, string>): Expr => {
     case "EField": {
       const { target, name: n, span: sp } = $match;
       const qualified: Option<string> = ((_v) =>
-        typeof _v === "object" && _v._tag === "ERef"
+        _v._tag === "ERef"
           ? (({ name: ns }) => _Map_get(refKey$(`${ns}.${n}`, sp), renames))(_v)
           : (None as Option<string>))(target);
       return _Option_mapOr(
@@ -533,11 +503,8 @@ const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<number, Ty> =>
 const listFn: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) => {
   const $match = ty;
   if (
-    typeof $match === "object" &&
     $match._tag === "Some" &&
-    typeof $match.value === "object" &&
     $match.value._tag === "TyFn" &&
-    typeof $match.value.from === "object" &&
     $match.value.from._tag === "TyCon"
   ) {
     const {
@@ -604,11 +571,8 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean => {
   }
   if (
     $match[0] === "dedupe" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "Some" &&
-    typeof $match[1].value === "object" &&
     $match[1].value._tag === "TyFn" &&
-    typeof $match[1].value.from === "object" &&
     $match[1].value.from._tag === "TyCon" &&
     $match[1].value.from.name === "Array" &&
     $match[1].value.from.args.length === 1
@@ -643,11 +607,8 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean => {
   }
   if (
     $match[0] === "dedupeBy" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "Some" &&
-    typeof $match[1].value === "object" &&
     $match[1].value._tag === "TyFn" &&
-    typeof $match[1].value.from === "object" &&
     $match[1].value.from._tag === "TyFn"
   ) {
     const [
@@ -684,11 +645,8 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean => {
   }
   if (
     $match[0] === "sort" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "Some" &&
-    typeof $match[1].value === "object" &&
     $match[1].value._tag === "TyFn" &&
-    typeof $match[1].value.from === "object" &&
     $match[1].value.from._tag === "TyCon" &&
     $match[1].value.from.name === "Array" &&
     $match[1].value.from.args.length === 1
@@ -723,11 +681,8 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean => {
   }
   if (
     $match[0] === "sortBy" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "Some" &&
-    typeof $match[1].value === "object" &&
     $match[1].value._tag === "TyFn" &&
-    typeof $match[1].value.from === "object" &&
     $match[1].value.from._tag === "TyFn"
   ) {
     const [
@@ -766,12 +721,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean => {
 };
 const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) => {
   const $match = ty;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "TyFn"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "TyFn") {
     const {
       value: { from: a },
     } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
@@ -783,18 +733,13 @@ const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) => {
 };
 const setElem: (t: Ty) => Option<Ty> = (t: Ty) => {
   const $match = t;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "Set" &&
-    $match.args.length === 1
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "Set" && $match.args.length === 1) {
     const {
       args: [e],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return Some(e) as Option<Ty>;
   }
-  if (typeof $match === "object" && $match._tag === "TyFn") {
+  if ($match._tag === "TyFn") {
     const { from: a, to: b } = $match;
     return _Option_orElse(setElem(b), setElem(a));
   }
@@ -804,7 +749,7 @@ const argAt = (i: number, t: Ty): Option<Ty> => {
   while (true) {
     {
       const $loopMatch = t;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
+      if ($loopMatch._tag === "TyFn") {
         const { from: a, to: b } = $loopMatch;
         if (i === 0) {
           return Some(a) as Option<Ty>;
@@ -824,7 +769,7 @@ const resultAfter = (n: number, t: Ty): Ty => {
   while (true) {
     {
       const $loopMatch = t;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
+      if ($loopMatch._tag === "TyFn") {
         const { to: b } = $loopMatch;
         if (n > 0) {
           const $recur0 = n - 1;
@@ -843,12 +788,7 @@ const resultAfter = (n: number, t: Ty): Ty => {
 };
 const keyOf: (t: Ty) => Option<Ty> = (t: Ty) => {
   const $match = t;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "Map" &&
-    $match.args.length === 2
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "Map" && $match.args.length === 2) {
     const {
       args: [k],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
@@ -944,14 +884,7 @@ const addInst: <H, I, J>(
   );
 const callHeads: (e: Expr) => [number, number][] = (e: Expr) => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef" &&
-    typeof $match.origin === "object" &&
-    $match.origin._tag === "None"
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
       fn: { span: rsp },
       args,
@@ -1008,7 +941,7 @@ const walk: <G>(
       case "SLet": {
         const { nameSpan: ns, value, exported, doc, span: sp } = $match;
         const [params, body] = ((_v) =>
-          typeof _v === "object" && _v._tag === "ELambda"
+          _v._tag === "ELambda"
             ? (({ params: ps, body: b }) => _tuple(ps, b))(_v)
             : ((v) => _tuple([] as LamParam[], v))(_v))(value);
         const heads: Map<number, number> = _Map_fromEntries(callHeads(body));
@@ -1038,16 +971,16 @@ const walk: <G>(
                   return { ...acc, renames: _Map_set(refKey$(g, rsp), f, acc.renames) };
                 }
               }
-              if (typeof $match$ === "object" && $match$._tag === "Some") {
+              if ($match$._tag === "Some") {
                 const { value: t } = $match$;
                 if (concrete(t)) {
                   const key: string = `${f}:${showType(canon(t))}`;
                   const $match$$ = _Map_get(key, acc.st.insts);
-                  if (typeof $match$$ === "object" && $match$$._tag === "Some") {
+                  if ($match$$._tag === "Some") {
                     const { value: inst } = $match$$;
                     return { ...acc, renames: _Map_set(refKey$(g, rsp), inst, acc.renames) };
                   }
-                  if (typeof $match$$ === "object" && $match$$._tag === "None") {
+                  if ($match$$._tag === "None") {
                     if (_Set_has(f, effectful) && _Map_has(f, acc.st.made)) {
                       return {
                         ...acc,
@@ -1059,7 +992,7 @@ const walk: <G>(
                       };
                     }
                   }
-                  if (typeof $match$$ === "object" && $match$$._tag === "None") {
+                  if ($match$$._tag === "None") {
                     if (_Map_size(acc.st.insts) >= maxInsts) {
                       return {
                         ...acc,
@@ -1071,7 +1004,7 @@ const walk: <G>(
                       };
                     }
                   }
-                  if (typeof $match$$ === "object" && $match$$._tag === "None") {
+                  if ($match$$._tag === "None") {
                     const inst: string = `${f}#${showType(canon(t))}`;
                     const $match$$$ = _Option_flatMap(
                       (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
@@ -1134,7 +1067,7 @@ const walk: <G>(
               ns,
               None as Option<TypeExpr>,
               ((_v) =>
-                typeof _v === "object" && _v._tag === "ELambda"
+                _v._tag === "ELambda"
                   ? (({ span: lsp }) => Ast.ELambda(params, body2, lsp))(_v)
                   : body2)(value),
               exported,
@@ -1518,12 +1451,7 @@ const pinLets = (
           tys: reduce(
             _curry(2, (m: Map<number, Ty>, k: number) => {
               const $match = _tuple(_Map_get(k, r.tys), _Map_get(k, tys0));
-              if (
-                typeof $match[0] === "object" &&
-                $match[0]._tag === "Some" &&
-                typeof $match[1] === "object" &&
-                $match[1]._tag === "Some"
-              ) {
+              if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
                 const [{ value: t2 }, { value: t }] = $match as [
                   Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
                   Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
@@ -1624,14 +1552,7 @@ const applyMoves = (e: Expr, moves: Map<string, HoistMove>): Expr => {
       return Ast.ERef(n, moveSpan(sp, j + 1));
     }, indexed(m.caps));
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef" &&
-    typeof $match.origin === "object" &&
-    $match.origin._tag === "None"
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
       fn: { name: n, span: nsp },
       args,
@@ -1657,7 +1578,7 @@ const applyMoves = (e: Expr, moves: Map<string, HoistMove>): Expr => {
       );
     }
   }
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name: n, span: sp } = $match;
     return _Option_mapOr(
       e,
@@ -1672,12 +1593,7 @@ const applyMoves = (e: Expr, moves: Map<string, HoistMove>): Expr => {
 };
 const hoistIn = (e: Expr, c: HoistCtx): HoistOut => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ELetIn" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ELambda"
-  ) {
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
     const { nameSpan: ns0, span: sp0 } = $match as Extract<Expr, { _tag: "ELetIn" }> & {
       value: Extract<Extract<Expr, { _tag: "ELetIn" }>["value"], { _tag: "ELambda" }>;
     };
@@ -2150,7 +2066,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut => {
             g.ns,
             None as Option<TypeExpr>,
             ((_v) =>
-              typeof _v === "object" && _v._tag === "ELambda"
+              _v._tag === "ELambda"
                 ? (({ params: ps, body: b, span: lsp }) => Ast.ELambda(concat(params, ps), b, lsp))(
                     _v,
                   )
@@ -2395,17 +2311,12 @@ const fnsOf = (
   }, sorted);
   return _Array_flatMap((s: Stmt) => {
     const $match = s;
-    if (
-      typeof $match === "object" &&
-      $match._tag === "SLet" &&
-      typeof $match.value === "object" &&
-      $match.value._tag === "ELambda"
-    ) {
+    if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
       const { name, span: sp } = $match as Extract<Stmt, { _tag: "SLet" }> & {
         value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
       };
       const $match$ = _Map_get(name, env);
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: sc } = $match$;
         if (keep(sc)) {
           return [_tuple(name, { stmt: s, ty: sc.ty, typed: within(sorted, starts, sp) })];
@@ -2413,10 +2324,10 @@ const fnsOf = (
       }
       return [] as [string, MonoFn][];
     }
-    if (typeof $match === "object" && $match._tag === "SLet") {
+    if ($match._tag === "SLet") {
       const { name, span: sp } = $match;
       const $match$ = _Map_get(name, env);
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: sc } = $match$;
         if (isGeneric(sc)) {
           return [_tuple(name, { stmt: s, ty: sc.ty, typed: within(sorted, starts, sp) })];
@@ -2600,11 +2511,8 @@ const monomorphize$ = (
             if (g === "show") {
               const $match = _Option_map(widenLits, ty);
               if (
-                typeof $match === "object" &&
                 $match._tag === "Some" &&
-                typeof $match.value === "object" &&
                 $match.value._tag === "TyFn" &&
-                typeof $match.value.from === "object" &&
                 $match.value.from._tag === "TyCon" &&
                 $match.value.from.args.length === 0
               ) {
@@ -2631,11 +2539,8 @@ const monomorphize$ = (
                 }
               }
               if (
-                typeof $match === "object" &&
                 $match._tag === "Some" &&
-                typeof $match.value === "object" &&
                 $match.value._tag === "TyFn" &&
-                typeof $match.value.from === "object" &&
                 $match.value.from._tag === "TyCon" &&
                 $match.value.from.name === "$host" &&
                 $match.value.from.args.length === 0
@@ -2643,11 +2548,8 @@ const monomorphize$ = (
                 return Some("__wasm_show_host") as Option<string>;
               }
               if (
-                typeof $match === "object" &&
                 $match._tag === "Some" &&
-                typeof $match.value === "object" &&
                 $match.value._tag === "TyFn" &&
-                typeof $match.value.from === "object" &&
                 $match.value.from._tag === "TyOneOf"
               ) {
                 return Some("__wasm_show_host") as Option<string>;
@@ -2763,12 +2665,7 @@ const monomorphize$ = (
   const refsOf: Map<string, string[]> = _Map_fromEntries(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if (
-        typeof $match === "object" &&
-        $match._tag === "SLet" &&
-        typeof $match.value === "object" &&
-        $match.value._tag === "ELambda"
-      ) {
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
         const {
           name: n,
           value: { params: ps, body: b },
@@ -2777,7 +2674,7 @@ const monomorphize$ = (
         };
         return [_tuple(n, names(freeRefs(b, _Set_fromArray(_Array_flatMap(paramBinds, ps)))))];
       }
-      if (typeof $match === "object" && $match._tag === "SLet") {
+      if ($match._tag === "SLet") {
         const { name: n, value: v } = $match;
         if (_Option_exists((sc: Scheme) => holdsFn(sc.ty), _Map_get(n, env))) {
           return [_tuple(n, names(freeRefs(v, new Set<string>())))];
@@ -2830,7 +2727,7 @@ const monomorphize$ = (
   const effectful: Set<string> = _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if (typeof $match === "object" && $match._tag === "SLet") {
+      if ($match._tag === "SLet") {
         const { name: n, value: v } = $match;
         if (_Map_has(n, generic) && !isLambda(v) && reachesExtern(v)) {
           return [n];
@@ -2970,13 +2867,7 @@ const monomorphize$ = (
     ) => {
       const [items, st] = acc;
       const $match = s;
-      if (
-        typeof $match === "object" &&
-        $match._tag === "SLet" &&
-        typeof $match.value === "object" &&
-        $match.value._tag === "ELambda" &&
-        $match.exported === true
-      ) {
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda" && $match.exported === true) {
         const {
           name,
           value: { params: ps },
@@ -2987,7 +2878,7 @@ const monomorphize$ = (
           return _tuple(items, defaultInst(name, true, st));
         }
       }
-      if (typeof $match === "object" && $match._tag === "SLet") {
+      if ($match._tag === "SLet") {
         const { name, value, exported } = $match;
         if (_Map_has(name, generic)) {
           return exported || !isLambda(value)
@@ -2995,7 +2886,7 @@ const monomorphize$ = (
             : acc;
         }
       }
-      if (typeof $match === "object" && $match._tag === "SLet") {
+      if ($match._tag === "SLet") {
         const { name } = $match;
         const next: {
           item: { stmt: Stmt; tys: Map<number, Ty> };
@@ -3039,18 +2930,15 @@ const monomorphize$ = (
       instTys = $instTys;
     {
       const $loopMatch = _Array_get(i, st.queue);
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+      if ($loopMatch._tag === "Some") {
         const { value: q } = $loopMatch;
         {
           const $loopMatch = _Map_get(q.generic, fns);
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+          if ($loopMatch._tag === "Some") {
             const { value: f } = $loopMatch;
             {
               const base: Map<number, Ty> = ((_v) =>
-                typeof _v === "object" &&
-                _v._tag === "SLet" &&
-                typeof _v.value === "object" &&
-                _v.value._tag === "ELambda"
+                _v._tag === "SLet" && _v.value._tag === "ELambda"
                   ? (({ value: { span: lsp } }) => instTable(f.typed, lsp, q.subst))(
                       _v as Extract<Stmt, { _tag: "SLet" }> & {
                         value: Extract<
@@ -3059,7 +2947,7 @@ const monomorphize$ = (
                         >;
                       },
                     )
-                  : typeof _v === "object" && _v._tag === "SLet"
+                  : _v._tag === "SLet"
                     ? (({ span: ssp }) => instTable(f.typed, ssp, q.subst))(_v)
                     : rootTys)(f.stmt);
               {
@@ -3068,7 +2956,7 @@ const monomorphize$ = (
                   const tys: Map<number, Ty> = defaults(base, keep).tys;
                   {
                     const unexported: Stmt = ((_v) =>
-                      typeof _v === "object" && _v._tag === "SLet"
+                      _v._tag === "SLet"
                         ? (({ name: n, nameSpan: ns, annot, value, exported, doc, span: sp }) =>
                             Ast.SLet(
                               n,
@@ -3092,10 +2980,7 @@ const monomorphize$ = (
                         };
                       } = walk(unexported, q.name, tys, generic, effectful, resolve, st);
                       const _step = ((_v) =>
-                        typeof _v === "object" &&
-                        _v._tag === "SLet" &&
-                        typeof _v.value === "object" &&
-                        _v.value._tag === "ELambda"
+                        _v._tag === "SLet" && _v.value._tag === "ELambda"
                           ? _recur(
                               i + 1,
                               concat(items, [next.item]),
@@ -3129,7 +3014,7 @@ const monomorphize$ = (
               }
             }
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+          if ($loopMatch._tag === "None") {
             const $recur0: number = i + 1;
             const $recur1: { stmt: Stmt; tys: Map<number, Ty> }[] = items;
             const $recur2: Map<string, { stmt: Stmt; tys: Map<number, Ty> }[]> = vals;
@@ -3151,10 +3036,10 @@ const monomorphize$ = (
           throw new Error("non-exhaustive match");
         }
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+      if ($loopMatch._tag === "None") {
         {
           const $loopMatch = unmade(vals, st);
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+          if ($loopMatch._tag === "Some") {
             const { value: n } = $loopMatch;
             const $recur0: number = i;
             const $recur1: { stmt: Stmt; tys: Map<number, Ty> }[] = items;
@@ -3174,7 +3059,7 @@ const monomorphize$ = (
             $instTys = $recur4;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+          if ($loopMatch._tag === "None") {
             return {
               items: concat(
                 concat(
@@ -3185,11 +3070,7 @@ const monomorphize$ = (
                   ),
                   _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> }) => {
                     const $match = it.stmt;
-                    if (
-                      typeof $match === "object" &&
-                      $match._tag === "SLet" &&
-                      $match.exported === false
-                    ) {
+                    if ($match._tag === "SLet" && $match.exported === false) {
                       const { name: n, value: v } = $match;
                       if (_Map_has(n, generic) && !isLambda(v)) {
                         return _Map_getOr([] as { stmt: Stmt; tys: Map<number, Ty> }[], n, vals);

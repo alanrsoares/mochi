@@ -504,60 +504,55 @@ const isLambda: (e: Expr) => boolean = (e: Expr) => {
 const hasLambda: (a: Expr[]) => boolean = _Array_some(isLambda);
 const partsOf: (e: Expr) => Expr[] = (e: Expr) => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     const { body } = $match;
     return [body];
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { thenE, elseE } = $match;
     return [thenE, elseE];
   }
-  if (typeof $match === "object" && $match._tag === "EMatch") {
+  if ($match._tag === "EMatch") {
     const { arms } = $match;
     return map((arm: MatchArm) => arm.body, arms);
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const { body } = $match;
     return [body];
   }
-  if (typeof $match === "object" && $match._tag === "EDo") {
+  if ($match._tag === "EDo") {
     const { exprs } = $match;
     return _Array_drop(length(exprs) - 1, exprs);
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     return partsOf(pipeAsCall(left, right, fast, sp));
   }
-  if (typeof $match === "object" && $match._tag === "EArr") {
+  if ($match._tag === "EArr") {
     const { elements } = $match;
     return elemExprs(elements);
   }
-  if (typeof $match === "object" && $match._tag === "EList") {
+  if ($match._tag === "EList") {
     const { elements } = $match;
     return elemExprs(elements);
   }
-  if (typeof $match === "object" && $match._tag === "ESet") {
+  if ($match._tag === "ESet") {
     const { elements } = $match;
     return elemExprs(elements);
   }
-  if (typeof $match === "object" && $match._tag === "EMap") {
+  if ($match._tag === "EMap") {
     const { entries } = $match;
     return _Array_flatMap((entry: MapEntry) => [entry.key, entry.value], entries);
   }
-  if (typeof $match === "object" && $match._tag === "ETuple") {
+  if ($match._tag === "ETuple") {
     const { elements } = $match;
     return elements;
   }
-  if (typeof $match === "object" && $match._tag === "ERecord") {
+  if ($match._tag === "ERecord") {
     const { fields } = $match;
     return map((f: Field) => f.value, fields);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.origin === "object" &&
-    $match.origin._tag === "None"
-  ) {
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
     const { fn, args } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
@@ -569,16 +564,11 @@ const hasParts: (e: Expr) => boolean = (e: Expr) => length(partsOf(e)) > 0;
 const isLiteral: (e: Expr) => boolean = (e: Expr) => !isLambda(e) && hasParts(e);
 const schemeOf = (ctx: Ctx, fn: Expr): Option<Scheme> => {
   const $match = fn;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name } = $match;
     return _Map_get(name, ctx.env);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "EField" &&
-    typeof $match.target === "object" &&
-    $match.target._tag === "ERef"
-  ) {
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
     const {
       target: { name: alias },
       name,
@@ -594,10 +584,9 @@ const schemeOf = (ctx: Ctx, fn: Expr): Option<Scheme> => {
 const canGuide = (ctx: Ctx, e: Expr, err: IErr): boolean =>
   isAt(err, e) ||
   ((_v) =>
-    typeof _v === "object" && _v._tag === "ELambda"
+    _v._tag === "ELambda"
       ? isInside(err, e)
-      : typeof _v === "object" &&
-          _v._tag === "ECall" &&
+      : _v._tag === "ECall" &&
           (({ fn }) =>
             _Option_exists((sc: Scheme) => eq(sc.vars, [] as number[]), schemeOf(ctx, fn)))(_v)
         ? (({ fn }) => false)(_v)
@@ -612,12 +601,7 @@ const inferArgTypes = (
   if ($match[0].length === 0) {
     return Ok(_tuple([] as [Ty, SpanAt][], st)) as Result<[[Ty, SpanAt][], St], IErr>;
   }
-  if (
-    $match[0].length >= 1 &&
-    $match[1].length >= 1 &&
-    typeof $match[1][0] === "object" &&
-    $match[1][0]._tag === "Some"
-  ) {
+  if ($match[0].length >= 1 && $match[1].length >= 1 && $match[1][0]._tag === "Some") {
     const [[arg, ...rest], [{ value: t }, ...others]] = $match as [
       [Expr[], Option<Ty>[]][0],
       [Extract<[Expr[], Option<Ty>[]][1][number], { _tag: "Some" }>, ...[Expr[], Option<Ty>[]][1]],
@@ -713,12 +697,7 @@ const inferKnown = (
   if ($match[0].length === 0) {
     return Ok(_tuple([] as Option<Ty>[], st)) as Result<[Option<Ty>[], St], IErr>;
   }
-  if (
-    $match[0].length >= 1 &&
-    $match[1].length >= 1 &&
-    typeof $match[1][0] === "object" &&
-    $match[1][0]._tag === "Some"
-  ) {
+  if ($match[0].length >= 1 && $match[1].length >= 1 && $match[1][0]._tag === "Some") {
     const [[, ...rest], [{ value: t }, ...others]] = $match as [
       [Expr[], Option<Ty>[]][0],
       [Extract<[Expr[], Option<Ty>[]][1][number], { _tag: "Some" }>, ...[Expr[], Option<Ty>[]][1]],
@@ -990,20 +969,20 @@ const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
   _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "List") {
+  if ($match._tag === "TyCon" && $match.name === "List") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "Task") {
+  if ($match._tag === "TyCon" && $match.name === "Task") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "Promise") {
+  if ($match._tag === "TyCon" && $match.name === "Promise") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "TyCon") {
+  if ($match._tag === "TyCon") {
     const { args: targs } = $match;
     return _Array_some(reachesList, targs);
   }
-  if (typeof $match === "object" && $match._tag === "TyRecord") {
+  if ($match._tag === "TyRecord") {
     const { row } = $match;
     return rowReachesList(row);
   }
@@ -1129,7 +1108,6 @@ const inferAppliedAt = (
                   checkEqEligible(ctx, fn, fnT, st3, builtin),
                 ),
               ((_v) =>
-                typeof _v === "object" &&
                 _v._tag === "Err" &&
                 (({ error: e }) =>
                   _Array_some(isLiteral, args) &&
@@ -1138,9 +1116,7 @@ const inferAppliedAt = (
                   : ((done) => done)(_v))(unionsFirst),
             ))(
             ((_v) =>
-              typeof _v === "object" &&
-              _v._tag === "Err" &&
-              (({ error: e }) => isAtArg(e, args))(_v)
+              _v._tag === "Err" && (({ error: e }) => isAtArg(e, args))(_v)
                 ? (({ error: e }) => inferUnionsFirst(ctx, fnT, args, known, st2, e))(_v)
                 : ((done) => done)(_v))(inOrder),
           ))(
@@ -1160,12 +1136,7 @@ const inferAppliedAt = (
 };
 const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> => {
   const $match = fn;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.origin === "object" &&
-    $match.origin._tag === "None"
-  ) {
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
     const { fn: inner, args: firstArgs } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
@@ -1181,7 +1152,7 @@ const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St]
               }
               case "None": {
                 const $match$$ = inferPipedCall(ctx, fn, inner, firstArgs, args, st);
-                if (typeof $match$$ === "object" && $match$$._tag === "Err") {
+                if ($match$$._tag === "Err") {
                   const { error: e } = $match$$;
                   if (_Array_some((a: Expr) => canGuide(ctx, a, e), args)) {
                     return _Result_flatMap(applied, inferNormalCall(ctx, fn, inner, firstArgs, st));
@@ -1218,13 +1189,8 @@ const operandOf = (
     ty: ty,
     sp: exprSpan(arg),
     fields: ((_v) =>
-      typeof _v === "object" && _v._tag === "TyRecord"
-        ? vectorFields(zonk(ty, st))
-        : (None as Option<string>))(ty),
-    known: ((_v) =>
-      typeof _v === "object" && _v._tag === "TyVar" ? (({ id }) => isStrVar(id, st))(_v) : true)(
-      ty,
-    ),
+      _v._tag === "TyRecord" ? vectorFields(zonk(ty, st)) : (None as Option<string>))(ty),
+    known: ((_v) => (_v._tag === "TyVar" ? (({ id }) => isStrVar(id, st))(_v) : true))(ty),
   };
 };
 const inferOperands = (
@@ -1314,7 +1280,7 @@ const inferArith = (
             others,
           ),
         );
-        if (typeof $match$[0] === "object" && $match$[0]._tag === "Some") {
+        if ($match$[0]._tag === "Some") {
           const [{ value: o }] = $match$ as [
             Extract<
               [
@@ -1336,7 +1302,7 @@ const inferArith = (
             ),
           ) as Result<[Ty, St], IErr>;
         }
-        if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
+        if ($match$[1]._tag === "Some") {
           const [, { value: o }] = $match$ as [
             [
               Option<{ known: boolean; fields: Option<string>; sp: SpanAt; ty: Ty }>,
@@ -1394,7 +1360,7 @@ const isArrow: (t: Ty) => boolean = (t: Ty) => {
 };
 const isNumberTy: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "number") {
+  if ($match._tag === "TyCon" && $match.name === "number") {
     return true;
   }
   return false;
@@ -1446,7 +1412,7 @@ const inferWhole = (
           operands,
         ),
       );
-      if (typeof $match[1] === "object" && $match[1]._tag === "Some") {
+      if ($match[1]._tag === "Some") {
         const [, { value: o }] = $match as [
           [
             { fields: Option<string>; known: boolean; ty: Ty; sp: SpanAt }[],
@@ -1517,7 +1483,7 @@ const inferWhole = (
   );
 const asGpu: (found: Option<Scheme>) => Option<Scheme> = (found: Option<Scheme>) => {
   const $match = found;
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: sc } = $match;
     if (sc.gpu) {
       return Some(sc) as Option<Scheme>;
@@ -1614,12 +1580,7 @@ const inferNormalCall = (
   st: St,
 ): Result<[Ty, St], IErr> => {
   const $match = _tuple(fn, args);
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ELambda" &&
-    $match[0].params.length === 1 &&
-    $match[1].length === 1
-  ) {
+  if ($match[0]._tag === "ELambda" && $match[0].params.length === 1 && $match[1].length === 1) {
     const [
       {
         params: [param],
@@ -1633,17 +1594,17 @@ const inferNormalCall = (
       : inferApplied(ctx, fn, args, st);
   }
   const $match$ = gpuScheme(ctx, fn);
-  if (typeof $match$ === "object" && $match$._tag === "Some") {
+  if ($match$._tag === "Some") {
     const { value: sc } = $match$;
     if (isShader(calledName(fn), sc)) {
       return inferShaderCall(ctx, e, fn, sc, args, st);
     }
   }
-  if (typeof $match$ === "object" && $match$._tag === "Some") {
+  if ($match$._tag === "Some") {
     const { value: sc } = $match$;
     return inferGpuCall(ctx, e, fn, sc.ty, args, st);
   }
-  if (typeof $match$ === "object" && $match$._tag === "None") {
+  if ($match$._tag === "None") {
     return inferApplied(ctx, fn, args, st);
   }
   throw new Error("non-exhaustive match");
@@ -1749,8 +1710,7 @@ const addBranch = (
   sp: SpanAt,
 ): Result<[Ty[], St], IErr> => {
   const mixes: boolean = _Array_every((b: Ty) => mayMix(settledType(b, st)), [...types, t]);
-  const isUnion: boolean = ((_v) =>
-    typeof _v === "object" && _v._tag === "TyOneOf" ? true : false)(zonk(t, st));
+  const isUnion: boolean = ((_v) => (_v._tag === "TyOneOf" ? true : false))(zonk(t, st));
   const $match = unifyAny(ctx, types, t, st, sp);
   switch ($match._tag) {
     case "Ok": {
@@ -2052,11 +2012,11 @@ const inferRecordRowAs = (
         _Result_flatMap(
           ([ft, st2]) => Ok(_tuple(rExtend(f.name, ft, restRow), st2)) as Result<[Row, St], IErr>,
           ((_v) =>
-            typeof _v === "object" && _v._tag === "Some"
+            _v._tag === "Some"
               ? (({ value: [t] }) => inferExprAs(ctx, f.value, t, st1))(
                   _v as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>,
                 )
-              : typeof _v === "object" && _v._tag === "None"
+              : _v._tag === "None"
                 ? inferExpr$(ctx, f.value, st1)
                 : (() => {
                     throw new Error("non-exhaustive match");
@@ -2090,16 +2050,10 @@ const inferVectorWrites = (
       _Array_find((l: string) => _Str_contains(l, written), letters),
       length(_Array_dedupe(letters)) === length(letters),
     );
-    if (typeof $match$[0] === "object" && $match$[0]._tag === "None") {
+    if ($match$[0]._tag === "None") {
       return Err(typeErr(`record missing field '${f.name}'`, f.nameSpan)) as Result<St, IErr>;
     }
-    if (
-      typeof $match$[0] === "object" &&
-      $match$[0]._tag === "Some" &&
-      typeof $match$[1] === "object" &&
-      $match$[1]._tag === "None" &&
-      $match$[2] === true
-    ) {
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "None" && $match$[2] === true) {
       const [{ value: t }, ,] = $match$ as [
         Extract<[Option<Ty>, Option<string>, boolean][0], { _tag: "Some" }>,
         Extract<[Option<Ty>, Option<string>, boolean][1], { _tag: "None" }>,
@@ -2172,13 +2126,13 @@ const fieldsOf = (t: Ty, st: St): Row => {
 };
 const givesType = (name: string, row: Row): boolean => {
   const $match = lookupField$(row, name);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [t],
     } = $match as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>;
     return isLoose(t);
   }
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return false;
   }
   throw new Error("non-exhaustive match");
@@ -2235,7 +2189,7 @@ const updateType = (
       Ok(
         _tuple(
           ((_v) =>
-            _v[0].length >= 1 && typeof _v[1] === "object" && _v[1]._tag === "TyRecord"
+            _v[0].length >= 1 && _v[1]._tag === "TyRecord"
               ? (([, { row: old }]) => tRecord(rWithTail(old, rowOnly(row, added))))(
                   _v as [[string[], Ty][0], Extract<[string[], Ty][1], { _tag: "TyRecord" }>],
                 )
@@ -2267,7 +2221,7 @@ const rowWithout = (row: Row, names: string[]): Row => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType: t, optional, rest } = $loopMatch;
         if (_Array_contains(label, names)) {
           const $recur0 = rest;
@@ -2287,7 +2241,7 @@ const rowOnly = (row: Row, names: string[]): Row => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType: t, optional, rest } = $loopMatch;
         if (_Array_contains(label, names)) {
           return rField(label, t, rowOnly(rest, names), optional);
@@ -2355,7 +2309,7 @@ const lookupField$ = (row: Row, name: string): Option<[Ty, boolean]> => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType, optional, rest } = $loopMatch;
         if (label === name) {
           return Some(_tuple(fieldType, optional)) as Option<[Ty, boolean]>;
@@ -2379,15 +2333,15 @@ const rowEndsEmpty: (row: Row) => boolean = (row: Row) => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowEmpty") {
+      if ($loopMatch._tag === "RowEmpty") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { rest } = $loopMatch;
         row = rest;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowVar") {
+      if ($loopMatch._tag === "RowVar") {
         return false;
       }
       throw new Error("non-exhaustive match");
@@ -2410,7 +2364,7 @@ const inferFieldAccess = (
           case "TyRecord": {
             const { row } = $match;
             const $match$ = lookupField$(row, name);
-            if (typeof $match$ === "object" && $match$._tag === "Some") {
+            if ($match$._tag === "Some") {
               const {
                 value: [ft, optional],
               } = $match$ as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>;
@@ -2421,7 +2375,7 @@ const inferFieldAccess = (
                   >)
                 : (Ok(_tuple(ft, st1)) as Result<[Ty, St], IErr>);
             }
-            if (typeof $match$ === "object" && $match$._tag === "None") {
+            if ($match$._tag === "None") {
               const $match$$ = _Option_flatMap(
                 (fields: string) => swizzleTy(fields, name),
                 vectorFields(zonked),
@@ -2472,25 +2426,25 @@ const inferNsField = (
   st: St,
 ): Result<[Ty, St], IErr> => {
   const $match = _Map_get(name, _Map_getOr(new Map<string, Scheme>(), tname, ctx.ns));
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: sc } = $match;
     if (isShader(name, sc)) {
       return Err(shaderNameErr(name, sp)) as Result<[Ty, St], IErr>;
     }
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: sc } = $match;
     const [t, st1] = instantiate(sc, st);
     return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
   }
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>;
   }
   throw new Error("non-exhaustive match");
 };
 const isStringLit: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if (typeof $match === "object" && $match._tag === "TySingleton" && $match.base === "string") {
+  if ($match._tag === "TySingleton" && $match.base === "string") {
     return true;
   }
   return false;
@@ -2515,14 +2469,14 @@ const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IEr
   if ($match.length === 0) {
     return Ok(st) as Result<St, IErr>;
   }
-  if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "IPLit") {
+  if ($match.length >= 1 && $match[0]._tag === "IPLit") {
     const [, ...rest] = $match as [
       Extract<InterpPart[][number], { _tag: "IPLit" }>,
       ...InterpPart[],
     ];
     return inferInterpParts(ctx, rest, st);
   }
-  if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "IPExpr") {
+  if ($match.length >= 1 && $match[0]._tag === "IPExpr") {
     const [{ expr: ex }, ...rest] = $match as [
       Extract<InterpPart[][number], { _tag: "IPExpr" }>,
       ...InterpPart[],
@@ -2610,9 +2564,7 @@ const isWidened = (ctx: Ctx, slots: Expr[]): boolean =>
   _Array_some((slot: Expr) => _Set_has(exprSpan(slot).start, ctx.widened), slots);
 const holds = (e: Expr, err: IErr): boolean => {
   const parts: Expr[] = ((_v) =>
-    typeof _v === "object" &&
     _v._tag === "ECall" &&
-    typeof _v.origin === "object" &&
     _v.origin._tag === "Some" &&
     (({ args, origin: { value: origin } }) => origin !== "op")(
       _v as Extract<Expr, { _tag: "ECall" }> & {
@@ -2680,11 +2632,11 @@ const inferSlots = (
   if ($match.length >= 1) {
     const [slot, ...rest] = $match;
     const $match$ = inferExpr$(ctx, slotExpr(slot), st);
-    if (typeof $match$ === "object" && $match$._tag === "Err") {
+    if ($match$._tag === "Err") {
       const { error: e } = $match$;
       return Err(e) as Result<[[SeqElem, Ty][], St], IErr>;
     }
-    if (typeof $match$ === "object" && $match$._tag === "Ok") {
+    if ($match$._tag === "Ok") {
       const {
         value: [t, st1],
       } = $match$ as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>;
@@ -2727,13 +2679,7 @@ const inferEntries = (
 };
 const elemOf = (con: string, slot: SeqElem, t: Ty, st: St): Option<Ty> => {
   const $match = _tuple(slot, resolve(t, st));
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "SESpread" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyCon" &&
-    $match[1].args.length === 1
-  ) {
+  if ($match[0]._tag === "SESpread" && $match[1]._tag === "TyCon" && $match[1].args.length === 1) {
     const [
       ,
       {
@@ -2746,7 +2692,7 @@ const elemOf = (con: string, slot: SeqElem, t: Ty, st: St): Option<Ty> => {
     ];
     return name === con ? (Some(inner) as Option<Ty>) : (None as Option<Ty>);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "SESpread") {
+  if ($match[0]._tag === "SESpread") {
     return None as Option<Ty>;
   }
   return Some(t) as Option<Ty>;
@@ -2767,7 +2713,7 @@ const widestOf = (
   if ($match.length >= 1) {
     const [[slot, t], ...rest] = $match;
     const $match$ = elemOf(con, slot, t, st);
-    if (typeof $match$ === "object" && $match$._tag === "Some") {
+    if ($match$._tag === "Some") {
       const { value: wide } = $match$;
       if (isLoose(zonk(wide, st))) {
         const $match$$ = _Result_flatMap(
@@ -2803,9 +2749,9 @@ const joinSlot = (
 ): Result<[Ty, St], IErr> => {
   const sp: SpanAt = exprSpan(slotExpr(slot));
   const want: Ty = ((_v) =>
-    typeof _v === "object" && _v._tag === "SEExpr"
+    _v._tag === "SEExpr"
       ? elem
-      : typeof _v === "object" && _v._tag === "SESpread"
+      : _v._tag === "SESpread"
         ? tCon(con, [elem])
         : (() => {
             throw new Error("non-exhaustive match");
@@ -2898,9 +2844,9 @@ const inferSeqSlotsElems = (
     const [slot, ...rest] = $match;
     const ex: Expr = slotExpr(slot);
     const want: Ty = ((_v) =>
-      typeof _v === "object" && _v._tag === "SEExpr"
+      _v._tag === "SEExpr"
         ? elem
-        : typeof _v === "object" && _v._tag === "SESpread"
+        : _v._tag === "SESpread"
           ? tCon(con, [elem])
           : (() => {
               throw new Error("non-exhaustive match");
@@ -3230,20 +3176,19 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
     case "ERef": {
       const { name, span: sp } = $match;
       const $match$ = _Map_get(name, ctx.env);
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: sc } = $match$;
         if (isShader(name, sc)) {
           return Err(shaderNameErr(name, sp)) as Result<[Ty, St], IErr>;
         }
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: sc } = $match$;
         const [t, st1] = instantiate(sc, st);
         return Ok(
           _tuple(
             t,
             ((_v) =>
-              typeof _v === "object" &&
               _v._tag === "Some" &&
               (({ value: owner }) =>
                 owner.letScheme === sc ||
@@ -3260,7 +3205,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
           ),
         ) as Result<[Ty, St], IErr>;
       }
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         if (ctx.open) {
           if (_Set_has(name, ctx.localNames)) {
             return Err(
@@ -3461,7 +3406,7 @@ const expectParams = (
   sp: SpanAt,
 ): Result<St, IErr> => {
   const $match = _tuple(types, resolve(expected, st));
-  if ($match[0].length >= 1 && typeof $match[1] === "object" && $match[1]._tag === "TyFn") {
+  if ($match[0].length >= 1 && $match[1]._tag === "TyFn") {
     const [[t, ...ts], { from, to }] = $match as [
       [Ty[], Ty][0],
       Extract<[Ty[], Ty][1], { _tag: "TyFn" }>,
@@ -3526,7 +3471,7 @@ const inferBody = (ctx: Ctx, body: Expr, want: Option<Ty>, st: St): Result<[Ty, 
   } else {
     const plain: Result<[Ty, St], IErr> = inferExpr$(ctx, body, st);
     const $match = want;
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const { value: w } = $match;
       if (isLoose(zonk(w, st)) && hasParts(body)) {
         const fitted: Result<St, IErr> = _Result_flatMap(
@@ -3534,7 +3479,7 @@ const inferBody = (ctx: Ctx, body: Expr, want: Option<Ty>, st: St): Result<[Ty, 
           plain,
         );
         const $match$ = fitted;
-        if (typeof $match$ === "object" && $match$._tag === "Err") {
+        if ($match$._tag === "Err") {
           const { error: e } = $match$;
           if (canGuide(ctx, body, e)) {
             return inferExprAs(ctx, body, w, st);
@@ -3571,7 +3516,7 @@ const atPart = (ctx: Ctx, value: Expr, annotT: Ty, annotSp: SpanAt, err: IErr, s
   const isAbout: boolean = err.start === annotSp.start && err.end === annotSp.end;
   if (isAbout && _Set_size(vars.tv) + _Set_size(vars.rv) === 0) {
     const $match = inferExprAs({ ...ctx, finding: true }, value, annotT, st);
-    if (typeof $match === "object" && $match._tag === "Err") {
+    if ($match._tag === "Err") {
       const { error: found } = $match;
       if (isAtPart(ctx, found, value, st)) {
         return found;
@@ -3584,35 +3529,35 @@ const atPart = (ctx: Ctx, value: Expr, annotT: Ty, annotSp: SpanAt, err: IErr, s
 };
 const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IErr> => {
   const $match = _tuple(e, want);
-  if (typeof $match[0] === "object" && $match[0]._tag === "ELambda") {
+  if ($match[0]._tag === "ELambda") {
     const [{ params, body }] = $match as [
       Extract<[Expr, Ty][0], { _tag: "ELambda" }>,
       [Expr, Ty][1],
     ];
     return inferLambda(ctx, params, body, Some(want) as Option<Ty>, st);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "ETernary") {
+  if ($match[0]._tag === "ETernary") {
     const [{ cond, thenE, elseE }] = $match as [
       Extract<[Expr, Ty][0], { _tag: "ETernary" }>,
       [Expr, Ty][1],
     ];
     return inferTernary(ctx, cond, thenE, elseE, Some(want) as Option<Ty>, st);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "EMatch") {
+  if ($match[0]._tag === "EMatch") {
     const [{ scrutinee, arms }] = $match as [
       Extract<[Expr, Ty][0], { _tag: "EMatch" }>,
       [Expr, Ty][1],
     ];
     return inferMatch(ctx, scrutinee, arms, Some(want) as Option<Ty>, st);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "ELetIn") {
+  if ($match[0]._tag === "ELetIn") {
     return inferLetIn(ctx, e, Some(want) as Option<Ty>, st);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "EDo") {
+  if ($match[0]._tag === "EDo") {
     const [{ exprs }] = $match as [Extract<[Expr, Ty][0], { _tag: "EDo" }>, [Expr, Ty][1]];
     return inferDo(ctx, exprs, Some(want) as Option<Ty>, st);
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "EPipe") {
+  if ($match[0]._tag === "EPipe") {
     const [{ left, right, fast, span: sp }] = $match as [
       Extract<[Expr, Ty][0], { _tag: "EPipe" }>,
       [Expr, Ty][1],
@@ -3620,9 +3565,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
     return inferExprAs(ctx, pipeAsCall(left, right, fast, sp), want, st);
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "EArr" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyCon" &&
     $match[1].name === "Array" &&
     $match[1].args.length === 1
@@ -3639,9 +3582,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
     return inferSeqAs(ctx, "Array", elem, elements, st);
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "EList" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyCon" &&
     $match[1].name === "List" &&
     $match[1].args.length === 1
@@ -3658,9 +3599,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
     return inferSeqAs(ctx, "List", elem, elements, st);
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "ESet" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyCon" &&
     $match[1].name === "Set" &&
     $match[1].args.length === 1
@@ -3677,9 +3616,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
     return inferSeqAs(ctx, "Set", elem, elements, st);
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "EMap" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyCon" &&
     $match[1].name === "Map" &&
     $match[1].args.length === 2
@@ -3698,13 +3635,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
       inferMapEntries(ctx, k, v, entries, true, st),
     );
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ETuple" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyCon" &&
-    $match[1].name === "tuple"
-  ) {
+  if ($match[0]._tag === "ETuple" && $match[1]._tag === "TyCon" && $match[1].name === "tuple") {
     const [{ elements }, { args: wants }] = $match as [
       Extract<[Expr, Ty][0], { _tag: "ETuple" }>,
       Extract<[Expr, Ty][1], { _tag: "TyCon" }>,
@@ -3715,11 +3646,8 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
     );
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "ERecord" &&
-    typeof $match[0].spread === "object" &&
     $match[0].spread._tag === "None" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyRecord"
   ) {
     const [{ fields }] = $match as [
@@ -3743,11 +3671,8 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
     }
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "ERecord" &&
-    typeof $match[0].spread === "object" &&
     $match[0].spread._tag === "Some" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyRecord"
   ) {
     const [
@@ -3775,12 +3700,7 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
       }
     }
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ECall" &&
-    typeof $match[0].origin === "object" &&
-    $match[0].origin._tag === "None"
-  ) {
+  if ($match[0]._tag === "ECall" && $match[0].origin._tag === "None") {
     const [{ fn, args }] = $match as [
       Extract<[Expr, Ty][0], { _tag: "ECall" }> & {
         origin: Extract<Extract<[Expr, Ty][0], { _tag: "ECall" }>["origin"], { _tag: "None" }>;
@@ -3816,7 +3736,7 @@ const inferCtorAs = (
     ([fnT, st1]) =>
       (([params, ret]: [Ty[], Ty]) => {
         const $match = unifyAt(ctx, ret, want, st1, exprSpan(fn));
-        if (typeof $match === "object" && $match._tag === "Ok") {
+        if ($match._tag === "Ok") {
           const { value: st2 } = $match;
           if (length(params) === length(args)) {
             return _Result_map(
@@ -3923,7 +3843,7 @@ const fitsValue = (
   sp: SpanAt,
 ): Result<St, IErr> => {
   const $match = value;
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     const { params, body, span: lamSpan } = $match;
     if (returnsLess(value, expected, st)) {
       return _Result_map(
@@ -3957,12 +3877,7 @@ const fitsReturn = (
     return fitsValue(ctx, body, actual, expected, st, sp);
   } else {
     const $match = _tuple(resolve(actual, st), resolve(expected, st));
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "TyFn" &&
-      typeof $match[1] === "object" &&
-      $match[1]._tag === "TyFn"
-    ) {
+    if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyFn") {
       const [{ from: af, to: at }, { from: ef, to: et }] = $match as [
         Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
         Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
@@ -3985,13 +3900,13 @@ const tieMember = (
   st: St,
 ): Result<[Ty, St], MemberErr> => {
   const $match = written;
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return _Result_mapErr(
       (err: IErr) => ({ err: err, st: st }),
       _Result_map((st1: St) => _tuple(t, st1), unifyAt(ctx, selfT, t, st, span)),
     );
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [annotT, annotSp],
     } = $match as Extract<Option<[Ty, SpanAt]>, { _tag: "Some" }>;
@@ -4028,7 +3943,7 @@ const tieFirst = (
   st: St,
 ): Result<St, IErr> => {
   const $match = _Map_get(name, ctx.env);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: selfSc } = $match;
     if (returnsLess(value, annotT, st)) {
       return unifyAt(ctx, selfSc.ty, annotT, st, span);
@@ -4045,7 +3960,7 @@ const inferMember = (
   st: St,
 ): Result<[Ty, St], MemberErr> => {
   const $match = readMember({ ...ctx, isLocal: true }, name, annot, value, span, st);
-  if (typeof $match === "object" && $match._tag === "Err") {
+  if ($match._tag === "Err") {
     const { error: me } = $match;
     if (!ctx.isLocal) {
       const $match$ = widerCtx(ctx, value, me.err);
@@ -4097,11 +4012,11 @@ const readMember = (
     found: Result<[Ty, St], IErr>,
   ) => {
     const $match = found;
-    if (typeof $match === "object" && $match._tag === "Err") {
+    if ($match._tag === "Err") {
       const { error: e } = $match;
       return Err({ err: e, st: st }) as Result<[Ty, St], MemberErr>;
     }
-    if (typeof $match === "object" && $match._tag === "Ok") {
+    if ($match._tag === "Ok") {
       const {
         value: [t, st1],
       } = $match as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>;
@@ -4125,9 +4040,7 @@ const readMember = (
     throw new Error("non-exhaustive match");
   };
   const read: Result<[Ty, St], MemberErr> = ((_v) =>
-    typeof _v[0] === "object" &&
     _v[0]._tag === "Err" &&
-    typeof _v[1] === "object" &&
     _v[1]._tag === "Some" &&
     (([
       { error: first },
@@ -4162,12 +4075,7 @@ const readMember = (
         )
       : (([done]) => done)(_v))(_tuple(tied(inferExpr$(ctx, value, st0)), written));
   const $match = _tuple(read, written);
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Err" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Err" && $match[1]._tag === "Some") {
     const [
       { error: last },
       {
@@ -4201,11 +4109,11 @@ const inferGroupFrom = (
       case "SLet": {
         const { name, nameSpan, annot, value, doc, span } = $match$;
         const $match$$ = inferMember(ctx, name, annot, value, span, st);
-        if (typeof $match$$ === "object" && $match$$._tag === "Err") {
+        if ($match$$._tag === "Err") {
           const { error: me } = $match$$;
           return inferGroupFrom(ctx, rest, me.st, _Array_append(me.err, errs));
         }
-        if (typeof $match$$ === "object" && $match$$._tag === "Ok") {
+        if ($match$$._tag === "Ok") {
           const {
             value: [pinned, st3],
           } = $match$$ as Extract<Result<[Ty, St], MemberErr>, { _tag: "Ok" }>;

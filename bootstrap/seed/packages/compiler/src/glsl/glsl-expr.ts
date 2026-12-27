@@ -233,7 +233,7 @@ const closureOf = (
   cx: GlslCtx,
 ): GlslValue => {
   const $match = unblocked(body);
-  if (typeof $match === "object" && $match._tag === "ELambda" && $match.params.length >= 1) {
+  if ($match._tag === "ELambda" && $match.params.length >= 1) {
     const { params: more, body: inner } = $match as Extract<Expr, { _tag: "ELambda" }>;
     if (!eq(params, [] as LamParam[])) {
       return closureOf(name, concat(params, more), inner, span, group, cx);
@@ -262,12 +262,7 @@ const topValue = (
     return { v: GlslBuiltin(name, true), st: st };
   } else {
     const $match = _Map_get(name, mod.tops);
-    if (
-      typeof $match === "object" &&
-      $match._tag === "Some" &&
-      typeof $match.value === "object" &&
-      $match.value._tag === "SLet"
-    ) {
+    if ($match._tag === "Some" && $match.value._tag === "SLet") {
       const {
         value: { value },
       } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
@@ -275,12 +270,7 @@ const topValue = (
       };
       return letValue(name, value, topCtx$(cx.mods, mod, name), cx, sp, st);
     }
-    if (
-      typeof $match === "object" &&
-      $match._tag === "Some" &&
-      typeof $match.value === "object" &&
-      $match.value._tag === "SExtern"
-    ) {
+    if ($match._tag === "Some" && $match.value._tag === "SExtern") {
       return bad(`the extern '${name}'`, cx, sp, st);
     }
     return bad(`'${name}'`, cx, sp, st);
@@ -296,14 +286,14 @@ const letValue = (
 ): { v: GlslValue; st: GlslState } => {
   const key: string = `${at.mod.path}#${name}`;
   const $match = _tuple(value, _Map_get(key, st.made));
-  if (typeof $match[0] === "object" && $match[0]._tag === "ELambda") {
+  if ($match[0]._tag === "ELambda") {
     const [{ params, body, span }] = $match as [
       Extract<[Expr, Option<GlslValue>][0], { _tag: "ELambda" }>,
       [Expr, Option<GlslValue>][1],
     ];
     return { v: closureOf(name, params, body, span, [] as GlslMember[], at), st: st };
   }
-  if (typeof $match[1] === "object" && $match[1]._tag === "Some") {
+  if ($match[1]._tag === "Some") {
     const [, { value: v }] = $match as [
       [Expr, Option<GlslValue>][0],
       Extract<[Expr, Option<GlslValue>][1], { _tag: "Some" }>,
@@ -320,11 +310,11 @@ const letValue = (
     };
     const r: { v: GlslValue; st: GlslState } = evalExpr$(value, at, started);
     const made: { v: GlslValue; st: GlslState } = ((_v) =>
-      typeof _v === "object" && _v._tag === "GlslCode"
+      _v._tag === "GlslCode"
         ? eq(r.st.lines, [] as string[]) && reachOf(r.v) === 0
           ? constValue(name, r.v, value, at, r.st)
           : valueFunction(name, value, at, r.st)
-        : typeof _v === "object" && _v._tag === "GlslBad"
+        : _v._tag === "GlslBad"
           ? r
           : eq(r.st.lines, [] as string[])
             ? r
@@ -551,19 +541,14 @@ const callKey = (fn: GlslClosure, args: GlslArg[], inner: GlslCtx): string => {
 };
 const staticError: (v: GlslValue) => Option<string> = (v: GlslValue) => {
   const $match = _tuple(capturedIn(v), v);
-  if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+  if ($match[0]._tag === "Some") {
     const [{ value: name }] = $match as [
       Extract<[Option<string>, GlslValue][0], { _tag: "Some" }>,
       [Option<string>, GlslValue][1],
     ];
     return Some(`a function argument that uses the local name '${name}'`) as Option<string>;
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "None" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "GlslRecord"
-  ) {
+  if ($match[0]._tag === "None" && $match[1]._tag === "GlslRecord") {
     if (readsLocal(v)) {
       return Some(
         "a record of functions or of uniforms that also has a local value",
@@ -694,14 +679,7 @@ const callInPlace = (
     const bound: { st: GlslState; cx: GlslCtx } = reduce(
       _curry(2, (acc: { st: GlslState; cx: GlslCtx }, i: number) => {
         const $match = _tuple(_Array_get(i, fn.params), _Array_get(i, args), _Array_get(i, types));
-        if (
-          typeof $match[0] === "object" &&
-          $match[0]._tag === "Some" &&
-          typeof $match[1] === "object" &&
-          $match[1]._tag === "Some" &&
-          typeof $match[2] === "object" &&
-          $match[2]._tag === "Some"
-        ) {
+        if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
           const [{ value: param }, { value: arg }, { value: t }] = $match as [
             Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][0], { _tag: "Some" }>,
             Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][1], { _tag: "Some" }>,
@@ -794,14 +772,7 @@ const makeCopy = (
     _Array_range(0, length(fn.params)).reduce(
       (acc: { cx: GlslCtx; st: GlslState; params: string[] }, i: number) => {
         const $match = _tuple(_Array_get(i, fn.params), _Array_get(i, args), _Array_get(i, types));
-        if (
-          typeof $match[0] === "object" &&
-          $match[0]._tag === "Some" &&
-          typeof $match[1] === "object" &&
-          $match[1]._tag === "Some" &&
-          typeof $match[2] === "object" &&
-          $match[2]._tag === "Some"
-        ) {
+        if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
           const [{ value: param }, { value: arg }, { value: t }] = $match as [
             Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][0], { _tag: "Some" }>,
             Extract<[Option<LamParam>, Option<GlslArg>, Option<Ty>][1], { _tag: "Some" }>,
@@ -884,12 +855,12 @@ const paramHint: (p: LamParam) => string = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return name;
       }
@@ -899,7 +870,7 @@ const paramHint: (p: LamParam) => string = (p: LamParam) => {
 };
 const paramSpan = (p: LamParam, whole: SpanAt): SpanAt => {
   const $match = p;
-  if (typeof $match === "object" && $match._tag === "LPSpanned" && $match.nameSpans.length >= 1) {
+  if ($match._tag === "LPSpanned" && $match.nameSpans.length >= 1) {
     const {
       nameSpans: [sp],
     } = $match as Extract<LamParam, { _tag: "LPSpanned" }>;
@@ -927,7 +898,7 @@ const bindParam = (
       st = $st;
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner, nameSpans: spans } = $loopMatch;
         const $recur0 = inner;
         const $recur1 = v;
@@ -941,11 +912,11 @@ const bindParam = (
         $st = $recur4;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return { cx: bind(name, v, cx), st: st };
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
+      if ($loopMatch._tag === "LPRecord") {
         const { fields: names } = $loopMatch;
         return reduce(
           _curry(2, (acc: { st: GlslState; cx: GlslCtx }, name: string) => {
@@ -956,11 +927,11 @@ const bindParam = (
           names,
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
+      if ($loopMatch._tag === "LPTuple") {
         const { names } = $loopMatch;
         return { cx: bindBad(names, cx), st: cannotUse("a tuple", cx.mod.path, sp, st) };
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
+      if ($loopMatch._tag === "LPLabeled") {
         return {
           cx: bindBad(paramBinds(p), cx),
           st: cannotUse("a labeled parameter", cx.mod.path, sp, st),
@@ -1033,52 +1004,41 @@ const evalByLines = (e: Expr, cx: GlslCtx, st: GlslState): { v: GlslValue; st: G
 };
 const isPlain = (e: Expr, cx: GlslCtx): boolean => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind") {
+  if ($match._tag === "ELetBind") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "EMatch") {
+  if ($match._tag === "EMatch") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "ELoop") {
+  if ($match._tag === "ELoop") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "ERecur") {
+  if ($match._tag === "ERecur") {
     return false;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ERecord" &&
-    typeof $match.spread === "object" &&
-    $match.spread._tag === "Some"
-  ) {
+  if ($match._tag === "ERecord" && $match.spread._tag === "Some") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { span: sp } = $match;
     if (isStruct(typeAt(cx, sp))) {
       return false;
     }
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "EField" &&
-    typeof $match.target === "object" &&
-    $match.target._tag === "ERef" &&
-    $match.target.name === "Array"
-  ) {
+  if ($match._tag === "EField" && $match.target._tag === "ERef" && $match.target.name === "Array") {
     return isLocal("Array", cx);
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     return isPlain(pipeAsCall(left, right, fast, sp), cx);
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args } = $match;
     return isPlainCallee(fn, cx) && _Array_every((a: Expr) => isPlain(a, cx), args);
   }
@@ -1086,21 +1046,16 @@ const isPlain = (e: Expr, cx: GlslCtx): boolean => {
 };
 const isPlainCallee = (fn: Expr, cx: GlslCtx): boolean => {
   const $match = fn;
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name } = $match;
     return isLocal(name, cx)
       ? _Option_isNone(capturedIn(_Map_getOr(GlslBad as GlslValue, name, cx.env)))
       : true;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "EField" &&
-    typeof $match.target === "object" &&
-    $match.target._tag === "ERef"
-  ) {
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
     const {
       target: { name },
     } = $match as Extract<Expr, { _tag: "EField" }> & {
@@ -1114,15 +1069,15 @@ const isPlainCallee = (fn: Expr, cx: GlslCtx): boolean => {
 };
 const evalExpr$ = (e: Expr, cx: GlslCtx, st: GlslState): { v: GlslValue; st: GlslState } => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ENum") {
+  if ($match._tag === "ENum") {
     const { value: n } = $match;
     return { v: numberCode(n), st: st };
   }
-  if (typeof $match === "object" && $match._tag === "EBool") {
+  if ($match._tag === "EBool") {
     const { value: b } = $match;
     return { v: termCode(b ? "true" : "false", 0), st: st };
   }
-  if (typeof $match === "object" && $match._tag === "ERef" && $match.name === "None") {
+  if ($match._tag === "ERef" && $match.name === "None") {
     const { span: sp } = $match;
     if (!isRedeclared("None", cx)) {
       const type_: { name: string; zero: string; st: GlslState } = glslType(
@@ -1134,43 +1089,33 @@ const evalExpr$ = (e: Expr, cx: GlslCtx, st: GlslState): { v: GlslValue; st: Gls
       return { v: termCode(type_.zero, 0), st: type_.st };
     }
   }
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name, span: sp } = $match;
     return refValue(name, cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     const { params, body, span: sp } = $match;
     return { v: closureOf("lambda", params, body, sp, [] as GlslMember[], cx), st: st };
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args, origin, span: sp } = $match;
     return evalCall(fn, args, origin, cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     return evalExpr$(pipeAsCall(left, right, fast, sp), cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "EField") {
+  if ($match._tag === "EField") {
     const { target, name, optional, span: sp } = $match;
     return evalField(target, name, optional, cx, sp, st);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ERecord" &&
-    typeof $match.spread === "object" &&
-    $match.spread._tag === "None"
-  ) {
+  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
     const { fields, span: sp } = $match as Extract<Expr, { _tag: "ERecord" }> & {
       spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
     };
     return evalRecord(fields, cx, sp, st);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ERecord" &&
-    typeof $match.spread === "object" &&
-    $match.spread._tag === "Some"
-  ) {
+  if ($match._tag === "ERecord" && $match.spread._tag === "Some") {
     const {
       fields,
       spread: { value: base },
@@ -1180,11 +1125,11 @@ const evalExpr$ = (e: Expr, cx: GlslCtx, st: GlslState): { v: GlslValue; st: Gls
     };
     return evalUpdate(fields, base, cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const bound: { body: Expr; cx: GlslCtx; st: GlslState } = bindLet(e, cx, st);
     return evalExpr$(bound.body, { ...bound.cx, hint: cx.hint }, bound.st);
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { cond, thenE: yes, elseE: no } = $match;
     if (isPlain(e, cx)) {
       const c: { st: GlslState; v: GlslValue } = evalCode(cond, cx, st);
@@ -1195,62 +1140,62 @@ const evalExpr$ = (e: Expr, cx: GlslCtx, st: GlslState): { v: GlslValue; st: Gls
       return evalByLines(e, cx, st);
     }
   }
-  if (typeof $match === "object" && $match._tag === "EMatch") {
+  if ($match._tag === "EMatch") {
     return evalByLines(e, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "ELoop") {
+  if ($match._tag === "ELoop") {
     return evalByLines(e, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind" && $match.monad === "Option") {
+  if ($match._tag === "ELetBind" && $match.monad === "Option") {
     return evalByLines(e, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind") {
+  if ($match._tag === "ELetBind") {
     const { monad, span: sp } = $match;
     return bad(`a 'let' on a ${monad}`, cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EDo" && $match.exprs.length === 1) {
+  if ($match._tag === "EDo" && $match.exprs.length === 1) {
     const {
       exprs: [only],
     } = $match as Extract<Expr, { _tag: "EDo" }>;
     return evalExpr$(only, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "EDo") {
+  if ($match._tag === "EDo") {
     const { span: sp } = $match;
     return bad("a block of more than one expression", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "ERecur") {
+  if ($match._tag === "ERecur") {
     const { span: sp } = $match;
     return bad("this 'recur'", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EUnit") {
+  if ($match._tag === "EUnit") {
     const { span: sp } = $match;
     return bad("the value ()", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EStr") {
+  if ($match._tag === "EStr") {
     const { span: sp } = $match;
     return bad("a string", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EInterp") {
+  if ($match._tag === "EInterp") {
     const { span: sp } = $match;
     return bad("a string", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "ETuple") {
+  if ($match._tag === "ETuple") {
     const { span: sp } = $match;
     return bad("a tuple", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EArr") {
+  if ($match._tag === "EArr") {
     const { span: sp } = $match;
     return bad("an array that is not a uniform", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EList") {
+  if ($match._tag === "EList") {
     const { span: sp } = $match;
     return bad("a List", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "ESet") {
+  if ($match._tag === "ESet") {
     const { span: sp } = $match;
     return bad("a Set", cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "EMap") {
+  if ($match._tag === "EMap") {
     const { span: sp } = $match;
     return bad("a Map", cx, sp, st);
   }
@@ -1285,7 +1230,7 @@ const bindLet = (
     );
     return { body: rest, cx: bindGroup(members, cx), st: st };
   }
-  if (typeof $match[1] === "object" && $match[1]._tag === "ELetIn") {
+  if ($match[1]._tag === "ELetIn") {
     const [, { name, value, body }] = $match as [
       [
         [
@@ -1331,13 +1276,13 @@ const evalField = (
   st: GlslState,
 ): { v: GlslValue; st: GlslState } => {
   const $match = target;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name: alias } = $match;
     if (!isLocal(alias, cx) && _Map_has(alias, cx.mod.quals)) {
       return fromModule(name, _Map_getOr("", alias, cx.mod.quals), cx, sp, st);
     }
   }
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name: ns } = $match;
     if (isNamespace(ns, cx)) {
       return builtin(`${ns}.${name}`, cx, sp, st);
@@ -1535,12 +1480,7 @@ const evalCall = (
   st: GlslState,
 ): { v: GlslValue; st: GlslState } => {
   const $match = _tuple(fn, _Option_mapOr([] as string[], _Str_split(" "), origin));
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ERef" &&
-    $match[1].length === 1 &&
-    $match[1][0] === "swizzle"
-  ) {
+  if ($match[0]._tag === "ERef" && $match[1].length === 1 && $match[1][0] === "swizzle") {
     const [{ name }] = $match as [
       Extract<[Expr, string[]][0], { _tag: "ERef" }>,
       [Expr, string[]][1],
@@ -1562,12 +1502,7 @@ const evalCall = (
     }
     throw new Error("non-exhaustive match");
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ERef" &&
-    $match[1].length >= 1 &&
-    $match[1][0] === "op"
-  ) {
+  if ($match[0]._tag === "ERef" && $match[1].length >= 1 && $match[1][0] === "op") {
     const [{ name: op }] = $match as [
       Extract<[Expr, string[]][0], { _tag: "ERef" }>,
       [Expr, string[]][1],
@@ -1577,13 +1512,7 @@ const evalCall = (
   if ($match[1].length === 1 && $match[1][0] === "shader") {
     return bad("another shader", cx, sp, st);
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ECall" &&
-    typeof $match[0].origin === "object" &&
-    $match[0].origin._tag === "None" &&
-    $match[1].length === 0
-  ) {
+  if ($match[0]._tag === "ECall" && $match[0].origin._tag === "None" && $match[1].length === 0) {
     const [{ fn: inner, args: first }] = $match as [
       Extract<[Expr, string[]][0], { _tag: "ECall" }> & {
         origin: Extract<
@@ -1766,12 +1695,9 @@ const evalOp = (
   if (
     $match[0] === "not" &&
     $match[1].length === 1 &&
-    typeof $match[1][0] === "object" &&
     $match[1][0]._tag === "ECall" &&
-    typeof $match[1][0].fn === "object" &&
     $match[1][0].fn._tag === "ERef" &&
     $match[1][0].fn.name === "eq" &&
-    typeof $match[1][0].origin === "object" &&
     $match[1][0].origin._tag === "Some" &&
     $match[1][0].origin.value === "op"
   ) {
@@ -1895,28 +1821,25 @@ const finish = (v: GlslValue, sink: GlslSink, st: GlslState): GlslState => {
 };
 const evalInto = (e: Expr, sink: GlslSink, cx: GlslCtx, st: GlslState): GlslState => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "EDo" && $match.exprs.length === 1) {
+  if ($match._tag === "EDo" && $match.exprs.length === 1) {
     const {
       exprs: [only],
     } = $match as Extract<Expr, { _tag: "EDo" }>;
     return evalInto(only, sink, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     return evalInto(pipeAsCall(left, right, fast, sp), sink, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const bound: { body: Expr; cx: GlslCtx; st: GlslState } = bindLet(e, cx, st);
     return evalInto(bound.body, sink, { ...bound.cx, hint: cx.hint }, bound.st);
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ELambda" &&
     $match.fn.params.length === 1 &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "None"
   ) {
     const {
@@ -1934,7 +1857,7 @@ const evalInto = (e: Expr, sink: GlslSink, cx: GlslCtx, st: GlslState): GlslStat
     const bound: { cx: GlslCtx; st: GlslState } = bindParam(param, r.v, sp, cx, r.st);
     return evalInto(body, sink, bound.cx, bound.st);
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { cond, thenE: yes, elseE: no } = $match;
     if (!isPlain(e, cx)) {
       const c: { st: GlslState; v: GlslValue } = evalCode(cond, cx, st);
@@ -1943,7 +1866,7 @@ const evalInto = (e: Expr, sink: GlslSink, cx: GlslCtx, st: GlslState): GlslStat
       return addLines(ifLines(textOf(c.v), y.lines, n.lines), closeBlock(c.st, n));
     }
   }
-  if (typeof $match === "object" && $match._tag === "EMatch") {
+  if ($match._tag === "EMatch") {
     const { scrutinee, arms } = $match;
     const hint: string = _Option_unwrapOr(
       "subject",
@@ -1958,7 +1881,7 @@ const evalInto = (e: Expr, sink: GlslSink, cx: GlslCtx, st: GlslState): GlslStat
     );
     return evalArms(arms, code.v, sink, cx, code.st);
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind" && $match.monad === "Option") {
+  if ($match._tag === "ELetBind" && $match.monad === "Option") {
     const { param, value, body, span: sp } = $match;
     const r: { v: GlslValue; st: GlslState } = evalKept(value, paramHint(param), cx, st);
     const type_: { name: string; zero: string; st: GlslState } = glslType(
@@ -1981,11 +1904,11 @@ const evalInto = (e: Expr, sink: GlslSink, cx: GlslCtx, st: GlslState): GlslStat
       closeBlock(type_.st, some),
     );
   }
-  if (typeof $match === "object" && $match._tag === "ELoop") {
+  if ($match._tag === "ELoop") {
     const { params, body, span: sp } = $match;
     return evalLoop(params, body, sink, cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "ERecur") {
+  if ($match._tag === "ERecur") {
     const { args } = $match;
     return evalRecur(args, cx, st);
   }
@@ -2015,18 +1938,13 @@ const recursOf: (e: Expr) => Expr[][] = (e: Expr) => {
 const addsOne = (name: string, e: Expr): boolean => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "add" &&
     $match.args.length === 2 &&
-    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "ERef" &&
-    typeof $match.args[1] === "object" &&
     $match.args[1]._tag === "ENum" &&
     $match.args[1].value === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -2047,13 +1965,10 @@ const addsOne = (name: string, e: Expr): boolean => {
 const endIn = (name: string, cond: Expr): Option<number> => {
   const $match = cond;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "or" &&
     $match.args.length === 2 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -2078,16 +1993,11 @@ const endIn = (name: string, cond: Expr): Option<number> => {
     }
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.args.length === 2 &&
-    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "ERef" &&
-    typeof $match.args[1] === "object" &&
     $match.args[1]._tag === "ENum" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -2114,21 +2024,17 @@ const endIn = (name: string, cond: Expr): Option<number> => {
 };
 const endOf = (name: string, body: Expr, cx: GlslCtx, st: GlslState): Option<number> => {
   const $match = unblocked(body);
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { cond, thenE: done } = $match;
     if (!hasRecur(done)) {
       return endIn(name, cond);
     }
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "EMatch" &&
-    typeof $match.scrutinee === "object" &&
     $match.scrutinee._tag === "ECall" &&
     $match.scrutinee.args.length === 2 &&
-    typeof $match.scrutinee.args[0] === "object" &&
     $match.scrutinee.args[0]._tag === "ERef" &&
-    typeof $match.scrutinee.origin === "object" &&
     $match.scrutinee.origin._tag === "None"
   ) {
     const {
@@ -2161,11 +2067,9 @@ const endOf = (name: string, body: Expr, cx: GlslCtx, st: GlslState): Option<num
     if (n === name && _Array_every((a: MatchArm) => isSome(a.pattern) || !hasRecur(a.body), arms)) {
       const $match$ = _tuple(evalExpr$(fn, cx, st).v, evalExpr$(items, cx, st).v);
       if (
-        typeof $match$[0] === "object" &&
         $match$[0]._tag === "GlslBuiltin" &&
         $match$[0].name === "Array.get" &&
         $match$[0].gpu === false &&
-        typeof $match$[1] === "object" &&
         $match$[1]._tag === "GlslArray"
       ) {
         const [, { size }] = $match$ as [
@@ -2181,7 +2085,7 @@ const endOf = (name: string, body: Expr, cx: GlslCtx, st: GlslState): Option<num
 };
 const isSome: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
-  if (typeof $match === "object" && $match._tag === "PCtor" && $match.ctor === "Some") {
+  if ($match._tag === "PCtor" && $match.ctor === "Some") {
     return true;
   }
   return false;
@@ -2201,7 +2105,7 @@ const counterOf = (
       _Array_mapIndexed(
         _curry(2, (p: LoopParam, i: number) => {
           const $match = p.init;
-          if (typeof $match === "object" && $match._tag === "ENum") {
+          if ($match._tag === "ENum") {
             const { value: start } = $match;
             if (
               isCount(start) &&
@@ -2244,7 +2148,7 @@ const evalLoop = (
         p: LoopParam,
       ) => {
         const $match = counter;
-        if (typeof $match === "object" && $match._tag === "Some") {
+        if ($match._tag === "Some") {
           const { value: c } = $match;
           if (c.name === p.name) {
             const count: { name: string; st: GlslState } = newLocal("count", acc.st);
@@ -2317,14 +2221,7 @@ const evalRecur = (args: Expr[], cx: GlslCtx, st: GlslState): GlslState => {
   const writes: { name: string; v: GlslValue; sp: SpanAt }[] = _Array_flatMap(
     (i: number) => {
       const $match = _tuple(_Array_get(i, cx.loopVars), _Array_get(i, args), _Array_get(i, r.vs));
-      if (
-        typeof $match[0] === "object" &&
-        $match[0]._tag === "Some" &&
-        typeof $match[1] === "object" &&
-        $match[1]._tag === "Some" &&
-        typeof $match[2] === "object" &&
-        $match[2]._tag === "Some"
-      ) {
+      if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
         const [{ value: name }, { value: arg }, { value: v }] = $match as [
           Extract<[Option<string>, Option<Expr>, Option<GlslValue>][0], { _tag: "Some" }>,
           Extract<[Option<string>, Option<Expr>, Option<GlslValue>][1], { _tag: "Some" }>,
@@ -2384,7 +2281,7 @@ const evalArms = (
     );
     const guard: { conds: GlslValue[]; st: GlslState } = evalGuard(arm.guard, t.conds, t.cx, t.st);
     const $match$ = allOf(guard.conds);
-    if (typeof $match$ === "object" && $match$._tag === "Some") {
+    if ($match$._tag === "Some") {
       const { value: cond } = $match$;
       if (!eq(rest, [] as MatchArm[])) {
         const yes: GlslState = evalInto(arm.body, sink, t.cx, openBlock(guard.st));
@@ -2403,15 +2300,10 @@ const evalGuard = (
   st: GlslState,
 ): { conds: GlslValue[]; st: GlslState } => {
   const $match = _tuple(guard, allOf(conds));
-  if (typeof $match[0] === "object" && $match[0]._tag === "None") {
+  if ($match[0]._tag === "None") {
     return { conds: conds, st: st };
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: g }, { value: fits }] = $match as [
       Extract<[Option<Expr>, Option<GlslValue>][0], { _tag: "Some" }>,
       Extract<[Option<Expr>, Option<GlslValue>][1], { _tag: "Some" }>,
@@ -2434,7 +2326,7 @@ const evalGuard = (
       };
     }
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+  if ($match[0]._tag === "Some") {
     const [{ value: g }] = $match as [
       Extract<[Option<Expr>, Option<GlslValue>][0], { _tag: "Some" }>,
       [Option<Expr>, Option<GlslValue>][1],
@@ -2451,31 +2343,29 @@ const matchPattern = (
   st: GlslState,
 ): { conds: GlslValue[]; cx: GlslCtx; st: GlslState } => {
   const $match = p;
-  if (typeof $match === "object" && $match._tag === "PWild") {
+  if ($match._tag === "PWild") {
     return { conds: [] as GlslValue[], cx: cx, st: st };
   }
-  if (typeof $match === "object" && $match._tag === "PBind") {
+  if ($match._tag === "PBind") {
     const { name } = $match;
     return { conds: [] as GlslValue[], cx: bind(name, v, cx), st: st };
   }
-  if (typeof $match === "object" && $match._tag === "PAs") {
+  if ($match._tag === "PAs") {
     const { pat: inner, name } = $match;
     return matchPattern(inner, v, bind(name, v, cx), st);
   }
-  if (typeof $match === "object" && $match._tag === "PLit") {
+  if ($match._tag === "PLit") {
     const { value: n } = $match;
     return { conds: [opCode("eq", [v, numberCode(n)])], cx: cx, st: st };
   }
-  if (typeof $match === "object" && $match._tag === "PBool") {
+  if ($match._tag === "PBool") {
     const { value: want } = $match;
     return { conds: [want ? v : opCode("not", [v])], cx: cx, st: st };
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "PCtor" &&
     $match.ctor === "None" &&
     $match.args.length === 0 &&
-    typeof $match.ns === "object" &&
     $match.ns._tag === "None"
   ) {
     if (!isRedeclared("None", cx)) {
@@ -2483,11 +2373,9 @@ const matchPattern = (
     }
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "PCtor" &&
     $match.ctor === "Some" &&
     $match.args.length === 1 &&
-    typeof $match.ns === "object" &&
     $match.ns._tag === "None"
   ) {
     const {
@@ -2505,7 +2393,7 @@ const matchPattern = (
       return { ...r, conds: [fieldCode(v, "some"), ...r.conds] };
     }
   }
-  if (typeof $match === "object" && $match._tag === "PRecord") {
+  if ($match._tag === "PRecord") {
     const { fields } = $match;
     return fields.reduce(
       (acc: { cx: GlslCtx; st: GlslState; conds: GlslValue[] }, f: PatField) => {
@@ -2520,21 +2408,21 @@ const matchPattern = (
       { conds: [] as GlslValue[], cx: cx, st: st },
     );
   }
-  if (typeof $match === "object" && $match._tag === "POr") {
+  if ($match._tag === "POr") {
     const { alts, span: sp } = $match;
     return matchAny(alts, v, cx, sp, st);
   }
-  if (typeof $match === "object" && $match._tag === "PCtor") {
+  if ($match._tag === "PCtor") {
     const { ctor: name } = $match;
     return noPattern(`the variant '${name}'`, p, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "PStr") {
+  if ($match._tag === "PStr") {
     return noPattern("a string", p, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "PUnit") {
+  if ($match._tag === "PUnit") {
     return noPattern("the value ()", p, cx, st);
   }
-  if (typeof $match === "object" && $match._tag === "PTuple") {
+  if ($match._tag === "PTuple") {
     return noPattern("a tuple", p, cx, st);
   }
   return noPattern("a pattern of an array or a List", p, cx, st);
@@ -2578,7 +2466,7 @@ const matchAny = (
       patBinds(first),
     );
     const $match$ = _tuple(allOf(a.conds), allOf(b.conds), moved);
-    if (typeof $match$[2] === "object" && $match$[2]._tag === "Some") {
+    if ($match$[2]._tag === "Some") {
       const [, , { value: name }] = $match$ as [
         [Option<GlslValue>, Option<GlslValue>, Option<string>][0],
         [Option<GlslValue>, Option<GlslValue>, Option<string>][1],
@@ -2591,12 +2479,7 @@ const matchAny = (
         b.st,
       );
     }
-    if (
-      typeof $match$[0] === "object" &&
-      $match$[0]._tag === "Some" &&
-      typeof $match$[1] === "object" &&
-      $match$[1]._tag === "Some"
-    ) {
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
       const [{ value: ca }, { value: cb }] = $match$ as [
         Extract<[Option<GlslValue>, Option<GlslValue>, Option<string>][0], { _tag: "Some" }>,
         Extract<[Option<GlslValue>, Option<GlslValue>, Option<string>][1], { _tag: "Some" }>,

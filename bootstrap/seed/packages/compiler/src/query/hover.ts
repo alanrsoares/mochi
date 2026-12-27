@@ -49,43 +49,43 @@ const hinted = (code: string, doc: string): Option<Hover> =>
   Some({ code: code, doc: Some(doc) as Option<string> }) as Option<Hover>;
 const tokenHint: (tok: Tok) => Option<Hover> = (tok: Tok) => {
   const $match = tok;
-  if (typeof $match === "object" && $match._tag === "TLet") {
+  if ($match._tag === "TLet") {
     return hinted("let binding", "Declares a value binding.");
   }
-  if (typeof $match === "object" && $match._tag === "TExtern") {
+  if ($match._tag === "TExtern") {
     return hinted("extern binding", "Declares a typed host binding.");
   }
-  if (typeof $match === "object" && $match._tag === "TImport") {
+  if ($match._tag === "TImport") {
     return hinted("import", "Brings exports from another Mochi module into scope.");
   }
-  if (typeof $match === "object" && $match._tag === "TExport") {
+  if ($match._tag === "TExport") {
     return hinted("export", "Makes a declaration available to importing modules.");
   }
-  if (typeof $match === "object" && $match._tag === "TLoop") {
+  if ($match._tag === "TLoop") {
     return hinted("loop", "Starts a tail-recursive loop expression.");
   }
-  if (typeof $match === "object" && $match._tag === "TRecur") {
+  if ($match._tag === "TRecur") {
     return hinted("recur", "Continues the nearest loop with replacement values.");
   }
-  if (typeof $match === "object" && $match._tag === "TDo") {
+  if ($match._tag === "TDo") {
     return hinted("do", "Sequences expressions and returns the last result.");
   }
-  if (typeof $match === "object" && $match._tag === "TPipe") {
+  if ($match._tag === "TPipe") {
     return hinted("|>", "Pipes the left value into the function on the right.");
   }
-  if (typeof $match === "object" && $match._tag === "TConcat") {
+  if ($match._tag === "TConcat") {
     return hinted("++", "Concatenates strings.");
   }
-  if (typeof $match === "object" && $match._tag === "TSpread") {
+  if ($match._tag === "TSpread") {
     return hinted("...", "Splices a collection into a collection literal or pattern.");
   }
-  if (typeof $match === "object" && $match._tag === "TAt") {
+  if ($match._tag === "TAt") {
     return hinted("@{…}", "A lazy List literal or pattern.");
   }
-  if (typeof $match === "object" && $match._tag === "THash") {
+  if ($match._tag === "THash") {
     return hinted("#{…}", "A Set literal, or a Map literal when entries use `:`.");
   }
-  if (typeof $match === "object" && $match._tag === "TStr" && $match.value === "use open") {
+  if ($match._tag === "TStr" && $match.value === "use open") {
     return hinted('"use open"', "Permits unresolved names as host globals in this module.");
   }
   return None as Option<Hover>;
@@ -141,7 +141,7 @@ const inType: (t: TypeExpr) => Candidate[] = (t: TypeExpr) =>
   _Array_prepend(
     { span: typeSpan(t), text: () => undocumented(renderHoverTypeExpr(t, "type ")) },
     ((_v) =>
-      typeof _v === "object" && _v._tag === "TyFields"
+      _v._tag === "TyFields"
         ? (({ fields }) => _Array_flatMap(inAliasField, fields))(_v)
         : _Array_flatMap(inType, typeChildren(t)))(t),
   );
@@ -161,12 +161,7 @@ const inCtor$ = (owner: string, params: string[], c: Ctor): Candidate[] =>
 const inCtor: _Curry<[owner: string, params: string[], c: Ctor], Candidate[]> = _curry(3, inCtor$);
 const inStmt: (s: Stmt) => Candidate[] = (s: Stmt) => {
   const $match = s;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "SLet" &&
-    typeof $match.annot === "object" &&
-    $match.annot._tag === "Some"
-  ) {
+  if ($match._tag === "SLet" && $match.annot._tag === "Some") {
     const {
       annot: { value: annot },
     } = $match as Extract<Stmt, { _tag: "SLet" }> & {
@@ -174,7 +169,7 @@ const inStmt: (s: Stmt) => Candidate[] = (s: Stmt) => {
     };
     return inType(annot);
   }
-  if (typeof $match === "object" && $match._tag === "SExtern") {
+  if ($match._tag === "SExtern") {
     const { name, nameSpan, typeExpr, module: from, imported, doc } = $match;
     return _Array_append(
       {
@@ -191,7 +186,7 @@ const inStmt: (s: Stmt) => Candidate[] = (s: Stmt) => {
       inType(typeExpr),
     );
   }
-  if (typeof $match === "object" && $match._tag === "SType") {
+  if ($match._tag === "SType") {
     const { name, nameSpan, params, ctors, alias, aliasType, doc, span } = $match;
     const decl: () => Hover = () => ({ code: renderHoverTypeDecl(s), doc: doc });
     const fields: Candidate[] = _Option_match(

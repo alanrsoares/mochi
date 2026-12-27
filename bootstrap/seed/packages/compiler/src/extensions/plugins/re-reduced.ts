@@ -62,7 +62,7 @@ const fieldOf = (row: Row, label: string): Option<Ty> => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label: l, fieldType: t, rest } = $loopMatch;
         if (l === label) {
           return Some(t) as Option<Ty>;
@@ -116,11 +116,8 @@ const rowOf: (fields: [string, Ty][]) => Row = (fields: [string, Ty][]) => {
 const resultRow: (t: Option<Ty>) => Row = (t: Option<Ty>) => {
   const $match = t;
   if (
-    typeof $match === "object" &&
     $match._tag === "Some" &&
-    typeof $match.value === "object" &&
     $match.value._tag === "TyFn" &&
-    typeof $match.value.to === "object" &&
     $match.value.to._tag === "TyRecord"
   ) {
     const {
@@ -143,12 +140,12 @@ const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return Some(name) as Option<string>;
       }
@@ -158,7 +155,7 @@ const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
 };
 const builderOf: (e: Expr) => Option<[string, Expr]> = (e: Expr) => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ELambda" && $match.params.length === 1) {
+  if ($match._tag === "ELambda" && $match.params.length === 1) {
     const {
       params: [p],
       body,
@@ -196,11 +193,8 @@ const allOf: <A, B>(f: (a: A) => Option<B>, items: A[]) => Option<B[]> = _curry(
 const actionSites: (e: Expr) => Option<[string, Expr][]> = (e: Expr) => {
   const $match = builderOf(e);
   if (
-    typeof $match === "object" &&
     $match._tag === "Some" &&
-    typeof $match.value[1] === "object" &&
     $match.value[1]._tag === "ERecord" &&
-    typeof $match.value[1].spread === "object" &&
     $match.value[1].spread._tag === "None"
   ) {
     const {
@@ -224,13 +218,7 @@ const actionSites: (e: Expr) => Option<[string, Expr][]> = (e: Expr) => {
     };
     return allOf((f: Field) => {
       const $match$ = f.value;
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "ECall" &&
-        typeof $match$.fn === "object" &&
-        $match$.fn._tag === "ERef" &&
-        $match$.args.length === 1
-      ) {
+      if ($match$._tag === "ECall" && $match$.fn._tag === "ERef" && $match$.args.length === 1) {
         const {
           fn: { name: callee },
           args: [reducer],
@@ -248,14 +236,7 @@ const actionSites: (e: Expr) => Option<[string, Expr][]> = (e: Expr) => {
 };
 const reactionSite = (fx: string, e: Expr): Option<[Option<string>, Expr[]]> => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "EField" &&
-    typeof $match.fn.target === "object" &&
-    $match.fn.target._tag === "ERef"
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "EField" && $match.fn.target._tag === "ERef") {
     const {
       fn: {
         target: { name: target },
@@ -274,12 +255,7 @@ const reactionSite = (fx: string, e: Expr): Option<[Option<string>, Expr[]]> => 
       ? (Some(_tuple(Some(method) as Option<string>, args)) as Option<[Option<string>, Expr[]]>)
       : (None as Option<[Option<string>, Expr[]]>);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef"
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
     const {
       fn: { name: callee },
       args,
@@ -294,15 +270,10 @@ const reactionSite = (fx: string, e: Expr): Option<[Option<string>, Expr[]]> => 
 };
 const reactionSites: (e: Expr) => Option<[Option<string>, Expr[]][]> = (e: Expr) => {
   const $match = builderOf(e);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return None as Option<[Option<string>, Expr[]][]>;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value[1] === "object" &&
-    $match.value[1]._tag === "EArr"
-  ) {
+  if ($match._tag === "Some" && $match.value[1]._tag === "EArr") {
     const {
       value: [fx, { elements }],
     } = $match as Extract<Option<[string, Expr]>, { _tag: "Some" }> & {
@@ -327,7 +298,7 @@ const reactionSites: (e: Expr) => Option<[Option<string>, Expr[]][]> = (e: Expr)
       }
     }, elements);
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [fx, body],
     } = $match as Extract<Option<[string, Expr]>, { _tag: "Some" }>;
@@ -337,12 +308,7 @@ const reactionSites: (e: Expr) => Option<[Option<string>, Expr[]][]> = (e: Expr)
 };
 const payloadOf: (reducer: Ty) => Option<Ty> = (reducer: Ty) => {
   const $match = reducer;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyFn" &&
-    typeof $match.to === "object" &&
-    $match.to._tag === "TyFn"
-  ) {
+  if ($match._tag === "TyFn" && $match.to._tag === "TyFn") {
     const {
       to: { from: payload },
     } = $match as Extract<Ty, { _tag: "TyFn" }> & {
@@ -354,12 +320,7 @@ const payloadOf: (reducer: Ty) => Option<Ty> = (reducer: Ty) => {
 };
 const patchOf: (reducer: Ty) => Option<Ty> = (reducer: Ty) => {
   const $match = reducer;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyFn" &&
-    typeof $match.to === "object" &&
-    $match.to._tag === "TyFn"
-  ) {
+  if ($match._tag === "TyFn" && $match.to._tag === "TyFn") {
     const {
       to: { to: patch },
     } = $match as Extract<Ty, { _tag: "TyFn" }> & {
@@ -367,7 +328,7 @@ const patchOf: (reducer: Ty) => Option<Ty> = (reducer: Ty) => {
     };
     return Some(patch) as Option<Ty>;
   }
-  if (typeof $match === "object" && $match._tag === "TyFn") {
+  if ($match._tag === "TyFn") {
     const { to: patch } = $match;
     return Some(patch) as Option<Ty>;
   }
@@ -406,12 +367,7 @@ const openRecord: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = 
 const signalsOf: <A>(state: Option<Ty>, st: { next: number } & A) => [Ty, { next: number } & A] =
   _curry(2, <A>(state: Option<Ty>, st: { next: number } & A) => {
     const $match = state;
-    if (
-      typeof $match === "object" &&
-      $match._tag === "Some" &&
-      typeof $match.value === "object" &&
-      $match.value._tag === "TyRecord"
-    ) {
+    if ($match._tag === "Some" && $match.value._tag === "TyRecord") {
       const {
         value: { row },
       } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
@@ -603,11 +559,8 @@ const inferReducer: <A, B, C>(
               _Result_flatMap(
                 (st4: St) => Ok(_tuple(zonk(t, st4), st4)) as Result<[Ty, St], IErr>,
                 ((_v) =>
-                  typeof _v[0] === "object" &&
                   _v[0]._tag === "Some" &&
-                  typeof _v[0].value === "object" &&
                   _v[0].value._tag === "TyRecord" &&
-                  typeof _v[1] === "object" &&
                   _v[1]._tag === "TyRecord"
                     ? (([
                         {
@@ -681,7 +634,7 @@ const payloadFor: <A>(
   3,
   <A>(name: Expr, reducers: Row, st: { next: number } & A) => {
     const known: Option<Ty> = ((_v) =>
-      typeof _v === "object" && _v._tag === "EStr"
+      _v._tag === "EStr"
         ? (({ value: label }) => _Option_flatMap(payloadOf, fieldOf(reducers, label)))(_v)
         : (None as Option<Ty>))(name);
     const $match = known;
@@ -702,16 +655,12 @@ const payloadFor: <A>(
 const readsOf = (ctx: string, e: Expr): Expr => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "EField" &&
-    typeof $match.fn.target === "object" &&
     $match.fn.target._tag === "ERef" &&
     $match.fn.name === "get" &&
     $match.fn.optional === false &&
     $match.args.length === 1 &&
-    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "EStr"
   ) {
     const {
@@ -793,12 +742,7 @@ const inferReaction: <A, B, C, D>(
     st: { next: number } & C,
   ) => {
     const $match = site;
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "Some" &&
-      $match[0].value === "onAction" &&
-      $match[1].length >= 2
-    ) {
+    if ($match[0]._tag === "Some" && $match[0].value === "onAction" && $match[1].length >= 2) {
       const [, [name, run]] = $match as [
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
@@ -812,12 +756,7 @@ const inferReaction: <A, B, C, D>(
         expect(api, name, tString, st),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "Some" &&
-      $match[0].value === "onChange" &&
-      $match[1].length >= 2
-    ) {
+    if ($match[0]._tag === "Some" && $match[0].value === "onChange" && $match[1].length >= 2) {
       const [, [select, run]] = $match as [
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
@@ -829,12 +768,7 @@ const inferReaction: <A, B, C, D>(
         expect(api, select, tArrow(signals, watched), st1),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "Some" &&
-      $match[0].value === "onEnter" &&
-      $match[1].length >= 2
-    ) {
+    if ($match[0]._tag === "Some" && $match[0].value === "onEnter" && $match[1].length >= 2) {
       const [, [pred, run]] = $match as [
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
@@ -844,12 +778,7 @@ const inferReaction: <A, B, C, D>(
         expect(api, pred, tArrow(signals, tBool), st),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "Some" &&
-      $match[0].value === "onMount" &&
-      $match[1].length >= 1
-    ) {
+    if ($match[0]._tag === "Some" && $match[0].value === "onMount" && $match[1].length >= 1) {
       const [, [run]] = $match as [
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
@@ -1046,7 +975,7 @@ const inferEffects: <A, B, C>(
                     ),
                   ) as Result<[[string, Ty][], St], B>)(freshVar(st2)),
               ((_v) =>
-                typeof _v === "object" && _v._tag === "TyVar"
+                _v._tag === "TyVar"
                   ? api.unify(own, tUnit, st1, { start: 0, end: 0 })
                   : (Ok(st1) as Result<St, B>))(zonk(own, st1)),
             ),
@@ -1126,12 +1055,7 @@ const literalConfig: (config: Expr) => Option<[Field[], Expr, [string, Expr][]]>
   config: Expr,
 ) => {
   const $match = config;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ERecord" &&
-    typeof $match.spread === "object" &&
-    $match.spread._tag === "None"
-  ) {
+  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
     const { fields } = $match as Extract<Expr, { _tag: "ERecord" }> & {
       spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
     };
@@ -1139,12 +1063,7 @@ const literalConfig: (config: Expr) => Option<[Field[], Expr, [string, Expr][]]>
       exprNamed(fields, "state"),
       _Option_flatMap(actionSites, exprNamed(fields, "actions")),
     );
-    if (
-      typeof $match$[0] === "object" &&
-      $match$[0]._tag === "Some" &&
-      typeof $match$[1] === "object" &&
-      $match$[1]._tag === "Some"
-    ) {
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
       const [{ value: state }, { value: sites }] = $match$ as [
         Extract<[Option<Expr>, Option<[string, Expr][]>][0], { _tag: "Some" }>,
         Extract<[Option<Expr>, Option<[string, Expr][]>][1], { _tag: "Some" }>,
@@ -1175,20 +1094,20 @@ const inferConfigArg: <A>(
     st: St,
   ) => {
     const $match = literalConfig(config);
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: [fields, state, sites],
       } = $match as Extract<Option<[Field[], Expr, [string, Expr][]]>, { _tag: "Some" }>;
       return inferConfig(api, fields, state, sites, st);
     }
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return _Result_flatMap(
         ([t, st1]) =>
           Ok(
             ((_v) =>
-              typeof _v === "object" && _v._tag === "TyRecord"
-                ? (({ row }) => _tuple(row, st1))(_v)
-                : freshRowVar(st1))(zonk(t, st1)),
+              _v._tag === "TyRecord" ? (({ row }) => _tuple(row, st1))(_v) : freshRowVar(st1))(
+              zonk(t, st1),
+            ),
           ) as Result<[Row, St], IErr>,
         api.inferExpr(config, st),
       );
@@ -1240,15 +1159,11 @@ const ownIntent: (def: Ty) => Option<Ty> = (def: Ty) => {
       const { row } = $match;
       const $match$ = fieldOf(row, "effects");
       if (
-        typeof $match$ === "object" &&
         $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
         $match$.value._tag === "TyFn" &&
-        typeof $match$.value.to === "object" &&
         $match$.value.to._tag === "TyCon" &&
         $match$.value.to.name === "Array" &&
         $match$.value.to.args.length === 1 &&
-        typeof $match$.value.to.args[0] === "object" &&
         $match$.value.to.args[0]._tag === "TyCon" &&
         $match$.value.to.args[0].name === "Reaction" &&
         $match$.value.to.args[0].args.length === 1
@@ -1292,11 +1207,7 @@ const ownIntent: (def: Ty) => Option<Ty> = (def: Ty) => {
 };
 const isDefault: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ERef" &&
-    $match.name === "defaultInterpreters"
-  ) {
+  if ($match._tag === "ERef" && $match.name === "defaultInterpreters") {
     return true;
   }
   return false;
@@ -1320,9 +1231,7 @@ const checkInterpreters: <A, B>(
   ) => {
     const $match = _tuple(ownIntent(def), t);
     if (
-      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
-      typeof $match[1] === "object" &&
       $match[1]._tag === "TyCon" &&
       $match[1].name === "Interpreters" &&
       $match[1].args.length === 1
@@ -1338,7 +1247,7 @@ const checkInterpreters: <A, B>(
       ];
       return api.passTo(own, run, st, exprSpan(value));
     }
-    if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+    if ($match[0]._tag === "Some") {
       const [{ value: own }] = $match as [
         Extract<[Option<Ty>, Ty][0], { _tag: "Some" }>,
         [Option<Ty>, Ty][1],
@@ -1387,17 +1296,10 @@ const checkOptions: <A, B>(
           _Result_flatMap(
             (st2: St) => checkOptions(api, def, rest, isTest, st2),
             ((_v) =>
-              _v[0] === "init" &&
-              typeof _v[1] === "object" &&
-              _v[1]._tag === "TyRecord" &&
-              typeof _v[2] === "object" &&
-              _v[2]._tag === "TyRecord"
+              _v[0] === "init" && _v[1]._tag === "TyRecord" && _v[2]._tag === "TyRecord"
                 ? (([, { row }, { row: init }]) =>
                     ((_v) =>
-                      typeof _v === "object" &&
-                      _v._tag === "Some" &&
-                      typeof _v.value === "object" &&
-                      _v.value._tag === "TyRecord"
+                      _v._tag === "Some" && _v.value._tag === "TyRecord"
                         ? (({ value: { row: state } }) =>
                             unifyPatch(
                               api,
@@ -1460,11 +1362,7 @@ const inferStore: <A>(
             (st2: St) =>
               Ok(_tuple(defT, storeOf(zonk(defT, st2), st2))) as Result<[Ty, [Ty, St]], IErr>,
             ((_v) =>
-              _v.length === 1 &&
-              typeof _v[0] === "object" &&
-              _v[0]._tag === "ERecord" &&
-              typeof _v[0].spread === "object" &&
-              _v[0].spread._tag === "None"
+              _v.length === 1 && _v[0]._tag === "ERecord" && _v[0].spread._tag === "None"
                 ? (([{ fields }]) => checkOptions(api, defT, fields, isTest, st1))(
                     _v as [
                       Extract<Expr[][number], { _tag: "ERecord" }> & {
@@ -1524,7 +1422,7 @@ const inferTestStore: <A>(
         (([store, st1]: [Ty, St]) =>
           Ok(
             ((_v) =>
-              typeof _v === "object" && _v._tag === "TyRecord"
+              _v._tag === "TyRecord"
                 ? (({ row }) =>
                     _tuple(
                       tRecord(
@@ -1548,11 +1446,8 @@ const stateOf: (t: Ty) => Option<[Row, Row]> = (t: Ty) => {
       const { row } = $match;
       const $match$ = fieldOf(row, "getState");
       if (
-        typeof $match$ === "object" &&
         $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
         $match$.value._tag === "TyFn" &&
-        typeof $match$.value.to === "object" &&
         $match$.value.to._tag === "TyRecord"
       ) {
         const {
@@ -1637,12 +1532,7 @@ const inferGet: <A, B, C, D>(
 );
 const actionNameOf: (row: Row) => Ty = (row: Row) => {
   const $match = fieldOf(row, "actions");
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "TyRecord"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "TyRecord") {
     const {
       value: { row: actions },
     } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
@@ -1699,11 +1589,7 @@ const inferMethod: <A>(
               api.passTo(t, tArrow(name, tArrow(payload, out)), st3, exprSpan(listener)),
             ))(
             ((_v) =>
-              typeof _v === "object" &&
-              _v._tag === "TyFn" &&
-              typeof _v.from === "object" &&
-              _v.from._tag === "TyCon" &&
-              _v.from.name === "string"
+              _v._tag === "TyFn" && _v.from._tag === "TyCon" && _v.from.name === "string"
                 ? tString
                 : actionNameOf(row))(zonk(t, st3)),
           ),
@@ -1762,7 +1648,7 @@ const inferStoreMethod: <A>(
           ([t, st1]) =>
             ((store: Ty) => {
               const $match = stateOf(store);
-              if (typeof $match === "object" && $match._tag === "Some") {
+              if ($match._tag === "Some") {
                 const {
                   value: [row, state],
                 } = $match as Extract<Option<[Row, Row]>, { _tag: "Some" }>;
@@ -1802,7 +1688,7 @@ const inferSelector: <A, B, C, D, E, F>(
           (([expected, st3]: [Ty, { next: number } & E]) =>
             api.unify(t, expected, st3, exprSpan(selector)))(
             ((_v) =>
-              typeof _v === "object" && _v._tag === "ELambda" && _v.params.length >= 2
+              _v._tag === "ELambda" && _v.params.length >= 2
                 ? (([derived, st3]: [Ty, { next: number } & E]) =>
                     _tuple(tArrow(signals, tArrow(derived, result)), st3))(
                     storeField(store, "$derived", st2),
@@ -2117,7 +2003,6 @@ export const inferReReducedCall: <A, B>(
   ) => {
     const $match = _tuple(fn, args);
     if (
-      typeof $match[0] === "object" &&
       $match[0]._tag === "ERef" &&
       $match[0].name === "defineContainer" &&
       $match[1].length >= 2
@@ -2131,12 +2016,7 @@ export const inferReReducedCall: <A, B>(
         inferDefineContainer(api, name, config, rest, st),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "ERef" &&
-      $match[0].name === "useContainer" &&
-      $match[1].length >= 1
-    ) {
+    if ($match[0]._tag === "ERef" && $match[0].name === "useContainer" && $match[1].length >= 1) {
       const [, [def, ...rest]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -2147,7 +2027,6 @@ export const inferReReducedCall: <A, B>(
       );
     }
     if (
-      typeof $match[0] === "object" &&
       $match[0]._tag === "ERef" &&
       $match[0].name === "createContainer" &&
       $match[1].length >= 1
@@ -2162,7 +2041,6 @@ export const inferReReducedCall: <A, B>(
       );
     }
     if (
-      typeof $match[0] === "object" &&
       $match[0]._tag === "ERef" &&
       $match[0].name === "createTestStore" &&
       $match[1].length >= 1
@@ -2176,12 +2054,7 @@ export const inferReReducedCall: <A, B>(
         inferTestStore(api, def, rest, st),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "ERef" &&
-      $match[0].name === "useSelect" &&
-      $match[1].length >= 2
-    ) {
+    if ($match[0]._tag === "ERef" && $match[0].name === "useSelect" && $match[1].length >= 2) {
       const [, [store, selector, ...rest]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -2191,12 +2064,7 @@ export const inferReReducedCall: <A, B>(
         inferUseSelect(api, store, selector, rest, st),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "ERef" &&
-      $match[0].name === "useSelectWith" &&
-      $match[1].length >= 3
-    ) {
+    if ($match[0]._tag === "ERef" && $match[0].name === "useSelectWith" && $match[1].length >= 3) {
       const [, [store, selector, equals, ...rest]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -2206,12 +2074,7 @@ export const inferReReducedCall: <A, B>(
         inferUseSelectWith(api, store, selector, equals, rest, st),
       );
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "ERef" &&
-      $match[0].name === "useWatch" &&
-      $match[1].length >= 3
-    ) {
+    if ($match[0]._tag === "ERef" && $match[0].name === "useWatch" && $match[1].length >= 3) {
       const [, [store, selector, run]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -2222,9 +2085,7 @@ export const inferReReducedCall: <A, B>(
       );
     }
     if (
-      typeof $match[0] === "object" &&
       $match[0]._tag === "EField" &&
-      typeof $match[0].target === "object" &&
       $match[0].target._tag === "ERef" &&
       $match[0].target.name === "Intent"
     ) {
@@ -2239,36 +2100,21 @@ export const inferReReducedCall: <A, B>(
       ];
       return inferIntent(api, method, args, st);
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "EField" &&
-      $match[0].name === "get" &&
-      $match[1].length === 1
-    ) {
+    if ($match[0]._tag === "EField" && $match[0].name === "get" && $match[1].length === 1) {
       const [{ target }] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "EField" }>,
         [Expr, Expr[]][1],
       ];
       return inferStoreMethod(api, target, "get", args, st);
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "EField" &&
-      $match[0].name === "onAction" &&
-      $match[1].length === 1
-    ) {
+    if ($match[0]._tag === "EField" && $match[0].name === "onAction" && $match[1].length === 1) {
       const [{ target }] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "EField" }>,
         [Expr, Expr[]][1],
       ];
       return inferStoreMethod(api, target, "onAction", args, st);
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "EField" &&
-      $match[0].name === "select" &&
-      $match[1].length >= 1
-    ) {
+    if ($match[0]._tag === "EField" && $match[0].name === "select" && $match[1].length >= 1) {
       const [{ target }] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "EField" }>,
         [Expr, Expr[]][1],
@@ -2305,10 +2151,9 @@ const containerDts: <A>(row: Row, api: { tsType: (a: Ty) => string } & A) => str
     const derived: string = ((_v) =>
       _v.length === 0 ? "Record<string, never>" : api.tsType(tRecord(thunks)))(rowFields(thunks));
     const intents: string = ((_v) =>
-      typeof _v[0] === "object" && _v[0]._tag === "None"
+      _v[0]._tag === "None"
         ? "never"
-        : typeof _v[1] === "object" &&
-            _v[1]._tag === "Some" &&
+        : _v[1]._tag === "Some" &&
             (([, { value: own }]) => !eq(own, tUnit))(
               _v as [
                 [Option<Ty>, Option<Ty>][0],
@@ -2339,13 +2184,10 @@ export const reReducedDts: <A, B>(
   <A, B>(_name: A, value: Expr, ty: Ty, api: { tsType: (a: Ty) => string } & B) => {
     const $match = _tuple(value, ty);
     if (
-      typeof $match[0] === "object" &&
       $match[0]._tag === "ECall" &&
-      typeof $match[0].fn === "object" &&
       $match[0].fn._tag === "ERef" &&
       $match[0].fn.name === "defineContainer" &&
       $match[0].args.length >= 2 &&
-      typeof $match[1] === "object" &&
       $match[1]._tag === "TyRecord"
     ) {
       const [, { row }] = $match as [

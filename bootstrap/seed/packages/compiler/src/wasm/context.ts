@@ -218,7 +218,7 @@ const ctorAt$ = (ctx: WasmCtx, name: string, rep: WasmRep): Option<WasmCtor> => 
         }
         case "None": {
           const $match$$ = _Map_get(name, ctx.ctors);
-          if (typeof $match$$ === "object" && $match$$._tag === "Some") {
+          if ($match$$._tag === "Some") {
             const { value: c } = $match$$;
             if (c.base === b) {
               return Some(c) as Option<WasmCtor>;
@@ -262,7 +262,7 @@ export const collRoots: (fns: WasmFn[]) => Map<number, number> = (fns: WasmFn[])
   const pick: (a: string[]) => [number, number][] = (stems: string[]) =>
     _Array_flatMap((f: WasmFn) => {
       const $match = f.sig.params;
-      if ($match.length === 1 && typeof $match[0] === "object" && $match[0]._tag === "RRef") {
+      if ($match.length === 1 && $match[0]._tag === "RRef") {
         const [{ base: i }] = $match as [Extract<WasmRep[][number], { _tag: "RRef" }>];
         if (_Array_contains(helperStem(f.name), stems)) {
           return [_tuple(i, f.index)];

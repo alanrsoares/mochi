@@ -30,7 +30,7 @@ const namesInRow = (row: Row, acc: Set<string>): Set<string> => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { fieldType: t, rest } = $loopMatch;
         const $recur0 = rest;
         const $recur1 = namesInType(t, acc);
@@ -46,19 +46,15 @@ const namesInType = (t: Ty, acc: Set<string>): Set<string> => {
   while (true) {
     {
       const $loopMatch = t;
-      if (
-        typeof $loopMatch === "object" &&
-        $loopMatch._tag === "TyCon" &&
-        $loopMatch.name === "Task"
-      ) {
+      if ($loopMatch._tag === "TyCon" && $loopMatch.name === "Task") {
         const { args } = $loopMatch;
         return namesInAll(args, _Set_add("Result", _Set_add("Task", acc)));
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyCon") {
+      if ($loopMatch._tag === "TyCon") {
         const { name, args } = $loopMatch;
         return namesInAll(args, _Set_add(name, acc));
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
+      if ($loopMatch._tag === "TyFn") {
         const { from: fromT, to: toT } = $loopMatch;
         const $recur0 = toT;
         const $recur1 = namesInType(fromT, acc);
@@ -66,11 +62,11 @@ const namesInType = (t: Ty, acc: Set<string>): Set<string> => {
         acc = $recur1;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyRecord") {
+      if ($loopMatch._tag === "TyRecord") {
         const { row } = $loopMatch;
         return namesInRow(row, acc);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyOneOf") {
+      if ($loopMatch._tag === "TyOneOf") {
         const { members } = $loopMatch;
         return namesInAll(members, acc);
       }
@@ -101,7 +97,7 @@ export const builtinTypesUsed: <A>(
     const inTypes: Set<string> = typeNamesIn(
       _Array_flatMap((s: Stmt) => {
         const $match = s;
-        if (typeof $match === "object" && $match._tag === "SLet") {
+        if ($match._tag === "SLet") {
           const { name } = $match;
           if (!isInner(name)) {
             const $match$ = _Map_get(name, env);

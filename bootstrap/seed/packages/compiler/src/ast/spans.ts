@@ -121,22 +121,19 @@ const endsAt = (es: Expr[], sp: Span): boolean =>
  */
 const letBody: (e: Expr) => Option<Expr> = (e: Expr) => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const { body } = $match;
     return Some(body) as Option<Expr>;
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind") {
+  if ($match._tag === "ELetBind") {
     const { body } = $match;
     return Some(body) as Option<Expr>;
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ELambda" &&
     $match.fn.params.length === 1 &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "None"
   ) {
     const {

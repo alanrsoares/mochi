@@ -241,11 +241,11 @@ export const buildMulti: (entry: string) => Result<string, string> = (entry: str
  */
 const _runEntry = isCliEntry(undefined)
   ? ((_v) =>
-      typeof _v === "object" && _v._tag === "None"
+      _v._tag === "None"
         ? die(
             "usage: mochic <file.mochi>  |  mochic fmt [--write] <file.mochi>  |  mochic ts <file.mochi>  |  mochic dts <file.mochi>  |  mochic build [--emit=ts] <entry.mochi>",
           )
-        : typeof _v === "object" && _v._tag === "Some" && _v.value === "fmt"
+        : _v._tag === "Some" && _v.value === "fmt"
           ? ((write: boolean) => {
               const $match = _Array_get(write ? 2 : 1, argv);
               switch ($match._tag) {
@@ -273,12 +273,11 @@ const _runEntry = isCliEntry(undefined)
                 }
               }
             })(
-              ((_v) =>
-                typeof _v === "object" && _v._tag === "Some" && _v.value === "--write"
-                  ? true
-                  : false)(_Array_get(1, argv)),
+              ((_v) => (_v._tag === "Some" && _v.value === "--write" ? true : false))(
+                _Array_get(1, argv),
+              ),
             )
-          : typeof _v === "object" && _v._tag === "Some" && _v.value === "ts"
+          : _v._tag === "Some" && _v.value === "ts"
             ? _Option_match(
                 _Array_get(1, argv),
                 () => die("usage: mochic ts <file.mochi>"),
@@ -299,7 +298,7 @@ const _runEntry = isCliEntry(undefined)
                   }
                 },
               )
-            : typeof _v === "object" && _v._tag === "Some" && _v.value === "dts"
+            : _v._tag === "Some" && _v.value === "dts"
               ? _Option_match(
                   _Array_get(1, argv),
                   () => die("usage: mochic dts <file.mochi>"),
@@ -320,11 +319,11 @@ const _runEntry = isCliEntry(undefined)
                     }
                   },
                 )
-              : typeof _v === "object" && _v._tag === "Some" && _v.value === "build"
+              : _v._tag === "Some" && _v.value === "build"
                 ? ((_v) =>
-                    typeof _v === "object" && _v._tag === "None"
+                    _v._tag === "None"
                       ? die("usage: mochic build [--emit=ts] <entry.mochi>")
-                      : typeof _v === "object" && _v._tag === "Some" && _v.value === "--emit=ts"
+                      : _v._tag === "Some" && _v.value === "--emit=ts"
                         ? _Option_match(
                             _Array_get(2, argv),
                             () => die("usage: mochic build --emit=ts <entry.mochi>"),
@@ -344,7 +343,7 @@ const _runEntry = isCliEntry(undefined)
                               }
                             },
                           )
-                        : typeof _v === "object" && _v._tag === "Some"
+                        : _v._tag === "Some"
                           ? (({ value: entry }) =>
                               _Result_match(
                                 buildMulti(entry),
@@ -354,7 +353,7 @@ const _runEntry = isCliEntry(undefined)
                           : (() => {
                               throw new Error("non-exhaustive match");
                             })())(_Array_get(1, argv))
-                : typeof _v === "object" && _v._tag === "Some"
+                : _v._tag === "Some"
                   ? (({ value: path }) =>
                       _Result_match(
                         buildOne(path),

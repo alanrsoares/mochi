@@ -408,7 +408,7 @@ const scanTemplateLoop = (
       if ($loopMatch === "\\") {
         {
           const $loopMatch = _Str_get(j + 1, src);
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+          if ($loopMatch._tag === "Some") {
             const { value: n } = $loopMatch;
             const $recur0: number = j + 2;
             const $recur1: string = `${value}${escChar(n)}`;
@@ -420,7 +420,7 @@ const scanTemplateLoop = (
             badEscape = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+          if ($loopMatch._tag === "None") {
             const $recur0: number = j + 1;
             const $recur1: string = `${value}\\`;
             const $recur2: TPart[] = parts;
@@ -438,10 +438,10 @@ const scanTemplateLoop = (
         if (_Option_contains("{", _Str_get(j + 1, src))) {
           {
             const $loopMatch = findHoleEnd(src, j + 2);
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+            if ($loopMatch._tag === "None") {
               return None as Option<{ parts: TPart[]; end: number; badEscape: number }>;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+            if ($loopMatch._tag === "Some") {
               const { value: holeEnd } = $loopMatch;
               {
                 const withLit: TPart[] = _Array_append(PLit(value), parts);
@@ -521,7 +521,7 @@ const pushRun = (run: LocTok[], buf: LocTok[][]): LocTok[][] => {
       const n: number = length(buf);
       {
         const $loopMatch = _Array_get(n - 1, buf);
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+        if ($loopMatch._tag === "Some") {
           const { value: top } = $loopMatch;
           if (length(top) <= length(run)) {
             const $recur0 = _Array_concat(top, run);
@@ -581,10 +581,10 @@ const spliceHoleToks: <A>(
     while (true) {
       {
         const $loopMatch = _Array_head(holeToks);
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+        if ($loopMatch._tag === "None") {
           return toks;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+        if ($loopMatch._tag === "Some") {
           const { value: ht } = $loopMatch;
           {
             const toks2: LocTok[][] =
@@ -643,14 +643,14 @@ const lexParts = (
   while (true) {
     {
       const $loopMatch = _Array_head(parts);
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+      if ($loopMatch._tag === "None") {
         return Ok(toks) as Result<LocTok[][], { message: string; start: number; end: number }>;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+      if ($loopMatch._tag === "Some") {
         const { value: part } = $loopMatch;
         {
           const $loopMatch = part;
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "PLit") {
+          if ($loopMatch._tag === "PLit") {
             const { value } = $loopMatch;
             {
               const t: LocTok = mkTok(literalTok(idx, total, value), wholeStart, wholeEnd, doc);
@@ -673,18 +673,18 @@ const lexParts = (
               continue;
             }
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "PHole") {
+          if ($loopMatch._tag === "PHole") {
             const { start: hs, end: he } = $loopMatch;
             {
               const $loopMatch = spliceHole(src, hs, he, toks);
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "Err") {
+              if ($loopMatch._tag === "Err") {
                 const { error: e } = $loopMatch;
                 return Err(e) as Result<
                   LocTok[][],
                   { message: string; start: number; end: number }
                 >;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "Ok") {
+              if ($loopMatch._tag === "Ok") {
                 const { value: toks2 } = $loopMatch;
                 const $recur0 = src;
                 const $recur1 = _Array_tail(parts);
@@ -721,13 +721,13 @@ const lexString = (
   toks: LocTok[][],
 ): Result<{ toks: LocTok[][]; stop: number }, { message: string; start: number; end: number }> => {
   const $match = scanTemplate(src, i);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return lexError("unterminated string literal", i, _Str_length(src)) as Result<
       { toks: LocTok[][]; stop: number },
       { message: string; start: number; end: number }
     >;
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: { badEscape },
     } = $match as Extract<
@@ -745,7 +745,7 @@ const lexString = (
       >;
     }
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: scanned } = $match;
     return _Result_map(
       (toks2: LocTok[][]) => ({ toks: toks2, stop: scanned.end }),
@@ -900,14 +900,14 @@ const tagInParens = (src: string, i: number): boolean => {
     }
     case "None": {
       const $match$ = _Str_get(next, src);
-      if (typeof $match$ === "object" && $match$._tag === "Some" && $match$.value === "/") {
+      if ($match$._tag === "Some" && $match$.value === "/") {
         return eq(_Str_get(next + 1, src), Some(">") as Option<string>);
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: c } = $match$;
         return c === ">" || c === "{" || isIdStart(c);
       }
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         return false;
       }
       throw new Error("non-exhaustive match");
@@ -1189,7 +1189,7 @@ const go = (
           if (_Option_contains("/", _Str_get(i + 1, src))) {
             {
               const $loopMatch = scanComment(src, i, lineTok);
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "Trailing") {
+              if ($loopMatch._tag === "Trailing") {
                 const { stop } = $loopMatch;
                 const $recur0: number = stop;
                 const $recur1: string[] = doc;
@@ -1205,7 +1205,7 @@ const go = (
                 enclosing = $recur5;
                 continue;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "PlainOwn") {
+              if ($loopMatch._tag === "PlainOwn") {
                 const { stop } = $loopMatch;
                 const $recur0: number = stop;
                 const $recur1: string[] = [] as string[];
@@ -1221,7 +1221,7 @@ const go = (
                 enclosing = $recur5;
                 continue;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "DocLine") {
+              if ($loopMatch._tag === "DocLine") {
                 const { text, stop } = $loopMatch;
                 const $recur0: number = stop;
                 const $recur1: string[] = _Array_append(text, doc);
@@ -1244,13 +1244,13 @@ const go = (
         if ($loopMatch === '"') {
           {
             const $loopMatch = lexString(src, i, doc, toks);
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Err") {
+            if ($loopMatch._tag === "Err") {
               const { error: e } = $loopMatch;
               return rereads(recovering, mode)
                 ? lexWith(src, 1)
                 : (Err(e) as Result<LocTok[], { end: number; start: number; message: string }>);
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Ok") {
+            if ($loopMatch._tag === "Ok") {
               const { value: next } = $loopMatch;
               const $recur0: number = next.stop;
               const $recur1: string[] = [] as string[];
@@ -1290,13 +1290,13 @@ const go = (
           const c = $loopMatch;
           {
             const $loopMatch = nextTok(src, i, c);
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Err") {
+            if ($loopMatch._tag === "Err") {
               const { error: e } = $loopMatch;
               return rereads(recovering, mode)
                 ? lexWith(src, 1)
                 : (Err(e) as Result<LocTok[], { message: string; start: number; end: number }>);
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Ok") {
+            if ($loopMatch._tag === "Ok") {
               const { value: next } = $loopMatch;
               const $recur0: number = next.stop;
               const $recur1: string[] = [] as string[];

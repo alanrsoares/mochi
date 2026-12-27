@@ -78,35 +78,35 @@ const hostErrorErr: <C>(sp: { end: number; start: number } & C) => PErr = <C>(
   );
 const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) => {
   const $match = s;
-  if (typeof $match === "object" && $match._tag === "SType" && $match.name === "HostError") {
+  if ($match._tag === "SType" && $match.name === "HostError") {
     const { nameSpan } = $match;
     return [hostErrorErr(nameSpan)];
   }
-  if (typeof $match === "object" && $match._tag === "SExtern") {
+  if ($match._tag === "SExtern") {
     const { params, span: sp } = $match;
     if (_Array_contains("HostError", params)) {
       return [hostErrorErr(sp)];
     }
   }
-  if (typeof $match === "object" && $match._tag === "SType") {
+  if ($match._tag === "SType") {
     const { name, span: sp } = $match;
     return _Array_contains(name, redeclarableTypes)
       ? ([] as PErr[])
       : namespaceErrs(name, sp, "bound");
   }
-  if (typeof $match === "object" && $match._tag === "SLet") {
+  if ($match._tag === "SLet") {
     const { name, span: sp } = $match;
     return namespaceErrs(name, sp, "bound");
   }
-  if (typeof $match === "object" && $match._tag === "SExtern") {
+  if ($match._tag === "SExtern") {
     const { name, span: sp } = $match;
     return namespaceErrs(name, sp, "bound");
   }
-  if (typeof $match === "object" && $match._tag === "SImport") {
+  if ($match._tag === "SImport") {
     const { names } = $match;
     return _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names);
   }
-  if (typeof $match === "object" && $match._tag === "SImportNs") {
+  if ($match._tag === "SImportNs") {
     const { alias } = $match;
     return namespaceErrs(alias.name, alias.span, "imported");
   }
@@ -247,16 +247,16 @@ const reservedInParams: <C>(params: LamParam[], sp: { end: number; start: number
   );
 const reservedInExpr: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
-    typeof _v === "object" && _v._tag === "ELambda"
+    _v._tag === "ELambda"
       ? (({ params, span: sp }) => reservedInParams(params, sp))(_v)
-      : typeof _v === "object" && _v._tag === "ELetIn"
+      : _v._tag === "ELetIn"
         ? (({ name, nameSpan: nameSp }) => reservedWord(name, nameSp))(_v)
-        : typeof _v === "object" && _v._tag === "ELetBind"
+        : _v._tag === "ELetBind"
           ? (({ param, paramSpan: paramSp }) => reservedInParams([param], paramSp))(_v)
-          : typeof _v === "object" && _v._tag === "EMatch"
+          : _v._tag === "EMatch"
             ? (({ arms }) =>
                 _Array_flatMap((arm: MatchArm) => reservedInPattern(arm.pattern), arms))(_v)
-            : typeof _v === "object" && _v._tag === "ELoop"
+            : _v._tag === "ELoop"
               ? (({ params }) =>
                   _Array_flatMap((p: LoopParam) => reservedWord(p.name, p.nameSpan), params))(_v)
               : ([] as PErr[]))(e),
@@ -343,24 +343,24 @@ const repeatsInParams = (params: LamParam[], inner: LamParam[], sp: SpanAt): PEr
 ];
 const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => {
   const $match = innerPattern(e);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [, , body],
     } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
     return repeatsInExpr(body);
   }
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return repeatsAt(e);
   }
   throw new Error("non-exhaustive match");
 };
 const repeatsAt: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
-    typeof _v === "object" && _v._tag === "ELambda"
+    _v._tag === "ELambda"
       ? (({ params, body, span: sp }) => repeatsInParams(params, innerParams(body), sp))(_v)
-      : typeof _v === "object" && _v._tag === "ELetBind"
+      : _v._tag === "ELetBind"
         ? (({ param, paramSpan: sp, body }) => repeatsInParams([param], innerParams(body), sp))(_v)
-        : typeof _v === "object" && _v._tag === "ERecord"
+        : _v._tag === "ERecord"
           ? (({ fields }) =>
               repeatErrs(
                 "field",
@@ -379,9 +379,9 @@ const repeatsInFields: (fields: AliasField[]) => PErr[] = (fields: AliasField[])
   );
 const writtenErrs: (te: TypeExpr) => PErr[] = (te: TypeExpr) => [
   ...((_v) =>
-    typeof _v === "object" && _v._tag === "TyFields"
+    _v._tag === "TyFields"
       ? (({ fields }) => repeatsInFields(fields))(_v)
-      : typeof _v === "object" && _v._tag === "TySized"
+      : _v._tag === "TySized"
         ? (({ span: sp }) => [
             checkErr(
               "an array with a size can only be a field of a declared record type, as in 'type Uniforms = { points: [Vec3; 10] }'",
@@ -506,7 +506,7 @@ const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
           const n = $loopMatch;
           {
             const $loopMatch = _Map_get(n.name, seen);
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+            if ($loopMatch._tag === "None") {
               const $recur0: number = i + 1;
               seen.set(n.name, n.ctor);
               const $recur2: PErr[] = errors;
@@ -514,7 +514,7 @@ const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
               errors = $recur2;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+            if ($loopMatch._tag === "Some") {
               const { value: prevCtor } = $loopMatch;
               const $recur0: number = i + 1;
               const $recur1: Map<string, boolean> = seen;

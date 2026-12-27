@@ -131,13 +131,7 @@ export const arrowArity: (te: TypeExpr) => number = (te: TypeExpr) => {
  */
 export const takesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyArrow" &&
-    typeof $match.from === "object" &&
-    $match.from._tag === "TyName" &&
-    $match.from.name === "unit"
-  ) {
+  if ($match._tag === "TyArrow" && $match.from._tag === "TyName" && $match.from.name === "unit") {
     return true;
   }
   return false;
@@ -206,7 +200,7 @@ const givesFunction: (te: TypeExpr) => boolean = (te: TypeExpr) => {
 };
 const callbackArities$ = (te: TypeExpr, n: number): number[] => {
   const $match = te;
-  if (typeof $match === "object" && $match._tag === "TyArrow") {
+  if ($match._tag === "TyArrow") {
     const { from, to } = $match;
     if (n > 0) {
       const given: number = callArity(from);
@@ -227,25 +221,15 @@ export const callbackArities: _Curry<[te: TypeExpr, n: number], number[]> = _cur
 );
 const hostArity$ = (modName: string, te: TypeExpr): number => {
   const $match = _tuple(conventionOf(modName), te);
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    $match[0].value.word === "get"
-  ) {
+  if ($match[0]._tag === "Some" && $match[0].value.word === "get") {
     return 1;
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    $match[0].value.word === "set"
-  ) {
+  if ($match[0]._tag === "Some" && $match[0].value.word === "set") {
     return 2;
   }
   if (
-    typeof $match[0] === "object" &&
     $match[0]._tag === "Some" &&
     $match[0].value.word === "send" &&
-    typeof $match[1] === "object" &&
     $match[1]._tag === "TyArrow"
   ) {
     const [, { to }] = $match as [
@@ -281,7 +265,7 @@ const resultAfter = (n: number, te: TypeExpr): TypeExpr => {
   while (true) {
     {
       const $loopMatch = te;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyArrow") {
+      if ($loopMatch._tag === "TyArrow") {
         const { to } = $loopMatch;
         if (n > 0) {
           const $recur0 = n - 1;
@@ -301,11 +285,9 @@ const resultAfter = (n: number, te: TypeExpr): TypeExpr => {
 const okOf: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) => {
   const $match = te;
   if (
-    typeof $match === "object" &&
     $match._tag === "TyApp" &&
     $match.ctor === "Result" &&
     $match.args.length === 2 &&
-    typeof $match.args[1] === "object" &&
     $match.args[1]._tag === "TyName" &&
     $match.args[1].name === "HostError"
   ) {
@@ -323,12 +305,7 @@ const okOf: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) => {
 };
 const isOption: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyApp" &&
-    $match.ctor === "Option" &&
-    $match.args.length === 1
-  ) {
+  if ($match._tag === "TyApp" && $match.ctor === "Option" && $match.args.length === 1) {
     return true;
   }
   return false;
@@ -339,11 +316,9 @@ const isOption: (te: TypeExpr) => boolean = (te: TypeExpr) => {
 export const lazyType: (te: TypeExpr) => Option<TypeExpr> = (te: TypeExpr) => {
   const $match = te;
   if (
-    typeof $match === "object" &&
     $match._tag === "TyApp" &&
     $match.ctor === "Task" &&
     $match.args.length === 2 &&
-    typeof $match.args[1] === "object" &&
     $match.args[1]._tag === "TyName" &&
     $match.args[1].name === "HostError"
   ) {

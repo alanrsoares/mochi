@@ -49,7 +49,7 @@ export const commaJoin: <A>(f: (a: A) => string, xs: A[]) => string = _curry(
  */
 const patField: (f: PatField) => string = (f: PatField) => {
   const $match = f.pat;
-  if (typeof $match === "object" && $match._tag === "PBind") {
+  if ($match._tag === "PBind") {
     const { name } = $match;
     if (name === f.label) {
       return f.label;
@@ -230,29 +230,29 @@ const typeD$ = (notes: FmtNotes, te: TypeExpr): Doc => {
     return txt(showTypeExpr(te));
   } else {
     const $match = te;
-    if (typeof $match === "object" && $match._tag === "TyApp") {
+    if ($match._tag === "TyApp") {
       const { ctor, args, span: sp } = $match;
       return typeListD(notes, `${ctor}<`, ">", args, sp);
     }
-    if (typeof $match === "object" && $match._tag === "TyQual") {
+    if ($match._tag === "TyQual") {
       const { alias, name, args, span: sp } = $match;
       if (length(args) > 0) {
         return typeListD(notes, `${alias}.${name}<`, ">", args, sp);
       }
     }
-    if (typeof $match === "object" && $match._tag === "TyTuple") {
+    if ($match._tag === "TyTuple") {
       const { elems, span: sp } = $match;
       return typeListD(notes, "(", ")", elems, sp);
     }
-    if (typeof $match === "object" && $match._tag === "TyList") {
+    if ($match._tag === "TyList") {
       const { elem, span: sp } = $match;
       return typeListD(notes, "[", "]", [elem], sp);
     }
-    if (typeof $match === "object" && $match._tag === "TySized") {
+    if ($match._tag === "TySized") {
       const { elem, size, span: sp } = $match;
       return typeListD(notes, "[", `; ${show(size)}]`, [elem], sp);
     }
-    if (typeof $match === "object" && $match._tag === "TyFields") {
+    if ($match._tag === "TyFields") {
       const { fields, span: sp } = $match;
       return bracedPartsD$(
         notes,
@@ -260,10 +260,7 @@ const typeD$ = (notes: FmtNotes, te: TypeExpr): Doc => {
         sp.end,
       );
     }
-    if (
-      (typeof $match === "object" && $match._tag === "TyArrow") ||
-      (typeof $match === "object" && $match._tag === "TyUnion")
-    ) {
+    if ($match._tag === "TyArrow" || $match._tag === "TyUnion") {
       return hasNotedLink(notes, te) ? indent(chainD(notes, te, false)) : chainD(notes, te, false);
     }
     return txt(showTypeExpr(te));
@@ -343,24 +340,24 @@ const hasNotedLink = (notes: FmtNotes, te: TypeExpr): boolean =>
  */
 export const startsBare: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
-  if (typeof $match === "object" && $match._tag === "TyName") {
+  if ($match._tag === "TyName") {
     const { name } = $match;
     return name !== "unit";
   }
-  if (typeof $match === "object" && $match._tag === "TyApp") {
+  if ($match._tag === "TyApp") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "TyQual") {
+  if ($match._tag === "TyQual") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "TyFields") {
+  if ($match._tag === "TyFields") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "TyArrow") {
+  if ($match._tag === "TyArrow") {
     const { from } = $match;
     return !isArrow(from) && startsBare(from);
   }
-  if (typeof $match === "object" && $match._tag === "TyUnion" && $match.members.length >= 1) {
+  if ($match._tag === "TyUnion" && $match.members.length >= 1) {
     const {
       members: [first],
     } = $match as Extract<TypeExpr, { _tag: "TyUnion" }>;
@@ -473,7 +470,7 @@ export const tagText: <A>(ctors: ({ tagKey: string } & A)[]) => Option<string> =
   ctors: ({ tagKey: string } & A)[],
 ) => {
   const $match = _Array_get(0, ctors);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: c } = $match;
     if (c.tagKey !== "_tag") {
       return Some(`@tag(${strLit(c.tagKey)})`) as Option<string>;
@@ -503,13 +500,13 @@ const externD$ = (
     map((w: string) => `${w} `, words),
   );
   const host: string = ((_v) =>
-    typeof _v === "object" && _v._tag === "None"
+    _v._tag === "None"
       ? `${strLit(module)} ${strLit(imported)}`
-      : typeof _v === "object" && _v._tag === "Some" && _v.value.word === "get_index"
+      : _v._tag === "Some" && _v.value.word === "get_index"
         ? "get_index"
-        : typeof _v === "object" && _v._tag === "Some" && _v.value.word === "set_index"
+        : _v._tag === "Some" && _v.value.word === "set_index"
           ? "set_index"
-          : typeof _v === "object" && _v._tag === "Some"
+          : _v._tag === "Some"
             ? (({ value: { word, target } }) =>
                 ((second: string) => `${word} ${strLit(target)}${second}`)(
                   imported === "" ? "" : ` ${strLit(imported)}`,

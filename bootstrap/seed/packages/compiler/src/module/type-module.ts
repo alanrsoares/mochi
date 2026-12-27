@@ -206,15 +206,10 @@ const withCtor = (name: string, info: CtorInfo, dep: Published, res: Resolved): 
 });
 const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): Resolved => {
   const $match = _tuple(_Map_get(name, dep.reg.ctors), _Map_get(name, res.mod.reg.ctors));
-  if (typeof $match[0] === "object" && $match[0]._tag === "None") {
+  if ($match[0]._tag === "None") {
     return res;
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: info }, { value: prior }] = $match as [
       Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
       Extract<[Option<CtorInfo>, Option<CtorInfo>][1], { _tag: "Some" }>,
@@ -223,7 +218,7 @@ const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): 
       return { ...withError(`duplicate constructor '${name}'`, span, res), clash: true };
     }
   }
-  if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+  if ($match[0]._tag === "Some") {
     const [{ value: info }] = $match as [
       Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
       [Option<CtorInfo>, Option<CtorInfo>][1],
@@ -250,19 +245,19 @@ const importName = (
       const isType: boolean = _Set_has(name, d.quals.types);
       const typed: Resolved = withTypes(from, d.quals, res);
       const $match$ = _Map_get(name, d.values);
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         if ((isType as boolean) === true) {
           return _Set_has(name, local) ? withError(`duplicate type '${name}'`, span, typed) : typed;
         }
       }
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         return withError(
           `'${from}' has no export '${name}'`,
           span,
           withValue(name, placeholder, res),
         );
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: sc } = $match$;
         return importCtor(name, span, d, withValue(name, sc, typed));
       }
@@ -373,7 +368,7 @@ const publishedBy = (
   from: string,
 ): Option<Published> => {
   const $match = _Map_get(resolveImport(importer, from), scope);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: d } = $match;
     if (from === gpuModule) {
       return Some({ ...d, values: withVectors(d.values) }) as Option<Published>;
@@ -426,7 +421,7 @@ export const withoutTypeImports: <A, B, C, D>(
 ) =>
   _Array_flatMap((s: Stmt) => {
     const $match = s;
-    if (typeof $match === "object" && $match._tag === "SImport" && $match.names.length >= 1) {
+    if ($match._tag === "SImport" && $match.names.length >= 1) {
       const { names, from, span: sp } = $match as Extract<Stmt, { _tag: "SImport" }>;
       const $match$ = filter((n: Name) => _Map_has(n.name, m.imports.values), names);
       if ($match$.length === 0) {
@@ -662,7 +657,7 @@ const typeStrict$ = (
     }>;
   } = typeModule$(scope, loaded, openMode(loaded.src, loaded.stmts, opts.open), opts);
   const $match = _tuple(r.errors, r.typed);
-  if ($match[0].length === 0 && typeof $match[1] === "object" && $match[1]._tag === "Some") {
+  if ($match[0].length === 0 && $match[1]._tag === "Some") {
     const [, { value: m }] = $match as [
       [
         Stamped[],
@@ -740,7 +735,7 @@ const typeStrict$ = (
       Stamped
     >;
   }
-  if ($match[0].length === 0 && typeof $match[1] === "object" && $match[1]._tag === "None") {
+  if ($match[0].length === 0 && $match[1]._tag === "None") {
     return Err(atPath("type", loaded.path, { message: "type error", start: 0, end: 0 })) as Result<
       {
         loaded: Loaded;

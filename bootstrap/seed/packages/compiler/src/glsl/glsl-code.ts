@@ -178,7 +178,7 @@ const infixOf: (op: string) => Option<GlslInfix> = (op: string) => {
 };
 const opCode$ = (op: string, args: GlslValue[]): GlslValue => {
   const $match = _tuple(infixOf(op), args);
-  if (typeof $match[0] === "object" && $match[0]._tag === "Some" && $match[1].length === 2) {
+  if ($match[0]._tag === "Some" && $match[1].length === 2) {
     const [{ value: infix }, [a, b]] = $match as [
       Extract<[Option<GlslInfix>, GlslValue[]][0], { _tag: "Some" }>,
       [Option<GlslInfix>, GlslValue[]][1],

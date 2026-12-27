@@ -88,15 +88,10 @@ export const builtinTypeDecls: { name: string; params: string[]; ctors: Ctor[] }
 ];
 const declaresType = (stmts: Stmt[], i: number, name: string): boolean => {
   const $match = _Array_get(i, stmts);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return false;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "SType"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "SType") {
     const {
       value: { name: n },
     } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
@@ -104,7 +99,7 @@ const declaresType = (stmts: Stmt[], i: number, name: string): boolean => {
     };
     return n === name ? true : declaresType(stmts, i + 1, name);
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     return declaresType(stmts, i + 1, name);
   }
   throw new Error("non-exhaustive match");
@@ -360,15 +355,10 @@ const buildLoop = (
   reg: Registry,
 ): Result<Registry, { message: string; start: number; end: number }> => {
   const $match = _Array_get(i, stmts);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return Ok(reg) as Result<Registry, { message: string; start: number; end: number }>;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "SType"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "SType") {
     const {
       value: { name, ctors, span: sp },
     } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
@@ -392,7 +382,7 @@ const buildLoop = (
           ctorsInto(ctors, 0, name, sp, reg.ctors),
         );
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     return buildLoop(stmts, i + 1, reg);
   }
   throw new Error("non-exhaustive match");
@@ -454,11 +444,7 @@ const exportedRegLoop = (stmts: Stmt[], i0: number, reg0: Registry): Registry =>
     if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
       {
         const $loopMatch = stmts[i];
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "SType" &&
-          $loopMatch.exported === true
-        ) {
+        if ($loopMatch._tag === "SType" && $loopMatch.exported === true) {
           const { name, ctors } = $loopMatch;
           const $recur0: number = i + 1;
           const $recur1: Registry = {
@@ -520,10 +506,10 @@ const ctorKeysInto: <A, B>(
     m: Map<string, string[]>,
   ) => {
     const $match = _Array_get(i, ctors);
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return m;
     }
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: { name, fields, tagKey, tagLit },
       } = $match as Extract<
@@ -576,7 +562,7 @@ const bareCtor: (ctor: string) => string = (ctor: string) => {
 };
 const tagOf$ = (keys: Map<string, string[]>, ctor: string): [string, string] => {
   const $match = _Map_get(tagEntryOf(ctor), keys);
-  if (typeof $match === "object" && $match._tag === "Some" && $match.value.length === 2) {
+  if ($match._tag === "Some" && $match.value.length === 2) {
     const {
       value: [key, lit],
     } = $match as Extract<Option<string[]>, { _tag: "Some" }>;
@@ -598,15 +584,10 @@ const ctorKeysFrom = (
   m: Map<string, string[]>,
 ): Map<string, string[]> => {
   const $match = _Array_get(i, stmts);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return m;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "SType"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "SType") {
     const {
       value: { ctors },
     } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
@@ -614,7 +595,7 @@ const ctorKeysFrom = (
     };
     return ctorKeysFrom(stmts, i + 1, ctorKeysInto(ctors, 0, m));
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     return ctorKeysFrom(stmts, i + 1, m);
   }
   throw new Error("non-exhaustive match");
@@ -637,10 +618,10 @@ const seedKeyCtorsFrom: <A, B, C>(
     m: Map<A, string[]>,
   ) => {
     const $match = _Array_get(i, ctors);
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return m;
     }
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: { name, fields },
       } = $match as Extract<
@@ -668,10 +649,10 @@ const seedKeyDeclsFrom: <A, B, C, D>(
     m: Map<A, string[]>,
   ) => {
     const $match = _Array_get(i, decls);
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return m;
     }
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: { ctors },
       } = $match as Extract<
@@ -700,16 +681,10 @@ const exportedCtorKeysFrom = (
   m: Map<string, string[]>,
 ): Map<string, string[]> => {
   const $match = _Array_get(i, stmts);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return m;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "SType" &&
-    $match.value.exported === true
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "SType" && $match.value.exported === true) {
     const {
       value: { ctors },
     } = $match as Extract<Option<Stmt>, { _tag: "Some" }> & {
@@ -717,7 +692,7 @@ const exportedCtorKeysFrom = (
     };
     return exportedCtorKeysFrom(stmts, i + 1, ctorKeysInto(ctors, 0, m));
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     return exportedCtorKeysFrom(stmts, i + 1, m);
   }
   throw new Error("non-exhaustive match");

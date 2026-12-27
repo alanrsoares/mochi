@@ -69,11 +69,11 @@ const firstSomeFrom: <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => Opti
             const x = $loopMatch;
             {
               const $loopMatch = f(x);
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+              if ($loopMatch._tag === "Some") {
                 const { value: e } = $loopMatch;
                 return Some(e) as Option<B>;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+              if ($loopMatch._tag === "None") {
                 i = i + 1;
                 continue;
               }
@@ -151,33 +151,33 @@ const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PWild") {
+      if ($loopMatch._tag === "PWild") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PUnit") {
+      if ($loopMatch._tag === "PUnit") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PBind") {
+      if ($loopMatch._tag === "PBind") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+      if ($loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;
         p = pat;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
+      if ($loopMatch._tag === "PRecord") {
         const { fields } = $loopMatch;
         return allOf((f: PatField) => isCatchAll(f.pat), fields);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
+      if ($loopMatch._tag === "PTuple") {
         const { elems } = $loopMatch;
         return allOf(isCatchAll, elems);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
+      if ($loopMatch._tag === "PArr") {
         const { elems, rest } = $loopMatch;
         return length(elems) === 0 && _Option_isSome(rest);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PList") {
+      if ($loopMatch._tag === "PList") {
         const { elems, rest } = $loopMatch;
         return length(elems) === 0 && _Option_isSome(rest);
       }
@@ -266,7 +266,7 @@ const checkPattern: <A, B>(
         top = $top;
       {
         const $loopMatch = p;
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+        if ($loopMatch._tag === "PAs") {
           const { pat } = $loopMatch;
           const $recur0 = pat;
           const $recur1 = reg;
@@ -276,7 +276,7 @@ const checkPattern: <A, B>(
           $top = $recur2;
           continue;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
+        if ($loopMatch._tag === "PCtor") {
           const { ctor, args, ns, span: sp } = $loopMatch;
           return ((key: string) => {
             const $match = _Map_get(key, reg.ctors);
@@ -301,15 +301,15 @@ const checkPattern: <A, B>(
             }
           })(patCtorKey(ctor, ns));
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
+        if ($loopMatch._tag === "PRecord") {
           const { fields } = $loopMatch;
           return firstSome((f: PatField) => checkPattern(f.pat, reg, false), fields);
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
+        if ($loopMatch._tag === "PTuple") {
           const { elems } = $loopMatch;
           return firstSome((el: Pattern) => checkPattern(el, reg, false), elems);
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
+        if ($loopMatch._tag === "PArr") {
           const { elems, rest } = $loopMatch;
           return _Option_orElse(
             _Option_match(
@@ -320,7 +320,7 @@ const checkPattern: <A, B>(
             firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
           );
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "PList") {
+        if ($loopMatch._tag === "PList") {
           const { elems, rest, span: sp } = $loopMatch;
           return top
             ? _Option_orElse(
@@ -338,7 +338,7 @@ const checkPattern: <A, B>(
                 ),
               ) as Option<PErr>);
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
+        if ($loopMatch._tag === "POr") {
           const { alts, span: sp } = $loopMatch;
           return checkOrPattern(alts, sp, reg);
         }
@@ -762,26 +762,26 @@ const checkSeqExhaustive: <A>(
   } else {
     const hasEmpty: boolean = someOf((p: Pattern) => {
       const $match = seqElemsRest(p);
-      if (typeof $match === "object" && $match._tag === "Some") {
+      if ($match._tag === "Some") {
         const {
           value: [elems, rest],
         } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
         return length(elems) === 0 && _Option_isNone(rest);
       }
-      if (typeof $match === "object" && $match._tag === "None") {
+      if ($match._tag === "None") {
         return false;
       }
       throw new Error("non-exhaustive match");
     }, seqs);
     const hasCons: boolean = someOf((p: Pattern) => {
       const $match = seqElemsRest(p);
-      if (typeof $match === "object" && $match._tag === "Some") {
+      if ($match._tag === "Some") {
         const {
           value: [elems, rest],
         } = $match as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>;
         return length(elems) === 1 && _Option_isSome(rest);
       }
-      if (typeof $match === "object" && $match._tag === "None") {
+      if ($match._tag === "None") {
         return false;
       }
       throw new Error("non-exhaustive match");
@@ -816,19 +816,19 @@ const ctorLoop: <A, B, C, D>(
             const a = $loopMatch;
             {
               const $loopMatch = a.pattern;
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
+              if ($loopMatch._tag === "PCtor") {
                 const { ctor, args, ns, span: sp } = $loopMatch;
                 {
                   const key: string = patCtorKey(ctor, ns);
                   {
                     const $loopMatch = _Map_get(key, reg.ctors);
-                    if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+                    if ($loopMatch._tag === "None") {
                       return Err(checkErr(`unknown constructor '${key}'`, sp)) as Result<
                         [Option<string>, Set<string>],
                         PErr
                       >;
                     }
-                    if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+                    if ($loopMatch._tag === "Some") {
                       const { value: info } = $loopMatch;
                       if (length(args) !== info.arity) {
                         return Err(
@@ -840,7 +840,7 @@ const ctorLoop: <A, B, C, D>(
                       } else {
                         {
                           const $loopMatch = owner;
-                          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+                          if ($loopMatch._tag === "Some") {
                             const { value: own } = $loopMatch;
                             if (own !== info.owner) {
                               return Err(
@@ -1052,11 +1052,11 @@ const checkMatch: <A>(
                     None as Option<string>,
                     _Set_fromArray([] as string[]),
                   );
-                  if (typeof $match$$$ === "object" && $match$$$._tag === "Err") {
+                  if ($match$$$._tag === "Err") {
                     const { error: e } = $match$$$;
                     return Some(e) as Option<PErr>;
                   }
-                  if (typeof $match$$$ === "object" && $match$$$._tag === "Ok") {
+                  if ($match$$$._tag === "Ok") {
                     const {
                       value: [ownerOpt],
                     } = $match$$$ as Extract<
@@ -1088,7 +1088,7 @@ const exprMatchErrs = (e: Expr, reg: Registry): PErr[] =>
   concat(
     _Array_flatMap((x: Expr) => exprMatchErrs(x, reg), children(e)),
     ((_v) =>
-      typeof _v === "object" && _v._tag === "EMatch"
+      _v._tag === "EMatch"
         ? (({ arms, span: sp }) =>
             _Option_match(
               checkMatch(arms, sp, reg),

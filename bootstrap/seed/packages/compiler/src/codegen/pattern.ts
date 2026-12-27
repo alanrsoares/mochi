@@ -172,33 +172,16 @@ const precordEntries = (
 };
 const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "PAs" &&
-    typeof $match.pat === "object" &&
-    $match.pat._tag === "PBind"
-  ) {
+  if ($match._tag === "PAs" && $match.pat._tag === "PBind") {
     return true;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "PAs" &&
-    typeof $match.pat === "object" &&
-    $match.pat._tag === "PWild"
-  ) {
+  if ($match._tag === "PAs" && $match.pat._tag === "PWild") {
     return false;
   }
-  if (typeof $match === "object" && $match._tag === "PAs") {
+  if ($match._tag === "PAs") {
     return true;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "PArr" &&
-    typeof $match.rest === "object" &&
-    $match.rest._tag === "Some" &&
-    typeof $match.rest.value === "object" &&
-    $match.rest.value._tag === "PBind"
-  ) {
+  if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
     const { elems } = $match as Extract<Pattern, { _tag: "PArr" }> & {
       rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
         value: Extract<
@@ -249,14 +232,7 @@ const elemsSlot = (ctorKeys: Map<string, string[]>, elems: Pattern[]): string =>
 };
 const restReads = (ctorKeys: Map<string, string[]>, p: Pattern): Option<string[]> => {
   const $match = p;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "PArr" &&
-    typeof $match.rest === "object" &&
-    $match.rest._tag === "Some" &&
-    typeof $match.rest.value === "object" &&
-    $match.rest.value._tag === "PBind"
-  ) {
+  if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
     const {
       elems,
       rest: {
@@ -373,7 +349,7 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
     case "PArr": {
       const { elems, rest } = $match;
       const $match$ = _tuple(rest, restReads(ctorKeys, p));
-      if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
+      if ($match$[1]._tag === "Some") {
         const [, { value: reads }] = $match$ as [
           [Option<Pattern>, Option<string[]>][0],
           Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
@@ -381,11 +357,8 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
         return readsSlot(arrTemp(ctorKeys), reads);
       }
       if (
-        typeof $match$[0] === "object" &&
         $match$[0]._tag === "Some" &&
-        typeof $match$[0].value === "object" &&
         $match$[0].value._tag === "PBind" &&
-        typeof $match$[1] === "object" &&
         $match$[1]._tag === "None"
       ) {
         const [
@@ -457,7 +430,7 @@ const seqTests: <A>(kinds: A[], own: A, path: string) => string[] = _curry(
     _Array_every((k: A) => eq(k, own), kinds) ? ([] as string[]) : [`Array.isArray(${path})`],
 );
 const objectTests = (kinds: string[], others: number, path: string): string[] =>
-  _Array_every(isObjectKind, kinds) && others === 0
+  _Array_every(isObjectKind, kinds) && others <= 0
     ? ([] as string[])
     : [`typeof ${path} === "object"`];
 const tagKeys: (ctorKeys: Map<string, string[]>) => string[] = (ctorKeys: Map<string, string[]>) =>
@@ -1037,7 +1010,7 @@ const memberOf = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): st
       return base;
     }
   }
-  if (typeof $match === "object" && $match._tag === "PRecord") {
+  if ($match._tag === "PRecord") {
     const { fields, span: sp } = $match;
     const kinds: string[] = _Map_getOr([] as string[], placeKey(sp), ctorKeys);
     const labels: string[] = map((f: PatField) => {
@@ -1049,14 +1022,14 @@ const memberOf = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): st
     }, fields);
     return `Extract<${base}, { ${_Str_join("; ", labels)} }>`;
   }
-  if (typeof $match === "object" && $match._tag === "PTuple") {
+  if ($match._tag === "PTuple") {
     const { elems } = $match;
     return `Extract<${base}, [${_Str_join(
       ", ",
       map((_: Pattern) => "unknown", elems),
     )}]>`;
   }
-  if (typeof $match === "object" && $match._tag === "PArr") {
+  if ($match._tag === "PArr") {
     return `Extract<${base}, unknown[]>`;
   }
   return base;

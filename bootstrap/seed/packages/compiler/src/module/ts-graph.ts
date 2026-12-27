@@ -497,13 +497,13 @@ const genericArities: <A, B, C>(
       acc: Map<string, number>,
     ) => {
       const $match = value;
-      if (typeof $match === "object" && $match._tag === "ELambda") {
+      if ($match._tag === "ELambda") {
         const { params } = $match;
         if (_Map_has(name, joined)) {
           return Some(length(params)) as Option<number>;
         }
       }
-      if (typeof $match === "object" && $match._tag === "ERef") {
+      if ($match._tag === "ERef") {
         const { name: target } = $match;
         return _Map_get(target, acc);
       }
@@ -516,12 +516,7 @@ const genericArities: <A, B, C>(
           case "SLet": {
             const { name, annot, value } = $match;
             const $match$ = _tuple(arityOf(name, value, acc), schemeOf(name));
-            if (
-              typeof $match$[0] === "object" &&
-              $match$[0]._tag === "Some" &&
-              typeof $match$[1] === "object" &&
-              $match$[1]._tag === "Some"
-            ) {
+            if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
               const [{ value: n }, { value: sc }] = $match$ as [
                 Extract<[Option<number>, Option<Scheme>][0], { _tag: "Some" }>,
                 Extract<[Option<number>, Option<Scheme>][1], { _tag: "Some" }>,
@@ -568,7 +563,7 @@ const nsArities: <A, B>(
     return reduce(
       _curry(2, (acc: Map<string, number>, s: Stmt) => {
         const $match = s;
-        if (typeof $match === "object" && $match._tag === "SImportNs") {
+        if ($match._tag === "SImportNs") {
           const { alias, from } = $match;
           if (!_Set_has(alias.name, locals)) {
             const dep: Map<string, number> = _Map_getOr(

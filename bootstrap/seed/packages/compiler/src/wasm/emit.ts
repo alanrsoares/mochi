@@ -119,11 +119,11 @@ const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return Some(name) as Option<string>;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
@@ -233,7 +233,7 @@ const fnOf: <A, B, C>(
           (s: Scheme) => sigFor(s.ty, length(names)),
           _Map_get(name, env),
         );
-        if (typeof $match === "object" && $match._tag === "Some") {
+        if ($match._tag === "Some") {
           const { value: sig } = $match;
           if (
             exported &&
@@ -254,7 +254,7 @@ const fnOf: <A, B, C>(
             >;
           }
         }
-        if (typeof $match === "object" && $match._tag === "Some") {
+        if ($match._tag === "Some") {
           const { value: sig } = $match;
           return Ok({
             name: name,
@@ -277,7 +277,7 @@ const fnOf: <A, B, C>(
             HookErr[]
           >;
         }
-        if (typeof $match === "object" && $match._tag === "None") {
+        if ($match._tag === "None") {
           return unsupported(
             `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
             sp,
@@ -312,19 +312,19 @@ const globalOf = (
   sp: SpanAt,
 ): Result<WasmGlobal, HookErr[]> => {
   const $match = _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env));
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     if (exported && !_Set_has(name, convertible)) {
       return unsupported(noExport("type", name), sp) as Result<WasmGlobal, HookErr[]>;
     }
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: rep } = $match;
     return Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
       WasmGlobal,
       HookErr[]
     >;
   }
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return unsupported(
       `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
       sp,
@@ -383,12 +383,7 @@ const collectFns: <A, B>(
         item: { stmt: Stmt; tys: Map<number, Ty> } & A,
       ) => {
         const $match = item.stmt;
-        if (
-          typeof $match === "object" &&
-          $match._tag === "SLet" &&
-          typeof $match.value === "object" &&
-          $match.value._tag === "ELambda"
-        ) {
+        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
           const {
             name,
             value: { params, body },
@@ -423,7 +418,7 @@ const collectFns: <A, B>(
             }
           }
         }
-        if (typeof $match === "object" && $match._tag === "SLet") {
+        if ($match._tag === "SLet") {
           const { name, value, exported, span: sp } = $match;
           const $match$ = globalOf(
             name,
@@ -449,10 +444,10 @@ const collectFns: <A, B>(
             }
           }
         }
-        if (typeof $match === "object" && $match._tag === "SType") {
+        if ($match._tag === "SType") {
           return acc;
         }
-        if (typeof $match === "object" && $match._tag === "SExtern") {
+        if ($match._tag === "SExtern") {
           return acc;
         }
         {
@@ -535,10 +530,7 @@ const fnBody: <A>(
       let acc: Map<string, WasmLocal> = new Map<string, WasmLocal>();
       while (true) {
         const _step = ((_v) =>
-          typeof _v[0] === "object" &&
-          _v[0]._tag === "Some" &&
-          typeof _v[1] === "object" &&
-          _v[1]._tag === "Some"
+          _v[0]._tag === "Some" && _v[1]._tag === "Some"
             ? (([{ value: n }, { value: rep }]) =>
                 _recur(i + 1, _Map_set(n, { slot: i, rep: rep }, acc)))(
                 _v as [
@@ -813,7 +805,7 @@ const topOrder: (stmts: Stmt[]) => Map<string, number> = (stmts: Stmt[]) =>
   _Map_fromEntries(
     _Array_flatMap((is: [number, Stmt]) => {
       const $match = is;
-      if (typeof $match[1] === "object" && $match[1]._tag === "SLet") {
+      if ($match[1]._tag === "SLet") {
         const [i, { name }] = $match as [
           [number, Stmt][0],
           Extract<[number, Stmt][1], { _tag: "SLet" }>,
@@ -827,42 +819,42 @@ const patStrs: (p: Pattern) => [string, SpanAt][] = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PStr") {
+      if ($loopMatch._tag === "PStr") {
         const { value: v, span: sp } = $loopMatch;
         return [_tuple(v, sp)];
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+      if ($loopMatch._tag === "PAs") {
         const { pat: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
+      if ($loopMatch._tag === "PTuple") {
         const { elems: ps } = $loopMatch;
         return _Array_flatMap(patStrs, ps);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
+      if ($loopMatch._tag === "PRecord") {
         const { fields: fs } = $loopMatch;
         return _Array_flatMap((f: PatField) => patStrs(f.pat), fs);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
+      if ($loopMatch._tag === "PCtor") {
         const { args: ps } = $loopMatch;
         return _Array_flatMap(patStrs, ps);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
+      if ($loopMatch._tag === "PArr") {
         const { elems: ps, rest } = $loopMatch;
         return concat(
           _Array_flatMap(patStrs, ps),
           _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PList") {
+      if ($loopMatch._tag === "PList") {
         const { elems: ps, rest } = $loopMatch;
         return concat(
           _Array_flatMap(patStrs, ps),
           _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
+      if ($loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return _Array_flatMap(patStrs, alts);
       }
@@ -915,23 +907,18 @@ const strLits: (e: Expr) => [string, SpanAt][] = (e: Expr) => {
 };
 const hasStr: (ty: Ty) => boolean = (ty: Ty) => {
   const $match = widenLits(ty);
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "string" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "TyCon") {
+  if ($match._tag === "TyCon") {
     const { args: xs } = $match;
     return _Array_some(hasStr, xs);
   }
-  if (typeof $match === "object" && $match._tag === "TyFn") {
+  if ($match._tag === "TyFn") {
     const { from: a, to: b } = $match;
     return hasStr(a) || hasStr(b);
   }
-  if (typeof $match === "object" && $match._tag === "TyRecord") {
+  if ($match._tag === "TyRecord") {
     const { row } = $match;
     return rowHasStr(row);
   }
@@ -976,12 +963,7 @@ const stringsOf: <A, B, C>(
     const lits: [string, SpanAt][] = concat(
       _Array_flatMap((it: { stmt: Stmt } & A) => {
         const $match = it.stmt;
-        if (
-          typeof $match === "object" &&
-          $match._tag === "SLet" &&
-          typeof $match.value === "object" &&
-          $match.value._tag === "ELambda"
-        ) {
+        if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
           const {
             value: { body },
           } = $match as Extract<Stmt, { _tag: "SLet" }> & {
@@ -989,7 +971,7 @@ const stringsOf: <A, B, C>(
           };
           return strLits(body);
         }
-        if (typeof $match === "object" && $match._tag === "SLet") {
+        if ($match._tag === "SLet") {
           const { value } = $match;
           return strLits(value);
         }
@@ -1168,12 +1150,7 @@ const fnDefs: <A, B>(
     _Array_flatMap((jf: [number, WasmFn]) => {
       const [j, f] = jf;
       const $match = _Array_get(j, bodies);
-      if (
-        typeof $match === "object" &&
-        $match._tag === "Some" &&
-        typeof $match.value === "object" &&
-        $match.value._tag === "Ok"
-      ) {
+      if ($match._tag === "Some" && $match.value._tag === "Ok") {
         const {
           value: { value: body },
         } = $match as Extract<Option<Result<A, B>>, { _tag: "Some" }> & {

@@ -47,10 +47,10 @@ import { rExtend, RowEmpty, RowExtend, tArrow, tRecord, TyRecord } from "./types
 export const vectorOps = _Set_fromArray(["add", "sub", "mul", "div", "negate"]);
 const isNumber: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "number") {
+  if ($match._tag === "TyCon" && $match.name === "number") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "TySingleton") {
+  if ($match._tag === "TySingleton") {
     const { base } = $match;
     return base === "number";
   }
@@ -58,10 +58,10 @@ const isNumber: (t: Ty) => boolean = (t: Ty) => {
 };
 const numberLabels: (row: Row) => Option<string[]> = (row: Row) => {
   const $match = row;
-  if (typeof $match === "object" && $match._tag === "RowEmpty") {
+  if ($match._tag === "RowEmpty") {
     return Some([] as string[]) as Option<string[]>;
   }
-  if (typeof $match === "object" && $match._tag === "RowExtend" && $match.optional === false) {
+  if ($match._tag === "RowExtend" && $match.optional === false) {
     const { label, fieldType: t, rest } = $match;
     if (isNumber(t)) {
       return _Option_map((ls: string[]) => [label, ...ls], numberLabels(rest));
@@ -160,7 +160,7 @@ export const padMark: _Curry<[fields: string, toVector: boolean], string> = _cur
 
 const readMark: (origin: Option<string>) => Option<Mark> = (origin: Option<string>) => {
   const $match = _Option_map(_Str_split(" "), origin);
-  if (typeof $match === "object" && $match._tag === "Some" && $match.value.length === 3) {
+  if ($match._tag === "Some" && $match.value.length === 3) {
     const {
       value: [word, fields, operands],
     } = $match as Extract<Option<string[]>, { _tag: "Some" }>;
@@ -177,12 +177,7 @@ const readMark: (origin: Option<string>) => Option<Mark> = (origin: Option<strin
 
 const readPad: (origin: Option<string>) => Option<Pad> = (origin: Option<string>) => {
   const $match = _Option_map(_Str_split(" "), origin);
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    $match.value.length === 3 &&
-    $match.value[0] === "pad"
-  ) {
+  if ($match._tag === "Some" && $match.value.length === 3 && $match.value[0] === "pad") {
     const {
       value: [, fields, result],
     } = $match as Extract<Option<string[]>, { _tag: "Some" }>;
@@ -192,26 +187,22 @@ const readPad: (origin: Option<string>) => Option<Pad> = (origin: Option<string>
 };
 const isAtom: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "ENum") {
+  if ($match._tag === "ENum") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "EField" && $match.optional === false) {
+  if ($match._tag === "EField" && $match.optional === false) {
     const { target } = $match;
     return isAtom(target);
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "negate" &&
     $match.args.length === 1 &&
-    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "ENum" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -222,15 +213,13 @@ const isAtom: (e: Expr) => boolean = (e: Expr) => {
 const isMarked: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "swizzle"
   ) {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { origin } = $match;
     return _Option_isSome(readMark(origin));
   }
@@ -239,10 +228,8 @@ const isMarked: (e: Expr) => boolean = (e: Expr) => {
 const boundOperands: (e: Expr) => Expr[] = (e: Expr) => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "swizzle"
   ) {
@@ -253,7 +240,7 @@ const boundOperands: (e: Expr) => Expr[] = (e: Expr) => {
     };
     return isAtom(target) ? ([] as Expr[]) : [target];
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { args } = $match;
     if (isMarked(e)) {
       return _Array_flatMap(boundOperands, args);
@@ -291,12 +278,9 @@ const atomOf: (e: Expr) => Expr = (e: Expr) => (isAtom(e) ? e : Ast.ERef(tempOf(
 const component = (e: Expr, i: number, field: string): Expr => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "swizzle"
   ) {
@@ -310,7 +294,7 @@ const component = (e: Expr, i: number, field: string): Expr => {
     };
     return Ast.EField(atomOf(target), _Str_slice(i, i + 1, name), false, letterSpan(name, sp, i));
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args, origin } = $match;
     const at: SpanAt = tokenOf(fn);
     const $match$ = readMark(origin);
@@ -493,14 +477,10 @@ const lowerUpdate = (fields: Field[], base: Expr, sp: SpanAt): Expr =>
 export const lowerVectors: (e: Expr) => Expr = (e: Expr) => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
-    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "ERecord" &&
-    typeof $match.args[0].spread === "object" &&
     $match.args[0].spread._tag === "Some" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "update"
   ) {
@@ -529,11 +509,8 @@ export const lowerVectors: (e: Expr) => Expr = (e: Expr) => {
     return lowerUpdate(fields, base, sp);
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "swizzle"
   ) {
@@ -546,17 +523,17 @@ export const lowerVectors: (e: Expr) => Expr = (e: Expr) => {
     };
     return lowerTree(e, _Str_split("", _Str_slice(0, _Str_length(name), "xyzw")), sp);
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args, origin, span: sp } = $match;
     const $match$ = _tuple(readMark(origin), readPad(origin));
-    if (typeof $match$[0] === "object" && $match$[0]._tag === "Some") {
+    if ($match$[0]._tag === "Some") {
       const [{ value: mark }] = $match$ as [
         Extract<[Option<Mark>, Option<Pad>][0], { _tag: "Some" }>,
         [Option<Mark>, Option<Pad>][1],
       ];
       return lowerTree(e, mark.fields, sp);
     }
-    if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
+    if ($match$[1]._tag === "Some") {
       const [, { value: pad }] = $match$ as [
         [Option<Mark>, Option<Pad>][0],
         Extract<[Option<Mark>, Option<Pad>][1], { _tag: "Some" }>,
@@ -579,11 +556,8 @@ export const vectorTys: (e: Expr) => TypeAt[] = (e: Expr) => {
   const inner = _Array_flatMap(vectorTys, children(e));
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "swizzle"
   ) {
@@ -597,12 +571,9 @@ export const vectorTys: (e: Expr) => TypeAt[] = (e: Expr) => {
     return concat(letterTys(name, (i: number) => letterSpan(name, sp, i)) as TypeAt[], inner);
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
-    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "ERecord" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "update"
   ) {
@@ -620,11 +591,11 @@ export const vectorTys: (e: Expr) => TypeAt[] = (e: Expr) => {
       inner,
     );
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args, origin } = $match;
     const at: SpanAt = tokenOf(fn);
     const $match$ = _tuple(readMark(origin), readPad(origin));
-    if (typeof $match$[0] === "object" && $match$[0]._tag === "Some") {
+    if ($match$[0]._tag === "Some") {
       const [{ value: mark }] = $match$ as [
         Extract<[Option<Mark>, Option<Pad>][0], { _tag: "Some" }>,
         [Option<Mark>, Option<Pad>][1],
@@ -640,7 +611,7 @@ export const vectorTys: (e: Expr) => TypeAt[] = (e: Expr) => {
         ),
       );
     }
-    if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
+    if ($match$[1]._tag === "Some") {
       const [, { value: pad }] = $match$ as [
         [Option<Mark>, Option<Pad>][0],
         Extract<[Option<Mark>, Option<Pad>][1], { _tag: "Some" }>,

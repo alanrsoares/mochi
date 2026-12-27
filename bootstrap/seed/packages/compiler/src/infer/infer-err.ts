@@ -176,7 +176,7 @@ const printsFrom = (
           const key = $loopMatch;
           {
             const $loopMatch = _Map_get(key, aliases);
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+            if ($loopMatch._tag === "None") {
               const $recur0 = keys;
               const $recur1 = aliases;
               const $recur2 = i + 1;
@@ -187,11 +187,11 @@ const printsFrom = (
               acc = $recur3;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+            if ($loopMatch._tag === "Some") {
               const { value: info } = $loopMatch;
               {
                 const $loopMatch = shownOfAlias(info, aliases);
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+                if ($loopMatch._tag === "None") {
                   const $recur0 = keys;
                   const $recur1 = aliases;
                   const $recur2 = i + 1;
@@ -202,7 +202,7 @@ const printsFrom = (
                   acc = $recur3;
                   continue;
                 }
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+                if ($loopMatch._tag === "Some") {
                   const { value: shown } = $loopMatch;
                   const $recur0 = keys;
                   const $recur1 = aliases;

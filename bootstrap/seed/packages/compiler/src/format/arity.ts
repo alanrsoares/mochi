@@ -119,16 +119,11 @@ export const isPrelude: _Curry<[names: FmtNames, name: string], boolean> = _curr
  */
 const preludeArity = (names: FmtNames, fn: Expr): Option<number> => {
   const $match = fn;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name } = $match;
     return isPrelude$(names, name) ? _Map_get(name, runtimeArity) : (None as Option<number>);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "EField" &&
-    typeof $match.target === "object" &&
-    $match.target._tag === "ERef"
-  ) {
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
     const {
       target: { name: ns },
       name: member,
@@ -169,7 +164,7 @@ const preludeArity = (names: FmtNames, fn: Expr): Option<number> => {
 };
 const calleeArity$ = (names: FmtNames, fn: Expr): Option<number> => {
   const $match = fn;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name } = $match;
     if (_Map_has(name, names.arities)) {
       return _Map_get(name, names.arities);

@@ -125,7 +125,7 @@ const entryOf = (arg: Expr, free: Set<number>, code: ShaderCode): Option<ShaderE
     return None as Option<ShaderEntry>;
   } else {
     const $match = arg;
-    if (typeof $match === "object" && $match._tag === "ERef") {
+    if ($match._tag === "ERef") {
       const { name } = $match;
       return hasLet(name, code)
         ? (Some({ path: code.path, name: name }) as Option<ShaderEntry>)
@@ -147,12 +147,7 @@ const entryOf = (arg: Expr, free: Set<number>, code: ShaderCode): Option<ShaderE
             }, code),
           );
     }
-    if (
-      typeof $match === "object" &&
-      $match._tag === "EField" &&
-      typeof $match.target === "object" &&
-      $match.target._tag === "ERef"
-    ) {
+    if ($match._tag === "EField" && $match.target._tag === "ERef") {
       const {
         target: { name: ns },
         name,
@@ -180,10 +175,10 @@ const entryOf = (arg: Expr, free: Set<number>, code: ShaderCode): Option<ShaderE
 };
 const stageOf: (fn: Expr) => GlslStage = (fn: Expr) => {
   const $match = fn;
-  if (typeof $match === "object" && $match._tag === "ERef" && $match.name === "vertexShader") {
+  if ($match._tag === "ERef" && $match.name === "vertexShader") {
     return GlslVertex as GlslStage;
   }
-  if (typeof $match === "object" && $match._tag === "EField" && $match.name === "vertexShader") {
+  if ($match._tag === "EField" && $match.name === "vertexShader") {
     return GlslVertex as GlslStage;
   }
   return GlslFragment as GlslStage;
@@ -191,10 +186,8 @@ const stageOf: (fn: Expr) => GlslStage = (fn: Expr) => {
 const shaderArgs: (e: Expr) => [GlslStage, Expr][] = (e: Expr) => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "shader"
   ) {
@@ -218,9 +211,9 @@ const textFor = (
   const sp: SpanAt = exprSpan(arg);
   const notKnown = atPath("check", code.path, {
     message: ((_v) =>
-      typeof _v === "object" && _v._tag === "GlslVertex"
+      _v._tag === "GlslVertex"
         ? "'vertexShader' needs the name of a top-level function, such as 'corner' or 'Quad.corner'"
-        : typeof _v === "object" && _v._tag === "GlslFragment"
+        : _v._tag === "GlslFragment"
           ? "'shader' needs the name of a top-level function, such as 'fragment' or 'Lantern.fragment'"
           : (() => {
               throw new Error("non-exhaustive match");
@@ -236,16 +229,16 @@ const textFor = (
     case "Some": {
       const { value: entry } = $match;
       const $match$ = codeAt(entry.path);
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         return Err([] as Stamped[]) as Result<string, Stamped[]>;
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: from } = $match$;
         if (!hasLet(entry.name, from)) {
           return Err([notKnown]) as Result<string, Stamped[]>;
         }
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const deps: ShaderDeps = depsFrom(entry.path, codeAt, {
           seen: _Set_fromArray([] as string[]),
           sources: [] as GlslSource[],
@@ -268,10 +261,8 @@ const textFor = (
 const withTexts$ = (texts: Map<number, string>, e: Expr): Expr => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "shader"
   ) {

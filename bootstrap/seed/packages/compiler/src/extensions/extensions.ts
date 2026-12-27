@@ -214,10 +214,10 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
 const parseHooksFrom: <A, B>(plugins: ({ parse: Option<A> } & B)[], i: number, acc: A[]) => A[] =
   _curry(3, <A, B>(plugins: ({ parse: Option<A> } & B)[], i: number, acc: A[]) => {
     const $match = _Array_get(i, plugins);
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return acc;
     }
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: { parse },
       } = $match as Extract<Option<{ parse: Option<A> } & B>, { _tag: "Some" }>;

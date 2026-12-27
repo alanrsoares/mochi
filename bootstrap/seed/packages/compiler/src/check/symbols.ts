@@ -237,24 +237,14 @@ const prefixed = (occs: SymOccurrence[], w: Walked): Walked => ({
 });
 const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean => {
   const $match = _tuple(a, b);
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: x }, { value: y }] = $match as [
       Extract<[Option<Loc>, Option<Loc>][0], { _tag: "Some" }>,
       Extract<[Option<Loc>, Option<Loc>][1], { _tag: "Some" }>,
     ];
     return x.start === y.start && x.end === y.end && x.path === y.path;
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "None" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "None"
-  ) {
+  if ($match[0]._tag === "None" && $match[1]._tag === "None") {
     return true;
   }
   return false;
@@ -381,12 +371,7 @@ const bindNames = (
   fields: Map<string, Loc>,
 ): BoundScope => {
   const $match = _tuple(_Array_get(i, names), _Array_get(i, spans));
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: name }, { value: span }] = $match as [
       Extract<[Option<string>, Option<SpanAt>][0], { _tag: "Some" }>,
       Extract<[Option<string>, Option<SpanAt>][1], { _tag: "Some" }>,
@@ -522,9 +507,7 @@ const bindPattern = (
 const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): BoundScope => {
   const $match = param;
   if (
-    typeof $match === "object" &&
     $match._tag === "LPSpanned" &&
-    typeof $match.param === "object" &&
     $match.param._tag === "LPName" &&
     $match.nameSpans.length === 1
   ) {
@@ -543,9 +526,7 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
     }
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "LPSpanned" &&
-    typeof $match.param === "object" &&
     $match.param._tag === "LPLabeled" &&
     $match.nameSpans.length === 1
   ) {
@@ -563,12 +544,7 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
       return boundWith(b.env, _Array_append(b.occ, w.occs), w);
     }
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "LPSpanned" &&
-    typeof $match.param === "object" &&
-    $match.param._tag === "LPTuple"
-  ) {
+  if ($match._tag === "LPSpanned" && $match.param._tag === "LPTuple") {
     const {
       param: { names, annot },
       nameSpans: spans,
@@ -577,12 +553,7 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
     };
     return bindPattern(env, names, annot, spans, fields);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "LPSpanned" &&
-    typeof $match.param === "object" &&
-    $match.param._tag === "LPRecord"
-  ) {
+  if ($match._tag === "LPSpanned" && $match.param._tag === "LPRecord") {
     const {
       param: { fields: names, annot },
       nameSpans: spans,
@@ -591,12 +562,12 @@ const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): Boun
     };
     return bindPattern(env, names, annot, spans, fields);
   }
-  if (typeof $match === "object" && $match._tag === "LPName") {
+  if ($match._tag === "LPName") {
     const { annot } = $match;
     const a: Walked = walkAnnot(env, annot, fields);
     return boundWith(env, a.occs, a);
   }
-  if (typeof $match === "object" && $match._tag === "LPLabeled") {
+  if ($match._tag === "LPLabeled") {
     const { annot, defaultValue } = $match;
     const w: Walked = walkLabeled(env, annot, defaultValue, fields);
     return boundWith(env, w.occs, w);
@@ -834,7 +805,7 @@ const walkPatUses = (env: SymEnv, pat: Pattern, fields: Map<string, Loc>): Walke
       fields = $fields;
     {
       const $loopMatch = pat;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+      if ($loopMatch._tag === "PAs") {
         const { pat: inner } = $loopMatch;
         const $recur0 = env;
         const $recur1 = inner;
@@ -844,31 +815,31 @@ const walkPatUses = (env: SymEnv, pat: Pattern, fields: Map<string, Loc>): Walke
         $fields = $recur2;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
+      if ($loopMatch._tag === "PCtor") {
         const { ctor, args, span } = $loopMatch;
         return prefixed(use(env, "ctor", ctor, span), walkPatUsesList(env, args, 0, fields));
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
+      if ($loopMatch._tag === "PRecord") {
         const { fields: pfs } = $loopMatch;
         return walkPatFieldUses(env, pfs, 0, fields);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
+      if ($loopMatch._tag === "PTuple") {
         const { elems } = $loopMatch;
         return walkPatUsesList(env, elems, 0, fields);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
+      if ($loopMatch._tag === "PArr") {
         const { elems, rest } = $loopMatch;
         return andThen(walkPatUsesList(env, elems, 0, fields), (fs: Map<string, Loc>) =>
           walkPatUsesOpt(env, rest, fs),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PList") {
+      if ($loopMatch._tag === "PList") {
         const { elems, rest } = $loopMatch;
         return andThen(walkPatUsesList(env, elems, 0, fields), (fs: Map<string, Loc>) =>
           walkPatUsesOpt(env, rest, fs),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
+      if ($loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return walkPatUsesList(env, alts, 0, fields);
       }
@@ -895,15 +866,10 @@ const walkExprs = (env: SymEnv, exprs: Expr[], i: number, fields: Map<string, Lo
 };
 const walkSeqs = (env: SymEnv, elems: SeqElem[], i: number, fields: Map<string, Loc>): Walked => {
   const $match = _Array_get(i, elems);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return none(fields);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "SEExpr"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "SEExpr") {
     const {
       value: { expr: e },
     } = $match as Extract<Option<SeqElem>, { _tag: "Some" }> & {
@@ -913,12 +879,7 @@ const walkSeqs = (env: SymEnv, elems: SeqElem[], i: number, fields: Map<string, 
       walkSeqs(env, elems, i + 1, fs),
     );
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "SESpread"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "SESpread") {
     const {
       value: { expr: e },
     } = $match as Extract<Option<SeqElem>, { _tag: "Some" }> & {
@@ -948,7 +909,7 @@ const walkInterp = (
     if (Number.isInteger(i) && i >= 0 && i < parts.length) {
       {
         const $loopMatch = parts[i];
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "IPLit") {
+        if ($loopMatch._tag === "IPLit") {
           const $recur0 = env;
           const $recur1 = parts;
           const $recur2 = i + 1;
@@ -959,7 +920,7 @@ const walkInterp = (
           $fields = $recur3;
           continue;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "IPExpr") {
+        if ($loopMatch._tag === "IPExpr") {
           const { expr: e } = $loopMatch;
           return andThen(walkExpr(env, e, fields), (fs: Map<string, Loc>) =>
             walkInterp(env, parts, i + 1, fs),
@@ -1107,11 +1068,11 @@ const letRun = (e: Expr, acc: [string, SpanAt, Option<TypeExpr>, Expr][]): LetRu
   while (true) {
     {
       const $loopMatch = e;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
+      if ($loopMatch._tag === "ELetIn") {
         const { name, nameSpan, annot, value, body } = $loopMatch;
         {
           const $loopMatch = value;
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "ELambda") {
+          if ($loopMatch._tag === "ELambda") {
             if (
               !_Array_some(
                 ([bound, , , ,]: [string, SpanAt, Option<TypeExpr>, Expr]) => bound === name,
@@ -1141,10 +1102,10 @@ const bindRun: <A, B>(
   4,
   <A, B>(env: SymEnv, binders: [string, SpanAt, A, B][], i: number, fields: Map<string, Loc>) => {
     const $match = _Array_get(i, binders);
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return bound(env, [] as SymOccurrence[], fields);
     }
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: [name, nameSpan, ,],
       } = $match as Extract<Option<[string, SpanAt, A, B]>, { _tag: "Some" }>;
@@ -1163,10 +1124,10 @@ const walkRunValues = (
   fields: Map<string, Loc>,
 ): Walked => {
   const $match = _Array_get(i, binders);
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return none(fields);
   }
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [, , annot, value],
     } = $match as Extract<Option<[string, SpanAt, Option<TypeExpr>, Expr]>, { _tag: "Some" }>;
@@ -1204,7 +1165,7 @@ const walkFieldAccess = (
 ): Walked => {
   const nameSpan: SpanAt = fieldNameSpan(span, name);
   const member: Option<Loc> = ((_v) =>
-    typeof _v === "object" && _v._tag === "ERef"
+    _v._tag === "ERef"
       ? (({ name: ns }) => _Map_get(`${ns}.${name}`, env.prelude.members))(_v)
       : (None as Option<Loc>))(target);
   return andThen(walkExpr(env, target, fields), (fs: Map<string, Loc>) => {
@@ -1225,7 +1186,7 @@ const walkFieldAccess = (
 };
 const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => {
   const $match = expr;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name, span } = $match;
     return isInner(name)
       ? none(fields)
@@ -1233,16 +1194,13 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
         ? walked(use(env, "ctor", name, span), fields)
         : walked(use(env, "value", name, span), fields);
   }
-  if (typeof $match === "object" && $match._tag === "EInterp") {
+  if ($match._tag === "EInterp") {
     const { parts } = $match;
     return walkInterp(env, parts, 0, fields);
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -1260,13 +1218,13 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
     );
     return andThen(callee, (fs: Map<string, Loc>) => walkExprs(env, args, 0, fs));
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args } = $match;
     return andThen(walkExpr(env, fn, fields), (fs: Map<string, Loc>) =>
       walkExprs(env, args, 0, fs),
     );
   }
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     const { params, body, span: sp } = $match;
     const scope: BoundScope = bindParams(env, params, 0, fields);
     const inner: Walked = walkExpr(scope.env, body, scope.fields);
@@ -1276,7 +1234,7 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
       frames: _Array_concat(scope.frames, inner.frames),
     });
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const { name, nameSpan, annot, value, body } = $match;
     const $match$ = value;
     switch ($match$._tag) {
@@ -1305,7 +1263,7 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind") {
+  if ($match._tag === "ELetBind") {
     const { param, value, body } = $match;
     const v: Walked = walkExpr(env, value, fields);
     const scope: BoundScope = bindParam(env, param, v.fields);
@@ -1321,7 +1279,7 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
       frames: _Array_concat(_Array_concat(v.frames, scope.frames), inner.frames),
     };
   }
-  if (typeof $match === "object" && $match._tag === "ELoop") {
+  if ($match._tag === "ELoop") {
     const { params, body } = $match;
     const inits: Walked = walkLoopInits(env, params, 0, fields);
     const scope: BoundScope = bindLoopParams(env, params, 0, inits.fields);
@@ -1337,29 +1295,29 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
       frames: _Array_concat(inits.frames, inner.frames),
     };
   }
-  if (typeof $match === "object" && $match._tag === "ERecur") {
+  if ($match._tag === "ERecur") {
     const { args } = $match;
     return walkExprs(env, args, 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right } = $match;
     return andThen(walkExpr(env, left, fields), (fs: Map<string, Loc>) => walkExpr(env, right, fs));
   }
-  if (typeof $match === "object" && $match._tag === "EDo") {
+  if ($match._tag === "EDo") {
     const { exprs } = $match;
     return walkExprs(env, exprs, 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { cond, thenE, elseE } = $match;
     return walkExprs(env, [cond, thenE, elseE], 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "EMatch") {
+  if ($match._tag === "EMatch") {
     const { scrutinee, arms } = $match;
     return andThen(walkExpr(env, scrutinee, fields), (fs: Map<string, Loc>) =>
       walkArms(env, arms, 0, fs),
     );
   }
-  if (typeof $match === "object" && $match._tag === "ERecord") {
+  if ($match._tag === "ERecord") {
     const { fields: rfs, spread } = $match;
     const $match$ = spread;
     switch ($match$._tag) {
@@ -1377,27 +1335,27 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => 
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "EField") {
+  if ($match._tag === "EField") {
     const { target, name, span } = $match;
     return walkFieldAccess(env, target, name, span, fields);
   }
-  if (typeof $match === "object" && $match._tag === "ETuple") {
+  if ($match._tag === "ETuple") {
     const { elements } = $match;
     return walkExprs(env, elements, 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "EArr") {
+  if ($match._tag === "EArr") {
     const { elements } = $match;
     return walkSeqs(env, elements, 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "EList") {
+  if ($match._tag === "EList") {
     const { elements } = $match;
     return walkSeqs(env, elements, 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "ESet") {
+  if ($match._tag === "ESet") {
     const { elements } = $match;
     return walkSeqs(env, elements, 0, fields);
   }
-  if (typeof $match === "object" && $match._tag === "EMap") {
+  if ($match._tag === "EMap") {
     const { entries } = $match;
     return walkEntries(env, entries, 0, fields);
   }
@@ -1451,7 +1409,7 @@ const bindImport = (
     _Map_get(name, origins.values),
     _Map_get(name, origins.types),
   );
-  if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+  if ($match[0]._tag === "Some") {
     const [{ value: def }, ,] = $match as [
       Extract<[Option<Loc>, Option<Loc>, Option<Loc>][0], { _tag: "Some" }>,
       [Option<Loc>, Option<Loc>, Option<Loc>][1],
@@ -1464,12 +1422,7 @@ const bindImport = (
       acc.fields,
     );
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "None" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "None" && $match[1]._tag === "Some") {
     const [, { value: def }] = $match as [
       Extract<[Option<Loc>, Option<Loc>, Option<Loc>][0], { _tag: "None" }>,
       Extract<[Option<Loc>, Option<Loc>, Option<Loc>][1], { _tag: "Some" }>,
@@ -1482,14 +1435,7 @@ const bindImport = (
       acc.fields,
     );
   }
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "None" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "None" &&
-    typeof $match[2] === "object" &&
-    $match[2]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "None" && $match[1]._tag === "None" && $match[2]._tag === "Some") {
     const [, , { value: def }] = $match as [
       Extract<[Option<Loc>, Option<Loc>, Option<Loc>][0], { _tag: "None" }>,
       Extract<[Option<Loc>, Option<Loc>, Option<Loc>][1], { _tag: "None" }>,
@@ -1636,11 +1582,11 @@ const bindTopLevels = (
           const $recur2 = stmts;
           const $recur3 = i + 1;
           const $recur4 = ((_v) =>
-            typeof _v === "object" && _v._tag === "SImportNs"
+            _v._tag === "SImportNs"
               ? (({ alias }) => bindTopValue(env, acc, alias.name, alias.span))(_v)
-              : typeof _v === "object" && _v._tag === "SImport"
+              : _v._tag === "SImport"
                 ? (({ names }) => bindImports(env, origins, acc, names, 0))(_v)
-                : typeof _v === "object" && _v._tag === "SType"
+                : _v._tag === "SType"
                   ? (({ name, nameSpan, ctors, alias }) =>
                       ((def: Loc) =>
                         ((withCtors: TopScope) => {
@@ -1670,10 +1616,10 @@ const bindTopLevels = (
                             0,
                           ),
                         ))(locOf(env, nameSpan)))(_v)
-                  : typeof _v === "object" && _v._tag === "SLet"
+                  : _v._tag === "SLet"
                     ? (({ name, nameSpan }) =>
                         isInner(name) ? acc : bindTopValue(env, acc, name, nameSpan))(_v)
-                    : typeof _v === "object" && _v._tag === "SExtern"
+                    : _v._tag === "SExtern"
                       ? (({ name, nameSpan }) => bindTopValue(env, acc, name, nameSpan))(_v)
                       : acc)(stmt);
           env = $recur0;
@@ -1788,11 +1734,7 @@ const originsFrom = (path: string, stmts: Stmt[], i: number, acc: Origins): Orig
     if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
       {
         const $loopMatch = stmts[i];
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "SLet" &&
-          $loopMatch.exported === true
-        ) {
+        if ($loopMatch._tag === "SLet" && $loopMatch.exported === true) {
           const { name, nameSpan } = $loopMatch;
           const $recur0 = path;
           const $recur1 = stmts;
@@ -1808,11 +1750,7 @@ const originsFrom = (path: string, stmts: Stmt[], i: number, acc: Origins): Orig
           $acc = $recur3;
           continue;
         }
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "SExtern" &&
-          $loopMatch.exported === true
-        ) {
+        if ($loopMatch._tag === "SExtern" && $loopMatch.exported === true) {
           const { name, nameSpan } = $loopMatch;
           const $recur0 = path;
           const $recur1 = stmts;
@@ -1828,11 +1766,7 @@ const originsFrom = (path: string, stmts: Stmt[], i: number, acc: Origins): Orig
           $acc = $recur3;
           continue;
         }
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "SType" &&
-          $loopMatch.exported === true
-        ) {
+        if ($loopMatch._tag === "SType" && $loopMatch.exported === true) {
           const { name, nameSpan, ctors } = $loopMatch;
           const $recur0 = path;
           const $recur1 = stmts;

@@ -31,13 +31,7 @@ import { tsGenOpts } from "./ts-hooks";
 import { builtinTypesUsed } from "./ts-names";
 const hasJsx: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.origin === "object" &&
-    $match.origin._tag === "Some" &&
-    $match.origin.value === "jsx"
-  ) {
+  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "jsx") {
     return true;
   }
   return anyJsx(children(e));

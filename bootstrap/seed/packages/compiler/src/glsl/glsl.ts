@@ -166,10 +166,8 @@ const recordNames: (mods: GlslSource[]) => Map<string, string> = (mods: GlslSour
         _Array_flatMap((s: Stmt) => {
           const $match = s;
           if (
-            typeof $match === "object" &&
             $match._tag === "SType" &&
             $match.params.length === 0 &&
-            typeof $match.alias === "object" &&
             $match.alias._tag === "Some"
           ) {
             const { name, span: sp } = $match as Extract<Stmt, { _tag: "SType" }> & {
@@ -374,7 +372,7 @@ const uniformType = (
 };
 const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanAt): GlslHost => {
   const $match = t;
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.args.length === 1) {
+  if ($match._tag === "TyCon" && $match.args.length === 1) {
     const {
       name: con,
       args: [item],
@@ -397,7 +395,7 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
       );
     }
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "Array") {
+  if ($match._tag === "TyCon" && $match.name === "Array") {
     return {
       ...host,
       st: cannotUse(
@@ -408,12 +406,7 @@ const addUniform = (host: GlslHost, name: string, t: Ty, path: string, sp: SpanA
       ),
     };
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "Texture" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "Texture" && $match.args.length === 0) {
     return withHost(host, name, GlslTexture(name), `uniform highp sampler2D ${name};`, host.st);
   }
   {
@@ -522,12 +515,7 @@ const section: (lines: string[]) => string[] = (lines: string[]) =>
   eq(lines, [] as string[]) ? ([] as string[]) : ["", ...lines];
 const isPixel: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "Option" &&
-    $match.args.length === 1
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "Option" && $match.args.length === 1) {
     const {
       args: [color],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
@@ -601,12 +589,7 @@ const glslShader$ = (
       ),
   );
   const $match = _tuple(_Map_get(path, mods), entry);
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: mod }, { value: e }] = $match as [
       Extract<
         [Option<GlslModule>, Option<{ span: SpanAt; annot: Option<TypeExpr>; value: Expr }>][0],
@@ -659,7 +642,7 @@ const shaderOf = (
   const t: Ty = _Map_getOr(Types.tVar(-1), spanKey(exprSpan(value)), mod.types);
   const [params, result] = takeArrows(t, 2);
   const $match = _tuple(fn.v, params);
-  if (typeof $match[0] === "object" && $match[0]._tag === "GlslFn" && $match[1].length === 2) {
+  if ($match[0]._tag === "GlslFn" && $match[1].length === 2) {
     const [{ fn: closure }, [uniformsT, inputT]] = $match as [
       Extract<[GlslValue, Ty[]][0], { _tag: "GlslFn" }>,
       [GlslValue, Ty[]][1],
@@ -674,9 +657,9 @@ const shaderOf = (
       );
       const ins: { fields: { label: string; ty: Ty }[]; st: GlslState } = hostFields(
         ((_v) =>
-          typeof _v === "object" && _v._tag === "GlslFragment"
+          _v._tag === "GlslFragment"
             ? "the varyings"
-            : typeof _v === "object" && _v._tag === "GlslVertex"
+            : _v._tag === "GlslVertex"
               ? "the numbers of a vertex"
               : (() => {
                   throw new Error("non-exhaustive match");
@@ -687,9 +670,9 @@ const shaderOf = (
         us.st,
       );
       const outs: { fields: { label: string; ty: Ty }[]; st: GlslState } = ((_v) =>
-        typeof _v === "object" && _v._tag === "GlslFragment"
+        _v._tag === "GlslFragment"
           ? { fields: [] as { label: string; ty: Ty }[], st: ins.st }
-          : typeof _v === "object" && _v._tag === "GlslVertex"
+          : _v._tag === "GlslVertex"
             ? hostFields("the varyings", result, path, sp, ins.st)
             : (() => {
                 throw new Error("non-exhaustive match");
@@ -740,9 +723,9 @@ const shaderOf = (
       );
       const local: { name: string; st: GlslState } = newLocal(
         ((_v) =>
-          typeof _v === "object" && _v._tag === "GlslFragment"
+          _v._tag === "GlslFragment"
             ? "color"
-            : typeof _v === "object" && _v._tag === "GlslVertex"
+            : _v._tag === "GlslVertex"
               ? "corner"
               : (() => {
                   throw new Error("non-exhaustive match");
@@ -751,12 +734,12 @@ const shaderOf = (
       );
       const first: string = `${type_.name} ${local.name} = ${textOf(made.v)};`;
       const [declared, body] = ((_v) =>
-        typeof _v === "object" && _v._tag === "GlslFragment"
+        _v._tag === "GlslFragment"
           ? _tuple(
               [...section(inputs.lines), `out vec4 ${color.name};`],
               [first, `if (!${local.name}.some) discard;`, `${color.name} = ${local.name}.value;`],
             )
-          : typeof _v === "object" && _v._tag === "GlslVertex"
+          : _v._tag === "GlslVertex"
             ? _tuple(section(outputs.lines), [
                 first,
                 `gl_Position = ${local.name}.position;`,
@@ -792,9 +775,9 @@ const shaderOf = (
   return eq(fn.st.errs, [] as GlslErr[])
     ? (noEntry(
         ((_v) =>
-          typeof _v === "object" && _v._tag === "GlslFragment"
+          _v._tag === "GlslFragment"
             ? `the shader '${name}' must be a function '(uniforms, varyings) => Option<Vec4>'`
-            : typeof _v === "object" && _v._tag === "GlslVertex"
+            : _v._tag === "GlslVertex"
               ? `the vertex shader '${name}' must be a function '(uniforms, { vertex, instance }) => { position: Vec4 }', and each other field of the result is a varying`
               : (() => {
                   throw new Error("non-exhaustive match");

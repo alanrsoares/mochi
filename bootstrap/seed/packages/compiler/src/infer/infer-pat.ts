@@ -105,7 +105,7 @@ const memberArgs = (name: string, arity: number, want: Option<Ty>, st: St): Ty[]
   _Array_flatMap(
     (t: Ty) => {
       const $match = t;
-      if (typeof $match === "object" && $match._tag === "TyCon") {
+      if ($match._tag === "TyCon") {
         const { name: con, args } = $match;
         if (con === name && length(args) === arity) {
           return [args];
@@ -146,7 +146,7 @@ const rowField = (label: string, row: Row, st: St): Option<Ty> => {
   while (true) {
     {
       const $loopMatch = resolveRow(row, st);
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label: name, fieldType: fieldT, rest } = $loopMatch;
         if (name === label) {
           return Some(fieldT) as Option<Ty>;
@@ -260,7 +260,7 @@ const resultOf = (t: Ty, st: St): Ty => {
   while (true) {
     {
       const $loopMatch = resolve(t, st);
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
+      if ($loopMatch._tag === "TyFn") {
         const { to } = $loopMatch;
         const $recur0 = to;
         const $recur1 = st;
@@ -277,24 +277,16 @@ const resultOf = (t: Ty, st: St): Ty => {
 };
 const ctorInPlace = (ctx: Ctx, curT: Ty, want: Option<Ty>, st: St, sp: SpanAt): St => {
   const $match = _tuple(resolve(curT, st), resultOf(curT, st));
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "TyFn" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyCon"
-  ) {
+  if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyCon") {
     const [{ from, to }, { name, args }] = $match as [
       Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
       Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
     ];
     const given: Ty[] = onlyArgs(name, length(args), want, st);
     const isLone: boolean = ((_v) =>
-      typeof _v[0] === "object" &&
-      _v[0]._tag === "TyVar" &&
-      typeof _v[1] === "object" &&
-      _v[1]._tag === "TyCon"
-        ? true
-        : false)(_tuple(resolve(from, st), resolve(to, st)));
+      _v[0]._tag === "TyVar" && _v[1]._tag === "TyCon" ? true : false)(
+      _tuple(resolve(from, st), resolve(to, st)),
+    );
     return isLone || length(given) !== length(args)
       ? st
       : _Result_unwrapOr(st, unifyAt(ctx, tCon(name, args), tCon(name, given), st, sp));
@@ -314,12 +306,7 @@ const argOf: <A>(id: number, args: Ty[], given: A[], st: St) => Option<A> = _cur
 );
 const wantOfArg = (curT: Ty, want: Option<Ty>, st: St): Option<Ty> => {
   const $match = _tuple(resolve(curT, st), resultOf(curT, st));
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "TyFn" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "TyCon"
-  ) {
+  if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyCon") {
     const [{ from }, { name, args }] = $match as [
       Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
       Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
@@ -594,7 +581,7 @@ const inferPat$ = (
           t,
           bindings,
           ((_v) =>
-            typeof _v === "object" && _v._tag === "PBind"
+            _v._tag === "PBind"
               ? (({ name, span: sp }) =>
                   recordBinder(sp, t, "parameter", name, None as Option<string>, st1))(_v)
               : recordAt(patSpan(p), t, recordPlace(p, want, st1)))(p),
@@ -867,7 +854,7 @@ const inferOrPat = (
           case "Err": {
             const { error: e } = $match$;
             const $match$$ = want;
-            if (typeof $match$$ === "object" && $match$$._tag === "Some") {
+            if ($match$$._tag === "Some") {
               const { value: place } = $match$$;
               if (isLoose(zonk(place, st1))) {
                 return _Result_mapErr(

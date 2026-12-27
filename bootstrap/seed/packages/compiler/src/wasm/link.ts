@@ -259,7 +259,7 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
         (r: [string, SpanAt]) => {
           const [g, sp] = r;
           const $match = _Map_get(g, scope);
-          if (typeof $match === "object" && $match._tag === "Some") {
+          if ($match._tag === "Some") {
             const { value: x } = $match;
             if (x !== g) {
               return [_tuple(refKey(g, sp), x)];
@@ -277,7 +277,7 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
     (r: [string, SpanAt]) => {
       const [g, sp] = r;
       const $match = _Map_get(g, scope);
-      if (typeof $match === "object" && $match._tag === "Some") {
+      if ($match._tag === "Some") {
         const { value: x } = $match;
         if (x !== g) {
           return [errAt(`wasm: cannot link the reference to '${g}' here`, sp)];
@@ -294,7 +294,7 @@ const declare = (m: LinkModule, st: LinkState): LinkState =>
     _curry(2, (acc: LinkState, d: [string, SpanAt, boolean]) => {
       const [n, sp, host] = d;
       const $match = _Map_get(n, acc.decls);
-      if (typeof $match === "object" && $match._tag === "Some") {
+      if ($match._tag === "Some") {
         const { value: prior } = $match;
         if (prior.path !== m.path && !(prior.host && host)) {
           return {
@@ -314,11 +314,8 @@ const declare = (m: LinkModule, st: LinkState): LinkState =>
     _Array_flatMap((s: Stmt) => {
       const $match = s;
       if (
-        typeof $match === "object" &&
         $match._tag === "SType" &&
-        typeof $match.alias === "object" &&
         $match.alias._tag === "None" &&
-        typeof $match.aliasType === "object" &&
         $match.aliasType._tag === "None"
       ) {
         const {
@@ -363,7 +360,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
   const scope: Map<string, string> = scopeOf(m, own, declared);
   const linked: [Stmt, HookErr[]][] = _Array_flatMap((s: Stmt) => {
     const $match = s;
-    if (typeof $match === "object" && $match._tag === "SLet") {
+    if ($match._tag === "SLet") {
       const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
       const [v, errs] = linkValue(value, scope, entry);
       return [
@@ -381,7 +378,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
         ),
       ];
     }
-    if (typeof $match === "object" && $match._tag === "SExtern") {
+    if ($match._tag === "SExtern") {
       const {
         name: n,
         nameSpan: nsp,
@@ -412,7 +409,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
         ),
       ];
     }
-    if (typeof $match === "object" && $match._tag === "SType") {
+    if ($match._tag === "SType") {
       const {
         name: n,
         nameSpan: nsp,
@@ -441,7 +438,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
         ),
       ];
     }
-    if (typeof $match === "object" && $match._tag === "SImport" && $match.names.length === 0) {
+    if ($match._tag === "SImport" && $match.names.length === 0) {
       const { from, span: sp } = $match as Extract<Stmt, { _tag: "SImport" }>;
       if (!_Map_has(from, m.deps)) {
         return [
@@ -449,10 +446,10 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
         ];
       }
     }
-    if (typeof $match === "object" && $match._tag === "SImport") {
+    if ($match._tag === "SImport") {
       return [] as [Stmt, HookErr[]][];
     }
-    if (typeof $match === "object" && $match._tag === "SImportNs") {
+    if ($match._tag === "SImportNs") {
       return [] as [Stmt, HookErr[]][];
     }
     {
@@ -474,12 +471,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
       _curry(2, (env: Map<string, Scheme>, nx: [string, Option<string>]) => {
         const [n, x] = nx;
         const $match = _tuple(x, _Map_get(n, m.env));
-        if (
-          typeof $match[0] === "object" &&
-          $match[0]._tag === "Some" &&
-          typeof $match[1] === "object" &&
-          $match[1]._tag === "Some"
-        ) {
+        if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
           const [{ value: name }, { value: sc }] = $match as [
             Extract<[Option<string>, Option<Scheme>][0], { _tag: "Some" }>,
             Extract<[Option<string>, Option<Scheme>][1], { _tag: "Some" }>,
@@ -521,12 +513,7 @@ const namesIn: (s: Stmt) => string[] = (s: Stmt) => {
 };
 const droppable: (s: Stmt) => Option<string> = (s: Stmt) => {
   const $match = s;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "SLet" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ELambda"
-  ) {
+  if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
     const { name: n } = $match as Extract<Stmt, { _tag: "SLet" }> & {
       value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
     };
@@ -534,7 +521,7 @@ const droppable: (s: Stmt) => Option<string> = (s: Stmt) => {
       return Some(n) as Option<string>;
     }
   }
-  if (typeof $match === "object" && $match._tag === "SExtern") {
+  if ($match._tag === "SExtern") {
     const { name: n } = $match;
     if (_Str_contains(":", n)) {
       return Some(n) as Option<string>;

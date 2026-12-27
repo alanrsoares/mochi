@@ -92,23 +92,23 @@ export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return [name];
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
+      if ($loopMatch._tag === "LPLabeled") {
         const { name } = $loopMatch;
         return [name];
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
+      if ($loopMatch._tag === "LPRecord") {
         const { fields } = $loopMatch;
         return fields;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
+      if ($loopMatch._tag === "LPTuple") {
         const { names } = $loopMatch;
         return names;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
@@ -124,9 +124,7 @@ export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
 export const patternLet: (e: Expr) => Option<[LamParam, Expr, Expr]> = (e: Expr) => {
   const $match = e;
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
     $match.fn._tag === "ELambda" &&
     $match.fn.params.length === 1 &&
     $match.args.length === 1
@@ -182,12 +180,7 @@ export const innerName: <A>(names: string[], start: A) => string = _curry(
  */
 export const innerPattern: (e: Expr) => Option<[string, LamParam, Expr]> = (e: Expr) => {
   const $match = patternLet(e);
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value[1] === "object" &&
-    $match.value[1]._tag === "ERef"
-  ) {
+  if ($match._tag === "Some" && $match.value[1]._tag === "ERef") {
     const {
       value: [p, { name }, body],
     } = $match as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }> & {
@@ -211,13 +204,13 @@ export const innerPattern: (e: Expr) => Option<[string, LamParam, Expr]> = (e: E
  */
 export const innerParams: (body: Expr) => LamParam[] = (body: Expr) => {
   const $match = innerPattern(body);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [, p, rest],
     } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
     return [p, ...innerParams(rest)];
   }
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return [] as LamParam[];
   }
   throw new Error("non-exhaustive match");
@@ -229,15 +222,15 @@ export const isPatternParam: (p: LamParam) => boolean = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
+      if ($loopMatch._tag === "LPTuple") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
+      if ($loopMatch._tag === "LPRecord") {
         return true;
       }
       return false;
@@ -292,15 +285,15 @@ export const patBinds: (p: Pattern) => string[] = (p: Pattern) => {
  */
 export const binders: (e: Expr) => string[] = (e: Expr) => {
   const own: string[] = ((_v) =>
-    typeof _v === "object" && _v._tag === "ELambda"
+    _v._tag === "ELambda"
       ? (({ params }) => _Array_flatMap(paramBinds, params))(_v)
-      : typeof _v === "object" && _v._tag === "ELetIn"
+      : _v._tag === "ELetIn"
         ? (({ name: n }) => [n])(_v)
-        : typeof _v === "object" && _v._tag === "ELetBind"
+        : _v._tag === "ELetBind"
           ? (({ param }) => paramBinds(param))(_v)
-          : typeof _v === "object" && _v._tag === "EMatch"
+          : _v._tag === "EMatch"
             ? (({ arms }) => _Array_flatMap((a: MatchArm) => patBinds(a.pattern), arms))(_v)
-            : typeof _v === "object" && _v._tag === "ELoop"
+            : _v._tag === "ELoop"
               ? (({ params }) => map((p: LoopParam) => p.name, params))(_v)
               : ([] as string[]))(e);
   return concat(own, _Array_flatMap(binders, children(e)));
@@ -366,10 +359,7 @@ export const localGroup: (e: Expr) => [
   }[];
   while (true) {
     const _step = ((_v) =>
-      typeof _v === "object" &&
-      _v._tag === "ELetIn" &&
-      typeof _v.value === "object" &&
-      _v.value._tag === "ELambda"
+      _v._tag === "ELetIn" && _v.value._tag === "ELambda"
         ? (({
             name,
             nameSpan: ns,
@@ -542,16 +532,11 @@ export const mapScoped: _Curry<[e: Expr, f: (a: Expr, b: string[]) => Expr], Exp
 );
 const freeRefs$ = (e: Expr, bound: Set<string>): [string, Span][] => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name, span: sp } = $match;
     return _Set_has(name, bound) ? ([] as [string, Span][]) : [_tuple(name, sp)];
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ELetIn" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ELambda"
-  ) {
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
     const [group, rest] = localGroup(e);
     const inner: Set<string> = bindAll(
       map(
@@ -580,12 +565,7 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, Span][] => {
       freeRefs$(rest, inner),
     );
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "EField" &&
-    typeof $match.target === "object" &&
-    $match.target._tag === "ERef"
-  ) {
+  if ($match._tag === "EField" && $match.target._tag === "ERef") {
     const {
       target: { name: ns, span: nsp },
       name,
@@ -613,16 +593,11 @@ export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, Span][]> =
 );
 const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name: n, span: sp } = $match;
     return _Option_mapOr(e, (u: string) => Ast.ERef(u, sp), _Map_get(n, scope));
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ELetIn" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ELambda"
-  ) {
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
     const [group, rest] = localGroup(e);
     const inner: Map<string, string> = reduce(
       _curry(
@@ -665,7 +640,7 @@ const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr => {
       uniqueLocals$(rest, inner),
     );
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
     return Ast.ELetIn(
       uniqueName(name, ns),

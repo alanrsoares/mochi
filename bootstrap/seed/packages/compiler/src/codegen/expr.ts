@@ -385,9 +385,9 @@ const isBoolLit: (e: Expr) => boolean = (e: Expr) => {
 const boolSide = (ctx: GCtx, side: Expr, other: Expr): string => {
   const text: string = genExpr$(ctx, side);
   const isCall: boolean = ((_v) =>
-    typeof _v === "object" && _v._tag === "ECall"
-      ? (({ origin }) => !eq(origin, Some("op") as Option<string>))(_v)
-      : false)(side);
+    _v._tag === "ECall" ? (({ origin }) => !eq(origin, Some("op") as Option<string>))(_v) : false)(
+    side,
+  );
   return isBoolLit(other) && !isBoolLit(side) && !isCall && _Option_isSome(baseType(ctx, side))
     ? `(${text} as boolean)`
     : text;
@@ -426,16 +426,16 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
     }
   };
   const $match = callForm(ctx, fn, args, origin);
-  if (typeof $match === "object" && $match._tag === "CfInfix") {
+  if ($match._tag === "CfInfix") {
     const { _0: op, _1: left, _2: right } = $match;
     return `(${boolSide(ctx, left, right)} ${op} ${boolSide(ctx, right, left)})`;
   }
-  if (typeof $match === "object" && $match._tag === "CfTagTest") {
+  if ($match._tag === "CfTagTest") {
     const { _0: op, _1: value, _2: ctor } = $match;
     const [key, lit] = tagOf(ctx.keys, ctor);
     return `(${genMember(ctx, value)}.${key} ${op} ${jsStringLit(lit)})`;
   }
-  if (typeof $match === "object" && $match._tag === "CfRecord") {
+  if ($match._tag === "CfRecord") {
     const {
       _0: op,
       _1: left,
@@ -445,11 +445,11 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
     } = $match as Extract<CallForm, { _tag: "CfRecord" }>;
     return recordEq(op, genExpr$(ctx, left), genExpr$(ctx, right), fields, eqName);
   }
-  if (typeof $match === "object" && $match._tag === "CfNot") {
+  if ($match._tag === "CfNot") {
     const { _0: operand } = $match;
     return `!(${genExpr$(ctx, operand)})`;
   }
-  if (typeof $match === "object" && $match._tag === "CfWalk") {
+  if ($match._tag === "CfWalk") {
     const { _0: method, _1: ps, _2: body, _3: sp, _4: rest, _5: xs, _6: built } = $match;
     const [arrow, ,] = genArrow$(ctx, ps, body, sp, "");
     const given: string[] = [arrow, ...map((a: Expr) => genExpr$(ctx, a), rest)];
@@ -463,33 +463,33 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
       built,
     );
   }
-  if (typeof $match === "object" && $match._tag === "CfChar") {
+  if ($match._tag === "CfChar") {
     const { _0: method, _1: absent, _2: index, _3: text } = $match;
     const i: string = genExpr$(ctx, index);
     const s: string = genMember(ctx, text);
     return `(${genInBounds(ctx, i, s)} ? ${s}.${method}(${i}) : ${absent})`;
   }
-  if (typeof $match === "object" && $match._tag === "CfBool") {
+  if ($match._tag === "CfBool") {
     const { _0: cond } = $match;
     return concat(genExpr$(ctx, cond), _Option_isSome(baseType(ctx, cond)) ? " as boolean" : "");
   }
-  if (typeof $match === "object" && $match._tag === "CfHas") {
+  if ($match._tag === "CfHas") {
     const { _0: index, _1: xs } = $match;
     return genInBounds(ctx, genExpr$(ctx, index), genMember(ctx, xs));
   }
-  if (typeof $match === "object" && $match._tag === "CfAt") {
+  if ($match._tag === "CfAt") {
     const { _0: index, _1: xs } = $match;
     return `${genMember(ctx, xs)}[${genExpr$(ctx, index)}]`;
   }
-  if (typeof $match === "object" && $match._tag === "CfNew") {
+  if ($match._tag === "CfNew") {
     const { _0: name, _1: xs } = $match;
     return `${newOf(ctx, name)}(${genExpr$(ctx, xs)})`;
   }
-  if (typeof $match === "object" && $match._tag === "CfHelper") {
+  if ($match._tag === "CfHelper") {
     const { _0: callee } = $match;
     return applied(callee);
   }
-  if (typeof $match === "object" && $match._tag === "CfPlain") {
+  if ($match._tag === "CfPlain") {
     const $match$ = overApplied(ctx, fn, args, origin);
     switch ($match$._tag) {
       case "Some": {
@@ -513,7 +513,7 @@ const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) => 
   if ($match.length === 0) {
     return false;
   }
-  if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "SESpread") {
+  if ($match.length >= 1 && $match[0]._tag === "SESpread") {
     return true;
   }
   if ($match.length >= 1) {
@@ -532,7 +532,7 @@ const jsxAttrs = (ctx: GCtx, fields: Field[], spread: Option<Expr>): string => {
     "",
     map((f: Field) => {
       const $match = f.value;
-      if (typeof $match === "object" && $match._tag === "EBool" && $match.value === true) {
+      if ($match._tag === "EBool" && $match.value === true) {
         return ` ${f.name}`;
       }
       {
@@ -549,13 +549,7 @@ const jsxAttrs = (ctx: GCtx, fields: Field[], spread: Option<Expr>): string => {
  */
 const tsxArgs = (ctx: GCtx, args: Expr[]): Option<string> => {
   const $match = args;
-  if (
-    $match.length === 3 &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "ERecord" &&
-    typeof $match[2] === "object" &&
-    $match[2]._tag === "EArr"
-  ) {
+  if ($match.length === 3 && $match[1]._tag === "ERecord" && $match[2]._tag === "EArr") {
     const [tag, { fields, spread }, { elements: children }] = $match as [
       Expr[][number],
       Extract<Expr[][number], { _tag: "ERecord" }>,
@@ -565,15 +559,10 @@ const tsxArgs = (ctx: GCtx, args: Expr[]): Option<string> => {
       return None as Option<string>;
     } else {
       const fragment: boolean = ((_v) =>
-        typeof _v === "object" && _v._tag === "EStr" && _v.value === "Fragment" ? true : false)(
-        tag,
-      );
+        _v._tag === "EStr" && _v.value === "Fragment" ? true : false)(tag);
       const name: string = fragment
         ? ""
-        : ((_v) =>
-            typeof _v === "object" && _v._tag === "EStr"
-              ? (({ value }) => value)(_v)
-              : genMember(ctx, tag))(tag);
+        : ((_v) => (_v._tag === "EStr" ? (({ value }) => value)(_v) : genMember(ctx, tag)))(tag);
       const attrs: string = jsxAttrs(ctx, fields, spread);
       if (length(children) === 0 && !fragment) {
         return Some(`<${name}${attrs} />`) as Option<string>;
@@ -609,9 +598,9 @@ const tsxCall = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Opt
     return None as Option<string>;
   } else {
     const $match = origin;
-    if (typeof $match === "object" && $match._tag === "Some" && $match.value === "jsx") {
+    if ($match._tag === "Some" && $match.value === "jsx") {
       const $match$ = fn;
-      if (typeof $match$ === "object" && $match$._tag === "ERef" && $match$.name === "h") {
+      if ($match$._tag === "ERef" && $match$.name === "h") {
         return tsxArgs(ctx, args);
       }
       return None as Option<string>;
@@ -664,13 +653,7 @@ const callLevel: (arity: number) => number = (arity: number) => (arity < 1 ? 1 :
  */
 const nullaryUnit = (arity: Option<number>, args: Expr[]): boolean =>
   eq(arity, Some(0) as Option<number>) &&
-  ((_v) =>
-    typeof _v === "object" &&
-    _v._tag === "Some" &&
-    typeof _v.value === "object" &&
-    _v.value._tag === "EUnit"
-      ? true
-      : false)(_Array_head(args));
+  ((_v) => (_v._tag === "Some" && _v.value._tag === "EUnit" ? true : false))(_Array_head(args));
 /**
  * A call with more arguments than its top-level callee takes (ADR 0200):
  * the callee gets its own arguments, and each one left applies the result,
@@ -678,18 +661,13 @@ const nullaryUnit = (arity: Option<number>, args: Expr[]): boolean =>
  */
 const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> => {
   const $match = _tuple(fn, origin);
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "ERef" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "None"
-  ) {
+  if ($match[0]._tag === "ERef" && $match[1]._tag === "None") {
     const [{ name }] = $match as [
       Extract<[Expr, Option<string>][0], { _tag: "ERef" }>,
       Extract<[Expr, Option<string>][1], { _tag: "None" }>,
     ];
     const $match$ = _Option_map(callLevel, _Map_get(name, ctx.arity));
-    if (typeof $match$ === "object" && $match$._tag === "Some") {
+    if ($match$._tag === "Some") {
       const { value: n } = $match$;
       if (length(args) > n) {
         const own: string = nullaryUnit(_Map_get(name, ctx.arity), args)
@@ -734,22 +712,22 @@ const genCalleeFor = (ctx: GCtx, fn: Expr, argc: number): string => {
 };
 const genExpr$ = (ctx: GCtx, e: Expr): string => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ENum") {
+  if ($match._tag === "ENum") {
     const { raw } = $match;
     return raw;
   }
-  if (typeof $match === "object" && $match._tag === "EUnit") {
+  if ($match._tag === "EUnit") {
     return "undefined";
   }
-  if (typeof $match === "object" && $match._tag === "EBool") {
+  if ($match._tag === "EBool") {
     const { value } = $match;
     return value ? "true" : "false";
   }
-  if (typeof $match === "object" && $match._tag === "EStr") {
+  if ($match._tag === "EStr") {
     const { value } = $match;
     return jsStringLit(value);
   }
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name } = $match;
     return castOr(
       name,
@@ -757,10 +735,8 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     );
   }
   if (
-    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
-    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "glsl"
   ) {
@@ -774,7 +750,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       _Option_map((ts: string) => `unknown as ${ts}`, hook1(ctx.annotateCall, e)),
     );
   }
-  if (typeof $match === "object" && $match._tag === "ECall") {
+  if ($match._tag === "ECall") {
     const { fn, args, origin } = $match;
     const $match$ = tsxCall(ctx, fn, args, origin);
     switch ($match$._tag) {
@@ -790,27 +766,22 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     const { params, body, span: sp } = $match;
     const [arrow, arity] = genArrow$(ctx, params, body, sp, "");
     return curries(ctx, arity, sp) ? `_curry(${show(callLevel(arity))}, ${arrow})` : arrow;
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ELetIn" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "ELambda"
-  ) {
+  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
     if (groupNamesItself(ctx, e)) {
       return `(() => ${genLambdaBodyIn(ctx, e, _Set_fromArray([] as string[]), "")})()`;
     }
   }
-  if (typeof $match === "object" && $match._tag === "ELetIn") {
+  if ($match._tag === "ELetIn") {
     const { name, nameSpan, annot, value, body } = $match;
     const param: string = suffixOr(name, letTypeText(ctx, nameSpan, annot, value));
     return `((${param}) => ${genLetBody(ctx, body)})(${genExpr$(ctx, value)})`;
   }
-  if (typeof $match === "object" && $match._tag === "ELetBind") {
+  if ($match._tag === "ELetBind") {
     const { param, paramSpan, monad, value, body } = $match;
     const rt: string = bindRuntime(monad);
     const ann: Option<string> = hook1(ctx.annotateBind, paramSpan);
@@ -830,7 +801,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     const $match$ = pipeForm(ctx, left, right, fast, sp);
     switch ($match$._tag) {
@@ -853,36 +824,36 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "EDo" && $match.exprs.length === 1) {
+  if ($match._tag === "EDo" && $match.exprs.length === 1) {
     const {
       exprs: [only],
     } = $match as Extract<Expr, { _tag: "EDo" }>;
     return genMember(ctx, unblocked(only));
   }
-  if (typeof $match === "object" && $match._tag === "EDo") {
+  if ($match._tag === "EDo") {
     const { exprs } = $match;
     return genDo(ctx, exprs);
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     const { cond, thenE, elseE } = $match;
     return `(${genExpr$(ctx, cond)} ? ${genExpr$(ctx, thenE)} : ${genExpr$(ctx, elseE)})`;
   }
-  if (typeof $match === "object" && $match._tag === "EMatch") {
+  if ($match._tag === "EMatch") {
     const { scrutinee, arms } = $match;
     return genMatch(ctx, scrutinee, arms);
   }
-  if (typeof $match === "object" && $match._tag === "ELoop") {
+  if ($match._tag === "ELoop") {
     const { params, body } = $match;
     return `(() => { ${genLoopBlock(ctx, params, body)} })()`;
   }
-  if (typeof $match === "object" && $match._tag === "ERecur") {
+  if ($match._tag === "ERecur") {
     const { args } = $match;
     return `_recur(${_Str_join(
       ", ",
       map((a: Expr) => genExpr$(ctx, a), args),
     )})`;
   }
-  if (typeof $match === "object" && $match._tag === "ERecord") {
+  if ($match._tag === "ERecord") {
     const { fields, spread } = $match;
     const fieldStrs: string = _Str_join(
       ", ",
@@ -903,29 +874,29 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "EField") {
+  if ($match._tag === "EField") {
     const { target, name, optional } = $match;
     const $match$ = fieldForm(ctx, target, name);
-    if (typeof $match$ === "object" && $match$._tag === "FfEmpty" && $match$._0 === "List") {
+    if ($match$._tag === "FfEmpty" && $match$._0 === "List") {
       return "_list(function* () {})";
     }
-    if (typeof $match$ === "object" && $match$._tag === "FfEmpty") {
+    if ($match$._tag === "FfEmpty") {
       const { _0: ns } = $match$;
       return `${newOf(ctx, _Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e)))}()`;
     }
-    if (typeof $match$ === "object" && $match$._tag === "FfRuntime") {
+    if ($match$._tag === "FfRuntime") {
       const {
         _1: [text],
       } = $match$ as Extract<FieldForm, { _tag: "FfRuntime" }>;
       return text;
     }
-    if (typeof $match$ === "object" && $match$._tag === "FfMember") {
+    if ($match$._tag === "FfMember") {
       const member: string = `${genMember(ctx, target)}.${name}`;
       return optional ? `_opt(${member})` : member;
     }
     throw new Error("non-exhaustive match");
   }
-  if (typeof $match === "object" && $match._tag === "ETuple") {
+  if ($match._tag === "ETuple") {
     const { elements } = $match;
     const elems: string = _Str_join(
       ", ",
@@ -933,7 +904,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     );
     return ctx.tupleHelper ? `_tuple(${elems})` : `[${elems}]`;
   }
-  if (typeof $match === "object" && $match._tag === "EArr") {
+  if ($match._tag === "EArr") {
     const { elements } = $match;
     const body: string = `[${_Str_join(
       ", ",
@@ -944,11 +915,11 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       length(elements) === 0 ? hook1(ctx.annotateEmpty, e) : (None as Option<string>),
     );
   }
-  if (typeof $match === "object" && $match._tag === "EList") {
+  if ($match._tag === "EList") {
     const { elements } = $match;
     return genList(ctx, elements);
   }
-  if (typeof $match === "object" && $match._tag === "ESet") {
+  if ($match._tag === "ESet") {
     const { elements } = $match;
     const items: string = _Str_join(
       ", ",
@@ -956,10 +927,10 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     );
     const typeArgs: string = typeArgsOf(ctx, e);
     const $match$ = setHelper(ctx, elements);
-    if (typeof $match$ === "object" && $match$._tag === "None") {
+    if ($match$._tag === "None") {
       return `${newOf(ctx, "Set")}${typeArgs}([${items}])`;
     }
-    if (typeof $match$ === "object" && $match$._tag === "Some") {
+    if ($match$._tag === "Some") {
       const {
         value: [callee],
       } = $match$ as Extract<Option<[string, string]>, { _tag: "Some" }>;
@@ -967,7 +938,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     }
     throw new Error("non-exhaustive match");
   }
-  if (typeof $match === "object" && $match._tag === "EMap") {
+  if ($match._tag === "EMap") {
     const { entries } = $match;
     const $match$ = length(entries) === 0 ? hook1(ctx.annotateEmpty, e) : (None as Option<string>);
     switch ($match$._tag) {
@@ -986,10 +957,10 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
         );
         const typeArgs: string = typeArgsOf(ctx, e);
         const $match$$ = helper;
-        if (typeof $match$$ === "object" && $match$$._tag === "None") {
+        if ($match$$._tag === "None") {
           return `${newOf(ctx, "Map")}${typeArgs}([${pairs}])`;
         }
-        if (typeof $match$$ === "object" && $match$$._tag === "Some") {
+        if ($match$$._tag === "Some") {
           const {
             value: [callee],
           } = $match$$ as Extract<Option<[string, string]>, { _tag: "Some" }>;
@@ -1002,7 +973,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
       }
     }
   }
-  if (typeof $match === "object" && $match._tag === "EInterp") {
+  if ($match._tag === "EInterp") {
     const { parts } = $match;
     const body: string = _Str_join(
       "",
@@ -1118,12 +1089,9 @@ const bindTo = (slot: string, root: string): string =>
  */
 const bindPattern = (ctx: GCtx, p: Pattern, view: string): string => {
   const reads: string[] = ((_v) =>
-    typeof _v === "object" &&
     _v._tag === "PArr" &&
     _v.elems.length === 0 &&
-    typeof _v.rest === "object" &&
     _v.rest._tag === "Some" &&
-    typeof _v.rest.value === "object" &&
     _v.rest.value._tag === "PBind"
       ? (({
           rest: {
@@ -1139,12 +1107,7 @@ const bindPattern = (ctx: GCtx, p: Pattern, view: string): string => {
             };
           },
         )
-      : typeof _v === "object" &&
-          _v._tag === "PList" &&
-          typeof _v.rest === "object" &&
-          _v.rest._tag === "Some" &&
-          typeof _v.rest.value === "object" &&
-          _v.rest.value._tag === "PBind"
+      : _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
         ? (({
             rest: {
               value: { name },
@@ -1259,7 +1222,7 @@ const genMatched = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
   const value: string = genExpr$(ctx, scrutinee);
   const literals: boolean = someOf((a: MatchArm) => testsLiteral(a.pattern), arms);
   const $match = baseType(ctx, scrutinee);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: t } = $match;
     if (mayNarrow(scrutinee, t, literals)) {
       return `(${value} as ${t})`;
@@ -1271,21 +1234,21 @@ const testsLiteral: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PLit") {
+      if ($loopMatch._tag === "PLit") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PBool") {
+      if ($loopMatch._tag === "PBool") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PStr") {
+      if ($loopMatch._tag === "PStr") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+      if ($loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;
         p = pat;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
+      if ($loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return someOf(testsLiteral, alts);
       }
@@ -1299,25 +1262,25 @@ const testsLiteral: (p: Pattern) => boolean = (p: Pattern) => {
  */
 const mayNarrow = (e: Expr, t: string, literals: boolean): boolean => {
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     return literals && t !== "number" && t !== "string";
   }
-  if (typeof $match === "object" && $match._tag === "EField") {
+  if ($match._tag === "EField") {
     return literals && t !== "number" && t !== "string";
   }
-  if (typeof $match === "object" && $match._tag === "ENum") {
+  if ($match._tag === "ENum") {
     return literals;
   }
-  if (typeof $match === "object" && $match._tag === "EStr") {
+  if ($match._tag === "EStr") {
     return literals;
   }
-  if (typeof $match === "object" && $match._tag === "EBool") {
+  if ($match._tag === "EBool") {
     return literals;
   }
-  if (typeof $match === "object" && $match._tag === "ETernary") {
+  if ($match._tag === "ETernary") {
     return literals;
   }
-  if (typeof $match === "object" && $match._tag === "EArr" && $match.elements.length === 0) {
+  if ($match._tag === "EArr" && $match.elements.length === 0) {
     return true;
   }
   return false;
@@ -1332,7 +1295,7 @@ const genLoopMatch = (
   const read: string = `const ${root} = ${genMatched(ctx, scrutinee, arms)};`;
   const leave: (a: MatchArm) => string = (a: MatchArm) => genLoopTail(ctx, a.body, params);
   const $match = _tuple(fusedMatch(ctx, scrutinee, arms), sharedScan(scrutinee));
-  if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+  if ($match[0]._tag === "Some") {
     const [{ value: fused }] = $match as [
       Extract<[Option<FusedMatch>, Option<[Expr, Expr]>][0], { _tag: "Some" }>,
       [Option<FusedMatch>, Option<[Expr, Expr]>][1],
@@ -1343,7 +1306,7 @@ const genLoopMatch = (
       _curry(3, (c: GCtx, e: Expr, _: string[]) => genLoopTail(c, e, params)),
     )} }`;
   }
-  if (typeof $match[1] === "object" && $match[1]._tag === "Some") {
+  if ($match[1]._tag === "Some") {
     const [
       ,
       {
@@ -1416,12 +1379,7 @@ const genGrow = (ctx: GCtx, name: string, grow: Grow): string => {
 };
 const genRecurTemps = (ctx: GCtx, args: Expr[], params: LoopParam[], i: number): string => {
   const $match = _tuple(_Array_get(i, args), _Array_get(i, params));
-  if (
-    typeof $match[0] === "object" &&
-    $match[0]._tag === "Some" &&
-    typeof $match[1] === "object" &&
-    $match[1]._tag === "Some"
-  ) {
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
     const [{ value: a }, { value: p }] = $match as [
       Extract<[Option<Expr>, Option<LoopParam>][0], { _tag: "Some" }>,
       Extract<[Option<Expr>, Option<LoopParam>][1], { _tag: "Some" }>,
@@ -1447,12 +1405,7 @@ const genRecurAssignments: <A>(
   4,
   <A>(ctx: GCtx, args: Expr[], params: ({ name: string } & A)[], i: number) => {
     const $match = _tuple(_Array_get(i, args), _Array_get(i, params));
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "Some" &&
-      typeof $match[1] === "object" &&
-      $match[1]._tag === "Some"
-    ) {
+    if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
       const [{ value: a }, { value: p }] = $match as [
         Extract<[Option<Expr>, Option<{ name: string } & A>][0], { _tag: "Some" }>,
         Extract<[Option<Expr>, Option<{ name: string } & A>][1], { _tag: "Some" }>,
@@ -1629,7 +1582,7 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
 };
 const genLambdaBody = (ctx: GCtx, e: Expr): string => {
   const $match = unblocked(e);
-  if (typeof $match === "object" && $match._tag === "ERecord") {
+  if ($match._tag === "ERecord") {
     const record = $match;
     return `(${genExpr$(ctx, record)})`;
   }
@@ -1726,16 +1679,11 @@ const genFillDecls = (ctx: GCtx, fills: { labVar: string; labs: LamParam[] }[]):
 };
 const genHoistedDefault = (ctx: GCtx, labVar: string, lab: LamParam): string => {
   const $match = lab;
-  if (typeof $match === "object" && $match._tag === "LPSpanned") {
+  if ($match._tag === "LPSpanned") {
     const { param: inner } = $match;
     return genHoistedDefault(ctx, labVar, inner);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "LPLabeled" &&
-    typeof $match.defaultValue === "object" &&
-    $match.defaultValue._tag === "Some"
-  ) {
+  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "Some") {
     const {
       name,
       defaultValue: { value: d },
@@ -1754,14 +1702,14 @@ const blockNames = (e: Expr, acc: Set<string>): Set<string> => {
   while (true) {
     {
       const $loopMatch = unblocked(e);
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
+      if ($loopMatch._tag === "ELetIn") {
         const { name, body } = $loopMatch;
         const $recur0 = body;
         acc.add(name);
         e = $recur0;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELoop") {
+      if ($loopMatch._tag === "ELoop") {
         const { params } = $loopMatch;
         return reduce(
           _curry(2, (s: Set<string>, p: LoopParam) => _Set_add(p.name, s)),
@@ -1829,7 +1777,7 @@ const groupNamesItself = (ctx: GCtx, e: Expr): boolean => {
   while (true) {
     {
       const $loopMatch = cur;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
+      if ($loopMatch._tag === "ELetIn") {
         const { name, value, body: rest } = $loopMatch;
         if (isLambdaExpr(value) && !_Array_contains(name, names)) {
           const $recur0: Expr = rest;
@@ -1879,8 +1827,7 @@ const letBlockGo = (
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan, annot, value, body } = $match;
-      const isLam: boolean = ((_v) =>
-        typeof _v === "object" && _v._tag === "ELambda" ? true : false)(value);
+      const isLam: boolean = ((_v) => (_v._tag === "ELambda" ? true : false))(value);
       const joins: boolean = isLam && inGroup;
       const refs: Set<string> = exprRefs(ctx, value, _Set_fromArray([] as string[]));
       return _Set_has(name, seen) ||
@@ -1912,10 +1859,10 @@ const letBlockGo = (
     default: {
       const rest = $match;
       const $match$ = patternLet(rest);
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         return _tuple(decls, rest, seen);
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const {
           value: [param, value, body],
         } = $match$ as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>;
@@ -2029,12 +1976,7 @@ const genTailMatch = (ctx: GCtx, e: Expr): Option<string> => {
     case "EMatch": {
       const { scrutinee, arms } = $match;
       const $match$ = tailForm(ctx, scrutinee, arms);
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
-        $match$.value._tag === "TfSwitch"
-      ) {
+      if ($match$._tag === "Some" && $match$.value._tag === "TfSwitch") {
         const {
           value: { _0: cases },
         } = $match$ as Extract<Option<TailForm>, { _tag: "Some" }> & {
@@ -2045,12 +1987,7 @@ const genTailMatch = (ctx: GCtx, e: Expr): Option<string> => {
         };
         return Some(genSwitch(ctx, scrutinee, cases)) as Option<string>;
       }
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
-        $match$.value._tag === "TfOptional"
-      ) {
+      if ($match$._tag === "Some" && $match$.value._tag === "TfOptional") {
         const {
           value: { _0: fused },
         } = $match$ as Extract<Option<TailForm>, { _tag: "Some" }> & {
@@ -2069,12 +2006,7 @@ const genTailMatch = (ctx: GCtx, e: Expr): Option<string> => {
           ),
         ) as Option<string>;
       }
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
-        $match$.value._tag === "TfIf"
-      ) {
+      if ($match$._tag === "Some" && $match$.value._tag === "TfIf") {
         const {
           value: { _0: split },
         } = $match$ as Extract<Option<TailForm>, { _tag: "Some" }> & {
@@ -2082,7 +2014,7 @@ const genTailMatch = (ctx: GCtx, e: Expr): Option<string> => {
         };
         return Some(genIfs(ctx, scrutinee, split)) as Option<string>;
       }
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         return None as Option<string>;
       }
       throw new Error("non-exhaustive match");
@@ -2118,7 +2050,7 @@ const genFunctionCases = (ctx: GCtx, arms: MatchArm[], root: string): string =>
     " ",
     map((a: MatchArm) => {
       const label: string = ((_v) =>
-        typeof _v === "object" && _v._tag === "PCtor"
+        _v._tag === "PCtor"
           ? (({ ctor: name, ns }) =>
               (([, lit]: [string, string]) => `case ${jsStringLit(lit)}:`)(
                 tagOf(ctx.keys, ctorKeyOf(name, ns)),
@@ -2183,12 +2115,7 @@ const catchAllParam = (ctx: GCtx, p: Pattern): string => {
     case "PArr": {
       const { rest } = $match;
       const $match$ = rest;
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
-        $match$.value._tag === "PBind"
-      ) {
+      if ($match$._tag === "Some" && $match$.value._tag === "PBind") {
         const {
           value: { name },
         } = $match$ as Extract<Option<Pattern>, { _tag: "Some" }> & {
@@ -2201,12 +2128,7 @@ const catchAllParam = (ctx: GCtx, p: Pattern): string => {
     case "PList": {
       const { rest } = $match;
       const $match$ = rest;
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
-        $match$.value._tag === "PBind"
-      ) {
+      if ($match$._tag === "Some" && $match$.value._tag === "PBind") {
         const {
           value: { name },
         } = $match$ as Extract<Option<Pattern>, { _tag: "Some" }> & {
@@ -2292,10 +2214,7 @@ const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
       const cond: string = _Str_join(" && ", _Array_prepend(head, guards));
       const [params0, args0] = listArmBinds(ctx, elems, 0);
       const [params, args] = ((_v) =>
-        typeof _v === "object" &&
-        _v._tag === "Some" &&
-        typeof _v.value === "object" &&
-        _v.value._tag === "PBind"
+        _v._tag === "Some" && _v.value._tag === "PBind"
           ? (({ value: { name } }) =>
               _tuple(_Array_append(name, params0), _Array_append(listTail(ctx, n), args0)))(
               _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
@@ -2330,12 +2249,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
       } else {
         if (isCatchAll(a.pattern)) {
           const restName: Option<string> = ((_v) =>
-            typeof _v === "object" &&
-            _v._tag === "PList" &&
-            typeof _v.rest === "object" &&
-            _v.rest._tag === "Some" &&
-            typeof _v.rest.value === "object" &&
-            _v.rest.value._tag === "PBind"
+            _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
               ? (({
                   rest: {
                     value: { name },
@@ -2353,7 +2267,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
                     };
                   },
                 )
-              : typeof _v === "object" && _v._tag === "PBind"
+              : _v._tag === "PBind"
                 ? (({ name }) => Some(name) as Option<string>)(_v)
                 : (None as Option<string>))(a.pattern);
           const fallback: string = _Option_match(
@@ -2455,7 +2369,7 @@ const hasArrArm: <A>(arms: ({ pattern: Pattern } & A)[]) => boolean = <A>(
  */
 const armView = (ctx: GCtx, p: Pattern, root: string, base: Option<string>): string => {
   const $match = base;
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: b } = $match;
     if (!isShallowArm(ctx, p)) {
       const target: string = patTarget(ctx.keys, p, b);
@@ -2581,12 +2495,12 @@ const genBuiltinMatch = (ctx: GCtx, scrutinee: Expr, plan: BuiltinMatchPlan): st
 const genMatchChain = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
   const [armLines, catchAll] = matchArmsLoop(ctx, arms, 0);
   const tail: string = ((_v) =>
-    typeof _v === "object" && _v._tag === "Some"
+    _v._tag === "Some"
       ? (({ value: [p, body] }) =>
           `  .otherwise(${catchAllParam(ctx, p)} => ${genLambdaBody(ctx, body)})`)(
           _v as Extract<Option<[Pattern, Expr]>, { _tag: "Some" }>,
         )
-      : typeof _v === "object" && _v._tag === "None"
+      : _v._tag === "None"
         ? hasArrArm(arms)
           ? `  .otherwise(() => { ${throwError(ctx, "non-exhaustive match")} })`
           : "  .exhaustive()"
@@ -2602,9 +2516,7 @@ const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>):
   const value: string = tempName(ctx, "_v");
   const conds0: string[] = patConds(ctx.keys, p, value);
   const slot: string = ((_v) =>
-    typeof _v === "object" && _v._tag === "PAs"
-      ? (({ pat }) => patSlot(ctx.keys, pat))(_v)
-      : patSlot(ctx.keys, p))(p);
+    _v._tag === "PAs" ? (({ pat }) => patSlot(ctx.keys, pat))(_v) : patSlot(ctx.keys, p))(p);
   const conds: string[] = _Option_match(
     guardOpt,
     () => conds0,
@@ -2631,7 +2543,7 @@ const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>):
   );
   const test: string = length(conds) === 0 ? "true" : _Str_join(" && ", conds);
   const handler: string = ((_v) =>
-    typeof _v === "object" && _v._tag === "PAs"
+    _v._tag === "PAs"
       ? (({ name }) =>
           `(${name}) => ${slot === "" ? genLambdaBody(ctx, body) : `((${slot}) => ${genLambdaBody(ctx, body)})(${name})`}`)(
           _v,

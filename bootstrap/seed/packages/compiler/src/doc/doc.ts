@@ -81,25 +81,25 @@ export const marksIn: (d: Doc) => Mark[] = (d: Doc) => {
   while (true) {
     {
       const $loopMatch = d;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DMark") {
+      if ($loopMatch._tag === "DMark") {
         const { mark: m } = $loopMatch;
         return [m];
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DCat") {
+      if ($loopMatch._tag === "DCat") {
         const { parts } = $loopMatch;
         return _Array_flatMap(marksIn, parts);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DIndent") {
+      if ($loopMatch._tag === "DIndent") {
         const { doc: inner } = $loopMatch;
         d = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DGroup") {
+      if ($loopMatch._tag === "DGroup") {
         const { doc: inner } = $loopMatch;
         d = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DLineSuffix") {
+      if ($loopMatch._tag === "DLineSuffix") {
         const { doc: inner } = $loopMatch;
         d = inner;
         continue;
@@ -184,14 +184,14 @@ const fits = (width: number, start: Work): boolean => {
     } else {
       {
         const $loopMatch = work;
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "WNil") {
+        if ($loopMatch._tag === "WNil") {
           return true;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "WCons") {
+        if ($loopMatch._tag === "WCons") {
           const { head: it, tail } = $loopMatch;
           {
             const $loopMatch = it.d;
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DText") {
+            if ($loopMatch._tag === "DText") {
               const { s } = $loopMatch;
               const $recur0: number = rem - _Str_length(s);
               const $recur1: Work = tail;
@@ -199,10 +199,10 @@ const fits = (width: number, start: Work): boolean => {
               work = $recur1;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DVerbatim") {
+            if ($loopMatch._tag === "DVerbatim") {
               return true;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DCat") {
+            if ($loopMatch._tag === "DCat") {
               const { parts } = $loopMatch;
               const $recur0: number = rem;
               const $recur1: Work = consParts(parts, it.i, it.m, tail);
@@ -210,7 +210,7 @@ const fits = (width: number, start: Work): boolean => {
               work = $recur1;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DIndent") {
+            if ($loopMatch._tag === "DIndent") {
               const { doc: inner } = $loopMatch;
               const $recur0: number = rem;
               const $recur1: Work = WCons({ i: it.i + INDENT, m: it.m, d: inner }, tail);
@@ -218,7 +218,7 @@ const fits = (width: number, start: Work): boolean => {
               work = $recur1;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DGroup") {
+            if ($loopMatch._tag === "DGroup") {
               const { doc: inner } = $loopMatch;
               const $recur0: number = rem;
               const $recur1: Work = WCons({ i: it.i, m: "flat", d: inner }, tail);
@@ -226,7 +226,7 @@ const fits = (width: number, start: Work): boolean => {
               work = $recur1;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DLine") {
+            if ($loopMatch._tag === "DLine") {
               const { hard, soft } = $loopMatch;
               if (hard || it.m === "break") {
                 return true;
@@ -238,7 +238,7 @@ const fits = (width: number, start: Work): boolean => {
                 continue;
               }
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DWrap") {
+            if ($loopMatch._tag === "DWrap") {
               const { soft } = $loopMatch;
               if (it.m === "break") {
                 return true;
@@ -250,7 +250,7 @@ const fits = (width: number, start: Work): boolean => {
                 continue;
               }
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DLineSuffix") {
+            if ($loopMatch._tag === "DLineSuffix") {
               const { doc: inner } = $loopMatch;
               const $recur0: number = rem;
               const $recur1: Work = WCons({ i: it.i, m: it.m, d: inner }, tail);
@@ -258,14 +258,14 @@ const fits = (width: number, start: Work): boolean => {
               work = $recur1;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DBreakParent") {
+            if ($loopMatch._tag === "DBreakParent") {
               const $recur0: number = rem;
               const $recur1: Work = tail;
               rem = $recur0;
               work = $recur1;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "DMark") {
+            if ($loopMatch._tag === "DMark") {
               const $recur0: number = rem;
               const $recur1: Work = tail;
               rem = $recur0;
@@ -305,39 +305,39 @@ export const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
   while (true) {
     {
       const $loopMatch = d;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DBreakParent") {
+      if ($loopMatch._tag === "DBreakParent") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DVerbatim") {
+      if ($loopMatch._tag === "DVerbatim") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DLine") {
+      if ($loopMatch._tag === "DLine") {
         const { hard } = $loopMatch;
         return hard;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DCat") {
+      if ($loopMatch._tag === "DCat") {
         const { parts } = $loopMatch;
         return anyForcesBreak(parts, 0);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DIndent") {
+      if ($loopMatch._tag === "DIndent") {
         const { doc: inner } = $loopMatch;
         d = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DGroup") {
+      if ($loopMatch._tag === "DGroup") {
         const { breaks } = $loopMatch;
         return breaks;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DLineSuffix") {
+      if ($loopMatch._tag === "DLineSuffix") {
         return false;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DWrap") {
+      if ($loopMatch._tag === "DWrap") {
         return false;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DText") {
+      if ($loopMatch._tag === "DText") {
         return false;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DMark") {
+      if ($loopMatch._tag === "DMark") {
         return false;
       }
       throw new Error("non-exhaustive match");
@@ -353,17 +353,17 @@ const waitsAfter$ = (waits: boolean, d: Doc): boolean => {
   while (true) {
     {
       const $loopMatch = d;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DLineSuffix") {
+      if ($loopMatch._tag === "DLineSuffix") {
         return true;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DLine") {
+      if ($loopMatch._tag === "DLine") {
         return false;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DCat") {
+      if ($loopMatch._tag === "DCat") {
         const { parts } = $loopMatch;
         return reduce(waitsAfter, waits, parts);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DIndent") {
+      if ($loopMatch._tag === "DIndent") {
         const { doc: inner } = $loopMatch;
         const $recur0 = waits;
         const $recur1 = inner;
@@ -371,7 +371,7 @@ const waitsAfter$ = (waits: boolean, d: Doc): boolean => {
         d = $recur1;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "DGroup") {
+      if ($loopMatch._tag === "DGroup") {
         const { doc: inner, breaks } = $loopMatch;
         if (breaks) {
           const $recur0 = waits;
@@ -448,7 +448,7 @@ const render$ = (root: Doc, width: number): string => {
   while (true) {
     {
       const $loopMatch = work;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "WNil") {
+      if ($loopMatch._tag === "WNil") {
         if (length(sfx) === 0) {
           return out;
         } else {
@@ -463,11 +463,11 @@ const render$ = (root: Doc, width: number): string => {
           continue;
         }
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "WCons") {
+      if ($loopMatch._tag === "WCons") {
         const { head: it, tail } = $loopMatch;
         {
           const $loopMatch = it.d;
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DText") {
+          if ($loopMatch._tag === "DText") {
             const { s } = $loopMatch;
             const $recur0: string = `${out}${s}`;
             const $recur1: number = pos + _Str_length(s);
@@ -479,7 +479,7 @@ const render$ = (root: Doc, width: number): string => {
             sfx = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DVerbatim") {
+          if ($loopMatch._tag === "DVerbatim") {
             const { s } = $loopMatch;
             const $recur0: string = `${out}${s}`;
             const $recur1: number = posAfter(pos, s);
@@ -491,7 +491,7 @@ const render$ = (root: Doc, width: number): string => {
             sfx = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DCat") {
+          if ($loopMatch._tag === "DCat") {
             const { parts } = $loopMatch;
             const $recur0: string = out;
             const $recur1: number = pos;
@@ -503,7 +503,7 @@ const render$ = (root: Doc, width: number): string => {
             sfx = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DIndent") {
+          if ($loopMatch._tag === "DIndent") {
             const { doc: inner } = $loopMatch;
             const $recur0: string = out;
             const $recur1: number = pos;
@@ -515,7 +515,7 @@ const render$ = (root: Doc, width: number): string => {
             sfx = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DLine") {
+          if ($loopMatch._tag === "DLine") {
             const { hard, soft } = $loopMatch;
             if (it.m === "flat" && !hard) {
               {
@@ -555,7 +555,7 @@ ${spaces(it.i)}`;
               }
             }
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DWrap") {
+          if ($loopMatch._tag === "DWrap") {
             const { soft } = $loopMatch;
             {
               const s: string = soft ? "" : " ";
@@ -582,7 +582,7 @@ ${spaces(it.i)}`;
               }
             }
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DGroup") {
+          if ($loopMatch._tag === "DGroup") {
             const { doc: inner, breaks } = $loopMatch;
             if (it.m === "flat") {
               const $recur0: string = out;
@@ -633,7 +633,7 @@ ${spaces(it.i)}`;
               }
             }
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DLineSuffix") {
+          if ($loopMatch._tag === "DLineSuffix") {
             const { doc: inner } = $loopMatch;
             const $recur0: string = out;
             const $recur1: number = pos;
@@ -645,7 +645,7 @@ ${spaces(it.i)}`;
             sfx = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DBreakParent") {
+          if ($loopMatch._tag === "DBreakParent") {
             const $recur0: string = out;
             const $recur1: number = pos;
             const $recur2: Work = tail;
@@ -656,7 +656,7 @@ ${spaces(it.i)}`;
             sfx = $recur3;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "DMark") {
+          if ($loopMatch._tag === "DMark") {
             const $recur0: string = out;
             const $recur1: number = pos;
             const $recur2: Work = tail;

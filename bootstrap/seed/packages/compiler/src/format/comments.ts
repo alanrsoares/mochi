@@ -128,33 +128,21 @@ const trimEndFrom = (s: string, n: number): string => {
     } else {
       {
         const $loopMatch = _Str_codeAt(n - 1, s);
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "Some" &&
-          $loopMatch.value === 32
-        ) {
+        if ($loopMatch._tag === "Some" && $loopMatch.value === 32) {
           const $recur0 = s;
           const $recur1 = n - 1;
           s = $recur0;
           n = $recur1;
           continue;
         }
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "Some" &&
-          $loopMatch.value === 9
-        ) {
+        if ($loopMatch._tag === "Some" && $loopMatch.value === 9) {
           const $recur0 = s;
           const $recur1 = n - 1;
           s = $recur0;
           n = $recur1;
           continue;
         }
-        if (
-          typeof $loopMatch === "object" &&
-          $loopMatch._tag === "Some" &&
-          $loopMatch.value === 13
-        ) {
+        if ($loopMatch._tag === "Some" && $loopMatch.value === 13) {
           const $recur0 = s;
           const $recur1 = n - 1;
           s = $recur0;
@@ -345,12 +333,10 @@ const holeTexts$ = (src: string, sp: SpanAt): string[] => {
       return acc;
     } else {
       const _step = ((_v) =>
-        typeof _v[0] === "object" && _v[0]._tag === "Some" && _v[0].value === "\\"
+        _v[0]._tag === "Some" && _v[0].value === "\\"
           ? _recur(i + 2, acc)
-          : typeof _v[0] === "object" &&
-              _v[0]._tag === "Some" &&
+          : _v[0]._tag === "Some" &&
               _v[0].value === "$" &&
-              typeof _v[1] === "object" &&
               _v[1]._tag === "Some" &&
               _v[1].value === "{"
             ? ((end: number) => _recur(end, _Array_append(_Str_slice(i + 2, end - 1, src), acc)))(
@@ -533,7 +519,7 @@ const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): Opti
             } else {
               {
                 const $loopMatch = nextLink(idx, start, end, src);
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+                if ($loopMatch._tag === "Some") {
                   const { value: link } = $loopMatch;
                   if (
                     link.end - at > Layout.WIDTH ||
@@ -542,7 +528,7 @@ const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): Opti
                     return None as Option<number>;
                   }
                 }
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+                if ($loopMatch._tag === "Some") {
                   const { value: link } = $loopMatch;
                   {
                     const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
@@ -564,7 +550,7 @@ const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): Opti
                     continue;
                   }
                 }
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+                if ($loopMatch._tag === "None") {
                   return Some(end) as Option<number>;
                 }
                 throw new Error("non-exhaustive match");
@@ -592,7 +578,7 @@ const nextLink = (
   while (true) {
     {
       const $loopMatch = _Array_get(i, idx.byEnd);
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+      if ($loopMatch._tag === "Some") {
         const { value: m } = $loopMatch;
         if (m.end <= last) {
           if (m.start > start) {
@@ -657,7 +643,7 @@ const only = (
   m: Option<{ kind: string; start: number; end: number }>,
 ): Option<{ kind: string; start: number; end: number }> => {
   const $match = m;
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const { value: found } = $match;
     if (keep(found)) {
       return m;
@@ -781,7 +767,7 @@ const attachComments$ = (
             const $loopMatch = c.trailing
               ? trailedBy(idx, c, src)
               : (None as Option<{ kind: string; start: number; end: number }>);
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+            if ($loopMatch._tag === "Some") {
               const { value: m } = $loopMatch;
               const $recur0: number = i + 1;
               const $recur1: FmtNotes = { ...notes, trailing: addNote(notes.trailing, m, c) };
@@ -791,10 +777,10 @@ const attachComments$ = (
               tail = $recur2;
               continue;
             }
-            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+            if ($loopMatch._tag === "None") {
               {
                 const $loopMatch = ledBy(idx, c, src);
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+                if ($loopMatch._tag === "Some") {
                   const { value: m } = $loopMatch;
                   const $recur0: number = i + 1;
                   const $recur1: FmtNotes = { ...notes, leading: addNote(notes.leading, m, c) };
@@ -804,7 +790,7 @@ const attachComments$ = (
                   tail = $recur2;
                   continue;
                 }
-                if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+                if ($loopMatch._tag === "None") {
                   const $recur0: number = i + 1;
                   const $recur1: FmtNotes = notes;
                   tail.push(c);
@@ -921,7 +907,7 @@ const bracketBefore$ = (comments: Comment[], src: string, from: number): number 
       const next: number = lowerBound(comments, commentStart, i, 0, length(comments));
       {
         const $loopMatch = _Array_get(next - 1, comments);
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+        if ($loopMatch._tag === "Some") {
           const { value: c } = $loopMatch;
           if (i <= c.end) {
             i = c.start;

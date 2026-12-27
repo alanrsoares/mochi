@@ -147,7 +147,7 @@ const scanLambdaDepth = (toks: LocTok[], k: number, depth: number): boolean => {
   while (true) {
     {
       const $loopMatch = tokAt(toks, k).tok;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TLparen") {
+      if ($loopMatch._tag === "TLparen") {
         const $recur0 = toks;
         const $recur1 = k + 1;
         const $recur2 = depth + 1;
@@ -156,7 +156,7 @@ const scanLambdaDepth = (toks: LocTok[], k: number, depth: number): boolean => {
         depth = $recur2;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TRparen") {
+      if ($loopMatch._tag === "TRparen") {
         if (depth === 1) {
           return tokAt(toks, k + 1).tok._tag === "TArrow";
         } else {
@@ -169,7 +169,7 @@ const scanLambdaDepth = (toks: LocTok[], k: number, depth: number): boolean => {
           continue;
         }
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TEof") {
+      if ($loopMatch._tag === "TEof") {
         return false;
       }
       const $recur0 = toks;
@@ -356,10 +356,7 @@ const parseElem$ = (
   PErr
 > => {
   const $match = tokAt(toks, pos).tok;
-  if (
-    (typeof $match === "object" && $match._tag === "TLparen") ||
-    (typeof $match === "object" && $match._tag === "TLbrace")
-  ) {
+  if ($match._tag === "TLparen" || $match._tag === "TLbrace") {
     return _Result_flatMap(
       ([found, p]) =>
         ((span: SpanAt) =>
@@ -700,11 +697,11 @@ const startsRecord = (toks: LocTok[], pos: number): boolean => {
       return (
         _Result_isOk(expectLabel(toks, pos)) &&
         ((_v) =>
-          typeof _v === "object" && _v._tag === "TColon"
+          _v._tag === "TColon"
             ? true
-            : typeof _v === "object" && _v._tag === "TComma"
+            : _v._tag === "TComma"
               ? true
-              : typeof _v === "object" && _v._tag === "TRbrace"
+              : _v._tag === "TRbrace"
                 ? true
                 : false)(tokAt(toks, pos + 1).tok)
       );
@@ -715,7 +712,7 @@ const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean
   while (true) {
     {
       const $loopMatch = tokAt(toks, pos).tok;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TLbrace") {
+      if ($loopMatch._tag === "TLbrace") {
         const $recur0 = toks;
         const $recur1 = pos + 1;
         const $recur2 = depth + 1;
@@ -724,7 +721,7 @@ const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean
         depth = $recur2;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TRbrace") {
+      if ($loopMatch._tag === "TRbrace") {
         if (depth === 1) {
           return false;
         } else {
@@ -737,10 +734,10 @@ const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean
           continue;
         }
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TSemi") {
+      if ($loopMatch._tag === "TSemi") {
         return depth === 1 || arrowBodyIsDoBlock(toks, pos + 1, depth);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TEof") {
+      if ($loopMatch._tag === "TEof") {
         return false;
       }
       const $recur0 = toks;
@@ -772,7 +769,7 @@ const bindingRest = (
       _Result_flatMap(
         ([value, p1]) => {
           const $match = tokAt(toks, p1).tok;
-          if (typeof $match === "object" && $match._tag === "TSemi") {
+          if ($match._tag === "TSemi") {
             if ((inBlock as boolean) === true) {
               return _Result_flatMap(
                 ([body, p2]) => Ok(_tuple(value, body, p2)) as Result<[Expr, Expr, number], PErr>,
@@ -780,7 +777,7 @@ const bindingRest = (
               );
             }
           }
-          if (typeof $match === "object" && $match._tag === "TRbrace") {
+          if ($match._tag === "TRbrace") {
             if ((inBlock as boolean) === true) {
               return errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
                 [Expr, Expr, number],
@@ -882,16 +879,13 @@ const parseLetIn = (
   return _Result_flatMap(
     (p: number) => {
       const $match = tokAt(toks, p).tok;
-      if (typeof $match === "object" && $match._tag === "TQuestion") {
+      if ($match._tag === "TQuestion") {
         return parseLetBind(toks, start, "Result", p + 1, inBlock, hooks);
       }
-      if (typeof $match === "object" && $match._tag === "TBang") {
+      if ($match._tag === "TBang") {
         return parseLetBind(toks, start, "Task", p + 1, inBlock, hooks);
       }
-      if (
-        (typeof $match === "object" && $match._tag === "TLparen") ||
-        (typeof $match === "object" && $match._tag === "TLbrace")
-      ) {
+      if ($match._tag === "TLparen" || $match._tag === "TLbrace") {
         const paramStart: SpanAt = spanOf(tokAt(toks, p));
         return _Result_flatMap(
           ([found, p1]) =>
@@ -1221,7 +1215,7 @@ const infixLoop = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Expr, number], PErr> => {
   const $match = infixAt(toks, pos);
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [infix, prec],
     } = $match as Extract<Option<[Infix, number]>, { _tag: "Some" }>;
@@ -1570,9 +1564,9 @@ const tagAt = (toks: LocTok[], pos: number): boolean => {
     lt.tok._tag === "TLt" &&
     name.start === lt.end &&
     ((_v) =>
-      typeof _v === "object" && _v._tag === "TGt"
+      _v._tag === "TGt"
         ? true
-        : typeof _v === "object" && _v._tag === "TId"
+        : _v._tag === "TId"
           ? ((next: number) => {
               const $match = tokAt(toks, next).tok;
               switch ($match._tag) {
@@ -1608,12 +1602,7 @@ const parseParen = (
     return Ok(_tuple(Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<[Expr, number], PErr>;
   } else {
     const $match = infixAt(toks, pos + 1);
-    if (
-      typeof $match === "object" &&
-      $match._tag === "Some" &&
-      typeof $match.value[0] === "object" &&
-      $match.value[0]._tag === "IxOp"
-    ) {
+    if ($match._tag === "Some" && $match.value[0]._tag === "IxOp") {
       const {
         value: [{ op }],
       } = $match as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
@@ -1686,13 +1675,13 @@ const parseAtom = (
       return _Result_flatMap(
         (claimed: Option<[Expr, number]>) => {
           const $match$ = claimed;
-          if (typeof $match$ === "object" && $match$._tag === "Some") {
+          if ($match$._tag === "Some") {
             const {
               value: [e, p],
             } = $match$ as Extract<Option<[Expr, number]>, { _tag: "Some" }>;
             return Ok(_tuple(e, p)) as Result<[Expr, number], PErr>;
           }
-          if (typeof $match$ === "object" && $match$._tag === "None") {
+          if ($match$._tag === "None") {
             const $match$$ = lt.tok;
             switch ($match$$._tag) {
               case "TNum": {
@@ -2139,7 +2128,7 @@ const parseGuard = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Option<Expr>, number], PErr> => {
   const $match = tokAt(toks, pos).tok;
-  if (typeof $match === "object" && $match._tag === "TId" && $match.value === "when") {
+  if ($match._tag === "TId" && $match.value === "when") {
     return _Result_map(
       ([g, p]: [Expr, number]) => _tuple(Some(g) as Option<Expr>, p),
       parseGuardExpr(toks, pos + 1, hooks),

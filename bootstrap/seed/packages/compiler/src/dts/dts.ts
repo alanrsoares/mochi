@@ -98,7 +98,6 @@ const writtenQualsIn = (
     typeChildren(te),
     local,
     ((_v) =>
-      typeof _v === "object" &&
       _v._tag === "TyQual" &&
       (({ alias, name }) => !_Set_has(name, local) && !_Map_has(name, acc))(_v)
         ? (({ alias, name }) => _Map_set(name, `${alias}.${name}`, acc))(_v)
@@ -176,7 +175,7 @@ const writtenQualsFrom = (
     if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
       {
         const $loopMatch = stmts[i];
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "SExtern") {
+        if ($loopMatch._tag === "SExtern") {
           const { typeExpr: te } = $loopMatch;
           const $recur0 = stmts;
           const $recur1 = local;
@@ -188,7 +187,7 @@ const writtenQualsFrom = (
           i = $recur3;
           continue;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "SLet") {
+        if ($loopMatch._tag === "SLet") {
           const { annot } = $loopMatch;
           const $recur0 = stmts;
           const $recur1 = local;
@@ -204,7 +203,7 @@ const writtenQualsFrom = (
           i = $recur3;
           continue;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "SType") {
+        if ($loopMatch._tag === "SType") {
           const { ctors, alias, aliasType } = $loopMatch;
           {
             const acc1: Map<string, string> = ctorQualsFrom(ctors, local, acc, 0);
@@ -335,7 +334,7 @@ const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] => {
     if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
       {
         const $loopMatch = stmts[i];
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "SType") {
+        if ($loopMatch._tag === "SType") {
           const { name, alias, aliasType } = $loopMatch;
           const $recur0 = stmts;
           const $recur1 = i + 1;
@@ -427,7 +426,7 @@ const isRawDefault: <A>(modName: string, imported: string, words: A[]) => boolea
  */
 const externAsLet = (s: Stmt, env: Map<string, Scheme>): Stmt => {
   const $match = s;
-  if (typeof $match === "object" && $match._tag === "SExtern" && $match.exported === true) {
+  if ($match._tag === "SExtern" && $match.exported === true) {
     const {
       name,
       nameSpan,
@@ -474,7 +473,7 @@ const foldCalls = (ty: Ty, value: Expr, fold: (a: Ty) => Ty): Ty => {
 };
 const foldParams = (ty: Ty, n: number, body: Expr, fold: (a: Ty) => Ty): Ty => {
   const $match = ty;
-  if (typeof $match === "object" && $match._tag === "TyFn") {
+  if ($match._tag === "TyFn") {
     const { from, to } = $match;
     if (n > 0) {
       return TyFn(fold(from), foldParams(to, n - 1, body, fold));
@@ -560,7 +559,7 @@ const bindingDeclsFrom: <A>(
       if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
         {
           const $loopMatch = stmts[i];
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "SLet") {
+          if ($loopMatch._tag === "SLet") {
             const { name, annot, value, doc } = $loopMatch;
             return ((rest: string[]) =>
               ((decl) => {
@@ -672,7 +671,7 @@ const nsTypeImportsFrom = (stmts: Stmt[], body: string, seen: Set<string>, i: nu
     if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
       {
         const $loopMatch = stmts[i];
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "SImportNs") {
+        if ($loopMatch._tag === "SImportNs") {
           const { alias, from } = $loopMatch;
           if (_Set_has(alias.name, seen) || !_Str_contains(`${alias.name}.`, body)) {
             const $recur0 = stmts;
@@ -977,7 +976,7 @@ const qualsFromAliases: <A>(
             const alias = $loopMatch;
             {
               const $loopMatch = _Map_get(alias, quals);
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+              if ($loopMatch._tag === "None") {
                 const $recur0 = aliases;
                 const $recur1 = quals;
                 const $recur2 = local;
@@ -990,7 +989,7 @@ const qualsFromAliases: <A>(
                 i = $recur4;
                 continue;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+              if ($loopMatch._tag === "Some") {
                 const { value: scope } = $loopMatch;
                 const $recur0 = aliases;
                 const $recur1 = quals;

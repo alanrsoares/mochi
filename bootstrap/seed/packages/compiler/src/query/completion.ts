@@ -108,11 +108,11 @@ export const fieldItems: (ty: Ty) => CompletionItem[] = (ty: Ty) => {
 };
 const stringLits: (ty: Ty) => string[] = (ty: Ty) => {
   const $match = ty;
-  if (typeof $match === "object" && $match._tag === "TySingleton" && $match.base === "string") {
+  if ($match._tag === "TySingleton" && $match.base === "string") {
     const { value } = $match;
     return [value];
   }
-  if (typeof $match === "object" && $match._tag === "TyOneOf") {
+  if ($match._tag === "TyOneOf") {
     const { members } = $match;
     return _Array_flatMap(stringLits, members);
   }
@@ -157,12 +157,7 @@ export const intrinsicItems: (trigger: AttrTrigger) => Option<CompletionItem[]> 
 };
 const componentItems$ = (trigger: AttrTrigger, ty: Ty): Option<CompletionItem[]> => {
   const $match = ty;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyFn" &&
-    typeof $match.from === "object" &&
-    $match.from._tag === "TyRecord"
-  ) {
+  if ($match._tag === "TyFn" && $match.from._tag === "TyRecord") {
     const {
       from: { row },
     } = $match as Extract<Ty, { _tag: "TyFn" }> & {

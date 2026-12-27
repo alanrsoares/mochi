@@ -97,16 +97,11 @@ const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt
       scopedChildren(e),
     );
   const $match = e;
-  if (typeof $match === "object" && $match._tag === "ERef") {
+  if ($match._tag === "ERef") {
     const { name: f, span: sp } = $match;
     if (helperStem(f) === "__wasm_show_host") {
       const $match$ = _Map_get(spanKey(sp), tys);
-      if (
-        typeof $match$ === "object" &&
-        $match$._tag === "Some" &&
-        typeof $match$.value === "object" &&
-        $match$.value._tag === "TyFn"
-      ) {
+      if ($match$._tag === "Some" && $match$.value._tag === "TyFn") {
         const {
           value: { from: t },
         } = $match$ as Extract<Option<Ty>, { _tag: "Some" }> & {
@@ -117,13 +112,7 @@ const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt
       return [] as [Ty, SpanAt][];
     }
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef" &&
-    $match.args.length === 1
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 1) {
     const {
       fn: { name: f },
       args: [a],
@@ -141,7 +130,7 @@ const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt
       );
     }
   }
-  if (typeof $match === "object" && $match._tag === "EPipe") {
+  if ($match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     return shownIn(pipeCall(left, right, fast, sp), tys, bound);
   }
@@ -153,7 +142,7 @@ const shownTys: <A>(items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[]) => [Ty,
   const top: Set<string> = _Set_fromArray(
     _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
       const $match = it.stmt;
-      if (typeof $match === "object" && $match._tag === "SLet" && $match.name === "show") {
+      if ($match._tag === "SLet" && $match.name === "show") {
         return ["show"];
       }
       return [] as string[];
@@ -201,12 +190,7 @@ const showRoot: <A>(
     } & A,
   ) => {
     const $match = repOf(t, all.bases);
-    if (
-      typeof $match === "object" &&
-      $match._tag === "Some" &&
-      typeof $match.value === "object" &&
-      $match.value._tag === "RRef"
-    ) {
+    if ($match._tag === "Some" && $match.value._tag === "RRef") {
       const {
         value: { base: i },
       } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
@@ -310,7 +294,7 @@ const inJsOrder: <A>(
     i: number,
   ) => {
     const $match = eqShape(all, i);
-    if (typeof $match === "object" && $match._tag === "EqRecord") {
+    if ($match._tag === "EqRecord") {
       const { r } = $match;
       if (!isTupleRec(r) && length(r.labels) > 1) {
         return length(r.labels) <= maxOrd && eq(r.opts, [] as string[]);
@@ -423,7 +407,7 @@ const showable: <A>(
       !maybeDict(all, shape) &&
       !_Option_mapOr(false, _Str_contains("?:"), _Map_get(i, all.names)) &&
       ((_v) =>
-        typeof _v === "object" && _v._tag === "EqRecord"
+        _v._tag === "EqRecord"
           ? (({ r }) =>
               isTupleRec(r) ||
               eq(r.labels, [] as string[]) ||
@@ -460,10 +444,7 @@ const spreadsIn: <A>(
         _Option_flatMap((t: Ty) => repOf(t, all.bases), _Map_get(spanKey(sp), tys)),
       );
     const own: [number, number][] = ((_v) =>
-      typeof _v === "object" &&
-      _v._tag === "ERecord" &&
-      typeof _v.spread === "object" &&
-      _v.spread._tag === "Some"
+      _v._tag === "ERecord" && _v.spread._tag === "Some"
         ? (({ spread: { value: base }, span: sp }) =>
             _Array_flatMap(
               (from: number) =>
@@ -613,7 +594,7 @@ export const showText: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) =
   concat(
     concat(
       ((_v) =>
-        typeof _v === "object" && _v._tag === "EqRecord"
+        _v._tag === "EqRecord"
           ? (({ r }) =>
               isTupleRec(r)
                 ? ["[", ", ", "]"]
@@ -628,7 +609,7 @@ export const showText: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) =
                       ),
                       [" }"],
                     ))(_v)
-          : typeof _v === "object" && _v._tag === "EqVariant"
+          : _v._tag === "EqVariant"
             ? (({ ctors: cs }) =>
                 concat(
                   [", ", ")", " }"],
@@ -641,15 +622,15 @@ export const showText: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) =
                     cs,
                   ),
                 ))(_v)
-            : typeof _v === "object" && _v._tag === "EqArray"
+            : _v._tag === "EqArray"
               ? ["[", ", ", "]"]
-              : typeof _v === "object" && _v._tag === "EqSet"
+              : _v._tag === "EqSet"
                 ? ["#{", ", ", "}"]
-                : typeof _v === "object" && _v._tag === "EqMap"
+                : _v._tag === "EqMap"
                   ? ["#{", ", ", ": ", "}"]
-                  : typeof _v === "object" && _v._tag === "EqList"
+                  : _v._tag === "EqList"
                     ? ["<List>"]
-                    : typeof _v === "object" && _v._tag === "EqOpaque"
+                    : _v._tag === "EqOpaque"
                       ? ([] as string[])
                       : (() => {
                           throw new Error("non-exhaustive match");

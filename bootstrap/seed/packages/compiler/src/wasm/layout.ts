@@ -152,12 +152,12 @@ const rowClosed: (row: Row) => boolean = (row: Row) => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { rest } = $loopMatch;
         row = rest;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowEmpty") {
+      if ($loopMatch._tag === "RowEmpty") {
         return true;
       }
       return false;
@@ -234,63 +234,38 @@ const ownOf = (
   const kk: (a: number) => Option<string> = (i: number) =>
     _Option_flatMap((k: Option<string>) => k, _Array_get(i, kks));
   const $match = w;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "number" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
     return { ...none, key: Some("number") as Option<string> };
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "bool" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
     return { ...none, key: Some("bool") as Option<string> };
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "string" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
     return { ...none, key: Some("string") as Option<string> };
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "unit" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "unit" && $match.args.length === 0) {
     return { ...none, key: Some("unit") as Option<string> };
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.args.length === 0) {
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
     const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
     if (_Map_has(name, gens)) {
       return { ...none, bareGen: true };
     }
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.args.length === 0) {
+  if ($match._tag === "TyCon" && $match.args.length === 0) {
     const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
     if (_Map_has(name, bases)) {
       return { ...none, key: Some(name) as Option<string> };
     }
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "Array" &&
-    $match.args.length === 1
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
     const {
       args: [t],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const key: Option<string> = _Option_map((k: string) => `[${k}]`, kk(0));
     return { ...none, key: key, arrs: keyed(key, (k: string) => _tuple(k, t)) };
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "tuple") {
+  if ($match._tag === "TyCon" && $match.name === "tuple") {
     const { args: ts } = $match;
     const key: Option<string> = recKey(
       map((ik: [number, Option<string>]) => {
@@ -312,7 +287,7 @@ const ownOf = (
       ),
     };
   }
-  if (typeof $match === "object" && $match._tag === "TyCon" && $match.args.length >= 1) {
+  if ($match._tag === "TyCon" && $match.args.length >= 1) {
     const { name } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const key: Option<string> = _Option_flatMap(
       (k: string) =>
@@ -343,7 +318,7 @@ const ownOf = (
       ),
     };
   }
-  if (typeof $match === "object" && $match._tag === "TyRecord") {
+  if ($match._tag === "TyRecord") {
     const { row } = $match;
     const fs: [string, Ty, boolean][] = rowAll(row);
     const key: Option<string> = rowClosed(row)
@@ -357,15 +332,10 @@ const ownOf = (
       : (None as Option<string>);
     return { ...none, key: key, recs: keyed(key, (k: string) => _tuple(k, fs)) };
   }
-  if (typeof $match === "object" && $match._tag === "TyFn") {
+  if ($match._tag === "TyFn") {
     const { from: a, to: b } = $match;
     const $match$ = _tuple(kk(0), kk(1));
-    if (
-      typeof $match$[0] === "object" &&
-      $match$[0]._tag === "Some" &&
-      typeof $match$[1] === "object" &&
-      $match$[1]._tag === "Some"
-    ) {
+    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
       const [{ value: ka }, { value: kb }] = $match$ as [
         Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
         Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
@@ -662,7 +632,7 @@ export const arrowsOf: <A>(
       } else {
         {
           const $loopMatch = _Option_flatMap((r: WasmRep) => recOfArrowIn(tys.arrows, r), rep);
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
+          if ($loopMatch._tag === "Some") {
             const { value: a } = $loopMatch;
             const $recur0: number = i + 1;
             const $recur1: Option<WasmRep> = Some(a.result) as Option<WasmRep>;
@@ -671,7 +641,7 @@ export const arrowsOf: <A>(
             rep = $recur1;
             continue;
           }
-          if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
+          if ($loopMatch._tag === "None") {
             return None as Option<WasmArrow[]>;
           }
           throw new Error("non-exhaustive match");
@@ -822,7 +792,7 @@ const arrType: (a: WasmArr) => number[] = (a: WasmArr) =>
     concat(
       [94],
       ((_v) =>
-        typeof _v === "object" && _v._tag === "RRef"
+        _v._tag === "RRef"
           ? (({ base: b }) => concat([99], sleb(b)))(_v)
           : ((r) => valType(r))(_v))(a.elem),
     ),
@@ -849,7 +819,7 @@ const tyBudget = (ty: Ty, budget: number): number => {
     } else {
       {
         const $loopMatch = ty;
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyCon") {
+        if ($loopMatch._tag === "TyCon") {
           const { args: xs } = $loopMatch;
           return reduce(
             _curry(2, (b: number, x: Ty) => tyBudget(x, b)),
@@ -857,7 +827,7 @@ const tyBudget = (ty: Ty, budget: number): number => {
             xs,
           );
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
+        if ($loopMatch._tag === "TyFn") {
           const { from: a, to: b } = $loopMatch;
           const $recur0 = b;
           const $recur1 = tyBudget(a, budget - 1);
@@ -865,7 +835,7 @@ const tyBudget = (ty: Ty, budget: number): number => {
           budget = $recur1;
           continue;
         }
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyRecord") {
+        if ($loopMatch._tag === "TyRecord") {
           const { row } = $loopMatch;
           return rowBudget(row, budget - 1);
         }
@@ -881,7 +851,7 @@ const rowBudget = (row: Row, budget: number): number => {
     } else {
       {
         const $loopMatch = row;
-        if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+        if ($loopMatch._tag === "RowExtend") {
           const { fieldType: ft, optional: fo, rest } = $loopMatch;
           {
             const ty: Ty = optTy(ft, fo);
@@ -990,10 +960,7 @@ const instsWalk$ = (
       const [ka, va] = instsWalk$(a, need, gens, keys);
       const [kb, vb] = instsWalk$(b, need, gens, keys);
       const key: Option<string> = ((_v) =>
-        typeof _v[0] === "object" &&
-        _v[0]._tag === "Some" &&
-        typeof _v[1] === "object" &&
-        _v[1]._tag === "Some"
+        _v[0]._tag === "Some" && _v[1]._tag === "Some"
           ? (([{ value: x }, { value: y }]) => Some(`(${x}->${y})`) as Option<string>)(
               _v as [
                 Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
@@ -1078,11 +1045,8 @@ const nestsItself = (name: string, g: WasmGeneric): boolean =>
           const n: number = length(c.fields);
           const $match = _tuple(paramTys$(sc.ty, n), dropParams(sc.ty, n));
           if (
-            typeof $match[0] === "object" &&
             $match[0]._tag === "Some" &&
-            typeof $match[1] === "object" &&
             $match[1]._tag === "Some" &&
-            typeof $match[1].value === "object" &&
             $match[1].value._tag === "TyCon"
           ) {
             const [
@@ -1191,12 +1155,9 @@ export const collectTypes: <A>(
     const plain: WasmVariant[] = _Array_flatMap((s: Stmt) => {
       const $match = s;
       if (
-        typeof $match === "object" &&
         $match._tag === "SType" &&
         $match.params.length === 0 &&
-        typeof $match.alias === "object" &&
         $match.alias._tag === "None" &&
-        typeof $match.aliasType === "object" &&
         $match.aliasType._tag === "None"
       ) {
         const { name, ctors } = $match as Extract<Stmt, { _tag: "SType" }> & {
@@ -1213,12 +1174,9 @@ export const collectTypes: <A>(
           _Array_flatMap((s: Stmt) => {
             const $match = s;
             if (
-              typeof $match === "object" &&
               $match._tag === "SType" &&
               $match.params.length >= 1 &&
-              typeof $match.alias === "object" &&
               $match.alias._tag === "None" &&
-              typeof $match.aliasType === "object" &&
               $match.aliasType._tag === "None"
             ) {
               const {
@@ -1242,12 +1200,9 @@ export const collectTypes: <A>(
         _Array_flatMap((s: Stmt) => {
           const $match = s;
           if (
-            typeof $match === "object" &&
             $match._tag === "SType" &&
             $match.params.length >= 1 &&
-            typeof $match.alias === "object" &&
             $match.alias._tag === "None" &&
-            typeof $match.aliasType === "object" &&
             $match.aliasType._tag === "None"
           ) {
             const {
@@ -1272,12 +1227,7 @@ export const collectTypes: <A>(
     );
     const isNest: (a: WasmVariant) => boolean = (v: WasmVariant) => {
       const $match = v.inst;
-      if (
-        typeof $match === "object" &&
-        $match._tag === "Some" &&
-        typeof $match.value === "object" &&
-        $match.value._tag === "TyCon"
-      ) {
+      if ($match._tag === "Some" && $match.value._tag === "TyCon") {
         const {
           value: { name: n },
         } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
@@ -1525,12 +1475,7 @@ export const collectTypes: <A>(
     const roots: number[] = _Array_flatMap(
       (key: Option<string>) => {
         const $match = _Option_flatMap((k: string) => repOfKey(k, bases), key);
-        if (
-          typeof $match === "object" &&
-          $match._tag === "Some" &&
-          typeof $match.value === "object" &&
-          $match.value._tag === "RRef"
-        ) {
+        if ($match._tag === "Some" && $match.value._tag === "RRef") {
           const {
             value: { base: i },
           } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
@@ -1575,11 +1520,7 @@ export const collectTypes: <A>(
           case "SExtern": {
             const { name, module: modName } = $match;
             const $match$ = conventionOf(modName);
-            if (
-              typeof $match$ === "object" &&
-              $match$._tag === "Some" &&
-              $match$.value.word === "set"
-            ) {
+            if ($match$._tag === "Some" && $match$.value.word === "set") {
               const {
                 value: { target },
               } = $match$ as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
@@ -1685,12 +1626,7 @@ export const collectTypes: <A>(
             v.ctors,
           );
           const $match = _tuple(_Map_get(v.key, bases), _Array_head(cs));
-          if (
-            typeof $match[0] === "object" &&
-            $match[0]._tag === "Some" &&
-            typeof $match[1] === "object" &&
-            $match[1]._tag === "Some"
-          ) {
+          if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
             const [{ value: b }] = $match as [
               Extract<[Option<number>, Option<WasmCtor>][0], { _tag: "Some" }>,
               Extract<[Option<number>, Option<WasmCtor>][1], { _tag: "Some" }>,

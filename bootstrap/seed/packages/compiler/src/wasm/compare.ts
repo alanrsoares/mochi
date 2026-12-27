@@ -130,10 +130,7 @@ const collShape: <A, B>(
     r: WasmRec,
   ) => {
     const arr: Option<WasmArr> = ((_v) =>
-      typeof _v === "object" &&
-      _v._tag === "Some" &&
-      typeof _v.value === "object" &&
-      _v.value._tag === "RRef"
+      _v._tag === "Some" && _v.value._tag === "RRef"
         ? (({ value: { base: j } }) => _Map_get(j, tys.arrs))(
             _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
               value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
@@ -153,7 +150,7 @@ const collShape: <A, B>(
       }
     }, arr);
     const $match = _tuple(eq(_Array_head(r.labels), Some(setLabel) as Option<string>), arr, entry);
-    if ($match[0] === true && typeof $match[1] === "object" && $match[1]._tag === "Some") {
+    if ($match[0] === true && $match[1]._tag === "Some") {
       const [, { value: a }] = $match as [
         [boolean, Option<WasmArr>, Option<WasmRec>][0],
         Extract<[boolean, Option<WasmArr>, Option<WasmRec>][1], { _tag: "Some" }>,
@@ -161,13 +158,7 @@ const collShape: <A, B>(
       ];
       return EqSet(r, a);
     }
-    if (
-      $match[0] === false &&
-      typeof $match[1] === "object" &&
-      $match[1]._tag === "Some" &&
-      typeof $match[2] === "object" &&
-      $match[2]._tag === "Some"
-    ) {
+    if ($match[0] === false && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
       const [, { value: a }, { value: e }] = $match as [
         [boolean, Option<WasmArr>, Option<WasmRec>][0],
         Extract<[boolean, Option<WasmArr>, Option<WasmRec>][1], { _tag: "Some" }>,
@@ -198,40 +189,35 @@ export const eqShape: <A>(
     i: number,
   ) => {
     const $match = _tuple(_Map_get(i, tys.arrs), _Map_get(i, tys.names));
-    if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
+    if ($match[0]._tag === "Some") {
       const [{ value: a }] = $match as [
         Extract<[Option<WasmArr>, Option<string>][0], { _tag: "Some" }>,
         [Option<WasmArr>, Option<string>][1],
       ];
       return EqArray(a);
     }
-    if (
-      typeof $match[0] === "object" &&
-      $match[0]._tag === "None" &&
-      typeof $match[1] === "object" &&
-      $match[1]._tag === "Some"
-    ) {
+    if ($match[0]._tag === "None" && $match[1]._tag === "Some") {
       const [, { value: k }] = $match as [
         Extract<[Option<WasmArr>, Option<string>][0], { _tag: "None" }>,
         Extract<[Option<WasmArr>, Option<string>][1], { _tag: "Some" }>,
       ];
       const $match$ = _Map_get(k, tys.recs);
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: r } = $match$;
         if (isColl(r)) {
           return collShape(tys, r);
         }
       }
-      if (typeof $match$ === "object" && $match$._tag === "Some") {
+      if ($match$._tag === "Some") {
         const { value: r } = $match$;
         return EqRecord(r);
       }
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         if (_Str_startsWith(`${listTy}<`, k)) {
           return EqList as WasmEqShape;
         }
       }
-      if (typeof $match$ === "object" && $match$._tag === "None") {
+      if ($match$._tag === "None") {
         const $match$$ = _Map_get(i, tys.byBase);
         switch ($match$$._tag) {
           case "Some": {
@@ -376,10 +362,7 @@ const refIds: (reps: WasmRep[]) => number[] = (reps: WasmRep[]) =>
 const tyRoots = (ty: Ty, bases: Map<string, number>): number[] =>
   concat(
     ((_v) =>
-      typeof _v === "object" &&
-      _v._tag === "Some" &&
-      typeof _v.value === "object" &&
-      _v.value._tag === "RRef"
+      _v._tag === "Some" && _v.value._tag === "RRef"
         ? (({ value: { base: i } }) => [i])(
             _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
               value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
@@ -387,11 +370,11 @@ const tyRoots = (ty: Ty, bases: Map<string, number>): number[] =>
           )
         : ([] as number[]))(repOf(ty, bases)),
     ((_v) =>
-      typeof _v === "object" && _v._tag === "TyCon"
+      _v._tag === "TyCon"
         ? (({ args }) => _Array_flatMap((a: Ty) => tyRoots(a, bases), args))(_v)
-        : typeof _v === "object" && _v._tag === "TyFn"
+        : _v._tag === "TyFn"
           ? (({ from: a, to: b }) => concat(tyRoots(a, bases), tyRoots(b, bases)))(_v)
-          : typeof _v === "object" && _v._tag === "TyRecord"
+          : _v._tag === "TyRecord"
             ? (({ row }) => rowRoots(row, bases))(_v)
             : ([] as number[]))(Schemes.widenLits(ty)),
   );
@@ -415,12 +398,7 @@ const comparedRep$ = (
   bases: Map<string, number>,
 ): WasmRep => {
   const own: Option<WasmRep> = ((_v) =>
-    typeof _v === "object" &&
-    _v._tag === "Some" &&
-    typeof _v.value === "object" &&
-    _v.value._tag === "TyFn" &&
-    typeof _v.value.to === "object" &&
-    _v.value.to._tag === "TyFn"
+    _v._tag === "Some" && _v.value._tag === "TyFn" && _v.value.to._tag === "TyFn"
       ? (({ value: { from: t } }) => repOf(t, bases))(
           _v as Extract<Option<Ty>, { _tag: "Some" }> & {
             value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }> & {
@@ -433,12 +411,7 @@ const comparedRep$ = (
         )
       : (None as Option<WasmRep>))(_Map_get(spanKey(fsp), tys));
   const $match = own;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "RRef"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "RRef") {
     const {
       value: { base: i },
     } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
@@ -469,12 +442,7 @@ export const comparedRep: _Curry<
 > = _curry(4, comparedRep$);
 const eqRoots$ = (e: Expr, tys: Map<number, Ty>, bases: Map<string, number>): number[] => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef"
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
     const {
       fn: { name: f, span: fsp },
       args,
@@ -487,10 +455,9 @@ const eqRoots$ = (e: Expr, tys: Map<number, Ty>, bases: Map<string, number>): nu
       (helperStem(f) === "__wasm_eqv" && length(args) === 2)
     ) {
       return concat(
-        ((_v) =>
-          typeof _v === "object" && _v._tag === "RRef"
-            ? (({ base: i }) => [i])(_v)
-            : ([] as number[]))(comparedRep$(fsp, args, tys, bases)),
+        ((_v) => (_v._tag === "RRef" ? (({ base: i }) => [i])(_v) : ([] as number[])))(
+          comparedRep$(fsp, args, tys, bases),
+        ),
         _Array_flatMap((c: Expr) => eqRoots$(c, tys, bases), args),
       );
     }
@@ -501,13 +468,7 @@ const eqRoots: _Curry<[e: Expr, tys: Map<number, Ty>, bases: Map<string, number>
   _curry(3, eqRoots$);
 const cmpRoots$ = (e: Expr, tys: Map<number, Ty>, bases: Map<string, number>): number[] => {
   const $match = e;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "ECall" &&
-    typeof $match.fn === "object" &&
-    $match.fn._tag === "ERef" &&
-    $match.args.length === 2
-  ) {
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 2) {
     const {
       fn: { name: f, span: fsp },
       args: [a, b],
@@ -517,10 +478,9 @@ const cmpRoots$ = (e: Expr, tys: Map<number, Ty>, bases: Map<string, number>): n
     if (f === "compare" || f === "prelude:compare" || helperStem(f) === "__wasm_compare") {
       return concat(
         concat(
-          ((_v) =>
-            typeof _v === "object" && _v._tag === "RRef"
-              ? (({ base: i }) => [i])(_v)
-              : ([] as number[]))(comparedRep$(fsp, [a, b], tys, bases)),
+          ((_v) => (_v._tag === "RRef" ? (({ base: i }) => [i])(_v) : ([] as number[])))(
+            comparedRep$(fsp, [a, b], tys, bases),
+          ),
           cmpRoots$(a, tys, bases),
         ),
         cmpRoots$(b, tys, bases),
@@ -559,7 +519,7 @@ const cmpLocal: <A>(
       eqLocal(shape, strs) &&
       !maybeDict(tys, shape) &&
       ((_v) =>
-        typeof _v === "object" && _v._tag === "EqVariant"
+        _v._tag === "EqVariant"
           ? (({ ctors: cs }) =>
               _Option_mapOr(false, (c: WasmCtor) => c.siblings === length(cs), _Array_head(cs)) &&
               (!ownTag(cs) ||
@@ -707,7 +667,7 @@ const recOrder: (r: WasmRec) => number[] = (r: WasmRec) => {
     return l === "_tag" && eq(_Array_get(j, r.fields), Some(RStr as WasmRep) as Option<WasmRep>);
   }, indexed(r.labels));
   const $match = tag;
-  if (typeof $match === "object" && $match._tag === "Some") {
+  if ($match._tag === "Some") {
     const {
       value: [t],
     } = $match as Extract<Option<[number, string]>, { _tag: "Some" }>;
@@ -731,7 +691,7 @@ const recOrder: (r: WasmRec) => number[] = (r: WasmRec) => {
       ),
     ];
   }
-  if (typeof $match === "object" && $match._tag === "None") {
+  if ($match._tag === "None") {
     return map(
       (jl: [number, string]) => {
         const [j, ,] = jl;
@@ -763,7 +723,7 @@ const cmpBody = (
   roots: Map<number, number>,
 ): number[] => {
   const $match = shape;
-  if (typeof $match === "object" && $match._tag === "EqRecord") {
+  if ($match._tag === "EqRecord") {
     const { r } = $match;
     return entry(
       [RI32 as WasmRep],
@@ -783,7 +743,7 @@ const cmpBody = (
       ),
     );
   }
-  if (typeof $match === "object" && $match._tag === "EqVariant") {
+  if ($match._tag === "EqVariant") {
     const { base, ctors: cs } = $match;
     if (ownTag(cs)) {
       const isTag: (a: number, b: WasmCtor) => number[] = (s: number, c: WasmCtor) =>
@@ -836,7 +796,7 @@ const cmpBody = (
       );
     }
   }
-  if (typeof $match === "object" && $match._tag === "EqVariant") {
+  if ($match._tag === "EqVariant") {
     const { base, ctors: cs } = $match;
     const tag: (a: number) => number[] = (s: number) => concat(get(s), structGet(base, 0));
     const ranked: number[] = map(
@@ -924,7 +884,7 @@ const cmpBody = (
       ),
     );
   }
-  if (typeof $match === "object" && $match._tag === "EqArray") {
+  if ($match._tag === "EqArray") {
     const { a } = $match;
     const at: (a: number) => number[] = (s: number) => concat(concat(get(s), get(3)), arrGet(a));
     return entry(
@@ -1007,11 +967,11 @@ const cmpBody = (
       ),
     );
   }
-  if (typeof $match === "object" && $match._tag === "EqSet") {
+  if ($match._tag === "EqSet") {
     const { r, arr: a } = $match;
     return cmpColl(r, a, [] as number[][], [a.elem], cmps, strCmp, roots);
   }
-  if (typeof $match === "object" && $match._tag === "EqMap") {
+  if ($match._tag === "EqMap") {
     const { r, arr: a, entry: e } = $match;
     return cmpColl(
       r,
@@ -1023,10 +983,10 @@ const cmpBody = (
       roots,
     );
   }
-  if (typeof $match === "object" && $match._tag === "EqList") {
+  if ($match._tag === "EqList") {
     return entry([] as WasmRep[], [65, 0]);
   }
-  if (typeof $match === "object" && $match._tag === "EqOpaque") {
+  if ($match._tag === "EqOpaque") {
     return entry([] as WasmRep[], [65, 0]);
   }
   throw new Error("non-exhaustive match");
@@ -1458,12 +1418,7 @@ const eqBody = (
 };
 const numHash$ = (rep: Option<WasmRep>, x: number[], slot: number, extra: WasmRep[]): WasmGen => {
   const $match = rep;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "RF64"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "RF64") {
     const bits: number[] = concat(get(slot), [189]);
     const h: number[] = concat(
       concat(
@@ -1511,12 +1466,7 @@ const numHash$ = (rep: Option<WasmRep>, x: number[], slot: number, extra: WasmRe
       extra: concat(extra, [RF64 as WasmRep, RI32 as WasmRep]),
     };
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "Some" &&
-    typeof $match.value === "object" &&
-    $match.value._tag === "RI32"
-  ) {
+  if ($match._tag === "Some" && $match.value._tag === "RI32") {
     return { code: concat(x, [184]), rep: RF64 as WasmRep, extra: extra };
   }
   return { code: concat(concat(x, [26, 68]), f64Bytes(0)), rep: RF64 as WasmRep, extra: extra };
@@ -1705,11 +1655,8 @@ const structHash$ = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): Wa
                 _Map_get("test", ctx.imports),
               );
               if (
-                typeof $match$$[0] === "object" &&
                 $match$$[0]._tag === "Some" &&
-                typeof $match$$[1] === "object" &&
                 $match$$[1]._tag === "Some" &&
-                typeof $match$$[2] === "object" &&
                 $match$$[2]._tag === "Some"
               ) {
                 const [{ value: len }, { value: code }, { value: isStr }] = $match$$ as [

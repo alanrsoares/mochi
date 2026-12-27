@@ -238,13 +238,13 @@ const attrTriggerAt$ = (src: string, offset: number): Option<AttrTrigger> => {
       (v) => Some(v) as Option<[string, string]>,
     );
     const $match = value;
-    if (typeof $match === "object" && $match._tag === "Some") {
+    if ($match._tag === "Some") {
       const {
         value: [attr, prefix],
       } = $match as Extract<Option<[string, string]>, { _tag: "Some" }>;
       return Some(AttrValue(tag, attr, prefix, tagStart)) as Option<AttrTrigger>;
     }
-    if (typeof $match === "object" && $match._tag === "None") {
+    if ($match._tag === "None") {
       return afterEquals(attrs)
         ? (None as Option<AttrTrigger>)
         : _Option_map((prefix: string) => AttrName(tag, prefix, tagStart), nameAtEnd(attrs));

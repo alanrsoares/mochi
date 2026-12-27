@@ -53,7 +53,7 @@ const collapseLambdaFrom = (
 ): [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]] => {
   const [acc1, fills1, labN1] = absorbParams(params, acc, fills, labN);
   const $match = body;
-  if (typeof $match === "object" && $match._tag === "ELambda") {
+  if ($match._tag === "ELambda") {
     const { params: params2, body: body2 } = $match;
     if (length(params) > 0 && length(params2) > 0 && !rebinds(params2, acc1, fills1)) {
       return collapseLambdaFrom(params2, body2, acc1, fills1, labN1);
@@ -79,12 +79,12 @@ const isHole: (p: LamParam) => boolean = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return name === "_";
       }
@@ -178,20 +178,20 @@ export const genParam: (p: LamParam) => string = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
+      if ($loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
+      if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return name;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
+      if ($loopMatch._tag === "LPTuple") {
         const { names } = $loopMatch;
         return ((slots: string) =>
           ((tail: string) => `[${slots}${tail}]`)(
-            ((_v) => (typeof _v === "object" && _v._tag === "Some" && _v.value === "_" ? "," : ""))(
+            ((_v) => (_v._tag === "Some" && _v.value === "_" ? "," : ""))(
               _Array_get(length(names) - 1, names),
             ),
           ))(
@@ -201,11 +201,11 @@ export const genParam: (p: LamParam) => string = (p: LamParam) => {
           ),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
+      if ($loopMatch._tag === "LPRecord") {
         const { fields } = $loopMatch;
         return `{ ${_Str_join(", ", fields)} }`;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
+      if ($loopMatch._tag === "LPLabeled") {
         const { name } = $loopMatch;
         return name;
       }

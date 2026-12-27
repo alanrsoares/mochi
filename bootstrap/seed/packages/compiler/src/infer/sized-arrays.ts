@@ -63,10 +63,10 @@ export const isShaderValue: (t: Ty) => boolean = (t: Ty) => {
 };
 const isShaderRow: (row: Row) => boolean = (row: Row) => {
   const $match = row;
-  if (typeof $match === "object" && $match._tag === "RowEmpty") {
+  if ($match._tag === "RowEmpty") {
     return true;
   }
-  if (typeof $match === "object" && $match._tag === "RowExtend" && $match.optional === false) {
+  if ($match._tag === "RowExtend" && $match.optional === false) {
     const { fieldType: t, rest } = $match;
     return isShaderValue(t) && isShaderRow(rest);
   }
@@ -74,23 +74,13 @@ const isShaderRow: (row: Row) => boolean = (row: Row) => {
 };
 const isUniform: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "[;]" &&
-    $match.args.length === 1
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "[;]" && $match.args.length === 1) {
     const {
       args: [item],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return isShaderValue(item);
   }
-  if (
-    typeof $match === "object" &&
-    $match._tag === "TyCon" &&
-    $match.name === "Texture" &&
-    $match.args.length === 0
-  ) {
+  if ($match._tag === "TyCon" && $match.name === "Texture" && $match.args.length === 0) {
     return true;
   }
   return isShaderValue(t);
@@ -99,7 +89,7 @@ const badField: (row: Row) => Option<string> = (row: Row) => {
   while (true) {
     {
       const $loopMatch = row;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
+      if ($loopMatch._tag === "RowExtend") {
         const { label: name, fieldType: t, optional, rest } = $loopMatch;
         if (!optional && isUniform(t)) {
           row = rest;
@@ -164,9 +154,7 @@ const recordErrs = (fields: AliasField[], aliases: Map<string, AliasInfo>): IErr
         _Set_fromArray([] as string[]),
       );
       const bad: Option<string> = ((_v) =>
-        typeof _v === "object" && _v._tag === "TyRecord"
-          ? (({ row }) => badField(row))(_v)
-          : (None as Option<string>))(t);
+        _v._tag === "TyRecord" ? (({ row }) => badField(row))(_v) : (None as Option<string>))(t);
       const $match$ = bad;
       switch ($match$._tag) {
         case "None": {
@@ -219,12 +207,7 @@ const sizedArrayErrs$ = (
   importsKnown(stmts, imports)
     ? _Array_flatMap((s: Stmt) => {
         const $match = s;
-        if (
-          typeof $match === "object" &&
-          $match._tag === "SType" &&
-          typeof $match.alias === "object" &&
-          $match.alias._tag === "Some"
-        ) {
+        if ($match._tag === "SType" && $match.alias._tag === "Some") {
           const {
             alias: { value: fields },
           } = $match as Extract<Stmt, { _tag: "SType" }> & {

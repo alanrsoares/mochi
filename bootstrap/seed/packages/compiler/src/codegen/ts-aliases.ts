@@ -83,10 +83,8 @@ export const aliasShapes: (aliases: Map<string, AliasInfo>) => Map<string, Optio
         _tuple(
           key,
           ((_v) =>
-            typeof _v === "object" &&
             _v._tag === "Some" &&
             _v.value.params.length === 0 &&
-            typeof _v.value.expr === "object" &&
             _v.value.expr._tag === "None" &&
             (({ value: { fields } }) => length(fields) > 0)(
               _v as Extract<Option<AliasInfo>, { _tag: "Some" }> & {
@@ -122,12 +120,7 @@ const namedShapes: (shapes: Map<string, Option<string>>) => [string, string][] =
   _Array_flatMap(
     (key: string) => {
       const $match = _Map_get(key, shapes);
-      if (
-        typeof $match === "object" &&
-        $match._tag === "Some" &&
-        typeof $match.value === "object" &&
-        $match.value._tag === "Some"
-      ) {
+      if ($match._tag === "Some" && $match.value._tag === "Some") {
         const {
           value: { value: shape },
         } = $match as Extract<Option<Option<string>>, { _tag: "Some" }> & {
@@ -177,13 +170,7 @@ const localRecordNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
   _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if (
-        typeof $match === "object" &&
-        $match._tag === "SType" &&
-        $match.params.length === 0 &&
-        typeof $match.alias === "object" &&
-        $match.alias._tag === "Some"
-      ) {
+      if ($match._tag === "SType" && $match.params.length === 0 && $match.alias._tag === "Some") {
         const {
           name,
           alias: { value: fields },

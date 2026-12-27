@@ -161,7 +161,7 @@ const stmtsLoop = (
       {
         const failedAt: LocTok = tokAt(toks, pos);
         const _step = ((_v) =>
-          typeof _v === "object" && _v._tag === "Ok"
+          _v._tag === "Ok"
             ? (({ value: [stmts, p, tmp2] }) =>
                 p === pos
                   ? ((r: { node: Stmt; pos: number }) =>
@@ -181,7 +181,7 @@ const stmtsLoop = (
                   : _recur(p, tmp2, _Array_concat(acc, stmts), diags))(
                 _v as Extract<Result<[Stmt[], number, number], PErr>, { _tag: "Ok" }>,
               )
-            : typeof _v === "object" && _v._tag === "Err"
+            : _v._tag === "Err"
               ? (({ error: d }) =>
                   ((ds: PErr[]) => {
                     if (length(ds) >= maxParseErrors) {
@@ -303,7 +303,7 @@ const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
   while (true) {
     {
       const $loopMatch = tokAt(toks, i).tok;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "TStr") {
+      if ($loopMatch._tag === "TStr") {
         const { value: v } = $loopMatch;
         if (isOneLine(v)) {
           if (opensStmt(tokAt(toks, i + 1).tok)) {

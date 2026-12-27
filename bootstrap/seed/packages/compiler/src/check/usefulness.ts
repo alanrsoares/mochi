@@ -135,12 +135,12 @@ const explodePat: (p: Pattern) => Pattern[] = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+      if ($loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;
         p = pat;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
+      if ($loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return _Array_flatMap(explodePat, alts);
       }
@@ -171,7 +171,7 @@ const toMP = (p: Pattern, domain: StrDomain): MP => {
       domain = $domain;
     {
       const $loopMatch = p;
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
+      if ($loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;
         const $recur0 = pat;
         const $recur1 = domain;
@@ -179,32 +179,32 @@ const toMP = (p: Pattern, domain: StrDomain): MP => {
         $domain = $recur1;
         continue;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PWild") {
+      if ($loopMatch._tag === "PWild") {
         return MWild as MP;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PUnit") {
+      if ($loopMatch._tag === "PUnit") {
         return MWild as MP;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PBind") {
+      if ($loopMatch._tag === "PBind") {
         return MWild as MP;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PLit") {
+      if ($loopMatch._tag === "PLit") {
         const { value: v } = $loopMatch;
         return MNum(v);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PBool") {
+      if ($loopMatch._tag === "PBool") {
         const { value: v } = $loopMatch;
         return MBool(v);
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PStr") {
+      if ($loopMatch._tag === "PStr") {
         const { value: v, span: sp } = $loopMatch;
         return MStr(v, membersOf(domain, v, sp));
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
+      if ($loopMatch._tag === "PTuple") {
         const { elems } = $loopMatch;
         return MTuple(map((el: Pattern) => toMP(el, domain), elems));
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
+      if ($loopMatch._tag === "PCtor") {
         const { ctor: name, args, ns } = $loopMatch;
         return MCtor(
           _Option_match(
@@ -215,24 +215,24 @@ const toMP = (p: Pattern, domain: StrDomain): MP => {
           map((a: Pattern) => toMP(a, domain), args),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
+      if ($loopMatch._tag === "PRecord") {
         const { fields } = $loopMatch;
         return MRecord(
           map((f: PatField) => f.label, fields),
           map((f: PatField) => toMP(f.pat, domain), fields),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
+      if ($loopMatch._tag === "PArr") {
         const { elems, rest } = $loopMatch;
         return MArr(
           map((el: Pattern) => toMP(el, domain), elems),
           _Option_isSome(rest),
         );
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "PList") {
+      if ($loopMatch._tag === "PList") {
         return MOpaque as MP;
       }
-      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
+      if ($loopMatch._tag === "POr") {
         return MOpaque as MP;
       }
       throw new Error("non-exhaustive match");
@@ -866,10 +866,10 @@ const tryHeads = (
                 reg,
                 fuel,
               );
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "UFuel") {
+              if ($loopMatch._tag === "UFuel") {
                 return UFuel as URes;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "UNone") {
+              if ($loopMatch._tag === "UNone") {
                 const { fuel: f2 } = $loopMatch;
                 const $recur0 = m;
                 const $recur1 = heads;
@@ -889,7 +889,7 @@ const tryHeads = (
                 i = $recur7;
                 continue;
               }
-              if (typeof $loopMatch === "object" && $loopMatch._tag === "USome") {
+              if ($loopMatch._tag === "USome") {
                 const { row, fuel: f2 } = $loopMatch;
                 return USome(
                   _Array_prepend(
