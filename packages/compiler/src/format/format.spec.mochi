@@ -240,16 +240,20 @@ test("a trailing comment stays on the line of the node it follows", () =>
 
 // The fields and calls after the comment go to its line, so a second run finds it after them.
 testEach("a comment before a field goes after the chain", [
-  (".x", ".x"),
-  (".x\n    .g(1)(2)", ".x.g(1)(2)"),
-  ("->g(1)", "->g(1)"),
-  (".x + 1 + p.y", "")
-], ((rest, chain)) =>
-  let once = fmt("let f = p =>\n  p // why\n    ${rest}\n") in
-    assertEq(
-      (once, true),
-      (fmt(once), chain == "" || once == "let f = p => p${chain} // why\n")
-    ))
+  ("p // why\n    .x", "p.x"),
+  ("p // why\n    .x\n    .g(1)(2)", "p.x.g(1)(2)"),
+  ("p // why\n    ->g(1)", "p->g(1)"),
+  ("(p) // why\n    .x", "p.x"),
+  ("(p // why\n    .x).y", "p.x.y"),
+  ("(1 + p // why\n    ).x", "(1 + p).x"),
+  ("(q => p // why\n    .x)(1)", "(q => p.x)(1)")
+], ((body, chain)) =>
+  assertEq("let f = p => ${chain} // why\n", fmt("let f = p =>\n  ${body}\n")))
+
+// `.y` is not a part of the chain in the parentheses of the call.
+test("a comment in an argument stays there", () =>
+  let once = fmt("let f = p =>\n  g(p // why\n    .x).y\n") in
+    assertEq((once, true), (fmt(once), Str.contains("p.x // why\n", once))))
 
 // The blank line keeps the line's indentation.
 test("a blank line after a comment survives", () =>

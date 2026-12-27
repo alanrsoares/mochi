@@ -464,53 +464,119 @@ const trailedBy = (
   idx: MarkIndex,
   c: Comment,
   src: string,
-): Option<{ kind: string; start: number; end: number }> =>
+): Option<{ start: number; end: number; kind: string }> =>
   _Option_flatMap(
-    (m: { kind: string; start: number; end: number }) => {
-      if (isStep(src, c.start)) {
-        const end: number = chainEnd(idx, m, src);
-        return endingAt(idx, { ...c, start: end, end: end }, src);
-      } else {
-        return Some(m) as Option<{ kind: string; start: number; end: number }>;
-      }
+    (m: { start: number; end: number; kind: string }) => {
+      const end: number = chainEnd(idx, m.start, m.end, src);
+      return end === m.end
+        ? (Some(m) as Option<{ start: number; end: number; kind: string }>)
+        : endingAt(idx, { ...c, start: end, end: end }, src);
     },
     endingAt(idx, c, src),
   );
 /**
- * Is the next token after `from` a field or a fast pipe?
+ * Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
+ * print on its line, before a comment that stands between them, and without the
+ * parentheses of the source.
  */
-const isStep = (src: string, from: number): boolean => {
-  const at: number = tokenAfter(src, from);
-  return eq(_Str_get(at, src), Some(".") as Option<string>) || _Str_slice(at, at + 2, src) === "->";
+const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): number => {
+  while (true) {
+    if (goesOn(src, end)) {
+      {
+        const $loopMatch = nextLink(idx, start, end, src);
+        if ($loopMatch._tag === "Some") {
+          const { value: link } = $loopMatch;
+          {
+            const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
+              lowerBound(idx.byEnd, endOf, link.end, 0, length(idx.byEnd)),
+              idx.byEnd,
+            );
+            const $recur0 = idx;
+            const $recur1 = _Option_mapOr(
+              link.start,
+              (m: { start: number; kind: string; end: number }) => m.start,
+              outer,
+            );
+            const $recur2 = link.end;
+            const $recur3 = src;
+            idx = $recur0;
+            start = $recur1;
+            end = $recur2;
+            src = $recur3;
+            continue;
+          }
+        }
+        if ($loopMatch._tag === "None") {
+          return end;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    } else {
+      return end;
+    }
+  }
 };
 /**
- * Where the fields, fast pipes and calls after `m` end. They print on the line of `m`,
- * before a comment that stands between them.
+ * Does a field, a fast pipe or a call follow `end`, after closing parentheses?
  */
-const chainEnd = (
+const goesOn = (src: string, end: number): boolean => {
+  const at: number = skipParens(src, end, ")");
+  const next: string = _Str_slice(at, at + 1, src);
+  return next === "." || next === "(" || _Str_slice(at, at + 2, src) === "->";
+};
+/**
+ * The smallest node around `start` to `end` with only parentheses before `start`. No
+ * such node can end after a node that has more there.
+ */
+const nextLink = (
   idx: MarkIndex,
-  m: { kind: string; start: number; end: number },
+  start: number,
+  end: number,
   src: string,
-): number => {
-  let i: number = lowerBound(idx.byEnd, endOf, m.end + 1, 0, length(idx.byEnd));
-  let end: number = m.end;
+): Option<{ kind: string; start: number; end: number }> => {
+  const n: number = length(idx.byEnd);
+  let i: number = lowerBound(idx.byEnd, endOf, end + 1, 0, n);
+  let last: number = _Str_length(src);
   while (true) {
     {
       const $loopMatch = _Array_get(i, idx.byEnd);
       if ($loopMatch._tag === "Some") {
-        const { value: next } = $loopMatch;
-        if (
-          isStep(src, end) ||
-          eq(_Str_get(tokenAfter(src, end), src), Some("(") as Option<string>)
-        ) {
-          const $recur0: number = i + 1;
-          const $recur1: number = next.start <= m.start ? next.end : end;
-          i = $recur0;
-          end = $recur1;
-          continue;
+        const { value: m } = $loopMatch;
+        if (m.end <= last) {
+          if (m.start > start) {
+            const $recur0: number = i + 1;
+            const $recur1: number = last;
+            i = $recur0;
+            last = $recur1;
+            continue;
+          } else {
+            if (skipParens(src, m.start, "(") >= start) {
+              return Some(m) as Option<{ kind: string; start: number; end: number }>;
+            } else {
+              const $recur0: number = i + 1;
+              const $recur1: number = m.end;
+              i = $recur0;
+              last = $recur1;
+              continue;
+            }
+          }
         }
       }
-      return end;
+      return None as Option<{ kind: string; start: number; end: number }>;
+    }
+  }
+};
+/**
+ * The first token at or after `from` that is not `paren`.
+ */
+const skipParens = (src: string, from: number, paren: string): number => {
+  let i: number = tokenAfter(src, from);
+  while (true) {
+    if (eq(_Str_get(i, src), Some(paren) as Option<string>)) {
+      i = tokenAfter(src, i + 1);
+      continue;
+    } else {
+      return i;
     }
   }
 };
@@ -662,7 +728,7 @@ const attachComments$ = (
           {
             const $loopMatch = c.trailing
               ? trailedBy(idx, c, src)
-              : (None as Option<{ kind: string; start: number; end: number }>);
+              : (None as Option<{ start: number; end: number; kind: string }>);
             if ($loopMatch._tag === "Some") {
               const { value: m } = $loopMatch;
               const $recur0: number = i + 1;

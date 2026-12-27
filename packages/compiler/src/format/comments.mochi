@@ -251,33 +251,60 @@ let tokenAfter = (src, from) =>
 let trailedBy = (idx: MarkIndex, c: Comment, src) =>
   endingAt(idx, c, src)
     |> Option.flatMap(m =>
-      isStep(src, c.start)
-        ? let end = chainEnd(idx, m, src) in
-          endingAt(idx, { ...c, start: end, end }, src)
-        : Some(m))
+      let end = chainEnd(idx, m.start, m.end, src) in
+        end == m.end ? Some(m) : endingAt(idx, { ...c, start: end, end }, src))
 
-/// Is the next token after `from` a field or a fast pipe?
-let isStep = (src, from) =>
-  let at = tokenAfter(src, from) in
-    Str.get(at, src) == Some(".") || Str.slice(at, at + 2, src) == "->"
-
-/// Where the fields, fast pipes and calls after `m` end. They print on the line of `m`,
-/// before a comment that stands between them.
-let chainEnd = (idx: MarkIndex, m: Layout.Mark, src) =>
-  loop (i = lowerBound(
-    idx.byEnd,
-    endOf,
-    m.end + 1,
-    0,
-    Array.length(idx.byEnd)
-  ), end = m.end) {
-    switch Array.get(i, idx.byEnd) {
-      | Some(next) when isStep(src, end) || Str.get(tokenAfter(src, end), src) == Some("(") => recur(
-          i + 1,
-          next.start <= m.start ? next.end : end
-        )
-      | _ => end
+/// Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
+/// print on its line, before a comment that stands between them, and without the
+/// parentheses of the source.
+let chainEnd = (idx: MarkIndex, start, end, src) =>
+  goesOn(src, end)
+    ? switch nextLink(idx, start, end, src) {
+      | Some(link) => let outer = Array.get(
+          lowerBound(idx.byEnd, endOf, link.end, 0, Array.length(idx.byEnd)),
+          idx.byEnd
+        ) in
+          chainEnd(
+            idx,
+            Option.mapOr(link.start, m => m.start, outer),
+            link.end,
+            src
+          )
+      | None => end
     }
+    : end
+
+/// Does a field, a fast pipe or a call follow `end`, after closing parentheses?
+let goesOn = (src, end) =>
+  let at = skipParens(src, end, ")") in
+  let next = Str.slice(at, at + 1, src) in
+    next == "." || next == "(" || Str.slice(at, at + 2, src) == "->"
+
+/// The smallest node around `start` to `end` with only parentheses before `start`. No
+/// such node can end after a node that has more there.
+let nextLink = (idx: MarkIndex, start, end, src) =>
+  let n = Array.length(idx.byEnd) in
+    loop (i = lowerBound(
+      idx.byEnd,
+      endOf,
+      end + 1,
+      0,
+      n
+    ), last = Str.length(src)) {
+      switch Array.get(i, idx.byEnd) {
+        | Some(m) when m.end <= last => m.start > start
+            ? recur(i + 1, last)
+            : skipParens(src, m.start, "(") >= start
+            ? Some(m)
+            : recur(i + 1, m.end)
+        | _ => None
+      }
+    }
+
+/// The first token at or after `from` that is not `paren`.
+let skipParens = (src, from, paren) =>
+  loop (i = tokenAfter(src, from)) {
+    Str.get(i, src) == Some(paren) ? recur(tokenAfter(src, i + 1)) : i
   }
 
 let endingAt = (idx: MarkIndex, c: Comment, src) =>
