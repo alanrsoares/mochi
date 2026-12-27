@@ -28,6 +28,7 @@ import {
   Some,
   _Array_contains,
   _Array_drop,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -1279,6 +1280,7 @@ const genericFieldCall = (
   name: string,
   label: string,
   s: WasmSeq,
+  isNew: boolean,
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const found: Option<[number, number, WasmRep]> = ((_v) =>
@@ -1340,7 +1342,7 @@ const genericFieldCall = (
       Extract<[Option<[number, number, WasmRep]>, number[][]][0], { _tag: "Some" }>,
       [Option<[number, number, WasmRep]>, number[][]][1],
     ];
-    if (_Option_exists((got: WasmRep) => becomesCopy(got, rep), _Array_get(1, s.reps))) {
+    if (!isNew && _Option_exists((got: WasmRep) => becomesCopy(got, rep), _Array_get(1, s.reps))) {
       return unsupported(copyMsg(name), sp) as Result<WasmGen, HookErr[]>;
     }
   }
@@ -1372,14 +1374,50 @@ const genericFieldCall = (
   >;
 };
 const becomesCopy = (got: WasmRep, want: WasmRep): boolean => isRef(got) && !eq(got, want);
+const isNewValue = (ctx: WasmCtx, e: Expr): boolean => {
+  const isPart: (a: Expr) => boolean = (part: Expr) =>
+    _Array_contains(repAt(ctx, exprSpan(part)), [RF64 as WasmRep, RI32 as WasmRep]) ||
+    isNewValue(ctx, part);
+  const $match = e;
+  if ($match._tag === "EStr") {
+    return true;
+  }
+  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
+    const { fields } = $match as Extract<Expr, { _tag: "ERecord" }> & {
+      spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
+    };
+    return _Array_every((f: Field) => isPart(f.value), fields);
+  }
+  if ($match._tag === "EArr") {
+    const { elements: elems } = $match;
+    return _Array_every((x: SeqElem) => {
+      const $match$ = x;
+      switch ($match$._tag) {
+        case "SEExpr": {
+          const { expr: part } = $match$;
+          return isPart(part);
+        }
+        default: {
+          return false;
+        }
+      }
+    }, elems);
+  }
+  return false;
+};
 const copyMsg: (name: string) => string = (name: string) =>
   `extern '${name}' that gets or sets a record field through a copy, because the types differ`;
 const usesCopy: <A>(
   x: { params: WasmXPos[]; call: number[]; result: WasmXPos } & A,
   s: WasmSeq,
+  isNew: boolean,
 ) => boolean = _curry(
-  2,
-  <A>(x: { params: WasmXPos[]; call: number[]; result: WasmXPos } & A, s: WasmSeq) => {
+  3,
+  <A>(
+    x: { params: WasmXPos[]; call: number[]; result: WasmXPos } & A,
+    s: WasmSeq,
+    isNew: boolean,
+  ) => {
     const copied: (a: number) => boolean = (i: number) => {
       const $match = _tuple(_Array_get(i, x.params), _Array_get(i, s.reps));
       if (
@@ -1407,7 +1445,7 @@ const usesCopy: <A>(
     };
     const $match = x.call;
     if ($match.length >= 2 && $match[0] === 251 && $match[1] === 5) {
-      return copied(0) || copied(1);
+      return copied(0) || (!isNew && copied(1));
     }
     if ($match.length >= 2 && $match[0] === 251 && $match[1] === 2) {
       return (
@@ -1418,10 +1456,60 @@ const usesCopy: <A>(
     return false;
   },
 );
+const isRead: (code: number[]) => boolean = (code: number[]) => {
+  const $match = code;
+  if ($match.length >= 1) {
+    const [op] = $match;
+    return op === 68 ? length(code) === 9 : _Array_contains(op, [32, 35, 65]) && length(code) <= 3;
+  }
+  if ($match.length === 0) {
+    return false;
+  }
+  throw new Error("non-exhaustive match");
+};
+const argsFirst = (ctx: WasmCtx, s: WasmSeq): WasmSeq => {
+  const later: number[][] = (() => {
+    let i: number = 0;
+    while (true) {
+      if (
+        i >= length(s.reps) ||
+        isRef(_Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps)))
+      ) {
+        return _Array_drop(i + 1, s.codes);
+      } else {
+        i = i + 1;
+        continue;
+      }
+    }
+  })();
+  const first: number = ctx.base + length(s.extra);
+  return _Array_every(isRead, later) || _Array_contains(RNever as WasmRep, s.reps)
+    ? s
+    : {
+        codes: map(
+          ([i, ,]: [number, number[]]) =>
+            i === 0
+              ? concat(
+                  flat(
+                    map(
+                      ([j, c]: [number, number[]]) => concat(c, set(first + j)),
+                      indexed(s.codes),
+                    ),
+                  ),
+                  get(first),
+                )
+              : get(first + i),
+          indexed(s.codes),
+        ),
+        reps: s.reps,
+        extra: concat(s.extra, s.reps),
+      };
+};
 const externCall = (
   ctx: WasmCtx,
   name: string,
   s0: WasmSeq,
+  isNew: boolean,
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const $match = _Map_get(name, ctx.externs);
@@ -1440,12 +1528,12 @@ const externCall = (
       };
     };
     if (length(s0.codes) === length(params)) {
-      return genericFieldCall(ctx, name, label, s0, sp);
+      return genericFieldCall(ctx, name, label, s0, isNew, sp);
     }
   }
   if ($match._tag === "Some") {
     const { value: x } = $match;
-    if (usesCopy(x, s0)) {
+    if (usesCopy(x, s0, isNew)) {
       return unsupported(copyMsg(name), sp) as Result<WasmGen, HookErr[]>;
     }
   }
@@ -1595,7 +1683,7 @@ const externCall = (
           })(),
         fitArgs(
           ctx,
-          s0,
+          argsFirst(ctx, s0),
           map(([j, p]: [number, WasmXPos]) => {
             const $match$ = p;
             switch ($match$._tag) {
@@ -1995,7 +2083,17 @@ const genCall = (
   const $match = bound ? (None as Option<WasmCtor>) : ctorAt(ctx, name, repAt(ctx, sp));
   if ($match._tag === "None") {
     if (!bound && _Option_isNone(prelude) && _Map_has(name, ctx.externs)) {
-      return _Result_flatMap((ok: WasmSeq) => externCall(ctx, name, ok, sp), s);
+      return _Result_flatMap(
+        (ok: WasmSeq) =>
+          externCall(
+            ctx,
+            name,
+            ok,
+            _Option_exists((e: Expr) => isNewValue(ctx, e), _Array_get(1, args)),
+            sp,
+          ),
+        s,
+      );
     }
   }
   if ($match._tag === "None") {
@@ -3529,6 +3627,7 @@ const genTopRef = (
         ctx,
         name,
         { codes: [] as number[][], reps: [] as WasmRep[], extra: extra },
+        false,
         sp,
       );
     }
