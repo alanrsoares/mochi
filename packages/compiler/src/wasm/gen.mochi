@@ -717,6 +717,10 @@ let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, s
       | (Some((i, j, rep)), [rcv]) => Ok(
           { code: rcv ++ structGet(i, j), rep, extra: s.extra }
         )
+      | (Some((_, _, rep)), [_, _]) when Array.get(1, s.reps) |> Option.exists(got => becomesCopy(got, rep)) => unsupported(
+          copyMsg(name),
+          sp
+        )
       | (Some((i, j, rep)), [_, _]) => let? fit = fitArgs(
           ctx,
           s,
@@ -740,12 +744,19 @@ let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, s
         )
     }
 
+// Does a value of type `got` become another object as `want`: another struct, or the JS form
+// in a union (`RStr`)? A number or a bool there has no identity.
+let becomesCopy = (got, want) => isRef(got) && got != want
+
+let copyMsg = name =>
+  "extern '${name}' that gets or sets a record field through a copy, because the types differ"
+
 // Would an inline `get` or `set` (0xFB 0x02 and 0x05) use a converted copy of a value that
 // the program can change later? A `get` gives a record inside the copy, and a `set` writes
 // to the copy or keeps one.
 let usesCopy = (x, s: Context.WasmSeq) =>
   let copied = i => switch (Array.get(i, x.params), Array.get(i, s.reps)) {
-    | (Some(XRep(want)), Some(got)) => isRef(got) && isRef(want) && got != want
+    | (Some(XRep(want)), Some(got)) => becomesCopy(got, want)
     | _ => false
   } in
     switch x.call {
@@ -767,10 +778,7 @@ let externCall = (ctx: Context.WasmCtx, name, s0: Context.WasmSeq, sp) => switch
       s0,
       sp
     )
-  | Some(x) when usesCopy(x, s0) => unsupported(
-      "extern '${name}' that gets or sets a record field through a copy, because the types differ",
-      sp
-    )
+  | Some(x) when usesCopy(x, s0) => unsupported(copyMsg(name), sp)
   | Some(x) when Array.length(s0.codes) == Array.length(x.params) =>
     // A member goes to a union parameter in its JS form, as in any other call.
     let? s = fitArgs(
