@@ -145,6 +145,8 @@ export type CallForm =
   | CfChar(string, string, Ast.Expr, Ast.Expr)
   /// Does the array have an element at the index (ADR 0260)?
   | CfHas(Ast.Expr, Ast.Expr)
+  /// A condition that TypeScript must not narrow.
+  | CfBool(Ast.Expr)
   /// The element at an index that `CfHas` tested.
   | CfAt(Ast.Expr, Ast.Expr)
   /// `new Set(xs)` or `new Map(xs)`: the keys are strings, numbers or bools, which
@@ -230,6 +232,7 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
         | (Ast.ERef("@codeAt", _), [i, s]) => CfChar("charCodeAt", "-1", i, s)
         | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
         | (Ast.ERef("@has", _), [i, xs]) => CfHas(i, xs)
+        | (Ast.ERef("@bool", _), [c]) => CfBool(c)
         | (Ast.ERef("@at", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("@scan", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("and", _), [left, right]) when origin == Some("op") => CfInfix(

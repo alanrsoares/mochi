@@ -566,8 +566,8 @@ type MapOp = {
   readonly v: number;
 };
 
-// Around both limits of ADR 0329, and a large one.
-const size = fc.constantFrom(30, 34, 60, 66, 520);
+// Around both limits of ADR 0159, and a small one.
+const size = fc.constantFrom(30, 250, 262, 505, 520);
 
 test("a persistent Map agrees with the copy-on-write Map over branching histories", () => {
   const op = fc.record({
@@ -601,7 +601,7 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
   );
 });
 
-// ADR 0330: with 64 keys, the next object key makes the collection a trie.
+// ADR 0330: with 64 keys, the next object key makes an index of the object keys.
 test("a collection that is built from an array compares object keys with eq", () => {
   const key = fc.oneof(
     fc.record({ a: fc.nat(60), b: fc.nat(1) }),
@@ -633,32 +633,52 @@ test("a collection that is built from an array compares object keys with eq", ()
 });
 
 test("many record keys do not make a build or a read quadratic", () => {
-  const xs = Array.from({ length: 200 }, (_, i) => ({ x: i }));
-  const s = _Set_fromArray(xs);
-  expect(s).toBeInstanceOf(_PSet);
+  // `eq` reads `x` of both records, and a hash reads it one time.
+  let reads = 0;
+  const point = (n: number) => ({
+    get x() {
+      reads++;
+      return n;
+    },
+  });
+  const plain = Array.from({ length: 2000 }, (_, i) => ({ x: i }));
+  const s = _Set_fromArray(plain);
+  const m = _Map_fromEntries(plain.map((k): [unknown, unknown] => [k, 1]));
+  for (const c of [s, m, _Set_diff(s, new Set()), _Set_union(s, new Set())])
+    expect("_pKeys" in c).toBe(true);
+  expect(_Set_has({ x: 1999 }, s)).toBe(true);
+  expect(_Set_has({ x: 2000 }, s)).toBe(false);
+  // A getter has no hash, and still equals a record that has one.
+  expect(_Set_has(point(3), s)).toBe(true);
+  expect(reads).toBeGreaterThan(0);
   expect(_Set_add({ x: 3 }, s)).toBe(s);
-  expect(_Set_diff(s, new Set())).toBeInstanceOf(_PSet);
-  expect(_Map_fromEntries(xs.map((x) => [x, 1]))).toBeInstanceOf(_PMap);
-  // Other keys stay native.
-  expect(_Set_fromArray(xs.map((x) => x.x))).not.toBeInstanceOf(_PSet);
+  // Host code sees all of it.
+  expect(structuredClone(s).size).toBe(2000);
+  expect(structuredClone(m).size).toBe(2000);
+});
+
+test("a frozen persistent collection can be read", () => {
+  const m = Object.freeze(_Map_set("a", 1, bigMap(600)));
+  for (let i = 0; i < 700; i++) expect(_Map_get("a", m)).toEqual(Some(1));
+  expect([...m.keys()]).toHaveLength(601);
 });
 
 // ADR 0329: after as many reads as entries, a native index answers the reads.
 test("a persistent collection reads the same before and after it has its index", () => {
   const f = () => 1;
   const odd = [NaN, -0, "a", null, undefined, true, f, { a: 1 }, [2], new Set([3])];
-  let m: AnyMap = bigMap(64);
+  let m: AnyMap = bigMap(512);
   let s: AnySet = new Set(m.keys());
   for (const [i, k] of odd.entries()) {
     m = _Map_set(k, i, m);
     s = _Set_add(k, s);
   }
-  const keys = [...odd, 0, 5, 63, 64, "b", false, { a: 2 }, [3], new Set([4]), () => 1];
+  const keys = [...odd, 0, 5, 511, 512, "b", false, { a: 2 }, [3], new Set([4]), () => 1];
   const reads = () => keys.map((k) => [_Map_get(k, m), _Set_has(k, s)]);
   const first = reads();
-  const index = (c: object) => (c as { m?: unknown }).m;
+  const index = (c: object) => (c as { c: { m?: unknown } }).c.m;
   expect(index(m)).toBeUndefined();
-  for (let i = 0; i < 100; i++) reads();
+  for (let i = 0; i < 600; i++) reads();
   expect(index(m)).toBeInstanceOf(Map);
   expect(index(s)).toBeInstanceOf(Map);
   expect(reads()).toEqual(first);
@@ -706,8 +726,8 @@ test("a persistent Map goes native below half the threshold and renumbers after 
   expect(m).toBeInstanceOf(_PMap);
   expect((m as unknown as { q: number }).q).toBeLessThanOrEqual(2 * m.size + 64);
   sameEntries(m, r);
-  for (let i = 1000; i < 1780; i++) m = _Map_delete(i, m);
-  for (let i = 1000; i < 1780; i++) r = refDel(r, i);
+  for (let i = 1000; i < 1600; i++) m = _Map_delete(i, m);
+  for (let i = 1000; i < 1600; i++) r = refDel(r, i);
   expect(m).not.toBeInstanceOf(_PMap);
   sameEntries(m, r);
 });

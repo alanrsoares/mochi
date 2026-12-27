@@ -7,7 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOOTSTRAP_SEED, REPO_ROOT, sha256 } from "./repo";
 
-const EXTERNALS = ["--external", "@mochi-lang/compiler/runtime", "--external", "@onrails/pattern"];
+const EXTERNALS = ["--external", "@onrails/pattern"];
+const RUNTIME = join(REPO_ROOT, "packages/compiler/src/prelude/runtime.ts");
+
+// The maps of the compiler do not reach other programs, so they are persistent from
+// 64 entries, not from 512 (ADR 0329). Each bundle has its own runtime for that.
+const withSmallTries = (text: string, out: string): string => {
+  const limit = /^var _P_MIN = 512;$/gm;
+  if (text.match(limit)?.length !== 1) throw new Error(`${out}: no single _P_MIN = 512`);
+  return text.replace(limit, "var _P_MIN = 64;");
+};
 
 type BundleSpec = {
   readonly out: string;
@@ -62,10 +71,14 @@ const BUNDLES: readonly BundleSpec[] = [
 
 const STAMP = ".bundles.sha";
 
-// The bundles derive from the manifest's graph and from this file's build
-// recipe, so a change to either makes them stale.
+// The bundles derive from the manifest's graph, the runtime and this file's build
+// recipe, so a change to one of them makes them stale.
 const bundleInputsHash = (seedDir: string): string =>
-  sha256(readFileSync(join(seedDir, "manifest.json")) + readFileSync(import.meta.path, "utf8"));
+  sha256(
+    [join(seedDir, "manifest.json"), RUNTIME, import.meta.path]
+      .map((path) => readFileSync(path, "utf8"))
+      .join(""),
+  );
 
 /** True when every bundle exists and was built from the current inputs. */
 export const seedBundlesFresh = (seedDir: string = BOOTSTRAP_SEED): boolean => {
@@ -96,6 +109,8 @@ export const buildSeedBundles = (seedDir: string = BOOTSTRAP_SEED, force = true)
         ["build", file, "--outfile", join(seedDir, out), ...flags, ...EXTERNALS],
         { cwd: REPO_ROOT, stdio: ["ignore", "ignore", "inherit"] },
       );
+      const bundle = join(seedDir, out);
+      writeFileSync(bundle, withSmallTries(readFileSync(bundle, "utf8"), out));
     }
     writeFileSync(join(seedDir, STAMP), bundleInputsHash(seedDir));
   } finally {

@@ -77,7 +77,7 @@ Read the emitted code of each workload in the recorded JSON.
 - **Count words in a Map:** the fold owns its map, so `Map.set` is a native write
   ([ADR 0254](adr/0254-a-fold-writes-to-its-own-map-in-place.md)). Before that it copied the
   map for each word, and took 23x and 81x the JS time. A write to a map that other code may
-  hold still copies it below 64 entries. A larger map is a persistent trie
+  hold still copies it below 512 entries. A larger map is a persistent trie
   ([ADR 0159](adr/0159-persistent-map-set.md)).
 - **Compare records with ==:** `==` on two values of one closed record type compares the
   fields ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)). Before that it

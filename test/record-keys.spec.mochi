@@ -34,6 +34,34 @@ test("a map with many record keys keeps the first place and the last value", () 
       assertEq(Some(99), Map.get(point(99), m))
     })
 
+// The loop owns the new collection, so its writes are native (ADR 0254). A key can be a
+// member of a union with a record.
+let keep = (k: number | { x: number }) => k
+
+let mixed = n => upTo(n) |> Array.map(i => keep({ x: i }))
+
+testEach("a loop writes to a new collection with many record keys", [
+  10,
+  64,
+  65,
+  600
+], n =>
+  let s = loop (i = 0, s = Set.fromArray(mixed(n))) {
+    i >= 3 ? s : recur(i + 1, Set.add(i, s))
+  } in
+  let m = loop (i = 0, m = Map.fromEntries(
+    mixed(n) |> Array.map(k => (k, 0))
+  )) {
+    i >= 3 ? m : recur(i + 1, Map.set(i, i, m))
+  } in
+    do {
+      assertEq(n + 3, Set.size(s));
+      assertEq(n + 3, Map.size(m));
+      ok(Set.has({ x: n - 1 }, s) && Set.has(2, s) && !Set.has({ x: n }, s));
+      assertEq(Some(0), Map.get({ x: n - 1 }, m));
+      assertEq(n + 4, Set.size(Set.add({ x: n }, s)))
+    })
+
 test("a native constructor gives the value of the helper", () =>
   let names = ["b", "a", "b"] in
     do {

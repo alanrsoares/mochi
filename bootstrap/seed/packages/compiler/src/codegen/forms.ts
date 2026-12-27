@@ -34,6 +34,7 @@ export type CallForm =
     }
   | { _tag: "CfChar"; _0: string; _1: string; _2: Expr; _3: Expr }
   | { _tag: "CfHas"; _0: Expr; _1: Expr }
+  | { _tag: "CfBool"; _0: Expr }
   | { _tag: "CfAt"; _0: Expr; _1: Expr }
   | { _tag: "CfNew"; _0: string; _1: Expr }
   | { _tag: "CfHelper"; _0: string; _1: string }
@@ -372,6 +373,7 @@ export const CfHas = _curry(2, (_0, _1) => ({ _tag: "CfHas", _0, _1 })) as (
   _0: Expr,
   _1: Expr,
 ) => CallForm;
+export const CfBool = (_0: Expr): CallForm => ({ _tag: "CfBool", _0 });
 export const CfAt = _curry(2, (_0, _1) => ({ _tag: "CfAt", _0, _1 })) as (
   _0: Expr,
   _1: Expr,
@@ -516,6 +518,10 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         [Expr, Expr[]][1],
       ];
       return CfHas(i, xs);
+    }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@bool" && $match[1].length === 1) {
+      const [, [c]] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]];
+      return CfBool(c);
     }
     if ($match[0]._tag === "ERef" && $match[0].name === "@at" && $match[1].length === 2) {
       const [, [i, xs]] = $match as [

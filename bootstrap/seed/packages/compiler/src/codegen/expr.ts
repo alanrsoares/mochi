@@ -93,6 +93,7 @@ import {
   CfAt,
   CfChar,
   CfHas,
+  CfBool,
   CfHelper,
   CfInfix,
   CfNew,
@@ -437,6 +438,10 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
     const i: string = genExpr$(ctx, index);
     const s: string = genMember(ctx, text);
     return `(${genInBounds(ctx, i, s)} ? ${s}.${method}(${i}) : ${absent})`;
+  }
+  if ($match._tag === "CfBool") {
+    const { _0: cond } = $match;
+    return concat(genExpr$(ctx, cond), _Option_isSome(baseType(ctx, cond)) ? " as boolean" : "");
   }
   if ($match._tag === "CfHas") {
     const { _0: index, _1: xs } = $match;

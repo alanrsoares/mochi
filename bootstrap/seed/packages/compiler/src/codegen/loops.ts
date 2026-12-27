@@ -1601,7 +1601,15 @@ const boolTernary: <A, B>(
         },
       ];
       return _Option_map(
-        ([yes, no]: [Expr, Expr]) => Ast.ETernary(cond, yes, no, sp),
+        ([yes, no]: [Expr, Expr]) =>
+          Ast.ETernary(
+            narrows(cond)
+              ? Ast.ECall(Ast.ERef("@bool", sp), [cond], None as Option<string>, exprSpan(cond))
+              : cond,
+            yes,
+            no,
+            sp,
+          ),
         ((_v) =>
           _v._tag === "PBool" && (({ value: w }) => eq(v, w))(_v)
             ? (({ value: w }) => None as Option<[Expr, Expr]>)(_v)
@@ -1615,6 +1623,19 @@ const boolTernary: <A, B>(
     return None as Option<Expr>;
   },
 );
+const narrows: (c: Expr) => boolean = (c: Expr) => {
+  const $match = c;
+  if ($match._tag === "ERef") {
+    return true;
+  }
+  if ($match._tag === "EField") {
+    return true;
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "op") {
+    return true;
+  }
+  return false;
+};
 const loopsIn = (own: Own, e: Expr): Expr => {
   const $match = e;
   switch ($match._tag) {

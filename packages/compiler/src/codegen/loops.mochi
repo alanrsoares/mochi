@@ -832,8 +832,25 @@ let boolTernary = (cond, arms, sp) => switch arms {
       | Ast.PWild(_) => Some(v ? (body, other) : (other, body))
       | _ => None
     }
-      |> Option.map(((yes, no)) => Ast.ETernary(cond, yes, no, sp))
+      |> Option.map(((yes, no)) =>
+        Ast.ETernary(
+          narrows(cond)
+            ? Ast.ECall(Ast.ERef("@bool", sp), [cond], None, exprSpan(cond))
+            : cond,
+          yes,
+          no,
+          sp
+        ))
   | _ => None
+}
+
+// Does a test of `c` tell TypeScript more about a name? A second test of that name in an
+// arm is then an error: `false` has no overlap with `true`.
+let narrows = c => switch c {
+  | Ast.ERef(_, _) => true
+  | Ast.EField(_, _, _, _) => true
+  | Ast.ECall(_, _, Some("op"), _) => true
+  | _ => false
 }
 
 let loopsIn = (own, e) => switch e {
