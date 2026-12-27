@@ -2561,12 +2561,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "a member of a union with no JS form",
       91,
     ],
-    // JS would give the function its argument, and a JS `Set` has no way back.
-    [
-      "let g = (s: Set<number>) => Set.size(s)\nexport let u : (Set<number> -> number) | string = g",
-      "a member of a union with no JS form",
-      90,
-    ],
     [
       'let f = (x: { a: string, b?: number } | string) => show(x)\nlet v : { a: string, b?: number } = { b: 1, a: "x" }\nexport let g = () => f(v)',
       "show of a union with a record that has an optional field",

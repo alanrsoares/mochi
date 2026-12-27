@@ -1345,7 +1345,7 @@ let unfitAt = sp =>
 // The same for a value that has no JS form, so no union can hold it.
 let noJsForm = sp =>
   unsupported(
-    "a member of a union with no JS form ('List', 'Task', 'Dict' or a 'Map' that can be one, or a function that takes one of these, a 'Set' or a 'Map')",
+    "a member of a union with no JS form (a 'List', a 'Task', a 'Dict' or a 'Map' that can be one)",
     sp
   )
 

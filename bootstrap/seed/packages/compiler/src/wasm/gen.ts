@@ -2523,7 +2523,7 @@ const unfitAt: <A>(sp: SpanAt) => Result<A, HookErr[]> = <A>(sp: SpanAt) =>
   >;
 const noJsForm: <A>(sp: SpanAt) => Result<A, HookErr[]> = <A>(sp: SpanAt) =>
   unsupported(
-    "a member of a union with no JS form ('List', 'Task', 'Dict' or a 'Map' that can be one, or a function that takes one of these, a 'Set' or a 'Map')",
+    "a member of a union with no JS form (a 'List', a 'Task', a 'Dict' or a 'Map' that can be one)",
     sp,
   ) as Result<A, HookErr[]>;
 const fitAt$ = (

@@ -84,6 +84,9 @@ let shownTys = items =>
       | _ => []
     })
 
+// The same types, each one once: a program shows the same type at many places.
+let distinctTys = items => shownTys(items) |> map(((t, _)) => t) |> Array.dedupe
+
 // The struct type of `t`, when each type it reaches prints as on the JS
 // backend: none is a function or has an optional field, and a record's build
 // order fits (ADR 0239).
@@ -104,24 +107,22 @@ let unionReach = (t, all) =>
     | Some(RRef(i)) => eqReach(all, i)
     | _ => []
   } in
-    loop (todo = [t], seen = [], found = []) {
-      switch todo {
-        | [] => found
-        | [ty, ...rest] => let members = Array.flatMap(
-            reach,
-            mixedMembers(ty)
-          ) in
-          let fresh = reach(ty) ++ members
-            |> Array.dedupe
-            |> Array.filter(i => !Array.contains(i, seen)) in
+  let members = ty => Array.flatMap(reach, mixedMembers(ty)) in
+  let direct = members(t) in
+    // `reach` follows a payload, but not into a union: each round takes the unions of the
+    // payloads that the last round found.
+    loop (ids = reach(t) ++ direct, seen = Set.fromArray([]), found = direct) {
+      let fresh = ids |> Array.dedupe |> Array.filter(i => !Set.has(i, seen)) in
+        Array.length(fresh) == 0
+          ? Array.dedupe(found)
+          : let more = fresh
+            |> Array.flatMap(i => Map.getOr([], i, all.payloadAt))
+            |> Array.flatMap(members) in
             recur(
-              rest
-                ++ (fresh
-                  |> Array.flatMap(i => Map.getOr([], i, all.payloadAt))),
-              seen ++ fresh,
-              Array.dedupe(found ++ members)
+              more,
+              Array.reduce((s, i) => Set.add(i, s), seen, fresh),
+              found ++ more
             )
-      }
     }
 
 // Whether each record in a mixed union in `t` can keep its build order as a JS object.
@@ -139,21 +140,22 @@ let inJsOrder = (all, i) => switch eqShape(all, i) {
 /// The struct types in the mixed unions that the program shows: a record of
 /// these becomes a JS object with its fields in build order.
 export let orderTypes = (items, all) =>
-  shownTys(items)
-    |> Array.flatMap(((t, _)) => unionReach(t, all))
+  distinctTys(items)
+    |> Array.flatMap(t => unionReach(t, all))
     |> Array.dedupe
     |> Array.filter(i => inJsOrder(all, i))
 
 /// A diagnostic for each `show` of a union with a record whose build order is not known.
 export let orderErrs = (items, all) =>
-  shownTys(items)
-    |> Array.flatMap(((t, sp)) =>
-      jsOrdered(t, all)
-        ? []
-        : unsupportedAt(
-          "show of a union with a record that has an optional field or more than ${show(maxOrd)} fields",
-          sp
-        ))
+  let bad = distinctTys(items) |> Array.filter(t => !jsOrdered(t, all)) in
+    shownTys(items)
+      |> Array.flatMap(((t, sp)) =>
+        !Array.contains(t, bad)
+          ? []
+          : unsupportedAt(
+            "show of a union with a record that has an optional field or more than ${show(maxOrd)} fields",
+            sp
+          ))
 
 // Whether JS prints the record as a variant: its `_tag` is a string.
 let hasTag = (r: Code.WasmRec) =>
@@ -507,8 +509,8 @@ let showItems = (b: Boundary.WasmBnd, open, item, close) =>
 /// The struct types that need a show function: each that the program shows,
 /// and each that one reaches (ADR 0226).
 export let showTypes = (items, tys) =>
-  shownTys(items)
-    |> Array.flatMap(((t, _)) => showRoot(t, tys))
+  distinctTys(items)
+    |> Array.flatMap(t => showRoot(t, tys))
     |> Array.dedupe
     |> Array.flatMap(i => eqReach(tys, i))
     |> Array.dedupe

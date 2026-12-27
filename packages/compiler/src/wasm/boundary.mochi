@@ -547,21 +547,29 @@ let fromJsBody = (shape, shapeOf, b: WasmBnd) => switch shape {
 let valueReach = (tys, t) => reachOf(tys, t, converts)
 
 // The same for a value that goes to JS and does not come back: a member of a mixed union.
-// JS gives a function in it an argument, so the argument must also convert back.
-let outReach = (tys, t) =>
-  let ids = reachOf(tys, t, shape => switch shape {
-    | EqSet(_, _) => true
-    | EqMap(_, _, _) => !maybeDict(tys, shape)
-    | _ => converts(shape)
-  }) in
-  let takes = (a: Layout.WasmArrow) => switch a.param {
-    | RRef(_) => Option.isSome(bndReach(tys, { params: [], result: a.param }))
-    | _ => true
-  } in
-    ids
-      |> Array.every(i => Map.get(i, tys.jsArrows) |> Option.mapOr(true, takes))
-      ? ids
-      : []
+// A function in it has a JS form for each type: when JS calls one with a type that has no
+// converter, the converter traps.
+let outReach = (tys, t) => switch repOf(t, tys.bases) {
+  | Some(RRef(i)) => let own = reachBy(
+      j => Map.has(j, tys.jsArrows) ? [] : eqParts(eqShape(tys, j)),
+      i
+    ) in
+      Array.every(
+        j => Map.has(j, tys.jsArrows) || leaves(tys, eqShape(tys, j)),
+        own
+      )
+        ? reachOf(tys, t, _ => true)
+        : []
+  | _ => []
+}
+
+// Whether a value of the shape can become a JS value. A `Map` that can be a `Dict` cannot:
+// one is a JS `Map`, the other an object.
+let leaves = (tys, shape) => switch shape {
+  | EqSet(_, _) => true
+  | EqMap(_, _, _) => !maybeDict(tys, shape)
+  | _ => converts(shape)
+}
 
 let reachOf = (tys, t, ok) => switch repOf(t, tys.bases) {
   | Some(RRef(i)) => bndReachBy(tys, { params: [], result: RRef(i) }, ok)
@@ -890,7 +898,9 @@ export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd, load, ro
         let (to, from) = switch Map.get(i, bnd.clos) {
           | Some(c) => (cloToJs(c, bnd), cloFromJs(c, bnd))
           | None => (
-              toJsBody(shape, shapeOf, bnd, roots),
+              maybeDict(tys, shape)
+                ? entry([], [0])
+                : toJsBody(shape, shapeOf, bnd, roots),
               fromJsBody(shape, shapeOf, bnd)
             )
         } in

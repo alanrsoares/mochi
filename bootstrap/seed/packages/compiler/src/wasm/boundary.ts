@@ -931,59 +931,67 @@ const valueReach: <A, B>(
     t: Ty,
   ) => reachOf(tys, t, converts),
 );
-const outReach: <A>(
+const outReach: <A, B>(
   tys: {
     bases: Map<string, number>;
-    jsArrows: Map<number, WasmArrow>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
     dicts: boolean;
-  } & A,
+  } & B,
   t: Ty,
 ) => number[] = _curry(
   2,
-  <A>(
+  <A, B>(
     tys: {
       bases: Map<string, number>;
-      jsArrows: Map<number, WasmArrow>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
       dicts: boolean;
-    } & A,
+    } & B,
     t: Ty,
   ) => {
-    const ids: number[] = reachOf(tys, t, (shape: WasmEqShape) => {
-      const $match = shape;
-      switch ($match._tag) {
-        case "EqSet": {
-          return true;
-        }
-        case "EqMap": {
-          return !maybeDict(tys, shape);
-        }
-        default: {
-          return converts(shape);
-        }
+    const $match = repOf(t, tys.bases);
+    if ($match._tag === "Some" && $match.value._tag === "RRef") {
+      const {
+        value: { base: i },
+      } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+        value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
+      };
+      const own: number[] = reachBy(
+        (j: number) => (_Map_has(j, tys.jsArrows) ? ([] as WasmRep[]) : eqParts(eqShape(tys, j))),
+        i,
+      );
+      return _Array_every(
+        (j: number) => _Map_has(j, tys.jsArrows) || leaves(tys, eqShape(tys, j)),
+        own,
+      )
+        ? reachOf(tys, t, (_: WasmEqShape) => true)
+        : ([] as number[]);
+    }
+    return [] as number[];
+  },
+);
+const leaves: <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => boolean = _curry(
+  2,
+  <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => {
+    const $match = shape;
+    switch ($match._tag) {
+      case "EqSet": {
+        return true;
       }
-    });
-    const takes: (a: WasmArrow) => boolean = (a: WasmArrow) => {
-      const $match = a.param;
-      switch ($match._tag) {
-        case "RRef": {
-          return _Option_isSome(bndReach(tys, { params: [] as WasmRep[], result: a.param }));
-        }
-        default: {
-          return true;
-        }
+      case "EqMap": {
+        return !maybeDict(tys, shape);
       }
-    };
-    return _Array_every((i: number) => _Option_mapOr(true, takes, _Map_get(i, tys.jsArrows)), ids)
-      ? ids
-      : ([] as number[]);
+      default: {
+        return converts(shape);
+      }
+    }
   },
 );
 const reachOf: <A, B>(
@@ -1691,6 +1699,7 @@ export const crossFns: <A, B>(
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
     jsArrows: Map<number, WasmArrow>;
   } & B,
   bnd: WasmBnd,
@@ -1706,6 +1715,7 @@ export const crossFns: <A, B>(
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
       jsArrows: Map<number, WasmArrow>;
     } & B,
     bnd: WasmBnd,
@@ -1720,7 +1730,13 @@ export const crossFns: <A, B>(
             const shape: WasmEqShape = eqShape(tys, i);
             const [to, from] = _Option_match(
               _Map_get(i, bnd.clos),
-              () => _tuple(toJsBody(shape, shapeOf, bnd, roots), fromJsBody(shape, shapeOf, bnd)),
+              () =>
+                _tuple(
+                  maybeDict(tys, shape)
+                    ? entry([] as WasmRep[], [0])
+                    : toJsBody(shape, shapeOf, bnd, roots),
+                  fromJsBody(shape, shapeOf, bnd),
+                ),
               (c) => _tuple(cloToJs(c, bnd), cloFromJs(c, bnd)),
             );
             return [

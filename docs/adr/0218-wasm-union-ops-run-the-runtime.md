@@ -38,8 +38,9 @@ the same values, and a template literal makes a hole a string.
    in a union become a JS `Set` and `Map`. Before, they stayed wasm structs, in which the
    runtime sees no fields: `==` was true for each two of them, and `show` was `{}`. A
    `List`, a `Task`, and a `Map` with string keys in a program that names `Dict` have no
-   converter, so they are a diagnostic. So is a function that takes one of these, a `Set`
-   or a `Map`, because no code makes these from a JS value. A record in a union that the program shows keeps
+   converter, so they are a diagnostic. A function that takes or returns one of
+   these can be in a union, and so can one that takes a `Set` or a `Map`; when JS calls
+   it, the value that has no converter stops the program. A record in a union that the program shows keeps
    its build order ([ADR 0239](0239-wasm-show-records-in-build-order.md)); with an optional
    field beside another field, or with more than 13 fields, that `show` is a diagnostic.
 

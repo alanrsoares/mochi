@@ -33,8 +33,6 @@ import {
   _Str_join,
   _Str_toNumber,
   _curry,
-  _done,
-  _recur,
   _tuple,
   concat,
   eq,
@@ -151,6 +149,9 @@ const shownTys: <A>(items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[]) => [Ty,
       }
     }
   }, items);
+const distinctTys: <A>(items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[]) => Ty[] = <A>(
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
+) => _Array_dedupe(map(([t, ,]: [Ty, SpanAt]) => t, shownTys(items)));
 const showRoot: <A>(
   t: Ty,
   all: {
@@ -225,44 +226,39 @@ const unionReach: <A>(
       }
       return [] as number[];
     };
-    let $todo: Ty[] = [t];
-    let $seen: number[] = [] as number[];
-    let $found: number[] = [] as number[];
+    const members: (a: Ty) => number[] = (ty: Ty) => _Array_flatMap(reach, mixedMembers(ty));
+    const direct: number[] = members(t);
+    let $ids: number[] = concat(reach(t), direct);
+    let $seen: Set<number> = _Set_fromArray([] as number[]);
+    let $found: number[] = direct;
     while (true) {
-      const todo = $todo,
+      const ids = $ids,
         seen = $seen,
         found = $found;
-      const _step = ((_v) =>
-        _v.length === 0
-          ? _done(found)
-          : _v.length >= 1
-            ? (([ty, ...rest]) =>
-                ((members: number[]) =>
-                  ((fresh: number[]) =>
-                    _recur(
-                      concat(
-                        rest,
-                        _Array_flatMap(
-                          (i: number) => _Map_getOr([] as Ty[], i, all.payloadAt),
-                          fresh,
-                        ),
-                      ),
-                      concat(seen, fresh),
-                      _Array_dedupe(concat(found, members)),
-                    ))(
-                    filter(
-                      (i: number) => !_Array_contains(i, seen),
-                      _Array_dedupe(concat(reach(ty), members)),
-                    ),
-                  ))(_Array_flatMap(reach, mixedMembers(ty))))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(todo);
-      if (_step._tag === "recur") {
-        [$todo, $seen, $found] = _step.args;
-        continue;
+      {
+        const fresh: number[] = filter((i: number) => !_Set_has(i, seen), _Array_dedupe(ids));
+        if (length(fresh) === 0) {
+          return _Array_dedupe(found);
+        } else {
+          {
+            const more: number[] = _Array_flatMap(
+              members,
+              _Array_flatMap((i: number) => _Map_getOr([] as Ty[], i, all.payloadAt), fresh),
+            );
+            const $recur0: number[] = more;
+            const $recur1: Set<number> = reduce(
+              _curry(2, (s: Set<number>, i: number) => _Set_add(i, s)),
+              seen,
+              fresh,
+            );
+            const $recur2: number[] = concat(found, more);
+            $ids = $recur0;
+            $seen = $recur1;
+            $found = $recur2;
+            continue;
+          }
+        }
       }
-      return _step.value;
     }
   },
 );
@@ -348,7 +344,7 @@ export const orderTypes: <A, B>(
   ) =>
     filter(
       (i: number) => inJsOrder(all, i),
-      _Array_dedupe(_Array_flatMap(([t, ,]: [Ty, SpanAt]) => unionReach(t, all), shownTys(items))),
+      _Array_dedupe(_Array_flatMap((t: Ty) => unionReach(t, all), distinctTys(items))),
     ),
 );
 /**
@@ -376,17 +372,19 @@ export const orderErrs: <A, B>(
       bases: Map<string, number>;
       payloadAt: Map<number, Ty[]>;
     } & B,
-  ) =>
-    _Array_flatMap(
+  ) => {
+    const bad: Ty[] = filter((t: Ty) => !jsOrdered(t, all), distinctTys(items));
+    return _Array_flatMap(
       ([t, sp]: [Ty, SpanAt]) =>
-        jsOrdered(t, all)
+        !_Array_contains(t, bad)
           ? ([] as HookErr[])
           : unsupportedAt(
               `show of a union with a record that has an optional field or more than ${show(maxOrd)} fields`,
               sp,
             ),
       shownTys(items),
-    ),
+    );
+  },
 );
 const hasTag: (r: WasmRec) => boolean = (r: WasmRec) =>
   _Array_some(
@@ -1011,7 +1009,7 @@ export const showTypes: <A, B>(
     _Array_dedupe(
       _Array_flatMap(
         (i: number) => eqReach(tys, i),
-        _Array_dedupe(_Array_flatMap(([t, ,]: [Ty, SpanAt]) => showRoot(t, tys), shownTys(items))),
+        _Array_dedupe(_Array_flatMap((t: Ty) => showRoot(t, tys), distinctTys(items))),
       ),
     ),
 );
