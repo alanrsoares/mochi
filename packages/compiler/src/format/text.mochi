@@ -163,8 +163,8 @@ export let typeD = (notes: Comments.FmtNotes, te) =>
           sp.end
         )
       | Ast.TyArrow(_, _, _) | Ast.TyUnion(_, _) => hasNotedLink(notes, te)
-          ? indent(chainD(notes, te))
-          : chainD(notes, te)
+          ? indent(chainD(notes, te, false))
+          : chainD(notes, te, false)
       | _ => txt(showTypeExpr(te))
     }
 
@@ -193,21 +193,52 @@ let linkPart = (notes, te) =>
 let hasNotedLink = (notes, te) =>
   chainOf(te) |> Array.some(t => hasNotes(notes, ITEM, typeSpan(t)))
 
-let chainD = (notes, te) =>
+/// Whether the text of a type starts with a name. After `type T =` that is a constructor,
+/// so the type needs parentheses there.
+export let namesFirst = te => switch te {
+  | Ast.TyName(_, _) => true
+  | Ast.TyApp(_, _, _) => true
+  | Ast.TyQual(_, _, _, _, _) => true
+  | Ast.TyArrow(from, _, _) => !isArrow(from) && namesFirst(from)
+  | Ast.TyUnion([first, ..._], _) => !isArrow(first) && namesFirst(first)
+  | _ => false
+}
+
+export let parens = doc => cat([txt("("), doc, txt(")")])
+
+let chainD = (notes, te, isWrapped) =>
   let gap = hasNotedLink(notes, te) ? hardline : txt(" ") in
   let sep = isArrow(te) ? [txt(" ->"), gap] : [gap, txt("| ")] in
-    join(cat(sep), chainOf(te) |> map(t => partD(notes, linkPart(notes, t))))
+  let link = t => partD(notes, linkPart(notes, t)) in
+    switch chainOf(te) {
+      | [first, ...rest] when isWrapped => join(
+          cat(sep),
+          [parens(link(first)), ...map(link, rest)]
+        )
+      | links => join(cat(sep), map(link, links))
+    }
 
 /// `marker`, then a space and the whole type. Its links take their own lines when
 /// one of them has a comment.
 export let typeAfterD = (notes, marker: Layout.Doc, te) =>
+  typeIn(notes, marker, te, false)
+
+/// The type of `type T =`: in parentheses when it starts with a name.
+export let synonymD = (notes, marker, te) =>
+  typeIn(notes, marker, te, namesFirst(te))
+
+let typeIn = (notes, marker: Layout.Doc, te, isWrapped) =>
   let sp = typeSpan(te) in
   let isChain = hasNotedLink(notes, te) in
   let doc = withComments(
     notes,
     FRONT,
     sp,
-    isChain ? chainD(notes, te) : typeD(notes, te)
+    isChain
+      ? chainD(notes, te, isWrapped)
+      : isWrapped
+      ? parens(typeD(notes, te))
+      : typeD(notes, te)
   ) in
     isChain || hasLead(notes, FRONT, sp)
       ? cat([marker, indent(cat([hardline, doc]))])
