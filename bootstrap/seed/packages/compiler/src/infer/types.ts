@@ -764,7 +764,7 @@ const resolve$ = (t: Ty, st: St): Ty => {
   }
 };
 export const resolve: _Curry<[t: Ty, st: St], Ty> = _curry(2, resolve$);
-const resolveRow = (r: Row, st: St): Row => {
+const resolveRow$ = (r: Row, st: St): Row => {
   while (true) {
     {
       const $loopMatch = r;
@@ -790,6 +790,7 @@ const resolveRow = (r: Row, st: St): Row => {
     }
   }
 };
+export const resolveRow: _Curry<[r: Row, st: St], Row> = _curry(2, resolveRow$);
 const zonk$ = (t: Ty, st: St): Ty => {
   const $match = zonked(t, st);
   switch ($match._tag) {
@@ -988,7 +989,7 @@ const zonkedRow = (row: Row, st: St): Option<Row> => {
       switch ($match$._tag) {
         case "Some": {
           const { value: next } = $match$;
-          return Some(zonkRow(resolveRow(next, st), st)) as Option<Row>;
+          return Some(zonkRow(resolveRow$(next, st), st)) as Option<Row>;
         }
         case "None": {
           return None as Option<Row>;
@@ -1063,7 +1064,7 @@ const occurs = (id: number, t: Ty, st: St): boolean => {
   }
 };
 const occursRow = (id: number, row: Row, st: St): boolean => {
-  const $match = resolveRow(row, st);
+  const $match = resolveRow$(row, st);
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType, rest } = $match;
@@ -1075,7 +1076,7 @@ const occursRow = (id: number, row: Row, st: St): boolean => {
   }
 };
 const rowVarOccurs = (id: number, row: Row, st: St): boolean => {
-  const $match = resolveRow(row, st);
+  const $match = resolveRow$(row, st);
   switch ($match._tag) {
     case "RowVar": {
       const { id: rid } = $match;
@@ -1208,7 +1209,7 @@ const known = (t: Ty, st: St): Ty => {
   }
 };
 const knownRow = (row: Row, st: St): Row => {
-  const $match = resolveRow(row, st);
+  const $match = resolveRow$(row, st);
   switch ($match._tag) {
     case "RowExtend": {
       const { label, fieldType, optional, rest } = $match;
@@ -2084,7 +2085,7 @@ const imposeRow = (
 ): Result<St, TypeErr> => {
   while (true) {
     {
-      const $loopMatch = resolveRow(row, st);
+      const $loopMatch = resolveRow$(row, st);
       if ($loopMatch._tag === "RowExtend") {
         const { fieldType, rest } = $loopMatch;
         {
@@ -2281,7 +2282,7 @@ const rewriteRow = (
   opt: boolean,
   st: St,
 ): Result<[Ty, boolean, Row, St], TypeErr> => {
-  const $match = resolveRow(row, st);
+  const $match = resolveRow$(row, st);
   switch ($match._tag) {
     case "RowEmpty": {
       return fail(`record missing field '${label}'`) as Result<[Ty, boolean, Row, St], TypeErr>;
@@ -2318,8 +2319,8 @@ const rewriteRow = (
  * row of the value, so an error says what is wrong with that one.
  */
 const unifyRows = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
-  const a: Row = resolveRow(r1, st);
-  const b: Row = resolveRow(r2, st);
+  const a: Row = resolveRow$(r1, st);
+  const b: Row = resolveRow$(r2, st);
   const $match = a;
   switch ($match._tag) {
     case "RowEmpty": {
@@ -2383,7 +2384,7 @@ const unifyRows = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
   }
 };
 const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> => {
-  const $match = resolveRow(row, st);
+  const $match = resolveRow$(row, st);
   if ($match._tag === "RowVar") {
     const { id: rid } = $match;
     if (rid === id) {
@@ -2624,9 +2625,9 @@ const fitsRows = (actual: Row, expected: Row, exact: boolean, st: St): Result<St
       exact = $exact,
       st = $st;
     {
-      const exp: Row = resolveRow(expected, st);
+      const exp: Row = resolveRow$(expected, st);
       {
-        const act: Row = resolveRow(actual, st);
+        const act: Row = resolveRow$(actual, st);
         {
           const $loopMatch = exp;
           if ($loopMatch._tag === "RowVar") {

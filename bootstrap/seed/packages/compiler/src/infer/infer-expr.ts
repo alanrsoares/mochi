@@ -2969,8 +2969,11 @@ const mergeEnvBindings: <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) => Map<A,
   <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) =>
     mergeEnvBindingsFrom(_Map_keys(bindings), bindings, env),
 );
-const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx, St], IErr> =>
-  _Result_flatMap(
+const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx, St], IErr> => {
+  const want: Option<Ty> = isLoose(zonk(scrutT, st))
+    ? (Some(scrutT) as Option<Ty>)
+    : (None as Option<Ty>);
+  return _Result_flatMap(
     ([patT, bindings, st1]) =>
       _Result_flatMap(
         (st2: St) =>
@@ -2991,8 +2994,9 @@ const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx,
           ? fitsPatternAt(ctx, patT, scrutT, st1, patSpan(arm.pattern))
           : unifyAt(ctx, scrutT, patT, st1, patSpan(arm.pattern)),
       ),
-    inferPat(ctx, arm.pattern, st),
+    inferPat(ctx, arm.pattern, want, st),
   );
+};
 const inferArms = (
   ctx: Ctx,
   scrutT: Ty,
