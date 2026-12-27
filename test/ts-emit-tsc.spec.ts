@@ -41,6 +41,10 @@ export let steps = tri(1)("x")(true)
 export let gen = (x) => Array.map(pair(x), ["x"])
 export let last = [true] |> Array.map(tri(1, "a"))
 export let rec = Array.map(pair({ a: 1 }), [Some(2)])
+export let open = pair(1)
+export let both = (open("s"), open(true))
+let later = (a, b) => () => (a, b)
+export let now = later(1)("x")()
 `,
   // A name that hides a top-level `let` is not a use of it.
   hiddenLet: `

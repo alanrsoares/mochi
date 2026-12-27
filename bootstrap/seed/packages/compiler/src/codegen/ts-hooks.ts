@@ -25,6 +25,7 @@ import {
   _Map_get,
   _Map_getOr,
   _Map_has,
+  _Map_size,
   _Option_exists,
   _Option_flatMap,
   _Option_map,
@@ -43,6 +44,7 @@ import {
   length,
   map,
   reduce,
+  show,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -150,19 +152,65 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
   },
 );
 /**
- * How many arguments a function of type `t` takes, in all of its arrows.
+ * How many arguments a function of type `t` can get in one call. A `()` parameter is a
+ * call of its own.
  */
 const arrows: (t: Ty) => number = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
     case "TyFn": {
-      const { to } = $match;
-      return 1 + arrows(to);
+      const { from, to } = $match;
+      return Types.isUnit(from) ? 0 : 1 + arrows(to);
     }
     default: {
       return 0;
     }
   }
+};
+/**
+ * The type of a function that gets `given` of its `arity` arguments. A variable of the
+ * other ones can be free, and then the result of the call is generic.
+ */
+const partialType = (
+  t: Ty,
+  given: number,
+  arity: number,
+  env: TsEnv,
+  recs: Map<string, string>,
+): Option<string> => {
+  const texts: (a: Ty[]) => Option<string> = (types: Ty[]) => {
+    const found: string[] = _Array_flatMap(
+      (p: Ty) => _Option_mapOr([] as string[], (x: string) => [x], nameable(p, env)),
+      types,
+    );
+    return length(found) === length(types)
+      ? (Some(_Str_join(", ", found)) as Option<string>)
+      : (None as Option<string>);
+  };
+  const [all, ret] = takeArrows(t, arity);
+  const [first, rest] = takeArrows(t, given);
+  const $match = _tuple(texts(all), nameable(ret, env));
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: ps }, { value: r }] = $match as [
+      Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
+      Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
+    ];
+    return Some(`_Curry<[${ps}], ${r}>`) as Option<string>;
+  }
+  return _Map_size(env.vars) === 0
+    ? _Option_map((_: string) => {
+        const named: string[] = _Array_flatMap(
+          (i: number) =>
+            _Option_mapOr(
+              [] as string[],
+              (p: Ty) => [`_${show(i)}: ${tsOf(p, env)}`],
+              _Array_get(i, first),
+            ),
+          _Array_range(0, given),
+        );
+        return `((${_Str_join(", ", named)}) => ${externType(qualifyTy(rest, recs))})`;
+      }, texts(first))
+    : (None as Option<string>);
 };
 /**
  * The names that the module binds at its top or imports, so not those of the prelude.
@@ -695,21 +743,7 @@ export const tsGenOpts: <A, B, C>(
             );
             return length(args) < arity
               ? _Option_flatMap(
-                  (t: Ty) => {
-                    const [params, ret] = takeArrows(t, arity);
-                    const text: (a: Ty) => Option<string> = (p: Ty) =>
-                      nameable(p, envAt(spanKey(sp)));
-                    const texts: string[] = _Array_flatMap(
-                      (p: Ty) => _Option_mapOr([] as string[], (x: string) => [x], text(p)),
-                      params,
-                    );
-                    return length(texts) === arity
-                      ? _Option_map(
-                          (r: string) => `_Curry<[${_Str_join(", ", texts)}], ${r}>`,
-                          text(ret),
-                        )
-                      : (None as Option<string>);
-                  },
+                  (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
                   _Map_get(spanKey(fnSpan), typeAt),
                 )
               : (None as Option<string>);

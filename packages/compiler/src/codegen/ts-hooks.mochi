@@ -73,8 +73,37 @@ let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
         |> Array.some(id => Set.has(id, inResult) && !Set.has(id, seen.tv)))
 }
 
-/// How many arguments a function of type `t` takes, in all of its arrows.
-let arrows = t => switch t { | TyFn(_, to) => 1 + arrows(to) | _ => 0 }
+/// How many arguments a function of type `t` can get in one call. A `()` parameter is a
+/// call of its own.
+let arrows = t => switch t {
+  | TyFn(from, to) => Types.isUnit(from) ? 0 : 1 + arrows(to)
+  | _ => 0
+}
+
+/// The type of a function that gets `given` of its `arity` arguments. A variable of the
+/// other ones can be free, and then the result of the call is generic.
+let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
+  let texts = types =>
+    let found = types
+      |> Array.flatMap(p => nameable(p, env) |> Option.mapOr([], x => [x])) in
+      Array.length(found) == Array.length(types)
+        ? Some(Str.join(", ", found))
+        : None in
+  let (all, ret) = takeArrows(t, arity) in
+  let (first, rest) = takeArrows(t, given) in
+    switch (texts(all), nameable(ret, env)) {
+      | (Some(ps), Some(r)) => Some("_Curry<[${ps}], ${r}>")
+      | _ => Map.size(env.vars) == 0
+          ? texts(first)
+            |> Option.map(_ =>
+              let named = Array.range(0, given)
+                |> Array.flatMap(i =>
+                  Array.get(i, first)
+                    |> Option.mapOr([], p =>
+                      ["_${show(i)}: ${tsOf(p, env)}"])) in
+                "((${Str.join(", ", named)}) => ${externType(qualifyTy(rest, recs))})")
+          : None
+    }
 
 /// The names that the module binds at its top or imports, so not those of the prelude.
 let ownNames = stmts =>
@@ -324,16 +353,13 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
             Array.length(args) < arity
               ? Map.get(spanKey(fnSpan), typeAt)
                 |> Option.flatMap(t =>
-                  let (params, ret) = takeArrows(t, arity) in
-                  let text = p => nameable(p, envAt(spanKey(sp))) in
-                  let texts = params
-                    |> Array.flatMap(p =>
-                      text(p) |> Option.mapOr([], x => [x])) in
-                    Array.length(texts) == arity
-                      ? text(ret)
-                        |> Option.map(r =>
-                          "_Curry<[${Str.join(", ", texts)}], ${r}>")
-                      : None)
+                  partialType(
+                    t,
+                    Array.length(args),
+                    arity,
+                    envAt(spanKey(sp)),
+                    recs
+                  ))
               : None
         | _ => None
       }),
