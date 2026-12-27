@@ -75,6 +75,34 @@ test("a transparent alias prints its target", () =>
     fmt("type Tone = \"rose\" | \"amber\"")
   ))
 
+// Without them, the name after `=` is a constructor.
+testEach("an alias that starts with a name or a `{` keeps its parentheses", [
+  "(A)",
+  "(A -> A)",
+  "(Option<number>)",
+  "(M.T)",
+  "(A | string)",
+  "(A | string -> A)",
+  "({ a: A } | string)",
+  "({ a: A } -> A)"
+], te => assertEq("type R = ${te}\n", fmt("type R = ${te}")))
+
+testEach("the parentheses go around the whole alias", [
+  ("(A) -> number", "(A -> number)"),
+  ("(A | string) | number", "(A | string | number)"),
+  ("((A))", "(A)"),
+  ("({ a: A })", "{ a: A }"),
+  ("(() -> A)", "() -> A"),
+  ("(())", "()")
+], ((te, want)) => assertEq("type R = ${want}\n", fmt("type R = ${te}")))
+
+testEach("a broken alias keeps the parentheses of its first name", [
+  "type R =\n  | (A) // why\n  | string\n",
+  "type R =\n  | ({ a: A }) // why\n  | string\n",
+  "type R =\n  (A) -> // why\n  number\n",
+  "type R =\n  // why\n  (A)\n"
+], src => assertEq(src, fmt(src)))
+
 test("a long union has one member on each line, and stays so", () => {
   let member = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   let long = "type Tone =\n  | \"${member}\"\n  | \"${member}\"\n  | \"b\"\n";
@@ -237,6 +265,71 @@ test("an own-line comment leads the node it precedes", () =>
 
 test("a trailing comment stays on the line of the node it follows", () =>
   assertEq("f(\n  x, // why\n  y\n)", exprText("f(\n  x, // why\n  y\n)")))
+
+// The fields and calls after the comment go to its line, so a second run finds it after them.
+testEach("a comment before a field goes after the chain", [
+  ("p // why\n    .x", "p.x"),
+  ("p // why\n    .x\n    .g(1)(2)", "p.x.g(1)(2)"),
+  ("p // why\n    ->g(1)", "p->g(1)"),
+  ("(p) // why\n    .x", "p.x"),
+  ("(p // why\n    .x).y", "p.x.y"),
+  ("(1 + p // why\n    ).x", "(1 + p).x"),
+  ("(q => p // why\n    .x)(1)", "(q => p.x)(1)")
+], ((body, chain)) =>
+  assertEq("let f = p => ${chain} // why\n", fmt("let f = p =>\n  ${body}\n")))
+
+// `.y` is not a part of the chain in the parentheses of the call.
+test("a comment in an argument stays there", () =>
+  let once = fmt("let f = p =>\n  g(p // why\n    .x).y\n") in
+    assertEq((once, true), (fmt(once), Str.contains("p.x // why\n", once))))
+
+// The arrow of a type is not a fast pipe.
+testEach("a comment on a part of a function type stays there", [
+  "extern rect :\n  Ctx -> // the context\n  number -> // the width\n  () = \"./a.js\" \"b\"\n",
+  "type Api = {\n  send: string -> // the url\n    number -> // the port\n    (),\n  close: () -> ()\n}\n"
+], src => assertEq(src, fmt(src)))
+
+test("a comment of two lines before a call stays in one piece", () =>
+  let src = "let f = xs =>\n  xs->uniqBy( // sorted by date,\n    // so the first one wins\n    byId\n  )\n" in
+    assertEq(
+      (src, src),
+      (
+        fmt(
+          "let f = xs =>\n  xs // sorted by date,\n    // so the first one wins\n    ->uniqBy(byId)\n"
+        ),
+        fmt(src)
+      )
+    ))
+
+// The second comment goes to a node inside the chain, or after all of it.
+testEach("two comments in a chain keep their order", [
+  {
+    label: "one after a `)`",
+    src: "let f = (p // a\n  ) // b\n  ->g(1)\n",
+    want: "let f = p->g( // a\n  // b\n  1\n)\n"
+  },
+  {
+    label: "one before the arguments",
+    src: "let f = p.x // a\n  .g // b\n  (1)\n",
+    want: "let f = p.x.g( // a\n  // b\n  1\n)\n"
+  },
+  {
+    label: "one after the `)` of the chain",
+    src: "let f = (p\n  // a\n  .f // b\n  ->g(1)\n  ) // c\n",
+    want: "let f = p.f->g(\n  // a\n  1\n) // b // c\n"
+  },
+  {
+    label: "one before a `)` and arguments",
+    src: "let f = (q(1) // a\n  .f // b\n  )(1)\n",
+    want: "let f = q(1).f(1) // a // b\n"
+  }
+], c => assertEq(c.want, fmt(c.src)))
+
+// The comment does not go past the arguments, to another call.
+testEach("a comment before arguments on many lines stays there", [
+  "let draw = ctx =>\n  ctx->rect( // x, y\n    leftEdgeOfTheBox,\n    topEdgeOfTheBox,\n    widthOfTheWholeBox,\n    heightOfTheWholeBox\n  )->fill(1)\n",
+  "let f = xs->g( // first\n  1, // second\n  2\n)\n"
+], src => assertEq(src, fmt(src)))
 
 // The blank line keeps the line's indentation.
 test("a blank line after a comment survives", () =>

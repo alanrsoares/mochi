@@ -103,6 +103,16 @@ test("emitted TypeScript is strict-clean", () => {
   expect(tscErrors(emit(src))).toBe("");
 });
 
+// tsc widens the result of a function that runs at once to `string`.
+test("a switch on a union keeps the literal of its arms", () => {
+  const src = [
+    'type Tone = "a" | "b"',
+    "let g = (n: number, q: Tone) => q",
+    'let f = (x: bool | string) => g(1, switch x { | true => "a" | _ => "a" })',
+  ].join("\n");
+  expect(tscErrors(emit(src))).toBe("");
+});
+
 // ---- the graph driver (ADR 0090) -------------------------------------------
 // Single-file `compileTs` never resolves an import, so it cannot exercise the
 // three things stage 1 actually needs: imported ctor keys threaded into the

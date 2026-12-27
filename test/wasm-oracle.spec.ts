@@ -575,6 +575,42 @@ let two : number | string = 2
 let out = ${value}`,
     ),
   ),
+  // A number or bool literal against a union is the JS value of that literal.
+  inline(
+    "literal patterns on a union (ADR 0218)",
+    `let n = (x: number | string) => switch x { | 1 => "one" | "a" => "A" | 0 => "zero" | 2 | 3 => "few" | _ => "other" }
+let b = (x: bool | string) => switch x { | true => "T" | false => "F" | _ => "other" }
+let on = (x: bool | string) => switch x { | true => 1 | _ => 0 }
+let r = (x: { k: number | string }) => switch x { | { k: 1 } => "one" | { k: "a" } => "A" | _ => "other" }
+let o = (x: Option<bool | number>) => switch x { | Some(true) => "T" | Some(1) => "one" | _ => "other" }
+let t = (x: (number | string, bool | string)) => switch x { | (1, true) => "both" | (_, "q") => "q" | _ => "other" }
+let out = (
+  [n(1), n("a"), n("1"), n(-0), n(3), n(0 / 0)],
+  [b(true), b("true"), b(false)],
+  [on(true), on("on")],
+  [r({ k: 1 }), r({ k: "a" }), r({ k: "1" })],
+  [o(Some(true)), o(Some(1)), o(Some(false)), o(None)],
+  [t((1, true)), t(("z", "q")), t(("1", true))]
+)`,
+  ),
+  // The name for a literal is a plain number or bool.
+  inline(
+    "a name for a literal pattern on a union (ADR 0218)",
+    `let n = (x: number | string) => switch x { | 1 as a => a + 1 | 2 as b | 3 as b => -b | _ => 0 }
+let b = (x: bool | string) => switch x { | true as a => !a | _ => true }
+let o = (x: Option<number | string>) => switch x { | Some(1 as a) => [a, 7] | _ => [] }
+let out = ([n(1), n(2), n(3), n("1")], [b(true), b("true")], [o(Some(1)), o(None)])`,
+  ),
+  inline(
+    "names beside a literal pattern on a union (ADR 0332)",
+    `type P a = | P(a, a)
+let one = (x: bool | string) => switch x { | true => 1 | _ => 0 }
+let el = (xs: [bool | string]) => switch xs { | [true, b, ...r] => [one(b), Array.length(r)] | _ => [] }
+let all = (xs: [bool | string]) => switch xs { | [true, ..._] as r => map(one, r) | _ => [] }
+let pair = (p: P<bool | string>) => switch p { | P(true, b) => one(b) | _ => 9 }
+let no = (x: number | bool | string) => switch x { | 0 | false | "" => "no" | _ => "yes" }
+let out = ([el([true, "on", false]), all([true, "on"])], pair(P(true, "on")), [no(0), no(false), no(""), no("0")])`,
+  ),
   // The value of a union in a struct is a JS value, not always a string.
   ...Object.entries({
     "a number in an array": "show([nan, inf, one, w])",

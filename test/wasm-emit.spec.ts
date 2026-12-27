@@ -2582,6 +2582,17 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
 
     // On the JS backend this prints as the variant `Q`.
     ['export let f = () => show({ _tag: "Q" })', "show of this type", 21],
+    // The name has a narrower type than the value, so its struct is another one (ADR 0332).
+    [
+      "let f = (o: { k: bool | string }) => switch o { | { k: true } as r => !r.k | _ => true }",
+      "name for a pattern with a number or bool of a union in it",
+      50,
+    ],
+    [
+      'let f = (x: (bool | string, number)) => switch x { | (true as a, 1) | (a, 2) => show(a) | _ => "z" }',
+      "name with a type of its own in each alternative",
+      53,
+    ],
   ] as const)("%p", (code, message, start) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");

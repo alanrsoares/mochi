@@ -410,7 +410,10 @@ const emitted = (
   runtimeDeps: Map<string, string[]>,
   opts: GenOpts,
 ): { text: string; named: GCtx; stmts: Stmt[] } => {
-  const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: opts.primOperand }, lowerStmtVectors(stmts0));
+  const stmts: Stmt[] = rewriteLoops(
+    { ns: ns, prim: opts.primOperand, bool: opts.boolOperand },
+    lowerStmtVectors(stmts0),
+  );
   const named: GCtx = moduleCtx(
     stmts,
     imported,
