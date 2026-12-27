@@ -238,6 +238,19 @@ test("an own-line comment leads the node it precedes", () =>
 test("a trailing comment stays on the line of the node it follows", () =>
   assertEq("f(\n  x, // why\n  y\n)", exprText("f(\n  x, // why\n  y\n)")))
 
+// The fields and calls after the comment go to its line, so a second run finds it after them.
+testEach("a comment before a field goes after the chain", [
+  (".x", ".x"),
+  (".x\n    .g(1)(2)", ".x.g(1)(2)"),
+  ("->g(1)", "->g(1)"),
+  (".x + 1 + p.y", "")
+], ((rest, chain)) =>
+  let once = fmt("let f = p =>\n  p // why\n    ${rest}\n") in
+    assertEq(
+      (once, true),
+      (fmt(once), chain == "" || once == "let f = p => p${chain} // why\n")
+    ))
+
 // The blank line keeps the line's indentation.
 test("a blank line after a comment survives", () =>
   assertEq("f(\n  // why\n  \n  x\n)", exprText("f(\n  // why\n\n  x\n)")))

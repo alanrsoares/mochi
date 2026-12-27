@@ -464,6 +464,60 @@ const trailedBy = (
   idx: MarkIndex,
   c: Comment,
   src: string,
+): Option<{ kind: string; start: number; end: number }> =>
+  _Option_flatMap(
+    (m: { kind: string; start: number; end: number }) => {
+      if (isStep(src, c.start)) {
+        const end: number = chainEnd(idx, m, src);
+        return endingAt(idx, { ...c, start: end, end: end }, src);
+      } else {
+        return Some(m) as Option<{ kind: string; start: number; end: number }>;
+      }
+    },
+    endingAt(idx, c, src),
+  );
+/**
+ * Is the next token after `from` a field or a fast pipe?
+ */
+const isStep = (src: string, from: number): boolean => {
+  const at: number = tokenAfter(src, from);
+  return eq(_Str_get(at, src), Some(".") as Option<string>) || _Str_slice(at, at + 2, src) === "->";
+};
+/**
+ * Where the fields, fast pipes and calls after `m` end. They print on the line of `m`,
+ * before a comment that stands between them.
+ */
+const chainEnd = (
+  idx: MarkIndex,
+  m: { kind: string; start: number; end: number },
+  src: string,
+): number => {
+  let i: number = lowerBound(idx.byEnd, endOf, m.end + 1, 0, length(idx.byEnd));
+  let end: number = m.end;
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, idx.byEnd);
+      if ($loopMatch._tag === "Some") {
+        const { value: next } = $loopMatch;
+        if (
+          isStep(src, end) ||
+          eq(_Str_get(tokenAfter(src, end), src), Some("(") as Option<string>)
+        ) {
+          const $recur0: number = i + 1;
+          const $recur1: number = next.start <= m.start ? next.end : end;
+          i = $recur0;
+          end = $recur1;
+          continue;
+        }
+      }
+      return end;
+    }
+  }
+};
+const endingAt = (
+  idx: MarkIndex,
+  c: Comment,
+  src: string,
 ): Option<{ kind: string; start: number; end: number }> => {
   const n: number = length(idx.byEnd);
   const past: number = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n);
