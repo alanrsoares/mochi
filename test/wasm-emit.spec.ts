@@ -2523,6 +2523,24 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
+    // These have no JS form that a union can hold (ADR 0218).
+    [
+      'export let f = (n: number) => let t : Task<number, string> | string = Task.of(n) in t == "x"',
+      "a 'List', a 'Task', or a 'Map' with string keys",
+      34,
+    ],
+    [
+      'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet m : Map<string, number> | string = #{ "k": 1 }',
+      "a 'List', a 'Task', or a 'Map' with string keys",
+      91,
+    ],
+    [
+      'let f = (x: { a: string, b?: number } | string) => show(x)\nlet v : { a: string, b?: number } = { b: 1, a: "x" }\nexport let g = () => f(v)',
+      "show of a union with a record that has an optional field",
+      51,
+    ],
+    // On the JS backend this prints as the variant `Q`.
+    ['export let f = () => show({ _tag: "Q" })', "show of this type", 21],
   ] as const)("%p", (code, message, start) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");

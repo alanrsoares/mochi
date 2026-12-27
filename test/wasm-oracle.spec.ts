@@ -575,6 +575,38 @@ let w : number | string = "w"
 let out = ${value}`,
     ),
   ),
+  // A `Set`, a `Map` and a record in a union are the values of the JS backend.
+  ...Object.entries({
+    "two sets": "[a == b, a == a2, a == a, a == two, compare(a, b) < 0]",
+    "two maps": "[m == m2, m == m, n == n2, n == n]",
+    "contains and dedupe": `(Array.contains(b, [a, two]), [a, b, a2] |> Array.dedupe |> Array.length)`,
+    "show of a set and a map": "[show(a), show([b, two]), show(m), show([n])]",
+    "a set in a record": "f({ s: #{ 1 }, n: #{ 1, 2 } })",
+    "a hole": `"<\${a}>"`,
+    "the version before and after a delete":
+      "let s = #{ 1, 2, 3 } in let t = Set.delete(2, s) in (g(s), g(t), g(s) == g(t))",
+    "a record in build order": `h({ b: 1, a: "x" })`,
+    "a record in a set, passed to map": `[k(#{ { b: 1, a: "x" } })] |> map(show)`,
+    "a record with one optional field": "let v : { b?: number } = { b: 1 } in o(v)",
+  }).map(([label, value]) =>
+    inline(
+      `a collection in a union (ADR 0217): ${label}`,
+      `let a : Set<number> | string = #{ 1, 2 }
+let a2 : Set<number> | string = #{ 2, 1 }
+let b : Set<number> | string = #{ 3 }
+let two : Set<number> | string = "two"
+let m : Map<string, number> | string = #{ "k": 1 }
+let m2 : Map<string, number> | string = #{ "k": 2 }
+let n : Map<number, [number]> | string = #{ 1: [1] }
+let n2 : Map<number, [number]> | string = #{ 1: [2] }
+let f = (x: { s: Set<number>, n: Set<number> } | string) => show(x)
+let g = (x: Set<number> | string) => x
+let h = (x: { b: number, a: string } | string) => show(x)
+let k = (x: Set<{ b: number, a: string }> | string) => x
+let o = (x: { b?: number } | string) => show(x)
+let out = ${value}`,
+    ),
+  ),
   inline(
     "a field of an update takes the type of the base (ADR 0327)",
     `type O = { a?: number, b: number }

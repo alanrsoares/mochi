@@ -24,11 +24,12 @@ import {
   get,
   tee,
   set,
-  entry
+  entry,
+  unsupportedAt
 } from "./code.mochi"
-import { isTupleRec, repOf, isColl } from "./keys.mochi"
+import { isTupleRec, repOf, isColl, mixedMembers } from "./keys.mochi"
 import { structFn } from "./layout.mochi"
-import { rootCall, maxOrd, ordGet, pipeCall } from "./context.mochi"
+import { rootCall, maxOrd, ordGet, pipeCall, helperStem } from "./context.mochi"
 import {
   EqRecord,
   EqArray,
@@ -42,30 +43,95 @@ import {
   eqReach,
   maybeDict
 } from "./compare.mochi"
-import { hostCall, keyConst, fnCall, eachIndex } from "./boundary.mochi"
+import {
+  hostCall,
+  keyConst,
+  fnCall,
+  eachIndex,
+  collStart
+} from "./boundary.mochi"
 
-// The struct types whose values a `show` in `e` takes, from the span table,
-// when each type it reaches prints as on the JS backend: none is a function
-// or has an optional field, and a record's build order fits (ADR 0239).
-let showRoots = (e, tys: Map<number, Types.Ty>, all) => switch e {
+// The type of each value that a `show` in `e` takes, from the span table, with its place.
+// `mono.mochi` renames a `show` on a mixed union, also one that is no call.
+let shownIn = (e, tys: Map<number, Types.Ty>) => switch e {
+  | Ast.ERef(f, sp) when helperStem(f) == "__wasm_show_host" => switch Map.get(spanKey(sp), tys) {
+      | Some(Types.TyFn(t, _)) => [(t, sp)]
+      | _ => []
+    }
   | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
       spanKey(exprSpan(a)),
       tys
     )
-      |> Option.flatMap(t => repOf(t, all.bases))
-      |> Option.mapOr([], r => switch r {
-        | RRef(i) => let reach = eqReach(all, i) in
-            Array.some(j => !showable(all, j), reach) ? [] : [i]
-        | _ => []
-      }))
-      ++ showRoots(a, tys, all)
-  | Ast.EPipe(left, right, fast, sp) => showRoots(
+      |> Option.mapOr([], t => [(t, exprSpan(a))]))
+      ++ shownIn(a, tys)
+  | Ast.EPipe(left, right, fast, sp) => shownIn(
       pipeCall(left, right, fast, sp),
-      tys,
-      all
+      tys
     )
-  | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
+  | _ => Array.flatMap(c => shownIn(c, tys), children(e))
 }
+
+let shownTys = items =>
+  items
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, value, _, _, _) => shownIn(value, it.tys)
+      | _ => []
+    })
+
+// The struct type of `t`, when each type it reaches prints as on the JS
+// backend: none is a function or has an optional field, and a record's build
+// order fits (ADR 0239).
+let showRoot = (t, all) => switch repOf(t, all.bases) {
+  | Some(RRef(i)) => Array.some(
+      j => !showable(all, j),
+      eqReach(all, i)
+    ) || !jsOrdered(t, all)
+      ? []
+      : [i]
+  | _ => []
+}
+
+// The struct types that the members of the mixed unions in `t` reach. The
+// runtime's `show` prints these as JS values.
+let unionReach = (t, all) =>
+  mixedMembers(t)
+    |> Array.flatMap(m => switch repOf(m, all.bases) {
+      | Some(RRef(i)) => eqReach(all, i)
+      | _ => []
+    })
+    |> Array.dedupe
+
+// Whether each record in a mixed union in `t` can keep its build order as a JS object.
+let jsOrdered = (t, all) =>
+  Array.every(i => inJsOrder(all, i), unionReach(t, all))
+
+// Whether a struct type is no record, or one with a known build order.
+let inJsOrder = (all, i) => switch eqShape(all, i) {
+  | EqRecord(r) when !isTupleRec(r) && Array.length(r.labels) > 1 => Array.length(
+      r.labels
+    ) <= maxOrd && !(Map.get(i, all.names)
+      |> Option.mapOr(false, Str.contains("?:")))
+  | _ => true
+}
+
+/// The struct types in the mixed unions that the program shows: a record of
+/// these becomes a JS object with its fields in build order.
+export let orderTypes = (items, all) =>
+  shownTys(items)
+    |> Array.flatMap(((t, _)) => unionReach(t, all))
+    |> Array.dedupe
+    |> Array.filter(i => inJsOrder(all, i))
+
+/// A diagnostic for each `show` of a union with a record whose build order is not known.
+export let orderErrs = (items, all) =>
+  shownTys(items)
+    |> Array.flatMap(((t, sp)) =>
+      jsOrdered(t, all)
+        ? []
+        : unsupportedAt(
+          "show of a union with a record that has an optional field or more than ${show(maxOrd)} fields",
+          sp
+        ))
 
 let showable = (all, i) =>
   let shape = eqShape(all, i) in
@@ -79,13 +145,16 @@ let showable = (all, i) =>
       )) && switch shape {
       | EqRecord(r) => isTupleRec(
           r
-        ) || Array.length(
+        ) || r.labels == [] || (Array.length(
           r.labels
-        ) < 2 || (Array.length(
+        ) <= maxOrd && !Array.contains(
+          "_tag",
           r.labels
-        ) <= maxOrd && (r.labels
+        ) && (Array.length(
+          r.labels
+        ) == 1 || (r.labels
           // JS moves an integer key first, and prints a `_tag` as a variant.
-          |> Array.every(l => l != "_tag" && Option.isNone(Str.toNumber(l)))))
+          |> Array.every(l => Option.isNone(Str.toNumber(l))))))
       | _ => true
     }
 
@@ -390,16 +459,6 @@ let showOrd = (r: Code.WasmRec, b: Boundary.WasmBnd, shows: Map<number, number>)
       ++ get(1)
       ++ cat(b, keyConst(b, " }"))
 
-// The `Set` or `Map` in param 0 as the version that owns its members, and
-// its size in local 2 (ADR 0227).
-let collStart = (r: Code.WasmRec, roots: Map<number, number>) =>
-  get(0)
-    ++ rootCall(roots, r.idx)
-    ++ tee(0)
-    ++ structGet(r.idx, 1)
-    ++ [171]
-    ++ set(2)
-
 // `open`, each `item` with ", " between, then `close`: `item` is a string
 // that reads the index in local 3, and local 2 holds the count.
 let showItems = (b: Boundary.WasmBnd, open, item, close) =>
@@ -421,11 +480,8 @@ let showItems = (b: Boundary.WasmBnd, open, item, close) =>
 /// The struct types that need a show function: each that the program shows,
 /// and each that one reaches (ADR 0226).
 export let showTypes = (items, tys) =>
-  items
-    |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
-      | _ => []
-    })
+  shownTys(items)
+    |> Array.flatMap(((t, _)) => showRoot(t, tys))
     |> Array.dedupe
     |> Array.flatMap(i => eqReach(tys, i))
     |> Array.dedupe
