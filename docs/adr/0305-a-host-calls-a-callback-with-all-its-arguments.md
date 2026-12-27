@@ -35,10 +35,10 @@ A JS host leaves out arguments often, and TypeScript permits it.
   built-in data type; a union counts if one member does. A function that returns a function
   passes the arguments that are left to its result (ADR 0200), so the index of `items->map(f)`
   went there.
-- `_host` gives a class or an object to the host as it is (2026-12-28). `_host(1, f)` does
-  this with each `function` too: React tests for a class or a `memo` component, and a
-  component can have properties. Only an arrow that `_curry` made reads the number of its
-  arguments.
+- `_host(1, f)` gives a class, a `function`, an object or a function with properties to
+  the host as it is (2026-12-28). It can be a component: React tests for a class or a `memo`
+  component, and reads its properties. Only an arrow that `_curry` made reads the number of
+  its arguments.
 - A `()` in the callback's type ends its first call, as in ADR 0267.
 - A `curried` extern keeps the curried form of its callbacks too.
 
