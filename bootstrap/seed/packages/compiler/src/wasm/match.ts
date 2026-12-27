@@ -60,7 +60,7 @@ import {
   tee,
 } from "./code";
 import { tupleFields } from "./keys";
-import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll } from "./context";
+import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll, repAt } from "./context";
 const patKind: (p: Pattern) => string = (p: Pattern) => {
   const $match = p;
   if ($match._tag === "PUnit") {
@@ -238,6 +238,39 @@ const litValue = (
     HookErr[]
   >;
 };
+const partValue = (
+  ctx: WasmCtx,
+  path: number[],
+  rep: WasmRep,
+  want: WasmRep,
+  sp: SpanAt,
+): Result<{ path: number[]; rep: WasmRep }, HookErr[]> => {
+  const $match = _tuple(rep, want);
+  if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
+    const [{ base: i }, { base: j }] = $match as [
+      Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
+      Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
+    ];
+    if (i !== j) {
+      const $match$ = _tuple(_Map_get(i, ctx.tojs), _Map_get(j, ctx.froms));
+      if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+        const [{ value: to }, { value: from }] = $match$ as [
+          Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
+          Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
+        ];
+        return Ok({
+          path: concat(concat(concat(concat(path, [16]), uleb(to)), [16]), uleb(from)),
+          rep: want,
+        }) as Result<{ path: number[]; rep: WasmRep }, HookErr[]>;
+      }
+      return unsupported("name for a pattern with a literal of a union", sp) as Result<
+        { path: number[]; rep: WasmRep },
+        HookErr[]
+      >;
+    }
+  }
+  return Ok({ path: path, rep: rep }) as Result<{ path: number[]; rep: WasmRep }, HookErr[]>;
+};
 const patPlan$ = (
   ctx: WasmCtx,
   p: Pattern,
@@ -271,7 +304,7 @@ const patPlan$ = (
     }) as Result<WasmPlan, HookErr[]>;
   }
   if ($match._tag === "PAs") {
-    const { pat: inner, name, span: sp } = $match;
+    const { pat: inner, name, nameSpan, span: sp } = $match;
     return _Result_flatMap(
       (pl: WasmPlan) =>
         _Result_flatMap(
@@ -282,7 +315,7 @@ const patPlan$ = (
             }) as Result<WasmPlan, HookErr[]>,
           rep._tag === "RStr"
             ? litValue(ctx, inner, path, sp)
-            : (Ok({ path: path, rep: rep }) as Result<{ path: number[]; rep: WasmRep }, HookErr[]>),
+            : partValue(ctx, path, rep, repAt(ctx, nameSpan), sp),
         ),
       patPlan$(ctx, inner, path, rep),
     );
