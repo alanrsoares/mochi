@@ -646,7 +646,8 @@ export const _List_flatMap: {
 // Persistent Map/Set (ADR 0159). A collection of `_P_MIN` or more entries is a
 // hash trie under the native `Map`/`Set` interface, so a write copies a path,
 // not the whole collection. A leaf is `{ t: 0, h, k, v, s }`: `s` is its
-// insertion number, which gives the iteration order. A key without an `eq`
+// insertion number, which gives the iteration order. Do not rename a field: a program can
+// get a trie from a library with another version of this code. A key without an `eq`
 // hash (`_eqHash` is undefined) is kept in the list `u` and scanned.
 // The bundles of the compiler have their own runtime with a limit of 64 (ADR 0329).
 export const _P_MIN = 512;
@@ -742,12 +743,13 @@ export const _pLeaves = (n: any, out: any[]): void => {
 };
 // The leaves in insertion order, built once per value: values never change.
 export const _pOrder = (p: any): any[] => {
-  if (p.c.o) return p.c.o;
+  if (p.o) return p.o;
   const out = new Array(p.q);
   _pLeaves(p.r, out);
   for (const l of p.u) out[l.s] = l;
-  p.c.o = out.filter((l: any) => l !== undefined);
-  return p.c.o;
+  const o = out.filter((l: any) => l !== undefined);
+  if (!Object.isFrozen(p)) p.o = o;
+  return o;
 };
 export const _pFind = (p: any, k: any, h: number | undefined = _pHash(k)): any => {
   if (h === undefined) return _pOrder(p).find((l: any) => _pSame(l.k, k));
@@ -760,8 +762,8 @@ export const _pFind = (p: any, k: any, h: number | undefined = _pHash(k)): any =
 // native index of its leaves (ADR 0329). An object key needs `eq`, so it stays with the trie.
 export const _pRead = (p: any, k: any): any => {
   if (k !== null && typeof k === "object") return _pFind(p, k);
-  if (p.c.m) return p.c.m.get(k);
-  if (++p.c.g > p.n) p.c.m = new Map(_pOrder(p).map((l: any) => [l.k, l]));
+  if (p.m) return p.m.get(k);
+  if (!Object.isFrozen(p) && ++p.g > p.n) p.m = new Map(_pOrder(p).map((l: any) => [l.k, l]));
   return _pFind(p, k);
 };
 // `p` with key `k` set to `v`. A new key goes last; an old key keeps its place.
@@ -825,15 +827,18 @@ export const _PMap = (() => {
     n: number;
     q: number;
     u: any[];
-    // The order `o`, the index `m` and its reads `g`. A frozen value can still fill them.
-    c: any;
+    o: any[] | undefined;
+    m: Map<any, any> | undefined;
+    g: number;
     constructor(r: any, n: number, q: number, u: any[]) {
       super();
       this.r = r;
       this.n = n;
       this.q = q;
       this.u = u;
-      this.c = { o: undefined, m: undefined, g: 0 };
+      this.o = undefined;
+      this.m = undefined;
+      this.g = 0;
     }
     override has(k: any): boolean {
       return _pRead(this, k) !== undefined;
@@ -888,15 +893,18 @@ export const _PSet = (() => {
     n: number;
     q: number;
     u: any[];
-    // The order `o`, the index `m` and its reads `g`. A frozen value can still fill them.
-    c: any;
+    o: any[] | undefined;
+    m: Map<any, any> | undefined;
+    g: number;
     constructor(r: any, n: number, q: number, u: any[]) {
       super();
       this.r = r;
       this.n = n;
       this.q = q;
       this.u = u;
-      this.c = { o: undefined, m: undefined, g: 0 };
+      this.o = undefined;
+      this.m = undefined;
+      this.g = 0;
     }
     override has(k: any): boolean {
       return _pRead(this, k) !== undefined;
@@ -974,46 +982,63 @@ export const _keyOf = (c: any, k: any): any => {
   // A persistent collection's `has` already compares by `eq` (`_pPersistent`).
   if (k === null || typeof k !== "object" || c._pPersistent || c.has(k)) return k;
   // A marker, so that a program without a large collection does not carry the index.
-  if (c._pKeys !== undefined) return c._pKeys(k);
+  if (c._pKeys !== undefined) return c._pKeys.find(k) ?? k;
   for (const x of c.keys()) if (eq(k, x)) return x;
   return k;
 };
-// Finds the key of a native `c` that `eq`s an object `k`, by its hash (ADR 0330). The
-// index is made at the first use. With `add`, a `k` that is not there goes in the index;
-// a key that is not an object needs no entry, so a native write of one keeps it right.
-export const _keyIndex = (c: any): ((k: any, add?: boolean) => any) => {
+// The object keys of a native `c` by their hash, to find the one that `eq`s `k` (ADR 0330).
+// It is made at the eighth lookup, because a scan costs less for a few. `n` is the size that
+// it knows: after a write that it did not see, as from host code, it is made again.
+export const _keyIndex = (c: any): any => {
   let at: Map<any, any[]> | undefined;
-  const put = (m: Map<any, any[]>, k: any): any => {
+  let scans = 0;
+  const put = (k: any): void => {
     const h = _eqHash(k, 3);
-    const same = m.get(h);
+    const same = at!.get(h);
     if (same) same.push(k);
-    else m.set(h, [k]);
-    return k;
+    else at!.set(h, [k]);
   };
-  return (k, add) => {
-    if (at === undefined) {
-      at = new Map();
-      for (const x of c.keys()) if (x !== null && typeof x === "object") put(at, x);
-    }
-    const h = _eqHash(k, 3);
-    const is = (x: any): boolean => eq(k, x);
-    // A key without a hash can equal one that has it.
-    const found =
-      h === undefined
-        ? [...at.values()].flat().find(is)
-        : (at.get(h)?.find(is) ?? at.get(undefined)?.find(is));
-    return found ?? (add ? put(at, k) : k);
+  const make = (): void => {
+    at = new Map();
+    for (const x of c.keys()) if (x !== null && typeof x === "object") put(x);
+    ix.n = c.size;
   };
+  const scan = (k: any): any => {
+    for (const x of c.keys()) if (eq(k, x)) return x;
+    return undefined;
+  };
+  const ix = {
+    n: 0,
+    find(k: any): any {
+      const h = _eqHash(k, 3);
+      // A key without a hash can equal one that has it.
+      if (h === undefined || (at === undefined && ++scans < 8)) return scan(k);
+      if (at === undefined || ix.n !== c.size) make();
+      const is = (x: any): boolean => eq(k, x);
+      const found = at!.get(h)?.find(is) ?? at!.get(undefined)?.find(is);
+      if (found === undefined || c.has(found)) return found;
+      make();
+      return scan(k);
+    },
+    // `k` is a new key that the caller writes next.
+    add(k: any): void {
+      if (at !== undefined && k !== null && typeof k === "object") put(k);
+      ix.n++;
+    },
+  };
+  return ix;
 };
-// `c` with an index of its object keys, for `_keyOf`.
 export const _indexed = (c: any): any =>
   Object.defineProperty(c, "_pKeys", { value: _keyIndex(c) });
 // The key to write for `k` in a new `c`. With many entries, an object key makes an index:
 // a scan for each key makes the build quadratic.
 export const _ownKey = (c: any, k: any): any => {
-  if (k === null || typeof k !== "object" || c.has(k)) return k;
-  if (c._pKeys === undefined && c.size >= 64) _indexed(c);
-  return c._pKeys === undefined ? _keyOf(c, k) : c._pKeys(k, true);
+  if (c.has(k)) return k;
+  const object = k !== null && typeof k === "object";
+  if (object && c._pKeys === undefined && c.size >= 64) _indexed(c);
+  const key = object ? _keyOf(c, k) : k;
+  if (c._pKeys !== undefined && key === k) c._pKeys.add(k);
+  return key;
 };
 // A Set of `xs`, which `eq` tells apart already.
 export const _distinct = (xs: any[]): Set<any> =>

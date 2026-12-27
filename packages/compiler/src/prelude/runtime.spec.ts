@@ -657,6 +657,38 @@ test("many record keys do not make a build or a read quadratic", () => {
   expect(structuredClone(m).size).toBe(2000);
 });
 
+test("an index sees the writes of host code", () => {
+  const points = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => ({ x: from + i }));
+  const s: AnySet = _Set_fromArray(points(0, 200));
+  const has = (x: number) => _Set_has({ x }, s);
+  for (let i = 0; i < 20; i++) expect([has(3), has(500)]).toEqual([true, false]);
+  s.add({ x: 500 });
+  expect([has(3), has(500)]).toEqual([true, true]);
+  expect(_Set_add({ x: 500 }, s).size).toBe(201);
+  // The same number of keys, but other objects.
+  s.clear();
+  for (const p of points(0, 201)) s.add(p);
+  expect([has(3), has(200)]).toEqual([true, true]);
+});
+
+test("a build with different kinds of keys makes its index once", () => {
+  // `Object.keys` is one step of a hash.
+  const keys = Object.keys;
+  let hashes = 0;
+  Object.keys = (o: object) => {
+    hashes++;
+    return keys(o);
+  };
+  try {
+    const s = _Set_fromArray(Array.from({ length: 2000 }, (_, i) => (i % 2 ? i : { x: i })));
+    expect(s.size).toBe(2000);
+  } finally {
+    Object.keys = keys;
+  }
+  expect(hashes).toBeLessThan(20_000);
+});
+
 test("a frozen persistent collection can be read", () => {
   const base: AnyMap = bigMap(600);
   const m = Object.freeze(_Map_set<unknown, unknown>("a", 1, base));
@@ -677,7 +709,7 @@ test("a persistent collection reads the same before and after it has its index",
   const keys = [...odd, 0, 5, 511, 512, "b", false, { a: 2 }, [3], new Set([4]), () => 1];
   const reads = () => keys.map((k) => [_Map_get(k, m), _Set_has(k, s)]);
   const first = reads();
-  const index = (c: object) => (c as { c: { m?: unknown } }).c.m;
+  const index = (c: object) => (c as { m?: unknown }).m;
   expect(index(m)).toBeUndefined();
   for (let i = 0; i < 600; i++) reads();
   expect(index(m)).toBeInstanceOf(Map);

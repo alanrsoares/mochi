@@ -1687,7 +1687,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_pOrder",
-    "const _pOrder = (p) => {\n  if (p.c.o)\n    return p.c.o;\n  const out = new Array(p.q);\n  _pLeaves(p.r, out);\n  for (const l of p.u)\n    out[l.s] = l;\n  p.c.o = out.filter((l) => l !== undefined);\n  return p.c.o;\n};",
+    "const _pOrder = (p) => {\n  if (p.o)\n    return p.o;\n  const out = new Array(p.q);\n  _pLeaves(p.r, out);\n  for (const l of p.u)\n    out[l.s] = l;\n  const o = out.filter((l) => l !== undefined);\n  if (!Object.isFrozen(p))\n    p.o = o;\n  return o;\n};",
   ],
   [
     "_pFind",
@@ -1695,7 +1695,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_pRead",
-    'const _pRead = (p, k) => {\n  if (k !== null && typeof k === "object")\n    return _pFind(p, k);\n  if (p.c.m)\n    return p.c.m.get(k);\n  if (++p.c.g > p.n)\n    p.c.m = new Map(_pOrder(p).map((l) => [l.k, l]));\n  return _pFind(p, k);\n};',
+    'const _pRead = (p, k) => {\n  if (k !== null && typeof k === "object")\n    return _pFind(p, k);\n  if (p.m)\n    return p.m.get(k);\n  if (!Object.isFrozen(p) && ++p.g > p.n)\n    p.m = new Map(_pOrder(p).map((l) => [l.k, l]));\n  return _pFind(p, k);\n};',
   ],
   [
     "_pPut",
@@ -1711,11 +1711,11 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_PMap",
-    'const _PMap = (() => {\n\n  class PMap extends Map {\n    r;\n    n;\n    q;\n    u;\n    c;\n    constructor(r, n, q, u) {\n      super();\n      this.r = r;\n      this.n = n;\n      this.q = q;\n      this.u = u;\n      this.c = { o: undefined, m: undefined, g: 0 };\n    }\n    has(k) {\n      return _pRead(this, k) !== undefined;\n    }\n    get(k) {\n      return _pRead(this, k)?.v;\n    }\n    set() {\n      throw new TypeError("a Mochi Map is persistent: use Map.set");\n    }\n    delete() {\n      throw new TypeError("a Mochi Map is persistent: use Map.delete");\n    }\n    clear() {\n      throw new TypeError("a Mochi Map is persistent");\n    }\n    forEach(f, self) {\n      for (const l of _pOrder(this))\n        f.call(self, l.v, l.k, this);\n    }\n    entries() {\n      return _pOrder(this).map((l) => [l.k, l.v]).values();\n    }\n    keys() {\n      return _pOrder(this).map((l) => l.k).values();\n    }\n    values() {\n      return _pOrder(this).map((l) => l.v).values();\n    }\n    [Symbol.iterator]() {\n      return this.entries();\n    }\n  }\n  Object.defineProperties(PMap.prototype, {\n    size: {\n      get() {\n        return this.n;\n      }\n    },\n    _pPersistent: { value: true }\n  });\n  return PMap;\n})();',
+    'const _PMap = (() => {\n\n  class PMap extends Map {\n    r;\n    n;\n    q;\n    u;\n    o;\n    m;\n    g;\n    constructor(r, n, q, u) {\n      super();\n      this.r = r;\n      this.n = n;\n      this.q = q;\n      this.u = u;\n      this.o = undefined;\n      this.m = undefined;\n      this.g = 0;\n    }\n    has(k) {\n      return _pRead(this, k) !== undefined;\n    }\n    get(k) {\n      return _pRead(this, k)?.v;\n    }\n    set() {\n      throw new TypeError("a Mochi Map is persistent: use Map.set");\n    }\n    delete() {\n      throw new TypeError("a Mochi Map is persistent: use Map.delete");\n    }\n    clear() {\n      throw new TypeError("a Mochi Map is persistent");\n    }\n    forEach(f, self) {\n      for (const l of _pOrder(this))\n        f.call(self, l.v, l.k, this);\n    }\n    entries() {\n      return _pOrder(this).map((l) => [l.k, l.v]).values();\n    }\n    keys() {\n      return _pOrder(this).map((l) => l.k).values();\n    }\n    values() {\n      return _pOrder(this).map((l) => l.v).values();\n    }\n    [Symbol.iterator]() {\n      return this.entries();\n    }\n  }\n  Object.defineProperties(PMap.prototype, {\n    size: {\n      get() {\n        return this.n;\n      }\n    },\n    _pPersistent: { value: true }\n  });\n  return PMap;\n})();',
   ],
   [
     "_PSet",
-    'const _PSet = (() => {\n\n  class PSet extends Set {\n    r;\n    n;\n    q;\n    u;\n    c;\n    constructor(r, n, q, u) {\n      super();\n      this.r = r;\n      this.n = n;\n      this.q = q;\n      this.u = u;\n      this.c = { o: undefined, m: undefined, g: 0 };\n    }\n    has(k) {\n      return _pRead(this, k) !== undefined;\n    }\n    add() {\n      throw new TypeError("a Mochi Set is persistent: use Set.add");\n    }\n    delete() {\n      throw new TypeError("a Mochi Set is persistent: use Set.delete");\n    }\n    clear() {\n      throw new TypeError("a Mochi Set is persistent");\n    }\n    forEach(f, self) {\n      for (const l of _pOrder(this))\n        f.call(self, l.k, l.k, this);\n    }\n    values() {\n      return _pOrder(this).map((l) => l.k).values();\n    }\n    keys() {\n      return this.values();\n    }\n    entries() {\n      return _pOrder(this).map((l) => [l.k, l.k]).values();\n    }\n    [Symbol.iterator]() {\n      return this.values();\n    }\n  }\n  Object.defineProperties(PSet.prototype, {\n    size: {\n      get() {\n        return this.n;\n      }\n    },\n    _pPersistent: { value: true }\n  });\n  return PSet;\n})();',
+    'const _PSet = (() => {\n\n  class PSet extends Set {\n    r;\n    n;\n    q;\n    u;\n    o;\n    m;\n    g;\n    constructor(r, n, q, u) {\n      super();\n      this.r = r;\n      this.n = n;\n      this.q = q;\n      this.u = u;\n      this.o = undefined;\n      this.m = undefined;\n      this.g = 0;\n    }\n    has(k) {\n      return _pRead(this, k) !== undefined;\n    }\n    add() {\n      throw new TypeError("a Mochi Set is persistent: use Set.add");\n    }\n    delete() {\n      throw new TypeError("a Mochi Set is persistent: use Set.delete");\n    }\n    clear() {\n      throw new TypeError("a Mochi Set is persistent");\n    }\n    forEach(f, self) {\n      for (const l of _pOrder(this))\n        f.call(self, l.k, l.k, this);\n    }\n    values() {\n      return _pOrder(this).map((l) => l.k).values();\n    }\n    keys() {\n      return this.values();\n    }\n    entries() {\n      return _pOrder(this).map((l) => [l.k, l.k]).values();\n    }\n    [Symbol.iterator]() {\n      return this.values();\n    }\n  }\n  Object.defineProperties(PSet.prototype, {\n    size: {\n      get() {\n        return this.n;\n      }\n    },\n    _pPersistent: { value: true }\n  });\n  return PSet;\n})();',
   ],
   ["_push", "const _push = (xs, x) => {\n  xs.push(x);\n  return xs;\n};"],
   [
@@ -1736,11 +1736,11 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_keyOf",
-    'const _keyOf = (c, k) => {\n  if (k === null || typeof k !== "object" || c._pPersistent || c.has(k))\n    return k;\n  if (c._pKeys !== undefined)\n    return c._pKeys(k);\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};',
+    'const _keyOf = (c, k) => {\n  if (k === null || typeof k !== "object" || c._pPersistent || c.has(k))\n    return k;\n  if (c._pKeys !== undefined)\n    return c._pKeys.find(k) ?? k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};',
   ],
   [
     "_keyIndex",
-    'const _keyIndex = (c) => {\n  let at;\n  const put = (m, k) => {\n    const h = _eqHash(k, 3);\n    const same = m.get(h);\n    if (same)\n      same.push(k);\n    else\n      m.set(h, [k]);\n    return k;\n  };\n  return (k, add) => {\n    if (at === undefined) {\n      at = new Map;\n      for (const x of c.keys())\n        if (x !== null && typeof x === "object")\n          put(at, x);\n    }\n    const h = _eqHash(k, 3);\n    const is = (x) => eq(k, x);\n    const found = h === undefined ? [...at.values()].flat().find(is) : at.get(h)?.find(is) ?? at.get(undefined)?.find(is);\n    return found ?? (add ? put(at, k) : k);\n  };\n};',
+    'const _keyIndex = (c) => {\n  let at;\n  let scans = 0;\n  const put = (k) => {\n    const h = _eqHash(k, 3);\n    const same = at.get(h);\n    if (same)\n      same.push(k);\n    else\n      at.set(h, [k]);\n  };\n  const make = () => {\n    at = new Map;\n    for (const x of c.keys())\n      if (x !== null && typeof x === "object")\n        put(x);\n    ix.n = c.size;\n  };\n  const scan = (k) => {\n    for (const x of c.keys())\n      if (eq(k, x))\n        return x;\n    return;\n  };\n  const ix = {\n    n: 0,\n    find(k) {\n      const h = _eqHash(k, 3);\n      if (h === undefined || at === undefined && ++scans < 8)\n        return scan(k);\n      if (at === undefined || ix.n !== c.size)\n        make();\n      const is = (x) => eq(k, x);\n      const found = at.get(h)?.find(is) ?? at.get(undefined)?.find(is);\n      if (found === undefined || c.has(found))\n        return found;\n      make();\n      return scan(k);\n    },\n    add(k) {\n      if (at !== undefined && k !== null && typeof k === "object")\n        put(k);\n      ix.n++;\n    }\n  };\n  return ix;\n};',
   ],
   [
     "_indexed",
@@ -1748,7 +1748,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_ownKey",
-    'const _ownKey = (c, k) => {\n  if (k === null || typeof k !== "object" || c.has(k))\n    return k;\n  if (c._pKeys === undefined && c.size >= 64)\n    _indexed(c);\n  return c._pKeys === undefined ? _keyOf(c, k) : c._pKeys(k, true);\n};',
+    'const _ownKey = (c, k) => {\n  if (c.has(k))\n    return k;\n  const object = k !== null && typeof k === "object";\n  if (object && c._pKeys === undefined && c.size >= 64)\n    _indexed(c);\n  const key = object ? _keyOf(c, k) : k;\n  if (c._pKeys !== undefined && key === k)\n    c._pKeys.add(k);\n  return key;\n};',
   ],
   [
     "_distinct",
@@ -2340,9 +2340,9 @@ export const runtimeDeps = new Map([
   ["_pFindIn", ["_pSame", "_pBits"]],
   ["_pIns", ["_pSame", "_pBits", "_pEmpty"]],
   ["_pDel", ["_pSame", "_pBits"]],
-  ["_pOrder", ["_pLeaves", "Array"]],
+  ["_pOrder", ["_pLeaves", "Array", "Object"]],
   ["_pFind", ["_pHash", "_pSame", "_pFindIn", "_pOrder"]],
-  ["_pRead", ["_pOrder", "_pFind", "Map"]],
+  ["_pRead", ["_pOrder", "_pFind", "Map", "Object"]],
   ["_pPut", ["_pHash", "_pIns", "_pFind", "Object"]],
   ["_pFrom", ["_pHash", "_pSame", "_pEmpty", "_pFindIn", "_pIns"]],
   ["_pDrop", ["_P_MIN", "_pDel", "_pOrder", "_pFind", "_pFrom"]],

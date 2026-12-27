@@ -19,7 +19,7 @@ bring it to common sizes.
 
 - The limit for programs stays 512, and 256 for a delete.
 - The seed bundles of the compiler have their own copy of the runtime, with a limit of 64.
-  `scripts/lib/seed-bundles.ts` sets it. The maps of the compiler do not reach other programs.
+  `scripts/lib/seed-bundles.ts` sets it.
 - In all runtimes, a persistent value counts its reads. After as many reads as it has entries, it makes a native
   `Map` from each key to its leaf, and reads from that. The values of the trie do not change, so the index
   stays right. An object as a key still goes to the trie, because it needs `==`.
@@ -28,6 +28,8 @@ bring it to common sizes.
 
 - The compiler builds the JavaScript of its own graph in 7 % less time and the TypeScript in 12 % less than with a
   limit of 512. Median of 5 processes on Bun.
+- Some results of the JavaScript API of the compiler are such maps, for example `env` of `inferTypesSync`. From 64
+  entries, and not only from 512, a caller must copy one with `new Map(env)` before it writes to it or clones it.
 - A read from a value with an index takes about 3 ns more than from a native collection, which takes 6 to 7 ns.
 - The index costs O(N) one time for each value that is read more than N times, and it needs memory for N entries.
 - A value that gets a write after each few reads never makes an index.

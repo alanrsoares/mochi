@@ -14,8 +14,10 @@ do that, so a lookup of such a key compares it with each stored key. `Set.fromAr
 
 - These functions, `Set.diff` and `Set.intersect` give a native collection, as before. When it has 64 or more
   keys and an object key, it also has an index, from the hash of each object key to the key.
-- `Set.diff` and `Set.intersect` make the index at the first lookup that needs it.
-- Only a lookup of an object key that is not in the collection by identity uses the index.
+- The index is made at the eighth lookup of an object key that is not in the collection by identity. A scan costs
+  less for a few lookups.
+- When the index does not agree with the size of the collection, or gives a key that is not in it, it is made again.
+  Host code can write to a native collection.
 - When inference types the array of `Set.fromArray` or `Map.fromEntries` with strings, numbers or bools as keys,
   the JavaScript output is `new Set(xs)` or `new Map(xs)`, without a helper. The order, the key that stays
   and the value that stays are the same as with the helper. TypeScript output still calls the helper.
@@ -25,6 +27,9 @@ do that, so a lookup of such a key compares it with each stored key. `Set.fromAr
 - Time for a build and for lookups with equal records grows with N, not with N².
 - The collection is native, so all JavaScript code can read it, and the loops that own a new collection can
   write to it (ADR 0254). The index has only object keys, and such a loop writes only other keys.
+- A hash reads all of a key, and `==` stops at the first difference. With 65 or more long arrays as keys, a build is
+  slower than before: 2.4 ms and not 0.03 ms for 100 arrays of 1,000 numbers. `Array.dedupe` has the same cost
+  (ADR 0158).
 - A write to the collection gives a copy without an index below 512 entries, and a trie above.
 - A key that has no hash, such as a record with a `Map` in it, is still compared with each key.
 - A program with one of these functions carries the code of the index, but not the code of the trie.
