@@ -1558,11 +1558,76 @@ const ownLoop: <A>(
           _Array_range(0, length(params)),
         ),
 );
+const boolTernary: <A, B>(
+  cond: Expr,
+  arms: ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[],
+  sp: SpanAt,
+) => Option<Expr> = _curry(
+  3,
+  <A, B>(
+    cond: Expr,
+    arms: ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[],
+    sp: SpanAt,
+  ) => {
+    const $match = arms;
+    if (
+      $match.length === 2 &&
+      $match[0].pattern._tag === "PBool" &&
+      $match[0].guard._tag === "None" &&
+      $match[1].guard._tag === "None"
+    ) {
+      const [
+        {
+          pattern: { value: v },
+          body,
+        },
+        { pattern, body: other },
+      ] = $match as [
+        ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number] & {
+          pattern: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["pattern"],
+            { _tag: "PBool" }
+          >;
+          guard: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["guard"],
+            { _tag: "None" }
+          >;
+        },
+        ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number] & {
+          guard: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["guard"],
+            { _tag: "None" }
+          >;
+        },
+      ];
+      return _Option_map(
+        ([yes, no]: [Expr, Expr]) => Ast.ETernary(cond, yes, no, sp),
+        ((_v) =>
+          _v._tag === "PBool" && (({ value: w }) => eq(v, w))(_v)
+            ? (({ value: w }) => None as Option<[Expr, Expr]>)(_v)
+            : _v._tag === "PBool"
+              ? (Some(v ? _tuple(body, other) : _tuple(other, body)) as Option<[Expr, Expr]>)
+              : _v._tag === "PWild"
+                ? (Some(v ? _tuple(body, other) : _tuple(other, body)) as Option<[Expr, Expr]>)
+                : (None as Option<[Expr, Expr]>))(pattern),
+      );
+    }
+    return None as Option<Expr>;
+  },
+);
 const loopsIn = (own: Own, e: Expr): Expr => {
   const $match = e;
   switch ($match._tag) {
     case "ELetIn": {
       return letLoops(own, [] as Expr[], e);
+    }
+    case "EMatch": {
+      const { scrutinee: cond, arms, span: sp } = $match;
+      const plain: Expr = _Option_unwrapOr(e, boolTernary(cond, arms, sp));
+      return ownedIn(
+        own,
+        mapChildren(plain, (x: Expr) => loopsIn(own, x)),
+      );
     }
     default: {
       return ownedIn(

@@ -823,8 +823,24 @@ let ownLoop = (own, params, owns, body) =>
         body
       )
 
+// `switch c { | true => a | false => b }` as `c ? a : b`: the engines run a plain `if`
+// up to 5 times as fast as two tests and a `throw`.
+let boolTernary = (cond, arms, sp) => switch arms {
+  | [{ pattern: Ast.PBool(v, _), guard: None, body }, { pattern, guard: None, body: other }] => switch pattern {
+      | Ast.PBool(w, _) when v == w => None
+      | Ast.PBool(_, _) => Some(v ? (body, other) : (other, body))
+      | Ast.PWild(_) => Some(v ? (body, other) : (other, body))
+      | _ => None
+    }
+      |> Option.map(((yes, no)) => Ast.ETernary(cond, yes, no, sp))
+  | _ => None
+}
+
 let loopsIn = (own, e) => switch e {
   | Ast.ELetIn(_, _, _, _, _, _) => letLoops(own, [], e)
+  | Ast.EMatch(cond, arms, sp) => let plain = boolTernary(cond, arms, sp)
+      |> Option.unwrapOr(e) in
+      ownedIn(own, mapChildren(plain, x => loopsIn(own, x)))
   | _ => ownedIn(own, mapChildren(e, x => loopsIn(own, x)))
 }
 

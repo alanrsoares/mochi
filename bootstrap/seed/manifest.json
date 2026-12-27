@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "b1fe604a31aee658e907be0f835ddb55649a1c7c",
+  "sourceRevision": "2cc343a74318a0fc9091319521b36a6b232fa8b2",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -32,7 +32,7 @@
     "packages/compiler/src/codegen/helpers.ts": "0d14b31069f50ed78cea4f5415de69b3226b0a3f515972a4d3e165973ef3f7e4",
     "packages/compiler/src/codegen/lam-params.ts": "8cfcaa98ca5d01a05b64378ee6a60e70e8365200734681728833b4a16bd836e3",
     "packages/compiler/src/codegen/literals.ts": "600426e92ceec8c406b6e5716ff1dbb603417407c892c6225d07ba8b0fa5dbd1",
-    "packages/compiler/src/codegen/loops.ts": "95fc02dd61494cf7eb5889001662a62f57387086d7a5c88efe8534b171a777d8",
+    "packages/compiler/src/codegen/loops.ts": "3c6f33d4bf4dc04da7f26a55a8dd575ac50cbac388d08ab646923a181d11c58e",
     "packages/compiler/src/codegen/pattern.ts": "fd4809a46bf3c70e0842d6046e22d1e6509c7cb9f8e8bf93cd61b40627206632",
     "packages/compiler/src/codegen/refs.ts": "9556aab67dcbe879ab2062ba8de9af04f89d82acc43216e5ea028174af4eaba0",
     "packages/compiler/src/codegen/ts-aliases.ts": "a14b131b5fe69b2b7d7362d964601df52157b9106f2769c208c1bf1ae450c1de",
@@ -170,7 +170,7 @@
     "packages/compiler/src/codegen/helpers.ts": "ba4a708789e11d56455a8d9f12851969137478f2555598d6bb5fe9fb6fbc2fc9",
     "packages/compiler/src/codegen/lam-params.ts": "1a1301c311c66a160d7c96c8c5d45b53709ac379516752cceac5265e9259d047",
     "packages/compiler/src/codegen/literals.ts": "16cd0c25f6aa7853af7fa506d2ce38a9d099eb3de13b64418b9952806bf48223",
-    "packages/compiler/src/codegen/loops.ts": "36e7dcf0dcd6d6ec9050b89f70dfd136433bb6c8d5f8d7aa990f0e835f4aaf08",
+    "packages/compiler/src/codegen/loops.ts": "a27e7b51b31cfb6a05d8284a3c1c57f2e498ec6ac54deebdcc695e3425af6c0a",
     "packages/compiler/src/codegen/pattern.ts": "f8c5fed97a1e6be849b86a6a2ed1b8165d220f4255b2ef5d67471575cbcdbb98",
     "packages/compiler/src/codegen/refs.ts": "7d38bb76935ab3c5f39c8d840a58533c9b10ffcf2a596da7a048bb025911074c",
     "packages/compiler/src/codegen/ts-aliases.ts": "fb11e12401b7d1d5ec724d455e885f9109309b6ff15e6b42345baf92f920a2dc",

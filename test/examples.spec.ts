@@ -340,8 +340,8 @@ test("tail switch scalar assignments preserve rotation, captures and synthetic n
   const source = `let $loopMatch = 10
 let $loopMatch$ = 20
 let run = n => loop (i = 0, a = 1, b = 2, c = 3, read = () => 0) {
-  switch i >= n { | true => (a, b, c, read(), $loopMatch + $loopMatch$)
-    | false => recur(i + 1, b, c, a, () => i) }
+  switch show(i >= n) { | "true" => (a, b, c, read(), $loopMatch + $loopMatch$)
+    | _ => recur(i + 1, b, c, a, () => i) }
 }`;
   const run = compileAndEval(source, "run") as (n: number) => number[];
   // `() => i` keeps the `i` of its own iteration (1), not the final one (2):
@@ -381,7 +381,7 @@ test("nested tail switches can combine statement and step lowering", () => {
   } }`;
   expect(compileAndEval(`${source}\nlet out = run(3)`, "out")).toBe(12);
   const js = compileJs(source);
-  expect(js).toContain("const $loopMatch");
+  expect(js).toContain("return total;");
   expect(js).toContain("const _step");
 });
 
