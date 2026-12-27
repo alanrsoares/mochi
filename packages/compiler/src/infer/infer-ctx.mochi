@@ -32,8 +32,13 @@ export type Ctx = {
   letOwner: Map<string, LetOwner>,
   localNames: Set<string>,
   scopeNames: [string],
-  finding: bool
+  finding: bool,
+  widened: Set<number>,
+  isLocal: bool
 }
+/// Inside a top-level value. A local function there starts no new reading, because the
+/// readings of each level would multiply.
+/// A place where a part starts of each literal that takes the widest type of its parts (ADR 0331).
 /// The value has an error against its written type, and this pass looks for the part of it.
 /// An unbound name is a host global.
 /// The prelude's schemes. An operator call finds its callee here even when the
@@ -47,7 +52,7 @@ export type Ctx = {
 export let unifyAt = (ctx: Ctx, left, right, st: Types.St, sp) => switch unify(left, right, st) {
   | Ok(newSt) => Ok(newSt)
   | Err(e) => e.message == lazyListMsg
-      ? Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`"))
+      ? Err(typeErrHelp(e.message, sp, "force it first with `toArray`"))
       : Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
 }
 

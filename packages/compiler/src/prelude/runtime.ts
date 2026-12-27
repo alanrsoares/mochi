@@ -230,7 +230,7 @@ export const eq: { <A>(a: A): (b: A) => boolean; <A>(a: A, b: A): boolean } = _c
       return true;
     }
     if (typeof x[Symbol.iterator] === "function" || typeof y[Symbol.iterator] === "function")
-      throw new TypeError("eq on List: force it first with List.toArray");
+      throw new TypeError("eq on List: force it first with toArray");
     // Single pass over own enumerable keys, no key arrays: fields are compared
     // before the key counts, so mismatched shapes may read a getter first.
     const own = Object.prototype.hasOwnProperty;
@@ -385,7 +385,7 @@ export const _compareRecords: (a: object, b: object) => number = (x: any, y: any
   }
   return _compare(kx.length, ky.length);
 };
-export const _compareListError = "compare on List: force it first with List.toArray";
+export const _compareListError = "compare on List: force it first with toArray";
 export const _isLazyList: (v: any) => boolean = (v) =>
   typeof v === "object" &&
   !Array.isArray(v) &&

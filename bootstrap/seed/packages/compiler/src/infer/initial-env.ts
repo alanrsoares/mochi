@@ -821,6 +821,8 @@ const initialCtx$ = (
       ops: ops,
       loopStack: [] as Ty[][],
       finding: false,
+      widened: new Set<number>(),
+      isLocal: false,
       letOwner: new Map<
         string,
         {

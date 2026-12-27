@@ -38,7 +38,7 @@ import * as Plugins from "../extensions/plugin";
 import * as Env from "./infer-ctx";
 import { unifyAt } from "./infer-ctx";
 import * as Errors from "./infer-err";
-import { inferExpr, inferGroups } from "./infer-expr";
+import { inferGroups, inferTop } from "./infer-expr";
 import { initialCtx } from "./initial-env";
 import * as Start from "./initial-env";
 import { literalErrs } from "./literal-switches";
@@ -59,7 +59,7 @@ const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St,
     switch ($match$._tag) {
       case "SExpr": {
         const { value, span } = $match$;
-        const $match$$ = inferExpr(ctx, value, st);
+        const $match$$ = inferTop(ctx, value, st);
         if ($match$$._tag === "Err") {
           const { error: e } = $match$$;
           return inferExprStmtsFrom(ctx, rest, st, _Array_append(e, errs));
@@ -256,6 +256,8 @@ const inferProgram$ = (
       ops: Map<string, Scheme>;
       loopStack: Ty[][];
       finding: boolean;
+      widened: Set<number>;
+      isLocal: boolean;
       letOwner: Map<string, LetOwner>;
       localNames: Set<string>;
       scopeNames: string[];

@@ -1517,7 +1517,7 @@ export const preludeJsDefs = new Map([
   ["concat", "const concat = _curry(2, concat$);"],
   [
     "eq$",
-    'const eq$ = (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== "object" || x === null || typeof y !== "object" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === "function" || typeof y[Symbol.iterator] === "function")\n    throw new TypeError("eq on List: force it first with List.toArray");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n};',
+    'const eq$ = (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== "object" || x === null || typeof y !== "object" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === "function" || typeof y[Symbol.iterator] === "function")\n    throw new TypeError("eq on List: force it first with toArray");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n};',
   ],
   ["eq", "const eq = _curry(2, eq$);"],
   [
@@ -1542,7 +1542,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_compareListError",
-    'const _compareListError = "compare on List: force it first with List.toArray";',
+    'const _compareListError = "compare on List: force it first with toArray";',
   ],
   [
     "_isLazyList",

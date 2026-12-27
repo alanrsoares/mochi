@@ -500,6 +500,45 @@ let branch : number -> O = n => n > 1 ? { b: 1 } : switch n { | 1 => { a: 4, b: 
 let held : Option<{ os: [O] }> = Some({ os: [{ b: 1 }, { a: 6, b: 1 }] })
 let out = (parts, branch(0), branch(1), branch(2), held)`,
   ),
+  // One case for each kind of literal: the first compile has no converters, and one case
+  // that needs them would hide a fault of the others.
+  ...Object.entries({
+    elements: "[less, full, less] |> map(o => (read(o), o.b))",
+    "made in place": "[{ b: 2 }, full, { b: 4 }] |> map(o => (read(o), o.b))",
+    "a spread first": "[...[less, less], ...[full]] |> map(o => (read(o), o.b))",
+    "a spread last": "[less, ...[full], ...[less]] |> map(o => (read(o), o.b))",
+    "in a call": "((n: number) => [n > 0 ? less : { b: 5 }, full])(1) |> map(o => (read(o), o.b))",
+    "map values": `#{ "x": less, "y": full, "z": less } |> Map.values |> map(o => (read(o), o.b))`,
+    "map keys": `#{ less: "x", full: "y" } |> Map.keys |> map(o => (read(o), o.b))`,
+    "set elements": "#{ less, full } |> Set.toArray |> map(o => (read(o), o.b))",
+    "a list": "@{ less, full } |> toArray |> map(o => (read(o), o.b))",
+    nested: "[[less], [full, full]] |> Array.flatMap(os => os |> map(o => (read(o), o.b)))",
+    options:
+      "[Some(less), None, Some(full)] |> map(x => switch x { | Some(o) => read(o) + o.b | None => 0 })",
+    tuples: "[(1, less), (2, full)] |> map(p => let (n, o) = p in (n, read(o), o.b))",
+    "other uses of the first": "([less, full] |> map(read), less.b, less == { b: 2 })",
+    unions: '((u: number | string) => [1, u, 2])("s")',
+  }).map(([label, value]) =>
+    inline(
+      `a literal takes the wider type of a later part: ${label} (ADR 0331)`,
+      `type O = { a?: number, b: number }
+let full : O = { a: 3, b: 1 }
+let less = { b: 2 }
+let read = (o: O) => Option.unwrapOr(9, o.a)
+let out = ${value}`,
+    ),
+  ),
+  inline(
+    "a written type goes before the widest part (ADR 0331)",
+    `type O = { a?: number, b: number }
+type D = { a?: number, c?: number, b: number }
+let full : O = { a: 3, b: 1 }
+let less = { b: 2 }
+let take = (os: [O]) => os |> map(o => o.b)
+let wide : Set<D> = #{ less, full }
+let f = p => take([less, p, full])
+let out = (Set.toArray(wide), f({ a: 1, b: 2 }))`,
+  ),
   inline(
     "a field of an update takes the type of the base (ADR 0327)",
     `type O = { a?: number, b: number }
@@ -985,7 +1024,13 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 // --- allowlist: cases that end in a capability diagnostic --------------------
 // Each value is a substring of one of the case's wasm diagnostics.
 
-const capability: Record<string, string> = {};
+const capability: Record<string, string> = Object.fromEntries(
+  // gap: a collection whose parts have a narrower type than the collection
+  ["map values", "map keys"].map((label) => [
+    `examples.spec/a literal takes the wider type of a later part: ${label} (ADR 0331)`,
+    "of a type that only fits the expected one",
+  ]),
+);
 
 // --- the harness ------------------------------------------------------------
 

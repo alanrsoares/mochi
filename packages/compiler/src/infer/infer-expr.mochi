@@ -13,7 +13,7 @@ import {
 } from "../ast/names.mochi"
 import { pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan, patSpan, typeSpan } from "../ast/spans.mochi"
-import { elemExprs, slotExpr } from "../ast/walk.mochi"
+import { children, elemExprs, slotExpr } from "../ast/walk.mochi"
 import { closestName } from "../errors/suggest.mochi"
 import {
   inferCallHooksOf,
@@ -586,7 +586,7 @@ let checkEqEligible = (ctx: Env.Ctx, fn, fnT, st: Types.St, builtin) => switch f
               typeErrHelp(
                 lazyListMsg,
                 exprSpan(fn),
-                "force it first with `List.toArray`"
+                "force it first with `toArray`"
               )
             )
             : Ok(())
@@ -1393,6 +1393,153 @@ let inferTupleElems = (ctx: Env.Ctx, elements, wants, st: Types.St) => switch el
       Ok((Array.prepend(t, restTs), st2))
 }
 
+// The parts of an array, `List`, `Set` or `Map` literal.
+let slotsOf = e => switch e {
+  | Ast.EArr(_, _) => partsOf(e)
+  | Ast.EList(_, _) => partsOf(e)
+  | Ast.ESet(_, _) => partsOf(e)
+  | Ast.EMap(_, _) => partsOf(e)
+  | _ => []
+}
+
+let allSlots = e => slotsOf(e) ++ (children(e) |> Array.flatMap(allSlots))
+
+// Each reading costs time, so after this many literals the next reading may widen them all.
+let maxWidened = 8
+
+// The scope for one more reading of `e` after `err`, when a part of a literal in it is
+// wrong: another part can have the type that takes them all. A program that is correct
+// without it never gets here, so it keeps its types (ADR 0331).
+let widerCtx = (ctx: Env.Ctx, e, err: Errors.IErr) =>
+  let slots = Set.has(err.start, ctx.widened) ? [] : allSlots(e) in
+    !Array.some(slot => isAt(err, slot), slots)
+      ? None
+      : let starts = Set.size(ctx.widened) < maxWidened
+        ? [err.start]
+        : slots |> map(slot => exprSpan(slot).start) in
+        Some({ ...ctx, widened: Set.union(ctx.widened, Set.fromArray(starts)) })
+
+// Whether the literal with these parts takes the widest of their types.
+let isWidened = (ctx: Env.Ctx, slots) =>
+  Set.size(
+    ctx.widened
+  ) > 0 && Array.some(slot => Set.has(exprSpan(slot).start, ctx.widened), slots)
+
+// Whether the part at `err` gives `e` its type. The attributes of JSX are arguments of a call.
+let holds = (e, err: Errors.IErr) =>
+  let parts = switch e {
+    | Ast.ECall(_, args, Some(origin), _) when origin != "op" => args
+    | _ => partsOf(e)
+  } in
+    Array.some(part => isAt(err, part) || holds(part, err), parts)
+
+// `err` of the reading that `widerCtx` gave after `first`. When a value with the wider literal
+// does not fit its place, the part that made it wider is the exact position.
+let exactErr = (e, first: Errors.IErr, err: Errors.IErr) =>
+  isAt(err, e) && holds(e, first)
+    ? first
+    : children(e)
+      |> Array.filter(child => isInside(err, child))
+      |> Array.reduce((found, child) => exactErr(child, first, found), err)
+
+/// `inferExpr` for a top-level expression, read again for each literal that has a wider type.
+export let inferTop = (ctx: Env.Ctx, e, st: Types.St) => switch { ...ctx, isLocal: true }->inferExpr(e, st) {
+  | Err(first) => switch ctx->widerCtx(e, first) {
+      | Some(wider) => wider->inferTop(e, st)
+          |> Result.mapErr(err => exactErr(e, first, err))
+      | None => Err(first)
+    }
+  | done => done
+}
+
+// Each part of a literal with its type. No part sees the type of another one.
+let inferSlots = (ctx: Env.Ctx, slots, parts, st: Types.St) => switch slots {
+  | [] => Ok((parts, st))
+  | [slot, ...rest] => switch ctx->inferExpr(slotExpr(slot), st) {
+      | Err(e) => Err(e)
+      | Ok((t, st1)) => ctx->inferSlots(
+          rest,
+          Array.append((slot, t), parts),
+          st1
+        )
+    }
+}
+
+// `inferSlots` for the keys and the values of a `Map` literal.
+let inferEntries = (ctx: Env.Ctx, entries, keys, values, st: Types.St) => switch entries {
+  | [] => Ok((keys, values, st))
+  | [ent, ...rest] => let? (kt, st1) = ctx->inferExpr(ent.key, st) in
+    let? (vt, st2) = ctx->inferExpr(ent.value, st1) in
+      ctx->inferEntries(
+        rest,
+        Array.append((Ast.SEExpr(ent.key), kt), keys),
+        Array.append((Ast.SEExpr(ent.value), vt), values),
+        st2
+      )
+}
+
+// What a part of a `con` literal says about its elements. A union can hold the collection and
+// other types, so only a collection can be spread.
+let elemOf = (con, slot, t, st: Types.St) => switch (slot, resolve(t, st)) {
+  | (Ast.SESpread(_), TyCon(name, [inner])) => name == con ? Some(inner) : None
+  | (Ast.SESpread(_), _) => None
+  | _ => Some(t)
+}
+
+// The first type of `parts` that takes both `a` and `b`.
+let widestOf = (ctx: Env.Ctx, con, a, b, parts, st: Types.St, sp) => switch parts {
+  | [] => None
+  | [(slot, t), ...rest] => switch elemOf(con, slot, t, st) {
+      | Some(wide) when isLoose(zonk(wide, st)) => switch ctx->takePart(wide, a, st, sp) |> Result.flatMap(st1 => ctx->takePart(wide, b, st1, sp)) {
+          | Ok(st2) => Some((wide, st2))
+          | Err(_) => ctx->widestOf(con, a, b, rest, st, sp)
+        }
+      | _ => ctx->widestOf(con, a, b, rest, st, sp)
+    }
+}
+
+// `elem`, or the type of a part from `parts` on that takes `elem` and the first of `parts`.
+let joinSlot = (ctx: Env.Ctx, con, elem, slot, t, parts, st: Types.St) =>
+  let sp = exprSpan(slotExpr(slot)) in
+  let want = switch slot {
+    | Ast.SEExpr(_) => elem
+    | Ast.SESpread(_) => tCon(con, [elem])
+  } in
+    switch ctx->takePart(want, t, st, sp) {
+      | Ok(st1) => Ok((elem, st1))
+      | Err(e) => switch elemOf(con, slot, t, st) |> Option.flatMap(part => ctx->widestOf(con, elem, part, parts, st, sp)) {
+          | Some(found) => Ok(found)
+          | None => Err(e)
+        }
+    }
+
+let joinSlots = (ctx: Env.Ctx, con, elem, parts, st: Types.St) => switch parts {
+  | [] => Ok((elem, st))
+  | [(slot, t), ...rest] => let? (elem1, st1) = ctx->joinSlot(
+      con,
+      elem,
+      slot,
+      t,
+      parts,
+      st
+    ) in
+      ctx->joinSlots(con, elem1, rest, st1)
+}
+
+let joinEntries = (ctx: Env.Ctx, k, v, keys, values, st: Types.St) => switch (keys, values) {
+  | ([(key, kt), ...restKeys], [(value, vt), ...restValues]) => let? (k1, st1) = ctx->joinSlot(
+      "Map",
+      k,
+      key,
+      kt,
+      keys,
+      st
+    ) in
+    let? (v1, st2) = ctx->joinSlot("Map", v, value, vt, values, st1) in
+      ctx->joinEntries(k1, v1, restKeys, restValues, st2)
+  | _ => Ok((k, v, st))
+}
+
 // `placed`: `elem` is the expected type of an element, and not the type of the ones before.
 let inferSeqSlotsElems = (ctx: Env.Ctx, con, elem, elements, placed, st: Types.St) => switch elements {
   | [] => Ok(st)
@@ -1410,8 +1557,12 @@ let inferSeqSlotsElems = (ctx: Env.Ctx, con, elem, elements, placed, st: Types.S
 
 let inferSeqSlots = (ctx: Env.Ctx, con, elements, st: Types.St) =>
   let (elem, st1) = freshVar(st) in
-  let? st2 = ctx->inferSeqSlotsElems(con, elem, elements, false, st1) in
-    Ok((tCon(con, [elem]), st2))
+    ctx->isWidened(elemExprs(elements))
+      ? let? (parts, st2) = ctx->inferSlots(elements, [], st1) in
+      let? (wide, st3) = ctx->joinSlots(con, elem, parts, st2) in
+        Ok((tCon(con, [wide]), st3))
+      : let? st2 = ctx->inferSeqSlotsElems(con, elem, elements, false, st1) in
+        Ok((tCon(con, [elem]), st2))
 
 // `placed`: `k` and `v` are expected types, and not the types of the entries before.
 let inferMapEntries = (ctx: Env.Ctx, k, v, entries, placed, st: Types.St) =>
@@ -1429,8 +1580,13 @@ let inferMapEntries = (ctx: Env.Ctx, k, v, entries, placed, st: Types.St) =>
 let inferMapExpr = (ctx: Env.Ctx, entries, st: Types.St) =>
   let (k, st1) = freshVar(st) in
   let (v, st2) = freshVar(st1) in
-  let? st3 = ctx->inferMapEntries(k, v, entries, false, st2) in
-    Ok((tCon("Map", [k, v]), st3))
+  let exprs = entries |> Array.flatMap(ent => [ent.key, ent.value]) in
+    ctx->isWidened(exprs)
+      ? let? (keys, values, st3) = ctx->inferEntries(entries, [], [], st2) in
+      let? (wideK, wideV, st4) = ctx->joinEntries(k, v, keys, values, st3) in
+        Ok((tCon("Map", [wideK, wideV]), st4))
+      : let? st3 = ctx->inferMapEntries(k, v, entries, false, st2) in
+        Ok((tCon("Map", [k, v]), st3))
 
 let mergeEnvBindingsFrom = (keys, bindings, env) => switch keys {
   | [] => env
@@ -2014,9 +2170,27 @@ let tieFirst = (ctx: Env.Ctx, name, value, annotT, span, st: Types.St) => switch
   | _ => Ok(st)
 }
 
+// One member of a group. A top-level one is read again for each literal in it that has a
+// wider type.
+let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch { ...ctx, isLocal: true }->readMember(name, annot, value, span, st) {
+  | Err(me) when !ctx.isLocal => switch ctx->widerCtx(value, me.err) {
+      | Some(wider) => wider->inferMember(name, annot, value, span, st)
+          |> Result.mapErr(last =>
+            let isAll = last.err.start == span.start && last.err.end == span.end in
+              {
+                err: isAll && holds(value, me.err)
+                  ? me.err
+                  : exactErr(value, me.err, last.err),
+                st: last.st
+              })
+      | None => Err(me)
+    }
+  | done => done
+}
+
 // One member's body. Returns the type to generalize, or the member's failure. The written
 // type goes into the body only after an error, so a correct program keeps its types (ADR 0324).
-let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) =>
+let readMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) =>
   let (written, st0) = switch annot {
     | Some(te) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
         (Some((annotT, typeSpan(te))), st1)

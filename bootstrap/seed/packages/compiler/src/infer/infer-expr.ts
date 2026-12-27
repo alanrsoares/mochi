@@ -59,6 +59,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _Set_size,
+  _Set_union,
   _Str_contains,
   _Str_length,
   _Str_split,
@@ -85,7 +86,7 @@ import {
 } from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
 import { exprSpan, patSpan, typeSpan } from "../ast/spans";
-import { elemExprs, slotExpr } from "../ast/walk";
+import { children, elemExprs, slotExpr } from "../ast/walk";
 import { closestName } from "../errors/suggest";
 import { inferCallHooksOf, runInferCallHooks } from "../extensions/extensions";
 import * as Env from "./infer-ctx";
@@ -1017,7 +1018,7 @@ const checkEqEligible = (
             const { from: operandT } = $match$;
             return reachesList(zonk(operandT, st))
               ? (Err(
-                  typeErrHelp(lazyListMsg, exprSpan(fn), "force it first with `List.toArray`"),
+                  typeErrHelp(lazyListMsg, exprSpan(fn), "force it first with `toArray`"),
                 ) as Result<undefined, IErr>)
               : (Ok(undefined) as Result<undefined, IErr>);
           }
@@ -2520,6 +2521,313 @@ const inferTupleElems = (
   }
   throw new Error("non-exhaustive match");
 };
+const slotsOf: (e: Expr) => Expr[] = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EArr": {
+      return partsOf(e);
+    }
+    case "EList": {
+      return partsOf(e);
+    }
+    case "ESet": {
+      return partsOf(e);
+    }
+    case "EMap": {
+      return partsOf(e);
+    }
+    default: {
+      return [] as Expr[];
+    }
+  }
+};
+const allSlots: (e: Expr) => Expr[] = (e: Expr) =>
+  concat(slotsOf(e), _Array_flatMap(allSlots, children(e)));
+const maxWidened: number = 8;
+const widerCtx = (ctx: Ctx, e: Expr, err: IErr): Option<Ctx> => {
+  const slots: Expr[] = _Set_has(err.start, ctx.widened) ? ([] as Expr[]) : allSlots(e);
+  if (!_Array_some((slot: Expr) => isAt(err, slot), slots)) {
+    return None as Option<Ctx>;
+  } else {
+    const starts: number[] =
+      _Set_size(ctx.widened) < maxWidened
+        ? [err.start]
+        : map((slot: Expr) => exprSpan(slot).start, slots);
+    return Some({
+      ...ctx,
+      widened: _Set_union(ctx.widened, _Set_fromArray(starts)),
+    }) as Option<Ctx>;
+  }
+};
+const isWidened = (ctx: Ctx, slots: Expr[]): boolean =>
+  _Set_size(ctx.widened) > 0 &&
+  _Array_some((slot: Expr) => _Set_has(exprSpan(slot).start, ctx.widened), slots);
+const holds = (e: Expr, err: IErr): boolean => {
+  const parts: Expr[] = ((_v) =>
+    _v._tag === "ECall" &&
+    _v.origin._tag === "Some" &&
+    (({ args, origin: { value: origin } }) => origin !== "op")(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+      },
+    )
+      ? (({ args, origin: { value: origin } }) => args)(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+          },
+        )
+      : partsOf(e))(e);
+  return _Array_some((part: Expr) => isAt(err, part) || holds(part, err), parts);
+};
+const exactErr = (e: Expr, first: IErr, err: IErr): IErr =>
+  isAt(err, e) && holds(e, first)
+    ? first
+    : reduce(
+        _curry(2, (found: IErr, child: Expr) => exactErr(child, first, found)),
+        err,
+        filter((child: Expr) => isInside(err, child), children(e)),
+      );
+const inferTop$ = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
+  const $match = inferExpr$({ ...ctx, isLocal: true }, e, st);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: first } = $match;
+      const $match$ = widerCtx(ctx, e, first);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: wider } = $match$;
+          return _Result_mapErr((err: IErr) => exactErr(e, first, err), inferTop$(wider, e, st));
+        }
+        case "None": {
+          return Err(first) as Result<[Ty, St], IErr>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      const done = $match;
+      return done;
+    }
+  }
+};
+/**
+ * `inferExpr` for a top-level expression, read again for each literal that has a wider type.
+ */
+export const inferTop: _Curry<[ctx: Ctx, e: Expr, st: St], Result<[Ty, St], IErr>> = _curry(
+  3,
+  inferTop$,
+);
+const inferSlots = (
+  ctx: Ctx,
+  slots: SeqElem[],
+  parts: [SeqElem, Ty][],
+  st: St,
+): Result<[[SeqElem, Ty][], St], IErr> => {
+  const $match = slots;
+  if ($match.length === 0) {
+    return Ok(_tuple(parts, st)) as Result<[[SeqElem, Ty][], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [slot, ...rest] = $match;
+    const $match$ = inferExpr$(ctx, slotExpr(slot), st);
+    if ($match$._tag === "Err") {
+      const { error: e } = $match$;
+      return Err(e) as Result<[[SeqElem, Ty][], St], IErr>;
+    }
+    if ($match$._tag === "Ok") {
+      const {
+        value: [t, st1],
+      } = $match$ as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>;
+      return inferSlots(ctx, rest, _Array_append(_tuple(slot, t), parts), st1);
+    }
+    throw new Error("non-exhaustive match");
+  }
+  throw new Error("non-exhaustive match");
+};
+const inferEntries = (
+  ctx: Ctx,
+  entries: MapEntry[],
+  keys: [SeqElem, Ty][],
+  values: [SeqElem, Ty][],
+  st: St,
+): Result<[[SeqElem, Ty][], [SeqElem, Ty][], St], IErr> => {
+  const $match = entries;
+  if ($match.length === 0) {
+    return Ok(_tuple(keys, values, st)) as Result<[[SeqElem, Ty][], [SeqElem, Ty][], St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [ent, ...rest] = $match;
+    return _Result_flatMap(
+      ([kt, st1]) =>
+        _Result_flatMap(
+          ([vt, st2]) =>
+            inferEntries(
+              ctx,
+              rest,
+              _Array_append(_tuple(Ast.SEExpr(ent.key), kt), keys),
+              _Array_append(_tuple(Ast.SEExpr(ent.value), vt), values),
+              st2,
+            ),
+          inferExpr$(ctx, ent.value, st1),
+        ),
+      inferExpr$(ctx, ent.key, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
+const elemOf = (con: string, slot: SeqElem, t: Ty, st: St): Option<Ty> => {
+  const $match = _tuple(slot, resolve(t, st));
+  if ($match[0]._tag === "SESpread" && $match[1]._tag === "TyCon" && $match[1].args.length === 1) {
+    const [
+      ,
+      {
+        name,
+        args: [inner],
+      },
+    ] = $match as [
+      Extract<[SeqElem, Ty][0], { _tag: "SESpread" }>,
+      Extract<[SeqElem, Ty][1], { _tag: "TyCon" }>,
+    ];
+    return name === con ? (Some(inner) as Option<Ty>) : (None as Option<Ty>);
+  }
+  if ($match[0]._tag === "SESpread") {
+    return None as Option<Ty>;
+  }
+  return Some(t) as Option<Ty>;
+};
+const widestOf = (
+  ctx: Ctx,
+  con: string,
+  a: Ty,
+  b: Ty,
+  parts: [SeqElem, Ty][],
+  st: St,
+  sp: SpanAt,
+): Option<[Ty, St]> => {
+  const $match = parts;
+  if ($match.length === 0) {
+    return None as Option<[Ty, St]>;
+  }
+  if ($match.length >= 1) {
+    const [[slot, t], ...rest] = $match;
+    const $match$ = elemOf(con, slot, t, st);
+    if ($match$._tag === "Some") {
+      const { value: wide } = $match$;
+      if (isLoose(zonk(wide, st))) {
+        const $match$$ = _Result_flatMap(
+          (st1: St) => takePart(ctx, wide, b, st1, sp),
+          takePart(ctx, wide, a, st, sp),
+        );
+        switch ($match$$._tag) {
+          case "Ok": {
+            const { value: st2 } = $match$$;
+            return Some(_tuple(wide, st2)) as Option<[Ty, St]>;
+          }
+          case "Err": {
+            return widestOf(ctx, con, a, b, rest, st, sp);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+    }
+    return widestOf(ctx, con, a, b, rest, st, sp);
+  }
+  throw new Error("non-exhaustive match");
+};
+const joinSlot = (
+  ctx: Ctx,
+  con: string,
+  elem: Ty,
+  slot: SeqElem,
+  t: Ty,
+  parts: [SeqElem, Ty][],
+  st: St,
+): Result<[Ty, St], IErr> => {
+  const sp: SpanAt = exprSpan(slotExpr(slot));
+  const want: Ty = ((_v) =>
+    _v._tag === "SEExpr"
+      ? elem
+      : _v._tag === "SESpread"
+        ? tCon(con, [elem])
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(slot);
+  const $match = takePart(ctx, want, t, st, sp);
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: st1 } = $match;
+      return Ok(_tuple(elem, st1)) as Result<[Ty, St], IErr>;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      const $match$ = _Option_flatMap(
+        (part: Ty) => widestOf(ctx, con, elem, part, parts, st, sp),
+        elemOf(con, slot, t, st),
+      );
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: found } = $match$;
+          return Ok(found) as Result<[Ty, St], IErr>;
+        }
+        case "None": {
+          return Err(e) as Result<[Ty, St], IErr>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const joinSlots = (
+  ctx: Ctx,
+  con: string,
+  elem: Ty,
+  parts: [SeqElem, Ty][],
+  st: St,
+): Result<[Ty, St], IErr> => {
+  const $match = parts;
+  if ($match.length === 0) {
+    return Ok(_tuple(elem, st)) as Result<[Ty, St], IErr>;
+  }
+  if ($match.length >= 1) {
+    const [[slot, t], ...rest] = $match;
+    return _Result_flatMap(
+      ([elem1, st1]) => joinSlots(ctx, con, elem1, rest, st1),
+      joinSlot(ctx, con, elem, slot, t, parts, st),
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
+const joinEntries = (
+  ctx: Ctx,
+  k: Ty,
+  v: Ty,
+  keys: [SeqElem, Ty][],
+  values: [SeqElem, Ty][],
+  st: St,
+): Result<[Ty, Ty, St], IErr> => {
+  const $match = _tuple(keys, values);
+  if ($match[0].length >= 1 && $match[1].length >= 1) {
+    const [[[key, kt], ...restKeys], [[value, vt], ...restValues]] = $match;
+    return _Result_flatMap(
+      ([k1, st1]) =>
+        _Result_flatMap(
+          ([v1, st2]) => joinEntries(ctx, k1, v1, restKeys, restValues, st2),
+          joinSlot(ctx, "Map", v, value, vt, values, st1),
+        ),
+      joinSlot(ctx, "Map", k, key, kt, keys, st),
+    );
+  }
+  return Ok(_tuple(k, v, st)) as Result<[Ty, Ty, St], IErr>;
+};
 const inferSeqSlotsElems = (
   ctx: Ctx,
   con: string,
@@ -2561,10 +2869,19 @@ const inferSeqSlots = (
   st: St,
 ): Result<[Ty, St], IErr> => {
   const [elem, st1] = freshVar(st);
-  return _Result_flatMap(
-    (st2: St) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
-    inferSeqSlotsElems(ctx, con, elem, elements, false, st1),
-  );
+  return isWidened(ctx, elemExprs(elements))
+    ? _Result_flatMap(
+        ([parts, st2]) =>
+          _Result_flatMap(
+            ([wide, st3]) => Ok(_tuple(tCon(con, [wide]), st3)) as Result<[Ty, St], IErr>,
+            joinSlots(ctx, con, elem, parts, st2),
+          ),
+        inferSlots(ctx, elements, [] as [SeqElem, Ty][], st1),
+      )
+    : _Result_flatMap(
+        (st2: St) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
+        inferSeqSlotsElems(ctx, con, elem, elements, false, st1),
+      );
 };
 const inferMapEntries = (
   ctx: Ctx,
@@ -2604,10 +2921,21 @@ const inferMapEntries = (
 const inferMapExpr = (ctx: Ctx, entries: MapEntry[], st: St): Result<[Ty, St], IErr> => {
   const [k, st1] = freshVar(st);
   const [v, st2] = freshVar(st1);
-  return _Result_flatMap(
-    (st3: St) => Ok(_tuple(tCon("Map", [k, v]), st3)) as Result<[Ty, St], IErr>,
-    inferMapEntries(ctx, k, v, entries, false, st2),
-  );
+  const exprs: Expr[] = _Array_flatMap((ent: MapEntry) => [ent.key, ent.value], entries);
+  return isWidened(ctx, exprs)
+    ? _Result_flatMap(
+        ([keys, values, st3]) =>
+          _Result_flatMap(
+            ([wideK, wideV, st4]) =>
+              Ok(_tuple(tCon("Map", [wideK, wideV]), st4)) as Result<[Ty, St], IErr>,
+            joinEntries(ctx, k, v, keys, values, st3),
+          ),
+        inferEntries(ctx, entries, [] as [SeqElem, Ty][], [] as [SeqElem, Ty][], st2),
+      )
+    : _Result_flatMap(
+        (st3: St) => Ok(_tuple(tCon("Map", [k, v]), st3)) as Result<[Ty, St], IErr>,
+        inferMapEntries(ctx, k, v, entries, false, st2),
+      );
 };
 const mergeEnvBindingsFrom: <A>(
   keys: A[],
@@ -3620,6 +3948,47 @@ const tieFirst = (
   return Ok(st) as Result<St, IErr>;
 };
 const inferMember = (
+  ctx: Ctx,
+  name: string,
+  annot: Option<TypeExpr>,
+  value: Expr,
+  span: SpanAt,
+  st: St,
+): Result<[Ty, St], MemberErr> => {
+  const $match = readMember({ ...ctx, isLocal: true }, name, annot, value, span, st);
+  if ($match._tag === "Err") {
+    const { error: me } = $match;
+    if (!ctx.isLocal) {
+      const $match$ = widerCtx(ctx, value, me.err);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: wider } = $match$;
+          return _Result_mapErr(
+            (last: MemberErr) => {
+              const isAll: boolean = last.err.start === span.start && last.err.end === span.end;
+              return {
+                err: isAll && holds(value, me.err) ? me.err : exactErr(value, me.err, last.err),
+                st: last.st,
+              };
+            },
+            inferMember(wider, name, annot, value, span, st),
+          );
+        }
+        case "None": {
+          return Err(me) as Result<[Ty, St], MemberErr>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  }
+  {
+    const done = $match;
+    return done;
+  }
+};
+const readMember = (
   ctx: Ctx,
   name: string,
   annot: Option<TypeExpr>,

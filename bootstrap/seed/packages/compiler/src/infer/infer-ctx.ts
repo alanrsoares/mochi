@@ -25,6 +25,8 @@ export type Ctx = {
   localNames: Set<string>;
   scopeNames: string[];
   finding: boolean;
+  widened: Set<number>;
+  isLocal: boolean;
 };
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
@@ -49,10 +51,7 @@ const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St,
     case "Err": {
       const { error: e } = $match;
       return e.message === lazyListMsg
-        ? (Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`")) as Result<
-            St,
-            IErr
-          >)
+        ? (Err(typeErrHelp(e.message, sp, "force it first with `toArray`")) as Result<St, IErr>)
         : (Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>);
     }
     default: {
@@ -61,6 +60,9 @@ const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St,
   }
 };
 /**
+ * Inside a top-level value. A local function there starts no new reading, because the
+ * readings of each level would multiply.
+ * A place where a part starts of each literal that takes the widest type of its parts (ADR 0331).
  * The value has an error against its written type, and this pass looks for the part of it.
  * An unbound name is a host global.
  * The prelude's schemes. An operator call finds its callee here even when the

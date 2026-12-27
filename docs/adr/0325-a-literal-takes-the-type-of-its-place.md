@@ -34,7 +34,8 @@ about the type.
   and branches, and then the lambdas.
 - An error inside a part that is a call or an operator starts no second reading, because the type of
   the place cannot correct it.
-- A literal without an expected type follows the old rule: its first part decides.
+- A literal without an expected type follows the old rule: its first part decides. ([ADR 0331](0331-a-literal-takes-its-widest-part.md)
+  changed this: the widest part decides.)
 
 ## Consequences
 
