@@ -3577,7 +3577,11 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
         ];
       };
       if (n === length(args) && !_Map_has(name, ctx.scope)) {
-        return genOp(ctx, op, rsp, args, extra, sp);
+        return gen$(
+          ctx,
+          Ast.ECall(Ast.ERef(op, rsp), args, Some("op") as Option<string>, sp),
+          extra,
+        );
       }
     }
     if ($match$._tag === "Some" && $match$.value[1]._tag === "InlineCall") {
