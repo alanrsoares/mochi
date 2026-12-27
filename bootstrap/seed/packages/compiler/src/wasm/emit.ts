@@ -585,7 +585,7 @@ const initParts: <A>(
     fns: Map<string, WasmFn>;
   } & A,
   globals: WasmGlobal[],
-) => Result<WasmGen[], HookErr[]> = _curry(
+) => Result<{ code: number[]; extra: WasmRep[] }[], HookErr[]> = _curry(
   2,
   <A>(
     shared: {
@@ -612,51 +612,91 @@ const initParts: <A>(
     } & A,
     globals: WasmGlobal[],
   ) =>
-    reduce(
-      _curry(2, (acc: Result<WasmGen[], HookErr[]>, g: WasmGlobal) => {
-        const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
-        const fresh: WasmGen = { code: [], rep: RNever as WasmRep, extra: [] };
-        const genIn: (a: WasmRep[]) => Result<WasmGen, HookErr[]> = (extra: WasmRep[]) =>
-          _Result_flatMap(
-            (b: WasmGen) => fitAt(ctx, b, g.rep, exprSpan(g.body)),
-            gen(ctx, g.body, extra),
-          );
-        const parts: WasmGen[] = _Result_match(
-          acc,
-          () => [] as WasmGen[],
-          (ps) => ps,
-        );
-        const last: Option<WasmGen> = _Array_get(length(parts) - 1, parts);
-        const full: boolean = _Option_exists(
-          (p: WasmGen) => length(p.extra) >= maxInitLocals,
-          last,
-        );
-        const prev: WasmGen[] = full ? parts : _Array_take(length(parts) - 1, parts);
-        const cur: WasmGen = full ? fresh : _Option_unwrapOr(fresh, last);
-        const placed: Result<[WasmGen[], WasmGen, WasmGen], HookErr[]> = _Result_flatMap(
-          (b: WasmGen) =>
-            length(b.extra) > maxLocals && length(cur.code) > 0
-              ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn([] as WasmRep[]))
-              : (Ok(_tuple(prev, cur, b)) as Result<[WasmGen[], WasmGen, WasmGen], HookErr[]>),
-          genIn(cur.extra),
-        );
-        return both(
-          acc,
-          placed,
-          _curry(2, (_: WasmGen[], p: [WasmGen[], WasmGen, WasmGen]) => {
-            const [before, into, b] = p;
-            return concat(before, [
-              {
-                code: concat(concat(concat(into.code, b.code), [36]), uleb(g.index)),
-                rep: RNever as WasmRep,
-                extra: b.extra,
-              },
-            ]);
-          }),
-        );
-      }),
-      Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>,
-      globals,
+    _Result_map(
+      (ps: { extra: WasmRep[]; codes: number[][] }[]) =>
+        map(
+          (p: { extra: WasmRep[]; codes: number[][] }) => ({ code: flat(p.codes), extra: p.extra }),
+          ps,
+        ),
+      reduce(
+        _curry(
+          2,
+          (acc: Result<{ extra: WasmRep[]; codes: number[][] }[], HookErr[]>, g: WasmGlobal) => {
+            const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
+            const fresh: { codes: number[][]; extra: WasmRep[] } = { codes: [], extra: [] };
+            const genIn: (a: WasmRep[]) => Result<WasmGen, HookErr[]> = (extra: WasmRep[]) =>
+              _Result_flatMap(
+                (b: WasmGen) => fitAt(ctx, b, g.rep, exprSpan(g.body)),
+                gen(ctx, g.body, extra),
+              );
+            const parts: { extra: WasmRep[]; codes: number[][] }[] = _Result_match(
+              acc,
+              () => [] as { extra: WasmRep[]; codes: number[][] }[],
+              (ps) => ps,
+            );
+            const last: Option<{ extra: WasmRep[]; codes: number[][] }> = _Array_get(
+              length(parts) - 1,
+              parts,
+            );
+            const full: boolean = _Option_exists(
+              (p: { extra: WasmRep[]; codes: number[][] }) => length(p.extra) >= maxInitLocals,
+              last,
+            );
+            const prev: { extra: WasmRep[]; codes: number[][] }[] = full
+              ? parts
+              : _Array_take(length(parts) - 1, parts);
+            const cur: { codes: number[][]; extra: WasmRep[] } = full
+              ? fresh
+              : _Option_unwrapOr(fresh, last);
+            const placed: Result<
+              [
+                { extra: WasmRep[]; codes: number[][] }[],
+                { codes: number[][]; extra: WasmRep[] },
+                WasmGen,
+              ],
+              HookErr[]
+            > = _Result_flatMap(
+              (b: WasmGen) =>
+                length(b.extra) > maxLocals && length(cur.codes) > 0
+                  ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn([] as WasmRep[]))
+                  : (Ok(_tuple(prev, cur, b)) as Result<
+                      [
+                        { extra: WasmRep[]; codes: number[][] }[],
+                        { codes: number[][]; extra: WasmRep[] },
+                        WasmGen,
+                      ],
+                      HookErr[]
+                    >),
+              genIn(cur.extra),
+            );
+            return both(
+              acc,
+              placed,
+              _curry(
+                2,
+                (
+                  _: { extra: WasmRep[]; codes: number[][] }[],
+                  p: [
+                    { codes: number[][]; extra: WasmRep[] }[],
+                    { codes: number[][]; extra: WasmRep[] },
+                    WasmGen,
+                  ],
+                ) => {
+                  const [before, into, b] = p;
+                  return concat(before, [
+                    { codes: concat(into.codes, [b.code, [36], uleb(g.index)]), extra: b.extra },
+                  ]);
+                },
+              ),
+            );
+          },
+        ),
+        Ok([] as { extra: WasmRep[]; codes: number[][] }[]) as Result<
+          { extra: WasmRep[]; codes: number[][] }[],
+          HookErr[]
+        >,
+        globals,
+      ),
     ),
 );
 const earlyReads = (
@@ -1506,14 +1546,20 @@ const emitWith: <A, B, C, D, E, F>(
       : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
     const loadValue: (a: string) => number[] = (name: string) =>
       _Option_mapOr([] as number[], globalGet, _Map_get(name, shared.globals));
-    const inits: Result<WasmGen[], HookErr[]> = hasInit
+    const inits: Result<{ code: number[]; extra: WasmRep[] }[], HookErr[]> = hasInit
       ? initParts(shared, globals)
-      : (Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>);
-    const parts: WasmGen[] = _Result_unwrapOr([] as WasmGen[], inits);
-    const laterParts: WasmGen[] = _Array_drop(1, parts);
+      : (Ok([] as { code: number[]; extra: WasmRep[] }[]) as Result<
+          { code: number[]; extra: WasmRep[] }[],
+          HookErr[]
+        >);
+    const parts: { code: number[]; extra: WasmRep[] }[] = _Result_unwrapOr(
+      [] as { code: number[]; extra: WasmRep[] }[],
+      inits,
+    );
+    const laterParts: { code: number[]; extra: WasmRep[] }[] = _Array_drop(1, parts);
     const startFns: { name: string; sig: WasmFnTy; body: number[] }[] = _Option_mapOr(
       [] as { name: string; sig: WasmFnTy; body: number[] }[],
-      (p: WasmGen) => [
+      (p: { extra: WasmRep[]; code: number[] }) => [
         {
           name: "__wasm_init",
           sig: OwnTy([96, 0, 0]),
@@ -1523,7 +1569,7 @@ const emitWith: <A, B, C, D, E, F>(
               concat(
                 p.code,
                 flat(
-                  map((jp: [number, WasmGen]) => {
+                  map((jp: [number, { code: number[]; extra: WasmRep[] }]) => {
                     const [j, ,] = jp;
                     return concat([16], uleb(slots.next + j));
                   }, indexed(laterParts)),
@@ -1616,7 +1662,7 @@ const emitWith: <A, B, C, D, E, F>(
               ),
               crossFns(cross, user.fns, tys, bnd, loadValue),
             ),
-            map((jp: [number, WasmGen]) => {
+            map((jp: [number, { extra: WasmRep[]; code: number[] }]) => {
               const [j, p] = jp;
               return {
                 name: `__wasm_init${show(j + 1)}`,
