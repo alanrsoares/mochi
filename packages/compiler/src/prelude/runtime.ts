@@ -648,7 +648,7 @@ export const _List_flatMap: {
 // not the whole collection. A leaf is `{ t: 0, h, k, v, s }`: `s` is its
 // insertion number, which gives the iteration order. A key without an `eq`
 // hash (`_eqHash` is undefined) is kept in the list `u` and scanned.
-export const _P_MIN = 64;
+export const _P_MIN = 512;
 export const _pMix = (x: number): number => {
   let h = x ^ (x >>> 16);
   h = Math.imul(h, 0x85ebca6b);

@@ -1651,7 +1651,7 @@ export const preludeJsDefs = new Map([
     "const _List_flatMap$ = (f, xs) => _list(function* () {\n  for (const x of xs)\n    yield* f(x);\n});",
   ],
   ["_List_flatMap", "const _List_flatMap = _curry(2, _List_flatMap$);"],
-  ["_P_MIN", "const _P_MIN = 64;"],
+  ["_P_MIN", "const _P_MIN = 512;"],
   [
     "_pMix",
     "const _pMix = (x) => {\n  let h = x ^ x >>> 16;\n  h = Math.imul(h, 2246822507);\n  h ^= h >>> 13;\n  h = Math.imul(h, 3266489909);\n  return h ^ h >>> 16 | 0;\n};",

@@ -118,7 +118,7 @@ export const preludeJsDefs: Record<string, string> = {
   _List_concat: "const _List_concat = _curry(2, _List_concat$);",
   _List_flatMap$: "const _List_flatMap$ = (f, xs) => _list(function* () {\n  for (const x of xs)\n    yield* f(x);\n});",
   _List_flatMap: "const _List_flatMap = _curry(2, _List_flatMap$);",
-  _P_MIN: "const _P_MIN = 64;",
+  _P_MIN: "const _P_MIN = 512;",
   _pMix: "const _pMix = (x) => {\n  let h = x ^ x >>> 16;\n  h = Math.imul(h, 2246822507);\n  h ^= h >>> 13;\n  h = Math.imul(h, 3266489909);\n  return h ^ h >>> 16 | 0;\n};",
   _pHash: "const _pHash = (k) => {\n  const h = _eqHash(k, 3);\n  return h === undefined ? undefined : _pMix(h);\n};",
   _pSame: "const _pSame = (a, b) => a === b || Number.isNaN(a) && Number.isNaN(b) || a !== null && b !== null && typeof a === \"object\" && typeof b === \"object\" && eq(a, b);",
