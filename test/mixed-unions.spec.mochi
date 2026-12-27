@@ -70,3 +70,57 @@ test("an untyped parameter gets the union from its use", () =>
     "string | number -> string",
     typeOf("f", "let t = (x: string | number) => \"\${x}\"\nlet f = x => t(x)")
   ))
+
+type Pair<a> =
+  | Pair(a, a)
+
+testEach("a name beside a literal has the type of the value (ADR 0332)", [
+  "let f = (xs: [bool | string]) => switch xs { | [true, b] => !b | _ => false }",
+  "let f = (xs: [bool | string]) => switch xs { | [true, ...r] => map(x => !x, r) | _ => [] }",
+  "let f = (xs: [bool | string]) => switch xs { | [true, ..._] as r => map(x => !x, r) | _ => [] }",
+  "let f = (xs: List<bool | string>) => switch xs { | @{true, b, ..._} => !b | _ => false }",
+  "let f = (o: Option<[bool | string]>) => switch o { | Some([true, b]) => !b | _ => false }",
+  "let f = (o: { a: ([bool | string], number) }) => switch o { | { a: ([true, b], 1) } => !b | _ => false }",
+  "type P a = | P(a, a)\nlet f = (x: P<bool | string>) => switch x { | P(true, b) => !b | _ => false }"
+], src => has("cannot unify bool | string with bool", errorOf(src)))
+
+test("a switch on a name beside a literal tests the value (ADR 0332)", () => {
+  let second = (xs: [bool | string]) => switch xs {
+    | [true, b] => switch b { | true => 1 | _ => 0 }
+    | _ => 9
+  } in
+    assertEq(
+      [1, 0, 9],
+      [second([true, true]), second([true, "on"]), second([])]
+    );
+  let pair = (p: Pair<bool | string>) => switch p {
+    | Pair(true, b) => switch b { | true => 1 | _ => 0 }
+    | _ => 9
+  } in
+    assertEq([1, 0], [pair(Pair(true, true)), pair(Pair(true, "on"))])
+})
+
+test("a name for a literal keeps its narrow type (ADR 0332)", () => {
+  let next = (x: number | string) => switch x { | 1 as a => a + 1 | _ => 0 } in
+    assertEq([2, 0], [next(1), next("1")]);
+  let some = (o: Option<number | string>) => switch o {
+    | Some(1) as r => Option.unwrapOr(0, r) + 1
+    | _ => 0
+  } in
+    assertEq([2, 0], [some(Some(1)), some(None)])
+})
+
+test("an or-pattern has literals of different types (ADR 0332)", () => {
+  let empty = (x: number | bool | string) => switch x {
+    | 0 | false | "" => true
+    | _ => false
+  } in
+    assertEq(
+      [true, true, true, false, false],
+      [empty(0), empty(false), empty(""), empty(1), empty("0")]
+    );
+  has(
+    "cannot unify number with bool",
+    errorOf("let f = (x: number) => switch x { | 0 | false => 1 | _ => 2 }")
+  )
+})
