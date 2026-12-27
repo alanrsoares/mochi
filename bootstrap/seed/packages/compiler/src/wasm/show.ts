@@ -86,6 +86,7 @@ import {
   eqShape,
   eqParts,
   eqReach,
+  reachFrom,
   maybeDict,
 } from "./compare";
 import { hostCall, keyConst, fnCall, eachIndex, collStart } from "./boundary";
@@ -206,11 +207,11 @@ const unionReach: <A>(
   t: Ty,
   all: {
     bases: Map<string, number>;
+    payloadAt: Map<number, Ty[]>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    payloadAt: Map<number, Ty[]>;
   } & A,
 ) => number[] = _curry(
   2,
@@ -218,59 +219,35 @@ const unionReach: <A>(
     t: Ty,
     all: {
       bases: Map<string, number>;
+      payloadAt: Map<number, Ty[]>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      payloadAt: Map<number, Ty[]>;
     } & A,
   ) => {
-    const reach: (a: Ty) => number[] = (ty: Ty) => {
+    const repsOf: (a: Ty) => WasmRep[] = (ty: Ty) => {
       const $match = repOf(ty, all.bases);
-      if ($match._tag === "Some" && $match.value._tag === "RRef") {
-        const {
-          value: { base: i },
-        } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
-          value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
-        };
-        return eqReach(all, i);
-      }
-      return [] as number[];
-    };
-    const members: (a: Ty) => number[] = (ty: Ty) => _Array_flatMap(reach, mixedMembers(ty));
-    const direct: number[] = members(t);
-    let $ids: number[] = concat(reach(t), direct);
-    let $seen: Set<number> = _Set_fromArray([] as number[]);
-    let $found: number[] = direct;
-    while (true) {
-      const ids = $ids,
-        seen = $seen,
-        found = $found;
-      {
-        const fresh: number[] = filter((i: number) => !_Set_has(i, seen), _Array_dedupe(ids));
-        if (length(fresh) === 0) {
-          return _Array_dedupe(found);
-        } else {
-          {
-            const more: number[] = _Array_flatMap(
-              members,
-              _Array_flatMap((i: number) => _Map_getOr([] as Ty[], i, all.payloadAt), fresh),
-            );
-            const $recur0: number[] = more;
-            const $recur1: Set<number> = reduce(
-              _curry(2, (s: Set<number>, i: number) => _Set_add(i, s)),
-              seen,
-              fresh,
-            );
-            const $recur2: number[] = concat(found, more);
-            $ids = $recur0;
-            $seen = $recur1;
-            $found = $recur2;
-            continue;
-          }
+      switch ($match._tag) {
+        case "Some": {
+          const { value: r } = $match;
+          return [r];
+        }
+        default: {
+          return [] as WasmRep[];
         }
       }
-    }
+    };
+    const members: (a: Ty) => WasmRep[] = (ty: Ty) => _Array_flatMap(repsOf, mixedMembers(ty));
+    const inPayload: (a: number) => WasmRep[] = (i: number) =>
+      _Array_flatMap(members, _Map_getOr([] as Ty[], i, all.payloadAt));
+    const parts: (a: number) => WasmRep[] = (i: number) => eqParts(eqShape(all, i));
+    const direct: WasmRep[] = members(t);
+    const every: number[] = reachFrom(
+      (i: number) => concat(parts(i), inPayload(i)),
+      concat(repsOf(t), direct),
+    );
+    return reachFrom(parts, concat(direct, _Array_flatMap(inPayload, every)));
   },
 );
 const jsOrdered: <A>(

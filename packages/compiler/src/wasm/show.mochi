@@ -42,6 +42,7 @@ import {
   eqShape,
   eqParts,
   eqReach,
+  reachFrom,
   maybeDict
 } from "./compare.mochi"
 import {
@@ -110,27 +111,18 @@ let showRoot = (t, all) => switch repOf(t, all.bases) {
 // The struct types that the members of the mixed unions in `t` reach, also of the unions
 // in the payload of a variant. The runtime's `show` prints these as JS values.
 let unionReach = (t, all) =>
-  let reach = ty => switch repOf(ty, all.bases) {
-    | Some(RRef(i)) => eqReach(all, i)
+  let repsOf = ty => switch repOf(ty, all.bases) {
+    | Some(r) => [r]
     | _ => []
   } in
-  let members = ty => Array.flatMap(reach, mixedMembers(ty)) in
+  let members = ty => Array.flatMap(repsOf, mixedMembers(ty)) in
+  let inPayload = i =>
+    Map.getOr([], i, all.payloadAt) |> Array.flatMap(members) in
+  let parts = i => eqParts(eqShape(all, i)) in
   let direct = members(t) in
-    // `reach` follows a payload, but not into a union: each round takes the unions of the
-    // payloads that the last round found.
-    loop (ids = reach(t) ++ direct, seen = Set.fromArray([]), found = direct) {
-      let fresh = ids |> Array.dedupe |> Array.filter(i => !Set.has(i, seen)) in
-        Array.length(fresh) == 0
-          ? Array.dedupe(found)
-          : let more = fresh
-            |> Array.flatMap(i => Map.getOr([], i, all.payloadAt))
-            |> Array.flatMap(members) in
-            recur(
-              more,
-              Array.reduce((s, i) => Set.add(i, s), seen, fresh),
-              found ++ more
-            )
-    }
+  // A payload does not lead into its unions, so the first walk adds these.
+  let every = reachFrom(i => parts(i) ++ inPayload(i), repsOf(t) ++ direct) in
+    reachFrom(parts, direct ++ Array.flatMap(inPayload, every))
 
 // Whether each record in a mixed union in `t` can keep its build order as a JS object.
 let jsOrdered = (t, all) =>
