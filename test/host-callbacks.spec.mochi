@@ -147,6 +147,14 @@ test("a class and an object go to the host as they are, and a frozen function wo
   assertEq([11], [5]->mapTo(freeze(adder))->mapTo(f => f(1)))
 })
 
+extern named<A> : A -> { tag: string } -> A = global "Object" "assign"
+extern tagOf : (number -> Adder<number>) -> string = get "tag"
+
+test("a function keeps its properties", () => {
+  let adder = (k: number, a: number, b: number) => k + a + b;
+  assertEq("A", tagOf(named(adder(1), { tag: "A" })))
+})
+
 extern functionOf : string -> string -> string -> string -> Maker = global "Function"
 extern foldBy : [number] -> (number -> number -> number) -> number -> number = send "reduce"
 
