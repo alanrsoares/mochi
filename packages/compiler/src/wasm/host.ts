@@ -189,7 +189,8 @@ export const wasmImports = (
     "'": literals,
     "mochi:host": {
       showNumber: (n: number) => String(n),
-      showString: (s: string) => JSON.stringify(s),
+      // Also a union's or a host value, which is not always a string (ADR 0217, 0219).
+      showString: show,
       // `show` on a compound value, converted as an export's (ADR 0209).
       show,
       toUpper: (s: string) => s.toUpperCase(),

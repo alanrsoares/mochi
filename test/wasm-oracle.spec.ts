@@ -556,6 +556,25 @@ let two : number | string = 2
 let out = ${value}`,
     ),
   ),
+  // The value of a union in a struct is a JS value, not always a string.
+  ...Object.entries({
+    "a number in an array": "show([nan, inf, one, w])",
+    "a number in a record, a tuple and a variant":
+      "[show({ v: nan }), show((nan, 1)), show(Some(inf))]",
+    "a number as a key": `[show(#{ nan, w }), show(#{ inf: 1, one: 2 })]`,
+    "a bool": "((b: bool | string) => show([b]))(true)",
+    "a record": `((r: { a: number } | string) => show([r]))({ a: 1 })`,
+    "an array": `((r: [number] | string) => show([r]))([0 / 0])`,
+  }).map(([label, value]) =>
+    inline(
+      `show of a union in a struct (ADR 0226): ${label}`,
+      `let nan : number | string = 0 / 0
+let inf : number | string = 1 / 0
+let one : number | string = 1
+let w : number | string = "w"
+let out = ${value}`,
+    ),
+  ),
   inline(
     "a field of an update takes the type of the base (ADR 0327)",
     `type O = { a?: number, b: number }
