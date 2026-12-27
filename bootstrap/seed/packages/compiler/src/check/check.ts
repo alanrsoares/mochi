@@ -57,16 +57,16 @@ export const checkWith: <A>(
   3,
   <A>(stmts: Stmt[], imported: Registry, quals: Map<string, { types: Set<string> } & A>) => {
     const $match = checkAllWith(stmts, imported, quals);
-    if ($match._tag === "Err" && $match.error.length >= 1) {
+    if (typeof $match === "object" && $match._tag === "Err" && $match.error.length >= 1) {
       const {
         error: [e],
       } = $match as Extract<Result<Stmt[], PErr[]>, { _tag: "Err" }>;
       return Err(e) as Result<Stmt[], PErr>;
     }
-    if ($match._tag === "Err") {
+    if (typeof $match === "object" && $match._tag === "Err") {
       return Ok(stmts) as Result<Stmt[], PErr>;
     }
-    if ($match._tag === "Ok") {
+    if (typeof $match === "object" && $match._tag === "Ok") {
       const { value: checked } = $match;
       return Ok(checked) as Result<Stmt[], PErr>;
     }

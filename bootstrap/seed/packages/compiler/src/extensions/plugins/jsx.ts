@@ -149,7 +149,7 @@ const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] 
     partTok.start === minusTok.end
   ) {
     const $match = expectLabel(toks, pos + 1);
-    if ($match._tag === "Ok") {
+    if (typeof $match === "object" && $match._tag === "Ok") {
       const {
         value: [part, p1],
       } = $match as Extract<Result<[Name, number], PErr>, { _tag: "Ok" }>;
@@ -158,7 +158,7 @@ const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] 
         span: { start: acc.span.start, end: part.span.end },
       });
     }
-    if ($match._tag === "Err") {
+    if (typeof $match === "object" && $match._tag === "Err") {
       return _tuple(acc, pos);
     }
     throw new Error("non-exhaustive match");
@@ -710,19 +710,34 @@ const parseJsxAtom: _Curry<
 > = _curry(3, parseJsxAtom$);
 const isChildType: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "string" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "number" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TyCon" && $match.name === "VNode" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "VNode" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TySingleton") {
+  if (typeof $match === "object" && $match._tag === "TySingleton") {
     return true;
   }
-  if ($match._tag === "TyOneOf") {
+  if (typeof $match === "object" && $match._tag === "TyOneOf") {
     const { members } = $match;
     return _Array_every(isChildType, members);
   }
@@ -752,9 +767,9 @@ const inferJsxArrElems: <A, B, C, D>(
     if ($match.length >= 1) {
       const [el, ...rest] = $match;
       const typed = ((_v) =>
-        _v._tag === "SEExpr"
+        typeof _v === "object" && _v._tag === "SEExpr"
           ? (({ expr: child }) => api.inferMixed(child, isChildType, st))(_v)
-          : _v._tag === "SESpread"
+          : typeof _v === "object" && _v._tag === "SESpread"
             ? (({ expr: items }) => api.inferExpr(items, st))(_v)
             : (() => {
                 throw new Error("non-exhaustive match");
@@ -785,7 +800,7 @@ const inferJsxChildren: <A, B, C, D>(
     if ($match.length === 0) {
       return Ok(st) as Result<A, C>;
     }
-    if ($match.length >= 1 && $match[0]._tag === "EArr") {
+    if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "EArr") {
       const [{ elements }, ...rest] = $match as [
         Extract<Expr[][number], { _tag: "EArr" }>,
         ...Expr[],
@@ -812,7 +827,7 @@ const rowField = (row: Row, label: string): Option<Ty> => {
   while (true) {
     {
       const $loopMatch = row;
-      if ($loopMatch._tag === "RowExtend") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
         const { label: l, fieldType, rest } = $loopMatch;
         if (l === label) {
           return Some(fieldType) as Option<Ty>;
@@ -824,10 +839,10 @@ const rowField = (row: Row, label: string): Option<Ty> => {
           continue;
         }
       }
-      if ($loopMatch._tag === "RowEmpty") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowEmpty") {
         return None as Option<Ty>;
       }
-      if ($loopMatch._tag === "RowVar") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowVar") {
         return None as Option<Ty>;
       }
       throw new Error("non-exhaustive match");
@@ -862,7 +877,7 @@ const recordHasAttr = (expr: Expr, label: string): boolean => {
 };
 const jsxChildCount: (restArgs: Expr[]) => number = (restArgs: Expr[]) => {
   const $match = restArgs;
-  if ($match.length >= 1 && $match[0]._tag === "EArr") {
+  if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "EArr") {
     const [{ elements }] = $match as [Extract<Expr[][number], { _tag: "EArr" }>, ...Expr[]];
     return length(elements);
   }
@@ -1497,12 +1512,16 @@ const returnsVNode: (t: Ty) => boolean = (t: Ty) => {
   while (true) {
     {
       const $loopMatch = t;
-      if ($loopMatch._tag === "TyFn") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
         const { to: toT } = $loopMatch;
         t = toT;
         continue;
       }
-      if ($loopMatch._tag === "TyCon" && $loopMatch.name === "VNode") {
+      if (
+        typeof $loopMatch === "object" &&
+        $loopMatch._tag === "TyCon" &&
+        $loopMatch.name === "VNode"
+      ) {
         return true;
       }
       return false;
@@ -1527,11 +1546,17 @@ const isComponentType: (t: Ty) => boolean = (t: Ty) => {
  */
 const jsxBodied: (body: Expr) => boolean = (body: Expr) => {
   const $match = body;
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { body: inner } = $match;
     return jsxBodied(inner);
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "jsx") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "jsx"
+  ) {
     return true;
   }
   return false;
@@ -1558,10 +1583,10 @@ const componentPropFieldTs: <A>(
   api: { tsType: (a: Ty) => string } & A,
 ) => string = _curry(3, <A>(label: string, t: Ty, api: { tsType: (a: Ty) => string } & A) => {
   const $match = t;
-  if ($match._tag === "TyVar") {
+  if (typeof $match === "object" && $match._tag === "TyVar") {
     return isHandlerLabel(label) ? "() => void" : "unknown";
   }
-  if ($match._tag === "TyCon" && $match.name === "VNode") {
+  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "VNode") {
     return vnodeTs(api);
   }
   return api.tsType(t);
@@ -1576,7 +1601,7 @@ const propFieldsFrom: <A>(
     while (true) {
       {
         const $loopMatch = row;
-        if ($loopMatch._tag === "RowExtend") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
           const { label, fieldType, optional, rest } = $loopMatch;
           const $recur0 = rest;
           const $recur1 = api;
@@ -1587,7 +1612,7 @@ const propFieldsFrom: <A>(
           api = $recur1;
           continue;
         }
-        if ($loopMatch._tag === "RowVar") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "RowVar") {
           return _tuple(acc, true);
         }
         return _tuple(acc, false);
@@ -1654,10 +1679,10 @@ const extraParamTs: <A>(t: Ty, api: { tsType: (a: Ty) => string } & A) => string
   2,
   <A>(t: Ty, api: { tsType: (a: Ty) => string } & A) => {
     const $match = t;
-    if ($match._tag === "TyVar") {
+    if (typeof $match === "object" && $match._tag === "TyVar") {
       return "unknown";
     }
-    if ($match._tag === "TyCon" && $match.name === "VNode") {
+    if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "VNode") {
       return vnodeTs(api);
     }
     return api.tsType(t);
@@ -1677,7 +1702,7 @@ const extraParamsFrom: <A>(
     while (true) {
       {
         const $loopMatch = t;
-        if ($loopMatch._tag === "TyFn") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
           const { from: fromT, to: toT } = $loopMatch;
           const $recur0 = toT;
           const $recur1 = api;
@@ -1731,7 +1756,12 @@ const componentBindingTs: <A>(
     api: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & A,
   ) => {
     const $match = t;
-    if ($match._tag === "TyCon" && $match.name === "VNode" && $match.args.length === 0) {
+    if (
+      typeof $match === "object" &&
+      $match._tag === "TyCon" &&
+      $match.name === "VNode" &&
+      $match.args.length === 0
+    ) {
       return Some(vnodeTs(api)) as Option<string>;
     }
     return isComponentType(t) || isJsxComponentLambda(value)
@@ -1746,12 +1776,17 @@ const componentBindingTs: <A>(
 const jsxShape: (e: Expr) => Option<JsxShape> = (e: Expr) => {
   const $match = e;
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "h" &&
     $match.args.length === 3 &&
+    typeof $match.args[1] === "object" &&
     $match.args[1]._tag === "ERecord" &&
+    typeof $match.args[2] === "object" &&
     $match.args[2]._tag === "EArr" &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "jsx"
   ) {
@@ -1777,7 +1812,7 @@ const jsxShape: (e: Expr) => Option<JsxShape> = (e: Expr) => {
 };
 const isFragment: (tag: Expr) => boolean = (tag: Expr) => {
   const $match = tag;
-  if ($match._tag === "EStr" && $match.value === "Fragment") {
+  if (typeof $match === "object" && $match._tag === "EStr" && $match.value === "Fragment") {
     return true;
   }
   return false;
@@ -1802,13 +1837,13 @@ const jsxHoleD = (open: string, e: Expr, api: FormatApi): Doc =>
  */
 const jsxAttrD = (name: string, value: Expr, api: FormatApi): Doc => {
   const $match = value;
-  if ($match._tag === "EBool" && $match.value === true) {
+  if (typeof $match === "object" && $match._tag === "EBool" && $match.value === true) {
     const { span: sp } = $match;
     return api.sourceText(sp.start, sp.end) === name
       ? txt(name)
       : jsxHoleD(`${name}={`, value, api);
   }
-  if ($match._tag === "EStr") {
+  if (typeof $match === "object" && $match._tag === "EStr") {
     const { value: v } = $match;
     return txt(`${name}=${api.strLit(v)}`);
   }
@@ -1940,13 +1975,18 @@ const jsxChildD = (child: SeqElem, api: FormatApi): JsxChild => {
  */
 const jsxBreakD = (before: Edge, after: Edge): Doc => {
   const $match = _tuple(before, after);
-  if ($match[0]._tag === "Blank") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "Blank") {
     return txt("");
   }
-  if ($match[1]._tag === "Blank") {
+  if (typeof $match[1] === "object" && $match[1]._tag === "Blank") {
     return txt("");
   }
-  if ($match[0]._tag === "Open" && $match[1]._tag === "Open") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Open" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Open"
+  ) {
     return softline;
   }
   return softWrap;

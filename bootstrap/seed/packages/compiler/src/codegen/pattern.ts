@@ -9,6 +9,7 @@ import {
   _Array_append,
   _Array_concat,
   _Array_every,
+  _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_prepend,
@@ -16,10 +17,13 @@ import {
   _Map_get,
   _Map_getOr,
   _Map_has,
+  _Map_keys,
   _Option_flatMap,
   _Option_isSome,
   _Option_mapOr,
   _Option_unwrapOr,
+  _Set_fromArray,
+  _Set_toArray,
   _Str_contains,
   _Str_join,
   _Str_startsWith,
@@ -37,7 +41,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { jsStringLit, litValue } from "./literals";
-import { tagOf, ctorKeyOf } from "../ast/ctors";
+import { ctorKeyOf, isTagEntry, tagOf } from "../ast/ctors";
 import { patSpan, spanKey } from "../ast/spans";
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
@@ -168,16 +172,33 @@ const precordEntries = (
 };
 const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
-  if ($match._tag === "PAs" && $match.pat._tag === "PBind") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PAs" &&
+    typeof $match.pat === "object" &&
+    $match.pat._tag === "PBind"
+  ) {
     return true;
   }
-  if ($match._tag === "PAs" && $match.pat._tag === "PWild") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PAs" &&
+    typeof $match.pat === "object" &&
+    $match.pat._tag === "PWild"
+  ) {
     return false;
   }
-  if ($match._tag === "PAs") {
+  if (typeof $match === "object" && $match._tag === "PAs") {
     return true;
   }
-  if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PArr" &&
+    typeof $match.rest === "object" &&
+    $match.rest._tag === "Some" &&
+    typeof $match.rest.value === "object" &&
+    $match.rest.value._tag === "PBind"
+  ) {
     const { elems } = $match as Extract<Pattern, { _tag: "PArr" }> & {
       rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
         value: Extract<
@@ -228,7 +249,14 @@ const elemsSlot = (ctorKeys: Map<string, string[]>, elems: Pattern[]): string =>
 };
 const restReads = (ctorKeys: Map<string, string[]>, p: Pattern): Option<string[]> => {
   const $match = p;
-  if ($match._tag === "PArr" && $match.rest._tag === "Some" && $match.rest.value._tag === "PBind") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PArr" &&
+    typeof $match.rest === "object" &&
+    $match.rest._tag === "Some" &&
+    typeof $match.rest.value === "object" &&
+    $match.rest.value._tag === "PBind"
+  ) {
     const {
       elems,
       rest: {
@@ -345,7 +373,7 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
     case "PArr": {
       const { elems, rest } = $match;
       const $match$ = _tuple(rest, restReads(ctorKeys, p));
-      if ($match$[1]._tag === "Some") {
+      if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
         const [, { value: reads }] = $match$ as [
           [Option<Pattern>, Option<string[]>][0],
           Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
@@ -353,8 +381,11 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
         return readsSlot(arrTemp(ctorKeys), reads);
       }
       if (
+        typeof $match$[0] === "object" &&
         $match$[0]._tag === "Some" &&
+        typeof $match$[0].value === "object" &&
         $match$[0].value._tag === "PBind" &&
+        typeof $match$[1] === "object" &&
         $match$[1]._tag === "None"
       ) {
         const [
@@ -416,6 +447,8 @@ export const readsUnion: _Curry<[ctorKeys: Map<string, string[]>, p: Pattern], b
 );
 const isObjectKind: (k: string) => boolean = (k: string) =>
   k === "object" || k === "array" || isTupleKind(k) || isRecordKind(k);
+const objectCount: (kinds: string[]) => number = (kinds: string[]) =>
+  length(filter((k: string) => k === "object", kinds));
 const isTupleKind: (k: string) => boolean = (k: string) => _Str_startsWith("tuple ", k);
 const isRecordKind: (k: string) => boolean = (k: string) => _Str_startsWith("record ", k);
 const seqTests: <A>(kinds: A[], own: A, path: string) => string[] = _curry(
@@ -423,8 +456,36 @@ const seqTests: <A>(kinds: A[], own: A, path: string) => string[] = _curry(
   <A>(kinds: A[], own: A, path: string) =>
     _Array_every((k: A) => eq(k, own), kinds) ? ([] as string[]) : [`Array.isArray(${path})`],
 );
-const objectTests = (kinds: string[], path: string): string[] =>
-  _Array_every(isObjectKind, kinds) ? ([] as string[]) : [`typeof ${path} === "object"`];
+const objectTests = (kinds: string[], others: number, path: string): string[] =>
+  _Array_every(isObjectKind, kinds) && others === 0
+    ? ([] as string[])
+    : [`typeof ${path} === "object"`];
+const tagKeys: (ctorKeys: Map<string, string[]>) => string[] = (ctorKeys: Map<string, string[]>) =>
+  _Set_toArray(
+    _Set_fromArray(
+      _Array_prepend(
+        "_tag",
+        _Array_flatMap(
+          (k: string) =>
+            _Option_mapOr(
+              [] as string[],
+              (key: string) => [key],
+              _Array_head(_Map_getOr([] as string[], k, ctorKeys)),
+            ),
+          filter(isTagEntry, _Map_keys(ctorKeys)),
+        ),
+      ),
+    ),
+  );
+const noTagTests = (ctorKeys: Map<string, string[]>, kinds: string[], path: string): string[] =>
+  map(
+    (key: string) => `!(${jsStringLit(key)} in ${path})`,
+    filter(
+      (key: string) =>
+        !_Array_some((k: string) => isRecordKind(k) && _Str_contains(` ${key} `, k), kinds),
+      tagKeys(ctorKeys),
+    ),
+  );
 const labelTests = (kinds: string[], fields: PatField[], path: string): string[] => {
   const records: string[] = filter(isRecordKind, kinds);
   return map(
@@ -470,7 +531,7 @@ const memberTests = (ctorKeys: Map<string, string[]>, p: Pattern, path: string):
       const kinds: string[] = kindsAt(sp);
       const [key, ,] = tagOf(ctorKeys, ctorKeyOf(ctor, ns));
       return concat(
-        objectTests(kinds, path),
+        objectTests(kinds, objectCount(kinds) - 1, path),
         length(filter(isObjectKind, kinds)) > 1
           ? [`${jsStringLit(key)} in ${path}`]
           : ([] as string[]),
@@ -482,14 +543,12 @@ const memberTests = (ctorKeys: Map<string, string[]>, p: Pattern, path: string):
       return concat(
         concat(
           concat(
-            objectTests(kinds, path),
+            objectTests(kinds, objectCount(kinds), path),
             _Array_some((k: string) => k === "array" || isTupleKind(k), kinds)
               ? [`!Array.isArray(${path})`]
               : ([] as string[]),
           ),
-          _Array_some((k: string) => k === "object", kinds)
-            ? [`!("_tag" in ${path})`]
-            : ([] as string[]),
+          objectCount(kinds) > 0 ? noTagTests(ctorKeys, kinds, path) : ([] as string[]),
         ),
         labelTests(kinds, fields, path),
       );
@@ -971,6 +1030,37 @@ const arrRefines = (
     }
   }
 };
+const memberOf = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
+  const $match = p;
+  {
+    if (!readsUnion$(ctorKeys, p)) {
+      return base;
+    }
+  }
+  if (typeof $match === "object" && $match._tag === "PRecord") {
+    const { fields, span: sp } = $match;
+    const kinds: string[] = _Map_getOr([] as string[], placeKey(sp), ctorKeys);
+    const labels: string[] = map((f: PatField) => {
+      const isOptional: boolean = _Array_some(
+        (k: string) => _Str_contains(` ${f.label}? `, k),
+        kinds,
+      );
+      return `${jsStringLit(f.label)}${isOptional ? "?" : ""}: unknown`;
+    }, fields);
+    return `Extract<${base}, { ${_Str_join("; ", labels)} }>`;
+  }
+  if (typeof $match === "object" && $match._tag === "PTuple") {
+    const { elems } = $match;
+    return `Extract<${base}, [${_Str_join(
+      ", ",
+      map((_: Pattern) => "unknown", elems),
+    )}]>`;
+  }
+  if (typeof $match === "object" && $match._tag === "PArr") {
+    return `Extract<${base}, unknown[]>`;
+  }
+  return base;
+};
 const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
   const $match = p;
   switch ($match._tag) {
@@ -989,26 +1079,29 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
     }
     case "PRecord": {
       const { fields } = $match;
-      const refines: string[] = recordRefines(ctorKeys, fields, base, 0);
-      return length(refines) === 0 ? base : `${base} & { ${_Str_join("; ", refines)} }`;
+      const at: string = memberOf(ctorKeys, p, base);
+      const refines: string[] = recordRefines(ctorKeys, fields, at, 0);
+      return length(refines) === 0 ? at : `${at} & { ${_Str_join("; ", refines)} }`;
     }
     case "PTuple": {
       const { elems } = $match;
-      return !tupleRefines(ctorKeys, elems, base, 0)
-        ? base
-        : `[${_Str_join(", ", tupleTargets(ctorKeys, elems, base, 0))}]`;
+      const at: string = memberOf(ctorKeys, p, base);
+      return !tupleRefines(ctorKeys, elems, at, 0)
+        ? at
+        : `[${_Str_join(", ", tupleTargets(ctorKeys, elems, at, 0))}]`;
     }
     case "PArr": {
       const { elems, rest: restOpt } = $match;
-      const elemBase: string = `(${base})[number]`;
+      const at: string = memberOf(ctorKeys, p, base);
+      const elemBase: string = `(${at})[number]`;
       if (!arrRefines(ctorKeys, elems, elemBase, 0)) {
-        return base;
+        return at;
       } else {
         const heads: string = _Str_join(", ", arrTargets(ctorKeys, elems, elemBase, 0));
         const $match$ = restOpt;
         switch ($match$._tag) {
           case "Some": {
-            return `[${heads}, ...${base}]`;
+            return `[${heads}, ...${at}]`;
           }
           case "None": {
             return `[${heads}]`;

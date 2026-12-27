@@ -43,23 +43,23 @@ import * as Ast from "./ast";
 import { primTypeNames } from "./ctors";
 const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) => {
   const $match = origin;
-  if ($match._tag === "Some" && $match.value === "op") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "op") {
     return true;
   }
-  if ($match._tag === "Some" && $match.value === "swizzle") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "swizzle") {
     return true;
   }
-  if ($match._tag === "Some" && $match.value === "update") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "update") {
     return true;
   }
-  if ($match._tag === "Some" && $match.value === "glsl") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "glsl") {
     return true;
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: o } = $match;
     return _Str_startsWith("op ", o);
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return false;
   }
   throw new Error("non-exhaustive match");
@@ -137,11 +137,11 @@ export const labelOf: (p: LamParam) => Option<[string, boolean, Option<Expr>]> =
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPLabeled") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
         const { name, optional, defaultValue: dflt } = $loopMatch;
         return Some(_tuple(name, optional, dflt)) as Option<[string, boolean, Option<Expr>]>;
       }
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
@@ -157,24 +157,24 @@ export const annotOf: (p: LamParam) => Option<TypeExpr> = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if ($loopMatch._tag === "LPName") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
         const { annot } = $loopMatch;
         return annot;
       }
-      if ($loopMatch._tag === "LPRecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
         const { annot } = $loopMatch;
         return annot;
       }
-      if ($loopMatch._tag === "LPTuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
         const { annot } = $loopMatch;
         return annot;
       }
-      if ($loopMatch._tag === "LPLabeled") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
         const { annot } = $loopMatch;
         return annot;
       }
@@ -188,7 +188,12 @@ export const annotOf: (p: LamParam) => Option<TypeExpr> = (p: LamParam) => {
 export const paramDefaults: (params: LamParam[]) => Expr[] = (params: LamParam[]) =>
   _Array_flatMap((p: LamParam) => {
     const $match = labelOf(p);
-    if ($match._tag === "Some" && $match.value[2]._tag === "Some") {
+    if (
+      typeof $match === "object" &&
+      $match._tag === "Some" &&
+      typeof $match.value[2] === "object" &&
+      $match.value[2]._tag === "Some"
+    ) {
       const {
         value: [, , { value: d }],
       } = $match as Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }> & {
@@ -207,7 +212,12 @@ export const paramDefaults: (params: LamParam[]) => Expr[] = (params: LamParam[]
   }, params);
 const mapDefault = (p: LamParam, f: (a: Expr) => Expr): LamParam => {
   const $match = p;
-  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "LPLabeled" &&
+    typeof $match.defaultValue === "object" &&
+    $match.defaultValue._tag === "Some"
+  ) {
     const {
       name,
       annot,
@@ -221,7 +231,7 @@ const mapDefault = (p: LamParam, f: (a: Expr) => Expr): LamParam => {
     };
     return Ast.LPLabeled(name, annot, optional, Some(f(d)) as Option<Expr>);
   }
-  if ($match._tag === "LPSpanned") {
+  if (typeof $match === "object" && $match._tag === "LPSpanned") {
     const { param: inner, nameSpans: sps } = $match;
     return Ast.LPSpanned(mapDefault(inner, f), sps);
   }
@@ -347,7 +357,7 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
  */
 export const unblocked: (e: Expr) => Expr = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "EDo" && $match.exprs.length === 1) {
+  if (typeof $match === "object" && $match._tag === "EDo" && $match.exprs.length === 1) {
     const {
       exprs: [only],
     } = $match as Extract<Expr, { _tag: "EDo" }>;
@@ -512,7 +522,12 @@ const refillEach: <A, B, C>(items: A[], xs: B[], put: (a: A, b: B) => C) => C[] 
     _Array_flatMap(
       (i: number) => {
         const $match = _tuple(_Array_get(i, items), _Array_get(i, xs));
-        if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+        if (
+          typeof $match[0] === "object" &&
+          $match[0]._tag === "Some" &&
+          typeof $match[1] === "object" &&
+          $match[1]._tag === "Some"
+        ) {
           const [{ value: it }, { value: x }] = $match as [
             Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
             Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
@@ -639,14 +654,22 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
             (a: MatchArm) => (_Option_isSome(a.guard) ? 2 : 1),
             _curry(2, (a: MatchArm, own: Expr[]) => {
               const $match$$ = _tuple(a.guard, own);
-              if ($match$$[0]._tag === "Some" && $match$$[1].length >= 2) {
+              if (
+                typeof $match$$[0] === "object" &&
+                $match$$[0]._tag === "Some" &&
+                $match$$[1].length >= 2
+              ) {
                 const [, [guard, body]] = $match$$ as [
                   Extract<[Option<Expr>, Expr[]][0], { _tag: "Some" }>,
                   [Option<Expr>, Expr[]][1],
                 ];
                 return { ...a, guard: Some(guard) as Option<Expr>, body: body };
               }
-              if ($match$$[0]._tag === "None" && $match$$[1].length >= 1) {
+              if (
+                typeof $match$$[0] === "object" &&
+                $match$$[0]._tag === "None" &&
+                $match$$[1].length >= 1
+              ) {
                 const [, [body]] = $match$$ as [
                   Extract<[Option<Expr>, Expr[]][0], { _tag: "None" }>,
                   [Option<Expr>, Expr[]][1],
@@ -724,7 +747,12 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
         _Array_flatMap(
           (i: number) => {
             const $match$ = _tuple(_Array_get(2 * i, xs), _Array_get(2 * i + 1, xs));
-            if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+            if (
+              typeof $match$[0] === "object" &&
+              $match$[0]._tag === "Some" &&
+              typeof $match$[1] === "object" &&
+              $match$[1]._tag === "Some"
+            ) {
               const [{ value: key }, { value }] = $match$ as [
                 Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
                 Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
@@ -747,7 +775,11 @@ const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
           (p: InterpPart) => length(interpExprs([p])),
           _curry(2, (p: InterpPart, own: Expr[]) => {
             const $match$ = _tuple(p, own);
-            if ($match$[0]._tag === "IPExpr" && $match$[1].length >= 1) {
+            if (
+              typeof $match$[0] === "object" &&
+              $match$[0]._tag === "IPExpr" &&
+              $match$[1].length >= 1
+            ) {
               const [, [x]] = $match$ as [
                 Extract<[InterpPart, Expr[]][0], { _tag: "IPExpr" }>,
                 [InterpPart, Expr[]][1],

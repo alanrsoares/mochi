@@ -75,11 +75,16 @@ import {
 import { declHelpers } from "./decls";
 const isOptionLabel: (lab: LamParam) => boolean = (lab: LamParam) => {
   const $match = lab;
-  if ($match._tag === "LPSpanned") {
+  if (typeof $match === "object" && $match._tag === "LPSpanned") {
     const { param: inner } = $match;
     return isOptionLabel(inner);
   }
-  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "LPLabeled" &&
+    typeof $match.defaultValue === "object" &&
+    $match.defaultValue._tag === "None"
+  ) {
     const { optional } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
       defaultValue: Extract<
         Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
@@ -100,13 +105,13 @@ const withHelper: <A, B>(helper: Option<[A, B]>, acc: Set<B>) => Set<B> = _curry
   2,
   <A, B>(helper: Option<[A, B]>, acc: Set<B>) => {
     const $match = helper;
-    if ($match._tag === "Some") {
+    if (typeof $match === "object" && $match._tag === "Some") {
       const {
         value: [, ref],
       } = $match as Extract<Option<[A, B]>, { _tag: "Some" }>;
       return _Set_add(ref, acc);
     }
-    if ($match._tag === "None") {
+    if (typeof $match === "object" && $match._tag === "None") {
       return acc;
     }
     throw new Error("non-exhaustive match");
@@ -143,7 +148,7 @@ const tailRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
  */
 const stmtRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = unblocked(e);
-  if ($match._tag === "EMatch") {
+  if (typeof $match === "object" && $match._tag === "EMatch") {
     const { scrutinee, arms } = $match;
     if (_Option_isSome(tailForm(ctx, scrutinee, arms))) {
       return reduce(
@@ -153,11 +158,11 @@ const stmtRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
       );
     }
   }
-  if ($match._tag === "ETernary") {
+  if (typeof $match === "object" && $match._tag === "ETernary") {
     const { cond, thenE, elseE } = $match;
     return stmtRefs(ctx, elseE, stmtRefs(ctx, thenE, exprRefs$(ctx, cond, acc)));
   }
-  if ($match._tag === "ELetIn") {
+  if (typeof $match === "object" && $match._tag === "ELetIn") {
     const { value, body } = $match;
     return stmtRefs(ctx, body, exprRefs$(ctx, value, acc));
   }
@@ -266,14 +271,14 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
             ctx,
             args,
             ((_v) =>
-              _v._tag === "CfHelper"
+              typeof _v === "object" && _v._tag === "CfHelper"
                 ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
-                : _v._tag === "CfRecord"
+                : typeof _v === "object" && _v._tag === "CfRecord"
                   ? (({ _3: fields, _4: [, ref] }) =>
                       someOf((f: EqField) => !f.prim, fields) ? _Set_add(ref, acc) : acc)(
                       _v as Extract<CallForm, { _tag: "CfRecord" }>,
                     )
-                  : _v._tag === "CfPlain"
+                  : typeof _v === "object" && _v._tag === "CfPlain"
                     ? _Option_isSome(origin)
                       ? exprRefs$(ctx, fn, acc)
                       : calleeRefs(ctx, fn, length(args), acc)
@@ -340,24 +345,28 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
       const { scrutinee, arms } = $match;
       const form: MatchForm = matchForm(ctx, scrutinee, arms);
       const acc1: Set<string> = ((_v) =>
-        _v._tag === "MfFused"
+        typeof _v === "object" && _v._tag === "MfFused"
           ? (({ _0: fused }) => exprRefs$(ctx, fused.target, acc))(_v)
-          : _v._tag === "MfBuiltin"
+          : typeof _v === "object" && _v._tag === "MfBuiltin"
             ? (({ _0: plan }) => exprRefs$(ctx, scrutinee, _Set_add(plan.helper, acc)))(_v)
-            : _v._tag === "MfChain"
+            : typeof _v === "object" && _v._tag === "MfChain"
               ? exprRefs$(ctx, scrutinee, _Set_add(matchLib, acc))
               : exprRefs$(ctx, scrutinee, acc))(form);
-      const isList: boolean = ((_v) => (_v._tag === "MfList" ? true : false))(form);
+      const isList: boolean = ((_v) =>
+        typeof _v === "object" && _v._tag === "MfList" ? true : false)(form);
       const bindsList: boolean = someOf((a: MatchArm) => {
         const $match$ = a.pattern;
         if (
+          typeof $match$ === "object" &&
           $match$._tag === "PList" &&
+          typeof $match$.rest === "object" &&
           $match$.rest._tag === "Some" &&
+          typeof $match$.rest.value === "object" &&
           $match$.rest.value._tag === "PBind"
         ) {
           return true;
         }
-        if ($match$._tag === "PBind") {
+        if (typeof $match$ === "object" && $match$._tag === "PBind") {
           return isList;
         }
         return false;
@@ -383,17 +392,17 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     case "EField": {
       const { target, name, optional } = $match;
       const $match$ = fieldForm(ctx, target, name);
-      if ($match$._tag === "FfEmpty") {
+      if (typeof $match$ === "object" && $match$._tag === "FfEmpty") {
         const { _0: ns } = $match$;
         return ns === "List" ? _Set_add("_list", acc) : acc;
       }
-      if ($match$._tag === "FfRuntime") {
+      if (typeof $match$ === "object" && $match$._tag === "FfRuntime") {
         const {
           _1: [, ref],
         } = $match$ as Extract<FieldForm, { _tag: "FfRuntime" }>;
         return _Set_add(ref, acc);
       }
-      if ($match$._tag === "FfMember") {
+      if (typeof $match$ === "object" && $match$._tag === "FfMember") {
         return exprRefs$(ctx, target, optional ? _Set_add("_opt", acc) : acc);
       }
       throw new Error("non-exhaustive match");
@@ -494,11 +503,11 @@ const boundNamesFrom = (
           const $recur1 = stmts;
           const $recur2 = i + 1;
           const $recur3 = ((_v) =>
-            _v._tag === "SLet"
+            typeof _v === "object" && _v._tag === "SLet"
               ? (({ name }) => _Set_add(name, acc))(_v)
-              : _v._tag === "SExtern"
+              : typeof _v === "object" && _v._tag === "SExtern"
                 ? (({ name }) => _Set_add(name, acc))(_v)
-                : _v._tag === "SType"
+                : typeof _v === "object" && _v._tag === "SType"
                   ? (({ ctors, exported }) =>
                       _Set_union(
                         acc,
@@ -509,14 +518,14 @@ const boundNamesFrom = (
                           ),
                         ),
                       ))(_v)
-                  : _v._tag === "SImport"
+                  : typeof _v === "object" && _v._tag === "SImport"
                     ? (({ names }) =>
                         _Set_union(acc, _Set_fromArray(map((n: Name) => n.name, names))))(_v)
-                    : _v._tag === "SImportNs"
+                    : typeof _v === "object" && _v._tag === "SImportNs"
                       ? (({ alias }) => _Set_add(alias.name, acc))(_v)
-                      : _v._tag === "SError"
+                      : typeof _v === "object" && _v._tag === "SError"
                         ? acc
-                        : _v._tag === "SExpr"
+                        : typeof _v === "object" && _v._tag === "SExpr"
                           ? acc
                           : (() => {
                               throw new Error("non-exhaustive match");
@@ -569,7 +578,12 @@ const moduleRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
   reduce(
     _curry(2, (acc: Set<string>, s: Stmt) => {
       const $match = s;
-      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+      if (
+        typeof $match === "object" &&
+        $match._tag === "SLet" &&
+        typeof $match.value === "object" &&
+        $match.value._tag === "ELambda"
+      ) {
         const {
           name,
           value: { params, body },
@@ -581,11 +595,11 @@ const moduleRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
           return tailRefs(ctx, cbody, acc);
         }
       }
-      if ($match._tag === "SLet") {
+      if (typeof $match === "object" && $match._tag === "SLet") {
         const { value } = $match;
         return exprRefs$(ctx, value, acc);
       }
-      if ($match._tag === "SExpr") {
+      if (typeof $match === "object" && $match._tag === "SExpr") {
         const { value } = $match;
         return exprRefs$(ctx, value, acc);
       }

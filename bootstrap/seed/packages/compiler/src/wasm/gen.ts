@@ -200,7 +200,12 @@ export const both: <A, B, C, D>(
   3,
   <A, B, C, D>(ra: Result<A, B[]>, rb: Result<C, B[]>, build: (a: A, b: C) => D) => {
     const $match = _tuple(ra, rb);
-    if ($match[0]._tag === "Ok" && $match[1]._tag === "Ok") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "Ok" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "Ok"
+    ) {
       const [{ value: a }, { value: b }] = $match as [
         Extract<[Result<A, B[]>, Result<C, B[]>][0], { _tag: "Ok" }>,
         Extract<[Result<A, B[]>, Result<C, B[]>][1], { _tag: "Ok" }>,
@@ -248,37 +253,37 @@ const genSeq = (ctx: WasmCtx, es: Expr[], extra0: WasmRep[]): Result<WasmSeq, Ho
 };
 const binOp = (name: string, rep: WasmRep): Option<[number, WasmRep]> => {
   const $match = _tuple(name, rep);
-  if ($match[0] === "add" && $match[1]._tag === "RF64") {
+  if ($match[0] === "add" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(160, RF64 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "sub" && $match[1]._tag === "RF64") {
+  if ($match[0] === "sub" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(161, RF64 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "mul" && $match[1]._tag === "RF64") {
+  if ($match[0] === "mul" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(162, RF64 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "div" && $match[1]._tag === "RF64") {
+  if ($match[0] === "div" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(163, RF64 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "lt" && $match[1]._tag === "RF64") {
+  if ($match[0] === "lt" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(99, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "gt" && $match[1]._tag === "RF64") {
+  if ($match[0] === "gt" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(100, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "lte" && $match[1]._tag === "RF64") {
+  if ($match[0] === "lte" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(101, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "gte" && $match[1]._tag === "RF64") {
+  if ($match[0] === "gte" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(102, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "eq" && $match[1]._tag === "RF64") {
+  if ($match[0] === "eq" && typeof $match[1] === "object" && $match[1]._tag === "RF64") {
     return Some(_tuple(97, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "eq" && $match[1]._tag === "RI32") {
+  if ($match[0] === "eq" && typeof $match[1] === "object" && $match[1]._tag === "RI32") {
     return Some(_tuple(70, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
-  if ($match[0] === "eq" && $match[1]._tag === "RUnit") {
+  if ($match[0] === "eq" && typeof $match[1] === "object" && $match[1]._tag === "RUnit") {
     return Some(_tuple(70, RI32 as WasmRep)) as Option<[number, WasmRep]>;
   }
   return None as Option<[number, WasmRep]>;
@@ -308,7 +313,14 @@ const wrapColl = (
       _Array_get(j, s.reps),
     );
   const $match = _tuple(_Map_get(a.idx, ctx.names), nameAt(3), nameAt(4));
-  if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Some" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some" &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [{ value: k }, { value: h }, { value: g }] = $match as [
       Extract<[Option<string>, Option<string>, Option<string>][0], { _tag: "Some" }>,
       Extract<[Option<string>, Option<string>, Option<string>][1], { _tag: "Some" }>,
@@ -349,7 +361,12 @@ const unwrapColl = (
     case "Some": {
       const { value: r } = $match;
       const $match$ = _Array_head(r.fields);
-      if ($match$._tag === "Some" && $match$.value._tag === "RRef") {
+      if (
+        typeof $match$ === "object" &&
+        $match$._tag === "Some" &&
+        typeof $match$.value === "object" &&
+        $match$.value._tag === "RRef"
+      ) {
         const {
           value: { base: ai },
         } = $match$ as Extract<Option<WasmRep>, { _tag: "Some" }> & {
@@ -560,8 +577,11 @@ const genArr = (
         _curry(2, (acc: Result<Expr[], Expr>[], el: SeqElem) => {
           const $match$ = _tuple(el, _Array_get(length(acc) - 1, acc));
           if (
+            typeof $match$[0] === "object" &&
             $match$[0]._tag === "SEExpr" &&
+            typeof $match$[1] === "object" &&
             $match$[1]._tag === "Some" &&
+            typeof $match$[1].value === "object" &&
             $match$[1].value._tag === "Ok"
           ) {
             const [
@@ -584,14 +604,14 @@ const genArr = (
               ]);
             }
           }
-          if ($match$[0]._tag === "SEExpr") {
+          if (typeof $match$[0] === "object" && $match$[0]._tag === "SEExpr") {
             const [{ expr: x }] = $match$ as [
               Extract<[SeqElem, Option<Result<Expr[], Expr>>][0], { _tag: "SEExpr" }>,
               [SeqElem, Option<Result<Expr[], Expr>>][1],
             ];
             return concat(acc, [Ok([x]) as Result<Expr[], Expr>]);
           }
-          if ($match$[0]._tag === "SESpread") {
+          if (typeof $match$[0] === "object" && $match$[0]._tag === "SESpread") {
             const [{ expr: x }] = $match$ as [
               Extract<[SeqElem, Option<Result<Expr[], Expr>>][0], { _tag: "SESpread" }>,
               [SeqElem, Option<Result<Expr[], Expr>>][1],
@@ -662,7 +682,7 @@ const genArr = (
           HookErr[]
         >;
       }
-      if ($match$.length === 1 && $match$[0]._tag === "Err") {
+      if ($match$.length === 1 && typeof $match$[0] === "object" && $match$[0]._tag === "Err") {
         const [{ error: x }] = $match$ as [
           Extract<Result<Expr[], Expr>[][number], { _tag: "Err" }>,
         ];
@@ -733,7 +753,12 @@ const genIntrinsic = (
       extra: s.extra,
     }) as Result<WasmGen, HookErr[]>;
   }
-  if ($match[0] === "__wasm_at" && $match[1].length === 2 && $match[2]._tag === "Some") {
+  if (
+    $match[0] === "__wasm_at" &&
+    $match[1].length === 2 &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [, [xs, i], { value: a }] = $match as [
       [string, number[][], Option<WasmArr>][0],
       [string, number[][], Option<WasmArr>][1],
@@ -745,7 +770,12 @@ const genIntrinsic = (
       extra: s.extra,
     }) as Result<WasmGen, HookErr[]>;
   }
-  if ($match[0] === "__wasm_setOf" && $match[1].length === 5 && $match[2]._tag === "Some") {
+  if (
+    $match[0] === "__wasm_setOf" &&
+    $match[1].length === 5 &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [, [xs, n, f, ix, log], { value: a }] = $match as [
       [string, number[][], Option<WasmArr>][0],
       [string, number[][], Option<WasmArr>][1],
@@ -753,7 +783,12 @@ const genIntrinsic = (
     ];
     return wrapColl(ctx, setLabel, a, concat(concat(concat(concat(xs, n), f), ix), log), s, sp);
   }
-  if ($match[0] === "__wasm_mapOf" && $match[1].length === 5 && $match[2]._tag === "Some") {
+  if (
+    $match[0] === "__wasm_mapOf" &&
+    $match[1].length === 5 &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [, [xs, n, f, ix, log], { value: a }] = $match as [
       [string, number[][], Option<WasmArr>][0],
       [string, number[][], Option<WasmArr>][1],
@@ -812,15 +847,23 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_hash" && $match[1].length === 1) {
     const [, [x]] = $match;
     const $match$ = _Array_head(s.reps);
-    if ($match$._tag === "Some" && $match$.value._tag === "RStr") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      typeof $match$.value === "object" &&
+      $match$.value._tag === "RStr"
+    ) {
       const $match$$ = _tuple(
         _Map_get("length", ctx.imports),
         _Map_get("charCodeAt", ctx.imports),
         _Map_get("test", ctx.imports),
       );
       if (
+        typeof $match$$[0] === "object" &&
         $match$$[0]._tag === "Some" &&
+        typeof $match$$[1] === "object" &&
         $match$$[1]._tag === "Some" &&
+        typeof $match$$[2] === "object" &&
         $match$$[2]._tag === "Some"
       ) {
         const [{ value: len }, { value: code }, { value: isStr }] = $match$$ as [
@@ -842,7 +885,12 @@ const genIntrinsic = (
         HookErr[]
       >;
     }
-    if ($match$._tag === "Some" && $match$.value._tag === "RRef") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      typeof $match$.value === "object" &&
+      $match$.value._tag === "RRef"
+    ) {
       const {
         value: { base: i },
       } = $match$ as Extract<Option<WasmRep>, { _tag: "Some" }> & {
@@ -858,20 +906,32 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_hashes" && $match[1].length === 1) {
     const [, [x]] = $match;
     const hashes: number = ((_v) =>
-      _v._tag === "Some" && _v.value._tag === "RF64"
+      typeof _v === "object" &&
+      _v._tag === "Some" &&
+      typeof _v.value === "object" &&
+      _v.value._tag === "RF64"
         ? 1
-        : _v._tag === "Some" && _v.value._tag === "RI32"
+        : typeof _v === "object" &&
+            _v._tag === "Some" &&
+            typeof _v.value === "object" &&
+            _v.value._tag === "RI32"
           ? 1
-          : _v._tag === "Some" && _v.value._tag === "RStr"
+          : typeof _v === "object" &&
+              _v._tag === "Some" &&
+              typeof _v.value === "object" &&
+              _v.value._tag === "RStr"
             ? 1
-            : _v._tag === "Some" && _v.value._tag === "RRef"
+            : typeof _v === "object" &&
+                _v._tag === "Some" &&
+                typeof _v.value === "object" &&
+                _v.value._tag === "RRef"
               ? (({ value: { base: i } }) =>
                   ((_v) =>
-                    _v._tag === "EqRecord"
+                    typeof _v === "object" && _v._tag === "EqRecord"
                       ? 1
-                      : _v._tag === "EqVariant"
+                      : typeof _v === "object" && _v._tag === "EqVariant"
                         ? 1
-                        : _v._tag === "EqArray"
+                        : typeof _v === "object" && _v._tag === "EqArray"
                           ? 1
                           : 0)(eqShape(ctx, i)))(
                   _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
@@ -899,7 +959,7 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_toJs" && $match[1].length === 1) {
     const [, [x]] = $match;
     const $match$ = s.reps;
-    if ($match$.length === 1 && $match$[0]._tag === "RRef") {
+    if ($match$.length === 1 && typeof $match$[0] === "object" && $match$[0]._tag === "RRef") {
       const [{ base: i }] = $match$ as [Extract<WasmRep[][number], { _tag: "RRef" }>];
       if (_Map_has(i, ctx.tojs)) {
         return Ok({
@@ -914,7 +974,7 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_fromJs" && $match[1].length === 1) {
     const [, [x]] = $match;
     const $match$ = repAt(ctx, sp);
-    if ($match$._tag === "RRef") {
+    if (typeof $match$ === "object" && $match$._tag === "RRef") {
       const { base: i } = $match$;
       if (_Map_has(i, ctx.froms)) {
         return Ok({
@@ -929,7 +989,13 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_jsTask" && $match[1].length === 1) {
     const [, [c]] = $match;
     const $match$ = _tuple(s.reps, _Map_get("task", ctx.imports));
-    if ($match$[0].length === 1 && $match$[0][0]._tag === "RRef" && $match$[1]._tag === "Some") {
+    if (
+      $match$[0].length === 1 &&
+      typeof $match$[0][0] === "object" &&
+      $match$[0][0]._tag === "RRef" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "Some"
+    ) {
       const [[{ base: i }], { value: imp }] = $match$ as [
         [Extract<[WasmRep[], Option<number>][0][number], { _tag: "RRef" }>],
         Extract<[WasmRep[], Option<number>][1], { _tag: "Some" }>,
@@ -995,14 +1061,26 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_lt" && $match[1].length === 2) {
     const [, [a, b]] = $match;
     const $match$ = s.reps;
-    if ($match$.length === 2 && $match$[0]._tag === "RF64" && $match$[1]._tag === "RF64") {
+    if (
+      $match$.length === 2 &&
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "RF64" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "RF64"
+    ) {
       return Ok({
         code: concat(concat(a, b), [99]),
         rep: RI32 as WasmRep,
         extra: s.extra,
       }) as Result<WasmGen, HookErr[]>;
     }
-    if ($match$.length === 2 && $match$[0]._tag === "RStr" && $match$[1]._tag === "RStr") {
+    if (
+      $match$.length === 2 &&
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "RStr" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "RStr"
+    ) {
       return strCall(
         ctx,
         _Map_has("compareAny", ctx.imports) ? "compareAny" : "compare",
@@ -1013,21 +1091,39 @@ const genIntrinsic = (
         sp,
       );
     }
-    if ($match$.length === 2 && $match$[0]._tag === "RUnit" && $match$[1]._tag === "RUnit") {
+    if (
+      $match$.length === 2 &&
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "RUnit" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "RUnit"
+    ) {
       return Ok({
         code: concat(concat(a, b), [73]),
         rep: RI32 as WasmRep,
         extra: s.extra,
       }) as Result<WasmGen, HookErr[]>;
     }
-    if ($match$.length === 2 && $match$[0]._tag === "RI32" && $match$[1]._tag === "RI32") {
+    if (
+      $match$.length === 2 &&
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "RI32" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "RI32"
+    ) {
       return Ok({
         code: concat(concat(a, b), [73]),
         rep: RI32 as WasmRep,
         extra: s.extra,
       }) as Result<WasmGen, HookErr[]>;
     }
-    if ($match$.length === 2 && $match$[0]._tag === "RRef" && $match$[1]._tag === "RRef") {
+    if (
+      $match$.length === 2 &&
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "RRef" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "RRef"
+    ) {
       const [{ base: i }] = $match$ as [
         Extract<WasmRep[][number], { _tag: "RRef" }>,
         Extract<WasmRep[][number], { _tag: "RRef" }>,
@@ -1051,14 +1147,14 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_eq" && $match[1].length === 2) {
     const [, [a, b]] = $match;
     const $match$ = reduce(join, RNever as WasmRep, s.reps);
-    if ($match$._tag === "RF64") {
+    if (typeof $match$ === "object" && $match$._tag === "RF64") {
       return Ok({
         code: concat(concat(a, b), [97]),
         rep: RI32 as WasmRep,
         extra: s.extra,
       }) as Result<WasmGen, HookErr[]>;
     }
-    if ($match$._tag === "RStr") {
+    if (typeof $match$ === "object" && $match$._tag === "RStr") {
       return strCall(
         ctx,
         _Map_has("eqAny", ctx.imports) ? "eqAny" : "equals",
@@ -1069,7 +1165,7 @@ const genIntrinsic = (
         sp,
       );
     }
-    if ($match$._tag === "RRef") {
+    if (typeof $match$ === "object" && $match$._tag === "RRef") {
       const { base: i } = $match$;
       if (_Map_has(i, ctx.eqs)) {
         return Ok({
@@ -1079,7 +1175,7 @@ const genIntrinsic = (
         }) as Result<WasmGen, HookErr[]>;
       }
     }
-    if ($match$._tag === "RRef") {
+    if (typeof $match$ === "object" && $match$._tag === "RRef") {
       return unsupported(
         "equality on this type (not on functions, or a type that may hold one)",
         sp,
@@ -1093,7 +1189,7 @@ const genIntrinsic = (
   if ($match[0] === "__wasm_keyEq" && $match[1].length === 2) {
     const [, [a, b]] = $match;
     const $match$ = reduce(join, RNever as WasmRep, s.reps);
-    if ($match$._tag === "RF64") {
+    if (typeof $match$ === "object" && $match$._tag === "RF64") {
       const both: number[] = concat(get(slot), get(slot + 1));
       return Ok({
         code: concat(
@@ -1122,7 +1218,7 @@ const genIntrinsic = (
         extra: concat(s.extra, [RF64 as WasmRep, RF64 as WasmRep]),
       }) as Result<WasmGen, HookErr[]>;
     }
-    if ($match$._tag === "RStr") {
+    if (typeof $match$ === "object" && $match$._tag === "RStr") {
       if (_Map_has("sameKey", ctx.imports)) {
         return strCall(ctx, "sameKey", concat(a, b), [] as number[], RI32 as WasmRep, s.extra, sp);
       }
@@ -1160,7 +1256,12 @@ const genIntrinsic = (
       }
     }
   }
-  if ($match[0] === "__wasm_set" && $match[1].length === 3 && $match[2]._tag === "Some") {
+  if (
+    $match[0] === "__wasm_set" &&
+    $match[1].length === 3 &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [, [xs, i, v], { value: a }] = $match as [
       [string, number[][], Option<WasmArr>][0],
       [string, number[][], Option<WasmArr>][1],
@@ -1175,7 +1276,12 @@ const genIntrinsic = (
       extra: concat(s.extra, [RRef(a.idx)]),
     }) as Result<WasmGen, HookErr[]>;
   }
-  if ($match[0] === "__wasm_copy" && $match[1].length === 5 && $match[2]._tag === "Some") {
+  if (
+    $match[0] === "__wasm_copy" &&
+    $match[1].length === 5 &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [, [dst, at, src, from, n], { value: a }] = $match as [
       [string, number[][], Option<WasmArr>][0],
       [string, number[][], Option<WasmArr>][1],
@@ -1282,7 +1388,10 @@ const genericFieldCall = (
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const found: Option<[number, number, WasmRep]> = ((_v) =>
-    _v._tag === "Some" && _v.value._tag === "RRef"
+    typeof _v === "object" &&
+    _v._tag === "Some" &&
+    typeof _v.value === "object" &&
+    _v.value._tag === "RRef"
       ? (({ value: { base: i } }) =>
           _Option_flatMap(
             (rec: WasmRec) =>
@@ -1316,7 +1425,7 @@ const genericFieldCall = (
       }) as Result<WasmGen, HookErr[]>;
     }
   }
-  if ($match[0]._tag === "Some" && $match[1].length === 1) {
+  if (typeof $match[0] === "object" && $match[0]._tag === "Some" && $match[1].length === 1) {
     const [
       {
         value: [i, j, rep],
@@ -1331,7 +1440,7 @@ const genericFieldCall = (
       HookErr[]
     >;
   }
-  if ($match[0]._tag === "Some" && $match[1].length === 2) {
+  if (typeof $match[0] === "object" && $match[0]._tag === "Some" && $match[1].length === 2) {
     const [
       {
         value: [i, j, rep],
@@ -1365,8 +1474,11 @@ const writesFitted: <A>(x: { call: number[]; params: WasmXPos[] } & A, s: WasmSe
       $match[0].length >= 2 &&
       $match[0][0] === 251 &&
       $match[0][1] === 5 &&
+      typeof $match[1] === "object" &&
       $match[1]._tag === "Some" &&
+      typeof $match[1].value === "object" &&
       $match[1].value._tag === "XRep" &&
+      typeof $match[2] === "object" &&
       $match[2]._tag === "Some"
     ) {
       const [
@@ -1396,7 +1508,12 @@ const externCall = (
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const $match = _Map_get(name, ctx.externs);
-  if ($match._tag === "Some" && $match.value.field._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "Some" &&
+    typeof $match.value.field === "object" &&
+    $match.value.field._tag === "Some"
+  ) {
     const {
       value: {
         field: { value: label },
@@ -1414,7 +1531,7 @@ const externCall = (
       return genericFieldCall(ctx, name, label, s0, sp);
     }
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: x } = $match;
     if (writesFitted(x, s0)) {
       return unsupported(
@@ -1423,7 +1540,7 @@ const externCall = (
       ) as Result<WasmGen, HookErr[]>;
     }
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: x } = $match;
     if (length(s0.codes) === length(x.params)) {
       return _Result_flatMap(
@@ -1455,19 +1572,19 @@ const externCall = (
               c: number[],
             ) => {
               const $match$ = r;
-              if ($match$._tag === "RF64") {
+              if (typeof $match$ === "object" && $match$._tag === "RF64") {
                 return host("boxNum", c);
               }
-              if ($match$._tag === "RI32") {
+              if (typeof $match$ === "object" && $match$._tag === "RI32") {
                 return host("boxBool", c);
               }
-              if ($match$._tag === "RUnit") {
+              if (typeof $match$ === "object" && $match$._tag === "RUnit") {
                 return host("unit", concat(c, [26]));
               }
-              if ($match$._tag === "RStr") {
+              if (typeof $match$ === "object" && $match$._tag === "RStr") {
                 return Ok(c) as Result<number[], HookErr[]>;
               }
-              if ($match$._tag === "RRef") {
+              if (typeof $match$ === "object" && $match$._tag === "RRef") {
                 const { base: i } = $match$;
                 if (_Map_has(i, ctx.tojs)) {
                   return Ok(
@@ -1490,35 +1607,35 @@ const externCall = (
                         HookErr[]
                       >,
                     ((_v) =>
-                      _v._tag === "XRep"
+                      typeof _v === "object" && _v._tag === "XRep"
                         ? (({ rep: r }) =>
                             Ok({ code: concat(call, x.back), rep: r }) as Result<
                               { code: number[]; rep: WasmRep },
                               HookErr[]
                             >)(_v)
-                        : _v._tag === "XUnit"
+                        : typeof _v === "object" && _v._tag === "XUnit"
                           ? (Ok({ code: concat(call, [65, 0]), rep: RUnit as WasmRep }) as Result<
                               { code: number[]; rep: WasmRep },
                               HookErr[]
                             >)
-                          : _v._tag === "XAny"
+                          : typeof _v === "object" && _v._tag === "XAny"
                             ? ((_v) =>
-                                _v._tag === "RUnit"
+                                typeof _v === "object" && _v._tag === "RUnit"
                                   ? (Ok({
                                       code: concat(call, [26, 65, 0]),
                                       rep: RUnit as WasmRep,
                                     }) as Result<{ code: number[]; rep: WasmRep }, HookErr[]>)
-                                  : _v._tag === "RF64"
+                                  : typeof _v === "object" && _v._tag === "RF64"
                                     ? _Result_map(
                                         (c: number[]) => ({ code: c, rep: RF64 as WasmRep }),
                                         host("unboxNum", call),
                                       )
-                                    : _v._tag === "RI32"
+                                    : typeof _v === "object" && _v._tag === "RI32"
                                       ? _Result_map(
                                           (c: number[]) => ({ code: c, rep: RI32 as WasmRep }),
                                           host("unboxBool", call),
                                         )
-                                      : _v._tag === "RStr"
+                                      : typeof _v === "object" && _v._tag === "RStr"
                                         ? (Ok({ code: call, rep: RStr as WasmRep }) as Result<
                                             { code: number[]; rep: WasmRep },
                                             HookErr[]
@@ -1538,12 +1655,20 @@ const externCall = (
                 map((jc: [number, number[]]) => {
                   const [j, c] = jc;
                   const $match$ = _tuple(_Array_get(j, x.params), _Array_get(j, s.reps));
-                  if ($match$[0]._tag === "Some" && $match$[0].value._tag === "XUnit") {
+                  if (
+                    typeof $match$[0] === "object" &&
+                    $match$[0]._tag === "Some" &&
+                    typeof $match$[0].value === "object" &&
+                    $match$[0].value._tag === "XUnit"
+                  ) {
                     return Ok(concat(c, [26])) as Result<number[], HookErr[]>;
                   }
                   if (
+                    typeof $match$[0] === "object" &&
                     $match$[0]._tag === "Some" &&
+                    typeof $match$[0].value === "object" &&
                     $match$[0].value._tag === "XAny" &&
+                    typeof $match$[1] === "object" &&
                     $match$[1]._tag === "Some"
                   ) {
                     const [, { value: r }] = $match$ as [
@@ -1599,19 +1724,19 @@ const genJsArr = (
     _Option_map((i: number) => concat([16], uleb(i)), _Map_get(n, ctx.imports));
   const conv: (a: WasmRep, b: number[]) => Option<number[]> = (r: WasmRep, c: number[]) => {
     const $match = r;
-    if ($match._tag === "RF64") {
+    if (typeof $match === "object" && $match._tag === "RF64") {
       return _Option_map((h: number[]) => concat(c, h), host("boxNum"));
     }
-    if ($match._tag === "RI32") {
+    if (typeof $match === "object" && $match._tag === "RI32") {
       return _Option_map((h: number[]) => concat(c, h), host("boxBool"));
     }
-    if ($match._tag === "RUnit") {
+    if (typeof $match === "object" && $match._tag === "RUnit") {
       return _Option_map((h: number[]) => concat(concat(c, [26]), h), host("unit"));
     }
-    if ($match._tag === "RStr") {
+    if (typeof $match === "object" && $match._tag === "RStr") {
       return Some(c) as Option<number[]>;
     }
-    if ($match._tag === "RRef") {
+    if (typeof $match === "object" && $match._tag === "RRef") {
       const { base: i } = $match;
       if (_Map_has(i, ctx.tojs)) {
         return Some(
@@ -1625,7 +1750,12 @@ const genJsArr = (
     (s: WasmSeq) =>
       ((slot: number) => {
         const $match = _tuple(host("arrNew"), host("arrPush"));
-        if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+        if (
+          typeof $match[0] === "object" &&
+          $match[0]._tag === "Some" &&
+          typeof $match[1] === "object" &&
+          $match[1]._tag === "Some"
+        ) {
           const [{ value: fresh }, { value: push }] = $match as [
             Extract<[Option<number[]>, Option<number[]>][0], { _tag: "Some" }>,
             Extract<[Option<number[]>, Option<number[]>][1], { _tag: "Some" }>,
@@ -1773,7 +1903,11 @@ const genOp = (
           (s: WasmSeq) =>
             ((rep: WasmRep) => {
               const $match$ = _tuple(s.codes, arrOf(ctx, rep));
-              if ($match$[0].length === 2 && $match$[1]._tag === "Some") {
+              if (
+                $match$[0].length === 2 &&
+                typeof $match$[1] === "object" &&
+                $match$[1]._tag === "Some"
+              ) {
                 const [[ca, cb], { value: a }] = $match$ as [
                   [number[][], Option<WasmArr>][0],
                   Extract<[number[][], Option<WasmArr>][1], { _tag: "Some" }>,
@@ -1820,7 +1954,7 @@ const genOp = (
             _Result_flatMap(
               (s: WasmSeq) => {
                 const $match$ = reduce(join, RNever as WasmRep, s.reps);
-                if ($match$._tag === "RRef") {
+                if (typeof $match$ === "object" && $match$._tag === "RRef") {
                   const { base: i } = $match$;
                   if (_Map_has(i, ctx.eqs)) {
                     return Ok({
@@ -1848,7 +1982,7 @@ const genOp = (
     return _Result_flatMap(
       (s: WasmSeq) => {
         const $match$ = binOp(op, orF64(reduce(join, RNever as WasmRep, s.reps)));
-        if ($match$._tag === "Some") {
+        if (typeof $match$ === "object" && $match$._tag === "Some") {
           const {
             value: [code, rep],
           } = $match$ as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
@@ -1857,7 +1991,7 @@ const genOp = (
             HookErr[]
           >;
         }
-        if ($match$._tag === "None") {
+        if (typeof $match$ === "object" && $match$._tag === "None") {
           return unsupported(`operator '${op}'`, sp) as Result<WasmGen, HookErr[]>;
         }
         throw new Error("non-exhaustive match");
@@ -1938,11 +2072,16 @@ const mixedAt = (ctx: WasmCtx, e: Expr): boolean =>
   _Option_exists(
     (t: Ty) => {
       const $match = t;
-      if ($match._tag === "TyOneOf") {
+      if (typeof $match === "object" && $match._tag === "TyOneOf") {
         const { members: ms } = $match;
         return jsUnion(ms);
       }
-      if ($match._tag === "TyCon" && $match.name === "$host" && $match.args.length === 0) {
+      if (
+        typeof $match === "object" &&
+        $match._tag === "TyCon" &&
+        $match.name === "$host" &&
+        $match.args.length === 0
+      ) {
         return true;
       }
       return false;
@@ -1967,17 +2106,23 @@ const genCall = (
   const name: string = _Option_unwrapOr(spelled, prelude);
   const bound: boolean = _Option_isNone(prelude) && isBound(ctx, name);
   const $match = bound ? (None as Option<WasmCtor>) : ctorAt(ctx, name, repAt(ctx, sp));
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     if (!bound && _Option_isNone(prelude) && _Map_has(name, ctx.externs)) {
       return _Result_flatMap((ok: WasmSeq) => externCall(ctx, name, ok, sp), s);
     }
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     if (!bound && name === "compare" && length(args) === 2) {
       return _Result_flatMap(
         (ok: WasmSeq) => {
           const $match$ = ok.reps;
-          if ($match$.length === 2 && $match$[0]._tag === "RF64" && $match$[1]._tag === "RF64") {
+          if (
+            $match$.length === 2 &&
+            typeof $match$[0] === "object" &&
+            $match$[0]._tag === "RF64" &&
+            typeof $match$[1] === "object" &&
+            $match$[1]._tag === "RF64"
+          ) {
             const slot: number = ctx.base + length(ok.extra);
             const both: number[] = concat(get(slot), get(slot + 1));
             return Ok({
@@ -1995,17 +2140,35 @@ const genCall = (
               extra: concat(ok.extra, [RF64 as WasmRep, RF64 as WasmRep]),
             }) as Result<WasmGen, HookErr[]>;
           }
-          if ($match$.length === 2 && $match$[0]._tag === "RStr" && $match$[1]._tag === "RStr") {
+          if (
+            $match$.length === 2 &&
+            typeof $match$[0] === "object" &&
+            $match$[0]._tag === "RStr" &&
+            typeof $match$[1] === "object" &&
+            $match$[1]._tag === "RStr"
+          ) {
             return strCall(ctx, "compare", flat(ok.codes), [183], RF64 as WasmRep, ok.extra, sp);
           }
-          if ($match$.length === 2 && $match$[0]._tag === "RUnit" && $match$[1]._tag === "RUnit") {
+          if (
+            $match$.length === 2 &&
+            typeof $match$[0] === "object" &&
+            $match$[0]._tag === "RUnit" &&
+            typeof $match$[1] === "object" &&
+            $match$[1]._tag === "RUnit"
+          ) {
             return Ok({
               code: concat(concat(flat(ok.codes), [26, 26, 68]), f64Bytes(0)),
               rep: RF64 as WasmRep,
               extra: ok.extra,
             }) as Result<WasmGen, HookErr[]>;
           }
-          if ($match$.length === 2 && $match$[0]._tag === "RI32" && $match$[1]._tag === "RI32") {
+          if (
+            $match$.length === 2 &&
+            typeof $match$[0] === "object" &&
+            $match$[0]._tag === "RI32" &&
+            typeof $match$[1] === "object" &&
+            $match$[1]._tag === "RI32"
+          ) {
             const slot: number = ctx.base + length(ok.extra);
             const both: number[] = concat(get(slot), get(slot + 1));
             return Ok({
@@ -2023,7 +2186,13 @@ const genCall = (
               extra: concat(ok.extra, [RI32 as WasmRep, RI32 as WasmRep]),
             }) as Result<WasmGen, HookErr[]>;
           }
-          if ($match$.length === 2 && $match$[0]._tag === "RRef" && $match$[1]._tag === "RRef") {
+          if (
+            $match$.length === 2 &&
+            typeof $match$[0] === "object" &&
+            $match$[0]._tag === "RRef" &&
+            typeof $match$[1] === "object" &&
+            $match$[1]._tag === "RRef"
+          ) {
             const [{ base: i }, { base: j }] = $match$ as [
               Extract<WasmRep[][number], { _tag: "RRef" }>,
               Extract<WasmRep[][number], { _tag: "RRef" }>,
@@ -2064,11 +2233,11 @@ const genCall = (
       );
     }
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     if (!bound && name === "show") {
       return _Result_flatMap((ok: WasmSeq) => {
         const $match$ = ok.reps;
-        if ($match$.length === 1 && $match$[0]._tag === "RRef") {
+        if ($match$.length === 1 && typeof $match$[0] === "object" && $match$[0]._tag === "RRef") {
           const [{ base: i }] = $match$ as [Extract<WasmRep[][number], { _tag: "RRef" }>];
           if (_Map_has(i, ctx.shows)) {
             return Ok({
@@ -2081,7 +2250,11 @@ const genCall = (
             }) as Result<WasmGen, HookErr[]>;
           }
         }
-        if ($match$.length === 1 && $match$[0]._tag === "RNever") {
+        if (
+          $match$.length === 1 &&
+          typeof $match$[0] === "object" &&
+          $match$[0]._tag === "RNever"
+        ) {
           return Ok({
             code: concat(flat(ok.codes), [0]),
             rep: RNever as WasmRep,
@@ -2095,18 +2268,20 @@ const genCall = (
       }, s);
     }
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     if (!bound && _Str_startsWith("__wasm_", name)) {
       return _Result_flatMap((ok: WasmSeq) => genIntrinsic(ctx, name, ok, sp), s);
     }
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     if (!bound && _Option_isSome(mathOp(name)) && length(args) === 1) {
       return _Result_flatMap((ok: WasmSeq) => {
         const $match$ = _tuple(mathOp(name), ok.reps);
         if (
+          typeof $match$[0] === "object" &&
           $match$[0]._tag === "Some" &&
           $match$[1].length === 1 &&
+          typeof $match$[1][0] === "object" &&
           $match$[1][0]._tag === "RF64"
         ) {
           const [{ value: op }] = $match$ as [
@@ -2120,8 +2295,10 @@ const genCall = (
           }) as Result<WasmGen, HookErr[]>;
         }
         if (
+          typeof $match$[0] === "object" &&
           $match$[0]._tag === "Some" &&
           $match$[1].length === 1 &&
+          typeof $match$[1][0] === "object" &&
           $match$[1][0]._tag === "RNever"
         ) {
           return Ok({
@@ -2137,7 +2314,7 @@ const genCall = (
       }, s);
     }
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: c } = $match;
     if (length(args) === length(c.fields)) {
       return _Result_map(
@@ -2146,12 +2323,12 @@ const genCall = (
       );
     }
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     return Err(
       concat(unsupportedAt(`partial application of constructor '${name}'`, sp), errsOf(s)),
     ) as Result<WasmGen, HookErr[]>;
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     if (_Option_isSome(prelude)) {
       return Err(concat(unsupportedAt(`call to '${name}'`, sp), errsOf(s))) as Result<
         WasmGen,
@@ -2159,7 +2336,7 @@ const genCall = (
       >;
     }
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return genFnCall(ctx, name, args, s, sp);
   }
   throw new Error("non-exhaustive match");
@@ -2200,13 +2377,13 @@ const genFnCall: <A, B>(
                 fitArgs(ctx, ok, concat(f.sig.params, paramsOf(ctx, f.sig.result)), sp),
               s,
             );
-            if ($match$$._tag === "Ok") {
+            if (typeof $match$$ === "object" && $match$$._tag === "Ok") {
               const { value: ok } = $match$$;
               if (length(args) < n) {
                 return genPap(ctx, f, ok, sp);
               }
             }
-            if ($match$$._tag === "Ok") {
+            if (typeof $match$$ === "object" && $match$$._tag === "Ok") {
               const { value: ok } = $match$$;
               if (length(args) === n) {
                 return Ok({
@@ -2216,7 +2393,7 @@ const genFnCall: <A, B>(
                 }) as Result<WasmGen, HookErr[]>;
               }
             }
-            if ($match$$._tag === "Ok") {
+            if (typeof $match$$ === "object" && $match$$._tag === "Ok") {
               const { value: ok } = $match$$;
               const rest: { code: number[]; gets: number[][]; extra: WasmRep[] } = stash(
                 ctx,
@@ -2236,7 +2413,7 @@ const genFnCall: <A, B>(
                 sp,
               );
             }
-            if ($match$$._tag === "Err") {
+            if (typeof $match$$ === "object" && $match$$._tag === "Err") {
               const { error: es } = $match$$;
               return Err(es) as Result<WasmGen, HookErr[]>;
             }
@@ -2294,7 +2471,12 @@ const genPap: <B>(
     const $match = _Option_flatMap(
       (p: WasmPap) => {
         const $match = _tuple(_Array_get(k, p.envs), _Array_get(k, p.clos));
-        if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+        if (
+          typeof $match[0] === "object" &&
+          $match[0]._tag === "Some" &&
+          typeof $match[1] === "object" &&
+          $match[1]._tag === "Some"
+        ) {
           const [{ value: env }, { value: clo }] = $match as [
             Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
             Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
@@ -2307,7 +2489,7 @@ const genPap: <B>(
       },
       _Map_get(f.name, ctx.paps),
     );
-    if ($match._tag === "Some") {
+    if (typeof $match === "object" && $match._tag === "Some") {
       const {
         value: [stub, env, clo, held],
       } = $match as Extract<Option<[number, number, number, Option<number>]>, { _tag: "Some" }>;
@@ -2321,7 +2503,7 @@ const genPap: <B>(
         extra: s.extra,
       }) as Result<WasmGen, HookErr[]>;
     }
-    if ($match._tag === "None") {
+    if (typeof $match === "object" && $match._tag === "None") {
       return unsupported(`'${f.name}' as a value`, sp) as Result<WasmGen, HookErr[]>;
     }
     throw new Error("non-exhaustive match");
@@ -2390,7 +2572,7 @@ const genApply = (
           const arg = $loopMatch;
           {
             const $loopMatch = recOfArrow(ctx, acc.rep);
-            if ($loopMatch._tag === "Some") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
               const { value: a } = $loopMatch;
               {
                 const slot: number = ctx.base + length(acc.extra);
@@ -2429,7 +2611,7 @@ const genApply = (
                 }
               }
             }
-            if ($loopMatch._tag === "None") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
               if (acc.rep._tag === "RNever") {
                 return Ok({
                   code: concat(acc.code, [0]),
@@ -2438,7 +2620,7 @@ const genApply = (
                 }) as Result<WasmGen, HookErr[]>;
               }
             }
-            if ($loopMatch._tag === "None") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
               return unsupported("call of a value that is not a function", sp) as Result<
                 WasmGen,
                 HookErr[]
@@ -2514,7 +2696,10 @@ const genLoop = (
       let slots: number[] = [] as number[];
       while (true) {
         const _step = ((_v) =>
-          _v[0]._tag === "Some" && _v[1]._tag === "Some"
+          typeof _v[0] === "object" &&
+          _v[0]._tag === "Some" &&
+          typeof _v[1] === "object" &&
+          _v[1]._tag === "Some"
             ? (([{ value: p }, { value: rep }]) =>
                 _recur(
                   i + 1,
@@ -2539,7 +2724,12 @@ const genLoop = (
 const fitTo$ = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
   const slot: number = ctx.base + length(g.extra);
   const $match = _tuple(recOf(ctx, g.rep), recOf(ctx, target));
-  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Some" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some"
+  ) {
     const [{ value: a }, { value: b }] = $match as [
       Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,
       Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
@@ -2548,7 +2738,12 @@ const fitTo$ = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
       return fitRec(ctx, g, a, b, slot, concat([33], uleb(slot)), concat(g.extra, [g.rep]));
     }
   }
-  if ($match[0]._tag === "None" && $match[1]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "None" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some"
+  ) {
     const [, { value: b }] = $match as [
       Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "None" }>,
       Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
@@ -2579,7 +2774,12 @@ export const fitTo: _Curry<[ctx: WasmCtx, g: WasmGen, target: WasmRep], WasmGen>
 );
 const unfit = (rep: WasmRep, target: WasmRep): boolean => {
   const $match = _tuple(rep, target);
-  if ($match[0]._tag === "RRef" && $match[1]._tag === "RStr") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "RRef" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "RStr"
+  ) {
     return true;
   }
   return isRef(rep) && isRef(target) && !eq(rep, target);
@@ -2657,20 +2857,40 @@ const fitUnion: <A>(
         _Map_get(n, ctx.imports),
       );
     const $match = _tuple(g.rep, target);
-    if ($match[0]._tag === "RF64" && $match[1]._tag === "RStr") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RF64" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RStr"
+    ) {
       return host("boxNum");
     }
-    if ($match[0]._tag === "RI32" && $match[1]._tag === "RStr") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RI32" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RStr"
+    ) {
       return host("boxBool");
     }
-    if ($match[0]._tag === "RUnit" && $match[1]._tag === "RStr") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RUnit" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RStr"
+    ) {
       return _Option_mapOr(
         g,
         (i: number) => ({ ...g, code: concat(concat(g.code, [26, 16]), uleb(i)), rep: target }),
         _Map_get("unit", ctx.imports),
       );
     }
-    if ($match[0]._tag === "RRef" && $match[1]._tag === "RStr") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RRef" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RStr"
+    ) {
       const [{ base: i }] = $match as [
         Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
         Extract<[WasmRep, WasmRep][1], { _tag: "RStr" }>,
@@ -2685,14 +2905,24 @@ const fitUnion: <A>(
         _Map_get(i, ctx.tojs),
       );
     }
-    if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RRef" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RRef"
+    ) {
       const [{ base: i }, { base: j }] = $match as [
         Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
         Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
       ];
       if (i !== j) {
         const $match$ = _tuple(_Map_get(i, ctx.tojs), _Map_get(j, ctx.froms));
-        if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+        if (
+          typeof $match$[0] === "object" &&
+          $match$[0]._tag === "Some" &&
+          typeof $match$[1] === "object" &&
+          $match$[1]._tag === "Some"
+        ) {
           const [{ value: to }, { value: from }] = $match$ as [
             Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
             Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
@@ -2706,13 +2936,28 @@ const fitUnion: <A>(
         return g;
       }
     }
-    if ($match[0]._tag === "RStr" && $match[1]._tag === "RF64") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RStr" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RF64"
+    ) {
       return host("unboxNum");
     }
-    if ($match[0]._tag === "RStr" && $match[1]._tag === "RI32") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RStr" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RI32"
+    ) {
       return host("unboxBool");
     }
-    if ($match[0]._tag === "RStr" && $match[1]._tag === "RUnit") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RStr" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RUnit"
+    ) {
       return { ...g, code: concat(g.code, [26, 65, 0]), rep: target };
     }
     return g;
@@ -2763,7 +3008,7 @@ const fitField = (
   optional: boolean,
 ): Option<number[]> => {
   const $match = fieldOf(a, l);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [j, have],
     } = $match as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
@@ -2775,7 +3020,7 @@ const fitField = (
       optional && !_Array_contains(l, a.opts),
     );
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return _Option_map(
       (c: WasmCtor) => newCtor(c, [] as number[], [] as WasmRep[]).code,
       ctorAt(ctx, "None", want),
@@ -2797,7 +3042,7 @@ const fitValue = (
   const $match = wraps
     ? ctorAt(ctx, have._tag === "RUnit" ? "None" : "Some", want)
     : (None as Option<WasmCtor>);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: c } = $match;
     if (have._tag === "RUnit") {
       return Some(
@@ -2805,14 +3050,14 @@ const fitValue = (
       ) as Option<number[]>;
     }
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: c } = $match;
     return _Option_map(
       (code: number[]) => newCtor(c, code, [] as WasmRep[]).code,
       fitted(_Option_unwrapOr(have, _Array_get(0, c.fields))),
     );
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return fitted(want);
   }
   throw new Error("non-exhaustive match");
@@ -3013,7 +3258,10 @@ const genRecord = (
     (b) => _Result_map((g: WasmGen) => Some(g) as Option<WasmGen>, gen$(inner, b, extra)),
   );
   const be: WasmRep[] = ((_v) =>
-    _v._tag === "Ok" && _v.value._tag === "Some"
+    typeof _v === "object" &&
+    _v._tag === "Ok" &&
+    typeof _v.value === "object" &&
+    _v.value._tag === "Some"
       ? (({ value: { value: g } }) => g.extra)(
           _v as Extract<Result<Option<WasmGen>, HookErr[]>, { _tag: "Ok" }> & {
             value: Extract<
@@ -3030,7 +3278,12 @@ const genRecord = (
     be,
   );
   const $match = _tuple(gb, vals);
-  if ($match[0]._tag === "Ok" && $match[1]._tag === "Ok") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Ok" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Ok"
+  ) {
     const [{ value: b }, { value: s0 }] = $match as [
       Extract<[Result<Option<WasmGen>, HookErr[]>, Result<WasmSeq, HookErr[]>][0], { _tag: "Ok" }>,
       Extract<[Result<Option<WasmGen>, HookErr[]>, Result<WasmSeq, HookErr[]>][1], { _tag: "Ok" }>,
@@ -3058,7 +3311,7 @@ const genRecord = (
     return _Result_flatMap(
       (s: WasmSeq) => {
         const $match$ = found;
-        if ($match$._tag === "Some") {
+        if (typeof $match$ === "object" && $match$._tag === "Some") {
           const { value: r } = $match$;
           if (_Option_isNone(b) && eq(labels, r.labels)) {
             return Ok({
@@ -3068,7 +3321,7 @@ const genRecord = (
             }) as Result<WasmGen, HookErr[]>;
           }
         }
-        if ($match$._tag === "Some") {
+        if (typeof $match$ === "object" && $match$._tag === "Some") {
           const { value: r } = $match$;
           const from: WasmRec = _Option_unwrapOr(
             r,
@@ -3085,13 +3338,13 @@ const genRecord = (
               const [, m] = il;
               return m === l;
             }, indexed(labels));
-            if ($match$$._tag === "Some") {
+            if (typeof $match$$ === "object" && $match$$._tag === "Some") {
               const {
                 value: [i],
               } = $match$$ as Extract<Option<[number, string]>, { _tag: "Some" }>;
               return concat([32], uleb(first + i));
             }
-            if ($match$$._tag === "None") {
+            if (typeof $match$$ === "object" && $match$$._tag === "None") {
               return concat(
                 concat([32], uleb(bslot)),
                 _Option_mapOr(
@@ -3133,7 +3386,7 @@ const genRecord = (
             ),
           }) as Result<WasmGen, HookErr[]>;
         }
-        if ($match$._tag === "None") {
+        if (typeof $match$ === "object" && $match$._tag === "None") {
           return unsupported(
             "record (only closed records of number, bool, string, records and variants)",
             sp,
@@ -3257,7 +3510,7 @@ const genMatch = (
   const n: number = length(arms);
   return (([gens, errs, ex]: [WasmGen[], HookErr[], WasmRep[]]) => {
     const $match = _tuple(gs, errs);
-    if ($match[0]._tag === "Ok" && $match[1].length === 0) {
+    if (typeof $match[0] === "object" && $match[0]._tag === "Ok" && $match[1].length === 0) {
       const [{ value: s }] = $match as [
         Extract<[Result<WasmGen, HookErr[]>, HookErr[]][0], { _tag: "Ok" }>,
         [Result<WasmGen, HookErr[]>, HookErr[]][1],
@@ -3266,7 +3519,7 @@ const genMatch = (
         return Ok(s) as Result<WasmGen, HookErr[]>;
       }
     }
-    if ($match[0]._tag === "Ok" && $match[1].length === 0) {
+    if (typeof $match[0] === "object" && $match[0]._tag === "Ok" && $match[1].length === 0) {
       const [{ value: s }] = $match as [
         Extract<[Result<WasmGen, HookErr[]>, HookErr[]][0], { _tag: "Ok" }>,
         [Result<WasmGen, HookErr[]>, HookErr[]][1],
@@ -3359,7 +3612,11 @@ const genInterp = (
       (([pieces, ,]: [Result<number[], HookErr[]>[], number]) =>
         _Result_flatMap((codes: number[][]) => {
           const $match = _tuple(codes, _Map_get("concat", ctx.imports), strConst(ctx, ""));
-          if ($match[0].length === 0 && $match[2]._tag === "Some") {
+          if (
+            $match[0].length === 0 &&
+            typeof $match[2] === "object" &&
+            $match[2]._tag === "Some"
+          ) {
             const [, , { value: c }] = $match as [
               [number[][], Option<number>, Option<number[]>][0],
               [number[][], Option<number>, Option<number[]>][1],
@@ -3370,7 +3627,7 @@ const genInterp = (
               HookErr[]
             >;
           }
-          if ($match[0].length >= 1 && $match[1]._tag === "Some") {
+          if ($match[0].length >= 1 && typeof $match[1] === "object" && $match[1]._tag === "Some") {
             const [[first, ...rest], { value: i }] = $match as [
               [number[][], Option<number>, Option<number[]>][0],
               Extract<[number[][], Option<number>, Option<number[]>][1], { _tag: "Some" }>,
@@ -3391,10 +3648,10 @@ const genInterp = (
           (acc: [Result<number[], HookErr[]>[], number], p: InterpPart) => {
             const [done, i] = acc;
             const $match = p;
-            if ($match._tag === "IPLit" && $match.value === "") {
+            if (typeof $match === "object" && $match._tag === "IPLit" && $match.value === "") {
               return acc;
             }
-            if ($match._tag === "IPLit") {
+            if (typeof $match === "object" && $match._tag === "IPLit") {
               const { value: v } = $match;
               return _tuple(
                 _push(
@@ -3411,7 +3668,7 @@ const genInterp = (
                 i,
               );
             }
-            if ($match._tag === "IPExpr") {
+            if (typeof $match === "object" && $match._tag === "IPExpr") {
               const { expr: e } = $match;
               return _tuple(
                 _push(
@@ -3469,21 +3726,26 @@ const genTopRef = (
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const $match = ctorAt(ctx, name, repAt(ctx, sp));
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: c } = $match;
     if (length(c.fields) === 0 && !_Map_has(name, ctx.globals) && !_Map_has(name, ctx.fns)) {
       return Ok(newCtor(c, [] as number[], extra)) as Result<WasmGen, HookErr[]>;
     }
   }
   const $match$ = _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals));
-  if ($match$[0]._tag === "Some") {
+  if (typeof $match$[0] === "object" && $match$[0]._tag === "Some") {
     const [{ value: f }] = $match$ as [
       Extract<[Option<WasmFn>, Option<WasmGlobal>][0], { _tag: "Some" }>,
       [Option<WasmFn>, Option<WasmGlobal>][1],
     ];
     return genPap(ctx, f, { codes: [] as number[][], reps: [], extra: extra }, sp);
   }
-  if ($match$[0]._tag === "None" && $match$[1]._tag === "Some") {
+  if (
+    typeof $match$[0] === "object" &&
+    $match$[0]._tag === "None" &&
+    typeof $match$[1] === "object" &&
+    $match$[1]._tag === "Some"
+  ) {
     const [, { value: g }] = $match$ as [
       Extract<[Option<WasmFn>, Option<WasmGlobal>][0], { _tag: "None" }>,
       Extract<[Option<WasmFn>, Option<WasmGlobal>][1], { _tag: "Some" }>,
@@ -3521,7 +3783,7 @@ const genPreludeRef = (
   sp: SpanAt,
 ): Result<WasmGen, HookErr[]> => {
   const $match = ctorAt(ctx, name, repAt(ctx, sp));
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: c } = $match;
     if (length(c.fields) === 0) {
       return Ok(newCtor(c, [] as number[], extra)) as Result<WasmGen, HookErr[]>;
@@ -3549,24 +3811,24 @@ const unrefd: <A>(name: string, sp: SpanAt) => Result<A, HookErr[]> = _curry(
 );
 const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[]> => {
   const $match = e;
-  if ($match._tag === "ENum") {
+  if (typeof $match === "object" && $match._tag === "ENum") {
     const { value: v } = $match;
     return Ok({ code: concat([68], f64Bytes(v)), rep: RF64 as WasmRep, extra: extra }) as Result<
       WasmGen,
       HookErr[]
     >;
   }
-  if ($match._tag === "EBool") {
+  if (typeof $match === "object" && $match._tag === "EBool") {
     const { value: v } = $match;
     return Ok({ code: [65, v ? 1 : 0], rep: RI32 as WasmRep, extra: extra }) as Result<
       WasmGen,
       HookErr[]
     >;
   }
-  if ($match._tag === "EUnit") {
+  if (typeof $match === "object" && $match._tag === "EUnit") {
     return Ok({ code: [65, 0], rep: RUnit as WasmRep, extra: extra }) as Result<WasmGen, HookErr[]>;
   }
-  if ($match._tag === "EStr") {
+  if (typeof $match === "object" && $match._tag === "EStr") {
     const { value: v, span: sp } = $match;
     const $match$ = strConst(ctx, v);
     switch ($match$._tag) {
@@ -3582,11 +3844,11 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       }
     }
   }
-  if ($match._tag === "EInterp") {
+  if (typeof $match === "object" && $match._tag === "EInterp") {
     const { parts, span: sp } = $match;
     return genInterp(ctx, parts, extra, sp);
   }
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: spelled, span: sp } = $match;
     const $match$ = unprelude(spelled);
     switch ($match$._tag) {
@@ -3602,7 +3864,12 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       }
     }
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const {
       fn: { name: f },
       args,
@@ -3616,8 +3883,11 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
     }
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -3631,7 +3901,14 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
     };
     return genOp(ctx, op, fsp, args, extra, sp);
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn: { name },
       args: kids,
@@ -3644,7 +3921,14 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       return genJsArr(ctx, kids, extra, sp);
     }
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn: { name, span: rsp },
       args,
@@ -3654,7 +3938,12 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
     const $match$ = _Map_get(helperStem(name), inlineCalls);
-    if ($match$._tag === "Some" && $match$.value[1]._tag === "InlineOp") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      typeof $match$.value[1] === "object" &&
+      $match$.value[1]._tag === "InlineOp"
+    ) {
       const {
         value: [n, { op }],
       } = $match$ as Extract<Option<[number, WasmInline]>, { _tag: "Some" }> & {
@@ -3672,7 +3961,12 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
           : genOp(ctx, op, rsp, args, extra, sp);
       }
     }
-    if ($match$._tag === "Some" && $match$.value[1]._tag === "InlineCall") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      typeof $match$.value[1] === "object" &&
+      $match$.value[1]._tag === "InlineCall"
+    ) {
       const {
         value: [n, { to }],
       } = $match$ as Extract<Option<[number, WasmInline]>, { _tag: "Some" }> & {
@@ -3691,9 +3985,13 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
     return genCall(ctx, name, rsp, args, extra, sp);
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "EField" &&
+    typeof $match.fn.target === "object" &&
     $match.fn.target._tag === "ERef" &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "None"
   ) {
     const {
@@ -3718,7 +4016,12 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       >;
     }
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn,
       args,
@@ -3735,18 +4038,25 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       gen$({ ...ctx, tail: false }, fn, extra),
     );
   }
-  if ($match._tag === "EPipe") {
+  if (typeof $match === "object" && $match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     return gen$(ctx, pipeCall(left, right, fast, sp), extra);
   }
-  if ($match._tag === "ETernary") {
+  if (typeof $match === "object" && $match._tag === "ETernary") {
     const { cond: c, thenE: t, elseE: f, span: sp } = $match;
     const branch: WasmCtx = { ...ctx, depth: ctx.depth + 1 };
     const gc: Result<WasmGen, HookErr[]> = genCond(ctx, c, extra);
     const gt: Result<WasmGen, HookErr[]> = gen$(branch, t, extraOr(gc, extra));
     const gf: Result<WasmGen, HookErr[]> = gen$(branch, f, extraOr(gt, extraOr(gc, extra)));
     const $match$ = _tuple(gc, gt, gf);
-    if ($match$[0]._tag === "Ok" && $match$[1]._tag === "Ok" && $match$[2]._tag === "Ok") {
+    if (
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "Ok" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "Ok" &&
+      typeof $match$[2] === "object" &&
+      $match$[2]._tag === "Ok"
+    ) {
       const [{ value: a }, { value: b }, { value: d }] = $match$ as [
         Extract<
           [Result<WasmGen, HookErr[]>, Result<WasmGen, HookErr[]>, Result<WasmGen, HookErr[]>][0],
@@ -3778,7 +4088,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
     }
     return Err(concat(concat(errsOf(gc), errsOf(gt)), errsOf(gf))) as Result<WasmGen, HookErr[]>;
   }
-  if ($match._tag === "ELetIn") {
+  if (typeof $match === "object" && $match._tag === "ELetIn") {
     const { name, nameSpan, annot, value, body } = $match;
     const gv: Result<WasmGen, HookErr[]> = _Result_flatMap(
       (g: WasmGen) =>
@@ -3809,7 +4119,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       })),
     );
   }
-  if ($match._tag === "EDo") {
+  if (typeof $match === "object" && $match._tag === "EDo") {
     const { exprs: es, span: sp } = $match;
     const $match$ = _Array_get(length(es) - 1, es);
     switch ($match$._tag) {
@@ -3838,15 +4148,15 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       }
     }
   }
-  if ($match._tag === "ELoop") {
+  if (typeof $match === "object" && $match._tag === "ELoop") {
     const { params, body } = $match;
     return genLoop(ctx, params, body, extra);
   }
-  if ($match._tag === "ERecord") {
+  if (typeof $match === "object" && $match._tag === "ERecord") {
     const { fields, spread, span: sp } = $match;
     return genRecord(ctx, fields, spread, extra, sp);
   }
-  if ($match._tag === "ETuple") {
+  if (typeof $match === "object" && $match._tag === "ETuple") {
     const { elements: es, span: sp } = $match;
     return genRecord(
       ctx,
@@ -3859,7 +4169,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       sp,
     );
   }
-  if ($match._tag === "EField") {
+  if (typeof $match === "object" && $match._tag === "EField") {
     const { target, name, span: sp } = $match;
     return _Result_flatMap(
       (g: WasmGen) => {
@@ -3867,7 +4177,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
           (r: WasmRec) => _Option_map((jr: [number, WasmRep]) => _tuple(r, jr), fieldOf(r, name)),
           recOf(ctx, g.rep),
         );
-        if ($match$._tag === "Some") {
+        if (typeof $match$ === "object" && $match$._tag === "Some") {
           const {
             value: [r, [j, rep]],
           } = $match$ as Extract<Option<[WasmRec, [number, WasmRep]]>, { _tag: "Some" }>;
@@ -3877,7 +4187,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
             extra: g.extra,
           }) as Result<WasmGen, HookErr[]>;
         }
-        if ($match$._tag === "None") {
+        if (typeof $match$ === "object" && $match$._tag === "None") {
           if (g.rep._tag === "RNever") {
             return Ok({
               code: concat(g.code, [0]),
@@ -3886,7 +4196,7 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
             }) as Result<WasmGen, HookErr[]>;
           }
         }
-        if ($match$._tag === "None") {
+        if (typeof $match$ === "object" && $match$._tag === "None") {
           return unsupported(`field access '.${name}'`, sp) as Result<WasmGen, HookErr[]>;
         }
         throw new Error("non-exhaustive match");
@@ -3894,15 +4204,15 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
       gen$({ ...ctx, tail: false }, target, extra),
     );
   }
-  if ($match._tag === "EMatch") {
+  if (typeof $match === "object" && $match._tag === "EMatch") {
     const { scrutinee: scrut, arms, span: sp } = $match;
     return genMatch(ctx, scrut, arms, extra, sp);
   }
-  if ($match._tag === "EArr") {
+  if (typeof $match === "object" && $match._tag === "EArr") {
     const { elements: elems, span: sp } = $match;
     return genArr(ctx, elems, extra, sp);
   }
-  if ($match._tag === "ERecur") {
+  if (typeof $match === "object" && $match._tag === "ERecur") {
     const { args, span: sp } = $match;
     const $match$ = ctx.loopAt;
     switch ($match$._tag) {

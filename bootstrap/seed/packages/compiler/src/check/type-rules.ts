@@ -169,7 +169,7 @@ const paramAt = (params: string[], f: CtorField, i: number): number => {
   if ($match.length >= 1) {
     const [p, ...rest] = $match;
     const $match$ = f.fieldType;
-    if ($match$._tag === "TyName") {
+    if (typeof $match$ === "object" && $match$._tag === "TyName") {
       const { name: n } = $match$;
       if (n === p && !_Array_contains(n, primTypeNames)) {
         return i;
@@ -240,7 +240,7 @@ const qualRefs: (
   te: TypeExpr,
 ) => { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[] = (te: TypeExpr) => [
   ...((_v) =>
-    _v._tag === "TyQual"
+    typeof _v === "object" && _v._tag === "TyQual"
       ? (({ alias, name, nameSpan, span: sp }) => [
           { alias: alias, name: name, nameSpan: nameSpan, qualSpan: sp },
         ])(_v)
@@ -249,7 +249,10 @@ const qualRefs: (
 ];
 const letAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
   ...((_v) =>
-    _v._tag === "ELetIn" && _v.annot._tag === "Some"
+    typeof _v === "object" &&
+    _v._tag === "ELetIn" &&
+    typeof _v.annot === "object" &&
+    _v.annot._tag === "Some"
       ? (({ annot: { value: te } }) => [te])(
           _v as Extract<Expr, { _tag: "ELetIn" }> & {
             annot: Extract<Extract<Expr, { _tag: "ELetIn" }>["annot"], { _tag: "Some" }>;
@@ -260,7 +263,7 @@ const letAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
 ];
 const sizeAllowed: (f: AliasField) => TypeExpr = (f: AliasField) => {
   const $match = f.fieldType;
-  if ($match._tag === "TySized") {
+  if (typeof $match === "object" && $match._tag === "TySized") {
     const { elem } = $match;
     if (!f.spread) {
       return elem;

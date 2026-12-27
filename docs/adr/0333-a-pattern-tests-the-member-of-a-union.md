@@ -27,9 +27,13 @@ that does not have it.
 - Codegen tests the member first, and only what the other members make necessary:
   - an array or a tuple: `Array.isArray(x)`, and the length of a tuple beside another list;
   - a constructor: `typeof x === "object"`, and `"_tag" in x` beside another object;
-  - a record: `typeof x === "object"`, no array, no variant, and each label that another record
-    does not have;
+  - a record: `typeof x === "object"`, no array, no tag of a variant (`_tag`, or the key of a
+    `@tag` in scope), and each label that another record does not have;
   - `()`: `x === undefined`.
+- An `extern type` can be a string or a number at run time, and codegen cannot see which names are
+  one. Beside another named type, the test has `typeof`.
+- If two members have the part that a pattern reads, as in `{ v: [string] } | { v: string }`, the
+  place of the part is the union of the two types.
 - `tsc` narrows with the same tests, so the two backends print the same text.
 - A `switch` on a union does not print as a JavaScript `switch` on the tag (ADR 0259), because the
   value can have no tag.
@@ -43,3 +47,4 @@ that does not have it.
   cannot tell them apart.
 - A host object with a label of a record beside it matches the pattern of that record.
 - On wasm these patterns are still an error at compile time.
+- A list pattern (`@{a, ..._}`) has no test, so it still matches a string beside a `List`.

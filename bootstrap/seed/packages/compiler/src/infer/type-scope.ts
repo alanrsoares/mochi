@@ -47,7 +47,12 @@ const aliasMapFrom = (stmts: Stmt[], acc: Map<string, AliasInfo>): Map<string, A
   if ($match.length >= 1) {
     const [s, ...rest] = $match;
     const $match$ = s;
-    if ($match$._tag === "SType" && $match$.alias._tag === "Some") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "SType" &&
+      typeof $match$.alias === "object" &&
+      $match$.alias._tag === "Some"
+    ) {
       const {
         name,
         params,
@@ -60,7 +65,12 @@ const aliasMapFrom = (stmts: Stmt[], acc: Map<string, AliasInfo>): Map<string, A
         _Map_set(name, { params: params, fields: fields, expr: None as Option<TypeExpr> }, acc),
       );
     }
-    if ($match$._tag === "SType" && $match$.aliasType._tag === "Some") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "SType" &&
+      typeof $match$.aliasType === "object" &&
+      $match$.aliasType._tag === "Some"
+    ) {
       const {
         name,
         params,
@@ -222,7 +232,7 @@ const qualAliasSeed = (
       rest,
       quals,
       ((_v) =>
-        _v._tag === "SImportNs"
+        typeof _v === "object" && _v._tag === "SImportNs"
           ? (({ alias }) =>
               _Option_match(
                 _Map_get(alias.name, quals),
@@ -306,7 +316,7 @@ const namedAliasSeed = (
       );
       const key: string = namedKey(from);
       const $match = _Map_get(name, dep.aliases);
-      if ($match._tag === "Some") {
+      if (typeof $match === "object" && $match._tag === "Some") {
         const { value: info } = $match;
         if (!_Set_has(name, local)) {
           return _Map_set(
@@ -328,7 +338,7 @@ const exportedTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
   _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if ($match._tag === "SType" && $match.exported === true) {
+      if (typeof $match === "object" && $match._tag === "SType" && $match.exported === true) {
         const { name } = $match;
         return [name];
       }

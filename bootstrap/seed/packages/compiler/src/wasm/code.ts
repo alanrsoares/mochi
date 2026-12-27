@@ -271,7 +271,12 @@ export const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(x
   _Array_flatMap(
     (i: number) => {
       const $match = _tuple(_Array_get(i, xs), _Array_get(i, ys));
-      if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+      if (
+        typeof $match[0] === "object" &&
+        $match[0]._tag === "Some" &&
+        typeof $match[1] === "object" &&
+        $match[1]._tag === "Some"
+      ) {
         const [{ value: x }, { value: y }] = $match as [
           Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
           Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
@@ -350,7 +355,7 @@ const dropParams$ = (ty: Ty, k: number): Option<Ty> => {
     } else {
       {
         const $loopMatch = ty;
-        if ($loopMatch._tag === "TyFn") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
           const { to: b } = $loopMatch;
           const $recur0 = b;
           const $recur1 = k - 1;

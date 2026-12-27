@@ -59,15 +59,15 @@ const freeVars = (t: Ty, acc: number[]): number[] => {
   while (true) {
     {
       const $loopMatch = t;
-      if ($loopMatch._tag === "TyVar") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyVar") {
         const { id } = $loopMatch;
         return _Array_contains(id, acc) ? acc : _Array_append(id, acc);
       }
-      if ($loopMatch._tag === "TyCon") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyCon") {
         const { args } = $loopMatch;
         return freeVarsInAll(args, acc);
       }
-      if ($loopMatch._tag === "TyFn") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
         const { from: fromT, to: toT } = $loopMatch;
         const $recur0 = toT;
         const $recur1 = freeVars(fromT, acc);
@@ -75,11 +75,11 @@ const freeVars = (t: Ty, acc: number[]): number[] => {
         acc = $recur1;
         continue;
       }
-      if ($loopMatch._tag === "TyRecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyRecord") {
         const { row } = $loopMatch;
         return freeVarsInRow(row, acc);
       }
-      if ($loopMatch._tag === "TyOneOf") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TyOneOf") {
         const { members } = $loopMatch;
         return freeVarsInAll(members, acc);
       }
@@ -97,7 +97,7 @@ const freeVarsInRow = (row: Row, acc: number[]): number[] => {
   while (true) {
     {
       const $loopMatch = row;
-      if ($loopMatch._tag === "RowExtend") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
         const { fieldType: t, rest } = $loopMatch;
         const $recur0 = rest;
         const $recur1 = freeVars(t, acc);
@@ -260,7 +260,7 @@ export const externType: (t: Ty) => string = (t: Ty) => {
  */
 const rawType = (words: string[], t: Ty, arity: number): Ty => {
   const $match = _tuple(t, arity);
-  if ($match[0]._tag === "TyFn") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "TyFn") {
     const [{ from, to }, n] = $match as [
       Extract<[Ty, number][0], { _tag: "TyFn" }>,
       [Ty, number][1],
@@ -269,7 +269,12 @@ const rawType = (words: string[], t: Ty, arity: number): Ty => {
       return TyFn(from, rawType(words, to, n - 1));
     }
   }
-  if ($match[0]._tag === "TyCon" && $match[0].name === "Result" && $match[0].args.length === 2) {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "TyCon" &&
+    $match[0].name === "Result" &&
+    $match[0].args.length === 2
+  ) {
     const [
       {
         args: [ok],
@@ -283,7 +288,12 @@ const rawType = (words: string[], t: Ty, arity: number): Ty => {
       );
     }
   }
-  if ($match[0]._tag === "TyCon" && $match[0].name === "Option" && $match[0].args.length === 1) {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "TyCon" &&
+    $match[0].name === "Option" &&
+    $match[0].args.length === 1
+  ) {
     const [
       {
         args: [value],

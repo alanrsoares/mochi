@@ -36,7 +36,7 @@ const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         const $recur0 = inner;
         const $recur1 = i;
@@ -44,13 +44,13 @@ const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i
         i = $recur1;
         continue;
       }
-      if ($loopMatch._tag === "LPName") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         if (name !== "_") {
           return name;
         }
       }
-      if ($loopMatch._tag === "LPLabeled") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
         return `${tempMark}lab`;
       }
       return `_${show(i)}`;
@@ -62,7 +62,7 @@ const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i
  */
 const dropUnit: (t: Ty) => Ty = (t: Ty) => {
   const $match = t;
-  if ($match._tag === "TyFn") {
+  if (typeof $match === "object" && $match._tag === "TyFn") {
     const { from: fromT, to: toT } = $match;
     if (isUnit(fromT)) {
       return toT;
@@ -107,10 +107,10 @@ const curriedFnType = (params: string[], ret: string): string =>
  */
 const flatParams = (t: Ty, value: Expr, env: TsEnv, acc: string[]): [string[], string] => {
   const $match = value;
-  if ($match._tag === "ELambda" && $match.params.length === 0) {
+  if (typeof $match === "object" && $match._tag === "ELambda" && $match.params.length === 0) {
     return _tuple(acc, tsOf(t, env));
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { params, body } = $match;
     const [ps, rest] = takeParams(t, params, env, acc);
     return flatParams(rest, body, env, ps);
@@ -119,7 +119,7 @@ const flatParams = (t: Ty, value: Expr, env: TsEnv, acc: string[]): [string[], s
 };
 const flatFn = (t: Ty, value: Expr, env: TsEnv): [string[], string] => {
   const $match = value;
-  if ($match._tag === "ELambda" && $match.params.length === 0) {
+  if (typeof $match === "object" && $match._tag === "ELambda" && $match.params.length === 0) {
     const { body } = $match as Extract<Expr, { _tag: "ELambda" }>;
     const [ps, ret] = flatParams(dropUnit(t), body, env, [] as string[]);
     return _tuple([] as string[], length(ps) === 0 ? ret : curriedFnType(ps, ret));
@@ -131,11 +131,11 @@ const flatFn = (t: Ty, value: Expr, env: TsEnv): [string[], string] => {
  */
 const nestedFn = (t: Ty, value: Expr, env: TsEnv): string => {
   const $match = value;
-  if ($match._tag === "ELambda" && $match.params.length === 0) {
+  if (typeof $match === "object" && $match._tag === "ELambda" && $match.params.length === 0) {
     const { body } = $match as Extract<Expr, { _tag: "ELambda" }>;
     return `() => ${nestedFn(dropUnit(t), body, env)}`;
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { params, body } = $match;
     const [ps, rest] = takeParams(t, params, env, [] as string[]);
     return `(${_Str_join(", ", ps)}) => ${nestedFn(rest, body, env)}`;
@@ -227,7 +227,12 @@ export const bindingTsType: <A>(
           recs,
         );
         const $match$ = _tuple(value, sc.ty);
-        if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "TyFn") {
+        if (
+          typeof $match$[0] === "object" &&
+          $match$[0]._tag === "ELambda" &&
+          typeof $match$[1] === "object" &&
+          $match$[1]._tag === "TyFn"
+        ) {
           if (rendered.head === "") {
             const [params, ret] = flatFn(sc.ty, value, rendered.env);
             return curriedFnType(params, ret);

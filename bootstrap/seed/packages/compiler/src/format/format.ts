@@ -80,10 +80,10 @@ const prologueText = (src: string, stop: number): string =>
   );
 const isJsxText = (src: string, sp: SpanAt): boolean => {
   const $match = _Str_get(sp.start - 1, src);
-  if ($match._tag === "Some" && $match.value === ">") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === ">") {
     return true;
   }
-  if ($match._tag === "Some" && $match.value === "}") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "}") {
     return true;
   }
   return false;

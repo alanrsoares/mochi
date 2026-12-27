@@ -545,13 +545,13 @@ const genExtern = (s: Stmt, twin: Option<string>, h: HostText): string => {
       const { name, typeExpr, module: modName, imported, hostWords: words } = $match;
       const arity: number = hostArity(modName, typeExpr);
       const $match$ = conventionOf(modName);
-      if ($match$._tag === "Some") {
+      if (typeof $match$ === "object" && $match$._tag === "Some") {
         const {
           value: { word, target },
         } = $match$ as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>;
         return genConvention(name, twin, words, word, target, imported, arity, typeExpr, h);
       }
-      if ($match$._tag === "None") {
+      if (typeof $match$ === "object" && $match$._tag === "None") {
         if (
           wrapsResult(words) ||
           (hasCallback(typeExpr, arity) && !_Array_contains("curried", words))
@@ -569,7 +569,7 @@ const genExtern = (s: Stmt, twin: Option<string>, h: HostText): string => {
 ${binding}`;
         }
       }
-      if ($match$._tag === "None") {
+      if (typeof $match$ === "object" && $match$._tag === "None") {
         if (imported === "default" && !(_Array_contains("curried", words) && arity > 1)) {
           return `import ${name} from ${jsStringLit(modName)};`;
         } else {
@@ -614,12 +614,12 @@ const rewriteImportPath = (from: string, ext: string): string => {
 };
 const genImport$ = (s: Stmt, ext: string): string => {
   const $match = s;
-  if ($match._tag === "SImport" && $match.names.length === 0) {
+  if (typeof $match === "object" && $match._tag === "SImport" && $match.names.length === 0) {
     const { from } = $match as Extract<Stmt, { _tag: "SImport" }>;
     const path: string = isHostFile(from) ? from : rewriteImportPath(from, ext);
     return `import ${jsStringLit(path)};`;
   }
-  if ($match._tag === "SImport") {
+  if (typeof $match === "object" && $match._tag === "SImport") {
     const { names, from } = $match;
     const nameList: string = _Str_join(
       ", ",
@@ -628,7 +628,7 @@ const genImport$ = (s: Stmt, ext: string): string => {
     const path: string = rewriteImportPath(from, ext);
     return `import { ${nameList} } from ${jsStringLit(path)};`;
   }
-  if ($match._tag === "SImportNs") {
+  if (typeof $match === "object" && $match._tag === "SImportNs") {
     const { alias, from } = $match;
     const path: string = rewriteImportPath(from, ext);
     return `import * as ${alias.name} from ${jsStringLit(path)};`;

@@ -77,17 +77,31 @@ import {
  */
 const isSpreadSig: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
-  if ($match._tag === "TyArrow" && $match.from._tag === "TyList" && $match.to._tag === "TyArrow") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyArrow" &&
+    typeof $match.from === "object" &&
+    $match.from._tag === "TyList" &&
+    typeof $match.to === "object" &&
+    $match.to._tag === "TyArrow"
+  ) {
     return false;
   }
-  if ($match._tag === "TyArrow" && $match.from._tag === "TyList") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyArrow" &&
+    typeof $match.from === "object" &&
+    $match.from._tag === "TyList"
+  ) {
     return true;
   }
   return false;
 };
 const parseCtorField$ = (toks: LocTok[], pos: number): Result<[CtorField, number], PErr> => {
   const isLabel: boolean = ((_v) =>
-    _v._tag === "TId" ? tokAt(toks, pos + 1).tok._tag === "TColon" : false)(tokAt(toks, pos).tok);
+    typeof _v === "object" && _v._tag === "TId"
+      ? tokAt(toks, pos + 1).tok._tag === "TColon"
+      : false)(tokAt(toks, pos).tok);
   return isLabel
     ? _Result_flatMap(
         ([nm, p]) =>
@@ -194,7 +208,7 @@ const typeParamsLoop: <B>(
   while (true) {
     {
       const $loopMatch = tokAt(toks, pos).tok;
-      if ($loopMatch._tag === "TId") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TId") {
         const { value: name } = $loopMatch;
         const $recur0 = toks;
         const $recur1 = pos + 1;
@@ -374,9 +388,10 @@ const parseConvention = (toks: LocTok[], pos: number): Result<[string, string, n
                   ? expectStr(toks, p1)
                   : (Ok(_tuple("", p1)) as Result<[string, number], PErr>),
               ))(
-              ((_v) => (_v._tag === "TStr" ? _Array_contains(word.name, twoNames) : false))(
-                tokAt(toks, p1).tok,
-              ),
+              ((_v) =>
+                typeof _v === "object" && _v._tag === "TStr"
+                  ? _Array_contains(word.name, twoNames)
+                  : false)(tokAt(toks, p1).tok),
             ),
           isIndex ? (Ok(_tuple("", p)) as Result<[string, number], PErr>) : expectStr(toks, p),
         ))(word.name === "get_index" || word.name === "set_index"),
@@ -388,7 +403,7 @@ const parseHost = (
   te: TypeExpr,
 ): Result<[string, string, number], PErr> => {
   const $match = tokAt(toks, pos).tok;
-  if ($match._tag === "TId") {
+  if (typeof $match === "object" && $match._tag === "TId") {
     const { value: word } = $match;
     if (isConvention(word)) {
       const $match$ = conventionErr(word, te);
@@ -433,7 +448,7 @@ const parseHostWords = (
       found = $found;
     {
       const $loopMatch = tokAt(toks, pos).tok;
-      if ($loopMatch._tag === "TId") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "TId") {
         const { value: word } = $loopMatch;
         if (_Array_contains(word, hostWords)) {
           if (_Array_contains(word, found)) {
@@ -775,7 +790,7 @@ const applyTag: <B>(
   4,
   <B>(key: string, doc: Option<string>, lt: { end: number; start: number } & B, stmts: Stmt[]) => {
     const $match = stmts;
-    if ($match.length >= 1 && $match[0]._tag === "SType") {
+    if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "SType") {
       const [{ name, nameSpan, params, ctors, alias, aliasType, exported, doc: d, span }, ...rest] =
         $match as [Extract<Stmt[][number], { _tag: "SType" }>, ...Stmt[]];
       return length(ctors) === 0
@@ -865,12 +880,12 @@ const parseStmt$ = (
     doc: lt.doc,
   });
   const $match = lt.tok;
-  if ($match._tag === "TImport") {
+  if (typeof $match === "object" && $match._tag === "TImport") {
     return _Result_map(([s, p]: [Stmt, number]) => _tuple([s], p, tmp), parseImport(toks, pos));
   }
-  if ($match._tag === "TAt") {
+  if (typeof $match === "object" && $match._tag === "TAt") {
     const $match$ = tokAt(toks, pos + 1).tok;
-    if ($match$._tag === "TId" && $match$.value === "tag") {
+    if (typeof $match$ === "object" && $match$._tag === "TId" && $match$.value === "tag") {
       return _Result_flatMap(
         ([key, p]) =>
           _Result_flatMap(
@@ -883,10 +898,14 @@ const parseStmt$ = (
     }
     return parseExprStmt(toks, pos, tmp, hooks);
   }
-  if ($match._tag === "TExport") {
+  if (typeof $match === "object" && $match._tag === "TExport") {
     return parseDecl(toks, pos + 1, headOf(true), tmp, hooks);
   }
-  if ($match._tag === "TType" || $match._tag === "TExtern" || $match._tag === "TLet") {
+  if (
+    (typeof $match === "object" && $match._tag === "TType") ||
+    (typeof $match === "object" && $match._tag === "TExtern") ||
+    (typeof $match === "object" && $match._tag === "TLet")
+  ) {
     return parseDecl(toks, pos, headOf(false), tmp, hooks);
   }
   return parseExprStmt(toks, pos, tmp, hooks);

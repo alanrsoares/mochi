@@ -179,10 +179,10 @@ export const importPaths: _Curry<[importer: string, stmts: Stmt[]], [string, str
 
 const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Acc, Stamped> => {
   const $match = _Map_get(path, acc.state);
-  if ($match._tag === "Some" && $match.value === "done") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "done") {
     return Ok(acc) as Result<Acc, Stamped>;
   }
-  if ($match._tag === "Some" && $match.value === "loading") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value === "loading") {
     return Err(placeless$("check", `import cycle through '${path}'`)) as Result<Acc, Stamped>;
   }
   const $match$ = readFile(path);

@@ -60,7 +60,12 @@ const exportLine: (l: string) => string = (l: string) => `export ${l}`;
  */
 const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> => {
   const $match = s;
-  if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "SLet" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ELambda"
+  ) {
     const {
       name,
       value: { params, body },
@@ -80,7 +85,12 @@ const arityTable$ = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
   _built(
     stmts.reduce((acc: Map<string, number>, s: Stmt) => {
       const $match = s;
-      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+      if (
+        typeof $match === "object" &&
+        $match._tag === "SLet" &&
+        typeof $match.value === "object" &&
+        $match.value._tag === "ELambda"
+      ) {
         const {
           name,
           value: { params, body },
@@ -92,7 +102,12 @@ const arityTable$ = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
           return length(fills) === 0 ? acc.set(name, length(cparams)) : acc;
         }
       }
-      if ($match._tag === "SLet" && $match.value._tag === "ERef") {
+      if (
+        typeof $match === "object" &&
+        $match._tag === "SLet" &&
+        typeof $match.value === "object" &&
+        $match.value._tag === "ERef"
+      ) {
         const {
           name,
           value: { name: target },
@@ -131,7 +146,7 @@ export const arityTable: _Curry<[locals: Set<string>, stmts: Stmt[]], Map<string
  */
 const twinOf = (ctx: GCtx, locals: Set<string>, s: Stmt): Option<[string, number, string]> => {
   const $match = s;
-  if ($match._tag === "SLet") {
+  if (typeof $match === "object" && $match._tag === "SLet") {
     const { name, value } = $match;
     if (
       _Option_mapOr(
@@ -143,7 +158,7 @@ const twinOf = (ctx: GCtx, locals: Set<string>, s: Stmt): Option<[string, number
       return _Option_map((n: number) => _tuple(name, n, `${name}$`), rawArityOf(locals, s));
     }
   }
-  if ($match._tag === "SExtern") {
+  if (typeof $match === "object" && $match._tag === "SExtern") {
     const { name } = $match;
     if (!_Option_isSome(ctx.annotateRaw) && !_Set_has(name, locals)) {
       return _Option_map(([n, raw]: [number, string]) => _tuple(name, n, raw), externTwin(s));
@@ -164,7 +179,7 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
     case "Some": {
       const { value: s } = $match;
       const $match$ = twinOf(ctx, locals, s);
-      if ($match$._tag === "Some") {
+      if (typeof $match$ === "object" && $match$._tag === "Some") {
         const {
           value: [name, n, raw],
         } = $match$ as Extract<Option<[string, number, string]>, { _tag: "Some" }>;
@@ -177,7 +192,7 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
         };
         return withRawTwins(next, locals, stmts, i + 1);
       }
-      if ($match$._tag === "None") {
+      if (typeof $match$ === "object" && $match$._tag === "None") {
         return withRawTwins(ctx, locals, stmts, i + 1);
       }
       throw new Error("non-exhaustive match");
@@ -224,7 +239,12 @@ export { ${name} };`
       const annot: string = _Option_unwrapOr("", hook2(ctx.annotateLet, name, value));
       const head: string = `${docComment}${doExport ? "export " : ""}const ${name}${annot} = `;
       const $match$ = _tuple(_Map_get(name, ctx.rawNames), value);
-      if ($match$[0]._tag === "Some" && $match$[1]._tag === "ELambda") {
+      if (
+        typeof $match$[0] === "object" &&
+        $match$[0]._tag === "Some" &&
+        typeof $match$[1] === "object" &&
+        $match$[1]._tag === "ELambda"
+      ) {
         const [{ value: raw }, { params, body, span: sp }] = $match$ as [
           Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
           Extract<[Option<string>, Expr][1], { _tag: "ELambda" }>,
@@ -444,11 +464,11 @@ const emitted = (
     stmts.reduce(
       (acc: Set<string>, s: Stmt) => {
         const $match = s;
-        if ($match._tag === "SLet" && $match.exported === true) {
+        if (typeof $match === "object" && $match._tag === "SLet" && $match.exported === true) {
           const { name } = $match;
           return acc.add(name);
         }
-        if ($match._tag === "SExtern" && $match.exported === true) {
+        if (typeof $match === "object" && $match._tag === "SExtern" && $match.exported === true) {
           const { name } = $match;
           return acc.add(name);
         }

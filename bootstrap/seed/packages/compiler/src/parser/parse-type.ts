@@ -66,7 +66,7 @@ const arraySize: <C>(lt: { tok: Tok; end: number; start: number } & C) => Result
   lt: { tok: Tok; end: number; start: number } & C,
 ) => {
   const $match = lt.tok;
-  if ($match._tag === "TNum") {
+  if (typeof $match === "object" && $match._tag === "TNum") {
     const { value: n, raw } = $match;
     if (n >= 1 && show(n) === raw && !_Str_contains(".", raw)) {
       return Ok(n) as Result<number, PErr>;
@@ -243,7 +243,7 @@ const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
   _Result_flatMap(
     ([head, p]) => {
       const $match = head;
-      if ($match._tag === "TyName") {
+      if (typeof $match === "object" && $match._tag === "TyName") {
         const { name, span: sp } = $match;
         if (isUpper(name)) {
           return applied(
@@ -255,7 +255,7 @@ const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
           );
         }
       }
-      if ($match._tag === "TyQual") {
+      if (typeof $match === "object" && $match._tag === "TyQual") {
         const { alias, name: nm, nameSpan, span: sp } = $match;
         return applied(
           toks,

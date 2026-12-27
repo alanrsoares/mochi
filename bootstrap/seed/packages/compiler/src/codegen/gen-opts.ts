@@ -147,19 +147,34 @@ export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<
  */
 export const isPrimTy: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if ($match._tag === "TyCon" && $match.name === "number" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "number" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TyCon" && $match.name === "string" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "string" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "bool" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TySingleton") {
+  if (typeof $match === "object" && $match._tag === "TySingleton") {
     return true;
   }
-  if ($match._tag === "TyOneOf") {
+  if (typeof $match === "object" && $match._tag === "TyOneOf") {
     const { members } = $match;
     return _Array_every((m: Ty) => isPrimTy(m), members);
   }
@@ -170,13 +185,18 @@ export const isPrimTy: (t: Ty) => boolean = (t: Ty) => {
  */
 export const isBoolTy: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "bool" &&
+    $match.args.length === 0
+  ) {
     return true;
   }
-  if ($match._tag === "TySingleton" && $match.base === "bool") {
+  if (typeof $match === "object" && $match._tag === "TySingleton" && $match.base === "bool") {
     return true;
   }
-  if ($match._tag === "TyOneOf") {
+  if (typeof $match === "object" && $match._tag === "TyOneOf") {
     const { members } = $match;
     return _Array_every((m: Ty) => isBoolTy(m), members);
   }
@@ -189,13 +209,18 @@ export const isBoolTy: (t: Ty) => boolean = (t: Ty) => {
  */
 export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
-  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "bool" &&
+    $match.args.length === 0
+  ) {
     return false;
   }
-  if ($match._tag === "TySingleton" && $match.base === "bool") {
+  if (typeof $match === "object" && $match._tag === "TySingleton" && $match.base === "bool") {
     return false;
   }
-  if ($match._tag === "TyOneOf") {
+  if (typeof $match === "object" && $match._tag === "TyOneOf") {
     const { members } = $match;
     return _Array_every((m: Ty) => isTsPrimTy(m), members);
   }
@@ -262,7 +287,7 @@ const eqFields$ = (prim: (a: Ty) => boolean, t: Ty): Option<EqField[]> => {
     case "TyRecord": {
       const { row } = $match;
       const $match$ = closedFields(prim, row);
-      if ($match$._tag === "Some") {
+      if (typeof $match$ === "object" && $match$._tag === "Some") {
         const { value: fs } = $match$;
         if (length(fs) > 0 && length(fs) <= 8) {
           return Some(fs) as Option<EqField[]>;
@@ -323,9 +348,11 @@ export const recordOperandAt: <B>(
 const nativeKeysOf: (t: Ty) => Option<string> = (t: Ty) => {
   const $match = t;
   if (
+    typeof $match === "object" &&
     $match._tag === "TyCon" &&
     $match.name === "Array" &&
     $match.args.length === 1 &&
+    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "TyCon" &&
     $match.args[0].name === "tuple" &&
     $match.args[0].args.length === 2
@@ -343,7 +370,12 @@ const nativeKeysOf: (t: Ty) => Option<string> = (t: Ty) => {
       return Some("Map") as Option<string>;
     }
   }
-  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Array" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [k],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
@@ -393,7 +425,12 @@ export const fnResultAt: <A>(
       (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
       filter((r: { ty: Ty; span: SpanAt } & A) => {
         const $match = r.ty;
-        if ($match._tag === "TyFn" && $match.to._tag === "TyFn") {
+        if (
+          typeof $match === "object" &&
+          $match._tag === "TyFn" &&
+          typeof $match.to === "object" &&
+          $match.to._tag === "TyFn"
+        ) {
           return true;
         }
         return false;
@@ -421,18 +458,18 @@ const kindOf: (t: Ty) => string = (t: Ty) => {
       return "unit";
     }
   }
-  if ($match._tag === "TyCon" && $match.name === "Array") {
+  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "Array") {
     return "array";
   }
-  if ($match._tag === "TyCon" && $match.name === "tuple") {
+  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "tuple") {
     const { args: elems } = $match;
     return `tuple ${show(length(elems))}`;
   }
-  if ($match._tag === "TyRecord") {
+  if (typeof $match === "object" && $match._tag === "TyRecord") {
     const { row } = $match;
     return `record ${_Str_join(" ", rowLabels(row))} `;
   }
-  if ($match._tag === "TyCon") {
+  if (typeof $match === "object" && $match._tag === "TyCon") {
     return isPrimTy(t) ? "value" : "object";
   }
   return "value";
@@ -447,7 +484,7 @@ export const placesOf: <A, B>(
 ) =>
   _Array_flatMap((r: { ty: Ty; span: { end: number; start: number } & A } & B) => {
     const $match = r.ty;
-    if ($match._tag === "TyOneOf") {
+    if (typeof $match === "object" && $match._tag === "TyOneOf") {
       const { members } = $match;
       if (r.span.end < 0) {
         return [

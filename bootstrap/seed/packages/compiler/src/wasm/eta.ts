@@ -77,7 +77,12 @@ const ctorArity = (
 const ctorCallSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.end, end: sp.end });
 const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const {
       fn: { name: c, span: csp },
       args,
@@ -93,7 +98,12 @@ const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =
       sp,
     );
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ERef"
+  ) {
     const {
       left,
       right: { name: c, span: csp },
@@ -104,7 +114,7 @@ const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =
     };
     return Ast.EPipe(etaIn(left, arity), Ast.ERef(c, csp), fast, sp);
   }
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: c, span: sp } = $match;
     const $match$ = arity(c, sp);
     switch ($match$._tag) {
@@ -163,9 +173,13 @@ export const etaCtors: _Curry<[e: Expr, tyAt: Map<number, Ty>, lets: Set<string>
 const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   const $match = e;
   if (
+    typeof $match === "object" &&
     $match._tag === "ELambda" &&
+    typeof $match.body === "object" &&
     $match.body._tag === "ECall" &&
+    typeof $match.body.fn === "object" &&
     $match.body.fn._tag === "ERef" &&
+    typeof $match.body.origin === "object" &&
     $match.body.origin._tag === "None"
   ) {
     const {
@@ -209,23 +223,40 @@ const etaTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] =>
 export const etaTys: _Curry<[e: Expr, tyAt: Map<number, Ty>], TypeAt[]> = _curry(2, etaTys$);
 const valueRefs: (e: Expr) => [string, SpanAt][] = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: n, span: sp } = $match;
     return [_tuple(n, sp)];
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const { args } = $match as Extract<Expr, { _tag: "ECall" }> & {
       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
     };
     return _Array_flatMap(valueRefs, args);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ERef"
+  ) {
     const { left } = $match as Extract<Expr, { _tag: "EPipe" }> & {
       right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
     };
     return valueRefs(left);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ECall" &&
+    typeof $match.right.fn === "object" &&
+    $match.right.fn._tag === "ERef"
+  ) {
     const {
       left,
       right: { args },
@@ -314,7 +345,7 @@ const ownValues: <A, B>(
     );
     return _Array_flatMap((g: { fn: { sp: SpanAt; body: Expr } & A; name: string } & B) => {
       const $match = _Map_get(spanKey(g.fn.sp), tyAt);
-      if ($match._tag === "Some") {
+      if (typeof $match === "object" && $match._tag === "Some") {
         const { value: ty } = $match;
         if (_Set_has(g.name, used) && _Array_contains(ty, given)) {
           return [_tuple(g, ty)];
@@ -335,11 +366,16 @@ const selfAt = (n: string, sp: SpanAt): Expr =>
 const readSelf = (e: Expr, own: Set<string>): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => readSelf(x, own);
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: n, span: sp } = $match;
     return _Set_has(n, own) ? selfAt(n, sp) : e;
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const {
       fn: { name: n, span: nsp },
       args,
@@ -350,7 +386,12 @@ const readSelf = (e: Expr, own: Set<string>): Expr => {
     };
     return Ast.ECall(Ast.ERef(n, nsp), map(go, args), origin, sp);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ERef"
+  ) {
     const {
       left,
       right: { name: n, span: nsp },
@@ -361,7 +402,14 @@ const readSelf = (e: Expr, own: Set<string>): Expr => {
     };
     return Ast.EPipe(go(left), Ast.ERef(n, nsp), fast, sp);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ECall" &&
+    typeof $match.right.fn === "object" &&
+    $match.right.fn._tag === "ERef"
+  ) {
     const {
       left,
       right: {
@@ -387,7 +435,12 @@ const readSelf = (e: Expr, own: Set<string>): Expr => {
 const holdSelves$ = (e: Expr, tyAt: Map<number, Ty>, given: Ty[]): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => holdSelves$(x, tyAt, given);
   const $match = e;
-  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ELetIn" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ELambda"
+  ) {
     const [group, rest] = localGroup(e);
     const own: {
       fn: { sp: SpanAt; body: Expr; params: LamParam[] };
@@ -512,7 +565,10 @@ export const holdSelves: _Curry<[e: Expr, tyAt: Map<number, Ty>, given: Ty[]], E
 );
 const selfTys$ = (e: Expr, tyAt: Map<number, Ty>, given: Ty[]): TypeAt[] => {
   const mine = ((_v) =>
-    _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+    typeof _v === "object" &&
+    _v._tag === "ELetIn" &&
+    typeof _v.value === "object" &&
+    _v.value._tag === "ELambda"
       ? (([group, ,]: [
           {
             name: string;
@@ -607,11 +663,16 @@ const renameExterns = (e: Expr, arities: Map<string, number>, free: Set<string>)
       ? Ast.ERef(externFn(n), sp)
       : Ast.ERef(n, sp);
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: n, span: sp } = $match;
     return at(n, sp, 0);
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const {
       fn: { name: n, span: nsp },
       args,
@@ -622,7 +683,12 @@ const renameExterns = (e: Expr, arities: Map<string, number>, free: Set<string>)
     };
     return Ast.ECall(at(n, nsp, length(args)), map(go, args), origin, sp);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ERef"
+  ) {
     const {
       left,
       right: { name: n, span: nsp },
@@ -633,7 +699,14 @@ const renameExterns = (e: Expr, arities: Map<string, number>, free: Set<string>)
     };
     return Ast.EPipe(go(left), at(n, nsp, 1), fast, sp);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ECall" &&
+    typeof $match.right.fn === "object" &&
+    $match.right.fn._tag === "ERef"
+  ) {
     const {
       left,
       right: {
@@ -699,7 +772,7 @@ const externFns$ = (
   );
   return _Array_flatMap((s: Stmt) => {
     const $match = s;
-    if ($match._tag === "SExtern") {
+    if (typeof $match === "object" && $match._tag === "SExtern") {
       const { name: n, span: sp } = $match;
       if (_Map_has(n, arities) && _Set_has(externFn(n), used)) {
         const $match$ = _Map_get(n, env);

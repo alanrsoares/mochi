@@ -38,7 +38,12 @@ const at: <A>(xs: A[], i: number, fallback: A) => A = _curry(
 );
 const charsEq = (a: string, i: number, b: string, j: number): boolean => {
   const $match = _tuple(_Str_get(i, a), _Str_get(j, b));
-  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Some" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some"
+  ) {
     const [{ value: x }, { value: y }] = $match as [
       Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
       Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,

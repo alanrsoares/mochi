@@ -73,10 +73,15 @@ const xPos: <A>(t: Ty, tys: { bases: Map<string, number> } & A) => Option<WasmXP
   2,
   <A>(t: Ty, tys: { bases: Map<string, number> } & A) => {
     const $match = t;
-    if ($match._tag === "TyVar") {
+    if (typeof $match === "object" && $match._tag === "TyVar") {
       return Some(XAny as WasmXPos) as Option<WasmXPos>;
     }
-    if ($match._tag === "TyCon" && $match.name === "unit" && $match.args.length === 0) {
+    if (
+      typeof $match === "object" &&
+      $match._tag === "TyCon" &&
+      $match.name === "unit" &&
+      $match.args.length === 0
+    ) {
       return Some(XUnit as WasmXPos) as Option<WasmXPos>;
     }
     return _Option_map((r: WasmRep) => XRep(r), repOf(t, tys.bases));
@@ -153,10 +158,13 @@ const inlineOp: <A, B, C>(
   ) => {
     const $match = _tuple(conventionOf(modName), ps, r);
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
       $match[0].value.word === "get" &&
       $match[1].length === 1 &&
+      typeof $match[1][0] === "object" &&
       $match[1][0]._tag === "XRep" &&
+      typeof $match[2] === "object" &&
       $match[2]._tag === "XRep"
     ) {
       const [
@@ -190,11 +198,15 @@ const inlineOp: <A, B, C>(
       );
     }
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
       $match[0].value.word === "set" &&
       $match[1].length === 2 &&
+      typeof $match[1][0] === "object" &&
       $match[1][0]._tag === "XRep" &&
+      typeof $match[1][1] === "object" &&
       $match[1][1]._tag === "XRep" &&
+      typeof $match[2] === "object" &&
       $match[2]._tag === "XUnit"
     ) {
       const [
@@ -238,8 +250,11 @@ const genericField: <A>(words: A[], modName: string, ty: Ty) => Option<string> =
   <A>(words: A[], modName: string, ty: Ty) => {
     const $match = _tuple(conventionOf(modName), ty);
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
+      typeof $match[1] === "object" &&
       $match[1]._tag === "TyFn" &&
+      typeof $match[1].from === "object" &&
       $match[1].from._tag === "TyRecord"
     ) {
       const [
@@ -274,7 +289,7 @@ const hasField = (label: string, row: Row): boolean => {
   while (true) {
     {
       const $loopMatch = row;
-      if ($loopMatch._tag === "RowExtend") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
         const { label: l, optional: opt, rest } = $loopMatch;
         if (l === label) {
           return !opt;
@@ -295,19 +310,25 @@ const writesCopy: <A>(words: A[], modName: string, ps: WasmXPos[]) => boolean = 
   <A>(words: A[], modName: string, ps: WasmXPos[]) => {
     const $match = _tuple(conventionOf(modName), ps);
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
       $match[0].value.word === "set" &&
       $match[1].length >= 1 &&
+      typeof $match[1][0] === "object" &&
       $match[1][0]._tag === "XRep" &&
+      typeof $match[1][0].rep === "object" &&
       $match[1][0].rep._tag === "RRef"
     ) {
       return !eq(words, [] as A[]);
     }
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
       $match[0].value.word === "set_index" &&
       $match[1].length >= 1 &&
+      typeof $match[1][0] === "object" &&
       $match[1][0]._tag === "XRep" &&
+      typeof $match[1][0].rep === "object" &&
       $match[1][0].rep._tag === "RRef"
     ) {
       return true;
@@ -431,8 +452,10 @@ const externOf: <A, B, C>(
       } else {
         const $match = pos;
         if (
+          typeof $match === "object" &&
           $match._tag === "Some" &&
           $match.value[0].length === 0 &&
+          typeof $match.value[1] === "object" &&
           $match.value[1]._tag === "XRep"
         ) {
           const {
@@ -477,13 +500,13 @@ const externOf: <A, B, C>(
             >;
           }
         }
-        if ($match._tag === "Some") {
+        if (typeof $match === "object" && $match._tag === "Some") {
           const {
             value: [ps, r],
           } = $match as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }>;
           if (n > 0 && !eq(r, XRep(RNever as WasmRep))) {
             const $match$ = inlineOp(modName, ps, r, tys);
-            if ($match$._tag === "Some") {
+            if (typeof $match$ === "object" && $match$._tag === "Some") {
               const { value: op } = $match$;
               return Ok({
                 name: name,
@@ -510,7 +533,7 @@ const externOf: <A, B, C>(
                 HookErr[]
               >;
             }
-            if ($match$._tag === "None") {
+            if (typeof $match$ === "object" && $match$._tag === "None") {
               if (writesCopy(words, hostModule, ps)) {
                 return unsupported(
                   `extern '${name}' that sets a field of a record or an element of an array`,
@@ -531,7 +554,7 @@ const externOf: <A, B, C>(
                 >;
               }
             }
-            if ($match$._tag === "None") {
+            if (typeof $match$ === "object" && $match$._tag === "None") {
               if (converts(xSig(ps, r))) {
                 return Ok({
                   name: name,
@@ -566,11 +589,11 @@ const externOf: <A, B, C>(
                         ),
                       ),
                       ((_v) =>
-                        _v._tag === "XRep"
+                        typeof _v === "object" && _v._tag === "XRep"
                           ? (({ rep: x }) => concat([1], valType(outerRep(x))))(_v)
-                          : _v._tag === "XUnit"
+                          : typeof _v === "object" && _v._tag === "XUnit"
                             ? [0]
-                            : _v._tag === "XAny"
+                            : typeof _v === "object" && _v._tag === "XAny"
                               ? [1, 111]
                               : (() => {
                                   throw new Error("non-exhaustive match");
@@ -597,7 +620,7 @@ const externOf: <A, B, C>(
                 >;
               }
             }
-            if ($match$._tag === "None") {
+            if (typeof $match$ === "object" && $match$._tag === "None") {
               return unsupported(
                 `type of extern '${name}' (a function whose records, variants, arrays and functions convert to JS values)`,
                 sp,
@@ -655,10 +678,10 @@ export const mathOp: (name: string) => Option<number> = (name: string) => {
 };
 const isJsOnly: (modName: string) => boolean = (modName: string) => {
   const $match = conventionOf(modName);
-  if ($match._tag === "Some" && $match.value.word === "meta") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value.word === "meta") {
     return true;
   }
-  if ($match._tag === "Some" && $match.value.word === "lazy") {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value.word === "lazy") {
     return true;
   }
   return false;
@@ -720,7 +743,12 @@ export const externsOf: <A, B, C, D, E>(
       _Array_flatMap(
         (n: string) => {
           const $match = _Map_get(helperStem(n), inlineCalls);
-          if ($match._tag === "Some" && $match.value[1]._tag === "InlineCall") {
+          if (
+            typeof $match === "object" &&
+            $match._tag === "Some" &&
+            typeof $match.value[1] === "object" &&
+            $match.value[1]._tag === "InlineCall"
+          ) {
             const {
               value: [, { to }],
             } = $match as Extract<Option<[number, WasmInline]>, { _tag: "Some" }> & {
@@ -738,7 +766,12 @@ export const externsOf: <A, B, C, D, E>(
         },
         _Array_flatMap((it: { stmt: Stmt } & A) => {
           const $match = it.stmt;
-          if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+          if (
+            typeof $match === "object" &&
+            $match._tag === "SLet" &&
+            typeof $match.value === "object" &&
+            $match.value._tag === "ELambda"
+          ) {
             const {
               value: { params, body },
             } = $match as Extract<Stmt, { _tag: "SLet" }> & {
@@ -752,7 +785,7 @@ export const externsOf: <A, B, C, D, E>(
               freeRefs(body, _Set_fromArray(_Array_flatMap(paramBinds, params))),
             );
           }
-          if ($match._tag === "SLet") {
+          if (typeof $match === "object" && $match._tag === "SLet") {
             const { value } = $match;
             return map(
               (r: [string, SpanAt]) => {
@@ -786,7 +819,7 @@ export const externsOf: <A, B, C, D, E>(
       (se: [Stmt, Map<string, Scheme>]) => {
         const [st, e] = se;
         const $match = st;
-        if ($match._tag === "SExtern") {
+        if (typeof $match === "object" && $match._tag === "SExtern") {
           const {
             name,
             typeExpr: te,
@@ -1077,14 +1110,14 @@ export const externCalls: <A, B, C, E>(
           const glob: Option<number> = placeOf(x.name, firstGlobal, vals);
           return _tuple(x.name, {
             call: ((_v) =>
-              _v[0]._tag === "Some"
+              typeof _v[0] === "object" && _v[0]._tag === "Some"
                 ? (([{ value: i }]) => concat([16], uleb(i)))(
                     _v as [
                       Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
                       [Option<number>, Option<number>][1],
                     ],
                   )
-                : _v[1]._tag === "Some"
+                : typeof _v[1] === "object" && _v[1]._tag === "Some"
                   ? (([, { value: g }]) => concat([35], uleb(g)))(
                       _v as [
                         [Option<number>, Option<number>][0],
@@ -1098,7 +1131,7 @@ export const externCalls: <A, B, C, E>(
             args: _Array_mapIndexed(
               _curry(2, (p: WasmXPos, i: number) => {
                 const $match = p;
-                if ($match._tag === "XRep") {
+                if (typeof $match === "object" && $match._tag === "XRep") {
                   const { rep: r } = $match;
                   if (_Option_isSome(at) && !eq(jsParam(r), r)) {
                     return concat(
@@ -1112,9 +1145,14 @@ export const externCalls: <A, B, C, E>(
               x.params,
             ),
             back: ((_v) =>
-              _v._tag === "XRep" && _v.rep._tag === "RI32" && _Option_isSome(glob)
+              typeof _v === "object" &&
+              _v._tag === "XRep" &&
+              typeof _v.rep === "object" &&
+              _v.rep._tag === "RI32" &&
+              _Option_isSome(glob)
                 ? hostCall(bnd, "unboxBool")
-                : _v._tag === "XRep" &&
+                : typeof _v === "object" &&
+                    _v._tag === "XRep" &&
                     (({ rep: r }) => (_Option_isSome(at) || _Option_isSome(glob)) && isRef(r))(_v)
                   ? (({ rep: r }) => fromJsVal(bnd, r, [] as number[]))(_v)
                   : ([] as number[]))(x.result),

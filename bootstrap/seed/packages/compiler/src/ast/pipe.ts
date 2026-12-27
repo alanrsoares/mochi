@@ -19,7 +19,7 @@ import { tempMark } from "./names";
  */
 export const isPipeHole: (a: Expr) => boolean = (a: Expr) => {
   const $match = a;
-  if ($match._tag === "ERef" && $match.name === "_") {
+  if (typeof $match === "object" && $match._tag === "ERef" && $match.name === "_") {
     return true;
   }
   return false;

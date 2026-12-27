@@ -4,7 +4,7 @@
 // and every or-pattern alternative has aligned binding positions.
 import * as Ast from "../ast/ast.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
-import { tagOf, ctorKeyOf } from "../ast/ctors.mochi"
+import { ctorKeyOf, isTagEntry, tagOf } from "../ast/ctors.mochi"
 import { patSpan, spanKey } from "../ast/spans.mochi"
 
 let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
@@ -182,6 +182,7 @@ export let readsUnion = (ctorKeys: Map<string, [string]>, p) =>
 
 let isObjectKind = k =>
   k == "object" || k == "array" || isTupleKind(k) || isRecordKind(k)
+let objectCount = kinds => Array.length(kinds |> filter(k => k == "object"))
 let isTupleKind = k => Str.startsWith("tuple ", k)
 let isRecordKind = k => Str.startsWith("record ", k)
 
@@ -189,8 +190,32 @@ let isRecordKind = k => Str.startsWith("record ", k)
 let seqTests = (kinds, own, path) =>
   kinds |> Array.every(k => k == own) ? [] : ["Array.isArray(${path})"]
 
-let objectTests = (kinds, path) =>
-  kinds |> Array.every(isObjectKind) ? [] : ["typeof ${path} === \"object\""]
+// `others`: the number of members of the kind "object" that are not the pattern's own. Such
+// a type can be an `extern type`, which the host can give as a string.
+let objectTests = (kinds, others, path) =>
+  (kinds |> Array.every(isObjectKind)) && others == 0
+    ? []
+    : ["typeof ${path} === \"object\""]
+
+// The keys of the tags that the constructors in scope have.
+let tagKeys = (ctorKeys: Map<string, [string]>) =>
+  Map.keys(ctorKeys)
+    |> filter(isTagEntry)
+    |> Array.flatMap(k =>
+      Map.getOr([], k, ctorKeys)
+        |> Array.head
+        |> Option.mapOr([], key => [key]))
+    |> Array.prepend("_tag")
+    |> Set.fromArray
+    |> Set.toArray
+
+// Each member with a tag that no record member has as a label is not a record.
+let noTagTests = (ctorKeys: Map<string, [string]>, kinds, path) =>
+  tagKeys(ctorKeys)
+    |> filter(key =>
+      !(kinds
+        |> Array.some(k => isRecordKind(k) && Str.contains(" ${key} ", k))))
+    |> map(key => "!(${jsStringLit(key)} in ${path})")
 
 // The labels that a value of another record member does not have.
 let labelTests = (kinds, fields: [Ast.PatField], path) =>
@@ -224,18 +249,16 @@ let memberTests = (ctorKeys: Map<string, [string]>, p, path) =>
               : [])
       | Ast.PCtor(ctor, _, ns, sp) => let kinds = kindsAt(sp) in
         let (key, _) = ctorKeys->tagOf(ctorKeyOf(ctor, ns)) in
-          kinds->objectTests(path)
+          kinds->objectTests(objectCount(kinds) - 1, path)
             ++ (Array.length(kinds |> filter(isObjectKind)) > 1
               ? ["${jsStringLit(key)} in ${path}"]
               : [])
       | Ast.PRecord(fields, sp) => let kinds = kindsAt(sp) in
-          kinds->objectTests(path)
+          kinds->objectTests(objectCount(kinds), path)
             ++ (kinds |> Array.some(k => k == "array" || isTupleKind(k))
               ? ["!Array.isArray(${path})"]
               : [])
-            ++ (kinds |> Array.some(k => k == "object")
-              ? ["!(\"_tag\" in ${path})"]
-              : [])
+            ++ (objectCount(kinds) > 0 ? ctorKeys->noTagTests(kinds, path) : [])
             ++ kinds->labelTests(fields, path)
       | _ => []
     }
@@ -433,6 +456,25 @@ let arrRefines = (ctorKeys: Map<string, [string]>, elems, elemBase, i) => switch
     ) || ctorKeys->arrRefines(elems, elemBase, i + 1)
 }
 
+// The members of `base` that a pattern with this shape can match.
+let memberOf = (ctorKeys: Map<string, [string]>, p, base) => switch p {
+  | _ when !(ctorKeys->readsUnion(p)) => base
+  | Ast.PRecord(fields, sp) => let kinds = Map.getOr(
+      [],
+      placeKey(sp),
+      ctorKeys
+    ) in
+    let labels = fields
+      |> map(f =>
+        let isOptional = kinds
+          |> Array.some(k => Str.contains(" ${f.label}? ", k)) in
+          "${jsStringLit(f.label)}${isOptional ? "?" : ""}: unknown") in
+      "Extract<${base}, { ${Str.join("; ", labels)} }>"
+  | Ast.PTuple(elems, _) => "Extract<${base}, [${Str.join(", ", elems |> map(_ => "unknown"))}]>"
+  | Ast.PArr(_, _, _) => "Extract<${base}, unknown[]>"
+  | _ => base
+}
+
 /// Refine `base` by everything the pattern structurally tests. An or-pattern
 /// keeps the base — per-alternative narrowing would need a union target.
 export let patTarget = (ctorKeys: Map<string, [string]>, p, base) => switch p {
@@ -445,26 +487,23 @@ export let patTarget = (ctorKeys: Map<string, [string]>, p, base) => switch p {
       Array.length(refines) == 0
         ? member
         : "${member} & { ${Str.join("; ", refines)} }"
-  | Ast.PRecord(fields, _) => let refines = ctorKeys->recordRefines(
-      fields,
-      base,
-      0
-    ) in
-      Array.length(refines) == 0
-        ? base
-        : "${base} & { ${Str.join("; ", refines)} }"
-  | Ast.PTuple(elems, _) => !(ctorKeys->tupleRefines(elems, base, 0))
-      ? base
-      : "[${Str.join(", ", ctorKeys->tupleTargets(elems, base, 0))}]"
-  | Ast.PArr(elems, restOpt, _) => let elemBase = "(${base})[number]" in
+  | Ast.PRecord(fields, _) => let at = ctorKeys->memberOf(p, base) in
+    let refines = ctorKeys->recordRefines(fields, at, 0) in
+      Array.length(refines) == 0 ? at : "${at} & { ${Str.join("; ", refines)} }"
+  | Ast.PTuple(elems, _) => let at = ctorKeys->memberOf(p, base) in
+      !(ctorKeys->tupleRefines(elems, at, 0))
+        ? at
+        : "[${Str.join(", ", ctorKeys->tupleTargets(elems, at, 0))}]"
+  | Ast.PArr(elems, restOpt, _) => let at = ctorKeys->memberOf(p, base) in
+    let elemBase = "(${at})[number]" in
       !(ctorKeys->arrRefines(elems, elemBase, 0))
-        ? base
+        ? at
         : let heads = Str.join(
           ", ",
           ctorKeys->arrTargets(elems, elemBase, 0)
         ) in
           switch restOpt {
-            | Some(_) => "[${heads}, ...${base}]"
+            | Some(_) => "[${heads}, ...${at}]"
             | None => "[${heads}]"
           }
   | _ => base

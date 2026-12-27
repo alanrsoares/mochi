@@ -98,19 +98,19 @@ export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ERecur") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERecur") {
         return true;
       }
-      if ($loopMatch._tag === "ELoop") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELoop") {
         return false;
       }
-      if ($loopMatch._tag === "ELambda") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELambda") {
         return false;
       }
-      if ($loopMatch._tag === "ELetBind") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetBind") {
         return false;
       }
-      if ($loopMatch._tag === "EInterp") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EInterp") {
         const { parts } = $loopMatch;
         return someOf((p: InterpPart) => {
           const $match = p;
@@ -128,27 +128,27 @@ export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
           }
         }, parts);
       }
-      if ($loopMatch._tag === "ECall") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ECall") {
         const { fn, args } = $loopMatch;
         return hasRecur(fn) || someOf(hasRecur, args);
       }
-      if ($loopMatch._tag === "ELetIn") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
         const { value, body } = $loopMatch;
         return hasRecur(value) || hasRecur(body);
       }
-      if ($loopMatch._tag === "EPipe") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EPipe") {
         const { left, right } = $loopMatch;
         return hasRecur(left) || hasRecur(right);
       }
-      if ($loopMatch._tag === "EDo") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EDo") {
         const { exprs } = $loopMatch;
         return someOf(hasRecur, exprs);
       }
-      if ($loopMatch._tag === "ETernary") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETernary") {
         const { cond, thenE, elseE } = $loopMatch;
         return hasRecur(cond) || hasRecur(thenE) || hasRecur(elseE);
       }
-      if ($loopMatch._tag === "EMatch") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EMatch") {
         const { scrutinee, arms } = $loopMatch;
         return (
           hasRecur(scrutinee) ||
@@ -163,7 +163,7 @@ export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
           )
         );
       }
-      if ($loopMatch._tag === "ERecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERecord") {
         const { fields, spread } = $loopMatch;
         return (
           _Option_match(
@@ -173,28 +173,28 @@ export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
           ) || someOf((f: Field) => hasRecur(f.value), fields)
         );
       }
-      if ($loopMatch._tag === "EField") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EField") {
         const { target } = $loopMatch;
         e = target;
         continue;
       }
-      if ($loopMatch._tag === "ETuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETuple") {
         const { elements } = $loopMatch;
         return someOf(hasRecur, elements);
       }
-      if ($loopMatch._tag === "EArr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EArr") {
         const { elements } = $loopMatch;
         return someOf((el: SeqElem) => hasRecur(slotExpr(el)), elements);
       }
-      if ($loopMatch._tag === "EList") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EList") {
         const { elements } = $loopMatch;
         return someOf((el: SeqElem) => hasRecur(slotExpr(el)), elements);
       }
-      if ($loopMatch._tag === "ESet") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ESet") {
         const { elements } = $loopMatch;
         return someOf((el: SeqElem) => hasRecur(slotExpr(el)), elements);
       }
-      if ($loopMatch._tag === "EMap") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EMap") {
         const { entries } = $loopMatch;
         return someOf((en: MapEntry) => hasRecur(en.key) || hasRecur(en.value), entries);
       }
@@ -212,11 +212,11 @@ export const loopNeedsStep: <A>(e: Expr, params: ({ name: string } & A)[]) => bo
         params = $params;
       {
         const $loopMatch = e;
-        if ($loopMatch._tag === "ETernary") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "ETernary") {
           const { thenE, elseE } = $loopMatch;
           return loopNeedsStep(thenE, params) || loopNeedsStep(elseE, params);
         }
-        if ($loopMatch._tag === "ELetIn") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
           const { body } = $loopMatch;
           const $recur0 = body;
           const $recur1 = params;
@@ -224,7 +224,7 @@ export const loopNeedsStep: <A>(e: Expr, params: ({ name: string } & A)[]) => bo
           $params = $recur1;
           continue;
         }
-        if ($loopMatch._tag === "EDo") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "EDo") {
           const { exprs } = $loopMatch;
           const $recur0 = lastDoExpr(exprs);
           const $recur1 = params;
@@ -232,7 +232,7 @@ export const loopNeedsStep: <A>(e: Expr, params: ({ name: string } & A)[]) => bo
           $params = $recur1;
           continue;
         }
-        if ($loopMatch._tag === "EMatch") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "EMatch") {
           const { arms } = $loopMatch;
           return (
             hasRecur(e) &&
@@ -323,24 +323,24 @@ const alwaysRecur: (e: Expr) => boolean = (e: Expr) => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ERecur") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERecur") {
         return true;
       }
-      if ($loopMatch._tag === "ETernary") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETernary") {
         const { thenE: a, elseE: b } = $loopMatch;
         return alwaysRecur(a) && alwaysRecur(b);
       }
-      if ($loopMatch._tag === "ELetIn") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
         const { body } = $loopMatch;
         e = body;
         continue;
       }
-      if ($loopMatch._tag === "EDo") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EDo") {
         const { exprs } = $loopMatch;
         e = lastDoExpr(exprs);
         continue;
       }
-      if ($loopMatch._tag === "EMatch") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EMatch") {
         const { arms } = $loopMatch;
         return length(arms) > 0 && allOf((a: MatchArm) => alwaysRecur(a.body), arms);
       }
@@ -437,32 +437,32 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
       e = $e;
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ERef") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERef") {
         const { name: n } = $loopMatch;
         return inLam && _Array_contains(n, names);
       }
-      if ($loopMatch._tag === "ELambda") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELambda") {
         const { params: ps, body } = $loopMatch;
         return (
           capturesAny(names, true, body) || someOf((p: LamParam) => defaultCaptures(names, p), ps)
         );
       }
-      if ($loopMatch._tag === "ELetBind") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetBind") {
         const { value, body } = $loopMatch;
         return capturesAny(names, inLam, value) || capturesAny(names, true, body);
       }
-      if ($loopMatch._tag === "ELoop") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELoop") {
         const { params: ps, body } = $loopMatch;
         return (
           someOf((p: LoopParam) => capturesAny(names, inLam, p.init), ps) ||
           capturesAny(names, inLam, body)
         );
       }
-      if ($loopMatch._tag === "ERecur") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERecur") {
         const { args } = $loopMatch;
         return someOf((x: Expr) => capturesAny(names, inLam, x), args);
       }
-      if ($loopMatch._tag === "EInterp") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EInterp") {
         const { parts } = $loopMatch;
         return someOf((p: InterpPart) => {
           const $match = p;
@@ -480,25 +480,25 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
           }
         }, parts);
       }
-      if ($loopMatch._tag === "ECall") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ECall") {
         const { fn, args } = $loopMatch;
         return (
           capturesAny(names, inLam, fn) || someOf((x: Expr) => capturesAny(names, inLam, x), args)
         );
       }
-      if ($loopMatch._tag === "ELetIn") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
         const { value, body } = $loopMatch;
         return capturesAny(names, inLam, value) || capturesAny(names, inLam, body);
       }
-      if ($loopMatch._tag === "EPipe") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EPipe") {
         const { left, right } = $loopMatch;
         return capturesAny(names, inLam, left) || capturesAny(names, inLam, right);
       }
-      if ($loopMatch._tag === "EDo") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EDo") {
         const { exprs } = $loopMatch;
         return someOf((x: Expr) => capturesAny(names, inLam, x), exprs);
       }
-      if ($loopMatch._tag === "ETernary") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETernary") {
         const { cond, thenE, elseE } = $loopMatch;
         return (
           capturesAny(names, inLam, cond) ||
@@ -506,7 +506,7 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
           capturesAny(names, inLam, elseE)
         );
       }
-      if ($loopMatch._tag === "EMatch") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EMatch") {
         const { scrutinee, arms } = $loopMatch;
         return (
           capturesAny(names, inLam, scrutinee) ||
@@ -521,7 +521,7 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
           )
         );
       }
-      if ($loopMatch._tag === "ERecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERecord") {
         const { fields, spread } = $loopMatch;
         return (
           _Option_match(
@@ -531,7 +531,7 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
           ) || someOf((f: Field) => capturesAny(names, inLam, f.value), fields)
         );
       }
-      if ($loopMatch._tag === "EField") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EField") {
         const { target } = $loopMatch;
         const $recur0 = names;
         const $recur1 = inLam;
@@ -541,23 +541,23 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
         $e = $recur2;
         continue;
       }
-      if ($loopMatch._tag === "ETuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETuple") {
         const { elements } = $loopMatch;
         return someOf((x: Expr) => capturesAny(names, inLam, x), elements);
       }
-      if ($loopMatch._tag === "EArr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EArr") {
         const { elements } = $loopMatch;
         return someOf((el: SeqElem) => capturesAny(names, inLam, slotExpr(el)), elements);
       }
-      if ($loopMatch._tag === "EList") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EList") {
         const { elements } = $loopMatch;
         return someOf((el: SeqElem) => capturesAny(names, true, slotExpr(el)), elements);
       }
-      if ($loopMatch._tag === "ESet") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ESet") {
         const { elements } = $loopMatch;
         return someOf((el: SeqElem) => capturesAny(names, inLam, slotExpr(el)), elements);
       }
-      if ($loopMatch._tag === "EMap") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EMap") {
         const { entries } = $loopMatch;
         return someOf(
           (en: MapEntry) =>
@@ -571,11 +571,16 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
 };
 const defaultCaptures = (names: string[], p: LamParam): boolean => {
   const $match = p;
-  if ($match._tag === "LPSpanned") {
+  if (typeof $match === "object" && $match._tag === "LPSpanned") {
     const { param: inner } = $match;
     return defaultCaptures(names, inner);
   }
-  if ($match._tag === "LPLabeled" && $match.defaultValue._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "LPLabeled" &&
+    typeof $match.defaultValue === "object" &&
+    $match.defaultValue._tag === "Some"
+  ) {
     const {
       defaultValue: { value: d },
     } = $match as Extract<LamParam, { _tag: "LPLabeled" }> & {
@@ -591,7 +596,9 @@ const defaultCaptures = (names: string[], p: LamParam): boolean => {
 const plainParam: (p: LamParam) => Option<[string, SpanAt]> = (p: LamParam) => {
   const $match = p;
   if (
+    typeof $match === "object" &&
     $match._tag === "LPSpanned" &&
+    typeof $match.param === "object" &&
     $match.param._tag === "LPName" &&
     $match.nameSpans.length === 1
   ) {
@@ -617,7 +624,14 @@ const plainParams: (ps: LamParam[]) => Option<[string, SpanAt][]> = (ps: LamPara
 };
 const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn: { name: g },
       args,
@@ -630,13 +644,13 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
       return _tuple(Ast.ERecur(args, sp), true);
     }
   }
-  if ($match._tag === "ETernary") {
+  if (typeof $match === "object" && $match._tag === "ETernary") {
     const { cond: c, thenE: t, elseE: x, span: sp } = $match;
     const [t2, a] = toRecur(f, ps, t);
     const [x2, b] = toRecur(f, ps, x);
     return _tuple(Ast.ETernary(c, t2, x2, sp), a || b);
   }
-  if ($match._tag === "ELetIn") {
+  if (typeof $match === "object" && $match._tag === "ELetIn") {
     const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
     if (name === f || _Array_contains(name, ps)) {
       return _tuple(e, false);
@@ -645,7 +659,7 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
       return _tuple(Ast.ELetIn(name, ns, annot, value, b2, sp), a);
     }
   }
-  if ($match._tag === "EDo") {
+  if (typeof $match === "object" && $match._tag === "EDo") {
     const { exprs: es, span: sp } = $match;
     const last: number = length(es) - 1;
     const $match$ = _Array_get(last, es);
@@ -663,7 +677,7 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] => {
       }
     }
   }
-  if ($match._tag === "EMatch") {
+  if (typeof $match === "object" && $match._tag === "EMatch") {
     const { scrutinee: scrut, arms, span: sp } = $match;
     const done: [MatchArm, boolean][] = map((arm: MatchArm) => {
       if (someOf((nm: string) => nm === f || _Array_contains(nm, ps), boundIn(arm.pattern))) {
@@ -738,11 +752,16 @@ const givesNew = (
   e: Expr,
 ): boolean => {
   const $match = flatPipe(e);
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: g } = $match;
     return g !== f;
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const {
       fn: { name: g },
       args,
@@ -773,7 +792,7 @@ const tailLoop = (
       const { params: ps0, body, span: sp } = $match;
       const ps: LamParam[] = distinctHoles(ps0);
       const $match$ = plainParams(ps);
-      if ($match$._tag === "Some") {
+      if (typeof $match$ === "object" && $match$._tag === "Some") {
         const { value: named } = $match$;
         if (
           !someOf((nn: [string, SpanAt]) => {
@@ -830,14 +849,22 @@ const builtMark: string = "@built";
  */
 export const growOf: (arg: Expr) => Option<Grow> = (arg: Expr) => {
   const $match = arg;
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.fn.name === "@push") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "@push"
+  ) {
     const { args: xs } = $match as Extract<Expr, { _tag: "ECall" }> & {
       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
     };
     return Some(GrowPush(xs)) as Option<Grow>;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "@pushAll" &&
     $match.args.length === 1
@@ -850,10 +877,13 @@ export const growOf: (arg: Expr) => Option<Grow> = (arg: Expr) => {
     return Some(GrowAll(xs)) as Option<Grow>;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "@write" &&
     $match.args.length >= 1 &&
+    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "EStr"
   ) {
     const {
@@ -883,14 +913,14 @@ const collReads: Map<string, number> = new Map([
 ]);
 const heldPath = (held: Map<string, string[]>, e: Expr): Option<string[]> => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: n } = $match;
     return _Map_get(n, held);
   }
-  if ($match._tag === "EField" && $match.optional === false) {
+  if (typeof $match === "object" && $match._tag === "EField" && $match.optional === false) {
     const { target, name: f } = $match;
     const $match$ = heldPath(held, target);
-    if ($match$._tag === "Some" && $match$.value.length >= 1) {
+    if (typeof $match$ === "object" && $match$._tag === "Some" && $match$.value.length >= 1) {
       const {
         value: [g, ...rest],
       } = $match$ as Extract<Option<string[]>, { _tag: "Some" }>;
@@ -904,7 +934,7 @@ const heldPath = (held: Map<string, string[]>, e: Expr): Option<string[]> => {
 };
 const isHeld = (held: Map<string, string[]>, e: Expr): boolean => {
   const $match = heldPath(held, e);
-  if ($match._tag === "Some" && $match.value.length === 0) {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value.length === 0) {
     return true;
   }
   return false;
@@ -915,7 +945,7 @@ const flatPipe: (e: Expr) => Expr = (e: Expr) => {
     case "EPipe": {
       const { left, right, fast, span: sp } = $match;
       const $match$ = right;
-      if ($match$._tag === "ECall") {
+      if (typeof $match$ === "object" && $match$._tag === "ECall") {
         const { fn, args, origin } = $match$;
         if (!fast && !hasPipeHole(right)) {
           return Ast.ECall(fn, _Array_append(left, args), origin, sp);
@@ -930,7 +960,12 @@ const flatPipe: (e: Expr) => Expr = (e: Expr) => {
 };
 const helperOf = (own: Own, fn: Expr): string => {
   const $match = fn;
-  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EField" &&
+    typeof $match.target === "object" &&
+    $match.target._tag === "ERef"
+  ) {
     const {
       target: { name: target },
       name: member,
@@ -951,16 +986,16 @@ const mentions = (held: Map<string, string[]>, e: Expr): boolean => {
     case "EField": {
       const { target, name: f } = $match;
       const $match$ = heldPath(held, target);
-      if ($match$._tag === "Some" && $match$.value.length >= 1) {
+      if (typeof $match$ === "object" && $match$._tag === "Some" && $match$.value.length >= 1) {
         const {
           value: [g],
         } = $match$ as Extract<Option<string[]>, { _tag: "Some" }>;
         return f === g;
       }
-      if ($match$._tag === "Some" && $match$.value.length === 0) {
+      if (typeof $match$ === "object" && $match$._tag === "Some" && $match$.value.length === 0) {
         return true;
       }
-      if ($match$._tag === "None") {
+      if (typeof $match$ === "object" && $match$._tag === "None") {
         return mentions(held, target);
       }
       throw new Error("non-exhaustive match");
@@ -972,29 +1007,35 @@ const mentions = (held: Map<string, string[]>, e: Expr): boolean => {
 };
 const onlyReads = (own: Own, held: Map<string, string[]>, e: Expr): boolean => {
   const $match = flatPipe(e);
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: m } = $match;
     return !_Map_has(m, held);
   }
-  if ($match._tag === "EField") {
+  if (typeof $match === "object" && $match._tag === "EField") {
     const { target } = $match;
     if (_Option_isSome(heldPath(held, target))) {
       return !mentions(held, e);
     }
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     return !mentions(held, e);
   }
-  if ($match._tag === "ELetBind") {
+  if (typeof $match === "object" && $match._tag === "ELetBind") {
     return !mentions(held, e);
   }
-  if ($match._tag === "EList") {
+  if (typeof $match === "object" && $match._tag === "EList") {
     return !mentions(held, e);
   }
-  if ($match._tag === "ELoop") {
+  if (typeof $match === "object" && $match._tag === "ELoop") {
     return !mentions(held, e);
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 2) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    $match.args.length === 2
+  ) {
     const {
       fn: { name: m },
       args: [i],
@@ -1005,7 +1046,7 @@ const onlyReads = (own: Own, held: Map<string, string[]>, e: Expr): boolean => {
       return !isHeld(held, i);
     }
   }
-  if ($match._tag === "ECall") {
+  if (typeof $match === "object" && $match._tag === "ECall") {
     const { fn, args } = $match;
     if (eq(_Map_get(helperOf(own, fn), collReads), Some(length(args)) as Option<number>)) {
       const last: number = length(args) - 1;
@@ -1022,7 +1063,7 @@ const onlyReads = (own: Own, held: Map<string, string[]>, e: Expr): boolean => {
 };
 const growBy = (xs: Expr, sp: SpanAt): Expr => {
   const $match = xs;
-  if ($match._tag === "EArr") {
+  if (typeof $match === "object" && $match._tag === "EArr") {
     const { elements: els } = $match;
     if (allOf(isPlainSlot, els)) {
       return Ast.ECall(Ast.ERef(pushMark, sp), map(slotExpr, els), None as Option<string>, sp);
@@ -1046,7 +1087,13 @@ const isPlainSlot: (el: SeqElem) => boolean = (el: SeqElem) => {
 };
 const isEmptyColl = (own: Own, e: Expr): boolean => {
   const $match = e;
-  if ($match._tag === "EField" && $match.target._tag === "ERef" && $match.name === "empty") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EField" &&
+    typeof $match.target === "object" &&
+    $match.target._tag === "ERef" &&
+    $match.name === "empty"
+  ) {
     const {
       target: { name: target },
     } = $match as Extract<Expr, { _tag: "EField" }> & {
@@ -1054,15 +1101,17 @@ const isEmptyColl = (own: Own, e: Expr): boolean => {
     };
     return target === "Map" || target === "Set";
   }
-  if ($match._tag === "EMap" && $match.entries.length === 0) {
+  if (typeof $match === "object" && $match._tag === "EMap" && $match.entries.length === 0) {
     return true;
   }
-  if ($match._tag === "ESet" && $match.elements.length === 0) {
+  if (typeof $match === "object" && $match._tag === "ESet" && $match.elements.length === 0) {
     return true;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
+    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "EArr" &&
     $match.args[0].elements.length === 0
   ) {
@@ -1075,13 +1124,13 @@ const isEmptyColl = (own: Own, e: Expr): boolean => {
 };
 const isNewColl = (own: Own, e: Expr): boolean => {
   const $match = flatPipe(e);
-  if ($match._tag === "EMap") {
+  if (typeof $match === "object" && $match._tag === "EMap") {
     return true;
   }
-  if ($match._tag === "ESet") {
+  if (typeof $match === "object" && $match._tag === "ESet") {
     return true;
   }
-  if ($match._tag === "ECall" && $match.args.length === 1) {
+  if (typeof $match === "object" && $match._tag === "ECall" && $match.args.length === 1) {
     const { fn } = $match as Extract<Expr, { _tag: "ECall" }>;
     return _Array_contains(helperOf(own, fn), ["_Set_fromArray", "_Map_fromEntries"]);
   }
@@ -1093,6 +1142,7 @@ const writeOf = (
   e: Expr,
 ): Option<[Expr, string, Expr[], SpanAt]> => {
   const write: Option<[Expr, string, Expr, Expr[], SpanAt]> = ((_v) =>
+    typeof _v === "object" &&
     _v._tag === "ECall" &&
     _v.args.length === 3 &&
     (({ fn, args: [k, v, m], span: sp }) => isHeld(held, m) && helperOf(own, fn) === "_Map_set")(
@@ -1102,7 +1152,8 @@ const writeOf = (
           Some(_tuple(m, "set", k, [k, v], sp)) as Option<[Expr, string, Expr, Expr[], SpanAt]>)(
           _v as Extract<Expr, { _tag: "ECall" }>,
         )
-      : _v._tag === "ECall" &&
+      : typeof _v === "object" &&
+          _v._tag === "ECall" &&
           _v.args.length === 2 &&
           (({ fn, args: [k, s], span: sp }) => isHeld(held, s) && helperOf(own, fn) === "_Set_add")(
             _v as Extract<Expr, { _tag: "ECall" }>,
@@ -1130,7 +1181,7 @@ const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Exp
   );
 const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
   const $match = flatPipe(e);
-  if ($match._tag === "ECall" && $match.args.length === 2) {
+  if (typeof $match === "object" && $match._tag === "ECall" && $match.args.length === 2) {
     const {
       fn,
       args: [x, xs],
@@ -1141,10 +1192,13 @@ const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
     }
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "concat" &&
     $match.args.length === 2 &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -1158,8 +1212,10 @@ const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
     return Some(_tuple(xs, ys, sp)) as Option<[Expr, Expr, SpanAt]>;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "EArr" &&
     $match.elements.length >= 1 &&
+    typeof $match.elements[0] === "object" &&
     $match.elements[0]._tag === "SESpread"
   ) {
     const {
@@ -1177,7 +1233,7 @@ const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> => {
 };
 const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
   const $match = appendOf(own, e);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [xs, ys, sp],
     } = $match as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>;
@@ -1224,7 +1280,7 @@ const builtIn = (own: Own, held: Map<string, string[]>, e: Expr): Expr => {
     }
     default: {
       const $match$ = flatPipe(e);
-      if ($match$._tag === "ECall") {
+      if (typeof $match$ === "object" && $match$._tag === "ECall") {
         const { fn, args, origin, span: sp } = $match$;
         if (eq(_Map_get(helperOf(own, fn), collReads), Some(length(args)) as Option<number>)) {
           const last: number = length(args) - 1;
@@ -1273,7 +1329,7 @@ const holdBy = (
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         const $recur0 = held;
         const $recur1 = inner;
@@ -1283,11 +1339,11 @@ const holdBy = (
         path = $recur2;
         continue;
       }
-      if ($loopMatch._tag === "LPName") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
         const { name: n } = $loopMatch;
         return Some(_Map_set(n, path, held)) as Option<Map<string, string[]>>;
       }
-      if ($loopMatch._tag === "LPRecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
         const { fields } = $loopMatch;
         {
           const $match = path;
@@ -1303,7 +1359,7 @@ const holdBy = (
           throw new Error("non-exhaustive match");
         }
       }
-      if ($loopMatch._tag === "LPTuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
         const { names } = $loopMatch;
         {
           const $match = path;
@@ -1327,7 +1383,7 @@ const holdBy = (
           throw new Error("non-exhaustive match");
         }
       }
-      if ($loopMatch._tag === "LPLabeled") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
         return None as Option<Map<string, string[]>>;
       }
       throw new Error("non-exhaustive match");
@@ -1374,11 +1430,16 @@ const ownedTails = (
     }
     case "None": {
       const $match$ = e;
-      if ($match$._tag === "ETernary") {
+      if (typeof $match$ === "object" && $match$._tag === "ETernary") {
         const { cond: c, thenE: t, elseE: x, span: sp } = $match$;
         if (onlyReads(own, held, c)) {
           const $match$$ = _tuple(ownedTails(own, held, next, t), ownedTails(own, held, next, x));
-          if ($match$$[0]._tag === "Some" && $match$$[1]._tag === "Some") {
+          if (
+            typeof $match$$[0] === "object" &&
+            $match$$[0]._tag === "Some" &&
+            typeof $match$$[1] === "object" &&
+            $match$$[1]._tag === "Some"
+          ) {
             const [{ value: t2 }, { value: x2 }] = $match$$ as [
               Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
               Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
@@ -1388,7 +1449,7 @@ const ownedTails = (
           return None as Option<Expr>;
         }
       }
-      if ($match$._tag === "ELetIn") {
+      if (typeof $match$ === "object" && $match$._tag === "ELetIn") {
         const { name, nameSpan: nsp, annot, value, body, span: sp } = $match$;
         return _Option_map(
           (b: Expr) => Ast.ELetIn(name, nsp, annot, value, b, sp),
@@ -1399,7 +1460,9 @@ const ownedTails = (
         );
       }
       if (
+        typeof $match$ === "object" &&
         $match$._tag === "ECall" &&
+        typeof $match$.fn === "object" &&
         $match$.fn._tag === "ELambda" &&
         $match$.fn.params.length === 1 &&
         $match$.args.length === 1
@@ -1424,7 +1487,7 @@ const ownedTails = (
           ),
         );
       }
-      if ($match$._tag === "EDo") {
+      if (typeof $match$ === "object" && $match$._tag === "EDo") {
         const { exprs: es, span: sp } = $match$;
         const steps: Expr[] = _Array_take(length(es) - 1, es);
         return allOf((x: Expr) => onlyReads(own, held, x), steps)
@@ -1434,7 +1497,7 @@ const ownedTails = (
             )
           : (None as Option<Expr>);
       }
-      if ($match$._tag === "EMatch") {
+      if (typeof $match$ === "object" && $match$._tag === "EMatch") {
         const { scrutinee: scrut, arms, span: sp } = $match$;
         if (onlyReads(own, held, scrut)) {
           return _Option_map(
@@ -1576,8 +1639,11 @@ const boolTernary: <A, B>(
     const $match = arms;
     if (
       $match.length === 2 &&
+      typeof $match[0].pattern === "object" &&
       $match[0].pattern._tag === "PBool" &&
+      typeof $match[0].guard === "object" &&
       $match[0].guard._tag === "None" &&
+      typeof $match[1].guard === "object" &&
       $match[1].guard._tag === "None"
     ) {
       const [
@@ -1615,11 +1681,11 @@ const boolTernary: <A, B>(
             sp,
           ),
         ((_v) =>
-          _v._tag === "PBool" && (({ value: w }) => eq(v, w))(_v)
+          typeof _v === "object" && _v._tag === "PBool" && (({ value: w }) => eq(v, w))(_v)
             ? (({ value: w }) => None as Option<[Expr, Expr]>)(_v)
-            : _v._tag === "PBool"
+            : typeof _v === "object" && _v._tag === "PBool"
               ? (Some(v ? _tuple(body, other) : _tuple(other, body)) as Option<[Expr, Expr]>)
-              : _v._tag === "PWild"
+              : typeof _v === "object" && _v._tag === "PWild"
                 ? (Some(v ? _tuple(body, other) : _tuple(other, body)) as Option<[Expr, Expr]>)
                 : (None as Option<[Expr, Expr]>))(pattern),
       );
@@ -1641,9 +1707,13 @@ const litTernary: <A, B>(
     const $match = arms;
     if (
       $match.length === 2 &&
+      typeof $match[0].pattern === "object" &&
       $match[0].pattern._tag === "PBool" &&
+      typeof $match[0].guard === "object" &&
       $match[0].guard._tag === "None" &&
+      typeof $match[1].pattern === "object" &&
       $match[1].pattern._tag === "PWild" &&
+      typeof $match[1].guard === "object" &&
       $match[1].guard._tag === "None"
     ) {
       const [
@@ -1693,13 +1763,19 @@ const litTernary: <A, B>(
 );
 const narrows: (c: Expr) => boolean = (c: Expr) => {
   const $match = c;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     return true;
   }
-  if ($match._tag === "EField") {
+  if (typeof $match === "object" && $match._tag === "EField") {
     return true;
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "op") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
     return true;
   }
   return false;
@@ -1750,7 +1826,10 @@ const letLoops = (own: Own, before: Expr[], e: Expr): Expr => {
         ),
         letLoops(
           own,
-          ((_v) => (_v._tag === "ELambda" ? concat(before, [value]) : ([] as Expr[])))(value),
+          ((_v) =>
+            typeof _v === "object" && _v._tag === "ELambda"
+              ? concat(before, [value])
+              : ([] as Expr[]))(value),
           body,
         ),
         sp,
@@ -1798,7 +1877,7 @@ const isRef: (e: Expr) => boolean = (e: Expr) => {
 };
 const rawRead = (own: Own, e: Expr): Option<[Expr, Pattern]> => {
   const $match = flatPipe(e);
-  if ($match._tag === "ECall" && $match.args.length === 2) {
+  if (typeof $match === "object" && $match._tag === "ECall" && $match.args.length === 2) {
     const {
       fn,
       args: [i, s],
@@ -1874,20 +1953,28 @@ const absentArm: <A, B>(
     if ($match.length >= 1) {
       const [a, ...rest] = $match;
       const $match$ = a.pattern;
-      if ($match$._tag === "PCtor" && $match$.ctor === "Some" && $match$.ns._tag === "None") {
+      if (
+        typeof $match$ === "object" &&
+        $match$._tag === "PCtor" &&
+        $match$.ctor === "Some" &&
+        typeof $match$.ns === "object" &&
+        $match$.ns._tag === "None"
+      ) {
         return absentArm(none, rest);
       }
       if (
+        typeof $match$ === "object" &&
         $match$._tag === "PCtor" &&
         $match$.ctor === "None" &&
         $match$.args.length === 0 &&
+        typeof $match$.ns === "object" &&
         $match$.ns._tag === "None"
       ) {
         return _Option_isSome(a.guard)
           ? None
           : (Some({ ...a, pattern: none }) as Option<{ pattern: Pattern; guard: Option<A> } & B>);
       }
-      if ($match$._tag === "PWild") {
+      if (typeof $match$ === "object" && $match$._tag === "PWild") {
         return _Option_isSome(a.guard)
           ? None
           : (Some({ ...a, pattern: none }) as Option<{ pattern: Pattern; guard: Option<A> } & B>);
@@ -1904,20 +1991,25 @@ const presentArm: <A>(
   2,
   <A>(none: Pattern, a: { pattern: Pattern; guard: Option<Expr> } & A) => {
     const $match = _tuple(a.pattern, a.guard);
-    if ($match[0]._tag === "PBind" && $match[1]._tag === "Some") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "PBind" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "Some"
+    ) {
       const [{ name: c, span: sp }, { value: g }] = $match as [
         Extract<[Pattern, Option<Expr>][0], { _tag: "PBind" }>,
         Extract<[Pattern, Option<Expr>][1], { _tag: "Some" }>,
       ];
       const test: Expr = ((_v) =>
-        _v._tag === "PStr"
+        typeof _v === "object" && _v._tag === "PStr"
           ? opCall("gt", Ast.ERef(c, sp), Ast.EStr("", sp), sp)
           : opCall("gte", Ast.ERef(c, sp), Ast.ENum(0, "0", sp), sp))(none);
       return Some({ ...a, guard: guardAfter(test, g, sp) }) as Option<
         { pattern: Pattern; guard: Option<Expr> } & A
       >;
     }
-    if ($match[0]._tag === "PWild") {
+    if (typeof $match[0] === "object" && $match[0]._tag === "PWild") {
       return None;
     }
     return Some(a) as Option<{ pattern: Pattern; guard: Option<Expr> } & A>;
@@ -1951,9 +2043,11 @@ const rawArms: <A>(
       const [a, ...rest] = $match;
       const $match$ = a.pattern;
       if (
+        typeof $match$ === "object" &&
         $match$._tag === "PCtor" &&
         $match$.ctor === "Some" &&
         $match$.args.length === 1 &&
+        typeof $match$.ns === "object" &&
         $match$.ns._tag === "None"
       ) {
         const {
@@ -1973,9 +2067,11 @@ const rawArms: <A>(
         }
       }
       if (
+        typeof $match$ === "object" &&
         $match$._tag === "PCtor" &&
         $match$.ctor === "None" &&
         $match$.args.length === 0 &&
+        typeof $match$.ns === "object" &&
         $match$.ns._tag === "None"
       ) {
         return rawArms(
@@ -1989,9 +2085,11 @@ const rawArms: <A>(
         );
       }
       if (
+        typeof $match$ === "object" &&
         $match$._tag === "PCtor" &&
         $match$.ctor === "Some" &&
         $match$.args.length === 1 &&
+        typeof $match$.ns === "object" &&
         $match$.ns._tag === "None"
       ) {
         const {
@@ -2009,7 +2107,7 @@ const rawArms: <A>(
             ? rawArms(none, rest, absent, concat(present, [{ ...a, pattern: p }]))
             : None;
       }
-      if ($match$._tag === "PWild") {
+      if (typeof $match$ === "object" && $match$._tag === "PWild") {
         const $match$$ = absent;
         switch ($match$$._tag) {
           case "Some": {
@@ -2046,7 +2144,9 @@ const scanMark: string = "@scan";
 export const sharedScan: (e: Expr) => Option<[Expr, Expr]> = (e: Expr) => {
   const $match = e;
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "@scan" &&
     $match.args.length === 2
@@ -2066,7 +2166,12 @@ export const sharedScan: (e: Expr) => Option<[Expr, Expr]> = (e: Expr) => {
  */
 export const isRawRead: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef"
+  ) {
     const {
       fn: { name },
     } = $match as Extract<Expr, { _tag: "ECall" }> & {
@@ -2094,9 +2199,11 @@ const elementSwitch = (
     const [a, ...rest] = $match;
     const $match$ = a.pattern;
     if (
+      typeof $match$ === "object" &&
       $match$._tag === "PCtor" &&
       $match$.ctor === "Some" &&
       $match$.args.length === 1 &&
+      typeof $match$.ns === "object" &&
       $match$.ns._tag === "None"
     ) {
       const {
@@ -2112,9 +2219,11 @@ const elementSwitch = (
       }
     }
     if (
+      typeof $match$ === "object" &&
       $match$._tag === "PCtor" &&
       $match$.ctor === "None" &&
       $match$.args.length === 0 &&
+      typeof $match$.ns === "object" &&
       $match$.ns._tag === "None"
     ) {
       return elementSwitch(
@@ -2126,7 +2235,7 @@ const elementSwitch = (
         sp,
       );
     }
-    if ($match$._tag === "PWild") {
+    if (typeof $match$ === "object" && $match$._tag === "PWild") {
       const $match$$ = absent;
       switch ($match$$._tag) {
         case "Some": {
@@ -2157,7 +2266,7 @@ const scanArray = (
   sp: SpanAt,
 ): Option<Expr> => {
   const $match = flatPipe(scrut);
-  if ($match._tag === "ECall" && $match.args.length === 2) {
+  if (typeof $match === "object" && $match._tag === "ECall" && $match.args.length === 2) {
     const {
       fn,
       args: [i, xs],
@@ -2258,8 +2367,10 @@ const extendMark: string = "@extend";
 const extendBy = (xs: Expr, ys: Expr, sp: SpanAt): Expr => {
   const $match = ys;
   if (
+    typeof $match === "object" &&
     $match._tag === "EArr" &&
     $match.elements.length === 1 &&
+    typeof $match.elements[0] === "object" &&
     $match.elements[0]._tag === "SEExpr"
   ) {
     const {
@@ -2328,7 +2439,12 @@ const nextTail = (own: Own, path: string[], held: Map<string, string[]>, e: Expr
                       _Array_flatMap(
                         (i: number) => {
                           const $match$$$ = _tuple(_Array_get(i, fields), _Array_get(i, done));
-                          if ($match$$$[0]._tag === "Some" && $match$$$[1]._tag === "Some") {
+                          if (
+                            typeof $match$$$[0] === "object" &&
+                            $match$$$[0]._tag === "Some" &&
+                            typeof $match$$$[1] === "object" &&
+                            $match$$$[1]._tag === "Some"
+                          ) {
                             const [{ value: x }, { value }] = $match$$$ as [
                               Extract<[Option<Field>, Option<Expr>][0], { _tag: "Some" }>,
                               Extract<[Option<Field>, Option<Expr>][1], { _tag: "Some" }>,
@@ -2378,7 +2494,7 @@ const nextColl = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
       );
 const keepsOrder = (own: Own, e: Expr, xs: Expr, ys: Expr): boolean => {
   const $match = flatPipe(e);
-  if ($match._tag === "ECall") {
+  if (typeof $match === "object" && $match._tag === "ECall") {
     const { fn } = $match;
     if (helperOf(own, fn) === "_Array_append") {
       return isStill(ys) || stillItems(own, xs);
@@ -2388,20 +2504,20 @@ const keepsOrder = (own: Own, e: Expr, xs: Expr, ys: Expr): boolean => {
 };
 const stillItems = (own: Own, e: Expr): boolean => {
   const $match = appendOf(own, e);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [xs, ys],
     } = $match as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>;
     return isStill(ys) && stillItems(own, xs);
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return isStill(e);
   }
   throw new Error("non-exhaustive match");
 };
 const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
   const $match = appendOf(own, e);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [xs, ys, sp],
     } = $match as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>;
@@ -2428,32 +2544,37 @@ const isSpread: (item: SeqElem) => boolean = (item: SeqElem) => {
 };
 const isStill: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     return true;
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     return true;
   }
-  if ($match._tag === "EUnit") {
+  if (typeof $match === "object" && $match._tag === "EUnit") {
     return true;
   }
-  if ($match._tag === "ENum") {
+  if (typeof $match === "object" && $match._tag === "ENum") {
     return true;
   }
-  if ($match._tag === "EBool") {
+  if (typeof $match === "object" && $match._tag === "EBool") {
     return true;
   }
-  if ($match._tag === "EStr") {
+  if (typeof $match === "object" && $match._tag === "EStr") {
     return true;
   }
-  if ($match._tag === "EArr") {
+  if (typeof $match === "object" && $match._tag === "EArr") {
     const { elements: items } = $match;
     return !someOf(isSpread, items) && allOf(isStill, children(e));
   }
-  if ($match._tag === "ETuple") {
+  if (typeof $match === "object" && $match._tag === "ETuple") {
     return allOf(isStill, children(e));
   }
-  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ERecord" &&
+    typeof $match.spread === "object" &&
+    $match.spread._tag === "None"
+  ) {
     return allOf(isStill, children(e));
   }
   return false;
@@ -2496,8 +2617,10 @@ export const foldsNative: _Curry<[own: Own, init: Expr, xs: Expr], boolean> = _c
 const ownFold = (own: Own, e: Expr): Expr => {
   const $match = flatPipe(e);
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 3 &&
+    typeof $match.args[0] === "object" &&
     $match.args[0]._tag === "ELambda" &&
     $match.args[0].params.length === 2
   ) {
@@ -2619,25 +2742,25 @@ const tailRecurs: (e: Expr) => Expr[][] = (e: Expr) => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ERecur") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ERecur") {
         const { args } = $loopMatch;
         return [args];
       }
-      if ($loopMatch._tag === "ETernary") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETernary") {
         const { thenE: t, elseE: x } = $loopMatch;
         return concat(tailRecurs(t), tailRecurs(x));
       }
-      if ($loopMatch._tag === "ELetIn") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELetIn") {
         const { body } = $loopMatch;
         e = body;
         continue;
       }
-      if ($loopMatch._tag === "EDo") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EDo") {
         const { exprs: es } = $loopMatch;
         e = lastDoExpr(es);
         continue;
       }
-      if ($loopMatch._tag === "EMatch") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EMatch") {
         const { arms } = $loopMatch;
         return _Array_flatMap((a: MatchArm) => tailRecurs(a.body), arms);
       }

@@ -76,19 +76,19 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
   const lt = tokAt(toks, pos);
   const sp: SpanAt = spanOf(lt);
   const $match = lt.tok;
-  if ($match._tag === "TNum") {
+  if (typeof $match === "object" && $match._tag === "TNum") {
     const { value, raw } = $match;
     return Ok(_tuple(Ast.PLit(value, raw, sp), pos + 1)) as Result<[Pattern, number], PErr>;
   }
-  if ($match._tag === "TBool") {
+  if (typeof $match === "object" && $match._tag === "TBool") {
     const { value } = $match;
     return Ok(_tuple(Ast.PBool(value, sp), pos + 1)) as Result<[Pattern, number], PErr>;
   }
-  if ($match._tag === "TStr") {
+  if (typeof $match === "object" && $match._tag === "TStr") {
     const { value } = $match;
     return Ok(_tuple(Ast.PStr(value, sp), pos + 1)) as Result<[Pattern, number], PErr>;
   }
-  if ($match._tag === "TLparen") {
+  if (typeof $match === "object" && $match._tag === "TLparen") {
     return tokAt(toks, pos + 1).tok._tag === "TRparen"
       ? (Ok(_tuple(Ast.PUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<
           [Pattern, number],
@@ -105,21 +105,21 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
           sepTo(TRparen as Tok, parsePattern, toks, pos + 1, [] as Pattern[]),
         );
   }
-  if ($match._tag === "TLbrace") {
+  if (typeof $match === "object" && $match._tag === "TLbrace") {
     return _Result_flatMap(
       ([fields, p]) =>
         Ok(_tuple(Ast.PRecord(fields, toEnd(sp, toks, p)), p)) as Result<[Pattern, number], PErr>,
       listTo(TRbrace as Tok, parsePatField, toks, pos + 1),
     );
   }
-  if ($match._tag === "TLbracket") {
+  if (typeof $match === "object" && $match._tag === "TLbracket") {
     return _Result_flatMap(
       ([elems, rest, p]) =>
         Ok(_tuple(Ast.PArr(elems, rest, toEnd(sp, toks, p)), p)) as Result<[Pattern, number], PErr>,
       parseSeqPattern(toks, pos + 1, TRbracket as Tok),
     );
   }
-  if ($match._tag === "TAt") {
+  if (typeof $match === "object" && $match._tag === "TAt") {
     return _Result_flatMap(
       (open: number) =>
         _Result_flatMap(
@@ -133,10 +133,10 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
       expectTok(TLbrace as Tok, toks, pos + 1),
     );
   }
-  if ($match._tag === "TId" && $match.value === "_") {
+  if (typeof $match === "object" && $match._tag === "TId" && $match.value === "_") {
     return Ok(_tuple(Ast.PWild(sp), pos + 1)) as Result<[Pattern, number], PErr>;
   }
-  if ($match._tag === "TId") {
+  if (typeof $match === "object" && $match._tag === "TId") {
     const { value: name } = $match;
     return tokAt(toks, pos + 1).tok._tag === "TDot"
       ? _Result_flatMap(
@@ -165,7 +165,7 @@ const parsePattern$ = (toks: LocTok[], pos: number): Result<[Pattern, number], P
   _Result_flatMap(
     ([pat, p]) => {
       const $match = tokAt(toks, p).tok;
-      if ($match._tag === "TId" && $match.value === "as") {
+      if (typeof $match === "object" && $match._tag === "TId" && $match.value === "as") {
         return _Result_flatMap(
           ([nm, p2]) =>
             Ok(
@@ -184,16 +184,26 @@ export const parsePattern: _Curry<
 > = _curry(2, parsePattern$);
 const restOk: (rest: Option<Pattern>) => boolean = (rest: Option<Pattern>) => {
   const $match = rest;
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return true;
   }
-  if ($match._tag === "Some" && $match.value._tag === "PBind") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "Some" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "PBind"
+  ) {
     return true;
   }
-  if ($match._tag === "Some" && $match.value._tag === "PWild") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "Some" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "PWild"
+  ) {
     return true;
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     return false;
   }
   throw new Error("non-exhaustive match");

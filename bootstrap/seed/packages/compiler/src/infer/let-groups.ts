@@ -59,7 +59,7 @@ const idxOfFrom = (lets: Stmt[], i0: number, acc0: Map<string, number>): Map<str
     if (Number.isInteger(i) && i >= 0 && i < lets.length) {
       {
         const $loopMatch = lets[i];
-        if ($loopMatch._tag === "SLet") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "SLet") {
           const { name } = $loopMatch;
           const $recur0: number = i + 1;
           const $recur1: Map<string, number> = _Map_set(name, i, acc);
@@ -213,11 +213,16 @@ const dropGroupFrom: <A>(group: Stmt[], env: Map<string, A>) => Map<string, A> =
 );
 export const isCtor: (fn: Expr) => boolean = (fn: Expr) => {
   const $match = fn;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name } = $match;
     return isUpper(name);
   }
-  if ($match._tag === "EField" && $match.target._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EField" &&
+    typeof $match.target === "object" &&
+    $match.target._tag === "ERef"
+  ) {
     const { name } = $match as Extract<Expr, { _tag: "EField" }> & {
       target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
     };
@@ -232,16 +237,16 @@ export const isValue: (e: Expr) => boolean = (e: Expr) => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ELambda") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ELambda") {
         return true;
       }
-      if ($loopMatch._tag === "ECall") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ECall") {
         const { fn, args, origin } = $loopMatch;
         return (
           (eq(origin, Some("op") as Option<string>) || isCtor(fn)) && _Array_every(isValue, args)
         );
       }
-      if ($loopMatch._tag === "EPipe") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "EPipe") {
         const { left, right, fast, span: sp } = $loopMatch;
         e = pipeAsCall(left, right, fast, sp);
         continue;
@@ -258,7 +263,7 @@ const heldInGroup = (group: Stmt[], bodyTypes: Map<string, Ty>, st: St): VarSets
   reduce(
     _curry(2, (acc: VarSets, s: Stmt) => {
       const $match = s;
-      if ($match._tag === "SLet") {
+      if (typeof $match === "object" && $match._tag === "SLet") {
         const { name, value } = $match;
         if (!isValue(value)) {
           const $match$ = _Map_get(name, bodyTypes);
@@ -306,7 +311,7 @@ const openPlaces: <A>(
   <A>(stmts: Stmt[], env: Map<string, { ty: Ty; rvars: number[]; vars: number[] } & A>, st: St) =>
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if ($match._tag === "SLet") {
+      if (typeof $match === "object" && $match._tag === "SLet") {
         const { name, nameSpan: span, value } = $match;
         if (!isValue(value)) {
           const open: VarSets = openIn(name, env, st);
@@ -369,7 +374,7 @@ export const openPlaceErrs: <A>(
     const exported: Set<number> = reduce(
       _curry(2, (acc: Set<number>, s: Stmt) => {
         const $match = s;
-        if ($match._tag === "SLet" && $match.exported === true) {
+        if (typeof $match === "object" && $match._tag === "SLet" && $match.exported === true) {
           const { name } = $match;
           const $match$ = _Map_get(name, env);
           switch ($match$._tag) {
@@ -513,7 +518,7 @@ const noteGroupLets = (
   if ($match.length >= 1) {
     const [s, ...rest] = $match;
     const $match$ = s;
-    if ($match$._tag === "SLet") {
+    if (typeof $match$ === "object" && $match$._tag === "SLet") {
       const { name, value } = $match$;
       if (!isInner(name)) {
         const sp: SpanAt = exprSpan(value);

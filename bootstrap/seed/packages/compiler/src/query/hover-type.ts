@@ -106,7 +106,8 @@ const typeDoc: (t: Ty) => Doc = (t: Ty) => {
     }
     case "TyFn": {
       const { from, to } = $match;
-      const parens: boolean = ((_v) => (_v._tag === "TyFn" ? true : false))(from);
+      const parens: boolean = ((_v) =>
+        typeof _v === "object" && _v._tag === "TyFn" ? true : false)(from);
       return arrowDoc(typeDoc(from), parens, typeDoc(to));
     }
     case "TyRecord": {
@@ -163,7 +164,8 @@ const typeExprDoc: (t: TypeExpr) => Doc = (t: TypeExpr) => {
     }
     case "TyArrow": {
       const { from, to } = $match;
-      const parens: boolean = ((_v) => (_v._tag === "TyArrow" ? true : false))(from);
+      const parens: boolean = ((_v) =>
+        typeof _v === "object" && _v._tag === "TyArrow" ? true : false)(from);
       return arrowDoc(typeExprDoc(from), parens, typeExprDoc(to));
     }
     default: {

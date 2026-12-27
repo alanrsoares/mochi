@@ -87,7 +87,7 @@ const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
           const stmt = $loopMatch;
           {
             const fields: Name[] = ((_v) =>
-              _v._tag === "SLet" && (({ name }) => isInner(name))(_v)
+              typeof _v === "object" && _v._tag === "SLet" && (({ name }) => isInner(name))(_v)
                 ? (({ name }) => destructured(stmts, i + 1, name))(_v)
                 : ([] as Name[]))(stmt);
             const $recur0: number = i + 1 + length(fields);
@@ -110,9 +110,13 @@ const destructured = (stmts: Stmt[], from: number, tmp: string): Name[] => {
   let names: Name[] = [] as Name[];
   while (true) {
     const _step = ((_v) =>
+      typeof _v === "object" &&
       _v._tag === "Some" &&
+      typeof _v.value === "object" &&
       _v.value._tag === "SLet" &&
+      typeof _v.value.value === "object" &&
       _v.value.value._tag === "EField" &&
+      typeof _v.value.value.target === "object" &&
       _v.value.value.target._tag === "ERef" &&
       (({
         value: {
@@ -215,7 +219,7 @@ const typeBodyD = (
   end: number,
 ): Doc => {
   const $match = _tuple(alias, aliasType);
-  if ($match[0]._tag === "Some") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "Some") {
     const [{ value: fields }] = $match as [
       Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "Some" }>,
       [Option<AliasField[]>, Option<TypeExpr>][1],
@@ -230,13 +234,18 @@ const typeBodyD = (
       ),
     ]);
   }
-  if ($match[0]._tag === "None" && $match[1]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "None" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some"
+  ) {
     const [, { value: te }] = $match as [
       Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
       Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
     ];
     const $match$ = te;
-    if ($match$._tag === "TyUnion") {
+    if (typeof $match$ === "object" && $match$._tag === "TyUnion") {
       if (breaksUnion(ctx, head, te)) {
         return cat([
           txt(`${head} =`),
@@ -253,7 +262,12 @@ const typeBodyD = (
     }
     return synonymD(ctx.notes, txt(`${head} =`), te);
   }
-  if ($match[0]._tag === "None" && $match[1]._tag === "None") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "None" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "None"
+  ) {
     const arms: Doc[] = map(
       (c: Ctor) =>
         cat([
@@ -279,7 +293,7 @@ const breaksUnion = (ctx: FmtCtx, head: string, te: TypeExpr): boolean => {
  */
 const memberD = (ctx: FmtCtx, te: TypeExpr, isFirst: boolean): Doc => {
   const text: Doc = ((_v) =>
-    _v._tag === "TyArrow"
+    typeof _v === "object" && _v._tag === "TyArrow"
       ? parens(typeD(ctx.notes, te))
       : isFirst && startsBare(te)
         ? parens(typeD(ctx.notes, te))
@@ -290,11 +304,11 @@ const exported: (isExported: boolean) => string = (isExported: boolean) =>
   isExported ? "export " : "";
 const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
   const $match = unit.stmt;
-  if ($match._tag === "SImport" && $match.names.length === 0) {
+  if (typeof $match === "object" && $match._tag === "SImport" && $match.names.length === 0) {
     const { from } = $match as Extract<Stmt, { _tag: "SImport" }>;
     return txt(`import ${strLit(from)}`);
   }
-  if ($match._tag === "SImport") {
+  if (typeof $match === "object" && $match._tag === "SImport") {
     const { names, from } = $match;
     return group(
       cat([
@@ -309,11 +323,11 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
       ]),
     );
   }
-  if ($match._tag === "SImportNs") {
+  if (typeof $match === "object" && $match._tag === "SImportNs") {
     const { alias, from } = $match;
     return txt(`import * as ${alias.name} from ${strLit(from)}`);
   }
-  if ($match._tag === "SType") {
+  if (typeof $match === "object" && $match._tag === "SType") {
     const { name, params, ctors, alias, aliasType, exported: isExported, span: sp } = $match;
     const opaque: boolean =
       length(ctors) === 0 && _Option_isNone(alias) && _Option_isNone(aliasType);
@@ -323,7 +337,7 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
       opaque ? txt(head) : typeBodyD(ctx, head, ctors, alias, aliasType, sp.end),
     ]);
   }
-  if ($match._tag === "SExtern") {
+  if (typeof $match === "object" && $match._tag === "SExtern") {
     const {
       name,
       params,
@@ -335,15 +349,15 @@ const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
     } = $match;
     return externD(ctx.notes, exported(isExported), name, params, te, module, imported, words);
   }
-  if ($match._tag === "SError") {
+  if (typeof $match === "object" && $match._tag === "SError") {
     const { span: sp } = $match;
     return verbatim(_Str_slice(sp.start, sp.end, ctx.src));
   }
-  if ($match._tag === "SExpr") {
+  if (typeof $match === "object" && $match._tag === "SExpr") {
     const { value } = $match;
     return exprD(ctx, value);
   }
-  if ($match._tag === "SLet") {
+  if (typeof $match === "object" && $match._tag === "SLet") {
     const { name, annot, value, exported: isExported } = $match;
     const lead: string = `${exported(isExported)}let `;
     const head: Doc = isInner(name)

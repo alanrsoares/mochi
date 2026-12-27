@@ -39,7 +39,13 @@ import { tArrow, tCon, tLit, tRecord, tUnion, rExtend, freshRowVar } from "../..
 import { intrinsicElements } from "./jsx-schema.gen";
 const twTag: (fn: Expr) => Option<[string, SpanAt]> = (fn: Expr) => {
   const $match = fn;
-  if ($match._tag === "EField" && $match.target._tag === "ERef" && $match.target.name === "tw") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EField" &&
+    typeof $match.target === "object" &&
+    $match.target._tag === "ERef" &&
+    $match.target.name === "tw"
+  ) {
     const { name, span } = $match as Extract<Expr, { _tag: "EField" }> & {
       target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
     };
@@ -50,14 +56,24 @@ const twTag: (fn: Expr) => Option<[string, SpanAt]> = (fn: Expr) => {
 const isTwFactory: (fn: Expr) => boolean = (fn: Expr) => _Option_isSome(twTag(fn));
 const variantsOf: (args: Expr[]) => Field[] = (args: Expr[]) => {
   const $match = _Array_get(1, args);
-  if ($match._tag === "Some" && $match.value._tag === "ERecord") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "Some" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ERecord"
+  ) {
     const {
       value: { fields: config },
     } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
       value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ERecord" }>;
     };
     const $match$ = _Array_find((f: Field) => f.name === "variants", config);
-    if ($match$._tag === "Some" && $match$.value.value._tag === "ERecord") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      typeof $match$.value.value === "object" &&
+      $match$.value.value._tag === "ERecord"
+    ) {
       const {
         value: {
           value: { fields: variants },
@@ -78,7 +94,12 @@ const variantsOf: (args: Expr[]) => Field[] = (args: Expr[]) => {
 };
 const keysOf: <A>(variant: { value: Expr } & A) => string[] = <A>(variant: { value: Expr } & A) => {
   const $match = variant.value;
-  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ERecord" &&
+    typeof $match.spread === "object" &&
+    $match.spread._tag === "None"
+  ) {
     const { fields: keys } = $match as Extract<Expr, { _tag: "ERecord" }> & {
       spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
     };
@@ -140,10 +161,10 @@ export const inferStyledCvaCall: <A, B, E, F>(
     } & F,
   ) => {
     const $match = twTag(fn);
-    if ($match._tag === "None") {
+    if (typeof $match === "object" && $match._tag === "None") {
       return Ok(None) as Result<Option<[Ty, { next: number } & E]>, IErr>;
     }
-    if ($match._tag === "Some") {
+    if (typeof $match === "object" && $match._tag === "Some") {
       const {
         value: [tag, span],
       } = $match as Extract<Option<[string, SpanAt]>, { _tag: "Some" }>;
@@ -256,12 +277,14 @@ const fillSegments = (s: string, head: number, rest: number): string[] => {
 };
 const strLeaves: (e: Expr) => Option<string[]> = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "EStr") {
+  if (typeof $match === "object" && $match._tag === "EStr") {
     const { value: s } = $match;
     return Some([s]) as Option<string[]>;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "concat" &&
     $match.args.length === 2
@@ -272,7 +295,12 @@ const strLeaves: (e: Expr) => Option<string[]> = (e: Expr) => {
       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
     };
     const $match$ = _tuple(strLeaves(l), strLeaves(r));
-    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+    if (
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "Some" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "Some"
+    ) {
       const [{ value: ls }, { value: rs }] = $match$ as [
         Extract<[Option<string[]>, Option<string[]>][0], { _tag: "Some" }>,
         Extract<[Option<string[]>, Option<string[]>][1], { _tag: "Some" }>,

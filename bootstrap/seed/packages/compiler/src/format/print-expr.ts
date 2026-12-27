@@ -175,9 +175,9 @@ const operandD = (ctx: FmtCtx, e: Expr, prec: number, isRight: boolean): Doc => 
 };
 const stageD$ = (ctx: FmtCtx, e: Expr): Doc => {
   const loose: boolean = ((_v) =>
-    _v._tag === "SfPipe"
+    typeof _v === "object" && _v._tag === "SfPipe"
       ? true
-      : _v._tag === "SfFastPipe"
+      : typeof _v === "object" && _v._tag === "SfFastPipe"
         ? true
         : ((form) => isOpenEnded(form))(_v))(formOf(ctx, e));
   return parenIf(loose, bareD(ctx, e));
@@ -192,7 +192,8 @@ const stageD: _Curry<[ctx: FmtCtx, e: Expr], Doc> = _curry(2, stageD$);
  * reads as a block.
  */
 const targetD = (ctx: FmtCtx, e: Expr): Doc => {
-  const isRecord: boolean = ((_v) => (_v._tag === "ERecord" ? true : false))(e);
+  const isRecord: boolean = ((_v) =>
+    typeof _v === "object" && _v._tag === "ERecord" ? true : false)(e);
   return parenIf(isRecord || isLoose(formOf(ctx, e)), bareD(ctx, e));
 };
 /**
@@ -256,7 +257,7 @@ const sectionD = (ctx: FmtCtx, op: OperatorInfo, operand: Expr, opFirst: boolean
  */
 const labeledArgD = (ctx: FmtCtx, f: Field): Doc => {
   const $match = f.value;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name } = $match;
     if (name === f.name) {
       return labeledD(ctx, "~", f.value);
@@ -271,10 +272,14 @@ const argDocs = (ctx: FmtCtx, args: Expr[], origin: Option<string>): [Doc[], boo
   const plain: (a: Expr[]) => Doc[] = (xs: Expr[]) => map((x: Expr) => exprD$(ctx, x), xs);
   const $match = _tuple(origin, _Array_get(length(args) - 1, args));
   if (
+    typeof $match[0] === "object" &&
     $match[0]._tag === "Some" &&
     $match[0].value === "labeled" &&
+    typeof $match[1] === "object" &&
     $match[1]._tag === "Some" &&
+    typeof $match[1].value === "object" &&
     $match[1].value._tag === "ERecord" &&
+    typeof $match[1].value.spread === "object" &&
     $match[1].value.spread._tag === "None"
   ) {
     const [
@@ -320,7 +325,12 @@ const LaLambda = (_0: boolean): LastArg => ({ _tag: "LaLambda", _0 });
 const LaOther: LastArg = { _tag: "LaOther" };
 const lastArgOf = (ctx: FmtCtx, args: Expr[]): LastArg => {
   const $match = _Array_get(length(args) - 1, args);
-  if ($match._tag === "Some" && $match.value._tag === "ELambda") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "Some" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ELambda"
+  ) {
     const {
       value: { body },
     } = $match as Extract<Option<Expr>, { _tag: "Some" }> & {
@@ -366,7 +376,7 @@ const callD = (
     return ownLines();
   } else {
     const $match = args;
-    if ($match.length === 1 && $match[0]._tag === "ETuple") {
+    if ($match.length === 1 && typeof $match[0] === "object" && $match[0]._tag === "ETuple") {
       return group(cat([fnD, txt("("), ...docs, txt(")")]));
     }
     const $match$ = lastArgOf(ctx, args);
@@ -397,7 +407,7 @@ const callD = (
  */
 const calleeD = (ctx: FmtCtx, e: Expr): Doc => {
   const $match = formOf(ctx, e);
-  if ($match._tag === "SfCall") {
+  if (typeof $match === "object" && $match._tag === "SfCall") {
     const { _0: fn, _1: args, _2: origin } = $match;
     if (origin._tag === "None" || eq(origin, Some("labeled") as Option<string>)) {
       return callD(ctx, noted(ctx, fn, calleeD(ctx, fn)), args, origin, true, footD(ctx, ")", e));
@@ -406,7 +416,12 @@ const calleeD = (ctx: FmtCtx, e: Expr): Doc => {
   {
     const node: Expr = hooked(ctx, e);
     const $match$ = node;
-    if ($match$._tag === "EField" && $match$.target._tag === "ERef") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "EField" &&
+      typeof $match$.target === "object" &&
+      $match$.target._tag === "ERef"
+    ) {
       const {
         target: { name: alias },
         name,
@@ -487,11 +502,11 @@ const defaultOf: (p: LamParam) => Option<Expr> = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPLabeled") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
         const { defaultValue: value } = $loopMatch;
         return value;
       }
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
@@ -506,7 +521,7 @@ const defaultOf: (p: LamParam) => Option<Expr> = (p: LamParam) => {
  */
 const paramSpans = (ctx: FmtCtx, p: LamParam): SpanAt[] => {
   const $match = p;
-  if ($match._tag === "LPSpanned" && $match.nameSpans.length >= 1) {
+  if (typeof $match === "object" && $match._tag === "LPSpanned" && $match.nameSpans.length >= 1) {
     const {
       param: shape,
       nameSpans: [first, ...rest],
@@ -516,14 +531,17 @@ const paramSpans = (ctx: FmtCtx, p: LamParam): SpanAt[] => {
       ? bracketBefore(ctx.comments, ctx.src, first.start)
       : first.start;
     const last: Option<SpanAt> = ((_v) =>
-      _v[0]._tag === "Some"
+      typeof _v[0] === "object" && _v[0]._tag === "Some"
         ? (([{ value }]) => Some(exprSpan(value)) as Option<SpanAt>)(
             _v as [
               Extract<[Option<Expr>, Option<TypeExpr>][0], { _tag: "Some" }>,
               [Option<Expr>, Option<TypeExpr>][1],
             ],
           )
-        : _v[0]._tag === "None" && _v[1]._tag === "Some"
+        : typeof _v[0] === "object" &&
+            _v[0]._tag === "None" &&
+            typeof _v[1] === "object" &&
+            _v[1]._tag === "Some"
           ? (([, { value: te }]) => Some(typeSpan(te)) as Option<SpanAt>)(
               _v as [
                 Extract<[Option<Expr>, Option<TypeExpr>][0], { _tag: "None" }>,
@@ -582,7 +600,13 @@ const paramsD = (ctx: FmtCtx, ps: LamParam[]): Doc => {
   );
   const listed: Doc = partsD(ctx.notes, "(", ")", parts, parensAfter(ctx.notes, last));
   const $match = map(unspan, ps);
-  if ($match.length === 1 && $match[0]._tag === "LPName" && $match[0].annot._tag === "None") {
+  if (
+    $match.length === 1 &&
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "LPName" &&
+    typeof $match[0].annot === "object" &&
+    $match[0].annot._tag === "None"
+  ) {
     const [{ name }] = $match as [
       Extract<LamParam[][number], { _tag: "LPName" }> & {
         annot: Extract<Extract<LamParam[][number], { _tag: "LPName" }>["annot"], { _tag: "None" }>;
@@ -634,7 +658,9 @@ const bindD = (ctx: FmtCtx, head: LetHead, value: Expr, end: string): Doc => {
  */
 const letD = (ctx: FmtCtx, head: LetHead, value: Expr, body: Expr): Doc => {
   const rest: Doc = cat([line, exprD$(ctx, body)]);
-  const chained: boolean = ((_v) => (_v._tag === "SfLet" ? true : false))(formOf(ctx, body));
+  const chained: boolean = ((_v) => (typeof _v === "object" && _v._tag === "SfLet" ? true : false))(
+    formOf(ctx, body),
+  );
   return group(cat([bindD(ctx, head, value, " in"), chained ? rest : indent(rest)]));
 };
 const stmtsD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
@@ -759,7 +785,12 @@ const interpText = (ctx: FmtCtx, parts: InterpPart[], sp: SpanAt): string =>
  */
 const sameTokens = (a: string, b: string): boolean => {
   const $match = _tuple(lex(a), lex(b));
-  if ($match[0]._tag === "Ok" && $match[1]._tag === "Ok") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Ok" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Ok"
+  ) {
     const [{ value: xs }, { value: ys }] = $match as [
       Extract<[Result<LocTok[], StageErr>, Result<LocTok[], StageErr>][0], { _tag: "Ok" }>,
       Extract<[Result<LocTok[], StageErr>, Result<LocTok[], StageErr>][1], { _tag: "Ok" }>,
@@ -803,7 +834,11 @@ const holeText = (source: string, text: string): string => {
  */
 const condD = (ctx: FmtCtx, c: Expr): Doc => {
   const loose: boolean = ((_v) =>
-    _v._tag === "SfTernary" ? true : _v._tag === "SfLet" ? true : false)(formOf(ctx, c));
+    typeof _v === "object" && _v._tag === "SfTernary"
+      ? true
+      : typeof _v === "object" && _v._tag === "SfLet"
+        ? true
+        : false)(formOf(ctx, c));
   return parenIf(loose, bareD(ctx, c));
 };
 /**
@@ -893,7 +928,7 @@ const loopD = (ctx: FmtCtx, params: LoopParam[], body: Expr, foot: Doc[]): Doc =
  */
 const recordFieldD = (ctx: FmtCtx, f: Field): Doc => {
   const $match = f.value;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name } = $match;
     if (name === f.name) {
       return exprD$(ctx, f.value);

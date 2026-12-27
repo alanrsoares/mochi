@@ -51,7 +51,7 @@ const compileGraphGlsl$ = (
     }[];
   } = checkGraph(graph, opts);
   const $match = _tuple(checked.errors, _Array_get(length(graph) - 1, graph));
-  if ($match[0].length === 0 && $match[1]._tag === "Some") {
+  if ($match[0].length === 0 && typeof $match[1] === "object" && $match[1]._tag === "Some") {
     const [, { value: entry }] = $match as [
       [MErr[], Option<Loaded>][0],
       Extract<[MErr[], Option<Loaded>][1], { _tag: "Some" }>,

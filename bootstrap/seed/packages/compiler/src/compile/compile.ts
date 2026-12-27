@@ -575,7 +575,7 @@ const shaderCalls: string[] = ["shader", "vertexShader"];
 const shaderErrors: (stmts: Stmt[]) => Stamped[] = (stmts: Stmt[]) => {
   const aliases: string[] = _Array_flatMap((s: Stmt) => {
     const $match = s;
-    if ($match._tag === "SImportNs") {
+    if (typeof $match === "object" && $match._tag === "SImportNs") {
       const { alias, from } = $match;
       if (from === gpuModule) {
         return map((name: string) => `${alias.name}.${name}`, shaderCalls);
@@ -585,7 +585,7 @@ const shaderErrors: (stmts: Stmt[]) => Stamped[] = (stmts: Stmt[]) => {
   }, stmts);
   const imported: SpanAt[] = _Array_flatMap((s: Stmt) => {
     const $match = s;
-    if ($match._tag === "SImport") {
+    if (typeof $match === "object" && $match._tag === "SImport") {
       const { names, from } = $match;
       if (from === gpuModule) {
         return map(

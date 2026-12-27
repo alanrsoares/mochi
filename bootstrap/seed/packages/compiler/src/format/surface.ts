@@ -124,7 +124,7 @@ export const unspan: (p: LamParam) => LamParam = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
@@ -148,7 +148,7 @@ const rejoin = (params: LamParam[], body: Expr): [LamParam[], Expr] => {
 };
 const innerPatterns = (body: Expr, found: Map<string, LamParam>): [Map<string, LamParam>, Expr] => {
   const $match = innerPattern(body);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [name, p, rest],
     } = $match as Extract<Option<[string, LamParam, Expr]>, { _tag: "Some" }>;
@@ -194,24 +194,24 @@ const patternText: (p: LamParam) => string = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: shape } = $loopMatch;
         p = shape;
         continue;
       }
-      if ($loopMatch._tag === "LPTuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPTuple") {
         const { names } = $loopMatch;
         return `(${_Str_join(", ", names)})`;
       }
-      if ($loopMatch._tag === "LPRecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPRecord") {
         const { fields: names } = $loopMatch;
         return `{ ${_Str_join(", ", names)} }`;
       }
-      if ($loopMatch._tag === "LPName") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return name;
       }
-      if ($loopMatch._tag === "LPLabeled") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPLabeled") {
         const { name } = $loopMatch;
         return name;
       }
@@ -239,10 +239,13 @@ const infixOf = (
 ): Option<[OperatorInfo, Expr, Expr]> => {
   const $match = _tuple(fn, args);
   if (
+    typeof $match[0] === "object" &&
     $match[0]._tag === "ERef" &&
     $match[0].name === "not" &&
     $match[1].length === 1 &&
+    typeof $match[1][0] === "object" &&
     $match[1][0]._tag === "ECall" &&
+    typeof $match[1][0].fn === "object" &&
     $match[1][0].fn._tag === "ERef" &&
     $match[1][0].fn.name === "eq" &&
     $match[1][0].args.length === 2
@@ -270,7 +273,7 @@ const infixOf = (
       ? (Some(_tuple(NEQ, l, r)) as Option<[OperatorInfo, Expr, Expr]>)
       : (None as Option<[OperatorInfo, Expr, Expr]>);
   }
-  if ($match[0]._tag === "ERef" && $match[1].length === 2) {
+  if (typeof $match[0] === "object" && $match[0]._tag === "ERef" && $match[1].length === 2) {
     const [{ name }, [l, r]] = $match as [
       Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
       [Expr, Expr[]][1],
@@ -288,7 +291,7 @@ const prefixOf = (
   origin: Option<string>,
 ): Option<[string, Expr]> => {
   const $match = _tuple(fn, args);
-  if ($match[0]._tag === "ERef" && $match[1].length === 1) {
+  if (typeof $match[0] === "object" && $match[0]._tag === "ERef" && $match[1].length === 1) {
     const [{ name }, [operand]] = $match as [
       Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
       [Expr, Expr[]][1],
@@ -309,7 +312,7 @@ const concatOperands = (names: FmtNames, e: Expr, acc: Expr[]): [Expr, Expr[]] =
     case "ECall": {
       const { fn, args, origin } = $match;
       const $match$ = infixOf(names, fn, args, origin);
-      if ($match$._tag === "Some") {
+      if (typeof $match$ === "object" && $match$._tag === "Some") {
         const {
           value: [op, l, r],
         } = $match$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
@@ -341,7 +344,7 @@ const isRef = (e: Expr, name: string): boolean => {
  */
 const sectionOf = (names: FmtNames, params: LamParam[], body: Expr): Option<Surface> => {
   const $match = params;
-  if ($match.length === 1 && $match[0]._tag === "LPName") {
+  if ($match.length === 1 && typeof $match[0] === "object" && $match[0]._tag === "LPName") {
     const [{ name }] = $match as [Extract<LamParam[][number], { _tag: "LPName" }>];
     if (name === sectionName) {
       const $match$ = body;
@@ -349,10 +352,10 @@ const sectionOf = (names: FmtNames, params: LamParam[], body: Expr): Option<Surf
         case "ECall": {
           const { fn, args, origin } = $match$;
           const $match$$ = infixOf(names, fn, args, origin);
-          if ($match$$._tag === "None") {
+          if (typeof $match$$ === "object" && $match$$._tag === "None") {
             return None as Option<Surface>;
           }
-          if ($match$$._tag === "Some") {
+          if (typeof $match$$ === "object" && $match$$._tag === "Some") {
             const {
               value: [op, l, r],
             } = $match$$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
@@ -376,10 +379,13 @@ const sectionOf = (names: FmtNames, params: LamParam[], body: Expr): Option<Surf
 const composeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
   const $match = e;
   if (
+    typeof $match === "object" &&
     $match._tag === "ELambda" &&
     $match.params.length === 1 &&
+    typeof $match.body === "object" &&
     $match.body._tag === "ECall" &&
     $match.body.args.length === 1 &&
+    typeof $match.body.args[0] === "object" &&
     $match.body.args[0]._tag === "ECall" &&
     $match.body.args[0].args.length === 1
   ) {
@@ -405,7 +411,7 @@ const composeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
       };
     };
     const $match$ = unspan(p);
-    if ($match$._tag === "LPName") {
+    if (typeof $match$ === "object" && $match$._tag === "LPName") {
       const { name } = $match$;
       if (name === composeName && isRef(inner, name)) {
         return composeStages(left, _Array_prepend(right, acc));
@@ -419,7 +425,11 @@ const pipeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "EPipe" && $loopMatch.fast === false) {
+      if (
+        typeof $loopMatch === "object" &&
+        $loopMatch._tag === "EPipe" &&
+        $loopMatch.fast === false
+      ) {
         const { left, right } = $loopMatch;
         const $recur0 = left;
         const $recur1 = _Array_prepend(right, acc);
@@ -448,10 +458,20 @@ const isUnit: (e: Expr) => boolean = (e: Expr) => {
  */
 const spineGroups = (e: Expr, acc: Expr[][]): Option<[Expr, Expr[][]]> => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.origin._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "Some"
+  ) {
     return None as Option<[Expr, Expr[][]]>;
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const { fn, args } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
@@ -466,10 +486,10 @@ const spineGroups = (e: Expr, acc: Expr[][]): Option<[Expr, Expr[][]]> => {
  */
 const flatCall = (names: FmtNames, e: Expr): Option<Expr> => {
   const $match = spineGroups(e, [] as Expr[][]);
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return None as Option<Expr>;
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [callee, groups],
     } = $match as Extract<Option<[Expr, Expr[][]]>, { _tag: "Some" }>;
@@ -480,7 +500,7 @@ const flatCall = (names: FmtNames, e: Expr): Option<Expr> => {
       return None as Option<Expr>;
     } else {
       const $match$ = calleeArity(names, callee);
-      if ($match$._tag === "Some") {
+      if (typeof $match$ === "object" && $match$._tag === "Some") {
         const { value: arity } = $match$;
         if (length(args) <= arity) {
           return Some(Ast.ECall(callee, args, None as Option<string>, exprSpan(e))) as Option<Expr>;
@@ -498,7 +518,11 @@ const sequence = (e: Expr, acc: Expr[]): Expr[] => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ELetIn" && $loopMatch.name === "_") {
+      if (
+        typeof $loopMatch === "object" &&
+        $loopMatch._tag === "ELetIn" &&
+        $loopMatch.name === "_"
+      ) {
         const { value, body } = $loopMatch;
         const $recur0 = body;
         acc.push(value);
@@ -513,7 +537,7 @@ const ternaryArms = (e: Expr, acc: TernaryArm[]): [TernaryArm[], Expr] => {
   while (true) {
     {
       const $loopMatch = e;
-      if ($loopMatch._tag === "ETernary") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "ETernary") {
         const { cond, thenE, elseE } = $loopMatch;
         const $recur0 = elseE;
         acc.push({ cond: cond, thenE: thenE });
@@ -532,33 +556,38 @@ const callSurface = (
   sp: SpanAt,
 ): Surface => {
   const $match = patternLet(Ast.ECall(fn, args, origin, sp));
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const {
       value: [param, value, body],
     } = $match as Extract<Option<[LamParam, Expr, Expr]>, { _tag: "Some" }>;
     const [params, rest] = rejoin([param], body);
     return SfLet(LhPattern(_Option_unwrapOr(param, _Array_head(params))), value, rest);
   }
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     const $match$ = infixOf(names, fn, args, origin);
-    if ($match$._tag === "Some") {
+    if (typeof $match$ === "object" && $match$._tag === "Some") {
       const {
         value: [op, l, r],
       } = $match$ as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>;
       const [first, rest] = op.symbol === "++" ? concatOperands(names, l, [r]) : _tuple(l, [r]);
       return SfInfix(op, first, rest);
     }
-    if ($match$._tag === "None") {
+    if (typeof $match$ === "object" && $match$._tag === "None") {
       const $match$$ = prefixOf(names, fn, args, origin);
-      if ($match$$._tag === "Some") {
+      if (typeof $match$$ === "object" && $match$$._tag === "Some") {
         const {
           value: [symbol, operand],
         } = $match$$ as Extract<Option<[string, Expr]>, { _tag: "Some" }>;
         return SfPrefix(symbol, operand);
       }
-      if ($match$$._tag === "None") {
+      if (typeof $match$$ === "object" && $match$$._tag === "None") {
         const $match$$$ = flatCall(names, Ast.ECall(fn, args, origin, sp));
-        if ($match$$$._tag === "Some" && $match$$$.value._tag === "ECall") {
+        if (
+          typeof $match$$$ === "object" &&
+          $match$$$._tag === "Some" &&
+          typeof $match$$$.value === "object" &&
+          $match$$$.value._tag === "ECall"
+        ) {
           const {
             value: { fn: flatFn, args: flatArgs, origin: flatOrigin },
           } = $match$$$ as Extract<Option<Expr>, { _tag: "Some" }> & {
@@ -599,15 +628,21 @@ const lambdaSurface = (names: FmtNames, e: Expr, params: LamParam[], body: Expr)
 };
 const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
   const $match = e;
-  if ($match._tag === "ECall") {
+  if (typeof $match === "object" && $match._tag === "ECall") {
     const { fn, args, origin, span: sp } = $match;
     return callSurface(names, fn, args, origin, sp);
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { params, body } = $match;
     return lambdaSurface(names, e, params, body);
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.fast === true) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ECall" &&
+    $match.fast === true
+  ) {
     const {
       left,
       right: { fn, args, origin },
@@ -616,31 +651,31 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface => {
     };
     return SfFastPipe(left, fn, args, origin);
   }
-  if ($match._tag === "EPipe") {
+  if (typeof $match === "object" && $match._tag === "EPipe") {
     const { left, right } = $match;
     const [first, stages] = pipeStages(left, [right]);
     return SfPipe(first, stages);
   }
-  if ($match._tag === "EDo") {
+  if (typeof $match === "object" && $match._tag === "EDo") {
     const { exprs } = $match;
     return SfDo(exprs);
   }
-  if ($match._tag === "ELetIn" && $match.name === "_") {
+  if (typeof $match === "object" && $match._tag === "ELetIn" && $match.name === "_") {
     const { body } = $match;
     if (_Option_isNone(restOfBlock(body))) {
       return SfDo(sequence(e, [] as Expr[]));
     }
   }
-  if ($match._tag === "ELetIn") {
+  if (typeof $match === "object" && $match._tag === "ELetIn") {
     const { name, annot, value, body } = $match;
     return SfLet(LhName(name, annot), value, body);
   }
-  if ($match._tag === "ELetBind") {
+  if (typeof $match === "object" && $match._tag === "ELetBind") {
     const { param, monad, value, body } = $match;
     const [params, rest] = rejoin([param], body);
     return SfLet(LhBind(monad, _Option_unwrapOr(param, _Array_head(params))), value, rest);
   }
-  if ($match._tag === "ETernary") {
+  if (typeof $match === "object" && $match._tag === "ETernary") {
     const { cond, thenE, elseE } = $match;
     const [rest, otherwise] = ternaryArms(elseE, [] as TernaryArm[]);
     return SfTernary({ cond: cond, thenE: thenE }, rest, otherwise);

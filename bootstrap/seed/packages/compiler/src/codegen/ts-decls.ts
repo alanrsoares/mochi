@@ -236,7 +236,7 @@ const typeDeclsTs$ = (
         const scope: DeclScope = declScope(params, aliases, recs);
         const decl: string = `${docs ? jsDoc(doc) : ""}export type ${name}${scope.head} =`;
         const $match$ = _tuple(alias, aliasType);
-        if ($match$[0]._tag === "Some") {
+        if (typeof $match$[0] === "object" && $match$[0]._tag === "Some") {
           const [{ value: fields }] = $match$ as [
             Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "Some" }>,
             [Option<AliasField[]>, Option<TypeExpr>][1],
@@ -251,14 +251,24 @@ const typeDeclsTs$ = (
           );
           return [`${decl} ${recordTs(renamed, own)};`];
         }
-        if ($match$[0]._tag === "None" && $match$[1]._tag === "Some") {
+        if (
+          typeof $match$[0] === "object" &&
+          $match$[0]._tag === "None" &&
+          typeof $match$[1] === "object" &&
+          $match$[1]._tag === "Some"
+        ) {
           const [, { value: te }] = $match$ as [
             Extract<[Option<AliasField[]>, Option<TypeExpr>][0], { _tag: "None" }>,
             Extract<[Option<AliasField[]>, Option<TypeExpr>][1], { _tag: "Some" }>,
           ];
           return [`${decl} ${fieldTs(rename(te), scope)};`];
         }
-        if ($match$[0]._tag === "None" && $match$[1]._tag === "None") {
+        if (
+          typeof $match$[0] === "object" &&
+          $match$[0]._tag === "None" &&
+          typeof $match$[1] === "object" &&
+          $match$[1]._tag === "None"
+        ) {
           if (length(ctors) === 0) {
             return [
               `declare const ${name}: unique symbol;

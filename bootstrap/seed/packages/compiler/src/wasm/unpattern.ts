@@ -88,7 +88,12 @@ const spannedPat = (p: LamParam, at: SpanAt): Option<Pattern> => {
 };
 const bindPat = (p: LamParam, psp: SpanAt): Pattern => {
   const $match = p;
-  if ($match._tag === "LPSpanned" && $match.param._tag === "LPName") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "LPSpanned" &&
+    typeof $match.param === "object" &&
+    $match.param._tag === "LPName"
+  ) {
     const {
       param: { name: n },
       nameSpans: spans,
@@ -97,7 +102,7 @@ const bindPat = (p: LamParam, psp: SpanAt): Pattern => {
     };
     return Ast.PBind(n, _Option_unwrapOr(psp, _Array_head(spans)));
   }
-  if ($match._tag === "LPName") {
+  if (typeof $match === "object" && $match._tag === "LPName") {
     const { name: n } = $match;
     return Ast.PBind(n, psp);
   }
@@ -233,7 +238,7 @@ const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const body2: Expr = reduce(
     _curry(2, (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) => {
       const $match = part;
-      if ($match[1]._tag === "Some") {
+      if (typeof $match[1] === "object" && $match[1]._tag === "Some") {
         const [
           ,
           {
@@ -286,7 +291,7 @@ const fillHole = (left: Expr, fn: Expr, args: Expr[], origin: Option<string>, sp
  */
 export const unpattern: (e: Expr) => Expr = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ELetBind") {
+  if (typeof $match === "object" && $match._tag === "ELetBind") {
     const { param, monad, value, body, span: sp } = $match;
     if (monad === "Task") {
       return Ast.ECall(
@@ -297,7 +302,7 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
       );
     }
   }
-  if ($match._tag === "ELetBind") {
+  if (typeof $match === "object" && $match._tag === "ELetBind") {
     const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
     return bindSwitch(
       bindPat(param, psp),
@@ -308,7 +313,7 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
       psp,
     );
   }
-  if ($match._tag === "ELambda" && $match.params.length === 0) {
+  if (typeof $match === "object" && $match._tag === "ELambda" && $match.params.length === 0) {
     const { body, span: sp } = $match as Extract<Expr, { _tag: "ELambda" }>;
     return Ast.ELambda(
       [Ast.LPName(`${tempMark}u${show(sp.start)}`, None as Option<TypeExpr>)],
@@ -316,15 +321,17 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
       sp,
     );
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { params, body, span: sp } = $match;
     return _Option_isSome(_Array_find((p: LamParam) => _Option_isSome(labelOf(p)), params))
       ? unpattern(labeledLambda(params, body, sp))
       : plainLambda(params, unpattern(body), sp);
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 1 &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "glsl"
   ) {
@@ -335,7 +342,12 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
     };
     return text;
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ECall") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ECall"
+  ) {
     const {
       left,
       right: { fn, args, origin },
@@ -347,7 +359,13 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
       return fillHole(left, fn, args, origin, sp);
     }
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ECall" && $match.right.args.length === 0) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ECall" &&
+    $match.right.args.length === 0
+  ) {
     const {
       left,
       right: { fn, origin, span: csp },
@@ -366,7 +384,9 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
     }
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "labeled"
   ) {
@@ -380,9 +400,12 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
     return unpattern(Ast.ECall(fn, args, None as Option<string>, sp));
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
     $match.args.length === 3 &&
+    typeof $match.args[2] === "object" &&
     $match.args[2]._tag === "EArr" &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "jsx"
   ) {
@@ -413,7 +436,13 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
       );
     }
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "jsx") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "jsx"
+  ) {
     const {
       fn,
       args,
@@ -423,7 +452,13 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
     };
     return unpattern(Ast.ECall(fn, args, None as Option<string>, sp));
   }
-  if ($match._tag === "ECall" && $match.args.length === 0 && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    $match.args.length === 0 &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const { fn, span: sp } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
@@ -439,7 +474,12 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
 const jsxPropsSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.end, end: sp.end });
 const jsxProps = (props: Expr, sp: SpanAt): Expr => {
   const $match = props;
-  if ($match._tag === "ERecord" && $match.spread._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ERecord" &&
+    typeof $match.spread === "object" &&
+    $match.spread._tag === "None"
+  ) {
     const { fields } = $match as Extract<Expr, { _tag: "ERecord" }> & {
       spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
     };
@@ -486,13 +526,19 @@ const propsTy: <A>(
 );
 const unpatternTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
   const mine = ((_v) =>
-    _v._tag === "ELetBind" && (({ monad, value, span: sp }) => monad === "Task")(_v)
+    typeof _v === "object" &&
+    _v._tag === "ELetBind" &&
+    (({ monad, value, span: sp }) => monad === "Task")(_v)
       ? (({ monad, value, span: sp }) =>
           ((_v) =>
+            typeof _v[0] === "object" &&
             _v[0]._tag === "Some" &&
+            typeof _v[0].value === "object" &&
             _v[0].value._tag === "TyFn" &&
+            typeof _v[0].value.to === "object" &&
             _v[0].value.to._tag === "TyCon" &&
             _v[0].value.to.args.length === 2 &&
+            typeof _v[1] === "object" &&
             _v[1]._tag === "Some"
               ? (([
                   {
@@ -532,10 +578,14 @@ const unpatternTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
               : ([] as TypeAt[]))(
             _tuple(_Map_get(spanKey(exprSpan(value)), tyAt), _Map_get(spanKey(sp), tyAt)),
           ))(_v)
-      : _v._tag === "ECall" &&
+      : typeof _v === "object" &&
+          _v._tag === "ECall" &&
           _v.args.length === 3 &&
+          typeof _v.args[1] === "object" &&
           _v.args[1]._tag === "ERecord" &&
+          typeof _v.args[1].spread === "object" &&
           _v.args[1].spread._tag === "None" &&
+          typeof _v.origin === "object" &&
           _v.origin._tag === "Some" &&
           _v.origin.value === "jsx"
         ? (({ args: [, { fields }], span: sp }) =>

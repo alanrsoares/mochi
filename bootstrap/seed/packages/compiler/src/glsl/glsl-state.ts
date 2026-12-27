@@ -190,10 +190,10 @@ export const newLocal: _Curry<[hint: string, st: GlslState], { name: string; st:
  */
 export const closedFields: (row: Row) => Option<{ label: string; ty: Ty }[]> = (row: Row) => {
   const $match = row;
-  if ($match._tag === "RowEmpty") {
+  if (typeof $match === "object" && $match._tag === "RowEmpty") {
     return Some([] as { label: string; ty: Ty }[]) as Option<{ label: string; ty: Ty }[]>;
   }
-  if ($match._tag === "RowExtend" && $match.optional === false) {
+  if (typeof $match === "object" && $match._tag === "RowExtend" && $match.optional === false) {
     const { label, fieldType: ty, rest } = $match;
     return _Option_map(
       (fields: { label: string; ty: Ty }[]) => [{ label: label, ty: ty }, ...fields],
@@ -308,13 +308,18 @@ const glslType$ = (
     }
     case "None": {
       const $match$ = wide;
-      if ($match$._tag === "TyCon" && $match$.name === "number") {
+      if (typeof $match$ === "object" && $match$._tag === "TyCon" && $match$.name === "number") {
         return { name: "float", zero: "0.0", st: st };
       }
-      if ($match$._tag === "TyCon" && $match$.name === "bool") {
+      if (typeof $match$ === "object" && $match$._tag === "TyCon" && $match$.name === "bool") {
         return { name: "bool", zero: "false", st: st };
       }
-      if ($match$._tag === "TyCon" && $match$.name === "Option" && $match$.args.length === 1) {
+      if (
+        typeof $match$ === "object" &&
+        $match$._tag === "TyCon" &&
+        $match$.name === "Option" &&
+        $match$.args.length === 1
+      ) {
         const {
           args: [item],
         } = $match$ as Extract<Ty, { _tag: "TyCon" }>;
@@ -329,20 +334,20 @@ const glslType$ = (
           value.st,
         );
       }
-      if ($match$._tag === "TyRecord") {
+      if (typeof $match$ === "object" && $match$._tag === "TyRecord") {
         const { row } = $match$;
         return recordType(wide, row, path, sp, st);
       }
-      if ($match$._tag === "TyCon") {
+      if (typeof $match$ === "object" && $match$._tag === "TyCon") {
         const { name } = $match$;
         if (_Str_startsWith("[;", name)) {
           return badType("an array in a record of the uniforms: make it a uniform", path, sp, st);
         }
       }
-      if ($match$._tag === "TyVar") {
+      if (typeof $match$ === "object" && $match$._tag === "TyVar") {
         return badType("a value of an unknown type: write its type", path, sp, st);
       }
-      if ($match$._tag === "TyFn") {
+      if (typeof $match$ === "object" && $match$._tag === "TyFn") {
         return badType("a function that is known only when the program runs", path, sp, st);
       }
       return badType(`a value of the type ${showType(wide)}`, path, sp, st);
@@ -367,7 +372,7 @@ const recordType = (
   st: GlslState,
 ): { name: string; zero: string; st: GlslState } => {
   const $match = closedFields(row);
-  if ($match._tag === "None") {
+  if (typeof $match === "object" && $match._tag === "None") {
     return badType(
       "an open record or an optional field: write a record type with all its fields",
       path,
@@ -375,10 +380,10 @@ const recordType = (
       st,
     );
   }
-  if ($match._tag === "Some" && $match.value.length === 0) {
+  if (typeof $match === "object" && $match._tag === "Some" && $match.value.length === 0) {
     return badType("a record with no fields", path, sp, st);
   }
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: fields } = $match;
     const key: string = showType(canon(t));
     const $match$ = _Map_get(key, st.structs);

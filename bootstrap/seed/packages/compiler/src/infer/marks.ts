@@ -44,7 +44,7 @@ const markedPipe = (call: Expr, origin: string): Expr => {
 };
 const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
   const $match = mapChildren(e, (x: Expr) => withMarks(marks, x));
-  if ($match._tag === "ELetBind") {
+  if (typeof $match === "object" && $match._tag === "ELetBind") {
     const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
     return Ast.ELetBind(
       param,
@@ -55,10 +55,10 @@ const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
       sp,
     );
   }
-  if ($match._tag === "EField") {
+  if (typeof $match === "object" && $match._tag === "EField") {
     const { target, name, optional, span: sp } = $match;
     const $match$ = _Map_get(spanKey(sp), marks);
-    if ($match$._tag === "Some" && $match$.value === "swizzle") {
+    if (typeof $match$ === "object" && $match$._tag === "Some" && $match$.value === "swizzle") {
       return swizzleCall(target, name, sp);
     }
     {
@@ -66,7 +66,12 @@ const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
       return Ast.EField(target, name, optional || _Option_isSome(found), sp);
     }
   }
-  if ($match._tag === "ERecord" && $match.spread._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ERecord" &&
+    typeof $match.spread === "object" &&
+    $match.spread._tag === "Some"
+  ) {
     const { span: sp } = $match as Extract<Expr, { _tag: "ERecord" }> & {
       spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "Some" }>;
     };
@@ -75,7 +80,13 @@ const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
     };
     return _Map_has(spanKey(sp), marks) ? updateCall(record, sp) : record;
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "op") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
     const {
       fn,
       args,
@@ -90,7 +101,12 @@ const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
       sp,
     );
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn,
       args,
@@ -100,7 +116,7 @@ const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
     };
     return Ast.ECall(fn, args, _Map_get(spanKey(sp), marks), sp);
   }
-  if ($match._tag === "EPipe") {
+  if (typeof $match === "object" && $match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     const pipe = $match;
     const $match$ = _Map_get(spanKey(sp), marks);

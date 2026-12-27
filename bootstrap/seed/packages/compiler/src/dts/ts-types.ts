@@ -168,7 +168,7 @@ const namesOf = (ts: Ty[], env: TsEnv): string =>
  */
 const qualifiedCon = (name: string, env: TsEnv): string => {
   const $match = _Map_get(name, env.recs);
-  if ($match._tag === "Some") {
+  if (typeof $match === "object" && $match._tag === "Some") {
     const { value: qual } = $match;
     if (qual !== "") {
       return qual;
@@ -247,13 +247,13 @@ const shapeFieldsFrom = (row: Row, vars: Map<number, string>): Option<string[]> 
  */
 const arrayText = (elem: Ty, inner: string): string => {
   const compound: boolean = ((_v) =>
-    _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
+    typeof _v === "object" && _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
       ? true
-      : _v._tag === "TyFn"
+      : typeof _v === "object" && _v._tag === "TyFn"
         ? true
-        : _v._tag === "TyOneOf"
+        : typeof _v === "object" && _v._tag === "TyOneOf"
           ? true
-          : _v._tag === "TyVar"
+          : typeof _v === "object" && _v._tag === "TyVar"
             ? length(splitTop(" => ", inner)) > 1 || length(splitTop(" | ", inner)) > 1
             : false)(elem);
   return compound ? `(${inner})[]` : `${inner}[]`;
@@ -285,7 +285,7 @@ const widenUnion: (t: Ty) => Ty = (t: Ty) => {
  */
 const shapeType = (t: Ty, vars: Map<number, string>): string => {
   const $match = widenUnion(t);
-  if ($match._tag === "TyRecord") {
+  if (typeof $match === "object" && $match._tag === "TyRecord") {
     const { row } = $match;
     const $match$ = shapeFieldsFrom(row, vars);
     switch ($match$._tag) {
@@ -301,50 +301,74 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
       }
     }
   }
-  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Array" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const inner: string = shapeType(elem, vars);
     return arrayText(widenUnion(elem), inner);
   }
-  if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "List" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return `Iterable<${shapeType(elem, vars)}>`;
   }
-  if ($match._tag === "TyCon" && $match.name === "Dict" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Dict" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return `Record<string, ${shapeType(elem, vars)}>`;
   }
-  if ($match._tag === "TyCon" && $match.name === "Task" && $match.args.length === 2) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Task" &&
+    $match.args.length === 2
+  ) {
     const {
       args: [value, error],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return `() => Promise<Result<${shapeType(value, vars)}, ${shapeType(error, vars)}>>`;
   }
-  if ($match._tag === "TyCon" && $match.name === "tuple") {
+  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "tuple") {
     const { args: elems } = $match;
     return `[${shapeJoined(elems, vars)}]`;
   }
-  if ($match._tag === "TyCon") {
+  if (typeof $match === "object" && $match._tag === "TyCon") {
     const { name, args } = $match;
     return length(args) === 0 ? primitiveTs(name) : `${name}<${shapeJoined(args, vars)}>`;
   }
-  if ($match._tag === "TyOneOf") {
+  if (typeof $match === "object" && $match._tag === "TyOneOf") {
     const { members } = $match;
     return _Str_join(
       " | ",
       map((m: Ty) => {
         const $match$ = m;
-        if ($match$._tag === "TySingleton" && $match$.base === "string") {
+        if (
+          typeof $match$ === "object" &&
+          $match$._tag === "TySingleton" &&
+          $match$.base === "string"
+        ) {
           const { value } = $match$;
           return `"${value}"`;
         }
-        if ($match$._tag === "TySingleton") {
+        if (typeof $match$ === "object" && $match$._tag === "TySingleton") {
           const { value } = $match$;
           return value;
         }
@@ -378,14 +402,14 @@ const aliasNameFor = (row: Row, env: TsEnv): Option<string> =>
     : _Option_flatMap(
         (k: string) => {
           const $match = _Map_get(k, env.recs);
-          if ($match._tag === "Some" && $match.value === "") {
+          if (typeof $match === "object" && $match._tag === "Some" && $match.value === "") {
             return None as Option<string>;
           }
-          if ($match._tag === "Some") {
+          if (typeof $match === "object" && $match._tag === "Some") {
             const { value: name } = $match;
             return Some(name) as Option<string>;
           }
-          if ($match._tag === "None") {
+          if (typeof $match === "object" && $match._tag === "None") {
             return None as Option<string>;
           }
           throw new Error("non-exhaustive match");
@@ -456,7 +480,7 @@ const tsArrowParams = (fromT: Ty, toT: Ty, env: TsEnv, i: number, params: string
       const params1: string[] = _Array_append(`${paramLetter(i)}: ${tsOfRaw(fromT, env)}`, params);
       {
         const $loopMatch = toT;
-        if ($loopMatch._tag === "TyFn") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
           const { from: nextFrom, to: nextTo } = $loopMatch;
           if (!isUnit(nextFrom)) {
             const $recur0 = nextFrom;
@@ -485,70 +509,95 @@ const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenLits(t), env);
 export const tsOf: _Curry<[t: Ty, env: TsEnv], string> = _curry(2, tsOf$);
 const tsOfRaw = (t: Ty, env: TsEnv): string => {
   const $match = t;
-  if ($match._tag === "TyVar") {
+  if (typeof $match === "object" && $match._tag === "TyVar") {
     const { id } = $match;
     return _Option_unwrapOr("unknown", _Map_get(id, env.vars));
   }
-  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Array" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const inner: string = tsOfRaw(elem, env);
     return arrayText(elem, inner);
   }
-  if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "List" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return `Iterable<${tsOfRaw(elem, env)}>`;
   }
-  if ($match._tag === "TyCon" && $match.name === "Dict" && $match.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Dict" &&
+    $match.args.length === 1
+  ) {
     const {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return `Record<string, ${tsOfRaw(elem, env)}>`;
   }
-  if ($match._tag === "TyCon" && $match.name === "Task" && $match.args.length === 2) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "TyCon" &&
+    $match.name === "Task" &&
+    $match.args.length === 2
+  ) {
     const {
       args: [value, error],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     return `() => Promise<Result<${tsOfRaw(value, env)}, ${tsOfRaw(error, env)}>>`;
   }
-  if ($match._tag === "TyCon" && $match.name === "tuple") {
+  if (typeof $match === "object" && $match._tag === "TyCon" && $match.name === "tuple") {
     const { args: elems } = $match;
     return `[${namesOf(elems, env)}]`;
   }
-  if ($match._tag === "TyCon") {
+  if (typeof $match === "object" && $match._tag === "TyCon") {
     const { name, args } = $match;
     return nominal(name, args, env);
   }
-  if ($match._tag === "TyFn") {
+  if (typeof $match === "object" && $match._tag === "TyFn") {
     const { from: fromT, to: toT } = $match;
     return tsArrow(fromT, toT, env);
   }
-  if ($match._tag === "TyRecord") {
+  if (typeof $match === "object" && $match._tag === "TyRecord") {
     const { row } = $match;
     return tsRow(row, env);
   }
-  if ($match._tag === "TySingleton" && $match.base === "string") {
+  if (typeof $match === "object" && $match._tag === "TySingleton" && $match.base === "string") {
     const { value } = $match;
     return `"${value}"`;
   }
-  if ($match._tag === "TySingleton") {
+  if (typeof $match === "object" && $match._tag === "TySingleton") {
     const { value } = $match;
     return value;
   }
-  if ($match._tag === "TyOneOf") {
+  if (typeof $match === "object" && $match._tag === "TyOneOf") {
     const { members } = $match;
     return _Str_join(
       " | ",
       map((m: Ty) => {
         const text: string = tsOfRaw(m, env);
         const $match$ = m;
-        if ($match$._tag === "TyFn") {
+        if (typeof $match$ === "object" && $match$._tag === "TyFn") {
           return `(${text})`;
         }
-        if ($match$._tag === "TyCon" && $match$.name === "Task" && $match$.args.length === 2) {
+        if (
+          typeof $match$ === "object" &&
+          $match$._tag === "TyCon" &&
+          $match$.name === "Task" &&
+          $match$.args.length === 2
+        ) {
           return `(${text})`;
         }
         return text;
@@ -786,10 +835,10 @@ const agreeList = (
                     const a = $loopMatch;
                     {
                       const $loopMatch = typesAgree(u, a, subst);
-                      if ($loopMatch._tag === "None") {
+                      if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                         return None as Option<Map<string, string>>;
                       }
-                      if ($loopMatch._tag === "Some") {
+                      if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                         const { value: subst1 } = $loopMatch;
                         const $recur0 = useTs;
                         const $recur1 = aliasTs;
@@ -968,10 +1017,10 @@ const agreeFields = (
                     const a = $loopMatch;
                     {
                       const $loopMatch = fieldAgree(u, a, subst);
-                      if ($loopMatch._tag === "None") {
+                      if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                         return None as Option<Map<string, string>>;
                       }
-                      if ($loopMatch._tag === "Some") {
+                      if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                         const { value: subst1 } = $loopMatch;
                         const $recur0 = useFs;
                         const $recur1 = aliasFs;
@@ -1087,7 +1136,7 @@ const uniqueSubst = (
           const k = $loopMatch;
           {
             const $loopMatch = keyAgrees(useFs, useLabel, k);
-            if ($loopMatch._tag === "None") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
               const $recur0 = useFs;
               const $recur1 = useLabel;
               const $recur2 = keys;
@@ -1100,11 +1149,11 @@ const uniqueSubst = (
               found = $recur4;
               continue;
             }
-            if ($loopMatch._tag === "Some") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
               const { value: subst } = $loopMatch;
               {
                 const $loopMatch = found;
-                if ($loopMatch._tag === "None") {
+                if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                   const $recur0 = useFs;
                   const $recur1 = useLabel;
                   const $recur2 = keys;
@@ -1117,7 +1166,7 @@ const uniqueSubst = (
                   found = $recur4;
                   continue;
                 }
-                if ($loopMatch._tag === "Some") {
+                if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                   const $recur0 = useFs;
                   const $recur1 = useLabel;
                   const $recur2 = keys;
@@ -1239,7 +1288,7 @@ const idForLetter: <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => Op
             const id = $loopMatch;
             {
               const $loopMatch = _Map_get(id, vars);
-              if ($loopMatch._tag === "Some") {
+              if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                 const { value: name } = $loopMatch;
                 if (eq(name, letter)) {
                   return Some(id) as Option<B>;
@@ -1255,7 +1304,7 @@ const idForLetter: <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => Op
                   continue;
                 }
               }
-              if ($loopMatch._tag === "None") {
+              if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                 const $recur0 = letter;
                 const $recur1 = ids;
                 const $recur2 = vars;
@@ -1333,7 +1382,7 @@ const mergeSubst: <A, B, C>(
             const letter = $loopMatch;
             {
               const $loopMatch = _Map_get(letter, subst);
-              if ($loopMatch._tag === "None") {
+              if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                 const $recur0 = letters;
                 const $recur1 = subst;
                 const $recur2 = vars;
@@ -1348,11 +1397,11 @@ const mergeSubst: <A, B, C>(
                 i = $recur5;
                 continue;
               }
-              if ($loopMatch._tag === "Some") {
+              if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                 const { value: concrete } = $loopMatch;
                 {
                   const $loopMatch = idForLetter(letter, ids, vars, 0);
-                  if ($loopMatch._tag === "None") {
+                  if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                     const $recur0 = letters;
                     const $recur1 = subst;
                     const $recur2 = vars;
@@ -1367,7 +1416,7 @@ const mergeSubst: <A, B, C>(
                     i = $recur5;
                     continue;
                   }
-                  if ($loopMatch._tag === "Some") {
+                  if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                     const { value: id } = $loopMatch;
                     const $recur0 = letters;
                     const $recur1 = subst;
@@ -1499,7 +1548,7 @@ const pinInRow: <A, B>(
     while (true) {
       {
         const $loopMatch = row;
-        if ($loopMatch._tag === "RowExtend") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "RowExtend") {
           const { fieldType: ft, rest } = $loopMatch;
           const $recur0 = rest;
           const $recur1 = env;
@@ -1528,11 +1577,11 @@ const pinInTy: <A, B>(
     while (true) {
       {
         const $loopMatch = t;
-        if ($loopMatch._tag === "TyRecord") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyRecord") {
           const { row } = $loopMatch;
           return pinInRow(row, env, considerClosed(row, env, st));
         }
-        if ($loopMatch._tag === "TyFn") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyFn") {
           const { from: a, to: b } = $loopMatch;
           const $recur0 = b;
           const $recur1 = env;
@@ -1542,11 +1591,11 @@ const pinInTy: <A, B>(
           st = $recur2;
           continue;
         }
-        if ($loopMatch._tag === "TyCon") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyCon") {
           const { args } = $loopMatch;
           return pinInTys(args, env, st, 0);
         }
-        if ($loopMatch._tag === "TyOneOf") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "TyOneOf") {
           const { members: ms } = $loopMatch;
           return pinInTys(ms, env, st, 0);
         }
@@ -1578,7 +1627,7 @@ const overlayPins: <A, B>(ids: A[], pins: Map<A, B>, names: Map<A, B>, i: number
             const id = $loopMatch;
             {
               const $loopMatch = _Map_get(id, pins);
-              if ($loopMatch._tag === "Some") {
+              if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
                 const { value: concrete } = $loopMatch;
                 const $recur0 = ids;
                 const $recur1 = pins;
@@ -1590,7 +1639,7 @@ const overlayPins: <A, B>(ids: A[], pins: Map<A, B>, names: Map<A, B>, i: number
                 i = $recur3;
                 continue;
               }
-              if ($loopMatch._tag === "None") {
+              if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
                 const $recur0 = ids;
                 const $recur1 = pins;
                 const $recur2 = names;

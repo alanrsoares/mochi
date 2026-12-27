@@ -205,3 +205,57 @@ test("a record or a tuple pattern tests the member (ADR 0333)", () => {
       [inner(Some(())), inner(Some(4)), inner(None)]
     )
 })
+
+extern type Handle
+extern handleOf : string -> Handle = global "String"
+@tag("kind")
+type Kinded =
+  | Kinded({ n: number })
+  | Plain
+
+test("a host value of an `extern type` can be a string (ADR 0333)", () => {
+  let side = (x: Handle | Shape) => switch x { | Side(n) => n | _ => 9 } in
+    assertEq([1, 9, 9], [side(Side(1)), side(Dot), side(handleOf("a"))]);
+  let key = (x: Handle | { k: number }) => switch x {
+    | { k: 1 } => 1
+    | _ => 9
+  } in
+    assertEq([1, 9], [key({ k: 1 }), key(handleOf("a"))])
+})
+
+test("two members with one shape and other parts (ADR 0333)", () => {
+  let field = (x: { v: [string] } | { v: string }) => switch x {
+    | { v: [a, _] } => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [field({ v: ["p", "q"] }), field({ v: "pq" })]);
+  let some = (x: Option<string> | Option<[string]>) => switch x {
+    | Some([a, _]) => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [some(Some(["p", "q"])), some(Some("pq"))]);
+  let item = (x: [string] | [[string]]) => switch x {
+    | [[a, _]] => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [item([["p", "q"]]), item(["pq"])]);
+  let pair = (x: (Shape, number) | ((), string)) => switch x {
+    | (Side(n), _) => n
+    | _ => 9
+  } in
+    assertEq([3, 9], [pair((Side(3), 1)), pair(((), "a"))])
+})
+
+test("a record beside a variant with its own tag, or with a label `_tag` (ADR 0333)", () => {
+  let kind = (x: Kinded | { n: number }) => switch x {
+    | { n: 1 } => 5
+    | Kinded({ n }) => n
+    | _ => 9
+  } in
+    assertEq([5, 1, 9], [kind({ n: 1 }), kind(Kinded({ n: 1 })), kind(Plain)]);
+  let tagged = (x: { _tag: string } | Shape) => switch x {
+    | { _tag: "q" } => 1
+    | _ => 9
+  } in
+    assertEq([1, 9], [tagged({ _tag: "q" }), tagged(Dot)])
+})

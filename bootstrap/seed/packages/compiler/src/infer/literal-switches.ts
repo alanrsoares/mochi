@@ -61,31 +61,31 @@ const hasString: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "PStr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PStr") {
         return true;
       }
-      if ($loopMatch._tag === "PAs") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;
         p = pat;
         continue;
       }
-      if ($loopMatch._tag === "PTuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
         const { elems } = $loopMatch;
         return anyString(elems);
       }
-      if ($loopMatch._tag === "PRecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
         const { fields } = $loopMatch;
         return anyString(map((f: PatField) => f.pat, fields));
       }
-      if ($loopMatch._tag === "PCtor") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
         const { args } = $loopMatch;
         return anyString(args);
       }
-      if ($loopMatch._tag === "PArr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
         const { elems } = $loopMatch;
         return anyString(elems);
       }
-      if ($loopMatch._tag === "POr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return anyString(alts);
       }
@@ -97,15 +97,21 @@ const anyString: (pats: Pattern[]) => boolean = (pats: Pattern[]) => _Array_some
 const hasCatchAllArm: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) => {
   const $match = lastItem(arms);
   if (
+    typeof $match === "object" &&
     $match._tag === "Some" &&
+    typeof $match.value.pattern === "object" &&
     $match.value.pattern._tag === "PWild" &&
+    typeof $match.value.guard === "object" &&
     $match.value.guard._tag === "None"
   ) {
     return true;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "Some" &&
+    typeof $match.value.pattern === "object" &&
     $match.value.pattern._tag === "PBind" &&
+    typeof $match.value.guard === "object" &&
     $match.value.guard._tag === "None"
   ) {
     return true;
@@ -120,7 +126,7 @@ const literalSwitches: (e: Expr) => { scrutinee: Expr; arms: MatchArm[]; span: S
     children(e),
   );
   const $match = e;
-  if ($match._tag === "EMatch") {
+  if (typeof $match === "object" && $match._tag === "EMatch") {
     const { scrutinee, arms, span } = $match;
     if (!hasCatchAllArm(arms) && anyString(map((a: MatchArm) => a.pattern, arms))) {
       return _Array_append({ scrutinee: scrutinee, arms: arms, span: span }, inner);
@@ -192,18 +198,23 @@ const unionsIn = (
   acc: Map<number, string[]>,
 ): Map<number, string[]> => {
   const $match = _tuple(p, t);
-  if ($match[0]._tag === "PStr" && $match[1]._tag === "TyOneOf") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "PStr" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "TyOneOf"
+  ) {
     const [{ span: sp }, { members }] = $match as [
       Extract<[Pattern, Ty][0], { _tag: "PStr" }>,
       Extract<[Pattern, Ty][1], { _tag: "TyOneOf" }>,
     ];
     return _Map_set(spanKey(sp), stringsOf(members), acc);
   }
-  if ($match[0]._tag === "PAs") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "PAs") {
     const [{ pat }] = $match as [Extract<[Pattern, Ty][0], { _tag: "PAs" }>, [Pattern, Ty][1]];
     return unionsIn(ctx, pat, t, st, acc);
   }
-  if ($match[0]._tag === "POr") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "POr") {
     const [{ alts }] = $match as [Extract<[Pattern, Ty][0], { _tag: "POr" }>, [Pattern, Ty][1]];
     return reduce(
       _curry(2, (found: Map<number, string[]>, alt: Pattern) => unionsIn(ctx, alt, t, st, found)),
@@ -211,14 +222,25 @@ const unionsIn = (
       alts,
     );
   }
-  if ($match[0]._tag === "PTuple" && $match[1]._tag === "TyCon") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "PTuple" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "TyCon"
+  ) {
     const [{ elems }, { args }] = $match as [
       Extract<[Pattern, Ty][0], { _tag: "PTuple" }>,
       Extract<[Pattern, Ty][1], { _tag: "TyCon" }>,
     ];
     return unionsInAll(ctx, elems, args, st, acc);
   }
-  if ($match[0]._tag === "PArr" && $match[1]._tag === "TyCon" && $match[1].args.length === 1) {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "PArr" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "TyCon" &&
+    $match[1].args.length === 1
+  ) {
     const [
       { elems },
       {
@@ -234,7 +256,12 @@ const unionsIn = (
       elems,
     );
   }
-  if ($match[0]._tag === "PRecord" && $match[1]._tag === "TyRecord") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "PRecord" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "TyRecord"
+  ) {
     const [{ fields }, { row }] = $match as [
       Extract<[Pattern, Ty][0], { _tag: "PRecord" }>,
       Extract<[Pattern, Ty][1], { _tag: "TyRecord" }>,
@@ -242,13 +269,13 @@ const unionsIn = (
     return reduce(
       _curry(2, (found: Map<number, string[]>, f: PatField) => {
         const $match$ = lookupField(row, f.label);
-        if ($match$._tag === "Some") {
+        if (typeof $match$ === "object" && $match$._tag === "Some") {
           const {
             value: [fieldT],
           } = $match$ as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>;
           return unionsIn(ctx, f.pat, fieldT, st, found);
         }
-        if ($match$._tag === "None") {
+        if (typeof $match$ === "object" && $match$._tag === "None") {
           return found;
         }
         throw new Error("non-exhaustive match");
@@ -257,7 +284,7 @@ const unionsIn = (
       fields,
     );
   }
-  if ($match[0]._tag === "PCtor") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "PCtor") {
     const [{ ctor: name, args, ns }] = $match as [
       Extract<[Pattern, Ty][0], { _tag: "PCtor" }>,
       [Pattern, Ty][1],

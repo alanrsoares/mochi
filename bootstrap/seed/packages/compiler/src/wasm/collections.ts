@@ -36,7 +36,13 @@ import { listTy } from "./arrays";
 import { indexed } from "./code";
 const elemTyAt = (tyAt: Map<number, Ty>, sp: SpanAt): Option<Ty> => {
   const $match = _Map_get(spanKey(sp), tyAt);
-  if ($match._tag === "Some" && $match.value._tag === "TyCon" && $match.value.args.length === 1) {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "Some" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "TyCon" &&
+    $match.value.args.length === 1
+  ) {
     const {
       value: {
         name: n,
@@ -55,7 +61,9 @@ const elemTyAt = (tyAt: Map<number, Ty>, sp: SpanAt): Option<Ty> => {
 const mapAt = (tyAt: Map<number, Ty>, sp: SpanAt): Option<WasmMapLit> => {
   const $match = _Option_map(Schemes.widenLits, _Map_get(spanKey(sp), tyAt));
   if (
+    typeof $match === "object" &&
     $match._tag === "Some" &&
+    typeof $match.value === "object" &&
     $match.value._tag === "TyCon" &&
     $match.value.name === "Map" &&
     $match.value.args.length === 2
@@ -74,7 +82,9 @@ const mapAt = (tyAt: Map<number, Ty>, sp: SpanAt): Option<WasmMapLit> => {
     }) as Option<WasmMapLit>;
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "Some" &&
+    typeof $match.value === "object" &&
     $match.value._tag === "TyCon" &&
     $match.value.name === "Dict" &&
     $match.value.args.length === 1
@@ -99,15 +109,28 @@ const lowerableArm: <A, B>(arm: { guard: Option<A>; pattern: Pattern } & B) => b
 ) =>
   _Option_isNone(arm.guard) &&
   ((_v) =>
-    _v._tag === "PList" && _v.rest._tag === "None"
+    typeof _v === "object" &&
+    _v._tag === "PList" &&
+    typeof _v.rest === "object" &&
+    _v.rest._tag === "None"
       ? true
-      : _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
+      : typeof _v === "object" &&
+          _v._tag === "PList" &&
+          typeof _v.rest === "object" &&
+          _v.rest._tag === "Some" &&
+          typeof _v.rest.value === "object" &&
+          _v.rest.value._tag === "PBind"
         ? true
-        : _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PWild"
+        : typeof _v === "object" &&
+            _v._tag === "PList" &&
+            typeof _v.rest === "object" &&
+            _v.rest._tag === "Some" &&
+            typeof _v.rest.value === "object" &&
+            _v.rest.value._tag === "PWild"
           ? true
-          : _v._tag === "PBind"
+          : typeof _v === "object" && _v._tag === "PBind"
             ? true
-            : _v._tag === "PWild"
+            : typeof _v === "object" && _v._tag === "PWild"
               ? true
               : false)(arm.pattern);
 const isListPat: (p: Pattern) => boolean = (p: Pattern) => {
@@ -130,11 +153,11 @@ const lazySwitch: <A, B>(arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) =
 const lowerCollections$ = (e: Expr, tyAt: Map<number, Ty>): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => lowerCollections$(x, tyAt);
   const $match = e;
-  if ($match._tag === "EList") {
+  if (typeof $match === "object" && $match._tag === "EList") {
     const { elements: elems, span: sp } = $match;
     return lowerListLit(mapElems(elems, go), sp);
   }
-  if ($match._tag === "EMatch") {
+  if (typeof $match === "object" && $match._tag === "EMatch") {
     const { scrutinee: scrut, arms, span: sp } = $match;
     if (lazySwitch(arms)) {
       const v: string = `${tempMark}ls${show(sp.start)}`;
@@ -151,10 +174,13 @@ const lowerCollections$ = (e: Expr, tyAt: Map<number, Ty>): Expr => {
     }
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
     $match.fn._tag === "ERef" &&
     $match.fn.name === "concat" &&
     $match.args.length === 2 &&
+    typeof $match.origin === "object" &&
     $match.origin._tag === "Some" &&
     $match.origin.value === "op"
   ) {
@@ -175,7 +201,7 @@ const lowerCollections$ = (e: Expr, tyAt: Map<number, Ty>): Expr => {
       );
     }
   }
-  if ($match._tag === "EMap") {
+  if (typeof $match === "object" && $match._tag === "EMap") {
     const { entries, span: sp } = $match;
     const $match$ = mapAt(tyAt, sp);
     switch ($match$._tag) {
@@ -204,7 +230,7 @@ const lowerCollections$ = (e: Expr, tyAt: Map<number, Ty>): Expr => {
       }
     }
   }
-  if ($match._tag === "ESet") {
+  if (typeof $match === "object" && $match._tag === "ESet") {
     const { elements: elems, span: sp } = $match;
     return Ast.ECall(
       Ast.ERef("prelude:Set.fromArray", setRefSpan(sp)),
@@ -244,7 +270,7 @@ const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
     if (Number.isInteger(i) && i >= 0 && i < elems.length) {
       {
         const $loopMatch = elems[i];
-        if ($loopMatch._tag === "SEExpr") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "SEExpr") {
           const { expr: x } = $loopMatch;
           const $recur0: number = i - 1;
           const $recur1: Expr = Ast.ECall(
@@ -257,7 +283,7 @@ const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
           acc = $recur1;
           continue;
         }
-        if ($loopMatch._tag === "SESpread") {
+        if (typeof $loopMatch === "object" && $loopMatch._tag === "SESpread") {
           const { expr: x } = $loopMatch;
           const $recur0: number = i - 1;
           const $recur1: Expr = Ast.ECall(
@@ -286,7 +312,12 @@ const lazyArm: <A>(
   4,
   <A>(arms: ({ body: Expr; pattern: Pattern } & A)[], i: number, ref0: Expr, sp: SpanAt) => {
     const $match = _Array_get(i, arms);
-    if ($match._tag === "Some" && $match.value.pattern._tag === "PList") {
+    if (
+      typeof $match === "object" &&
+      $match._tag === "Some" &&
+      typeof $match.value.pattern === "object" &&
+      $match.value.pattern._tag === "PList"
+    ) {
       const {
         value: {
           pattern: { elems: ps, rest },
@@ -318,7 +349,10 @@ const lazyArm: <A>(
         synSpan(sp, b + 3),
       );
       const bound: Expr = ((_v) =>
-        _v._tag === "Some" && _v.value._tag === "PBind"
+        typeof _v === "object" &&
+        _v._tag === "Some" &&
+        typeof _v.value === "object" &&
+        _v.value._tag === "PBind"
           ? (({ value: { name: r, span: rsp } }) =>
               Ast.ELetIn(
                 r,
@@ -377,7 +411,12 @@ const lazyArm: <A>(
         sp,
       );
     }
-    if ($match._tag === "Some" && $match.value.pattern._tag === "PBind") {
+    if (
+      typeof $match === "object" &&
+      $match._tag === "Some" &&
+      typeof $match.value.pattern === "object" &&
+      $match.value.pattern._tag === "PBind"
+    ) {
       const {
         value: {
           pattern: { name: x, span: xsp },
@@ -396,13 +435,13 @@ const lazyArm: <A>(
       };
       return Ast.ELetIn(x, xsp, None as Option<TypeExpr>, ref0, body, sp);
     }
-    if ($match._tag === "Some") {
+    if (typeof $match === "object" && $match._tag === "Some") {
       const {
         value: { body },
       } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>;
       return body;
     }
-    if ($match._tag === "None") {
+    if (typeof $match === "object" && $match._tag === "None") {
       return ref0;
     }
     throw new Error("non-exhaustive match");
@@ -421,9 +460,9 @@ const listLitTys = (elems: SeqElem[], l: Ty, a: Ty, sp: SpanAt): TypeAt[] => {
     _Array_flatMap((ix: [number, SeqElem]) => {
       const [i, el] = ix;
       const own: Ty = ((_v) =>
-        _v._tag === "SEExpr"
+        typeof _v === "object" && _v._tag === "SEExpr"
           ? thunk(a)
-          : _v._tag === "SESpread"
+          : typeof _v === "object" && _v._tag === "SESpread"
             ? thunk(l)
             : (() => {
                 throw new Error("non-exhaustive match");
@@ -449,14 +488,16 @@ const lazyArmTys = (i: number, l: Ty, a: Ty, sp: SpanAt): TypeAt[] => {
 };
 const collectionTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
   const mine = ((_v) =>
-    _v._tag === "EList"
+    typeof _v === "object" && _v._tag === "EList"
       ? (({ elements: elems, span: sp }) =>
           _Option_mapOr(
             [] as TypeAt[],
             (a: Ty) => listLitTys(elems, Types.TyCon(listTy, [a]), a, sp) as TypeAt[],
             elemTyAt(tyAt, sp),
           ))(_v)
-      : _v._tag === "EMatch" && (({ scrutinee: scrut, arms, span: sp }) => lazySwitch(arms))(_v)
+      : typeof _v === "object" &&
+          _v._tag === "EMatch" &&
+          (({ scrutinee: scrut, arms, span: sp }) => lazySwitch(arms))(_v)
         ? (({ scrutinee: scrut, arms, span: sp }) =>
             _Option_mapOr(
               [] as TypeAt[],
@@ -467,7 +508,7 @@ const collectionTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
                 ),
               elemTyAt(tyAt, exprSpan(scrut)),
             ))(_v)
-        : _v._tag === "EMap"
+        : typeof _v === "object" && _v._tag === "EMap"
           ? (({ entries, span: sp }) =>
               _Option_match(
                 mapAt(tyAt, sp),
@@ -483,10 +524,12 @@ const collectionTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
                   );
                 },
               ))(_v)
-          : _v._tag === "ESet"
+          : typeof _v === "object" && _v._tag === "ESet"
             ? (({ span: sp }) =>
                 ((_v) =>
+                  typeof _v === "object" &&
                   _v._tag === "Some" &&
+                  typeof _v.value === "object" &&
                   _v.value._tag === "TyCon" &&
                   _v.value.name === "Set" &&
                   _v.value.args.length === 1

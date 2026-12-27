@@ -103,7 +103,7 @@ const shadowErrs: <C>(
   3,
   <C>(name: string, sp: { end: number; start: number } & C, frame: Option<LoopFrame>) => {
     const $match = frame;
-    if ($match._tag === "Some") {
+    if (typeof $match === "object" && $match._tag === "Some") {
       const { value: current } = $match;
       if (_Set_has(name, current.names)) {
         return [checkErr(`'${name}' shadows a loop param inside the loop body; rename it`, sp)];

@@ -86,7 +86,14 @@ const recordParamNamesFrom = (
   st: St,
 ): St => {
   const $match = _tuple(_Array_get(i, names), _Array_get(i, spans), _Array_get(i, types));
-  if ($match[0]._tag === "Some" && $match[1]._tag === "Some" && $match[2]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Some" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some" &&
+    typeof $match[2] === "object" &&
+    $match[2]._tag === "Some"
+  ) {
     const [{ value: n }, { value: sp }, { value: t }] = $match as [
       Extract<[Option<string>, Option<SpanAt>, Option<Ty>][0], { _tag: "Some" }>,
       Extract<[Option<string>, Option<SpanAt>, Option<Ty>][1], { _tag: "Some" }>,
@@ -136,7 +143,9 @@ const bindParam = (
         case "LPTuple": {
           const { names } = $match$;
           const elems: Ty[] = ((_v) =>
-            _v._tag === "TyCon" ? (({ args: ts }) => ts)(_v) : ([] as Ty[]))(t);
+            typeof _v === "object" && _v._tag === "TyCon"
+              ? (({ args: ts }) => ts)(_v)
+              : ([] as Ty[]))(t);
           return _tuple(t, env1, recordParamNamesFrom(names, spans, elems, 0, st1));
         }
         case "LPRecord": {
@@ -333,7 +342,9 @@ const recordLabParamsFrom: <A>(
     }
     if (
       $match.length >= 1 &&
+      typeof $match[0] === "object" &&
       $match[0]._tag === "LPSpanned" &&
+      typeof $match[0].param === "object" &&
       $match[0].param._tag === "LPLabeled" &&
       $match[0].nameSpans.length >= 1
     ) {
@@ -403,7 +414,9 @@ const recordNameParamsFrom$ = (params: LamParam[], types: Ty[], st: St): St => {
   const $match = _tuple(params, types);
   if (
     $match[0].length >= 1 &&
+    typeof $match[0][0] === "object" &&
     $match[0][0]._tag === "LPSpanned" &&
+    typeof $match[0][0].param === "object" &&
     $match[0][0].param._tag === "LPName" &&
     $match[0][0].nameSpans.length >= 1 &&
     $match[1].length >= 1
@@ -468,12 +481,12 @@ export const bindNameOf: (p: LamParam) => Option<string> = (p: LamParam) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPSpanned") {
         const { param: inner } = $loopMatch;
         p = inner;
         continue;
       }
-      if ($loopMatch._tag === "LPName") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
         return Some(name) as Option<string>;
       }

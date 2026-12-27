@@ -60,11 +60,11 @@ const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St,
       case "SExpr": {
         const { value, span } = $match$;
         const $match$$ = inferTop(ctx, value, st);
-        if ($match$$._tag === "Err") {
+        if (typeof $match$$ === "object" && $match$$._tag === "Err") {
           const { error: e } = $match$$;
           return inferExprStmtsFrom(ctx, rest, st, _Array_append(e, errs));
         }
-        if ($match$$._tag === "Ok") {
+        if (typeof $match$$ === "object" && $match$$._tag === "Ok") {
           const {
             value: [t, st1],
           } = $match$$ as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>;
@@ -174,7 +174,12 @@ const resolveLetParamsFrom = (keys: number[], st: St): TypeAt[] => {
       agreedType(_Map_getOr([] as Ty[], k, st.letUses), st),
       _Map_get(k, st.letSpans),
     );
-    if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+    if (
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "Some" &&
+      typeof $match$[1] === "object" &&
+      $match$[1]._tag === "Some"
+    ) {
       const [{ value: ty }, { value: span }] = $match$ as [
         Extract<[Option<Ty>, Option<SpanAt>][0], { _tag: "Some" }>,
         Extract<[Option<Ty>, Option<SpanAt>][1], { _tag: "Some" }>,
@@ -403,7 +408,11 @@ const exportedSchemesFrom: <A>(
       if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
         {
           const $loopMatch = stmts[i];
-          if ($loopMatch._tag === "SLet" && $loopMatch.exported === true) {
+          if (
+            typeof $loopMatch === "object" &&
+            $loopMatch._tag === "SLet" &&
+            $loopMatch.exported === true
+          ) {
             const { name } = $loopMatch;
             const $recur0: number = i + 1;
             const $recur1 = takeScheme(name, env, acc);
@@ -411,7 +420,11 @@ const exportedSchemesFrom: <A>(
             acc = $recur1;
             continue;
           }
-          if ($loopMatch._tag === "SExtern" && $loopMatch.exported === true) {
+          if (
+            typeof $loopMatch === "object" &&
+            $loopMatch._tag === "SExtern" &&
+            $loopMatch.exported === true
+          ) {
             const { name } = $loopMatch;
             const $recur0: number = i + 1;
             const $recur1 = takeScheme(name, env, acc);
@@ -419,7 +432,11 @@ const exportedSchemesFrom: <A>(
             acc = $recur1;
             continue;
           }
-          if ($loopMatch._tag === "SType" && $loopMatch.exported === true) {
+          if (
+            typeof $loopMatch === "object" &&
+            $loopMatch._tag === "SType" &&
+            $loopMatch.exported === true
+          ) {
             const { ctors } = $loopMatch;
             const $recur0: number = i + 1;
             const $recur1 = exportCtorsInto(ctors, 0, env, acc);

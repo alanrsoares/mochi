@@ -41,11 +41,11 @@ const skipStrLoop = (src: string, j0: number): Option<number> => {
       if ($loopMatch === "\\") {
         {
           const $loopMatch = _Str_get(j + 1, src);
-          if ($loopMatch._tag === "Some") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
             j = j + 2;
             continue;
           }
-          if ($loopMatch._tag === "None") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
             j = j + 1;
             continue;
           }
@@ -56,12 +56,12 @@ const skipStrLoop = (src: string, j0: number): Option<number> => {
         if (_Option_contains("{", _Str_get(j + 1, src))) {
           {
             const $loopMatch = findHoleEnd$(src, j + 2);
-            if ($loopMatch._tag === "Some") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
               const { value: hEnd } = $loopMatch;
               j = hEnd;
               continue;
             }
-            if ($loopMatch._tag === "None") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
               return None as Option<number>;
             }
             throw new Error("non-exhaustive match");
@@ -119,7 +119,7 @@ const scanPrologue$ = (src: string, limit: number): Prologue => {
         if ($loopMatch === '"') {
           {
             const $loopMatch = skipStringLiteral$(src, i);
-            if ($loopMatch._tag === "Some") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
               const { value: j } = $loopMatch;
               const $recur0: number = j;
               const $recur1: string[] = _Array_append(_Str_slice(i, j, src), acc);
@@ -129,7 +129,7 @@ const scanPrologue$ = (src: string, limit: number): Prologue => {
               stop = $recur2;
               continue;
             }
-            if ($loopMatch._tag === "None") {
+            if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
               return { directives: acc, end: stop };
             }
             throw new Error("non-exhaustive match");
@@ -180,7 +180,7 @@ const findHoleLoop = (src: string, j0: number, depth0: number): Option<number> =
       if ($loopMatch === '"') {
         {
           const $loopMatch = skipStringLiteral$(src, j);
-          if ($loopMatch._tag === "Some") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "Some") {
             const { value: stop } = $loopMatch;
             const $recur0: number = stop;
             const $recur1: number = depth;
@@ -188,7 +188,7 @@ const findHoleLoop = (src: string, j0: number, depth0: number): Option<number> =
             depth = $recur1;
             continue;
           }
-          if ($loopMatch._tag === "None") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "None") {
             return None as Option<number>;
           }
           throw new Error("non-exhaustive match");

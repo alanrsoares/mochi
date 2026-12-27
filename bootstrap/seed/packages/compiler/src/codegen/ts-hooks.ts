@@ -89,10 +89,10 @@ const nameable = (t: Ty, env: TsEnv): Option<string> => {
  */
 const castType = (t: Ty, env: TsEnv): Option<string> => {
   const $match = t;
-  if ($match._tag === "TyCon" && $match.args.length === 0) {
+  if (typeof $match === "object" && $match._tag === "TyCon" && $match.args.length === 0) {
     return None as Option<string>;
   }
-  if ($match._tag === "TyCon") {
+  if (typeof $match === "object" && $match._tag === "TyCon") {
     return nameable(t, env);
   }
   return None as Option<string>;
@@ -103,7 +103,7 @@ const castType = (t: Ty, env: TsEnv): Option<string> => {
  */
 const typeArgs = (t: Ty, env: TsEnv): Option<string> => {
   const $match = t;
-  if ($match._tag === "TyCon") {
+  if (typeof $match === "object" && $match._tag === "TyCon") {
     const { args } = $match;
     if (Types.isLoose(t)) {
       return _Option_map(
@@ -123,13 +123,13 @@ const typeArgs = (t: Ty, env: TsEnv): Option<string> => {
  */
 const hasTypeArgs: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.args.length >= 2) {
+  if (typeof $match === "object" && $match._tag === "ECall" && $match.args.length >= 2) {
     return true;
   }
-  if ($match._tag === "EMap") {
+  if (typeof $match === "object" && $match._tag === "EMap") {
     return true;
   }
-  if ($match._tag === "ESet") {
+  if (typeof $match === "object" && $match._tag === "ESet") {
     return true;
   }
   return false;
@@ -142,7 +142,7 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
   2,
   <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => {
     const $match = takeArrows(sc.ty, n);
-    if ($match[1]._tag === "TyFn") {
+    if (typeof $match[1] === "object" && $match[1]._tag === "TyFn") {
       return false;
     }
     {
@@ -202,7 +202,12 @@ const partialType = (
   const left: number = arity - given;
   const restType: (a: Ty) => string = (r: Ty) => (left > 4 ? flatHostType(r, left) : externType(r));
   const $match = _tuple(texts(all), nameable(ret, env));
-  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Some" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some"
+  ) {
     const [{ value: ps }, { value: r }] = $match as [
       Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
       Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
@@ -250,10 +255,15 @@ const plainLets: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
   _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
-      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+      if (
+        typeof $match === "object" &&
+        $match._tag === "SLet" &&
+        typeof $match.value === "object" &&
+        $match.value._tag === "ELambda"
+      ) {
         return [] as string[];
       }
-      if ($match._tag === "SLet") {
+      if (typeof $match === "object" && $match._tag === "SLet") {
         const { name } = $match;
         return [name];
       }
@@ -359,7 +369,12 @@ const genericFns = (
       case "SLet": {
         const { name, annot, value } = $match;
         const $match$ = _tuple(value, _Map_get(name, env));
-        if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "Some") {
+        if (
+          typeof $match$[0] === "object" &&
+          $match$[0]._tag === "ELambda" &&
+          typeof $match$[1] === "object" &&
+          $match$[1]._tag === "Some"
+        ) {
           const [, { value: sc }] = $match$ as [
             Extract<[Expr, Option<Scheme>][0], { _tag: "ELambda" }>,
             Extract<[Expr, Option<Scheme>][1], { _tag: "Some" }>,
@@ -395,45 +410,50 @@ const isRef: (e: Expr) => boolean = (e: Expr) => {
  */
 const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { span: sp } = $match;
     return [sp];
   }
-  if ($match._tag === "ECall") {
+  if (typeof $match === "object" && $match._tag === "ECall") {
     const { span: sp } = $match;
     return [sp];
   }
-  if ($match._tag === "EMatch") {
+  if (typeof $match === "object" && $match._tag === "EMatch") {
     const { scrutinee } = $match;
     return [exprSpan(scrutinee)];
   }
-  if ($match._tag === "ELetBind") {
+  if (typeof $match === "object" && $match._tag === "ELetBind") {
     const { paramSpan } = $match;
     return [paramSpan];
   }
-  if ($match._tag === "ELetIn" && $match.annot._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ELetIn" &&
+    typeof $match.annot === "object" &&
+    $match.annot._tag === "Some"
+  ) {
     const { nameSpan } = $match as Extract<Expr, { _tag: "ELetIn" }> & {
       annot: Extract<Extract<Expr, { _tag: "ELetIn" }>["annot"], { _tag: "Some" }>;
     };
     return [nameSpan];
   }
-  if ($match._tag === "EField" && $match.name === "empty") {
+  if (typeof $match === "object" && $match._tag === "EField" && $match.name === "empty") {
     const { target, span: sp } = $match;
     return isRef(target) ? [sp] : ([] as SpanAt[]);
   }
-  if ($match._tag === "EArr" && $match.elements.length === 0) {
+  if (typeof $match === "object" && $match._tag === "EArr" && $match.elements.length === 0) {
     const { span: sp } = $match as Extract<Expr, { _tag: "EArr" }>;
     return [sp];
   }
-  if ($match._tag === "EList" && $match.elements.length === 0) {
+  if (typeof $match === "object" && $match._tag === "EList" && $match.elements.length === 0) {
     const { span: sp } = $match as Extract<Expr, { _tag: "EList" }>;
     return [sp];
   }
-  if ($match._tag === "ESet" && $match.elements.length === 0) {
+  if (typeof $match === "object" && $match._tag === "ESet" && $match.elements.length === 0) {
     const { span: sp } = $match as Extract<Expr, { _tag: "ESet" }>;
     return [sp];
   }
-  if ($match._tag === "EMap" && $match.entries.length === 0) {
+  if (typeof $match === "object" && $match._tag === "EMap" && $match.entries.length === 0) {
     const { span: sp } = $match as Extract<Expr, { _tag: "EMap" }>;
     return [sp];
   }
@@ -452,7 +472,9 @@ const wantedIn = (
   isGeneric: (a: string) => boolean,
 ): [number, Ty][] => {
   const here: [number, Ty][] = ((_v) =>
+    typeof _v === "object" &&
     _v._tag === "ECall" &&
+    typeof _v.fn === "object" &&
     _v.fn._tag === "ERef" &&
     (({ fn: { name, span: fnSpan }, args }) => isGeneric(name))(
       _v as Extract<Expr, { _tag: "ECall" }> & {
@@ -465,8 +487,11 @@ const wantedIn = (
               (i: number) => {
                 const $match = _tuple(_Array_get(i, args), _Array_get(i, want));
                 if (
+                  typeof $match[0] === "object" &&
                   $match[0]._tag === "Some" &&
+                  typeof $match[0].value === "object" &&
                   $match[0].value._tag === "ELambda" &&
+                  typeof $match[1] === "object" &&
                   $match[1]._tag === "Some"
                 ) {
                   const [
@@ -565,7 +590,12 @@ export const tsGenOpts: <A, B, C>(
     const writtenAt: Map<string, TypeExpr> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
         const $match = s;
-        if ($match._tag === "SLet" && $match.annot._tag === "Some") {
+        if (
+          typeof $match === "object" &&
+          $match._tag === "SLet" &&
+          typeof $match.annot === "object" &&
+          $match.annot._tag === "Some"
+        ) {
           const {
             name,
             annot: { value: te },
@@ -598,16 +628,16 @@ export const tsGenOpts: <A, B, C>(
       while (true) {
         {
           const $loopMatch = fn;
-          if ($loopMatch._tag === "ECall") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "ECall") {
             const { fn: first } = $loopMatch;
             fn = first;
             continue;
           }
-          if ($loopMatch._tag === "ERef") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "ERef") {
             const { name } = $loopMatch;
             return !_Set_has(name, locals) && _Set_has(name, imported);
           }
-          if ($loopMatch._tag === "EField") {
+          if (typeof $loopMatch === "object" && $loopMatch._tag === "EField") {
             const { target } = $loopMatch;
             fn = target;
             continue;
@@ -620,22 +650,27 @@ export const tsGenOpts: <A, B, C>(
       const typed: () => number = () =>
         _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
       const $match = fn;
-      if ($match._tag === "ERef") {
+      if (typeof $match === "object" && $match._tag === "ERef") {
         const { name } = $match;
         if (_Set_has(name, locals) || _Set_has(name, plain)) {
           return typed();
         }
       }
-      if ($match._tag === "ERef") {
+      if (typeof $match === "object" && $match._tag === "ERef") {
         const { name } = $match;
         if (_Set_has(name, own) && isGeneric(name)) {
           return _Option_mapOr(0, (sc: Scheme) => arrows(sc.ty), _Map_get(name, env));
         }
       }
-      if ($match._tag === "ERef") {
+      if (typeof $match === "object" && $match._tag === "ERef") {
         return 0;
       }
-      if ($match._tag === "EField" && $match.target._tag === "ERef") {
+      if (
+        typeof $match === "object" &&
+        $match._tag === "EField" &&
+        typeof $match.target === "object" &&
+        $match.target._tag === "ERef"
+      ) {
         const {
           target: { name: alias },
           name,
@@ -668,7 +703,12 @@ export const tsGenOpts: <A, B, C>(
     );
     const resultAt: (a: number, b: number) => Option<string> = (key: number, arity: number) => {
       const $match = _tuple(_Map_get(key, wantedAt), _Map_get(key, typeAt));
-      if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+      if (
+        typeof $match[0] === "object" &&
+        $match[0]._tag === "Some" &&
+        typeof $match[1] === "object" &&
+        $match[1]._tag === "Some"
+      ) {
         const [{ value: want }, { value: own }] = $match as [
           Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
           Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
@@ -790,7 +830,12 @@ export const tsGenOpts: <A, B, C>(
         _curry(2, (nameSpan: SpanAt, value: Expr) => {
           const key: number = spanKey(nameSpan);
           const $match = _Map_get(key, typeAt);
-          if ($match._tag === "Some" && $match.value._tag === "TyOneOf") {
+          if (
+            typeof $match === "object" &&
+            $match._tag === "Some" &&
+            typeof $match.value === "object" &&
+            $match.value._tag === "TyOneOf"
+          ) {
             const {
               value: { members: ms },
             } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
@@ -808,13 +853,20 @@ export const tsGenOpts: <A, B, C>(
       annotateCall: Some((e: Expr) => {
         const $match = e;
         if (
+          typeof $match === "object" &&
           $match._tag === "ECall" &&
+          typeof $match.origin === "object" &&
           $match.origin._tag === "Some" &&
           $match.origin.value === "glsl"
         ) {
           return typeTextAt(e);
         }
-        if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+        if (
+          typeof $match === "object" &&
+          $match._tag === "ECall" &&
+          typeof $match.fn === "object" &&
+          $match.fn._tag === "ERef"
+        ) {
           const {
             fn: { name },
             args,
@@ -835,7 +887,7 @@ export const tsGenOpts: <A, B, C>(
       }) as Option<(a: Expr) => Option<string>>,
       annotatePartial: Some((e: Expr) => {
         const $match = e;
-        if ($match._tag === "ECall" && $match.args.length >= 1) {
+        if (typeof $match === "object" && $match._tag === "ECall" && $match.args.length >= 1) {
           const { fn, args, span: sp } = $match as Extract<Expr, { _tag: "ECall" }>;
           const arity: number = flatArity(fn);
           return length(args) < arity

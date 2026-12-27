@@ -288,10 +288,10 @@ const isFreeNullaryCtor = (ctx: GCtx, c: string): boolean =>
  */
 const isPath = (ctx: GCtx, e: Expr): boolean => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     return true;
   }
-  if ($match._tag === "EField" && $match.optional === false) {
+  if (typeof $match === "object" && $match._tag === "EField" && $match.optional === false) {
     const { target, name } = $match;
     const $match$ = fieldForm$(ctx, target, name);
     switch ($match$._tag) {
@@ -314,7 +314,12 @@ const recordFields = (ctx: GCtx, left: Expr, right: Expr): Option<EqField[]> => 
     return None as Option<EqField[]>;
   } else {
     const $match = _tuple(hook1(ctx.recordOperand, left), hook1(ctx.recordOperand, right));
-    if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "Some" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "Some"
+    ) {
       const [{ value: fs }, { value: gs }] = $match as [
         Extract<[Option<EqField[]>, Option<EqField[]>][0], { _tag: "Some" }>,
         Extract<[Option<EqField[]>, Option<EqField[]>][1], { _tag: "Some" }>,
@@ -403,13 +408,13 @@ const infixOps: Map<string, string> = new Map([
  */
 const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm> => {
   const $match = _tuple(left, right);
-  if ($match[1]._tag === "ERef") {
+  if (typeof $match[1] === "object" && $match[1]._tag === "ERef") {
     const [, { name: c }] = $match as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>];
     if (isFreeNullaryCtor(ctx, c)) {
       return Some(CfTagTest(op, left, c)) as Option<CallForm>;
     }
   }
-  if ($match[0]._tag === "ERef") {
+  if (typeof $match[0] === "object" && $match[0]._tag === "ERef") {
     const [{ name: c }] = $match as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]];
     if (isFreeNullaryCtor(ctx, c)) {
       return Some(CfTagTest(op, right, c)) as Option<CallForm>;
@@ -440,7 +445,11 @@ const isPreludeCall = (ctx: GCtx, fn: Expr, origin: Option<string>): boolean => 
 };
 const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): CallForm => {
   const helper: CallForm = ((_v) =>
-    _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef"
+    typeof _v[0] === "object" &&
+    _v[0]._tag === "Some" &&
+    _v[0].value === "op" &&
+    typeof _v[1] === "object" &&
+    _v[1]._tag === "ERef"
       ? (([, { name }]) =>
           (([callee, ref]: [string, string]) => CfHelper(callee, ref))(
             helperCall(ctx, name, length(args)),
@@ -456,9 +465,11 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
   } else {
     const $match = _tuple(fn, args);
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "ERef" &&
       $match[0].name === "@fold" &&
       $match[1].length === 3 &&
+      typeof $match[1][0] === "object" &&
       $match[1][0]._tag === "ELambda"
     ) {
       const [, [{ params: ps, body, span: sp }, init, xs]] = $match as [
@@ -477,74 +488,122 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         [init],
         xs,
         ((_v) =>
-          _v._tag === "EArr"
+          typeof _v === "object" && _v._tag === "EArr"
             ? (None as Option<[string, string]>)
-            : _v._tag === "ERecord"
+            : typeof _v === "object" && _v._tag === "ERecord"
               ? (None as Option<[string, string]>)
-              : _v._tag === "ETuple"
+              : typeof _v === "object" && _v._tag === "ETuple"
                 ? (None as Option<[string, string]>)
                 : (Some(helperUse(ctx, "_built")) as Option<[string, string]>))(init),
       );
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@append") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@append"
+    ) {
       const [callee, ref] = helperUse(ctx, "_push");
       return CfHelper(callee, ref);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@extend") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@extend"
+    ) {
       const [callee, ref] = helperUse(ctx, "_pushAll");
       return CfHelper(callee, ref);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@built") {
+    if (typeof $match[0] === "object" && $match[0]._tag === "ERef" && $match[0].name === "@built") {
       const [callee, ref] = helperUse(ctx, "_built");
       return CfHelper(callee, ref);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@codeAt" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@codeAt" &&
+      $match[1].length === 2
+    ) {
       const [, [i, s]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return CfChar("charCodeAt", "-1", i, s);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@charAt" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@charAt" &&
+      $match[1].length === 2
+    ) {
       const [, [i, s]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return CfChar("charAt", '""', i, s);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@has" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@has" &&
+      $match[1].length === 2
+    ) {
       const [, [i, xs]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return CfHas(i, xs);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@bool" && $match[1].length === 1) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@bool" &&
+      $match[1].length === 1
+    ) {
       const [, [c]] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]];
       return CfBool(c);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@is" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@is" &&
+      $match[1].length === 2
+    ) {
       const [, [c, lit]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return CfInfix("===", c, lit);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@at" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@at" &&
+      $match[1].length === 2
+    ) {
       const [, [i, xs]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return CfAt(i, xs);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "@scan" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "@scan" &&
+      $match[1].length === 2
+    ) {
       const [, [i, xs]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return CfAt(i, xs);
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "and" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "and" &&
+      $match[1].length === 2
+    ) {
       const [, [left, right]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -553,7 +612,12 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         return CfInfix("&&", left, right);
       }
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "or" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "or" &&
+      $match[1].length === 2
+    ) {
       const [, [left, right]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -562,21 +626,33 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         return CfInfix("||", left, right);
       }
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "eq" && $match[1].length === 2) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "eq" &&
+      $match[1].length === 2
+    ) {
       const [, [left, right]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       return _Option_unwrapOr(helper, eqForm(ctx, left, right, "==="));
     }
-    if ($match[0]._tag === "ERef" && $match[0].name === "not" && $match[1].length === 1) {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "ERef" &&
+      $match[0].name === "not" &&
+      $match[1].length === 1
+    ) {
       const [, [operand]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
       ];
       const $match$ = operand;
       if (
+        typeof $match$ === "object" &&
         $match$._tag === "ECall" &&
+        typeof $match$.fn === "object" &&
         $match$.fn._tag === "ERef" &&
         $match$.fn.name === "eq" &&
         $match$.args.length === 2
@@ -594,7 +670,7 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
       }
       return CfNot(operand);
     }
-    if ($match[0]._tag === "ERef" && $match[1].length === 2) {
+    if (typeof $match[0] === "object" && $match[0]._tag === "ERef" && $match[1].length === 2) {
       const [{ name }, [left, right]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
         [Expr, Expr[]][1],
@@ -626,7 +702,7 @@ export const callForm: _Curry<
 const ownHelper = (ctx: GCtx, fn: Expr): Option<string> =>
   ((name: Option<string>) => {
     const $match = name;
-    if ($match._tag === "Some") {
+    if (typeof $match === "object" && $match._tag === "Some") {
       const { value: n } = $match;
       if (_Map_has(n, ctx.helperDefs)) {
         return Some(n) as Option<string>;
@@ -635,15 +711,15 @@ const ownHelper = (ctx: GCtx, fn: Expr): Option<string> =>
     return None as Option<string>;
   })(
     ((_v) =>
-      _v._tag === "ERef"
+      typeof _v === "object" && _v._tag === "ERef"
         ? (({ name }) =>
             _Set_has(name, ctx.userNames)
               ? (None as Option<string>)
               : (Some(name) as Option<string>))(_v)
-        : _v._tag === "EField"
+        : typeof _v === "object" && _v._tag === "EField"
           ? (({ target, name }) =>
               ((_v) =>
-                _v._tag === "FfRuntime"
+                typeof _v === "object" && _v._tag === "FfRuntime"
                   ? (({ _0: rt }) => Some(rt) as Option<string>)(_v)
                   : (None as Option<string>))(fieldForm$(ctx, target, name)))(_v)
           : (None as Option<string>))(fn),
@@ -672,13 +748,18 @@ const takesTwo = (params: LamParam[], body: Expr): boolean => {
  */
 const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
   const $match = args;
-  if ($match.length >= 1 && $match[0]._tag === "ELambda") {
+  if ($match.length >= 1 && typeof $match[0] === "object" && $match[0]._tag === "ELambda") {
     const [{ params: ps, body, span: sp }, ...rest] = $match as [
       Extract<Expr[][number], { _tag: "ELambda" }>,
       ...Expr[],
     ];
     const $match$ = _tuple(ownHelper(ctx, fn), rest);
-    if ($match$[0]._tag === "Some" && $match$[0].value === "reduce" && $match$[1].length === 2) {
+    if (
+      typeof $match$[0] === "object" &&
+      $match$[0]._tag === "Some" &&
+      $match$[0].value === "reduce" &&
+      $match$[1].length === 2
+    ) {
       const [, [init, xs]] = $match$ as [
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
@@ -697,6 +778,7 @@ const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
       }
     }
     if (
+      typeof $match$[0] === "object" &&
       $match$[0]._tag === "Some" &&
       $match$[0].value === "_Array_mapIndexed" &&
       $match$[1].length === 1
@@ -716,12 +798,20 @@ const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
   if ($match.length === 1) {
     const [xs] = $match;
     const $match$ = ownHelper(ctx, fn);
-    if ($match$._tag === "Some" && $match$.value === "_Set_fromArray") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      $match$.value === "_Set_fromArray"
+    ) {
       if (eq(hook1(ctx.nativeKeys, xs), Some("Set") as Option<string>)) {
         return Some(CfNew("Set", xs)) as Option<CallForm>;
       }
     }
-    if ($match$._tag === "Some" && $match$.value === "_Map_fromEntries") {
+    if (
+      typeof $match$ === "object" &&
+      $match$._tag === "Some" &&
+      $match$.value === "_Map_fromEntries"
+    ) {
       if (eq(hook1(ctx.nativeKeys, xs), Some("Map") as Option<string>)) {
         return Some(CfNew("Map", xs)) as Option<CallForm>;
       }
@@ -732,7 +822,7 @@ const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
 };
 const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> => {
   const $match = fn;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name } = $match;
     if (_Map_has(name, ctx.rawArity)) {
       return eq(_Map_get(name, ctx.rawArity), Some(argc) as Option<number>)
@@ -826,7 +916,7 @@ const usesBelow = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
       );
 const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalUses => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name } = $match;
     const $match$ = _Map_get(name, scope);
     switch ($match$._tag) {
@@ -842,7 +932,12 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
       }
     }
   }
-  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ELetIn" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ELambda"
+  ) {
     const [group, rest] = localGroup(e);
     const inner: Map<string, LocalFn> = reduce(
       _curry(
@@ -903,11 +998,16 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
       ),
     );
   }
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { span: sp } = $match;
     return usesBelow(scope, e, { ...acc, curried: _Set_add(spanKey(sp), acc.curried) });
   }
-  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const { fn, args } = $match as Extract<Expr, { _tag: "ECall" }> & {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
@@ -915,16 +1015,20 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
       return usesIn(scope, args, acc);
     }
   }
-  if ($match._tag === "EPipe") {
+  if (typeof $match === "object" && $match._tag === "EPipe") {
     const { left, right, fast, span: sp } = $match;
     if (fast || hasPipeHole(right)) {
       return localUses(scope, pipeAsCall(left, right, fast, sp), acc);
     }
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
     $match.right._tag === "ECall" &&
+    typeof $match.right.fn === "object" &&
     $match.right.fn._tag === "ERef" &&
+    typeof $match.right.origin === "object" &&
     $match.right.origin._tag === "None"
   ) {
     const {
@@ -988,7 +1092,7 @@ const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<number> => {
       ([, arities]: [string, number[]]) => someOf((n: number) => n > 0, arities),
       _Array_flatMap((s: Stmt) => {
         const $match = s;
-        if ($match._tag === "SExtern") {
+        if (typeof $match === "object" && $match._tag === "SExtern") {
           const { name, typeExpr: te, module: modName, hostWords: words } = $match;
           if (!_Set_has(name, locals) && !_Array_contains("curried", words)) {
             return [_tuple(name, callbackArities(te, hostArity(modName, te)))];
@@ -1017,7 +1121,9 @@ export const hostLambdas: _Curry<[stmts: Stmt[], locals: Set<string>], Set<numbe
 );
 const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<number>): Set<number> => {
   const found: number[] = ((_v) =>
-    _v._tag === "EPipe" && (({ left, right, fast, span: sp }) => fast || hasPipeHole(right))(_v)
+    typeof _v === "object" &&
+    _v._tag === "EPipe" &&
+    (({ left, right, fast, span: sp }) => fast || hasPipeHole(right))(_v)
       ? (({ left, right, fast, span: sp }) =>
           hostArgSpans(hosts, pipeAsCall(left, right, fast, sp)))(_v)
       : hostArgSpans(hosts, e))(e);
@@ -1033,7 +1139,14 @@ const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<number>): Set
 };
 const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): number[] => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn: { name },
       args,
@@ -1049,7 +1162,12 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): number[] => {
           _Array_mapIndexed(
             _curry(2, (arg: Expr, i: number) => {
               const $match$ = _tuple(arg, _Array_get(i, arities));
-              if ($match$[0]._tag === "ELambda" && $match$[1]._tag === "Some") {
+              if (
+                typeof $match$[0] === "object" &&
+                $match$[0]._tag === "ELambda" &&
+                typeof $match$[1] === "object" &&
+                $match$[1]._tag === "Some"
+              ) {
                 const [{ params, body, span: sp }, { value: n }] = $match$ as [
                   Extract<[Expr, Option<number>][0], { _tag: "ELambda" }>,
                   Extract<[Expr, Option<number>][1], { _tag: "Some" }>,
@@ -1213,33 +1331,33 @@ export const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "PAs") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;
         p = pat;
         continue;
       }
-      if ($loopMatch._tag === "PWild") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PWild") {
         return true;
       }
-      if ($loopMatch._tag === "PUnit") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PUnit") {
         return true;
       }
-      if ($loopMatch._tag === "PBind") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PBind") {
         return true;
       }
-      if ($loopMatch._tag === "PRecord") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PRecord") {
         const { fields } = $loopMatch;
         return allOf((f: PatField) => isCatchAll(f.pat), fields);
       }
-      if ($loopMatch._tag === "PTuple") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PTuple") {
         const { elems } = $loopMatch;
         return allOf(isCatchAll, elems);
       }
-      if ($loopMatch._tag === "PArr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PArr") {
         const { elems, rest } = $loopMatch;
         return length(elems) === 0 && _Option_isSome(rest);
       }
-      if ($loopMatch._tag === "PList") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PList") {
         const { elems, rest } = $loopMatch;
         return length(elems) === 0 && _Option_isSome(rest);
       }
@@ -1321,7 +1439,7 @@ const ternaryTypes: <A>(ctx: GCtx, scrutinee: Expr, arms: ({ pattern: Pattern } 
 
 const isOptionalNone: (pattern: Pattern) => boolean = (pattern: Pattern) => {
   const $match = pattern;
-  if ($match._tag === "PCtor" && $match.ctor === "None") {
+  if (typeof $match === "object" && $match._tag === "PCtor" && $match.ctor === "None") {
     const { args, ns } = $match;
     return length(args) === 0 && _Option_isNone(ns);
   }
@@ -1348,11 +1466,16 @@ const fusedPair: <C, E, G, H>(
       return None;
     } else {
       const $match = present.pattern;
-      if ($match._tag === "PCtor" && $match.ctor === "Some") {
+      if (typeof $match === "object" && $match._tag === "PCtor" && $match.ctor === "Some") {
         const { args, ns } = $match;
         if (length(args) === 1 && _Option_isNone(ns)) {
           const $match$ = _Array_get(0, args);
-          if ($match$._tag === "Some" && $match$.value._tag === "PBind") {
+          if (
+            typeof $match$ === "object" &&
+            $match$._tag === "Some" &&
+            typeof $match$.value === "object" &&
+            $match$.value._tag === "PBind"
+          ) {
             const {
               value: { name },
             } = $match$ as Extract<Option<Pattern>, { _tag: "Some" }> & {
@@ -1369,7 +1492,12 @@ const fusedPair: <C, E, G, H>(
               absent: absent.body,
             }) as Option<FusedMatch>;
           }
-          if ($match$._tag === "Some" && $match$.value._tag === "PWild") {
+          if (
+            typeof $match$ === "object" &&
+            $match$._tag === "Some" &&
+            typeof $match$.value === "object" &&
+            $match$.value._tag === "PWild"
+          ) {
             return Some({
               target: target,
               field: field,
@@ -1400,12 +1528,15 @@ export const fusedMatch: <A, C>(
   ) => {
     const $match = _tuple(scrutinee, arms, _Map_get("Some", ctx.keys), _Map_get("None", ctx.keys));
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "EField" &&
       $match[0].optional === true &&
       $match[1].length === 2 &&
+      typeof $match[2] === "object" &&
       $match[2]._tag === "Some" &&
       $match[2].value.length === 1 &&
       $match[2].value[0] === "value" &&
+      typeof $match[3] === "object" &&
       $match[3]._tag === "Some" &&
       $match[3].value.length === 0
     ) {
@@ -1464,7 +1595,12 @@ export const fusedMatch: <A, C>(
 
 const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<string> => {
   const $match = pattern;
-  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PCtor" &&
+    typeof $match.ns === "object" &&
+    $match.ns._tag === "None"
+  ) {
     const { ctor: name, args } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
       ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
     };
@@ -1473,14 +1609,24 @@ const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<s
       if ($match$[0] === 0 && $match$[1].length === 0) {
         return Some("") as Option<string>;
       }
-      if ($match$[0] === 1 && $match$[1].length === 1 && $match$[1][0]._tag === "PBind") {
+      if (
+        $match$[0] === 1 &&
+        $match$[1].length === 1 &&
+        typeof $match$[1][0] === "object" &&
+        $match$[1][0]._tag === "PBind"
+      ) {
         const [, [{ name }]] = $match$ as [
           [number, Pattern[]][0],
           [Extract<[number, Pattern[]][1][number], { _tag: "PBind" }>],
         ];
         return Some(name) as Option<string>;
       }
-      if ($match$[0] === 1 && $match$[1].length === 1 && $match$[1][0]._tag === "PWild") {
+      if (
+        $match$[0] === 1 &&
+        $match$[1].length === 1 &&
+        typeof $match$[1][0] === "object" &&
+        $match$[1][0]._tag === "PWild"
+      ) {
         return Some("") as Option<string>;
       }
       return None as Option<string>;
@@ -1520,7 +1666,12 @@ const builtinPair: <A, C, E, F>(
         builtinPayload(left.pattern, leftCtor, leftArity),
         builtinPayload(right.pattern, rightCtor, 1),
       );
-      if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+      if (
+        typeof $match[0] === "object" &&
+        $match[0]._tag === "Some" &&
+        typeof $match[1] === "object" &&
+        $match[1]._tag === "Some"
+      ) {
         const [{ value: leftBinding }, { value: rightBinding }] = $match as [
           Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
           Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
@@ -1550,9 +1701,11 @@ const builtinMatchPair: <A, C, E, F>(
   ) => {
     const $match = _tuple(_Map_get("Err", ctx.keys), _Map_get("Ok", ctx.keys));
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
       $match[0].value.length === 1 &&
       $match[0].value[0] === "error" &&
+      typeof $match[1] === "object" &&
       $match[1]._tag === "Some" &&
       $match[1].value.length === 1 &&
       $match[1].value[0] === "value"
@@ -1587,8 +1740,10 @@ const builtinOptionPair: <A, C, E, F>(
   ) => {
     const $match = _tuple(_Map_get("None", ctx.keys), _Map_get("Some", ctx.keys));
     if (
+      typeof $match[0] === "object" &&
       $match[0]._tag === "Some" &&
       $match[0].value.length === 0 &&
+      typeof $match[1] === "object" &&
       $match[1]._tag === "Some" &&
       $match[1].value.length === 1 &&
       $match[1].value[0] === "value"
@@ -1689,7 +1844,7 @@ const functionMatchArms: <A, B>(
       return (
         _Option_isNone(a.guard) &&
         ((_v) =>
-          _v._tag === "PCtor"
+          typeof _v === "object" && _v._tag === "PCtor"
             ? (({ ctor: name, args }) =>
                 !_Set_has(name, tags) &&
                 allOf((p: Pattern) => {
@@ -1707,9 +1862,9 @@ const functionMatchArms: <A, B>(
                   }
                 }, args) &&
                 functionMatchArms(rest, _Set_add(name, tags)))(_v)
-            : _v._tag === "PBind"
+            : typeof _v === "object" && _v._tag === "PBind"
               ? length(rest) === 0 && _Set_size(tags) > 0
-              : _v._tag === "PWild"
+              : typeof _v === "object" && _v._tag === "PWild"
                 ? length(rest) === 0 && _Set_size(tags) > 0
                 : false)(a.pattern)
       );
@@ -1722,7 +1877,9 @@ export const TfOptional = (_0: FusedMatch): TailForm => ({ _tag: "TfOptional", _
 export const TfIf = (_0: MatchArm[]): TailForm => ({ _tag: "TfIf", _0 });
 const tailForm$ = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): Option<TailForm> => {
   const optional: boolean = ((_v) =>
-    _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(scrutinee);
+    typeof _v === "object" && _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(
+    scrutinee,
+  );
   if (
     !optional &&
     !someOf((a: MatchArm) => readsUnion(ctx.keys, a.pattern), arms) &&

@@ -76,7 +76,7 @@ const firstRefs: <A, B>(refs: [A, B][]) => [A, B][] = <A, B>(refs: [A, B][]) =>
   );
 const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name: n, span: sp } = $match;
     const $match$ = _Map_get(n, renames);
     switch ($match$._tag) {
@@ -94,7 +94,14 @@ const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr =
       }
     }
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn: { name: n, span: nsp },
       args,
@@ -118,7 +125,12 @@ const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr =
       }
     }
   }
-  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ELetIn" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ELambda"
+  ) {
     const [group, rest] = localGroup(e);
     const inner: Map<string, string> = unbindAll(
       map(
@@ -298,7 +310,7 @@ const liftFns = (
 };
 const lift = (e: Expr, locals: Set<string>, o: LiftOwner, st: LiftSt): [Expr, LiftSt] => {
   const $match = e;
-  if ($match._tag === "ELambda") {
+  if (typeof $match === "object" && $match._tag === "ELambda") {
     const { params, body, span: sp } = $match;
     const $match$ = liftFns(
       [{ params: params, body: body, sp: sp }],
@@ -320,7 +332,12 @@ const lift = (e: Expr, locals: Set<string>, o: LiftOwner, st: LiftSt): [Expr, Li
       }
     }
   }
-  if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ELetIn" &&
+    typeof $match.value === "object" &&
+    $match.value._tag === "ELambda"
+  ) {
     const [group, rest] = localGroup(e);
     const names: string[] = map(
       (g: {

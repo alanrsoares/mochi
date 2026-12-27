@@ -104,11 +104,18 @@ const stubBody = (s: WasmStub, next: Option<WasmStub>): number[] => {
 };
 const uses: (e: Expr) => [string, number][] = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ERef") {
+  if (typeof $match === "object" && $match._tag === "ERef") {
     const { name } = $match;
     return [_tuple(name, -1)];
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "ECall" &&
+    typeof $match.fn === "object" &&
+    $match.fn._tag === "ERef" &&
+    typeof $match.origin === "object" &&
+    $match.origin._tag === "None"
+  ) {
     const {
       fn: { name },
       args,
@@ -118,7 +125,12 @@ const uses: (e: Expr) => [string, number][] = (e: Expr) => {
     };
     return concat([_tuple(name, length(args))], _Array_flatMap(uses, args));
   }
-  if ($match._tag === "EPipe" && $match.right._tag === "ERef") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
+    $match.right._tag === "ERef"
+  ) {
     const {
       left,
       right: { name },
@@ -128,9 +140,13 @@ const uses: (e: Expr) => [string, number][] = (e: Expr) => {
     return concat([_tuple(name, 1)], uses(left));
   }
   if (
+    typeof $match === "object" &&
     $match._tag === "EPipe" &&
+    typeof $match.right === "object" &&
     $match.right._tag === "ECall" &&
+    typeof $match.right.fn === "object" &&
     $match.right.fn._tag === "ERef" &&
+    typeof $match.right.origin === "object" &&
     $match.right.origin._tag === "None"
   ) {
     const {

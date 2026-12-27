@@ -65,28 +65,38 @@ import { tupleFields } from "./keys";
 import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll, repAt } from "./context";
 const patKind: (p: Pattern) => string = (p: Pattern) => {
   const $match = p;
-  if ($match._tag === "PUnit") {
+  if (typeof $match === "object" && $match._tag === "PUnit") {
     return "unit pattern";
   }
-  if ($match._tag === "PStr") {
+  if (typeof $match === "object" && $match._tag === "PStr") {
     return "string pattern";
   }
-  if ($match._tag === "PTuple") {
+  if (typeof $match === "object" && $match._tag === "PTuple") {
     return "tuple pattern";
   }
-  if ($match._tag === "PRecord") {
+  if (typeof $match === "object" && $match._tag === "PRecord") {
     return "record pattern";
   }
-  if ($match._tag === "PArr") {
+  if (typeof $match === "object" && $match._tag === "PArr") {
     return "array pattern";
   }
-  if ($match._tag === "PList") {
+  if (typeof $match === "object" && $match._tag === "PList") {
     return "list pattern";
   }
-  if ($match._tag === "PCtor" && $match.ns._tag === "Some") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PCtor" &&
+    typeof $match.ns === "object" &&
+    $match.ns._tag === "Some"
+  ) {
     return "qualified constructor pattern";
   }
-  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PCtor" &&
+    typeof $match.ns === "object" &&
+    $match.ns._tag === "None"
+  ) {
     const { ctor: name } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
       ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
     };
@@ -174,7 +184,12 @@ const unionLit = (
   sp: SpanAt,
 ): Result<WasmPlan, HookErr[]> => {
   const $match = _tuple(_Map_get(box, ctx.imports), _Map_get("eqAny", ctx.imports));
-  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+  if (
+    typeof $match[0] === "object" &&
+    $match[0]._tag === "Some" &&
+    typeof $match[1] === "object" &&
+    $match[1]._tag === "Some"
+  ) {
     const [{ value: b }, { value: i }] = $match as [
       Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
       Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
@@ -219,17 +234,17 @@ const litValue = (
     }
   };
   const $match = p;
-  if ($match._tag === "PLit") {
+  if (typeof $match === "object" && $match._tag === "PLit") {
     return unbox("unboxNum", RF64 as WasmRep);
   }
-  if ($match._tag === "PBool") {
+  if (typeof $match === "object" && $match._tag === "PBool") {
     return unbox("unboxBool", RI32 as WasmRep);
   }
-  if ($match._tag === "PAs") {
+  if (typeof $match === "object" && $match._tag === "PAs") {
     const { pat: inner } = $match;
     return litValue(ctx, inner, path, sp);
   }
-  if ($match._tag === "POr" && $match.alts.length >= 1) {
+  if (typeof $match === "object" && $match._tag === "POr" && $match.alts.length >= 1) {
     const {
       alts: [first],
     } = $match as Extract<Pattern, { _tag: "POr" }>;
@@ -249,7 +264,12 @@ const partValue: <A>(
   4,
   <A>(path: A, rep: WasmRep, want: WasmRep, sp: SpanAt) => {
     const $match = _tuple(rep, want);
-    if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RRef" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "RRef"
+    ) {
       const [{ base: i }, { base: j }] = $match as [
         Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
         Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
@@ -280,7 +300,7 @@ const patPlan$ = (
   rep: WasmRep,
 ): Result<WasmPlan, HookErr[]> => {
   const $match = p;
-  if ($match._tag === "PTuple") {
+  if (typeof $match === "object" && $match._tag === "PTuple") {
     const { elems: ps, span: sp } = $match;
     return patPlan$(
       ctx,
@@ -295,17 +315,17 @@ const patPlan$ = (
       rep,
     );
   }
-  if ($match._tag === "PWild") {
+  if (typeof $match === "object" && $match._tag === "PWild") {
     return Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, HookErr[]>;
   }
-  if ($match._tag === "PBind") {
+  if (typeof $match === "object" && $match._tag === "PBind") {
     const { name } = $match;
     return Ok({
       checks: [] as number[][],
       binds: [{ name: name, path: path, rep: rep, slice: None as Option<WasmSlice> }],
     }) as Result<WasmPlan, HookErr[]>;
   }
-  if ($match._tag === "PAs") {
+  if (typeof $match === "object" && $match._tag === "PAs") {
     const { pat: inner, name, nameSpan, span: sp } = $match;
     return _Result_flatMap(
       (pl: WasmPlan) =>
@@ -322,7 +342,7 @@ const patPlan$ = (
       patPlan$(ctx, inner, path, rep),
     );
   }
-  if ($match._tag === "PLit") {
+  if (typeof $match === "object" && $match._tag === "PLit") {
     const { value: v } = $match;
     if (rep._tag === "RF64" || rep._tag === "RNever") {
       return Ok({
@@ -331,7 +351,7 @@ const patPlan$ = (
       }) as Result<WasmPlan, HookErr[]>;
     }
   }
-  if ($match._tag === "PBool") {
+  if (typeof $match === "object" && $match._tag === "PBool") {
     const { value: v } = $match;
     if (rep._tag === "RI32" || rep._tag === "RNever") {
       return Ok({ checks: [v ? path : concat(path, [69])], binds: [] as WasmBind[] }) as Result<
@@ -340,7 +360,7 @@ const patPlan$ = (
       >;
     }
   }
-  if ($match._tag === "PLit") {
+  if (typeof $match === "object" && $match._tag === "PLit") {
     const { value: v, span: sp } = $match;
     if (rep._tag === "RStr") {
       return unionLit(ctx, path, concat([68], f64Bytes(v)), "boxNum", sp) as Result<
@@ -349,20 +369,25 @@ const patPlan$ = (
       >;
     }
   }
-  if ($match._tag === "PBool") {
+  if (typeof $match === "object" && $match._tag === "PBool") {
     const { value: v, span: sp } = $match;
     if (rep._tag === "RStr") {
       return unionLit(ctx, path, [65, v ? 1 : 0], "boxBool", sp) as Result<WasmPlan, HookErr[]>;
     }
   }
-  if ($match._tag === "PStr") {
+  if (typeof $match === "object" && $match._tag === "PStr") {
     const { value: v, span: sp } = $match;
     if (rep._tag === "RStr" || rep._tag === "RNever") {
       const $match$ = _tuple(
         strConst(ctx, v),
         _Option_orElse(_Map_get("equals", ctx.imports), _Map_get("eqAny", ctx.imports)),
       );
-      if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
+      if (
+        typeof $match$[0] === "object" &&
+        $match$[0]._tag === "Some" &&
+        typeof $match$[1] === "object" &&
+        $match$[1]._tag === "Some"
+      ) {
         const [{ value: c }, { value: i }] = $match$ as [
           Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,
           Extract<[Option<number[]>, Option<number>][1], { _tag: "Some" }>,
@@ -375,7 +400,12 @@ const patPlan$ = (
       return unsupported("string pattern (import missing)", sp) as Result<WasmPlan, HookErr[]>;
     }
   }
-  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PCtor" &&
+    typeof $match.ns === "object" &&
+    $match.ns._tag === "None"
+  ) {
     const { args } = $match as Extract<Pattern, { _tag: "PCtor" }> & {
       ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
     };
@@ -390,7 +420,12 @@ const patPlan$ = (
       );
     }
   }
-  if ($match._tag === "PCtor" && $match.ns._tag === "None") {
+  if (
+    typeof $match === "object" &&
+    $match._tag === "PCtor" &&
+    typeof $match.ns === "object" &&
+    $match.ns._tag === "None"
+  ) {
     const {
       ctor: name,
       args,
@@ -438,26 +473,26 @@ const patPlan$ = (
       }
     }
   }
-  if ($match._tag === "PRecord") {
+  if (typeof $match === "object" && $match._tag === "PRecord") {
     const { fields: pfs, span: sp } = $match;
     const sub: (a: PatField) => Result<WasmPlan, HookErr[]> = (pf) => {
       const $match$ = _tuple(rep, recOf(ctx, rep));
-      if ($match$[0]._tag === "RNever") {
+      if (typeof $match$[0] === "object" && $match$[0]._tag === "RNever") {
         return patPlan$(ctx, pf.pat, path, RNever as WasmRep);
       }
-      if ($match$[1]._tag === "Some") {
+      if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
         const [, { value: r }] = $match$ as [
           [WasmRep, Option<WasmRec>][0],
           Extract<[WasmRep, Option<WasmRec>][1], { _tag: "Some" }>,
         ];
         const $match$$ = fieldOf(r, pf.label);
-        if ($match$$._tag === "Some") {
+        if (typeof $match$$ === "object" && $match$$._tag === "Some") {
           const {
             value: [j, frep],
           } = $match$$ as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>;
           return patPlan$(ctx, pf.pat, concat(path, structGet(r.idx, j)), frep);
         }
-        if ($match$$._tag === "None") {
+        if (typeof $match$$ === "object" && $match$$._tag === "None") {
           return unsupported(`record pattern field '${pf.label}'`, pf.labelSpan) as Result<
             WasmPlan,
             HookErr[]
@@ -476,10 +511,10 @@ const patPlan$ = (
       allOk(map(sub, pfs)),
     );
   }
-  if ($match._tag === "PArr") {
+  if (typeof $match === "object" && $match._tag === "PArr") {
     const { elems, rest, span: sp } = $match;
     const $match$ = _tuple(rep, arrOf(ctx, rep));
-    if ($match$[0]._tag === "RNever") {
+    if (typeof $match$[0] === "object" && $match$[0]._tag === "RNever") {
       return _Result_flatMap(
         (subs: WasmPlan[]) =>
           _Result_flatMap(
@@ -492,7 +527,10 @@ const patPlan$ = (
                 ),
               }) as Result<WasmPlan, HookErr[]>,
             ((_v) =>
-              _v._tag === "Some" && _v.value._tag === "PBind"
+              typeof _v === "object" &&
+              _v._tag === "Some" &&
+              typeof _v.value === "object" &&
+              _v.value._tag === "PBind"
                 ? (({ value: { name } }) =>
                     Ok([
                       {
@@ -509,11 +547,14 @@ const patPlan$ = (
                       >;
                     },
                   )
-                : _v._tag === "Some" && _v.value._tag === "PWild"
+                : typeof _v === "object" &&
+                    _v._tag === "Some" &&
+                    typeof _v.value === "object" &&
+                    _v.value._tag === "PWild"
                   ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
-                  : _v._tag === "None"
+                  : typeof _v === "object" && _v._tag === "None"
                     ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
-                    : _v._tag === "Some"
+                    : typeof _v === "object" && _v._tag === "Some"
                       ? (({ value: other }) =>
                           unsupported("array rest pattern", patSpan(other)) as Result<
                             WasmBind[],
@@ -526,7 +567,7 @@ const patPlan$ = (
         allOk(map((e: Pattern) => patPlan$(ctx, e, path, RNever as WasmRep), elems)),
       );
     }
-    if ($match$[1]._tag === "Some") {
+    if (typeof $match$[1] === "object" && $match$[1]._tag === "Some") {
       const [, { value: a }] = $match$ as [
         [WasmRep, Option<WasmArr>][0],
         Extract<[WasmRep, Option<WasmArr>][1], { _tag: "Some" }>,
@@ -551,11 +592,17 @@ const patPlan$ = (
                 ),
               }) as Result<WasmPlan, HookErr[]>,
             ((_v) =>
-              _v._tag === "None"
+              typeof _v === "object" && _v._tag === "None"
                 ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
-                : _v._tag === "Some" && _v.value._tag === "PWild"
+                : typeof _v === "object" &&
+                    _v._tag === "Some" &&
+                    typeof _v.value === "object" &&
+                    _v.value._tag === "PWild"
                   ? (Ok([] as WasmBind[]) as Result<WasmBind[], HookErr[]>)
-                  : _v._tag === "Some" && _v.value._tag === "PBind"
+                  : typeof _v === "object" &&
+                      _v._tag === "Some" &&
+                      typeof _v.value === "object" &&
+                      _v.value._tag === "PBind"
                     ? (({ value: { name } }) =>
                         Ok([
                           {
@@ -575,7 +622,7 @@ const patPlan$ = (
                           >;
                         },
                       )
-                    : _v._tag === "Some"
+                    : typeof _v === "object" && _v._tag === "Some"
                       ? (({ value: other }) =>
                           unsupported("array rest pattern", patSpan(other)) as Result<
                             WasmBind[],
@@ -595,7 +642,7 @@ const patPlan$ = (
     }
     return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
   }
-  if ($match._tag === "POr") {
+  if (typeof $match === "object" && $match._tag === "POr") {
     const { alts, span: sp } = $match;
     return _Result_flatMap(
       (plans: WasmPlan[]) =>
@@ -635,17 +682,17 @@ const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean =>
       t = $t;
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "PCtor") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
         const { ctor: name } = $loopMatch;
         return _Option_mapOr(false, (c: WasmCtor) => c.tag === t, ctorAt(ctx, name, rep));
       }
-      if ($loopMatch._tag === "PWild") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PWild") {
         return true;
       }
-      if ($loopMatch._tag === "PBind") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PBind") {
         return true;
       }
-      if ($loopMatch._tag === "PAs") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
         const { pat: inner } = $loopMatch;
         const $recur0 = ctx;
         const $recur1 = inner;
@@ -657,7 +704,7 @@ const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean =>
         $t = $recur3;
         continue;
       }
-      if ($loopMatch._tag === "POr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return _Array_some((a: Pattern) => canMatch(ctx, a, rep, t), alts);
       }
@@ -675,11 +722,11 @@ const headCount = (ctx: WasmCtx, p: Pattern, rep: WasmRep): number[] => {
       rep = $rep;
     {
       const $loopMatch = p;
-      if ($loopMatch._tag === "PCtor") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PCtor") {
         const { ctor: name } = $loopMatch;
         return _Option_mapOr([] as number[], (c: WasmCtor) => [c.siblings], ctorAt(ctx, name, rep));
       }
-      if ($loopMatch._tag === "PAs") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "PAs") {
         const { pat: inner } = $loopMatch;
         const $recur0 = ctx;
         const $recur1 = inner;
@@ -689,7 +736,7 @@ const headCount = (ctx: WasmCtx, p: Pattern, rep: WasmRep): number[] => {
         $rep = $recur2;
         continue;
       }
-      if ($loopMatch._tag === "POr") {
+      if (typeof $loopMatch === "object" && $loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
         return _Array_flatMap((a: Pattern) => headCount(ctx, a, rep), alts);
       }
@@ -712,7 +759,12 @@ export const dispatch: <A>(
         _Array_flatMap((a: { pattern: Pattern } & A) => headCount(ctx, a.pattern, srep), arms),
       ),
     );
-    if ($match[0]._tag === "RRef" && $match[1]._tag === "Some") {
+    if (
+      typeof $match[0] === "object" &&
+      $match[0]._tag === "RRef" &&
+      typeof $match[1] === "object" &&
+      $match[1]._tag === "Some"
+    ) {
       const [{ base }, { value: count }] = $match as [
         Extract<[WasmRep, Option<number>][0], { _tag: "RRef" }>,
         Extract<[WasmRep, Option<number>][1], { _tag: "Some" }>,
