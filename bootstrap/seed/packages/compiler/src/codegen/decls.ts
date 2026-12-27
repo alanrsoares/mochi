@@ -282,7 +282,7 @@ const curriedHost = (arity: number, total: number, fn: string, h: HostText): str
  * curried type that a typed extern has. `as number` takes the other overload.
  */
 const arityText = (arity: number, h: HostText): string =>
-  arity === 1 && h.typed !== "" ? "1 as number" : show(arity);
+  arity === 1 && _Str_contains("_Curry<", h.typed) ? "1 as number" : show(arity);
 /**
  * `call`, the text that reaches the host, with what the words say about its
  * result (ADR 0278).
