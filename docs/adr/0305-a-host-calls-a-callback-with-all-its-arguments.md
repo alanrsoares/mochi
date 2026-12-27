@@ -30,10 +30,13 @@ A JS host leaves out arguments often, and TypeScript permits it.
 - A callback of one parameter goes to the host as it is. If it is a partial call, such as `add(1)`,
   `_curry` drops each argument after the last parameter, when the result is not a function
   (2026-12-26). Before that, `items->map(add(1))` through an extern stopped with a `TypeError`.
-- A callback of one parameter whose result can be a function (an arrow, a type variable or
-  a type name) goes through `_host(1, f)` (2026-12-28). A function that returns a function
-  passes the arguments that are left to its result (ADR 0200), so the index of
-  `items->map(f)` went there.
+- A callback of one parameter whose result can be a function goes through `_host(1, f)`
+  (2026-12-28). The result is an arrow, a type variable, a `Task`, or a type name that is not a
+  built-in data type; a union counts if one member does. A function that returns a function
+  passes the arguments that are left to its result (ADR 0200), so the index of `items->map(f)`
+  went there.
+- `_host` gives a class, a `function` or an object to the host as it is (2026-12-28). Only an arrow that `_curry` made reads the number of its arguments, and a host
+  can test the others: React does so with a class or a `memo` component.
 - A `()` in the callback's type ends its first call, as in ADR 0267.
 - A `curried` extern keeps the curried form of its callbacks too.
 
