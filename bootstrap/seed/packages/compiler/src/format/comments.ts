@@ -53,6 +53,7 @@ import {
   _Str_contains,
   _Str_endsWith,
   _Str_get,
+  _Str_join,
   _Str_length,
   _Str_slice,
   _Str_split,
@@ -488,12 +489,12 @@ const trailedBy = (
 const isStep = (src: string, at: number): boolean =>
   eq(_Str_get(at, src), Some(".") as Option<string>) || _Str_slice(at, at + 2, src) === "->";
 /**
- * Does `gap` have a comment on a line of its own? It goes to the node after it, so a
+ * Does `gap` have a comment on a line of its own, or after a `)` there? It goes to the node after it, so a
  * comment before it must not go past that node.
  */
 const hasOwnLine: (gap: string) => boolean = (gap: string) =>
   _Array_some(
-    (l: string) => _Str_startsWith("//", _Str_trim(l)),
+    (l: string) => _Str_startsWith("//", _Str_trim(_Str_join("", _Str_split(")", l)))),
     _Array_drop(1, _Str_split("\n", gap)),
   );
 /**

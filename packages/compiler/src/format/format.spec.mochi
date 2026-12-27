@@ -273,6 +273,12 @@ test("a comment of two lines before a call stays in one piece", () =>
       )
     ))
 
+test("a comment before one after a `)` stays before it", () =>
+  assertEq(
+    "let f = p->g( // a\n  // b\n  1\n)\n",
+    fmt("let f = (p // a\n  ) // b\n  ->g(1)\n")
+  ))
+
 // The comment does not go past the arguments, to another call.
 testEach("a comment before arguments on many lines stays there", [
   "let draw = ctx =>\n  ctx->rect( // x, y\n    leftEdgeOfTheBox,\n    topEdgeOfTheBox,\n    widthOfTheWholeBox,\n    heightOfTheWholeBox\n  )->fill(1)\n",

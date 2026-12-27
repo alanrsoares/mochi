@@ -262,12 +262,13 @@ let trailedBy = (idx: MarkIndex, c: Comment, src) =>
 let isStep = (src, at) =>
   Str.get(at, src) == Some(".") || Str.slice(at, at + 2, src) == "->"
 
-/// Does `gap` have a comment on a line of its own? It goes to the node after it, so a
+/// Does `gap` have a comment on a line of its own, or after a `)` there? It goes to the node after it, so a
 /// comment before it must not go past that node.
 let hasOwnLine = gap =>
   Str.split("\n", gap)
     |> Array.drop(1)
-    |> Array.some(l => Str.startsWith("//", Str.trim(l)))
+    |> Array.some(l =>
+      Str.startsWith("//", l |> Str.split(")") |> Str.join("") |> Str.trim))
 
 /// Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
 /// print on its line, before a comment that stands between them, and without the
