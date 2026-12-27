@@ -8,6 +8,7 @@ import {
   _Array_contains,
   _Array_find,
   _Array_get,
+  _Array_some,
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
@@ -152,30 +153,50 @@ const callArity: (te: TypeExpr) => number = (te: TypeExpr) => {
   }
 };
 /**
- * Can the result of a callback with one parameter be a function? A type variable or the
- * name of a type can stand for one.
+ * Types with arguments that are never a function. A `Task` is one in JavaScript.
+ */
+const dataTypes: string[] = ["Array", "List", "Set", "Map", "Dict", "Option", "Result"];
+/**
+ * Can a value of this type be a function? A type variable or the name of a type can
+ * stand for one.
+ */
+const maybeFunction: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      return true;
+    }
+    case "TyName": {
+      const { name } = $match;
+      return !_Array_contains(name, primTypeNames);
+    }
+    case "TyApp": {
+      const { ctor: name } = $match;
+      return !_Array_contains(name, dataTypes);
+    }
+    case "TyUnion": {
+      const { members } = $match;
+      return _Array_some(maybeFunction, members);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * Can the result of a callback with one parameter be a function?
  */
 const givesFunction: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
-  if ($match._tag === "TyArrow") {
-    const { to } = $match;
-    if (!takesUnit(te)) {
-      const $match$ = to;
-      switch ($match$._tag) {
-        case "TyArrow": {
-          return true;
-        }
-        case "TyName": {
-          const { name } = $match$;
-          return !_Array_contains(name, primTypeNames);
-        }
-        default: {
-          return false;
-        }
-      }
+  switch ($match._tag) {
+    case "TyArrow": {
+      const { to } = $match;
+      return maybeFunction(to);
+    }
+    default: {
+      return false;
     }
   }
-  return false;
 };
 const callbackArities$ = (te: TypeExpr, n: number): number[] => {
   const $match = te;

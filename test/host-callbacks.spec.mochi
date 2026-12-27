@@ -1,6 +1,6 @@
 // A host calls a callback of an extern with all its arguments (ADR 0305).
 
-import { assertEq, test, testEach } from "@mochi-lang/test"
+import { assertEq, test, testEach, testTask } from "@mochi-lang/test"
 import { has, js, lacks, ts } from "./support.mochi"
 
 let reg = "extern reg : (string -> number -> ()) -> () = \"./m\" \"reg\"\n"
@@ -32,7 +32,8 @@ testEach("another callback goes through `_host`", [
 
 testEach("other signatures stay as they were", [
   "extern reg : (string -> ()) -> () = \"./m\" \"reg\"",
-  "extern reg : (() -> string -> ()) -> () = \"./m\" \"reg\"",
+  "extern reg : (string -> Option<a>) -> () = \"./m\" \"reg\"",
+  "extern reg : (string -> string | [a]) -> () = \"./m\" \"reg\"",
   "extern reg<a> : a -> () = \"./m\" \"reg\"",
   "extern reg : (string -> number -> ()) -> () = curried \"./m\" \"reg\""
 ], src => lacks("_host", js("${src}\nlet r = reg")))
@@ -41,7 +42,11 @@ testEach("other signatures stay as they were", [
 testEach("a callback whose result can be a function takes one argument", [
   "(string -> () -> ())",
   "(string -> a)",
-  "(string -> Handler)"
+  "(string -> Handler)",
+  "(string -> Handler<number>)",
+  "(string -> Task<number, string>)",
+  "(string -> string | (() -> ()))",
+  "(() -> string -> ())"
 ], callback =>
   has(
     "$reg(_host(1, $a0))",
@@ -105,4 +110,39 @@ test("a partial call takes one argument, and drops the others of the host", () =
   assertEq([11, 12], [1, 2]->mapHost(add(10)));
   assertEq([12, 13], [1, 2]->mapHost(add3(1, 10)));
   assertEq([0, 1, 0, 2], [1, 2]->flatMapHost(pair(0)))
+})
+
+type Adder<A> = (A -> number)
+extern addersOf : [number] -> (number -> Adder<number>) -> [Adder<number>] = send "map"
+extern makersOf : [number] -> (() -> number -> number) -> [number -> number] = send "map"
+extern tasksOf : [number] -> (number -> Task<number, string>) -> [Task<number, string>] = send "map"
+
+test("a function of another type name, or for `()`, takes one argument too", () => {
+  let adder = (a: number) => let twice = a * 2 in (b: number) => twice + b;
+  let maker = () => let k = 3 in (b: number) => k + b;
+  assertEq([11, 13], [5, 6]->addersOf(adder)->mapTo(f => f(1)));
+  assertEq([4, 4], [5, 6]->makersOf(maker)->mapTo(f => f(1)))
+})
+
+testTask(
+  "a callback that gives a `Task` does not run it",
+  let sum = (k: number, a: number) => Task.of(k + a) in
+    [5, 6]->tasksOf(sum(1)) |> Task.all |> Task.map(xs => assertEq([6, 7], xs))
+)
+
+extern type Node
+extern construct<A> : (A -> Node) -> [A] -> Node = global "Reflect" "construct"
+extern MapClass : [(string, number)] -> Node = global "Map"
+extern sizeOf : Node -> number = get "size"
+type Component = (string -> Node)
+extern boxed : string -> Component = global "Object"
+extern textOf : Component -> string = global "String"
+type Maker = (number -> number -> number)
+extern freeze : Maker -> Maker = global "Object" "freeze"
+
+test("a class and an object go to the host as they are, and a frozen function works", () => {
+  let adder = (a: number) => let twice = a * 2 in (b: number) => twice + b;
+  assertEq(1, sizeOf(construct(MapClass, [[("a", 1)]])));
+  assertEq("memo", textOf(boxed("memo")));
+  assertEq([11], [5]->mapTo(freeze(adder))->mapTo(f => f(1)))
 })
