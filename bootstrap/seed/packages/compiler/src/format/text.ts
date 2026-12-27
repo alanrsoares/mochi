@@ -261,7 +261,7 @@ const typeD$ = (notes: FmtNotes, te: TypeExpr): Doc => {
       );
     }
     if ($match._tag === "TyArrow" || $match._tag === "TyUnion") {
-      return hasNotedLink(notes, te) ? indent(chainD(notes, te)) : chainD(notes, te);
+      return hasNotedLink(notes, te) ? indent(chainD(notes, te, false)) : chainD(notes, te, false);
     }
     return txt(showTypeExpr(te));
   }
@@ -334,22 +334,70 @@ const linkPart = (notes: FmtNotes, te: TypeExpr): ListPart => {
 };
 const hasNotedLink = (notes: FmtNotes, te: TypeExpr): boolean =>
   _Array_some((t: TypeExpr) => hasNotes(notes, ITEM, typeSpan(t)), chainOf(te));
-const chainD = (notes: FmtNotes, te: TypeExpr): Doc => {
+/**
+ * Whether the text of a type starts with a name or a `{`. After `type T =` that is a
+ * constructor or a record, so a union or a function type needs parentheses there.
+ */
+export const startsBare: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  if ($match._tag === "TyName") {
+    const { name } = $match;
+    return name !== "unit";
+  }
+  if ($match._tag === "TyApp") {
+    return true;
+  }
+  if ($match._tag === "TyQual") {
+    return true;
+  }
+  if ($match._tag === "TyFields") {
+    return true;
+  }
+  if ($match._tag === "TyArrow") {
+    const { from } = $match;
+    return !isArrow(from) && startsBare(from);
+  }
+  if ($match._tag === "TyUnion" && $match.members.length >= 1) {
+    const {
+      members: [first],
+    } = $match as Extract<TypeExpr, { _tag: "TyUnion" }>;
+    return !isArrow(first) && startsBare(first);
+  }
+  return false;
+};
+/**
+ * The same for a whole alias, which can be a record.
+ */
+export const needsParens: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyFields": {
+      return false;
+    }
+    default: {
+      return startsBare(te);
+    }
+  }
+};
+export const parens: (doc: Doc) => Doc = (doc: Doc) => cat([txt("("), doc, txt(")")]);
+const chainD = (notes: FmtNotes, te: TypeExpr, isWrapped: boolean): Doc => {
   const gap: Doc = hasNotedLink(notes, te) ? hardline : txt(" ");
   const sep: Doc[] = isArrow(te) ? [txt(" ->"), gap] : [gap, txt("| ")];
-  return join(
-    cat(sep),
-    map((t: TypeExpr) => partD$(notes, linkPart(notes, t)), chainOf(te)),
-  );
+  const link: (a: TypeExpr) => Doc = (t: TypeExpr) => partD$(notes, linkPart(notes, t));
+  const $match = chainOf(te);
+  if ($match.length >= 1) {
+    const [first, ...rest] = $match;
+    if (isWrapped) {
+      return join(cat(sep), [parens(link(first)), ...map(link, rest)]);
+    }
+  }
+  {
+    const links = $match;
+    return join(cat(sep), map(link, links));
+  }
 };
-const typeAfterD$ = (notes: FmtNotes, marker: Doc, te: TypeExpr): Doc => {
-  const sp: SpanAt = typeSpan(te);
-  const isChain: boolean = hasNotedLink(notes, te);
-  const doc: Doc = withComments(notes, FRONT, sp, isChain ? chainD(notes, te) : typeD$(notes, te));
-  return isChain || hasLead(notes, FRONT, sp)
-    ? cat([marker, indent(cat([hardline, doc]))])
-    : cat([marker, txt(" "), doc]);
-};
+const typeAfterD$ = (notes: FmtNotes, marker: Doc, te: TypeExpr): Doc =>
+  typeIn(notes, marker, te, false);
 /**
  * `marker`, then a space and the whole type. Its links take their own lines when
  * one of them has a comment.
@@ -358,6 +406,32 @@ export const typeAfterD: _Curry<[notes: FmtNotes, marker: Doc, te: TypeExpr], Do
   3,
   typeAfterD$,
 );
+const synonymD$ = (notes: FmtNotes, marker: Doc, te: TypeExpr): Doc =>
+  typeIn(notes, marker, te, needsParens(te));
+/**
+ * The type of `type T =`: in parentheses when it needs them.
+ */
+export const synonymD: _Curry<[notes: FmtNotes, marker: Doc, te: TypeExpr], Doc> = _curry(
+  3,
+  synonymD$,
+);
+const typeIn = (notes: FmtNotes, marker: Doc, te: TypeExpr, isWrapped: boolean): Doc => {
+  const sp: SpanAt = typeSpan(te);
+  const isChain: boolean = hasNotedLink(notes, te);
+  const doc: Doc = withComments(
+    notes,
+    FRONT,
+    sp,
+    isChain
+      ? chainD(notes, te, isWrapped)
+      : isWrapped
+        ? parens(typeD$(notes, te))
+        : typeD$(notes, te),
+  );
+  return isChain || hasLead(notes, FRONT, sp)
+    ? cat([marker, indent(cat([hardline, doc]))])
+    : cat([marker, txt(" "), doc]);
+};
 const aliasFieldPart$ = (notes: FmtNotes, f: AliasField): ListPart => {
   const label: string = f.spread ? "..." : `${f.name}${f.optional ? "?" : ""}: `;
   return { spans: [typeSpan(f.fieldType)], doc: cat([txt(label), typeD$(notes, f.fieldType)]) };

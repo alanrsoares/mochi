@@ -40,9 +40,12 @@ import {
   ctorD,
   externD,
   namePart,
+  needsParens,
+  parens,
   partD,
+  startsBare,
+  synonymD,
   tagText,
-  typeAfterD,
   typeD,
   typeHeadText
 } from "./text.mochi"
@@ -113,12 +116,14 @@ let typeBodyD = (ctx: Print.FmtCtx, head, ctors, alias, aliasType, end) => switc
             txt("${head} ="),
             indent(
               cat(
-                membersOf(te) |> Array.flatMap(m => [hardline, ctx->memberD(m)])
+                membersOf(te)
+                  |> Array.mapIndexed((m, i) =>
+                    cat([hardline, ctx->memberD(m, i == 0)]))
               )
             )
           ]
         )
-      | _ => typeAfterD(ctx.notes, txt("${head} ="), te)
+      | _ => synonymD(ctx.notes, txt("${head} ="), te)
     }
   | (None, None) => let arms = ctors
       |> map((c: Ast.Ctor) =>
@@ -141,13 +146,17 @@ let breaksUnion = (ctx: Print.FmtCtx, head, te) =>
     ctx.notes.marking || Array.some(
       isNoted,
       membersOf(te)
-    ) || Str.length("${head} = ${showTypeExpr(te)}") > WIDTH
+    ) || Str.length(
+      "${head} = ${showTypeExpr(te)}"
+    ) + (needsParens(te) ? 2 : 0) > WIDTH
 
 /// A member of a union, on a line of its own.
-let memberD = (ctx: Print.FmtCtx, te) =>
+let memberD = (ctx: Print.FmtCtx, te, isFirst) =>
   let text = switch te {
-    | Ast.TyArrow(_, _, _) => cat([txt("("), typeD(ctx.notes, te), txt(")")])
-    | _ => typeD(ctx.notes, te)
+    | Ast.TyArrow(_, _, _) => parens(typeD(ctx.notes, te))
+    | _ => isFirst && startsBare(te)
+        ? parens(typeD(ctx.notes, te))
+        : typeD(ctx.notes, te)
   } in
     partD(ctx.notes, { spans: [typeSpan(te)], doc: cat([txt("| "), text]) })
 
