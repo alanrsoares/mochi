@@ -492,24 +492,24 @@ export const tsGenOpts: <A, B, C>(
     env: Map<string, Scheme>;
     types: ({ span: SpanAt; ty: Ty } & A)[];
     letParams: ({ span: SpanAt; ty: Ty } & B)[];
-    namespaces: Map<string, Map<string, Scheme>>;
     aliases: Map<string, AliasInfo>;
   } & C,
   recs: Map<string, string>,
+  nsArity: Map<string, number>,
   docs: boolean,
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => GenOpts = _curry(
-  5,
+  6,
   <A, B, C>(
     stmts: Stmt[],
     typed: {
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & A)[];
       letParams: ({ span: SpanAt; ty: Ty } & B)[];
-      namespaces: Map<string, Map<string, Scheme>>;
       aliases: Map<string, AliasInfo>;
     } & C,
     recs: Map<string, string>,
+    nsArity: Map<string, number>,
     docs: boolean,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
   ) => {
@@ -546,11 +546,13 @@ export const tsGenOpts: <A, B, C>(
     const isGeneric: (a: string) => boolean = (name: string) =>
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
     const own: Set<string> = ownNames(stmts);
-    const schemeOf: (a: Expr) => Option<Scheme> = (fn: Expr) => {
+    const genericArity: (a: Expr) => number = (fn: Expr) => {
       const $match = fn;
       if ($match._tag === "ERef") {
         const { name } = $match;
-        return _Map_get(name, env);
+        if (_Set_has(name, own) && isGeneric(name)) {
+          return _Option_mapOr(0, (sc: Scheme) => arrows(sc.ty), _Map_get(name, env));
+        }
       }
       if ($match._tag === "EField" && $match.target._tag === "ERef") {
         const {
@@ -560,22 +562,10 @@ export const tsGenOpts: <A, B, C>(
           target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
         };
         if (!_Map_has(alias, env)) {
-          return _Option_flatMap(_Map_get(name), _Map_get(alias, typed.namespaces));
+          return _Map_getOr(0, `${alias}.${name}`, nsArity);
         }
       }
-      return None as Option<Scheme>;
-    };
-    const isOwn: (a: Expr) => boolean = (fn: Expr) => {
-      const $match = fn;
-      switch ($match._tag) {
-        case "ERef": {
-          const { name } = $match;
-          return _Set_has(name, own);
-        }
-        default: {
-          return true;
-        }
-      }
+      return 0;
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
@@ -742,11 +732,16 @@ export const tsGenOpts: <A, B, C>(
         ) {
           return typeTextAt(e);
         }
-        if ($match._tag === "ECall") {
-          const { fn, args } = $match;
+        if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
+          const {
+            fn: { name },
+            args,
+          } = $match as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          };
           if (
-            ((_v) => (_v._tag === "ERef" ? (({ name }) => isUpperStart(name))(_v) : false))(fn) ||
-            _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), schemeOf(fn))
+            isUpperStart(name) ||
+            _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), _Map_get(name, env))
           ) {
             const key: number = spanKey(exprSpan(e));
             return _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt));
@@ -760,19 +755,16 @@ export const tsGenOpts: <A, B, C>(
         const $match = e;
         if ($match._tag === "ECall" && $match.args.length >= 1) {
           const { fn, args, span: sp } = $match as Extract<Expr, { _tag: "ECall" }>;
-          if (isOwn(fn)) {
-            const arity: number = _Option_mapOr(
-              0,
-              (sc: Scheme) => (eq(sc.vars, [] as number[]) ? 0 : arrows(sc.ty)),
-              schemeOf(fn),
-            );
-            return length(args) < arity
-              ? _Option_flatMap(
-                  (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
-                  _Map_get(spanKey(exprSpan(fn)), typeAt),
-                )
-              : (None as Option<string>);
-          }
+          const arity: number = genericArity(fn);
+          return length(args) < arity
+            ? _Option_flatMap(
+                (t: Ty) =>
+                  arrows(t) < arity
+                    ? (None as Option<string>)
+                    : partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
+                _Map_get(spanKey(exprSpan(fn)), typeAt),
+              )
+            : (None as Option<string>);
         }
         return None as Option<string>;
       }) as Option<(a: Expr) => Option<string>>,

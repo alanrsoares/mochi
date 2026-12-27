@@ -211,7 +211,6 @@ const inferGraphTypesFromWith$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       }[];
@@ -230,7 +229,6 @@ const inferGraphTypesFromWith$ = (
                   stmts: Stmt[];
                   letParams: TypeAt[];
                   variants: Map<string, VariantInfo>;
-                  namespaces: Map<string, Map<string, Scheme>>;
                 };
                 imports: ModuleImports;
                 loaded: Loaded;

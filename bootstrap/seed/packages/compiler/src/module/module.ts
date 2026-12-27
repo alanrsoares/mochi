@@ -147,7 +147,6 @@ const compileGraphWith$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
-        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }[];
@@ -164,7 +163,6 @@ const compileGraphWith$ = (
               aliases: Map<string, AliasInfo>;
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
-              namespaces: Map<string, Map<string, Scheme>>;
             };
             keys: Map<string, string[]>;
             loaded: Loaded;
@@ -241,7 +239,6 @@ const buildModulesTsWith$ = (
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, VariantInfo>;
-            namespaces: Map<string, Map<string, Scheme>>;
           };
           published: Published;
         }[];
@@ -297,7 +294,6 @@ const emitDtsForFileWith$ = (
               aliases: Map<string, AliasInfo>;
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
-              namespaces: Map<string, Map<string, Scheme>>;
             };
             published: Published;
           }[];
@@ -314,7 +310,6 @@ const emitDtsForFileWith$ = (
                     aliases: Map<string, AliasInfo>;
                     letParams: TypeAt[];
                     variants: Map<string, VariantInfo>;
-                    namespaces: Map<string, Map<string, Scheme>>;
                   };
                   imports: ModuleImports;
                   loaded: Loaded;
@@ -354,7 +349,6 @@ const emitDtsForFileWith$ = (
                       stmts: Stmt[];
                       letParams: TypeAt[];
                       variants: Map<string, VariantInfo>;
-                      namespaces: Map<string, Map<string, Scheme>>;
                     };
                     loaded: Loaded;
                     imports: ModuleImports;

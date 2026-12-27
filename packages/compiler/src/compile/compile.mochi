@@ -337,6 +337,7 @@ export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
       aliasNames(stmts, r.aliases)
     ),
     noImportedKeys,
+    #{},
     runtimeImport,
     opts.docs,
     bindingHooksFor(opts.plugins)

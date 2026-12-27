@@ -58,7 +58,7 @@ let rawArityOf = (locals, s) => switch s {
 /// a nullary function takes one argument, the unit.
 // A top-level alias `let g = f` takes `f`'s arity, so `g(a, b)` splits as
 // `f(a, b)` does (ADR 0200).
-let arityTable = (locals, stmts) =>
+export let arityTable = (locals, stmts) =>
   Array.reduce(
     (acc, s) => switch s {
       | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !isInner(name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(

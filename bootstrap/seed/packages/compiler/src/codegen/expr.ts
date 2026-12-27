@@ -177,13 +177,14 @@ const isJsIdent: (s: string) => boolean = (s: string) => {
  */
 const isRefCallee: (fn: Expr) => boolean = (fn: Expr) => {
   const $match = fn;
-  if ($match._tag === "ERef") {
-    return true;
+  switch ($match._tag) {
+    case "ERef": {
+      return true;
+    }
+    default: {
+      return false;
+    }
   }
-  if ($match._tag === "EField" && $match.target._tag === "ERef") {
-    return true;
-  }
-  return false;
 };
 const isCtorRef = (ctx: GCtx, fn: Expr): boolean => {
   const $match = fn;

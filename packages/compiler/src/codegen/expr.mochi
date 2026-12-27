@@ -113,11 +113,7 @@ let isJsIdent = s => switch Str.codeAt(0, s) {
 }
 
 /// Callee that is a bare ref — gates the call cast; the hook picks which refs.
-let isRefCallee = fn => switch fn {
-  | Ast.ERef(_, _) => true
-  | Ast.EField(Ast.ERef(_, _), _, _, _) => true
-  | _ => false
-}
+let isRefCallee = fn => switch fn { | Ast.ERef(_, _) => true | _ => false }
 
 let isCtorRef = (ctx: Gen.GCtx, fn) => switch fn {
   | Ast.ERef(name, _) => Map.has(name, ctx.keys)

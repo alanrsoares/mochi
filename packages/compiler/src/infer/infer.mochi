@@ -128,8 +128,7 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
             stmts: applyMarks(stmts, st2.marks),
             aliases: after.aliasMap,
             letParams: resolveLetParams(st2),
-            variants: st2.variants,
-            namespaces: imports.namespaces
+            variants: st2.variants
           }
         )
       | _ => Err(errs2)

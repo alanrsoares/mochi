@@ -81,7 +81,13 @@ export let pair = (a, b) => (a, b)
 export let tri = (a, b, c) => (a, b, c)
 export let named : string -> a -> Named<a> = (name, value) => { name, value }
 export let okay = a => Ok(a)
-export let plain = (a: number, b: string) => b`,
+export let plain = (a: number, b: string) => b
+export let ap = (rf: Result<a -> b, string>, r: Result<a, string>) => rf |> Result.flatMap(f => r |> Result.map(f))
+export let first = (s: string) => Str.length(s) > 0 ? Ok(1) : Err("empty")
+export let six = (a, b, c, d, e, f) => [(a, b), (a, b)] |> map(p => (p, c, d, e, f))
+export type Spot = | Dot(number)
+export let dot = Dot(1)
+export extern keep : a -> Spot -> a = "./generic-host.js" "keep"`,
   "partials.mochi": `
 import * as G from "./generic"
 export let half = G.pair(1)
@@ -94,6 +100,10 @@ export let ctors = ["x"] |> Array.map(G.Two(1))
 export let gen = x => ["x"] |> Array.map(G.pair(x))
 export let named = [Some(2)] |> Array.map(G.named("n"))
 export let plain = ["x"] |> Array.map(G.plain(1))
+type Spot = | Other(string)
+export let kept = [G.dot] |> Array.map(G.keep(1))
+export let applied = G.ap(G.okay((a: number, b: string) => a), G.first("1"))
+export let hidden = let G = { six: (a: number) => [] } in Array.length(G.six(1))
 export let failed = G.okay(1) |> Result.mapErr((e: string) => Str.length(e))
 export let local = ((G: { pair: number -> string -> string }) => G.pair(1)("s"))({ pair: a => b => b })`,
   "types.mochi": `

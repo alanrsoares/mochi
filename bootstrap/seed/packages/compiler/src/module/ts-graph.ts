@@ -13,11 +13,13 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_sort,
+  _Map_delete,
   _Map_get,
   _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_exists,
   _Option_mapOr,
   _Option_unwrapOr,
   _Set_add,
@@ -49,9 +51,11 @@ import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases";
 import { externModuleDts } from "../codegen/ts-externs";
 import { qualifyTy } from "../dts/ts-types";
 import { declaredTypeNames } from "../ast/names";
+import { arityTable } from "../codegen/codegen";
 import { emitTsModule } from "../codegen/typescript";
 import * as Compile from "../compile/compile";
 import { bindingHooksFor, withPluginTypes } from "../extensions/extensions";
+import * as Schemes from "../infer/schemes";
 import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope";
 import { resolveImport } from "./load";
 import { mergeMap, withoutTypeImports } from "./type-module";
@@ -473,6 +477,76 @@ const externBindingsInto: <A>(
         stmts,
       ),
   );
+const genericArities: <A, B, C>(
+  m: { loaded: { stmts: Stmt[] } & A; program: { env: Map<string, Scheme> } & B } & C,
+) => Map<string, number> = <A, B, C>(
+  m: { loaded: { stmts: Stmt[] } & A; program: { env: Map<string, Scheme> } & B } & C,
+) => {
+  const stmts: Stmt[] = m.loaded.stmts;
+  const ctors: Ctor[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { ctors: cs } = $match;
+        return cs;
+      }
+      default: {
+        return [] as Ctor[];
+      }
+    }
+  }, stmts);
+  const all: Map<string, number> = reduce(
+    _curry(2, (acc: Map<string, number>, c: Ctor) => _Map_set(c.name, length(c.fields), acc)),
+    arityTable(_Set_fromArray([] as string[]), stmts),
+    ctors,
+  );
+  const isGeneric: (a: string) => boolean = (name: string) =>
+    _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, m.program.env));
+  return reduce(
+    _curry(2, (acc: Map<string, number>, name: string) =>
+      isGeneric(name) ? acc : _Map_delete(name, acc),
+    ),
+    all,
+    _Map_keys(all),
+  );
+};
+const nsArities: <A, B>(
+  m: { loaded: { path: string; stmts: Stmt[] } & A } & B,
+  arities: Map<string, Map<string, number>>,
+) => Map<string, number> = _curry(
+  2,
+  <A, B>(
+    m: { loaded: { path: string; stmts: Stmt[] } & A } & B,
+    arities: Map<string, Map<string, number>>,
+  ) =>
+    reduce(
+      _curry(2, (acc: Map<string, number>, s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SImportNs": {
+            const { alias, from } = $match;
+            const dep: Map<string, number> = _Map_getOr(
+              new Map<string, number>(),
+              resolveImport(m.loaded.path, from),
+              arities,
+            );
+            return reduce(
+              _curry(2, (seen: Map<string, number>, name: string) =>
+                _Map_set(`${alias.name}.${name}`, _Map_getOr(0, name, dep), seen),
+              ),
+              acc,
+              _Map_keys(dep),
+            );
+          }
+          default: {
+            return acc;
+          }
+        }
+      }),
+      new Map<string, number>(),
+      m.loaded.stmts,
+    ),
+);
 const emitTs: <A, B, C, D, E, F, G, H, I>(
   m: {
     loaded: { stmts: Stmt[]; path: string; src: string } & B;
@@ -486,17 +560,17 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & D)[];
       letParams: ({ span: SpanAt; ty: Ty } & E)[];
-      namespaces: Map<string, Map<string, Scheme>>;
     } & F;
     keys: Map<string, string[]>;
   } & G,
   names: { aliases: Map<string, AliasInfo>; shapes: Map<string, Option<string>> } & H,
   owners: { dupNames: string[]; owner: Map<string, string> } & I,
+  nsArity: Map<string, number>,
   pluginTypes: Map<string, string>,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
-  6,
+  7,
   <A, B, C, D, E, F, G, H, I>(
     m: {
       loaded: { stmts: Stmt[]; path: string; src: string } & B;
@@ -510,12 +584,12 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
         env: Map<string, Scheme>;
         types: ({ span: SpanAt; ty: Ty } & D)[];
         letParams: ({ span: SpanAt; ty: Ty } & E)[];
-        namespaces: Map<string, Map<string, Scheme>>;
       } & F;
       keys: Map<string, string[]>;
     } & G,
     names: { aliases: Map<string, AliasInfo>; shapes: Map<string, Option<string>> } & H,
     owners: { dupNames: string[]; owner: Map<string, string> } & I,
+    nsArity: Map<string, number>,
     pluginTypes: Map<string, string>,
     runtimeImport: string,
     opts: Opts,
@@ -537,6 +611,7 @@ const emitTs: <A, B, C, D, E, F, G, H, I>(
         ),
       ),
       m.keys,
+      nsArity,
       runtimeImport,
       opts.docs,
       bindingHooksFor(opts.plugins),
@@ -625,7 +700,6 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
       env: Map<string, Scheme>;
       types: ({ span: SpanAt; ty: Ty } & C)[];
       letParams: ({ span: SpanAt; ty: Ty } & D)[];
-      namespaces: Map<string, Map<string, Scheme>>;
     } & E;
     imports: {
       values: Map<string, A>;
@@ -646,7 +720,6 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         env: Map<string, Scheme>;
         types: ({ span: SpanAt; ty: Ty } & C)[];
         letParams: ({ span: SpanAt; ty: Ty } & D)[];
-        namespaces: Map<string, Map<string, Scheme>>;
       } & E;
       imports: {
         values: Map<string, A>;
@@ -667,6 +740,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
     const done: {
       aliases: Map<string, AliasInfo>;
       shapes: Map<string, Option<string>>;
+      arities: Map<string, Map<string, number>>;
       outputs: { path: string; js: string }[];
       externs: Map<string, { imported: string; scheme: Scheme; words: string[]; arity: number }[]>;
     } = mods.reduce(
@@ -674,6 +748,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         st: {
           aliases: Map<string, AliasInfo>;
           shapes: Map<string, Option<string>>;
+          arities: Map<string, Map<string, number>>;
           outputs: { path: string; js: string }[];
           externs: Map<
             string,
@@ -687,7 +762,6 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
             env: Map<string, Scheme>;
             types: ({ span: SpanAt; ty: Ty } & C)[];
             letParams: ({ span: SpanAt; ty: Ty } & D)[];
-            namespaces: Map<string, Map<string, Scheme>>;
           } & E;
           loaded: { stmts: Stmt[]; path: string; src: string } & B;
           imports: {
@@ -705,6 +779,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
         return {
           aliases: aliases,
           shapes: shapes,
+          arities: _Map_set(m.loaded.path, genericArities(m), st.arities),
           externs: externBindingsInto(
             m.loaded.stmts,
             m.loaded.path,
@@ -718,6 +793,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
               m,
               { aliases: aliases, shapes: shapes },
               owners,
+              nsArities(m, st.arities),
               pluginTypes,
               runtimeImport,
               opts,
@@ -728,6 +804,7 @@ export const emitTsGraph: <A, B, C, D, E, F, G>(
       {
         aliases: new Map<string, AliasInfo>(),
         shapes: new Map<string, Option<string>>(),
+        arities: new Map<string, Map<string, number>>(),
         externs: new Map<
           string,
           { imported: string; scheme: Scheme; words: string[]; arity: number }[]

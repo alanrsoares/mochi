@@ -76,7 +76,7 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> => {
   }
   return None as Option<number>;
 };
-const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
+const arityTable$ = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
   _built(
     stmts.reduce((acc: Map<string, number>, s: Stmt) => {
       const $match = s;
@@ -118,6 +118,10 @@ const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
       return acc;
     }, new Map<string, number>()),
   );
+export const arityTable: _Curry<[locals: Set<string>, stmts: Stmt[]], Map<string, number>> = _curry(
+  2,
+  arityTable$,
+);
 /**
  * The name of a statement that gets a twin, the arity, and the name to give the twin.
  * The backend may decline: the JS backend has no `annotateRaw` hook and takes every
@@ -319,7 +323,7 @@ const moduleCtx: <A>(
       ns: ns,
       rawNames: new Map<string, string>(),
       rawArity: new Map<string, number>(),
-      arity: arityTable(localBinders, stmts),
+      arity: arityTable$(localBinders, stmts),
       bareFns: _Set_union(bareFns, hostLambdas(stmts, localBinders)),
       bareCallees: bareCallees,
       valueRefs: _Set_fromArray([] as string[]),

@@ -45,19 +45,19 @@ let importLine = (keyword, names, from) =>
     : "${keyword} { ${Str.join(", ", Array.sort(names))} } from \"${from}\";"
 
 /// One module as TypeScript. `typed` is what inference returns for it: `env`,
-/// `types`, `letParams`, the record `aliases` in scope and the members of the imported
-/// `namespaces`. `recs` is the index of
+/// `types`, `letParams` and the record `aliases` in scope. `recs` is the index of
 /// the record names that can print (`aliasNames`). `ctorKeys` has the field keys of
-/// the constructors that it imports.
+/// the constructors that it imports. `nsArity` has the number of parameters of each generic
+/// function `Alias.name` that a call can give only some of its arguments.
 ///
 /// The builtin variants and `_Curry` are types in the runtime, so they have their
 /// own `import type` line (ADR 0093).
-export let emitTsModule = (stmts, typed, recs, ctorKeys, runtimeImport, docs, bindingHooks) =>
+export let emitTsModule = (stmts, typed, recs, ctorKeys, nsArity: Map<string, number>, runtimeImport, docs, bindingHooks) =>
   let header = Str.join(
     "\n",
     typeDeclsTs(stmts, te => te, docs, typed.aliases, recs)
   ) in
-  let opts = tsGenOpts(stmts, typed, recs, docs, bindingHooks) in
+  let opts = tsGenOpts(stmts, typed, recs, nsArity, docs, bindingHooks) in
   let emitted = codegenImports(
     stmts,
     ctorKeys,

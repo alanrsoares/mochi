@@ -10,12 +10,14 @@ import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases.mochi"
 import { externModuleDts } from "../codegen/ts-externs.mochi"
 import { qualifyTy } from "../dts/ts-types.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
+import { arityTable } from "../codegen/codegen.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
 import * as Compile from "../compile/compile.mochi"
 import {
   bindingHooksFor,
   withPluginTypes
 } from "../extensions/extensions.mochi"
+import * as Schemes from "../infer/schemes.mochi"
 import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope.mochi"
 import { resolveImport } from "./load.mochi"
 import { mergeMap, withoutTypeImports } from "./type-module.mochi"
@@ -223,11 +225,59 @@ let externBindingsInto = (stmts, path, env, pluginTypes, acc) =>
       acc
     )
 
+// How many arguments each generic function and constructor of a module takes. Not its
+// externs: their type has a form for each number of arguments.
+let genericArities = m =>
+  let stmts = m.loaded.stmts in
+  let ctors = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(_, _, _, cs, _, _, _, _, _) => cs
+      | _ => []
+    }) in
+  let all = ctors
+    |> Array.reduce(
+      (acc, c: Ast.Ctor) => Map.set(c.name, Array.length(c.fields), acc),
+      arityTable(Set.fromArray([]), stmts)
+    ) in
+  let isGeneric = name =>
+    Map.get(name, m.program.env)
+      |> Option.exists((sc: Schemes.Scheme) => Array.length(sc.vars) > 0) in
+    Map.keys(all)
+      |> Array.reduce(
+        (acc, name) => isGeneric(name) ? acc : Map.delete(name, acc),
+        all
+      )
+
+// Those of the modules that `m` imports as a namespace, by `Alias.name`.
+let nsArities = (m, arities: Map<string, Map<string, number>>) =>
+  m.loaded.stmts
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SImportNs(alias, from, _) => let dep = Map.getOr(
+            #{},
+            resolveImport(m.loaded.path, from),
+            arities
+          ) in
+            Map.keys(dep)
+              |> Array.reduce(
+                (seen, name) =>
+                  Map.set(
+                    "${alias.name}.${name}",
+                    Map.getOr(0, name, dep),
+                    seen
+                  ),
+                acc
+              )
+        | _ => acc
+      },
+      #{}
+    )
+
 // One module's TypeScript, with the `import type` lines its text turned out to
 // need. `names` holds the aliases and the shapes of the modules before it too:
 // inference expands record aliases to rows, so without them an imported type prints
 // inline. The declarations of the module read only its own scope.
-let emitTs = (m, names, owners, pluginTypes, runtimeImport, opts: Compile.Opts) =>
+let emitTs = (m, names, owners, nsArity, pluginTypes, runtimeImport, opts: Compile.Opts) =>
   let stmts = m.loaded.stmts in
   let body = emitTsModule(
     withoutTypeImports(m),
@@ -247,6 +297,7 @@ let emitTs = (m, names, owners, pluginTypes, runtimeImport, opts: Compile.Opts) 
       )
     ),
     m.keys,
+    nsArity,
     runtimeImport,
     opts.docs,
     bindingHooksFor(opts.plugins)
@@ -305,6 +356,7 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
           {
             aliases,
             shapes,
+            arities: Map.set(m.loaded.path, genericArities(m), st.arities),
             externs: externBindingsInto(
               m.loaded.stmts,
               m.loaded.path,
@@ -319,6 +371,7 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
                   m,
                   { aliases, shapes },
                   owners,
+                  nsArities(m, st.arities),
                   pluginTypes,
                   runtimeImport,
                   opts
@@ -327,6 +380,6 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
               st.outputs
             )
           },
-      { aliases: #{}, shapes: #{}, externs: #{}, outputs: [] }
+      { aliases: #{}, shapes: #{}, arities: #{}, externs: #{}, outputs: [] }
     ) in
     done.outputs ++ externOutputs(done.externs, owners.owner)

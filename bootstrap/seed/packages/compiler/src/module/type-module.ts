@@ -452,7 +452,6 @@ const typeModule$ = (
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
-      namespaces: Map<string, Map<string, Scheme>>;
     };
     published: Published;
   }>;
@@ -473,7 +472,6 @@ const typeModule$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       }>,
@@ -499,7 +497,6 @@ const typeModule$ = (
               aliases: Map<string, AliasInfo>;
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
-              namespaces: Map<string, Map<string, Scheme>>;
             };
             published: Published;
           }>,
@@ -535,7 +532,6 @@ const typeModule$ = (
                   aliases: Map<string, AliasInfo>;
                   letParams: TypeAt[];
                   variants: Map<string, VariantInfo>;
-                  namespaces: Map<string, Map<string, Scheme>>;
                 };
                 published: Published;
               }>,
@@ -579,7 +575,6 @@ const typeModule$ = (
                   aliases: Map<string, AliasInfo>;
                   letParams: TypeAt[];
                   variants: Map<string, VariantInfo>;
-                  namespaces: Map<string, Map<string, Scheme>>;
                 };
                 published: Published;
               }>,
@@ -618,7 +613,6 @@ export const typeModule: _Curry<
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
-        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }>;
@@ -640,7 +634,6 @@ const typeStrict$ = (
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, VariantInfo>;
-      namespaces: Map<string, Map<string, Scheme>>;
     };
     published: Published;
   },
@@ -659,7 +652,6 @@ const typeStrict$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
-        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }>;
@@ -680,7 +672,6 @@ const typeStrict$ = (
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, VariantInfo>;
-            namespaces: Map<string, Map<string, Scheme>>;
           };
           published: Published;
         }>,
@@ -699,7 +690,6 @@ const typeStrict$ = (
               aliases: Map<string, AliasInfo>;
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
-              namespaces: Map<string, Map<string, Scheme>>;
             };
             published: Published;
           }>,
@@ -719,7 +709,6 @@ const typeStrict$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       },
@@ -740,7 +729,6 @@ const typeStrict$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       },
@@ -760,7 +748,6 @@ const typeStrict$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       },
@@ -787,7 +774,6 @@ export const typeStrict: _Curry<
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
-        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     },
@@ -812,7 +798,6 @@ const typeGraphFrom$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
-        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }[];
@@ -837,7 +822,6 @@ const typeGraphFrom$ = (
                 aliases: Map<string, AliasInfo>;
                 letParams: TypeAt[];
                 variants: Map<string, VariantInfo>;
-                namespaces: Map<string, Map<string, Scheme>>;
               };
               published: Published;
             }[];
@@ -860,7 +844,6 @@ const typeGraphFrom$ = (
                 aliases: Map<string, AliasInfo>;
                 letParams: TypeAt[];
                 variants: Map<string, VariantInfo>;
-                namespaces: Map<string, Map<string, Scheme>>;
               };
               published: Published;
             }[];
@@ -877,7 +860,6 @@ const typeGraphFrom$ = (
                   aliases: Map<string, AliasInfo>;
                   letParams: TypeAt[];
                   variants: Map<string, VariantInfo>;
-                  namespaces: Map<string, Map<string, Scheme>>;
                 };
                 published: Published;
               }) =>
@@ -898,7 +880,6 @@ const typeGraphFrom$ = (
                         aliases: Map<string, AliasInfo>;
                         letParams: TypeAt[];
                         variants: Map<string, VariantInfo>;
-                        namespaces: Map<string, Map<string, Scheme>>;
                       };
                       published: Published;
                     }[];
@@ -923,7 +904,6 @@ const typeGraphFrom$ = (
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       }[],
@@ -941,7 +921,6 @@ const typeGraphFrom$ = (
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, VariantInfo>;
-            namespaces: Map<string, Map<string, Scheme>>;
           };
           published: Published;
         }[];
@@ -970,7 +949,6 @@ export const typeGraphFrom: _Curry<
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, VariantInfo>;
-          namespaces: Map<string, Map<string, Scheme>>;
         };
         published: Published;
       }[];

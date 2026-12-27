@@ -46,7 +46,6 @@ const compileGraphGlsl$ = (
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, VariantInfo>;
-        namespaces: Map<string, Map<string, Scheme>>;
       };
       published: Published;
     }[];
@@ -73,7 +72,6 @@ const compileGraphGlsl$ = (
               aliases: Map<string, AliasInfo>;
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
-              namespaces: Map<string, Map<string, Scheme>>;
             };
           }) => sourceOf(m.published.code),
           checked.mods,
