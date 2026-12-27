@@ -758,10 +758,7 @@ export const tsGenOpts: <A, B, C>(
           const arity: number = genericArity(fn);
           return length(args) < arity
             ? _Option_flatMap(
-                (t: Ty) =>
-                  arrows(t) < arity
-                    ? (None as Option<string>)
-                    : partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
+                (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
                 _Map_get(spanKey(exprSpan(fn)), typeAt),
               )
             : (None as Option<string>);

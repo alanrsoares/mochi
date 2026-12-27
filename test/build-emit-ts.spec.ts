@@ -89,7 +89,10 @@ export type Spot = | Dot(number)
 export let dot = Dot(1)
 export extern keep : a -> Spot -> a = "./generic-host.js" "keep"
 export let nested = a => (s: Spot) => (k: number) => (a, s)
-export let two = (a, b) => (s: Spot) => (a, b, s)`,
+export let two = (a, b) => (s: Spot) => (a, b, s)
+export type Box = { value: string, id: number }
+export let mark = (s: Spot, v) => { value: v, id: 1 }
+export let boxed = (a: number, b: number, c: number, d: number, e: number, v) => { value: v, id: a }`,
   "partials.mochi": `
 import * as G from "./generic"
 export let half = G.pair(1)
@@ -107,15 +110,22 @@ export let kept = [G.dot] |> Array.map(G.keep(1))
 export let nested = G.nested("a")(G.dot)(2)
 export let two = Array.length([G.two("a", 1)])
 export let applied = G.ap(G.okay((a: number, b: string) => a), G.first("1"))
+export let marked = G.mark(G.dot)("a")
+export let boxed = Array.length([G.boxed(1)(2)])
+export let failed = G.okay(1) |> Result.mapErr((e: string) => Str.length(e))`,
+  "locals.mochi": `
+import * as G from "./generic"
 export let hidden = let G = { six: (a: number) => [] } in Array.length(G.six(1))
-export let failed = G.okay(1) |> Result.mapErr((e: string) => Str.length(e))
-export let local = ((G: { pair: number -> string -> string }) => G.pair(1)("s"))({ pair: a => b => b })`,
+export let same = let G = { six: (a, b, c, d, e, f) => a } in Array.length([G.six(1)(2)])
+let first = (a, b) => a
+export let units = [()] |> Array.map(first("v"))`,
   "types.mochi": `
 import { Point, Mark, Pair, User } from "./models"
 import { Shape } from "./shapes"
 import { unit } from "./ops"
 import "./main"
 import "./partials"
+import "./locals"
 export type Scene = { mark: Mark, shape: Shape, users: [User] }
 export let shown = (s: Shape) => s
 export let x : Point -> number = p => p.x

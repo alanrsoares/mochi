@@ -368,17 +368,14 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
           ) in
             Array.length(args) < arity
               ? Map.get(spanKey(exprSpan(fn)), typeAt)
-                // A local with the same name can be another function.
                 |> Option.flatMap(t =>
-                  arrows(t) < arity
-                    ? None
-                    : partialType(
-                      t,
-                      Array.length(args),
-                      arity,
-                      envAt(spanKey(sp)),
-                      recs
-                    ))
+                  partialType(
+                    t,
+                    Array.length(args),
+                    arity,
+                    envAt(spanKey(sp)),
+                    recs
+                  ))
               : None
         | _ => None
       }),
