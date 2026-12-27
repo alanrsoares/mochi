@@ -261,6 +261,18 @@ testEach("a comment on a part of a function type stays there", [
   "type Api = {\n  send: string -> // the url\n    number -> // the port\n    (),\n  close: () -> ()\n}\n"
 ], src => assertEq(src, fmt(src)))
 
+test("a comment of two lines before a call stays in one piece", () =>
+  let src = "let f = xs =>\n  xs->uniqBy( // sorted by date,\n    // so the first one wins\n    byId\n  )\n" in
+    assertEq(
+      (src, src),
+      (
+        fmt(
+          "let f = xs =>\n  xs // sorted by date,\n    // so the first one wins\n    ->uniqBy(byId)\n"
+        ),
+        fmt(src)
+      )
+    ))
+
 // The comment does not go past the arguments, to another call.
 testEach("a comment before arguments on many lines stays there", [
   "let draw = ctx =>\n  ctx->rect( // x, y\n    leftEdgeOfTheBox,\n    topEdgeOfTheBox,\n    widthOfTheWholeBox,\n    heightOfTheWholeBox\n  )->fill(1)\n",
