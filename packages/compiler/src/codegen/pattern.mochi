@@ -5,6 +5,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { tagOf, ctorKeyOf } from "../ast/ctors.mochi"
+import { patSpan, spanKey } from "../ast/spans.mochi"
 
 let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
   | None => false
@@ -171,6 +172,78 @@ export let patSlot = (ctorKeys: Map<string, [string]>, p) => switch p {
     }
 }
 
+/// The key of the members of the union that a pattern at `sp` reads. Codegen puts them in
+/// the map of the constructor keys, and no constructor can spell this name.
+export let placeKey = sp => " place ${show(spanKey(sp))}"
+
+/// Does `p` read a union, so that it needs a test of the member?
+export let readsUnion = (ctorKeys: Map<string, [string]>, p) =>
+  Map.has(placeKey(patSpan(p)), ctorKeys)
+
+let isObjectKind = k =>
+  k == "object" || k == "array" || isTupleKind(k) || isRecordKind(k)
+let isTupleKind = k => Str.startsWith("tuple ", k)
+let isRecordKind = k => Str.startsWith("record ", k)
+
+// `path` is a list that the value of another member is not.
+let seqTests = (kinds, own, path) =>
+  kinds |> Array.every(k => k == own) ? [] : ["Array.isArray(${path})"]
+
+let objectTests = (kinds, path) =>
+  kinds |> Array.every(isObjectKind) ? [] : ["typeof ${path} === \"object\""]
+
+// The labels that a value of another record member does not have.
+let labelTests = (kinds, fields: [Ast.PatField], path) =>
+  let records = kinds |> filter(isRecordKind) in
+    fields
+      |> map(f => f.label)
+      |> filter(l =>
+        !(records
+          |> Array.every(r =>
+            Str.contains(
+              " ${l} ",
+              r
+            ))) && !(records |> Array.some(r => Str.contains(" ${l}? ", r))))
+      |> map(l => "${jsStringLit(l)} in ${path}")
+
+// The tests that `path` holds the member of a union that `p` can match, and not one of the
+// others (ADR 0333).
+let memberTests = (ctorKeys: Map<string, [string]>, p, path) =>
+  let kindsAt = sp => Map.getOr([], placeKey(sp), ctorKeys) in
+    switch p {
+      | Ast.PUnit(sp) => kindsAt(sp) |> Array.every(k => k == "unit")
+          ? []
+          : ["${path} === undefined"]
+      | Ast.PArr(_, _, sp) => kindsAt(sp)->seqTests("array", path)
+      | Ast.PTuple(elems, sp) => let own = "tuple ${show(Array.length(elems))}" in
+        let kinds = kindsAt(sp) in
+        let isOtherSeq = k => k == "array" || isTupleKind(k) && k != own in
+          kinds->seqTests(own, path)
+            ++ (kinds |> Array.some(isOtherSeq)
+              ? ["${path}.length === ${show(Array.length(elems))}"]
+              : [])
+      | Ast.PCtor(ctor, _, ns, sp) => let kinds = kindsAt(sp) in
+        let (key, _) = ctorKeys->tagOf(ctorKeyOf(ctor, ns)) in
+          kinds->objectTests(path)
+            ++ (Array.length(kinds |> filter(isObjectKind)) > 1
+              ? ["${jsStringLit(key)} in ${path}"]
+              : [])
+      | Ast.PRecord(fields, sp) => let kinds = kindsAt(sp) in
+          kinds->objectTests(path)
+            ++ (kinds |> Array.some(k => k == "array" || isTupleKind(k))
+              ? ["!Array.isArray(${path})"]
+              : [])
+            ++ (kinds |> Array.some(k => k == "object")
+              ? ["!(\"_tag\" in ${path})"]
+              : [])
+            ++ kinds->labelTests(fields, path)
+      | _ => []
+    }
+
+/// The tests of `p` on the value at `path`.
+export let patConds = (ctorKeys: Map<string, [string]>, p, path) =>
+  ctorKeys->memberTests(p, path) ++ ctorKeys->partConds(p, path)
+
 let pctorConds = (ctorKeys: Map<string, [string]>, ctor, args, i, path) => switch Array.get(i, args) {
   | None => []
   | Some(a) => Array.concat(
@@ -200,7 +273,7 @@ let parrConds = (ctorKeys: Map<string, [string]>, elems, i, path) => switch Arra
     )
 }
 
-export let patConds = (ctorKeys: Map<string, [string]>, p, path) => switch p {
+let partConds = (ctorKeys: Map<string, [string]>, p, path) => switch p {
   | Ast.PAs(pat, _, _, _) => ctorKeys->patConds(pat, path)
   | Ast.PWild(_) => []
   | Ast.PUnit(_) =>
@@ -298,6 +371,11 @@ let fieldRefine = (ctorKeys: Map<string, [string]>, p, fieldBase) => switch p {
       t == fieldBase ? None : Some(t)
   | Ast.PArr(_, _, _) => let t = ctorKeys->patTarget(p, fieldBase) in
       t == fieldBase ? None : Some(t)
+  | Ast.PAs(pat, _, _, _) => switch pat {
+      | Ast.PLit(_, _, _) => Some("number")
+      | Ast.PBool(_, _) => Some("boolean")
+      | _ => ctorKeys->fieldRefine(pat, fieldBase)
+    }
   | _ => None
 }
 

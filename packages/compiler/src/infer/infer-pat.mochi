@@ -2,7 +2,7 @@
 // type: a match arm does not generalize them.
 
 import * as Ast from "../ast/ast.mochi"
-import { patSpan } from "../ast/spans.mochi"
+import { patSpan, placeSpan } from "../ast/spans.mochi"
 import * as Env from "./infer-ctx.mochi"
 import { fitsPatternAt, unifyAt } from "./infer-ctx.mochi"
 import { typeErr } from "./infer-err.mochi"
@@ -179,8 +179,11 @@ let inferPatCtor = (ctx: Env.Ctx, ctor, sc, args, want: Option<Types.Ty>, st: Ty
 let inferPatCtorArgs = (ctx: Env.Ctx, ctor, curT, args, want: Option<Types.Ty>, st: Types.St, bindings, sp) => switch args {
   | [] => Ok((curT, bindings, st))
   | [argPat, ...rest] => switch resolve(curT, st) {
-      | TyFn(fromT, toT) => let part = want
-          |> Option.flatMap(_ => wantOfArg(curT, want, st)) in
+      | TyFn(fromT, toT) => let part = switch want {
+          | Some(_) => wantOfArg(curT, want, st)
+          // The declared type of a part can hold a union that the value's type does not show.
+          | None => isLoose(zonk(fromT, st)) ? Some(fromT) : None
+        } in
         let? (subT, subBindings, st1) = ctx->inferPat(argPat, part, st) in
         let? st2 = ctx->inPlaceAt(fromT, subT, st1, patSpan(argPat)) in
           ctx->inferPatCtorArgs(
@@ -254,6 +257,20 @@ let inferSeqPat = (ctx: Env.Ctx, con, elems, restPat, want: Option<Types.Ty>, st
           Ok((seqT, mergeBindingMaps(bindings, subBindings), st4))
     }
 
+// A pattern with parts can match one member of a union only, so codegen has to know the
+// other members (ADR 0333).
+let recordPlace = (p, want: Option<Types.Ty>, st: Types.St) => switch want {
+  | None => st
+  | Some(place) => switch p {
+      | Ast.PCtor(_, _, _, sp) => recordAt(placeSpan(sp), place, st)
+      | Ast.PRecord(_, sp) => recordAt(placeSpan(sp), place, st)
+      | Ast.PTuple(_, sp) => recordAt(placeSpan(sp), place, st)
+      | Ast.PArr(_, _, sp) => recordAt(placeSpan(sp), place, st)
+      | Ast.PUnit(sp) => recordAt(placeSpan(sp), place, st)
+      | _ => st
+    }
+}
+
 /// The type of `p`, the names it binds and the state. Records every pattern node's
 /// span and type, so a pattern-bound param can be annotated by span.
 export let inferPat = (ctx: Env.Ctx, p, want: Option<Types.Ty>, st: Types.St) =>
@@ -270,7 +287,7 @@ export let inferPat = (ctx: Env.Ctx, p, want: Option<Types.Ty>, st: Types.St) =>
             None,
             st1
           )
-        | _ => recordAt(patSpan(p), t, st1)
+        | _ => recordAt(patSpan(p), t, recordPlace(p, want, st1))
       }
     ))
 

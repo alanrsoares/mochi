@@ -59,6 +59,7 @@ import * as Types from "../infer/types";
 import { takeArrows, TyCon, TyFn } from "../infer/types";
 import {
   isTsPrimTy,
+  placesOf,
   jsGenOpts,
   primOperandAt,
   isBoolTy,
@@ -786,6 +787,7 @@ export const tsGenOpts: <A, B, C>(
       primOperand: primOperandAt(isTsPrimTy, typed.types),
       boolOperand: primOperandAt(isBoolTy, typed.types),
       recordOperand: recordOperandAt(isTsPrimTy, typed.types),
+      places: placesOf(typed.types),
       moduleExt: "",
       docs: docs,
     };

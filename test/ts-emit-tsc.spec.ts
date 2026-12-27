@@ -159,6 +159,18 @@ let named = (s: string, n: number) => ()
 export let a = () => { each((s, n) => ()); each(named); [each] |> map(f => f(named)) }
 export let b = (bus: { id: number }) => bus->on((s, n) => ())
 export let c = pick((x, y) => x - y, [2, 1])`,
+  // ADR 0333: a pattern tests the member of a union, and `tsc` narrows with that test.
+  unionMembers: `
+type V = | C(number) | D
+export let unit = (x: V | ()) => switch x { | C(n) => n | D => 0 | _ => 9 }
+export let value = (x: V | number) => switch x { | C(1) => 1 | 0 => 2 | _ => 9 }
+export let list = (x: V | [number]) => switch x { | C(n) => n | [a, b] => a + b | _ => 9 }
+export let record = (x: V | { k: number }) => switch x { | C(n) => n | { k: 1 } => 3 | _ => 9 }
+export let tuple = (x: string | (number, number)) => switch x { | (1, b) => b | _ => 9 }
+export let nested = (x: Option<V | number>) => switch x { | Some(C(n)) => n | Some(0) => 7 | _ => 9 }
+export let named = (x: Option<number | string>) => switch x { | Some(1 as a) => a + 1 | _ => 0 }
+export let variant = (x: Option<V>) => switch x { | Some(C(n) as v) => (n, v) | _ => (0, D) }
+export let looped = (xs: [V | ()]) => xs |> Array.reduce((acc, x) => switch x { | C(n) => acc + n | _ => acc }, 0)`,
   // ADR 0301: the type of a pattern, and a record pattern in a local `let`.
   patternTypes: `
 type P = { x: number, y: number }

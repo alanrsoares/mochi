@@ -156,7 +156,7 @@ import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { foldsNative } from "./loops";
-import { allOf, patSlot, someOf, splitOrArms } from "./pattern";
+import { allOf, patSlot, readsUnion, someOf, splitOrArms } from "./pattern";
 import { hook1 } from "./gen-ctx";
 /**
  * A 0-field ctor reference (`None`), per this program's ctor-key table.
@@ -1723,7 +1723,11 @@ export const TfIf = (_0: MatchArm[]): TailForm => ({ _tag: "TfIf", _0 });
 const tailForm$ = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): Option<TailForm> => {
   const optional: boolean = ((_v) =>
     _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(scrutinee);
-  if (!optional && functionMatchArms(arms, _Set_fromArray([] as string[]))) {
+  if (
+    !optional &&
+    !someOf((a: MatchArm) => readsUnion(ctx.keys, a.pattern), arms) &&
+    functionMatchArms(arms, _Set_fromArray([] as string[]))
+  ) {
     return Some(TfSwitch(arms)) as Option<TailForm>;
   } else {
     const $match = matchForm$(ctx, scrutinee, arms);

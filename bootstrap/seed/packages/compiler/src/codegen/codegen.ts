@@ -426,7 +426,13 @@ const emitted = (
   const ctx1: GCtx = withRawTwins(
     {
       ...named,
-      keys: _Map_set(arrTempKey, [tempName(named, "$arr")], named.keys),
+      keys: reduce(
+        _curry(2, (m: Map<string, string[]>, [key, kinds]: [string, string[]]) =>
+          _Map_set(key, kinds, m),
+        ),
+        _Map_set(arrTempKey, [tempName(named, "$arr")], named.keys),
+        opts.places,
+      ),
       helperDefs: useRuntime && !opts.preserveInfix ? jsDefs : new Map<string, string>(),
     },
     named.localBinders,

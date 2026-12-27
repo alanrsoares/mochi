@@ -18,6 +18,7 @@ import * as Types from "../infer/types.mochi"
 import { takeArrows, TyCon, TyFn } from "../infer/types.mochi"
 import {
   isTsPrimTy,
+  placesOf,
   jsGenOpts,
   primOperandAt,
   isBoolTy,
@@ -394,6 +395,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
       primOperand: primOperandAt(isTsPrimTy, typed.types),
       boolOperand: primOperandAt(isBoolTy, typed.types),
       recordOperand: recordOperandAt(isTsPrimTy, typed.types),
+      places: placesOf(typed.types),
       moduleExt: "",
       docs
     }

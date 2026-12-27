@@ -3,7 +3,9 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { placeKey } from "./pattern.mochi"
 import {
+  isUnit,
   RowEmpty,
   RowExtend,
   RowVar,
@@ -98,6 +100,7 @@ export type GenOpts = {
   boolOperand: Option<Ast.Expr -> bool>,
   recordOperand: Option<Ast.Expr -> Option<[EqField]>>,
   nativeKeys: Option<Ast.Expr -> Option<string>>,
+  places: [(string, [string])],
   fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   docs: bool
@@ -129,6 +132,7 @@ export let jsGenOpts : GenOpts = {
   recordOperand: None,
   nativeKeys: None,
   fnResult: None,
+  places: [],
   moduleExt: ".js",
   docs: true
 }
@@ -259,6 +263,37 @@ let fnResultAt = types =>
     |> Set.fromArray in
     Some(sp => Set.has(spanKey(sp), keys))
 
+let rowLabels = row => switch row {
+  | RowExtend(name, _, optional, rest) => [
+      "${name}${optional ? "?" : ""}",
+      ...rowLabels(rest)
+    ]
+  | _ => []
+}
+
+// What a value of type `t` is on JS, for the test that a pattern needs.
+let kindOf = t => switch t {
+  | _ when isUnit(t) => "unit"
+  | TyCon("Array", _) => "array"
+  | TyCon("tuple", elems) => "tuple ${show(Array.length(elems))}"
+  | TyRecord(row) => "record ${Str.join(" ", rowLabels(row))} "
+  | TyCon(_, _) => isPrimTy(t) ? "value" : "object"
+  | _ => "value"
+}
+
+/// The members of the union that each pattern reads (ADR 0333), by `placeKey`.
+export let placesOf = types =>
+  types
+    |> Array.flatMap(r => switch r.ty {
+      | TyOneOf(members) when r.span.end < 0 => [
+          (
+            placeKey({ start: r.span.start, end: -1 - r.span.end }),
+            members |> map(kindOf)
+          )
+        ]
+      | _ => []
+    })
+
 /// The JS backend's options, with `==` on proven strings, numbers, bools and
 /// closed records lowered from the module's inferred `types` (ADR 0171, 0252).
 export let typedJsGenOpts = types =>
@@ -268,5 +303,6 @@ export let typedJsGenOpts = types =>
     boolOperand: primOperandAt(isBoolTy, types),
     recordOperand: recordOperandAt(isPrimTy, types),
     nativeKeys: nativeKeysAt(types),
-    fnResult: fnResultAt(types)
+    fnResult: fnResultAt(types),
+    places: placesOf(types)
   }

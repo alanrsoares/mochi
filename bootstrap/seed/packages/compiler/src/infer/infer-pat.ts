@@ -20,8 +20,8 @@ import {
   _Map_getOr,
   _Map_keys,
   _Map_set,
-  _Option_flatMap,
   _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
@@ -35,7 +35,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patSpan } from "../ast/spans";
+import { patSpan, placeSpan } from "../ast/spans";
 import * as Env from "./infer-ctx";
 import { fitsPatternAt, unifyAt } from "./infer-ctx";
 import { typeErr } from "./infer-err";
@@ -344,7 +344,11 @@ const inferPatCtorArgs = (
     switch ($match$._tag) {
       case "TyFn": {
         const { from: fromT, to: toT } = $match$;
-        const part: Option<Ty> = _Option_flatMap((_: Ty) => wantOfArg(curT, want, st), want);
+        const part: Option<Ty> = _Option_match(
+          want,
+          () => (isLoose(zonk(fromT, st)) ? (Some(fromT) as Option<Ty>) : (None as Option<Ty>)),
+          () => wantOfArg(curT, want, st),
+        );
         return _Result_flatMap(
           ([subT, subBindings, st1]) =>
             _Result_flatMap(
@@ -489,6 +493,46 @@ const inferSeqPat = (
     inferSeqPatElems(ctx, elem, elems, st1),
   );
 };
+const recordPlace = (p: Pattern, want: Option<Ty>, st: St): St => {
+  const $match = want;
+  switch ($match._tag) {
+    case "None": {
+      return st;
+    }
+    case "Some": {
+      const { value: place } = $match;
+      const $match$ = p;
+      switch ($match$._tag) {
+        case "PCtor": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PRecord": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PTuple": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PArr": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PUnit": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        default: {
+          return st;
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const inferPat$ = (
   ctx: Ctx,
   p: Pattern,
@@ -505,7 +549,7 @@ const inferPat$ = (
             _v._tag === "PBind"
               ? (({ name, span: sp }) =>
                   recordBinder(sp, t, "parameter", name, None as Option<string>, st1))(_v)
-              : recordAt(patSpan(p), t, st1))(p),
+              : recordAt(patSpan(p), t, recordPlace(p, want, st1)))(p),
         ),
       ) as Result<[Ty, Map<string, Ty>, St], IErr>,
     inferPatRaw(ctx, p, want, st),

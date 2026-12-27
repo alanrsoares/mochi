@@ -284,3 +284,8 @@ const synSpan$ = (sp: Span, k: number): Span => ({ start: sp.start, end: sp.star
  * span that holds `sp` holds it.
  */
 export const synSpan: _Curry<[sp: Span, k: number], Span> = _curry(2, synSpan$);
+/**
+ * The span under which inference keeps the type of the place that a pattern reads. The
+ * pattern itself has the type of what it matches. No source node has this span.
+ */
+export const placeSpan: (sp: Span) => Span = (sp: Span) => ({ start: sp.start, end: -1 - sp.end });
