@@ -2573,13 +2573,21 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       51,
     ],
     // The write would go to a copy, and the program would not see it.
-
     [
       'type R = { v: number, w?: number }\nextern put : R -> number -> () = set "v"\nexport let f = () => { let r = { v: 4 }; put(r, 5); r.v }',
-      "extern 'put' that sets a field of a record with another type",
+      "extern 'put' that gets or sets a record field through a copy, because the types differ",
       117,
     ],
-
+    [
+      'type I = { n: number, w?: number }\ntype R = { i: I }\nextern inner : R -> I = get "i"\nextern put : I -> number -> () = set "n"\nexport let f = () => { let r = { i: { n: 1 } }; put(inner(r), 5); r.i.n }',
+      "extern 'inner' that gets or sets a record field through a copy, because the types differ",
+      178,
+    ],
+    [
+      'type I = { n: number, w?: number }\ntype R = { i: I }\nextern put : R -> I -> () = set "i"\nexport let f = () => { let i = { n: 1 }; let r: R = { i: { n: 0 } }; put(r, i); i.n }',
+      "extern 'put' that gets or sets a record field through a copy, because the types differ",
+      158,
+    ],
     // On the JS backend this prints as the variant `Q`.
     ['export let f = () => show({ _tag: "Q" })', "show of this type", 21],
     // The name has a narrower type than the value, so its struct is another one (ADR 0332).
