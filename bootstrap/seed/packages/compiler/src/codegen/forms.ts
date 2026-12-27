@@ -1490,8 +1490,8 @@ const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<s
 };
 const builtinPair: <A, C, E, F>(
   ctx: GCtx,
-  left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-  right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+  left: { pattern: Pattern; guard: Option<A>; body: Expr } & E,
+  right: { pattern: Pattern; guard: Option<C>; body: Expr } & F,
   helper: string,
   leftCtor: string,
   rightCtor: string,
@@ -1500,14 +1500,16 @@ const builtinPair: <A, C, E, F>(
   7,
   <A, C, E, F>(
     ctx: GCtx,
-    left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-    right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+    left: { pattern: Pattern; guard: Option<A>; body: Expr } & E,
+    right: { pattern: Pattern; guard: Option<C>; body: Expr } & F,
     helper: string,
     leftCtor: string,
     rightCtor: string,
     leftArity: number,
   ) => {
     if (
+      readsUnion(ctx.keys, left.pattern) ||
+      readsUnion(ctx.keys, right.pattern) ||
       _Option_isSome(left.guard) ||
       _Option_isSome(right.guard) ||
       _Map_has(leftCtor, ctx.customCtorKeys) ||
@@ -1539,14 +1541,14 @@ const builtinPair: <A, C, E, F>(
 );
 const builtinMatchPair: <A, C, E, F>(
   ctx: GCtx,
-  left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-  right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+  left: { pattern: Pattern; guard: Option<A>; body: Expr } & E,
+  right: { pattern: Pattern; guard: Option<C>; body: Expr } & F,
 ) => Option<BuiltinMatchPlan> = _curry(
   3,
   <A, C, E, F>(
     ctx: GCtx,
-    left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-    right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+    left: { pattern: Pattern; guard: Option<A>; body: Expr } & E,
+    right: { pattern: Pattern; guard: Option<C>; body: Expr } & F,
   ) => {
     const $match = _tuple(_Map_get("Err", ctx.keys), _Map_get("Ok", ctx.keys));
     if (
@@ -1576,14 +1578,14 @@ const builtinMatchPair: <A, C, E, F>(
 );
 const builtinOptionPair: <A, C, E, F>(
   ctx: GCtx,
-  left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-  right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+  left: { pattern: Pattern; guard: Option<A>; body: Expr } & E,
+  right: { pattern: Pattern; guard: Option<C>; body: Expr } & F,
 ) => Option<BuiltinMatchPlan> = _curry(
   3,
   <A, C, E, F>(
     ctx: GCtx,
-    left: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-    right: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+    left: { pattern: Pattern; guard: Option<A>; body: Expr } & E,
+    right: { pattern: Pattern; guard: Option<C>; body: Expr } & F,
   ) => {
     const $match = _tuple(_Map_get("None", ctx.keys), _Map_get("Some", ctx.keys));
     if (
@@ -1600,10 +1602,10 @@ const builtinOptionPair: <A, C, E, F>(
 );
 const builtinMatchPlan: <A, C>(
   ctx: GCtx,
-  arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+  arms: ({ pattern: Pattern; guard: Option<A>; body: Expr } & C)[],
 ) => Option<BuiltinMatchPlan> = _curry(
   2,
-  <A, C>(ctx: GCtx, arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[]) => {
+  <A, C>(ctx: GCtx, arms: ({ pattern: Pattern; guard: Option<A>; body: Expr } & C)[]) => {
     const $match = arms;
     if ($match.length === 2) {
       const [left, right] = $match;

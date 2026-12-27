@@ -746,8 +746,13 @@ let builtinPayload = (pattern, ctor, arity) => switch pattern {
   | _ => None
 }
 
+// A union has no one `Option<A>` or `Result<A, E>` that the helper can take in TypeScript.
 let builtinPair = (ctx: Gen.GCtx, left, right, helper, leftCtor, rightCtor, leftArity) =>
-  Option.isSome(
+  ctx.keys->readsUnion(
+    left.pattern
+  ) || ctx.keys->readsUnion(
+    right.pattern
+  ) || Option.isSome(
     left.guard
   ) || Option.isSome(
     right.guard
