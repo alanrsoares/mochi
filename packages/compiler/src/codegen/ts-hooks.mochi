@@ -293,16 +293,15 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             "${alias}.${name}",
             nsArity
           )
-        // A type of another module can have the name of a type here.
-        | _ when isImported(fn) => 0
-        | Ast.ERef(name, _) when Set.has(name, locals) || Set.has(name, plain) => typed()
+        | Ast.ERef(name, _) when !isImported(fn) && (Set.has(name, locals) || Set.has(name, plain)) => typed()
         | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
             name,
             env
           )
             |> Option.mapOr(0, sc => arrows(sc.ty))
         | Ast.ERef(_, _) => 0
-        | _ => typed()
+        // A type of another module can have the name of a type here.
+        | _ => isImported(fn) ? 0 : typed()
       } in
   let wantedAt = Map.fromEntries(
     stmts
