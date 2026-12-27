@@ -1,6 +1,7 @@
 // packages/compiler/src/wasm/show.mochi — `show` on a struct type, one function per type (ADR 0226).
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { bindAll, scopedChildren } from "../ast/names.mochi"
 import { children } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Code from "./code.mochi"
@@ -53,28 +54,33 @@ import {
 
 // The type of each value that a `show` in `e` takes, from the span table, with its place.
 // `mono.mochi` renames a `show` on a mixed union, also one that is no call.
-let shownIn = (e, tys: Map<number, Types.Ty>) => switch e {
-  | Ast.ERef(f, sp) when helperStem(f) == "__wasm_show_host" => switch Map.get(spanKey(sp), tys) {
-      | Some(Types.TyFn(t, _)) => [(t, sp)]
-      | _ => []
+// A parameter can have the name `show`: `bound` has the names of the locals.
+let shownIn = (e, tys: Map<number, Types.Ty>, bound: Set<string>) =>
+  let inside = scopedChildren(e)
+    |> Array.flatMap(c => shownIn(c.expr, tys, bindAll(c.names, bound))) in
+    switch e {
+      | Ast.ERef(f, sp) when helperStem(f) == "__wasm_show_host" => switch Map.get(spanKey(sp), tys) {
+          | Some(Types.TyFn(t, _)) => [(t, sp)]
+          | _ => []
+        }
+      | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" && !Set.has(f, bound) => (Map.get(
+          spanKey(exprSpan(a)),
+          tys
+        )
+          |> Option.mapOr([], t => [(t, exprSpan(a))]))
+          ++ inside
+      | Ast.EPipe(left, right, fast, sp) => shownIn(
+          pipeCall(left, right, fast, sp),
+          tys,
+          bound
+        )
+      | _ => inside
     }
-  | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
-      spanKey(exprSpan(a)),
-      tys
-    )
-      |> Option.mapOr([], t => [(t, exprSpan(a))]))
-      ++ shownIn(a, tys)
-  | Ast.EPipe(left, right, fast, sp) => shownIn(
-      pipeCall(left, right, fast, sp),
-      tys
-    )
-  | _ => Array.flatMap(c => shownIn(c, tys), children(e))
-}
 
 let shownTys = items =>
   items
     |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => shownIn(value, it.tys)
+      | Ast.SLet(_, _, _, value, _, _, _) => shownIn(value, it.tys, Set.empty)
       | _ => []
     })
 
@@ -91,15 +97,32 @@ let showRoot = (t, all) => switch repOf(t, all.bases) {
   | _ => []
 }
 
-// The struct types that the members of the mixed unions in `t` reach. The
-// runtime's `show` prints these as JS values.
+// The struct types that the members of the mixed unions in `t` reach, also of the unions
+// in the payload of a variant. The runtime's `show` prints these as JS values.
 let unionReach = (t, all) =>
-  mixedMembers(t)
-    |> Array.flatMap(m => switch repOf(m, all.bases) {
-      | Some(RRef(i)) => eqReach(all, i)
-      | _ => []
-    })
-    |> Array.dedupe
+  let reach = ty => switch repOf(ty, all.bases) {
+    | Some(RRef(i)) => eqReach(all, i)
+    | _ => []
+  } in
+    loop (todo = [t], seen = [], found = []) {
+      switch todo {
+        | [] => found
+        | [ty, ...rest] => let members = Array.flatMap(
+            reach,
+            mixedMembers(ty)
+          ) in
+          let fresh = reach(ty) ++ members
+            |> Array.dedupe
+            |> Array.filter(i => !Array.contains(i, seen)) in
+            recur(
+              rest
+                ++ (fresh
+                  |> Array.flatMap(i => Map.getOr([], i, all.payloadAt))),
+              seen ++ fresh,
+              Array.dedupe(found ++ members)
+            )
+      }
+    }
 
 // Whether each record in a mixed union in `t` can keep its build order as a JS object.
 let jsOrdered = (t, all) =>
@@ -109,8 +132,7 @@ let jsOrdered = (t, all) =>
 let inJsOrder = (all, i) => switch eqShape(all, i) {
   | EqRecord(r) when !isTupleRec(r) && Array.length(r.labels) > 1 => Array.length(
       r.labels
-    ) <= maxOrd && !(Map.get(i, all.names)
-      |> Option.mapOr(false, Str.contains("?:")))
+    ) <= maxOrd && r.opts == []
   | _ => true
 }
 
@@ -133,6 +155,12 @@ export let orderErrs = (items, all) =>
           sp
         ))
 
+// Whether JS prints the record as a variant: its `_tag` is a string.
+let hasTag = (r: Code.WasmRec) =>
+  indexed(r.labels)
+    |> Array.some(((j, l)) =>
+      l == "_tag" && Array.get(j, r.fields) == Some(RStr))
+
 let showable = (all, i) =>
   let shape = eqShape(all, i) in
     shape != EqOpaque && !maybeDict(
@@ -147,9 +175,8 @@ let showable = (all, i) =>
           r
         ) || r.labels == [] || (Array.length(
           r.labels
-        ) <= maxOrd && !Array.contains(
-          "_tag",
-          r.labels
+        ) <= maxOrd && !hasTag(
+          r
         ) && (Array.length(
           r.labels
         ) == 1 || (r.labels
@@ -196,10 +223,10 @@ export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
     |> Array.flatMap(k =>
       Map.get(k, tys.recs) |> Option.mapOr([], r => [(k, r)])) in
   let sameKey = (r: Code.WasmRec) => Str.join("\n", r.labels) in
-  let plain = (k, r: Code.WasmRec) =>
+  let plain = (r: Code.WasmRec) =>
     Array.length(
       r.labels
-    ) > 1 && !isTupleRec(r) && !isColl(r) && !Str.contains("?:", k) in
+    ) > 1 && !isTupleRec(r) && !isColl(r) && r.opts == [] in
   let keyOf = Map.fromEntries(
     recs |> map(kr => let (_, r) = kr in (r.idx, sameKey(r)))
   ) in
@@ -210,8 +237,8 @@ export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
     Set.fromArray(
       recs
         |> Array.flatMap(kr =>
-          let (k, r) = kr in
-            plain(k, r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
+          let (_, r) = kr in
+            plain(r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
     ),
     pairs
   ) in
@@ -220,7 +247,7 @@ export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
       : let marked = recs
         |> map(kr =>
           let (k, r) = kr in
-            (k, { ...r, ord: plain(k, r) && Set.has(sameKey(r), wanted) })) in
+            (k, { ...r, ord: plain(r) && Set.has(sameKey(r), wanted) })) in
       let idxs = Set.fromArray(
         marked |> Array.flatMap(kr => let (_, r) = kr in r.ord ? [r.idx] : [])
       ) in

@@ -38,7 +38,8 @@ the same values, and a template literal makes a hole a string.
    in a union become a JS `Set` and `Map`. Before, they stayed wasm structs, in which the
    runtime sees no fields: `==` was true for each two of them, and `show` was `{}`. A
    `List`, a `Task`, and a `Map` with string keys in a program that names `Dict` have no
-   converter, so they are a diagnostic. A record in a union that the program shows keeps
+   converter, so they are a diagnostic. So is a function that takes one of these, a `Set`
+   or a `Map`, because no code makes these from a JS value. A record in a union that the program shows keeps
    its build order ([ADR 0239](0239-wasm-show-records-in-build-order.md)); with an optional
    field beside another field, or with more than 13 fields, that `show` is a diagnostic.
 
@@ -46,6 +47,9 @@ the same values, and a template literal makes a hole a string.
 
 - `==`, `compare`, `show` and interpolation on a mixed union agree with the
   JS backend, also when a member is a record, a variant or an array.
+- Each value that enters a union becomes a new JS object. So `f(m) == f(m)` is false when
+  `m` holds a `NaN`, because `NaN != NaN` and the two objects are not the same one. On JS
+  it is true.
 - `show` on a function in a union is the text of the host's wrapper (ADR 0296). On JS it is
   the text of the function.
 - An `extern type` value uses the same imports

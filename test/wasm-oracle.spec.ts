@@ -588,6 +588,12 @@ let out = ${value}`,
     "a record in build order": `h({ b: 1, a: "x" })`,
     "a record in a set, passed to map": `[k(#{ { b: 1, a: "x" } })] |> map(show)`,
     "a record with one optional field": "let v : { b?: number } = { b: 1 } in o(v)",
+    "a record in the payload of a variant": `(show(Node({ b: 1, a: "x" })), show([Some(Node("s"))]))`,
+    "a parameter with the name show":
+      "let v : { a: number, b?: number } = { a: 1, b: 2 } in w(x => 3, v)",
+    "an optional field in an inner record":
+      "let v : { q?: number } = { q: 1 } in p({ b: v, a: 2 })",
+    "a number with the label _tag": "show({ _tag: 1 })",
   }).map(([label, value]) =>
     inline(
       `a collection in a union (ADR 0217): ${label}`,
@@ -604,6 +610,9 @@ let g = (x: Set<number> | string) => x
 let h = (x: { b: number, a: string } | string) => show(x)
 let k = (x: Set<{ b: number, a: string }> | string) => x
 let o = (x: { b?: number } | string) => show(x)
+type T = | Node({ b: number, a: string } | string)
+let w = (show, v: { a: number, b?: number } | string) => show(v)
+let p = (x: { b: { q?: number }, a: number } | string) => show(x)
 let out = ${value}`,
     ),
   ),

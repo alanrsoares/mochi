@@ -1,5 +1,6 @@
 import type { Expr, Stmt } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
+import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
 import type { WasmEqShape } from "./compare";
@@ -8,6 +9,7 @@ import type { WasmBnd } from "./boundary";
 import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
+  Some,
   _Array_contains,
   _Array_dedupe,
   _Array_every,
@@ -31,9 +33,12 @@ import {
   _Str_join,
   _Str_toNumber,
   _curry,
+  _done,
+  _recur,
   _tuple,
   concat,
   eq,
+  filter,
   length,
   map,
   reduce,
@@ -42,6 +47,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";
+import { bindAll, scopedChildren } from "../ast/names";
 import { children } from "../ast/walk";
 import * as Types from "../infer/types";
 import * as Code from "./code";
@@ -66,10 +72,11 @@ import {
   tee,
   set,
   entry,
+  unsupportedAt,
 } from "./code";
-import { isTupleRec, repOf, isColl } from "./keys";
+import { isTupleRec, repOf, isColl, mixedMembers } from "./keys";
 import { structFn } from "./layout";
-import { rootCall, maxOrd, ordGet, pipeCall } from "./context";
+import { rootCall, maxOrd, ordGet, pipeCall, helperStem } from "./context";
 import {
   EqRecord,
   EqArray,
@@ -83,72 +90,310 @@ import {
   eqReach,
   maybeDict,
 } from "./compare";
-import { hostCall, keyConst, fnCall, eachIndex } from "./boundary";
-const showRoots: <A>(
-  e: Expr,
-  tys: Map<number, Ty>,
+import { hostCall, keyConst, fnCall, eachIndex, collStart } from "./boundary";
+const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt][] => {
+  const inside: [Ty, SpanAt][] = _Array_flatMap(
+    (c: { expr: Expr; names: string[] }) => shownIn(c.expr, tys, bindAll(c.names, bound)),
+    scopedChildren(e),
+  );
+  const $match = e;
+  if ($match._tag === "ERef") {
+    const { name: f, span: sp } = $match;
+    if (helperStem(f) === "__wasm_show_host") {
+      const $match$ = _Map_get(spanKey(sp), tys);
+      if ($match$._tag === "Some" && $match$.value._tag === "TyFn") {
+        const {
+          value: { from: t },
+        } = $match$ as Extract<Option<Ty>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>;
+        };
+        return [_tuple(t, sp)];
+      }
+      return [] as [Ty, SpanAt][];
+    }
+  }
+  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 1) {
+    const {
+      fn: { name: f },
+      args: [a],
+    } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    };
+    if ((f === "show" || f === "prelude:show") && !_Set_has(f, bound)) {
+      return concat(
+        _Option_mapOr(
+          [] as [Ty, SpanAt][],
+          (t: Ty) => [_tuple(t, exprSpan(a))],
+          _Map_get(spanKey(exprSpan(a)), tys),
+        ),
+        inside,
+      );
+    }
+  }
+  if ($match._tag === "EPipe") {
+    const { left, right, fast, span: sp } = $match;
+    return shownIn(pipeCall(left, right, fast, sp), tys, bound);
+  }
+  return inside;
+};
+const shownTys: <A>(items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[]) => [Ty, SpanAt][] = <A>(
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
+) =>
+  _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
+    const $match = it.stmt;
+    switch ($match._tag) {
+      case "SLet": {
+        const { value } = $match;
+        return shownIn(value, it.tys, new Set<string>());
+      }
+      default: {
+        return [] as [Ty, SpanAt][];
+      }
+    }
+  }, items);
+const showRoot: <A>(
+  t: Ty,
   all: {
+    bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
     dicts: boolean;
-    bases: Map<string, number>;
+    payloadAt: Map<number, Ty[]>;
   } & A,
 ) => number[] = _curry(
-  3,
+  2,
   <A>(
-    e: Expr,
-    tys: Map<number, Ty>,
+    t: Ty,
     all: {
+      bases: Map<string, number>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
       dicts: boolean;
-      bases: Map<string, number>;
+      payloadAt: Map<number, Ty[]>;
     } & A,
   ) => {
-    const $match = e;
-    if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 1) {
+    const $match = repOf(t, all.bases);
+    if ($match._tag === "Some" && $match.value._tag === "RRef") {
       const {
-        fn: { name: f },
-        args: [a],
-      } = $match as Extract<Expr, { _tag: "ECall" }> & {
-        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+        value: { base: i },
+      } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+        value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
       };
-      if (f === "show" || f === "prelude:show") {
-        return concat(
-          _Option_mapOr(
-            [] as number[],
-            (r: WasmRep) => {
-              const $match$ = r;
-              switch ($match$._tag) {
-                case "RRef": {
-                  const { base: i } = $match$;
-                  const reach: number[] = eqReach(all, i);
-                  return _Array_some((j: number) => !showable(all, j), reach)
-                    ? ([] as number[])
-                    : [i];
-                }
-                default: {
-                  return [] as number[];
-                }
-              }
-            },
-            _Option_flatMap((t: Ty) => repOf(t, all.bases), _Map_get(spanKey(exprSpan(a)), tys)),
-          ),
-          showRoots(a, tys, all),
-        );
-      }
+      return _Array_some((j: number) => !showable(all, j), eqReach(all, i)) || !jsOrdered(t, all)
+        ? ([] as number[])
+        : [i];
     }
-    if ($match._tag === "EPipe") {
-      const { left, right, fast, span: sp } = $match;
-      return showRoots(pipeCall(left, right, fast, sp), tys, all);
-    }
-    return _Array_flatMap((c: Expr) => showRoots(c, tys, all), children(e));
+    return [] as number[];
   },
 );
+const unionReach: <A>(
+  t: Ty,
+  all: {
+    bases: Map<string, number>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    payloadAt: Map<number, Ty[]>;
+  } & A,
+) => number[] = _curry(
+  2,
+  <A>(
+    t: Ty,
+    all: {
+      bases: Map<string, number>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      payloadAt: Map<number, Ty[]>;
+    } & A,
+  ) => {
+    const reach: (a: Ty) => number[] = (ty: Ty) => {
+      const $match = repOf(ty, all.bases);
+      if ($match._tag === "Some" && $match.value._tag === "RRef") {
+        const {
+          value: { base: i },
+        } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
+        };
+        return eqReach(all, i);
+      }
+      return [] as number[];
+    };
+    let $todo: Ty[] = [t];
+    let $seen: number[] = [] as number[];
+    let $found: number[] = [] as number[];
+    while (true) {
+      const todo = $todo,
+        seen = $seen,
+        found = $found;
+      const _step = ((_v) =>
+        _v.length === 0
+          ? _done(found)
+          : _v.length >= 1
+            ? (([ty, ...rest]) =>
+                ((members: number[]) =>
+                  ((fresh: number[]) =>
+                    _recur(
+                      concat(
+                        rest,
+                        _Array_flatMap(
+                          (i: number) => _Map_getOr([] as Ty[], i, all.payloadAt),
+                          fresh,
+                        ),
+                      ),
+                      concat(seen, fresh),
+                      _Array_dedupe(concat(found, members)),
+                    ))(
+                    filter(
+                      (i: number) => !_Array_contains(i, seen),
+                      _Array_dedupe(concat(reach(ty), members)),
+                    ),
+                  ))(_Array_flatMap(reach, mixedMembers(ty))))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(todo);
+      if (_step._tag === "recur") {
+        [$todo, $seen, $found] = _step.args;
+        continue;
+      }
+      return _step.value;
+    }
+  },
+);
+const jsOrdered: <A>(
+  t: Ty,
+  all: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    bases: Map<string, number>;
+    payloadAt: Map<number, Ty[]>;
+  } & A,
+) => boolean = _curry(
+  2,
+  <A>(
+    t: Ty,
+    all: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      bases: Map<string, number>;
+      payloadAt: Map<number, Ty[]>;
+    } & A,
+  ) => _Array_every((i: number) => inJsOrder(all, i), unionReach(t, all)),
+);
+const inJsOrder: <A>(
+  all: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
+  i: number,
+) => boolean = _curry(
+  2,
+  <A>(
+    all: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
+    i: number,
+  ) => {
+    const $match = eqShape(all, i);
+    if ($match._tag === "EqRecord") {
+      const { r } = $match;
+      if (!isTupleRec(r) && length(r.labels) > 1) {
+        return length(r.labels) <= maxOrd && eq(r.opts, [] as string[]);
+      }
+    }
+    return true;
+  },
+);
+/**
+ * The struct types in the mixed unions that the program shows: a record of
+ * these becomes a JS object with its fields in build order.
+ */
+export const orderTypes: <A, B>(
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
+  all: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    bases: Map<string, number>;
+    payloadAt: Map<number, Ty[]>;
+  } & B,
+) => number[] = _curry(
+  2,
+  <A, B>(
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
+    all: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      bases: Map<string, number>;
+      payloadAt: Map<number, Ty[]>;
+    } & B,
+  ) =>
+    filter(
+      (i: number) => inJsOrder(all, i),
+      _Array_dedupe(_Array_flatMap(([t, ,]: [Ty, SpanAt]) => unionReach(t, all), shownTys(items))),
+    ),
+);
+/**
+ * A diagnostic for each `show` of a union with a record whose build order is not known.
+ */
+export const orderErrs: <A, B>(
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
+  all: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    bases: Map<string, number>;
+    payloadAt: Map<number, Ty[]>;
+  } & B,
+) => HookErr[] = _curry(
+  2,
+  <A, B>(
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
+    all: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      bases: Map<string, number>;
+      payloadAt: Map<number, Ty[]>;
+    } & B,
+  ) =>
+    _Array_flatMap(
+      ([t, sp]: [Ty, SpanAt]) =>
+        jsOrdered(t, all)
+          ? ([] as HookErr[])
+          : unsupportedAt(
+              `show of a union with a record that has an optional field or more than ${show(maxOrd)} fields`,
+              sp,
+            ),
+      shownTys(items),
+    ),
+);
+const hasTag: (r: WasmRec) => boolean = (r: WasmRec) =>
+  _Array_some(
+    ([j, l]: [number, string]) =>
+      l === "_tag" && eq(_Array_get(j, r.fields), Some(RStr as WasmRep) as Option<WasmRep>),
+    indexed(r.labels),
+  );
 const showable: <A>(
   all: {
     arrs: Map<number, WasmArr>;
@@ -179,12 +424,11 @@ const showable: <A>(
         _v._tag === "EqRecord"
           ? (({ r }) =>
               isTupleRec(r) ||
-              length(r.labels) < 2 ||
+              eq(r.labels, [] as string[]) ||
               (length(r.labels) <= maxOrd &&
-                _Array_every(
-                  (l: string) => l !== "_tag" && _Option_isNone(_Str_toNumber(l)),
-                  r.labels,
-                )))(_v)
+                !hasTag(r) &&
+                (length(r.labels) === 1 ||
+                  _Array_every((l: string) => _Option_isNone(_Str_toNumber(l)), r.labels))))(_v)
           : true)(shape)
     );
   },
@@ -288,31 +532,27 @@ const withBases = (wanted: Set<string>, pairs: [string, string][]): Set<string> 
     }
   }
 };
-export const withOrd: <A>(
-  tys: { recs: Map<string, WasmRec>; types: number[][] } & A,
+export const withOrd: <A, B>(
+  tys: { recs: Map<A, WasmRec>; types: number[][] } & B,
   shown: number[],
   grown: [number, number][],
-) => { recs: Map<string, WasmRec>; types: number[][] } & A = _curry(
+) => { recs: Map<A, WasmRec>; types: number[][] } & B = _curry(
   3,
-  <A>(
-    tys: { recs: Map<string, WasmRec>; types: number[][] } & A,
+  <A, B>(
+    tys: { recs: Map<A, WasmRec>; types: number[][] } & B,
     shown: number[],
     grown: [number, number][],
   ) => {
-    const recs: [string, WasmRec][] = _Array_flatMap(
-      (k: string) =>
-        _Option_mapOr(
-          [] as [string, WasmRec][],
-          (r: WasmRec) => [_tuple(k, r)],
-          _Map_get(k, tys.recs),
-        ),
+    const recs = _Array_flatMap(
+      (k: A) =>
+        _Option_mapOr([] as [A, WasmRec][], (r: WasmRec) => [_tuple(k, r)], _Map_get(k, tys.recs)),
       _Map_keys(tys.recs),
     );
     const sameKey: (a: WasmRec) => string = (r: WasmRec) => _Str_join("\n", r.labels);
-    const plain: (a: string, b: WasmRec) => boolean = (k: string, r: WasmRec) =>
-      length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && !_Str_contains("?:", k);
+    const plain: (a: WasmRec) => boolean = (r: WasmRec) =>
+      length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && eq(r.opts, [] as string[]);
     const keyOf: Map<number, string> = _Map_fromEntries(
-      map((kr: [string, WasmRec]) => {
+      map((kr: [A, WasmRec]) => {
         const [, r] = kr;
         return _tuple(r.idx, sameKey(r));
       }, recs),
@@ -324,9 +564,9 @@ export const withOrd: <A>(
     );
     const wanted: Set<string> = withBases(
       _Set_fromArray(
-        _Array_flatMap((kr: [string, WasmRec]) => {
-          const [k, r] = kr;
-          return plain(k, r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]);
+        _Array_flatMap((kr: [A, WasmRec]) => {
+          const [, r] = kr;
+          return plain(r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]);
         }, recs),
       ),
       pairs,
@@ -334,12 +574,12 @@ export const withOrd: <A>(
     if (_Set_size(wanted) === 0) {
       return tys;
     } else {
-      const marked: [string, WasmRec][] = map((kr: [string, WasmRec]) => {
+      const marked = map((kr: [A, WasmRec]) => {
         const [k, r] = kr;
-        return _tuple(k, { ...r, ord: plain(k, r) && _Set_has(sameKey(r), wanted) });
+        return _tuple(k, { ...r, ord: plain(r) && _Set_has(sameKey(r), wanted) });
       }, recs);
       const idxs: Set<number> = _Set_fromArray(
-        _Array_flatMap((kr: [string, WasmRec]) => {
+        _Array_flatMap((kr: [A, WasmRec]) => {
           const [, r] = kr;
           return r.ord ? [r.idx] : ([] as number[]);
         }, marked),
@@ -714,14 +954,6 @@ const showOrd = (r: WasmRec, b: WasmBnd, shows: Map<number, number>): number[] =
     cat(b, keyConst(b, " }")),
   );
 };
-const collStart = (r: WasmRec, roots: Map<number, number>): number[] =>
-  concat(
-    concat(
-      concat(concat(concat(get(0), rootCall(roots, r.idx)), tee(0)), structGet(r.idx, 1)),
-      [171],
-    ),
-    set(2),
-  );
 const showItems = (b: WasmBnd, open: string, item: number[], close: string): number[] =>
   concat(
     concat(
@@ -758,8 +990,9 @@ export const showTypes: <A, B>(
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
-    dicts: boolean;
     bases: Map<string, number>;
+    dicts: boolean;
+    payloadAt: Map<number, Ty[]>;
   } & B,
 ) => number[] = _curry(
   2,
@@ -770,27 +1003,15 @@ export const showTypes: <A, B>(
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
-      dicts: boolean;
       bases: Map<string, number>;
+      dicts: boolean;
+      payloadAt: Map<number, Ty[]>;
     } & B,
   ) =>
     _Array_dedupe(
       _Array_flatMap(
         (i: number) => eqReach(tys, i),
-        _Array_dedupe(
-          _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
-            const $match = it.stmt;
-            switch ($match._tag) {
-              case "SLet": {
-                const { value } = $match;
-                return showRoots(value, it.tys, tys);
-              }
-              default: {
-                return [] as number[];
-              }
-            }
-          }, items),
-        ),
+        _Array_dedupe(_Array_flatMap(([t, ,]: [Ty, SpanAt]) => showRoot(t, tys), shownTys(items))),
       ),
     ),
 );

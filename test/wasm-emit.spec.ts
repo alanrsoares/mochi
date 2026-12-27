@@ -2262,6 +2262,33 @@ export let f = (_: number) => switch make() { | Ok(c) => n(c) | Err(_) => -1 }`;
     expect(instance(src, { "mochi:new:app": newImports({ C }) }).f?.(0)).toBe(7);
   });
 
+  test("a field that is a getter stays when its record enters a shown union", () => {
+    const src = `extern probe : () -> { b: number, a: string } = global "mochiProbe" "make"
+let show2 = (x: { b: number, a: string } | string) => show(x)
+let keep = (x: { b: number, a: string } | string) => x
+let r = probe()
+let s = show2(r)
+export let out = () => keep(r)`;
+    class Probe {
+      get b() {
+        return 1;
+      }
+      get a() {
+        return "x";
+      }
+    }
+    Object.defineProperty(globalThis, "mochiProbe", {
+      configurable: true,
+      value: { make: () => new Probe() },
+    });
+    try {
+      const { out } = instance(src) as unknown as { readonly out: () => unknown };
+      expect(out()).toEqual({ b: 1, a: "x" });
+    } finally {
+      Reflect.deleteProperty(globalThis, "mochiProbe");
+    }
+  });
+
   test("try holds the read of a global that throws", () => {
     const src = `extern text : string -> Result<Option<string>, HostError> = try nullable global "mochiGuarded" "getItem"
 export let f = (k: string) => switch text(k) { | Ok(Some(v)) => v | Ok(None) => "none" | Err(e) => e.message }`;
@@ -2526,13 +2553,19 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     // These have no JS form that a union can hold (ADR 0218).
     [
       'export let f = (n: number) => let t : Task<number, string> | string = Task.of(n) in t == "x"',
-      "a 'List', a 'Task', or a 'Map' with string keys",
+      "a member of a union with no JS form",
       34,
     ],
     [
       'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet m : Map<string, number> | string = #{ "k": 1 }',
-      "a 'List', a 'Task', or a 'Map' with string keys",
+      "a member of a union with no JS form",
       91,
+    ],
+    // JS would give the function its argument, and a JS `Set` has no way back.
+    [
+      "let g = (s: Set<number>) => Set.size(s)\nexport let u : (Set<number> -> number) | string = g",
+      "a member of a union with no JS form",
+      90,
     ],
     [
       'let f = (x: { a: string, b?: number } | string) => show(x)\nlet v : { a: string, b?: number } = { b: 1, a: "x" }\nexport let g = () => f(v)',

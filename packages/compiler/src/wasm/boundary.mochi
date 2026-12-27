@@ -547,12 +547,21 @@ let fromJsBody = (shape, shapeOf, b: WasmBnd) => switch shape {
 let valueReach = (tys, t) => reachOf(tys, t, converts)
 
 // The same for a value that goes to JS and does not come back: a member of a mixed union.
+// JS gives a function in it an argument, so the argument must also convert back.
 let outReach = (tys, t) =>
-  reachOf(tys, t, shape => switch shape {
+  let ids = reachOf(tys, t, shape => switch shape {
     | EqSet(_, _) => true
     | EqMap(_, _, _) => !maybeDict(tys, shape)
     | _ => converts(shape)
-  })
+  }) in
+  let takes = (a: Layout.WasmArrow) => switch a.param {
+    | RRef(_) => Option.isSome(bndReach(tys, { params: [], result: a.param }))
+    | _ => true
+  } in
+    ids
+      |> Array.every(i => Map.get(i, tys.jsArrows) |> Option.mapOr(true, takes))
+      ? ids
+      : []
 
 let reachOf = (tys, t, ok) => switch repOf(t, tys.bases) {
   | Some(RRef(i)) => bndReachBy(tys, { params: [], result: RRef(i) }, ok)

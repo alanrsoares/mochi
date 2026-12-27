@@ -236,7 +236,9 @@ export const wasmImports = (
         const ls = labels.split("\n");
         const keys: string[] = [];
         for (let n = order; n >= 1; n = Math.floor(n / 16)) keys.push(ls[(n % 16) - 1]!);
-        return Object.fromEntries(keys.map((k) => [k, o[k]]));
+        // A host object can have a field that `keyOrder` does not see, such as a getter.
+        const all = new Set([...keys, ...Object.keys(o)]);
+        return Object.fromEntries([...all].map((k) => [k, o[k]]));
       },
       setOf: (members: unknown[]) => new Set(members),
       mapOf: (parts: unknown[]) => {
