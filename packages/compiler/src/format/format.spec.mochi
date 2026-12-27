@@ -75,6 +75,34 @@ test("a transparent alias prints its target", () =>
     fmt("type Tone = \"rose\" | \"amber\"")
   ))
 
+// Without them, the name after `=` is a constructor.
+testEach("an alias that starts with a name or a `{` keeps its parentheses", [
+  "(A)",
+  "(A -> A)",
+  "(Option<number>)",
+  "(M.T)",
+  "(A | string)",
+  "(A | string -> A)",
+  "({ a: A } | string)",
+  "({ a: A } -> A)"
+], te => assertEq("type R = ${te}\n", fmt("type R = ${te}")))
+
+testEach("the parentheses go around the whole alias", [
+  ("(A) -> number", "(A -> number)"),
+  ("(A | string) | number", "(A | string | number)"),
+  ("((A))", "(A)"),
+  ("({ a: A })", "{ a: A }"),
+  ("(() -> A)", "() -> A"),
+  ("(())", "()")
+], ((te, want)) => assertEq("type R = ${want}\n", fmt("type R = ${te}")))
+
+testEach("a broken alias keeps the parentheses of its first name", [
+  "type R =\n  | (A) // why\n  | string\n",
+  "type R =\n  | ({ a: A }) // why\n  | string\n",
+  "type R =\n  (A) -> // why\n  number\n",
+  "type R =\n  // why\n  (A)\n"
+], src => assertEq(src, fmt(src)))
+
 test("a long union has one member on each line, and stays so", () => {
   let member = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   let long = "type Tone =\n  | \"${member}\"\n  | \"${member}\"\n  | \"b\"\n";
