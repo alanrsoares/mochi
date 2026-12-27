@@ -425,6 +425,25 @@ let spread : Opts = { ...plain, name: "w" }
 let box : Box = { opts: make(2), n: 1 }
 let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), sizeOr(spread), flag(full), sizeOr(box.opts), sizeOr(fresh(6)))`,
   ),
+  // A member goes to a union parameter of an extern in its JS form.
+  inline(
+    "arguments of an extern with a union parameter (ADR 0217)",
+    `extern json : (number | bool | string | { v: number } | [number]) -> string = global "JSON" "stringify"
+extern isArray : [number | string] -> bool = global "Array" "isArray"
+extern wrap : Option<number | string> -> string = global "JSON" "stringify"
+extern some : { a: number, b?: number } -> string = global "JSON" "stringify"
+extern both : (number | string) -> (bool | string) -> [string] = global "Array" "of"
+let xs = [1, 2]
+let r = { a: 1 }
+let each = (n: number) => json(n)
+let out = (
+  [json(1), json(true), json("a"), json({ v: 1 }), json([1, 2]), each(3)],
+  isArray(xs),
+  [wrap(Some(1)) == wrap(None), json(1) == json("1")],
+  [some(r), some({ a: 1, b: 2 })],
+  Array.length(both(1, true))
+)`,
+  ),
   inline(
     "a switch over every member of a string union",
     `type Size = "small" | "large"
@@ -556,6 +575,42 @@ let two : number | string = 2
 let out = ${value}`,
     ),
   ),
+  // A number or bool literal against a union is the JS value of that literal.
+  inline(
+    "literal patterns on a union (ADR 0218)",
+    `let n = (x: number | string) => switch x { | 1 => "one" | "a" => "A" | 0 => "zero" | 2 | 3 => "few" | _ => "other" }
+let b = (x: bool | string) => switch x { | true => "T" | false => "F" | _ => "other" }
+let on = (x: bool | string) => switch x { | true => 1 | _ => 0 }
+let r = (x: { k: number | string }) => switch x { | { k: 1 } => "one" | { k: "a" } => "A" | _ => "other" }
+let o = (x: Option<bool | number>) => switch x { | Some(true) => "T" | Some(1) => "one" | _ => "other" }
+let t = (x: (number | string, bool | string)) => switch x { | (1, true) => "both" | (_, "q") => "q" | _ => "other" }
+let out = (
+  [n(1), n("a"), n("1"), n(-0), n(3), n(0 / 0)],
+  [b(true), b("true"), b(false)],
+  [on(true), on("on")],
+  [r({ k: 1 }), r({ k: "a" }), r({ k: "1" })],
+  [o(Some(true)), o(Some(1)), o(Some(false)), o(None)],
+  [t((1, true)), t(("z", "q")), t(("1", true))]
+)`,
+  ),
+  // The name for a literal is a plain number or bool.
+  inline(
+    "a name for a literal pattern on a union (ADR 0218)",
+    `let n = (x: number | string) => switch x { | 1 as a => a + 1 | 2 as b | 3 as b => -b | _ => 0 }
+let b = (x: bool | string) => switch x { | true as a => !a | _ => true }
+let o = (x: Option<number | string>) => switch x { | Some(1 as a) => [a, 7] | _ => [] }
+let out = ([n(1), n(2), n(3), n("1")], [b(true), b("true")], [o(Some(1)), o(None)])`,
+  ),
+  inline(
+    "names beside a literal pattern on a union (ADR 0332)",
+    `type P a = | P(a, a)
+let one = (x: bool | string) => switch x { | true => 1 | _ => 0 }
+let el = (xs: [bool | string]) => switch xs { | [true, b, ...r] => [one(b), Array.length(r)] | _ => [] }
+let all = (xs: [bool | string]) => switch xs { | [true, ..._] as r => map(one, r) | _ => [] }
+let pair = (p: P<bool | string>) => switch p { | P(true, b) => one(b) | _ => 9 }
+let no = (x: number | bool | string) => switch x { | 0 | false | "" => "no" | _ => "yes" }
+let out = ([el([true, "on", false]), all([true, "on"])], pair(P(true, "on")), [no(0), no(false), no(""), no("0")])`,
+  ),
   // The value of a union in a struct is a JS value, not always a string.
   ...Object.entries({
     "a number in an array": "show([nan, inf, one, w])",
@@ -572,6 +627,64 @@ let out = ${value}`,
 let inf : number | string = 1 / 0
 let one : number | string = 1
 let w : number | string = "w"
+let out = ${value}`,
+    ),
+  ),
+  // `show` is a function of this program, so the order of the fields does not matter.
+  inline(
+    "a function with the name show and a union (ADR 0218)",
+    `let show = (x: { a: string, b?: number } | string) => 7
+let v : { a: string, b?: number } = { b: 1, a: "x" }
+let u : { a: string, b?: number } | string = v
+let out = show(u)`,
+  ),
+  // A `Set`, a `Map` and a record in a union are the values of the JS backend.
+  ...Object.entries({
+    "two sets": "[a == b, a == a2, a == a, a == two, compare(a, b) < 0]",
+    "two maps": "[m == m2, m == m, n == n2, n == n]",
+    "contains and dedupe": `(Array.contains(b, [a, two]), [a, b, a2] |> Array.dedupe |> Array.length)`,
+    "show of a set and a map": "[show(a), show([b, two]), show(m), show([n])]",
+    "a set in a record": "f({ s: #{ 1 }, n: #{ 1, 2 } })",
+    "a hole": `"<\${a}>"`,
+    "the version before and after a delete":
+      "let s = #{ 1, 2, 3 } in let t = Set.delete(2, s) in (g(s), g(t), g(s) == g(t))",
+    "a record in build order": `h({ b: 1, a: "x" })`,
+    "a record in a set, passed to map": `[k(#{ { b: 1, a: "x" } })] |> map(show)`,
+    "a record with one optional field": "let v : { b?: number } = { b: 1 } in o(v)",
+    "a record in the payload of a variant": `(show(Node({ b: 1, a: "x" })), show([Some(Node("s"))]))`,
+    "a parameter with the name show":
+      "let v : { a: number, b?: number } = { a: 1, b: 2 } in w(x => 3, v)",
+    "an optional field in an inner record":
+      "let v : { q?: number } = { q: 1 } in p({ b: v, a: 2 })",
+    "a number with the label _tag": "show({ _tag: 1 })",
+    // Each pipe is walked once: twice for each is 2^40 steps.
+    "a show in a long chain of pipes": `show(u)${" |> id".repeat(40)}`,
+    "a function with a type that has no converter": `(same(s1, s1), same(s1, s2), same(s1, "a"), task(() => Task.of(3)), task("none"))`,
+  }).map(([label, value]) =>
+    inline(
+      `a collection in a union (ADR 0217): ${label}`,
+      `let a : Set<number> | string = #{ 1, 2 }
+let a2 : Set<number> | string = #{ 2, 1 }
+let b : Set<number> | string = #{ 3 }
+let two : Set<number> | string = "two"
+let m : Map<string, number> | string = #{ "k": 1 }
+let m2 : Map<string, number> | string = #{ "k": 2 }
+let n : Map<number, [number]> | string = #{ 1: [1] }
+let n2 : Map<number, [number]> | string = #{ 1: [2] }
+let f = (x: { s: Set<number>, n: Set<number> } | string) => show(x)
+let g = (x: Set<number> | string) => x
+let h = (x: { b: number, a: string } | string) => show(x)
+let k = (x: Set<{ b: number, a: string }> | string) => x
+let o = (x: { b?: number } | string) => show(x)
+type T = | Node({ b: number, a: string } | string)
+let s1 = (s: Set<number>) => Set.size(s)
+let s2 = (s: Set<number>) => 1
+let same = (a: (Set<number> -> number) | string, b: (Set<number> -> number) | string) => a == b
+let id = x => x
+let u : { b: number, a: string } | string = { b: 1, a: "x" }
+let task = (x: (() -> Task<number, string>) | "none") => switch x { | "none" => 0 | _ => 1 }
+let w = (show, v: { a: number, b?: number } | string) => show(v)
+let p = (x: { b: { q?: number }, a: number } | string) => show(x)
 let out = ${value}`,
     ),
   ),

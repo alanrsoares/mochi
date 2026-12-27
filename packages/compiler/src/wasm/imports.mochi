@@ -109,17 +109,23 @@ let nilImport = {
   ty: [96, 1, 111, 1, 127]
 }
 
-// The build order of a JS object's fields (ADR 0239), and the literal that
-// names the struct's labels to it.
-let orderImport = {
-  name: "keyOrder",
-  module: "mochi:host",
-  ty: [96, 2, 111, 111, 1, 124]
-}
+// The build order of a JS object's fields, and an object with its fields in such an order
+// (ADR 0239). A literal names the struct's labels to both.
+let orderImports = [
+  { name: "keyOrder", module: "mochi:host", ty: [96, 2, 111, 111, 1, 124] },
+  { name: "inOrder", module: "mochi:host", ty: [96, 3, 111, 111, 124, 1, 111] }
+]
+
+// A `Set` from the JS array of its members, and a `Map` from one of its keys and values in turn.
+let collImports = [
+  { name: "setOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+  { name: "mapOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] }
+]
 
 /// The imports for what a program does: use strings, pass values to JS, hold
 /// a mixed union, `show` a struct, await a `Task`, pass a closure, pass a unit
-/// inside a value, pass a record with an optional field, and pass a record whose build order `show` prints.
+/// inside a value, pass a record with an optional field, pass a record whose build order `show` prints,
+/// and hold a `Set` or a `Map` in a mixed union.
 export let hostImports = need =>
   (need.strings ? strImports : [])
     ++ (need.values ? bndImports : [])
@@ -130,4 +136,5 @@ export let hostImports = need =>
     ++ (need.closures ? closureImports : [])
     ++ (need.units ? [unitImport] : [])
     ++ (need.optional ? [nilImport] : [])
-    ++ (need.order ? [orderImport] : [])
+    ++ (need.order ? orderImports : [])
+    ++ (need.colls ? collImports : [])

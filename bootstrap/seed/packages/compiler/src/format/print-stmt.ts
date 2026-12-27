@@ -19,6 +19,7 @@ import {
   _Array_append,
   _Array_flatMap,
   _Array_get,
+  _Array_mapIndexed,
   _Array_some,
   _Array_take,
   _Option_isNone,
@@ -65,9 +66,12 @@ import {
   ctorD,
   externD,
   namePart,
+  needsParens,
+  parens,
   partD,
+  startsBare,
+  synonymD,
   tagText,
-  typeAfterD,
   typeD,
   typeHeadText,
 } from "./text";
@@ -236,11 +240,18 @@ const typeBodyD = (
       if (breaksUnion(ctx, head, te)) {
         return cat([
           txt(`${head} =`),
-          indent(cat(_Array_flatMap((m: TypeExpr) => [hardline, memberD(ctx, m)], membersOf(te)))),
+          indent(
+            cat(
+              _Array_mapIndexed(
+                _curry(2, (m: TypeExpr, i: number) => cat([hardline, memberD(ctx, m, i === 0)])),
+                membersOf(te),
+              ),
+            ),
+          ),
         ]);
       }
     }
-    return typeAfterD(ctx.notes, txt(`${head} =`), te);
+    return synonymD(ctx.notes, txt(`${head} =`), te);
   }
   if ($match[0]._tag === "None" && $match[1]._tag === "None") {
     const arms: Doc[] = map(
@@ -260,17 +271,19 @@ const breaksUnion = (ctx: FmtCtx, head: string, te: TypeExpr): boolean => {
   return (
     ctx.notes.marking ||
     _Array_some(isNoted, membersOf(te)) ||
-    _Str_length(`${head} = ${showTypeExpr(te)}`) > WIDTH
+    _Str_length(`${head} = ${showTypeExpr(te)}`) + (needsParens(te) ? 2 : 0) > WIDTH
   );
 };
 /**
  * A member of a union, on a line of its own.
  */
-const memberD = (ctx: FmtCtx, te: TypeExpr): Doc => {
+const memberD = (ctx: FmtCtx, te: TypeExpr, isFirst: boolean): Doc => {
   const text: Doc = ((_v) =>
-    _v._tag === "TyArrow" ? cat([txt("("), typeD(ctx.notes, te), txt(")")]) : typeD(ctx.notes, te))(
-    te,
-  );
+    _v._tag === "TyArrow"
+      ? parens(typeD(ctx.notes, te))
+      : isFirst && startsBare(te)
+        ? parens(typeD(ctx.notes, te))
+        : typeD(ctx.notes, te))(te);
   return partD(ctx.notes, { spans: [typeSpan(te)], doc: cat([txt("| "), text]) });
 };
 const exported: (isExported: boolean) => string = (isExported: boolean) =>

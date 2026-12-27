@@ -44,14 +44,15 @@ import {
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
+  _Set_add,
+  _Set_fromArray,
+  _Set_has,
   _Str_chars,
   _Str_contains,
   _Str_length,
   _Str_slice,
   _Str_startsWith,
   _curry,
-  _done,
-  _recur,
   _tuple,
   compare,
   concat,
@@ -294,45 +295,8 @@ export const eqReach: <A>(
     root: number,
   ) => reachBy$((i: number) => eqParts(eqShape(tys, i)), root),
 );
-const reachBy$ = (parts: (a: number) => WasmRep[], root: number): number[] => {
-  let todo: number[] = [root];
-  let seen: number[] = [] as number[];
-  while (true) {
-    const _step = ((_v) =>
-      _v.length === 0
-        ? _done(seen)
-        : _v.length >= 1 && (([i, ...rest]) => _Array_contains(i, seen))(_v)
-          ? (([i, ...rest]) => _recur(rest, seen))(_v)
-          : _v.length >= 1
-            ? (([i, ...rest]) =>
-                _recur(
-                  concat(
-                    rest,
-                    _Array_flatMap((r: WasmRep) => {
-                      const $match = r;
-                      switch ($match._tag) {
-                        case "RRef": {
-                          const { base: j } = $match;
-                          return [j];
-                        }
-                        default: {
-                          return [] as number[];
-                        }
-                      }
-                    }, parts(i)),
-                  ),
-                  concat(seen, [i]),
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(todo);
-    if (_step._tag === "recur") {
-      [todo, seen] = _step.args;
-      continue;
-    }
-    return _step.value;
-  }
-};
+const reachBy$ = (parts: (a: number) => WasmRep[], root: number): number[] =>
+  reachFrom$(parts, [RRef(root)]);
 /**
  * Every struct type that `root` reaches through `parts`, `root` first.
  */
@@ -340,6 +304,61 @@ export const reachBy: _Curry<[parts: (a: number) => WasmRep[], root: number], nu
   2,
   reachBy$,
 );
+const reachFrom$ = (parts: (a: number) => WasmRep[], roots: WasmRep[]): number[] => {
+  const first: number[] = refIds(roots);
+  let $at: number = 0;
+  let $ids: number[] = first;
+  let $seen: Set<number> = _Set_fromArray(first);
+  while (true) {
+    const at = $at,
+      ids = $ids,
+      seen = $seen;
+    if (Number.isInteger(at) && at >= 0 && at < ids.length) {
+      {
+        const $loopMatch = ids[at];
+        {
+          const i = $loopMatch;
+          {
+            const fresh: number[] = filter((j: number) => !_Set_has(j, seen), refIds(parts(i)));
+            const $recur0: number = at + 1;
+            const $recur1: number[] = concat(ids, fresh);
+            const $recur2: Set<number> = reduce(
+              _curry(2, (s: Set<number>, j: number) => _Set_add(j, s)),
+              seen,
+              fresh,
+            );
+            $at = $recur0;
+            $ids = $recur1;
+            $seen = $recur2;
+            continue;
+          }
+        }
+      }
+    } else {
+      return ids;
+    }
+  }
+};
+/**
+ * The same for more than one root, which come first.
+ */
+export const reachFrom: _Curry<[parts: (a: number) => WasmRep[], roots: WasmRep[]], number[]> =
+  _curry(2, reachFrom$);
+const refIds: (reps: WasmRep[]) => number[] = (reps: WasmRep[]) =>
+  _Array_dedupe(
+    _Array_flatMap((r: WasmRep) => {
+      const $match = r;
+      switch ($match._tag) {
+        case "RRef": {
+          const { base: i } = $match;
+          return [i];
+        }
+        default: {
+          return [] as number[];
+        }
+      }
+    }, reps),
+  );
 const tyRoots = (ty: Ty, bases: Map<string, number>): number[] =>
   concat(
     ((_v) =>

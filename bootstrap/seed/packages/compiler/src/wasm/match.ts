@@ -1,4 +1,5 @@
 import type { PatField, Pattern } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
 import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
@@ -10,6 +11,7 @@ import {
   None,
   Ok,
   Some,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -23,10 +25,10 @@ import {
   _Option_orElse,
   _Option_unwrapOr,
   _Result_flatMap,
-  _Result_map,
   _curry,
   _tuple,
   concat,
+  eq,
   length,
   map,
   reduce,
@@ -60,7 +62,7 @@ import {
   tee,
 } from "./code";
 import { tupleFields } from "./keys";
-import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll } from "./context";
+import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll, repAt } from "./context";
 const patKind: (p: Pattern) => string = (p: Pattern) => {
   const $match = p;
   if ($match._tag === "PUnit") {
@@ -164,6 +166,113 @@ const orBinds: (plans: WasmPlan[]) => WasmBind[] = (plans: WasmPlan[]) => {
     };
   }, first);
 };
+const unionLit = (
+  ctx: WasmCtx,
+  path: number[],
+  lit: number[],
+  box: string,
+  sp: SpanAt,
+): Result<WasmPlan, HookErr[]> => {
+  const $match = _tuple(_Map_get(box, ctx.imports), _Map_get("eqAny", ctx.imports));
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: b }, { value: i }] = $match as [
+      Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
+      Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
+    ];
+    return Ok({
+      checks: [concat(concat(concat(concat(concat(path, lit), [16]), uleb(b)), [16]), uleb(i))],
+      binds: [] as {
+        name: string;
+        path: number[];
+        rep: WasmRep;
+        slice: Option<{ arr: number; from: number[] }>;
+      }[],
+    }) as Result<WasmPlan, HookErr[]>;
+  }
+  return unsupported("literal pattern on a union (import missing)", sp) as Result<
+    WasmPlan,
+    HookErr[]
+  >;
+};
+const litValue = (
+  ctx: WasmCtx,
+  p: Pattern,
+  path: number[],
+  sp: SpanAt,
+): Result<{ path: number[]; rep: WasmRep }, HookErr[]> => {
+  const unbox: (a: string, b: WasmRep) => Result<{ path: number[]; rep: WasmRep }, HookErr[]> = (
+    name: string,
+    rep,
+  ) => {
+    const $match = _Map_get(name, ctx.imports);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: i } = $match;
+        return Ok({ path: concat(concat(path, [16]), uleb(i)), rep: rep });
+      }
+      case "None": {
+        return unsupported("literal pattern on a union (import missing)", sp);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  };
+  const $match = p;
+  if ($match._tag === "PLit") {
+    return unbox("unboxNum", RF64 as WasmRep);
+  }
+  if ($match._tag === "PBool") {
+    return unbox("unboxBool", RI32 as WasmRep);
+  }
+  if ($match._tag === "PAs") {
+    const { pat: inner } = $match;
+    return litValue(ctx, inner, path, sp);
+  }
+  if ($match._tag === "POr" && $match.alts.length >= 1) {
+    const {
+      alts: [first],
+    } = $match as Extract<Pattern, { _tag: "POr" }>;
+    return litValue(ctx, first, path, sp);
+  }
+  return Ok({ path: path, rep: RStr as WasmRep }) as Result<
+    { path: number[]; rep: WasmRep },
+    HookErr[]
+  >;
+};
+const partValue: <A>(
+  path: A,
+  rep: WasmRep,
+  want: WasmRep,
+  sp: SpanAt,
+) => Result<{ path: A; rep: WasmRep }, HookErr[]> = _curry(
+  4,
+  <A>(path: A, rep: WasmRep, want: WasmRep, sp: SpanAt) => {
+    const $match = _tuple(rep, want);
+    if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
+      const [{ base: i }, { base: j }] = $match as [
+        Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
+        Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
+      ];
+      if (i !== j) {
+        return unsupported(
+          "name for a pattern with a number or bool of a union in it",
+          sp,
+        ) as Result<{ path: A; rep: WasmRep }, HookErr[]>;
+      }
+    }
+    return Ok({ path: path, rep: rep }) as Result<{ path: A; rep: WasmRep }, HookErr[]>;
+  },
+);
+const sameReps = (plans: WasmPlan[], binds: WasmBind[]): boolean =>
+  _Array_every(
+    (b: WasmBind) =>
+      _Array_every(
+        (x: WasmBind) => x.name !== b.name || x.rep._tag === "RNever" || eq(x.rep, b.rep),
+        _Array_flatMap((pl: WasmPlan) => pl.binds, plans),
+      ),
+    binds,
+  );
 const patPlan$ = (
   ctx: WasmCtx,
   p: Pattern,
@@ -197,14 +306,19 @@ const patPlan$ = (
     }) as Result<WasmPlan, HookErr[]>;
   }
   if ($match._tag === "PAs") {
-    const { pat: inner, name } = $match;
-    return _Result_map(
-      (pl: WasmPlan) => ({
-        ...pl,
-        binds: concat(pl.binds, [
-          { name: name, path: path, rep: rep, slice: None as Option<WasmSlice> },
-        ]),
-      }),
+    const { pat: inner, name, nameSpan, span: sp } = $match;
+    return _Result_flatMap(
+      (pl: WasmPlan) =>
+        _Result_flatMap(
+          (own: { path: number[]; rep: WasmRep }) =>
+            Ok({
+              ...pl,
+              binds: concat(pl.binds, [{ ...own, name: name, slice: None as Option<WasmSlice> }]),
+            }) as Result<WasmPlan, HookErr[]>,
+          rep._tag === "RStr"
+            ? litValue(ctx, inner, path, sp)
+            : partValue(path, rep, repAt(ctx, nameSpan), sp),
+        ),
       patPlan$(ctx, inner, path, rep),
     );
   }
@@ -224,6 +338,21 @@ const patPlan$ = (
         WasmPlan,
         HookErr[]
       >;
+    }
+  }
+  if ($match._tag === "PLit") {
+    const { value: v, span: sp } = $match;
+    if (rep._tag === "RStr") {
+      return unionLit(ctx, path, concat([68], f64Bytes(v)), "boxNum", sp) as Result<
+        WasmPlan,
+        HookErr[]
+      >;
+    }
+  }
+  if ($match._tag === "PBool") {
+    const { value: v, span: sp } = $match;
+    if (rep._tag === "RStr") {
+      return unionLit(ctx, path, [65, v ? 1 : 0], "boxBool", sp) as Result<WasmPlan, HookErr[]>;
     }
   }
   if ($match._tag === "PStr") {
@@ -467,16 +596,21 @@ const patPlan$ = (
     return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
   }
   if ($match._tag === "POr") {
-    const { alts } = $match;
+    const { alts, span: sp } = $match;
     return _Result_flatMap(
       (plans: WasmPlan[]) =>
         ((binds: WasmBind[]) =>
-          _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
-            ? (Ok({ checks: [] as number[][], binds: binds }) as Result<WasmPlan, HookErr[]>)
-            : (Ok({
-                checks: [orAll(map((pl: WasmPlan) => andAll(pl.checks), plans))],
-                binds: binds,
-              }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
+          !sameReps(plans, binds)
+            ? (unsupported("name with a type of its own in each alternative", sp) as Result<
+                WasmPlan,
+                HookErr[]
+              >)
+            : _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
+              ? (Ok({ checks: [] as number[][], binds: binds }) as Result<WasmPlan, HookErr[]>)
+              : (Ok({
+                  checks: [orAll(map((pl: WasmPlan) => andAll(pl.checks), plans))],
+                  binds: binds,
+                }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
       allOk(map((a: Pattern) => patPlan$(ctx, a, path, rep), alts)),
     );
   }

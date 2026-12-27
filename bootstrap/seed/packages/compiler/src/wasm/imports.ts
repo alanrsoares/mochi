@@ -66,15 +66,19 @@ const closureImports: WasmImport[] = [
 ];
 const unitImport: WasmImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] };
 const nilImport: WasmImport = { name: "isNil", module: "mochi:host", ty: [96, 1, 111, 1, 127] };
-const orderImport: WasmImport = {
-  name: "keyOrder",
-  module: "mochi:host",
-  ty: [96, 2, 111, 111, 1, 124],
-};
+const orderImports: WasmImport[] = [
+  { name: "keyOrder", module: "mochi:host", ty: [96, 2, 111, 111, 1, 124] },
+  { name: "inOrder", module: "mochi:host", ty: [96, 3, 111, 111, 124, 1, 111] },
+];
+const collImports: WasmImport[] = [
+  { name: "setOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+  { name: "mapOf", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+];
 /**
  * The imports for what a program does: use strings, pass values to JS, hold
  * a mixed union, `show` a struct, await a `Task`, pass a closure, pass a unit
- * inside a value, pass a record with an optional field, and pass a record whose build order `show` prints.
+ * inside a value, pass a record with an optional field, pass a record whose build order `show` prints,
+ * and hold a `Set` or a `Map` in a mixed union.
  */
 export const hostImports: <A>(
   need: {
@@ -87,6 +91,7 @@ export const hostImports: <A>(
     units: boolean;
     optional: boolean;
     order: boolean;
+    colls: boolean;
   } & A,
 ) => WasmImport[] = <A>(
   need: {
@@ -99,6 +104,7 @@ export const hostImports: <A>(
     units: boolean;
     optional: boolean;
     order: boolean;
+    colls: boolean;
   } & A,
 ) =>
   concat(
@@ -110,22 +116,25 @@ export const hostImports: <A>(
               concat(
                 concat(
                   concat(
-                    need.strings ? strImports : ([] as WasmImport[]),
-                    need.values ? bndImports : ([] as WasmImport[]),
+                    concat(
+                      need.strings ? strImports : ([] as WasmImport[]),
+                      need.values ? bndImports : ([] as WasmImport[]),
+                    ),
+                    need.unions ? [showImport] : ([] as WasmImport[]),
                   ),
-                  need.unions ? [showImport] : ([] as WasmImport[]),
+                  need.shows ? showImports : ([] as WasmImport[]),
                 ),
-                need.shows ? showImports : ([] as WasmImport[]),
+                need.unions ? unionImports : ([] as WasmImport[]),
               ),
-              need.unions ? unionImports : ([] as WasmImport[]),
+              need.tasks ? [taskImport] : ([] as WasmImport[]),
             ),
-            need.tasks ? [taskImport] : ([] as WasmImport[]),
+            need.closures ? closureImports : ([] as WasmImport[]),
           ),
-          need.closures ? closureImports : ([] as WasmImport[]),
+          need.units ? [unitImport] : ([] as WasmImport[]),
         ),
-        need.units ? [unitImport] : ([] as WasmImport[]),
+        need.optional ? [nilImport] : ([] as WasmImport[]),
       ),
-      need.optional ? [nilImport] : ([] as WasmImport[]),
+      need.order ? orderImports : ([] as WasmImport[]),
     ),
-    need.order ? [orderImport] : ([] as WasmImport[]),
+    need.colls ? collImports : ([] as WasmImport[]),
   );

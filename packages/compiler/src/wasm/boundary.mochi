@@ -40,7 +40,7 @@ import {
 } from "./code.mochi"
 import { mixedMembers, isTupleRec, repOf } from "./keys.mochi"
 import { sigIn, structFn } from "./layout.mochi"
-import { XRep, XAny, pipeCall } from "./context.mochi"
+import { XRep, XAny, pipeCall, rootCall } from "./context.mochi"
 import {
   EqRecord,
   EqArray,
@@ -51,7 +51,8 @@ import {
   EqOpaque,
   eqShape,
   eqParts,
-  reachBy
+  reachBy,
+  maybeDict
 } from "./compare.mochi"
 
 // The callback wrapper of closure type `a` (ADR 0228, 0296): `(clo, x) -> y` on JS
@@ -363,8 +364,20 @@ export let eachIndex = step =>
 // The converter of a struct type to the JS backend's value: a record is an
 // object of its labels, a variant value an object of its tag key and its
 // field keys, an array a JS array. Param 0 is the value, local 1 the result.
-let toJsBody = (shape, shapeOf, b: WasmBnd) =>
+let toJsBody = (shape, shapeOf, b: WasmBnd, roots: Map<number, number>) =>
   let fresh = hostCall(b, "objNew") ++ [33, 1] in
+  let pushed = code => get(1) ++ code ++ hostCall(b, "arrPush") in
+  // The members of a `Set` or a `Map` as a JS array, which `make` takes.
+  let coll = (r: Code.WasmRec, items, make) =>
+    entry(
+      [RStr, RI32, RI32],
+      hostCall(b, "arrNew")
+        ++ [33, 1]
+        ++ collStart(r, roots)
+        ++ eachIndex(items)
+        ++ get(1)
+        ++ hostCall(b, make)
+    ) in
     switch shape {
       | EqRecord(r) => entry(
           [RStr],
@@ -375,6 +388,12 @@ let toJsBody = (shape, shapeOf, b: WasmBnd) =>
                   let (j, f) = jf in setRecField(b, shapeOf, r, j, f))
             )
             ++ get(1)
+            ++ (r.ord
+              ? keyConst(b, ordKey(r))
+                ++ get(0)
+                ++ structGet(r.idx, Array.length(r.fields))
+                ++ hostCall(b, "inOrder")
+              : [])
         )
       | EqVariant(base, cs) => entry(
           [RStr],
@@ -411,11 +430,49 @@ let toJsBody = (shape, shapeOf, b: WasmBnd) =>
             )
             ++ get(1)
         )
-      | EqSet(_, _) => entry([], [0])
-      | EqMap(_, _, _) => entry([], [0])
+      | EqSet(r, a) => coll(
+          r,
+          pushed(
+            toJsVal(
+              b,
+              a.elem,
+              get(0) ++ structGet(r.idx, 0) ++ get(3) ++ arrGet(a)
+            )
+          ),
+          "setOf"
+        )
+      | EqMap(r, a, e) => coll(
+          r,
+          flat(
+            indexed(e.fields)
+              |> map(jf =>
+                let (j, f) = jf in
+                  pushed(
+                    toJsVal(
+                      b,
+                      f,
+                      get(0)
+                        ++ structGet(r.idx, 0)
+                        ++ get(3)
+                        ++ arrGet(a)
+                        ++ structGet(e.idx, j)
+                    )
+                  ))
+          ),
+          "mapOf"
+        )
       | EqList => entry([], [0])
       | EqOpaque => entry([], [0])
     }
+
+/// The `Set` or `Map` in param 0 as the version that owns its members, and
+/// its size in local 2 (ADR 0227).
+export let collStart = (r: Code.WasmRec, roots: Map<number, number>) =>
+  get(0)
+    ++ rootCall(roots, r.idx)
+    ++ [34, 0]
+    ++ structGet(r.idx, 1)
+    ++ [171, 33, 2]
 
 // The converter of a JS value back to a struct type. A variant value whose
 // tag no constructor has traps (0x00 unreachable).
@@ -487,8 +544,38 @@ let fromJsBody = (shape, shapeOf, b: WasmBnd) => switch shape {
 
 // The struct types that a value of type `t` reaches, when it is a struct
 // type and each converts.
-let valueReach = (tys, t) => switch repOf(t, tys.bases) {
-  | Some(RRef(i)) => bndReach(tys, { params: [], result: RRef(i) })
+let valueReach = (tys, t) => reachOf(tys, t, converts)
+
+// The same for a value that goes to JS and does not come back: a member of a mixed union.
+// A function in it has a JS form for each type: when JS calls one with a type that has no
+// converter, the converter traps.
+// `own` has the types that need no such call: a value of these can go to JS.
+let outReach = (tys, t) =>
+  let none = { ids: [], own: [] } in
+    switch repOf(t, tys.bases) {
+      | Some(RRef(i)) => let own = reachBy(
+          j => Map.has(j, tys.jsArrows) ? [] : eqParts(eqShape(tys, j)),
+          i
+        ) in
+          Array.every(
+            j => Map.has(j, tys.jsArrows) || leaves(tys, eqShape(tys, j)),
+            own
+          )
+            ? { ids: reachOf(tys, t, _ => true), own }
+            : none
+      | _ => none
+    }
+
+// Whether a value of the shape can become a JS value. A `Map` that can be a `Dict` cannot:
+// one is a JS `Map`, the other an object.
+let leaves = (tys, shape) => switch shape {
+  | EqSet(_, _) => true
+  | EqMap(_, _, _) => !maybeDict(tys, shape)
+  | _ => converts(shape)
+}
+
+let reachOf = (tys, t, ok) => switch repOf(t, tys.bases) {
+  | Some(RRef(i)) => bndReachBy(tys, { params: [], result: RRef(i) }, ok)
       |> Option.unwrapOr([])
   | _ => []
 }
@@ -496,6 +583,9 @@ let valueReach = (tys, t) => switch repOf(t, tys.bases) {
 // The struct types that the values of an export's signature reach, when
 // there is one and each converts: a `Set` or a `Map` does not.
 export let bndReach = (tys, sig: Layout.WasmSig) =>
+  bndReachBy(tys, sig, converts)
+
+let bndReachBy = (tys, sig: Layout.WasmSig, ok) =>
   let reach = [sig.result] ++ sig.params
     |> Array.flatMap(r => switch r {
       | RRef(i) => reachBy(
@@ -508,7 +598,7 @@ export let bndReach = (tys, sig: Layout.WasmSig) =>
       | _ => []
     }) in
   let opaque = Array.find(
-    i => !(Map.has(i, tys.jsArrows) || converts(eqShape(tys, i))),
+    i => !(Map.has(i, tys.jsArrows) || ok(eqShape(tys, i))),
     reach
   ) in
     Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
@@ -684,9 +774,9 @@ export let crossings = (low, externs, tys, holders: [Types.Ty]) =>
     |> Array.dedupe in
   let members = low.types |> Array.flatMap(mixedMembers) in
   let unions = Array.length(members) > 0 in
-  let memberIds = members
-    |> Array.flatMap(t => valueReach(tys, t))
-    |> Array.dedupe in
+  let outs = members |> map(t => outReach(tys, t)) in
+  let memberIds = outs |> Array.flatMap(o => o.ids) |> Array.dedupe in
+  let ownIds = outs |> Array.flatMap(o => o.own) |> Array.dedupe in
   let holderIds = holders
     |> Array.flatMap(t => valueReach(tys, t))
     |> Array.dedupe in
@@ -725,7 +815,7 @@ export let crossings = (low, externs, tys, holders: [Types.Ty]) =>
       ),
       given,
       clos,
-      toJs: tasks ++ memberIds ++ holderIds ++ anyIds,
+      toJs: tasks ++ ownIds ++ holderIds ++ anyIds,
       fromJs: tasks ++ holderIds,
       values: Array.length(ids) > 0 || externBool || unions,
       unions,
@@ -746,7 +836,12 @@ export let crossings = (low, externs, tys, holders: [Types.Ty]) =>
         | EqRecord(r) => Array.length(r.opts) > 0
         | _ => false
       }),
-      order: some(s => switch s { | EqRecord(r) => r.ord | _ => false })
+      order: some(s => switch s { | EqRecord(r) => r.ord | _ => false }),
+      colls: some(s => switch s {
+        | EqSet(_, _) => true
+        | EqMap(_, _, _) => true
+        | _ => false
+      })
     }
 
 /// The keys and tags that the converters of `ids` read and write.
@@ -798,7 +893,7 @@ export let crossSlots = (cross, fns: [Context.WasmFn], first, firstTy) =>
 /// Two converters per struct type, then the export wrappers, then the callback
 /// wrapper and the stub of each closure type. `crossSlots` counts on this order.
 /// `load` gives the code that reads a top-level value.
-export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd, load) =>
+export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd, load, roots: Map<number, number>) =>
   let shapeOf = i => eqShape(tys, i) in
     (cross.ids
       |> Array.flatMap(i =>
@@ -806,7 +901,9 @@ export let crossFns = (cross, fns: [Context.WasmFn], tys, bnd: WasmBnd, load) =>
         let (to, from) = switch Map.get(i, bnd.clos) {
           | Some(c) => (cloToJs(c, bnd), cloFromJs(c, bnd))
           | None => (
-              toJsBody(shape, shapeOf, bnd),
+              maybeDict(tys, shape)
+                ? entry([], [0])
+                : toJsBody(shape, shapeOf, bnd, roots),
               fromJsBody(shape, shapeOf, bnd)
             )
         } in

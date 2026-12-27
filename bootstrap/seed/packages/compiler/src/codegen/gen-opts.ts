@@ -53,6 +53,7 @@ export type GenOpts = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  boolOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
   nativeKeys: Option<(a: Expr) => Option<string>>;
   fnResult: Option<(a: SpanAt) => boolean>;
@@ -119,6 +120,7 @@ export const jsGenOpts: GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
+  boolOperand: None as Option<(a: Expr) => boolean>,
   recordOperand: None as Option<(a: Expr) => Option<EqField[]>>,
   nativeKeys: None as Option<(a: Expr) => Option<string>>,
   fnResult: None as Option<(a: SpanAt) => boolean>,
@@ -153,6 +155,23 @@ export const isPrimTy: (t: Ty) => boolean = (t: Ty) => {
   if ($match._tag === "TyOneOf") {
     const { members } = $match;
     return _Array_every((m: Ty) => isPrimTy(m), members);
+  }
+  return false;
+};
+/**
+ * A bool, and no union with another type.
+ */
+export const isBoolTy: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyCon" && $match.name === "bool" && $match.args.length === 0) {
+    return true;
+  }
+  if ($match._tag === "TySingleton" && $match.base === "bool") {
+    return true;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return _Array_every((m: Ty) => isBoolTy(m), members);
   }
   return false;
 };
@@ -385,6 +404,7 @@ export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Gen
 ) => ({
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
+  boolOperand: primOperandAt(isBoolTy, types),
   recordOperand: recordOperandAt(isPrimTy, types),
   nativeKeys: nativeKeysAt(types),
   fnResult: fnResultAt(types),

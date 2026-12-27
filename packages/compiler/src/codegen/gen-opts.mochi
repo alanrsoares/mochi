@@ -95,6 +95,7 @@ export type GenOpts = {
   preserveInfix: bool,
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
+  boolOperand: Option<Ast.Expr -> bool>,
   recordOperand: Option<Ast.Expr -> Option<[EqField]>>,
   nativeKeys: Option<Ast.Expr -> Option<string>>,
   fnResult: Option<Ast.Span -> bool>,
@@ -124,6 +125,7 @@ export let jsGenOpts : GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None,
+  boolOperand: None,
   recordOperand: None,
   nativeKeys: None,
   fnResult: None,
@@ -143,6 +145,14 @@ export let isPrimTy = t => switch t {
   | TyCon("bool", []) => true
   | TySingleton(_, _) => true
   | TyOneOf(members) => Array.every(m => isPrimTy(m), members)
+  | _ => false
+}
+
+/// A bool, and no union with another type.
+export let isBoolTy = t => switch t {
+  | TyCon("bool", []) => true
+  | TySingleton("bool", _) => true
+  | TyOneOf(members) => Array.every(m => isBoolTy(m), members)
   | _ => false
 }
 
@@ -255,6 +265,7 @@ export let typedJsGenOpts = types =>
   {
     ...jsGenOpts,
     primOperand: primOperandAt(isPrimTy, types),
+    boolOperand: primOperandAt(isBoolTy, types),
     recordOperand: recordOperandAt(isPrimTy, types),
     nativeKeys: nativeKeysAt(types),
     fnResult: fnResultAt(types)

@@ -23,7 +23,11 @@ export type LoopStep = { body: Expr; always: boolean };
  * What the rewrites ask about a node. `ns`: the prelude helper of each
  * `Ns.member`. `prim`: does inference type a node as a string, number or bool?
  */
-export type Own = { ns: Map<string, Map<string, string>>; prim: Option<(a: Expr) => boolean> };
+export type Own = {
+  ns: Map<string, Map<string, string>>;
+  prim: Option<(a: Expr) => boolean>;
+  bool: Option<(a: Expr) => boolean>;
+};
 /**
  * How a `recur` argument grows its parameter's own collection.
  */
@@ -1623,6 +1627,70 @@ const boolTernary: <A, B>(
     return None as Option<Expr>;
   },
 );
+const litTernary: <A, B>(
+  cond: Expr,
+  arms: ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[],
+  sp: SpanAt,
+) => Option<Expr> = _curry(
+  3,
+  <A, B>(
+    cond: Expr,
+    arms: ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[],
+    sp: SpanAt,
+  ) => {
+    const $match = arms;
+    if (
+      $match.length === 2 &&
+      $match[0].pattern._tag === "PBool" &&
+      $match[0].guard._tag === "None" &&
+      $match[1].pattern._tag === "PWild" &&
+      $match[1].guard._tag === "None"
+    ) {
+      const [
+        {
+          pattern: { value: v, span: vsp },
+          body,
+        },
+        { body: other },
+      ] = $match as [
+        ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number] & {
+          pattern: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["pattern"],
+            { _tag: "PBool" }
+          >;
+          guard: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["guard"],
+            { _tag: "None" }
+          >;
+        },
+        ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number] & {
+          pattern: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["pattern"],
+            { _tag: "PWild" }
+          >;
+          guard: Extract<
+            ({ body: Expr; guard: Option<A>; pattern: Pattern } & B)[][number]["guard"],
+            { _tag: "None" }
+          >;
+        },
+      ];
+      return Some(
+        Ast.ETernary(
+          Ast.ECall(
+            Ast.ERef("@is", sp),
+            [cond, Ast.EBool(v, vsp)],
+            None as Option<string>,
+            exprSpan(cond),
+          ),
+          body,
+          other,
+          sp,
+        ),
+      ) as Option<Expr>;
+    }
+    return None as Option<Expr>;
+  },
+);
 const narrows: (c: Expr) => boolean = (c: Expr) => {
   const $match = c;
   if ($match._tag === "ERef") {
@@ -1644,7 +1712,12 @@ const loopsIn = (own: Own, e: Expr): Expr => {
     }
     case "EMatch": {
       const { scrutinee: cond, arms, span: sp } = $match;
-      const plain: Expr = _Option_unwrapOr(e, boolTernary(cond, arms, sp));
+      const plain: Expr = _Option_unwrapOr(
+        e,
+        _Option_exists((f: (a: Expr) => boolean) => f(cond), own.bool)
+          ? boolTernary(cond, arms, sp)
+          : litTernary(cond, arms, sp),
+      );
       return ownedIn(
         own,
         mapChildren(plain, (x: Expr) => loopsIn(own, x)),

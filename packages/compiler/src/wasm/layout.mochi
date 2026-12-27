@@ -896,6 +896,13 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
       capped: Array.length(errs) > 0,
       payloads: ctorTys,
+      // The same by the struct type of each variant.
+      payloadAt: Map.fromEntries(
+        variants
+          |> Array.flatMap(v =>
+            Map.get(v.key, bases)
+              |> Option.mapOr([], i => [(i, payloadsOf(v))]))
+      ),
       roots,
       dicts
     }

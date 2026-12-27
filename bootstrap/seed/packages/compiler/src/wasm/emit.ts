@@ -109,7 +109,7 @@ import {
   jsArrowsOf,
   jsCloType,
 } from "./boundary";
-import { growths, withOrd, showText, showTypes, showFns } from "./show";
+import { growths, orderTypes, orderErrs, withOrd, showText, showTypes, showFns } from "./show";
 import { externsOf, externImports, externVals, externCalls } from "./extern";
 import { lowerProgram } from "./lower";
 import { envType, stubsOf, stubFns, papsOf, heldStubs, heldGlobal } from "./closures";
@@ -1205,6 +1205,7 @@ const emitWasm$ = (
     errs: HookErr[];
     capped: boolean;
     payloads: Ty[];
+    payloadAt: Map<number, Ty[]>;
     roots: number[];
     dicts: boolean;
   } = collectTypes(stmts, low.lib.stmts, low.env, low.lib.env, low.types, low.dicts);
@@ -1222,11 +1223,12 @@ const emitWasm$ = (
     errs: HookErr[];
     capped: boolean;
     payloads: Ty[];
+    payloadAt: Map<number, Ty[]>;
     roots: number[];
     dicts: boolean;
     jsArrows: Map<number, WasmArrow>;
   } = {
-    ...withOrd(laid, showIds, growths(low.items, laid)),
+    ...withOrd(laid, concat(showIds, orderTypes(low.items, laid)), growths(low.items, laid)),
     jsArrows: jsArrowsOf(laid.arrows, laid.names, low.tasks),
   };
   const ext: {
@@ -1295,12 +1297,13 @@ const emitWith: <A, B, C, D, E, F>(
     repSeen: (a: Ty) => Option<WasmRep>;
     bases: Map<string, number>;
     arrows: Map<number, WasmArrow>;
+    dicts: boolean;
     roots: number[];
     types: number[][];
     capped: boolean;
-    dicts: boolean;
     ctors: Map<string, WasmCtor>;
     errs: HookErr[];
+    payloadAt: Map<number, Ty[]>;
   } & C,
   showIds: number[],
   ext: {
@@ -1343,12 +1346,13 @@ const emitWith: <A, B, C, D, E, F>(
       repSeen: (a: Ty) => Option<WasmRep>;
       bases: Map<string, number>;
       arrows: Map<number, WasmArrow>;
+      dicts: boolean;
       roots: number[];
       types: number[][];
       capped: boolean;
-      dicts: boolean;
       ctors: Map<string, WasmCtor>;
       errs: HookErr[];
+      payloadAt: Map<number, Ty[]>;
     } & C,
     showIds: number[],
     ext: {
@@ -1383,6 +1387,7 @@ const emitWith: <A, B, C, D, E, F>(
       units: boolean;
       optional: boolean;
       order: boolean;
+      colls: boolean;
     } = crossings(low, ext.ok, tys, holders);
     const strs: { names: string[]; errs: HookErr[]; used: boolean } = stringsOf(
       low,
@@ -1402,6 +1407,7 @@ const emitWith: <A, B, C, D, E, F>(
       units: cross.units,
       optional: cross.optional,
       order: cross.order,
+      colls: cross.colls,
     });
     const imports: WasmImport[] = concat(
       host,
@@ -1613,7 +1619,13 @@ const emitWith: <A, B, C, D, E, F>(
             concat(
               concat(
                 concat(
-                  concat(concat(concat(low.errs, tys.errs), strs.errs), low.taskErrs),
+                  concat(
+                    concat(
+                      concat(concat(low.errs, tys.errs), strs.errs),
+                      orderErrs(low.items, tys),
+                    ),
+                    low.taskErrs,
+                  ),
                   ext.errs,
                 ),
                 user.errs,
@@ -1660,7 +1672,7 @@ const emitWith: <A, B, C, D, E, F>(
                 ),
                 showFns(showIds, tys, bnd, shows, roots),
               ),
-              crossFns(cross, user.fns, tys, bnd, loadValue),
+              crossFns(cross, user.fns, tys, bnd, loadValue, roots),
             ),
             map((jp: [number, { extra: WasmRep[]; code: number[] }]) => {
               const [j, p] = jp;

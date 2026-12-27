@@ -34,6 +34,7 @@ import {
   Some,
   _Array_contains,
   _Array_dedupe,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -106,7 +107,7 @@ import {
 } from "./code";
 import { mixedMembers, isTupleRec, repOf } from "./keys";
 import { sigIn, structFn } from "./layout";
-import { XRep, XAny, pipeCall } from "./context";
+import { XRep, XAny, pipeCall, rootCall } from "./context";
 import {
   EqRecord,
   EqArray,
@@ -118,6 +119,7 @@ import {
   eqShape,
   eqParts,
   reachBy,
+  maybeDict,
 } from "./compare";
 const callbackBody = (a: WasmArrow, b: WasmBnd): number[] =>
   entry(
@@ -588,8 +590,29 @@ const toJsBody = (
   shape: WasmEqShape,
   shapeOf: (a: number) => WasmEqShape,
   b: WasmBnd,
+  roots: Map<number, number>,
 ): number[] => {
   const fresh: number[] = concat(hostCall$(b, "objNew"), [33, 1]);
+  const pushed: (a: number[]) => number[] = (code: number[]) =>
+    concat(concat(get(1), code), hostCall$(b, "arrPush"));
+  const coll: (a: WasmRec, b: number[], c: string) => number[] = (
+    r: WasmRec,
+    items: number[],
+    make: string,
+  ) =>
+    entry(
+      [RStr as WasmRep, RI32 as WasmRep, RI32 as WasmRep],
+      concat(
+        concat(
+          concat(
+            concat(concat(hostCall$(b, "arrNew"), [33, 1]), collStart$(r, roots)),
+            eachIndex(items),
+          ),
+          get(1),
+        ),
+        hostCall$(b, make),
+      ),
+    );
   const $match = shape;
   switch ($match._tag) {
     case "EqRecord": {
@@ -598,15 +621,23 @@ const toJsBody = (
         [RStr as WasmRep],
         concat(
           concat(
-            isTupleRec(r) ? concat(hostCall$(b, "arrNew"), [33, 1]) : fresh,
-            flat(
-              map((jf: [number, WasmRep]) => {
-                const [j, f] = jf;
-                return setRecField(b, shapeOf, r, j, f);
-              }, indexed(r.fields)),
+            concat(
+              isTupleRec(r) ? concat(hostCall$(b, "arrNew"), [33, 1]) : fresh,
+              flat(
+                map((jf: [number, WasmRep]) => {
+                  const [j, f] = jf;
+                  return setRecField(b, shapeOf, r, j, f);
+                }, indexed(r.fields)),
+              ),
             ),
+            get(1),
           ),
-          get(1),
+          r.ord
+            ? concat(
+                concat(concat(keyConst$(b, ordKey(r)), get(0)), structGet(r.idx, length(r.fields))),
+                hostCall$(b, "inOrder"),
+              )
+            : ([] as number[]),
         ),
       );
     }
@@ -677,10 +708,40 @@ const toJsBody = (
       );
     }
     case "EqSet": {
-      return entry([] as WasmRep[], [0]);
+      const { r, arr: a } = $match;
+      return coll(
+        r,
+        pushed(
+          toJsVal$(
+            b,
+            a.elem,
+            concat(concat(concat(get(0), structGet(r.idx, 0)), get(3)), arrGet(a)),
+          ),
+        ),
+        "setOf",
+      );
     }
     case "EqMap": {
-      return entry([] as WasmRep[], [0]);
+      const { r, arr: a, entry: e } = $match;
+      return coll(
+        r,
+        flat(
+          map((jf: [number, WasmRep]) => {
+            const [j, f] = jf;
+            return pushed(
+              toJsVal$(
+                b,
+                f,
+                concat(
+                  concat(concat(concat(get(0), structGet(r.idx, 0)), get(3)), arrGet(a)),
+                  structGet(e.idx, j),
+                ),
+              ),
+            );
+          }, indexed(e.fields)),
+        ),
+        "mapOf",
+      );
     }
     case "EqList": {
       return entry([] as WasmRep[], [0]);
@@ -693,6 +754,19 @@ const toJsBody = (
     }
   }
 };
+const collStart$ = (r: WasmRec, roots: Map<number, number>): number[] =>
+  concat(
+    concat(concat(concat(get(0), rootCall(roots, r.idx)), [34, 0]), structGet(r.idx, 1)),
+    [171, 33, 2],
+  );
+/**
+ * The `Set` or `Map` in param 0 as the version that owns its members, and
+ * its size in local 2 (ADR 0227).
+ */
+export const collStart: _Curry<[r: WasmRec, roots: Map<number, number>], number[]> = _curry(
+  2,
+  collStart$,
+);
 const fromJsBody = (
   shape: WasmEqShape,
   shapeOf: (a: number) => WasmEqShape,
@@ -855,6 +929,96 @@ const valueReach: <A, B>(
       byBase: Map<number, WasmCtor[]>;
     } & B,
     t: Ty,
+  ) => reachOf(tys, t, converts),
+);
+const outReach: <A, B>(
+  tys: {
+    bases: Map<string, number>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
+  } & B,
+  t: Ty,
+) => { ids: number[]; own: number[] } = _curry(
+  2,
+  <A, B>(
+    tys: {
+      bases: Map<string, number>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
+    } & B,
+    t: Ty,
+  ) => {
+    const none: { ids: number[]; own: number[] } = { ids: [], own: [] };
+    const $match = repOf(t, tys.bases);
+    if ($match._tag === "Some" && $match.value._tag === "RRef") {
+      const {
+        value: { base: i },
+      } = $match as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+        value: Extract<Extract<Option<WasmRep>, { _tag: "Some" }>["value"], { _tag: "RRef" }>;
+      };
+      const own: number[] = reachBy(
+        (j: number) => (_Map_has(j, tys.jsArrows) ? ([] as WasmRep[]) : eqParts(eqShape(tys, j))),
+        i,
+      );
+      return _Array_every(
+        (j: number) => _Map_has(j, tys.jsArrows) || leaves(tys, eqShape(tys, j)),
+        own,
+      )
+        ? { ids: reachOf(tys, t, (_: WasmEqShape) => true), own: own }
+        : none;
+    }
+    return none;
+  },
+);
+const leaves: <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => boolean = _curry(
+  2,
+  <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => {
+    const $match = shape;
+    switch ($match._tag) {
+      case "EqSet": {
+        return true;
+      }
+      case "EqMap": {
+        return !maybeDict(tys, shape);
+      }
+      default: {
+        return converts(shape);
+      }
+    }
+  },
+);
+const reachOf: <A, B>(
+  tys: {
+    bases: Map<string, number>;
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & B,
+  t: Ty,
+  ok: (a: WasmEqShape) => boolean,
+) => number[] = _curry(
+  3,
+  <A, B>(
+    tys: {
+      bases: Map<string, number>;
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & B,
+    t: Ty,
+    ok: (a: WasmEqShape) => boolean,
   ) => {
     const $match = repOf(t, tys.bases);
     if ($match._tag === "Some" && $match.value._tag === "RRef") {
@@ -865,7 +1029,7 @@ const valueReach: <A, B>(
       };
       return _Option_unwrapOr(
         [] as number[],
-        bndReach(tys, { params: [] as WasmRep[], result: RRef(i) }),
+        bndReachBy(tys, { params: [] as WasmRep[], result: RRef(i) }, ok),
       );
     }
     return [] as number[];
@@ -891,6 +1055,30 @@ export const bndReach: <A, B>(
       byBase: Map<number, WasmCtor[]>;
     } & B,
     sig: WasmSig,
+  ) => bndReachBy(tys, sig, converts),
+);
+const bndReachBy: <A, B>(
+  tys: {
+    jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & B,
+  sig: WasmSig,
+  ok: (a: WasmEqShape) => boolean,
+) => Option<number[]> = _curry(
+  3,
+  <A, B>(
+    tys: {
+      jsArrows: Map<number, { param: WasmRep; result: WasmRep } & A>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & B,
+    sig: WasmSig,
+    ok: (a: WasmEqShape) => boolean,
   ) => {
     const reach: number[] = _Array_flatMap(
       (r: WasmRep) => {
@@ -922,7 +1110,7 @@ export const bndReach: <A, B>(
       concat([sig.result], sig.params),
     );
     const opaque: Option<number> = _Array_find(
-      (i: number) => !(_Map_has(i, tys.jsArrows) || converts(eqShape(tys, i))),
+      (i: number) => !(_Map_has(i, tys.jsArrows) || ok(eqShape(tys, i))),
       reach,
     );
     return length(reach) === 0 || _Option_isSome(opaque)
@@ -1127,6 +1315,7 @@ export const crossings: <A, B, C, D, E, F>(
     repSeen: (a: Ty) => Option<WasmRep>;
     bases: Map<string, number>;
     arrows: Map<number, WasmArrow>;
+    dicts: boolean;
   } & F,
   holders: Ty[],
 ) => {
@@ -1141,6 +1330,7 @@ export const crossings: <A, B, C, D, E, F>(
   units: boolean;
   optional: boolean;
   order: boolean;
+  colls: boolean;
 } = _curry(
   4,
   <A, B, C, D, E, F>(
@@ -1165,6 +1355,7 @@ export const crossings: <A, B, C, D, E, F>(
       repSeen: (a: Ty) => Option<WasmRep>;
       bases: Map<string, number>;
       arrows: Map<number, WasmArrow>;
+      dicts: boolean;
     } & F,
     holders: Ty[],
   ) => {
@@ -1258,8 +1449,12 @@ export const crossings: <A, B, C, D, E, F>(
     );
     const members: Ty[] = _Array_flatMap(mixedMembers, low.types);
     const unions: boolean = length(members) > 0;
+    const outs: { ids: number[]; own: number[] }[] = map((t: Ty) => outReach(tys, t), members);
     const memberIds: number[] = _Array_dedupe(
-      _Array_flatMap((t: Ty) => valueReach(tys, t), members),
+      _Array_flatMap((o: { ids: number[]; own: number[] }) => o.ids, outs),
+    );
+    const ownIds: number[] = _Array_dedupe(
+      _Array_flatMap((o: { own: number[]; ids: number[] }) => o.own, outs),
     );
     const holderIds: number[] = _Array_dedupe(
       _Array_flatMap((t: Ty) => valueReach(tys, t), holders),
@@ -1346,7 +1541,7 @@ export const crossings: <A, B, C, D, E, F>(
       ),
       given: given,
       clos: clos,
-      toJs: concat(concat(concat(tasks, memberIds), holderIds), anyIds),
+      toJs: concat(concat(concat(tasks, ownIds), holderIds), anyIds),
       fromJs: concat(tasks, holderIds),
       values: length(ids) > 0 || externBool || unions,
       unions: unions,
@@ -1379,6 +1574,20 @@ export const crossings: <A, B, C, D, E, F>(
           case "EqRecord": {
             const { r } = $match;
             return r.ord;
+          }
+          default: {
+            return false;
+          }
+        }
+      }),
+      colls: some((s: WasmEqShape) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "EqSet": {
+            return true;
+          }
+          case "EqMap": {
+            return true;
           }
           default: {
             return false;
@@ -1497,12 +1706,14 @@ export const crossFns: <A, B>(
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
     jsArrows: Map<number, WasmArrow>;
   } & B,
   bnd: WasmBnd,
   load: (a: string) => number[],
+  roots: Map<number, number>,
 ) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
-  5,
+  6,
   <A, B>(
     cross: { ids: number[]; wrapped: Set<string>; given: WasmGiven[]; clos: WasmArrow[] } & A,
     fns: WasmFn[],
@@ -1511,10 +1722,12 @@ export const crossFns: <A, B>(
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
       jsArrows: Map<number, WasmArrow>;
     } & B,
     bnd: WasmBnd,
     load: (a: string) => number[],
+    roots: Map<number, number>,
   ) => {
     const shapeOf: (a: number) => WasmEqShape = (i: number) => eqShape(tys, i);
     return concat(
@@ -1524,7 +1737,13 @@ export const crossFns: <A, B>(
             const shape: WasmEqShape = eqShape(tys, i);
             const [to, from] = _Option_match(
               _Map_get(i, bnd.clos),
-              () => _tuple(toJsBody(shape, shapeOf, bnd), fromJsBody(shape, shapeOf, bnd)),
+              () =>
+                _tuple(
+                  maybeDict(tys, shape)
+                    ? entry([] as WasmRep[], [0])
+                    : toJsBody(shape, shapeOf, bnd, roots),
+                  fromJsBody(shape, shapeOf, bnd),
+                ),
               (c) => _tuple(cloToJs(c, bnd), cloFromJs(c, bnd)),
             );
             return [

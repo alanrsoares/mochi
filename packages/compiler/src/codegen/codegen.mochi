@@ -255,7 +255,7 @@ export let codegenImports = (stmts0, imported, ns, jsDefs, runtimeDeps, opts) =>
 /// The text, with the context and the statements that it came from.
 let emitted = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
   let stmts = rewriteLoops(
-    { ns, prim: opts.primOperand },
+    { ns, prim: opts.primOperand, bool: opts.boolOperand },
     lowerStmtVectors(stmts0)
   ) in
   let named = moduleCtx(
