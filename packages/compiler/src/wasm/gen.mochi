@@ -767,6 +767,40 @@ let usesCopy = (x, s: Context.WasmSeq) =>
       | _ => false
     }
 
+// Can `code` change a record? It cannot when it is one read or one constant: `local.get`,
+// `global.get`, `i32.const` or `f64.const`.
+let isRead = code => switch code {
+  | [op, ..._] => op == 68
+      ? Array.length(code) == 9
+      : Array.contains(op, [32, 35, 65]) && Array.length(code) <= 3
+  | [] => false
+}
+
+// The arguments of an extern, in locals when one before the last is a struct. JavaScript
+// gets a copy of it, and the code of a later argument can change it with a `set`, so each
+// one converts after the last one has run.
+let argsFirst = (ctx: Context.WasmCtx, s: Context.WasmSeq) =>
+  let later = loop (i = 0) {
+    i >= Array.length(
+      s.reps
+    ) || isRef(Array.get(i, s.reps) |> Option.unwrapOr(RNever))
+      ? Array.drop(i + 1, s.codes)
+      : recur(i + 1)
+  } in
+  let first = ctx.base + Array.length(s.extra) in
+    Array.every(isRead, later) || Array.contains(RNever, s.reps)
+      ? s
+      : {
+        codes: indexed(s.codes)
+          |> map(((i, _)) =>
+            i == 0
+              ? flat(indexed(s.codes) |> map(((j, c)) => c ++ set(first + j)))
+                ++ get(first)
+              : get(first + i)),
+        reps: s.reps,
+        extra: s.extra ++ s.reps
+      }
+
 // A saturated call to an extern, each value converted at the boundary
 // (ADR 0206). A unit argument is dropped and a unit result is 0; a type
 // variable converts by the rep its value has at the call (ADR 0216).
@@ -783,7 +817,7 @@ let externCall = (ctx: Context.WasmCtx, name, s0: Context.WasmSeq, sp) => switch
     // A member goes to a union parameter in its JS form, as in any other call.
     let? s = fitArgs(
       ctx,
-      s0,
+      argsFirst(ctx, s0),
       indexed(x.params)
         |> map(((j, p)) => switch p {
           | XRep(r) => r

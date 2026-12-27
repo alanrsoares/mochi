@@ -439,10 +439,23 @@ let each = (n: number) => json(n)
 let out = (
   [json(1), json(true), json("a"), json({ v: 1 }), json([1, 2]), each(3)],
   isArray(xs),
-  [wrap(Some(1)) == wrap(None), json(1) == json("1")],
+  [wrap(Some(1)), wrap(None), json(1), json("1")],
   [some(r), some({ a: 1, b: 2 })],
   both(1, true)
 )`,
+  ),
+  inline(
+    "an argument of an extern that changes the argument before it",
+    `type I = { n: number }
+extern put : I -> number -> () = set "n"
+extern json : (I | string) -> number -> string = global "JSON" "stringify"
+extern plain : I -> [number] -> string = global "JSON" "stringify"
+extern list : number -> I -> number -> [number | I] = global "Array" "of"
+let bump = (i: I) => { put(i, 5); 0 }
+let one = () => { let i : I = { n: 1 }; json(i, bump(i)) }
+let two = () => { let i : I = { n: 1 }; plain(i, [bump(i)]) }
+let three = () => { let i : I = { n: 1 }; list(bump(i), i, i.n) }
+let out = (one(), two(), three())`,
   ),
   inline(
     "a switch over every member of a string union",

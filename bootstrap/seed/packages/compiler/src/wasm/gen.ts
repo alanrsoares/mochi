@@ -28,6 +28,7 @@ import {
   Some,
   _Array_contains,
   _Array_drop,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -1418,6 +1419,55 @@ const usesCopy: <A>(
     return false;
   },
 );
+const isRead: (code: number[]) => boolean = (code: number[]) => {
+  const $match = code;
+  if ($match.length >= 1) {
+    const [op] = $match;
+    return op === 68 ? length(code) === 9 : _Array_contains(op, [32, 35, 65]) && length(code) <= 3;
+  }
+  if ($match.length === 0) {
+    return false;
+  }
+  throw new Error("non-exhaustive match");
+};
+const argsFirst = (ctx: WasmCtx, s: WasmSeq): WasmSeq => {
+  const later: number[][] = (() => {
+    let i: number = 0;
+    while (true) {
+      if (
+        i >= length(s.reps) ||
+        isRef(_Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps)))
+      ) {
+        return _Array_drop(i + 1, s.codes);
+      } else {
+        i = i + 1;
+        continue;
+      }
+    }
+  })();
+  const first: number = ctx.base + length(s.extra);
+  return _Array_every(isRead, later) || _Array_contains(RNever as WasmRep, s.reps)
+    ? s
+    : {
+        codes: map(
+          ([i, ,]: [number, number[]]) =>
+            i === 0
+              ? concat(
+                  flat(
+                    map(
+                      ([j, c]: [number, number[]]) => concat(c, set(first + j)),
+                      indexed(s.codes),
+                    ),
+                  ),
+                  get(first),
+                )
+              : get(first + i),
+          indexed(s.codes),
+        ),
+        reps: s.reps,
+        extra: concat(s.extra, s.reps),
+      };
+};
 const externCall = (
   ctx: WasmCtx,
   name: string,
@@ -1595,7 +1645,7 @@ const externCall = (
           })(),
         fitArgs(
           ctx,
-          s0,
+          argsFirst(ctx, s0),
           map(([j, p]: [number, WasmXPos]) => {
             const $match$ = p;
             switch ($match$._tag) {
