@@ -91,14 +91,22 @@ let callArity = te => switch te {
   | _ => 0
 }
 
-/// Can the result of a callback with one parameter be a function? A type variable or the
-/// name of a type can stand for one.
+/// Types with arguments that are never a function. A `Task` is one in JavaScript.
+let dataTypes = ["Array", "List", "Set", "Map", "Dict", "Option", "Result"]
+
+/// Can a value of this type be a function? A type variable or the name of a type can
+/// stand for one.
+let maybeFunction = te => switch te {
+  | Ast.TyArrow(_, _, _) => true
+  | Ast.TyName(name, _) => !Array.contains(name, primTypeNames)
+  | Ast.TyApp(name, _, _) => !Array.contains(name, dataTypes)
+  | Ast.TyUnion(members, _) => Array.some(maybeFunction, members)
+  | _ => false
+}
+
+/// Can the result of a callback with one parameter be a function?
 let givesFunction = te => switch te {
-  | Ast.TyArrow(_, to, _) when !takesUnit(te) => switch to {
-      | Ast.TyArrow(_, _, _) => true
-      | Ast.TyName(name, _) => !Array.contains(name, primTypeNames)
-      | _ => false
-    }
+  | Ast.TyArrow(_, to, _) => maybeFunction(to)
   | _ => false
 }
 

@@ -1467,40 +1467,56 @@ const genericFieldCall = (
     HookErr[]
   >;
 };
-const writesFitted: <A>(x: { call: number[]; params: WasmXPos[] } & A, s: WasmSeq) => boolean =
-  _curry(2, <A>(x: { call: number[]; params: WasmXPos[] } & A, s: WasmSeq) => {
-    const $match = _tuple(x.call, _Array_get(0, x.params), _Array_get(0, s.reps));
-    if (
-      $match[0].length >= 2 &&
-      $match[0][0] === 251 &&
-      $match[0][1] === 5 &&
-      typeof $match[1] === "object" &&
-      $match[1]._tag === "Some" &&
-      typeof $match[1].value === "object" &&
-      $match[1].value._tag === "XRep" &&
-      typeof $match[2] === "object" &&
-      $match[2]._tag === "Some"
-    ) {
-      const [
-        ,
-        {
-          value: { rep: want },
-        },
-        { value: got },
-      ] = $match as [
-        [number[], Option<WasmXPos>, Option<WasmRep>][0],
-        Extract<[number[], Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }> & {
-          value: Extract<
-            Extract<[number[], Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>["value"],
-            { _tag: "XRep" }
-          >;
-        },
-        Extract<[number[], Option<WasmXPos>, Option<WasmRep>][2], { _tag: "Some" }>,
-      ];
-      return got._tag !== "RNever" && !eq(got, want);
+const usesCopy: <A>(
+  x: { params: WasmXPos[]; call: number[]; result: WasmXPos } & A,
+  s: WasmSeq,
+) => boolean = _curry(
+  2,
+  <A>(x: { params: WasmXPos[]; call: number[]; result: WasmXPos } & A, s: WasmSeq) => {
+    const copied: (a: number) => boolean = (i: number) => {
+      const $match = _tuple(_Array_get(i, x.params), _Array_get(i, s.reps));
+      if (
+        typeof $match[0] === "object" &&
+        $match[0]._tag === "Some" &&
+        typeof $match[0].value === "object" &&
+        $match[0].value._tag === "XRep" &&
+        typeof $match[1] === "object" &&
+        $match[1]._tag === "Some"
+      ) {
+        const [
+          {
+            value: { rep: want },
+          },
+          { value: got },
+        ] = $match as [
+          Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }> & {
+            value: Extract<
+              Extract<[Option<WasmXPos>, Option<WasmRep>][0], { _tag: "Some" }>["value"],
+              { _tag: "XRep" }
+            >;
+          },
+          Extract<[Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>,
+        ];
+        return isRef(got) && isRef(want) && !eq(got, want);
+      }
+      return false;
+    };
+    const $match = x.call;
+    if ($match.length >= 2 && $match[0] === 251 && $match[1] === 5) {
+      return copied(0) || copied(1);
+    }
+    if ($match.length >= 2 && $match[0] === 251 && $match[1] === 2) {
+      return (
+        copied(0) &&
+        ((_v) =>
+          typeof _v === "object" && _v._tag === "XRep" ? (({ rep: r }) => isRef(r))(_v) : false)(
+          x.result,
+        )
+      );
     }
     return false;
-  });
+  },
+);
 const externCall = (
   ctx: WasmCtx,
   name: string,
@@ -1533,9 +1549,9 @@ const externCall = (
   }
   if (typeof $match === "object" && $match._tag === "Some") {
     const { value: x } = $match;
-    if (writesFitted(x, s0)) {
+    if (usesCopy(x, s0)) {
       return unsupported(
-        `extern '${name}' that sets a field of a record with another type`,
+        `extern '${name}' that gets or sets a record field through a copy, because the types differ`,
         sp,
       ) as Result<WasmGen, HookErr[]>;
     }

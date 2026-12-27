@@ -87,7 +87,8 @@ export const _curry: {
         return f(...a);
     }
   };
-  function c(...a: any[]): any {
+  // An arrow, as each function that `_curry` gives: `_host` knows them by this.
+  const c = (...a: any[]): any => {
     if (a.length === n) return apply(a);
     // A call with no argument passes the unit argument (ADR 0200), here and to a
     // partial below: it is never a partial.
@@ -97,7 +98,7 @@ export const _curry: {
     return a
       .slice(n)
       .reduce((g: any, x: any) => (typeof g === "function" ? g(x) : g), apply(a.slice(0, n)));
-  }
+  };
   // Arity 1 wraps a function whose result is a function (ADR 0200).
   if (n === 1) return (...a: any[]): any => (a.length <= 1 ? f(a[0]) : c(...a));
   // Saturated calls and one-short partials are the common cases for the two
@@ -125,19 +126,23 @@ export const _curry: {
 /**
  * `f` as the function of `n` arguments that a JS host calls: an argument that the host
  * leaves out is `undefined`, and one too many is dropped (ADR 0305). The same `f` gives
- * the same function, which `removeEventListener` needs.
+ * the same function, which `removeEventListener` needs. Only an arrow that `_curry` made
+ * reads the number of its arguments: the host gets a class, a `function` or an object as
+ * it is.
  */
 export const _host = (n: number, f: any): any => {
-  if (f.length === n) return f;
+  if (typeof f !== "function" || f.length === n || f.prototype) return f;
   const key = `_host${n}`;
-  f[key] ??=
+  if (f[key]) return f[key];
+  const g =
     n === 2
       ? (x: any, y: any) => f(x, y)
       : (...a: any[]) => {
           while (a.length < n) a.push(undefined);
           return f(...a.slice(0, n));
         };
-  return f[key];
+  if (Object.isExtensible(f)) f[key] = g;
+  return g;
 };
 export const _tuple = <T extends unknown[]>(...xs: T): T => xs;
 export const _recur = <A extends unknown[]>(...args: A): { _tag: "recur"; args: A } => ({

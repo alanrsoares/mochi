@@ -664,49 +664,7 @@ const parseLambda = (
                   found,
                 ),
               ),
-            listTo(
-              TRparen as Tok,
-              (
-                hooked as unknown as _Curry<
-                  [
-                    (
-                      a: LocTok[],
-                      b: number,
-                      c: ((
-                        a: LocTok[],
-                        b: number,
-                        c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                      ) => Result<Option<[Expr, number]>, PErr>)[],
-                    ) => Result<
-                      [
-                        {
-                          param: LamParam;
-                          inner: { span: SpanAt; param: LamParam; name: string }[];
-                        },
-                        number,
-                      ],
-                      PErr
-                    >,
-                    ((
-                      a: LocTok[],
-                      b: number,
-                      c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                    ) => Result<Option<[Expr, number]>, PErr>)[],
-                    LocTok[],
-                    number,
-                  ],
-                  Result<
-                    [
-                      { param: LamParam; inner: { span: SpanAt; param: LamParam; name: string }[] },
-                      number,
-                    ],
-                    PErr
-                  >
-                >
-              )(parseLamParam, hooks),
-              toks,
-              p,
-            ),
+            listTo(TRparen as Tok, hooked(parseLamParam, hooks), toks, p),
           ),
         expectTok(TLparen as Tok, toks, pos),
       );
@@ -1543,34 +1501,7 @@ const postfixLoop = (
               ),
             callArgsOf(parts),
           ),
-        listTo(
-          TRparen as Tok,
-          (
-            hooked as unknown as _Curry<
-              [
-                (
-                  a: LocTok[],
-                  b: number,
-                  c: ((
-                    a: LocTok[],
-                    b: number,
-                    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                  ) => Result<Option<[Expr, number]>, PErr>)[],
-                ) => Result<[CallPart, number], PErr>,
-                ((
-                  a: LocTok[],
-                  b: number,
-                  c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                ) => Result<Option<[Expr, number]>, PErr>)[],
-                LocTok[],
-                number,
-              ],
-              Result<[CallPart, number], PErr>
-            >
-          )(parseCallPart, hooks),
-          toks,
-          pos + 1,
-        ),
+        listTo(TRparen as Tok, hooked(parseCallPart, hooks), toks, pos + 1),
       );
     }
     case "TDot": {
@@ -1704,35 +1635,7 @@ const parseParen = (
                   [Expr, number],
                   PErr
                 >,
-              sepTo(
-                TRparen as Tok,
-                (
-                  hooked as unknown as _Curry<
-                    [
-                      (
-                        a: LocTok[],
-                        b: number,
-                        c: ((
-                          a: LocTok[],
-                          b: number,
-                          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                        ) => Result<Option<[Expr, number]>, PErr>)[],
-                      ) => Result<[Expr, number], PErr>,
-                      ((
-                        a: LocTok[],
-                        b: number,
-                        c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                      ) => Result<Option<[Expr, number]>, PErr>)[],
-                      LocTok[],
-                      number,
-                    ],
-                    Result<[Expr, number], PErr>
-                  >
-                )(parseExpr, hooks),
-                toks,
-                p + 1,
-                [first],
-              ),
+              sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p + 1, [first]),
             )
           : _Result_map((p2: number) => _tuple(first, p2), expectTok(TRparen as Tok, toks, p)),
       parseExpr$(toks, pos + 1, hooks),
@@ -1953,35 +1856,7 @@ const fieldsTo = (
     b: number,
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
-): Result<[Field[], number], PErr> =>
-  listTo(
-    TRbrace as Tok,
-    (
-      hooked as unknown as _Curry<
-        [
-          (
-            a: LocTok[],
-            b: number,
-            c: ((
-              a: LocTok[],
-              b: number,
-              c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-            ) => Result<Option<[Expr, number]>, PErr>)[],
-          ) => Result<[Field, number], PErr>,
-          ((
-            a: LocTok[],
-            b: number,
-            c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-          ) => Result<Option<[Expr, number]>, PErr>)[],
-          LocTok[],
-          number,
-        ],
-        Result<[Field, number], PErr>
-      >
-    )(parseField, hooks),
-    toks,
-    pos,
-  );
+): Result<[Field[], number], PErr> => listTo(TRbrace as Tok, hooked(parseField, hooks), toks, pos);
 const parseRecord = (
   toks: LocTok[],
   pos: number,
@@ -2071,35 +1946,7 @@ const elemsTo = (
     b: number,
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
-): Result<[SeqElem[], number], PErr> =>
-  listTo(
-    close,
-    (
-      hooked as unknown as _Curry<
-        [
-          (
-            a: LocTok[],
-            b: number,
-            c: ((
-              a: LocTok[],
-              b: number,
-              c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-            ) => Result<Option<[Expr, number]>, PErr>)[],
-          ) => Result<[SeqElem, number], PErr>,
-          ((
-            a: LocTok[],
-            b: number,
-            c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-          ) => Result<Option<[Expr, number]>, PErr>)[],
-          LocTok[],
-          number,
-        ],
-        Result<[SeqElem, number], PErr>
-      >
-    )(parseSeqElem, hooks),
-    toks,
-    pos,
-  );
+): Result<[SeqElem[], number], PErr> => listTo(close, hooked(parseSeqElem, hooks), toks, pos);
 const parseArr = (
   toks: LocTok[],
   pos: number,
@@ -2233,40 +2080,7 @@ const parseHash = (
                                 ),
                               ) as Result<[Expr, number], PErr>,
                             tokAt(toks, p3).tok._tag === "TComma"
-                              ? listTo(
-                                  TRbrace as Tok,
-                                  (
-                                    hooked as unknown as _Curry<
-                                      [
-                                        (
-                                          a: LocTok[],
-                                          b: number,
-                                          c: ((
-                                            a: LocTok[],
-                                            b: number,
-                                            c: (
-                                              a: LocTok[],
-                                              b: number,
-                                            ) => Result<[Expr, number], PErr>,
-                                          ) => Result<Option<[Expr, number]>, PErr>)[],
-                                        ) => Result<[MapEntry, number], PErr>,
-                                        ((
-                                          a: LocTok[],
-                                          b: number,
-                                          c: (
-                                            a: LocTok[],
-                                            b: number,
-                                          ) => Result<[Expr, number], PErr>,
-                                        ) => Result<Option<[Expr, number]>, PErr>)[],
-                                        LocTok[],
-                                        number,
-                                      ],
-                                      Result<[MapEntry, number], PErr>
-                                    >
-                                  )(parseMapEntry, hooks),
-                                  toks,
-                                  p3 + 1,
-                                )
+                              ? listTo(TRbrace as Tok, hooked(parseMapEntry, hooks), toks, p3 + 1)
                               : _Result_map(
                                   (k: number) => _tuple([] as MapEntry[], k),
                                   expectTok(TRbrace as Tok, toks, p3),
@@ -2576,35 +2390,7 @@ const parseRecur = (
                     [Expr, number],
                     PErr
                   >,
-                sepTo(
-                  TRparen as Tok,
-                  (
-                    hooked as unknown as _Curry<
-                      [
-                        (
-                          a: LocTok[],
-                          b: number,
-                          c: ((
-                            a: LocTok[],
-                            b: number,
-                            c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                          ) => Result<Option<[Expr, number]>, PErr>)[],
-                        ) => Result<[Expr, number], PErr>,
-                        ((
-                          a: LocTok[],
-                          b: number,
-                          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-                        ) => Result<Option<[Expr, number]>, PErr>)[],
-                        LocTok[],
-                        number,
-                      ],
-                      Result<[Expr, number], PErr>
-                    >
-                  )(parseExpr, hooks),
-                  toks,
-                  p1,
-                  [] as Expr[],
-                ),
+                sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p1, [] as Expr[]),
               );
             }
           }

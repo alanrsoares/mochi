@@ -635,7 +635,7 @@ export const tsGenOpts: <A, B, C>(
           }
           if (typeof $loopMatch === "object" && $loopMatch._tag === "ERef") {
             const { name } = $loopMatch;
-            return !_Set_has(name, locals) && _Set_has(name, imported);
+            return _Set_has(name, imported);
           }
           if (typeof $loopMatch === "object" && $loopMatch._tag === "EField") {
             const { target } = $loopMatch;
@@ -650,21 +650,6 @@ export const tsGenOpts: <A, B, C>(
       const typed: () => number = () =>
         _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
       const $match = fn;
-      if (typeof $match === "object" && $match._tag === "ERef") {
-        const { name } = $match;
-        if (_Set_has(name, locals) || _Set_has(name, plain)) {
-          return typed();
-        }
-      }
-      if (typeof $match === "object" && $match._tag === "ERef") {
-        const { name } = $match;
-        if (_Set_has(name, own) && isGeneric(name)) {
-          return _Option_mapOr(0, (sc: Scheme) => arrows(sc.ty), _Map_get(name, env));
-        }
-      }
-      if (typeof $match === "object" && $match._tag === "ERef") {
-        return 0;
-      }
       if (
         typeof $match === "object" &&
         $match._tag === "EField" &&
@@ -681,7 +666,27 @@ export const tsGenOpts: <A, B, C>(
           return _Map_getOr(0, `${alias}.${name}`, nsArity);
         }
       }
-      return isImported(fn) ? 0 : typed();
+      {
+        if (isImported(fn)) {
+          return 0;
+        }
+      }
+      if (typeof $match === "object" && $match._tag === "ERef") {
+        const { name } = $match;
+        if (_Set_has(name, locals) || _Set_has(name, plain)) {
+          return typed();
+        }
+      }
+      if (typeof $match === "object" && $match._tag === "ERef") {
+        const { name } = $match;
+        if (_Set_has(name, own) && isGeneric(name)) {
+          return _Option_mapOr(0, (sc: Scheme) => arrows(sc.ty), _Map_get(name, env));
+        }
+      }
+      if (typeof $match === "object" && $match._tag === "ERef") {
+        return 0;
+      }
+      return typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {

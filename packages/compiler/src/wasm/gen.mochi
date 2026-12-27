@@ -740,12 +740,21 @@ let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, s
         )
     }
 
-// Would an inline `set` (`struct.set`) write to a converted copy of the record? The
-// program would not see it.
-let writesFitted = (x, s: Context.WasmSeq) => switch (x.call, Array.get(0, x.params), Array.get(0, s.reps)) {
-  | ([251, 5, ..._], Some(XRep(want)), Some(got)) => got != RNever && got != want
-  | _ => false
-}
+// Would an inline `get` or `set` (0xFB 0x02 and 0x05) use a converted copy of a value that
+// the program can change later? A `get` gives a record inside the copy, and a `set` writes
+// to the copy or keeps one.
+let usesCopy = (x, s: Context.WasmSeq) =>
+  let copied = i => switch (Array.get(i, x.params), Array.get(i, s.reps)) {
+    | (Some(XRep(want)), Some(got)) => isRef(got) && isRef(want) && got != want
+    | _ => false
+  } in
+    switch x.call {
+      | [251, 5, ..._] => copied(0) || copied(1)
+      | [251, 2, ..._] => copied(
+          0
+        ) && switch x.result { | XRep(r) => isRef(r) | _ => false }
+      | _ => false
+    }
 
 // A saturated call to an extern, each value converted at the boundary
 // (ADR 0206). A unit argument is dropped and a unit result is 0; a type
@@ -758,8 +767,8 @@ let externCall = (ctx: Context.WasmCtx, name, s0: Context.WasmSeq, sp) => switch
       s0,
       sp
     )
-  | Some(x) when writesFitted(x, s0) => unsupported(
-      "extern '${name}' that sets a field of a record with another type",
+  | Some(x) when usesCopy(x, s0) => unsupported(
+      "extern '${name}' that gets or sets a record field through a copy, because the types differ",
       sp
     )
   | Some(x) when Array.length(s0.codes) == Array.length(x.params) =>

@@ -275,10 +275,11 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
   let locals = localBinderNames(stmts) in
   let imported = importedNames(stmts) in
   let plain = plainLets(stmts) in
-  // Does `fn` start at an imported name?
+  // Does `fn` start at an imported name? A local with the same name counts too: `locals`
+  // has no scopes.
   let isImported = fn => switch fn {
     | Ast.ECall(first, _, _, _) => isImported(first)
-    | Ast.ERef(name, _) => !Set.has(name, locals) && Set.has(name, imported)
+    | Ast.ERef(name, _) => Set.has(name, imported)
     | Ast.EField(target, _, _, _) => isImported(target)
     | _ => false
   } in
@@ -288,6 +289,13 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     let typed = () =>
       Map.get(spanKey(exprSpan(fn)), typeAt) |> Option.mapOr(0, arrows) in
       switch fn {
+        | Ast.EField(Ast.ERef(alias, _), name, _, _) when isUpperStart(alias) && !Set.has(alias, locals) => Map.getOr(
+            0,
+            "${alias}.${name}",
+            nsArity
+          )
+        // A type of another module can have the name of a type here.
+        | _ when isImported(fn) => 0
         | Ast.ERef(name, _) when Set.has(name, locals) || Set.has(name, plain) => typed()
         | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
             name,
@@ -295,13 +303,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
           )
             |> Option.mapOr(0, sc => arrows(sc.ty))
         | Ast.ERef(_, _) => 0
-        | Ast.EField(Ast.ERef(alias, _), name, _, _) when isUpperStart(alias) && !Set.has(alias, locals) => Map.getOr(
-            0,
-            "${alias}.${name}",
-            nsArity
-          )
-        // A type of another module can have the name of a type here.
-        | _ => isImported(fn) ? 0 : typed()
+        | _ => typed()
       } in
   let wantedAt = Map.fromEntries(
     stmts
