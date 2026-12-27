@@ -33,6 +33,7 @@ export type GCtx = {
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
   recordOperand: Option<Ast.Expr -> Option<[Hooks.EqField]>>,
+  nativeKeys: Option<Ast.Expr -> Option<string>>,
   fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   rawNames: Map<string, string>,

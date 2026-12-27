@@ -361,6 +361,7 @@ What else was on the table and why not.
 | [0327](0327-a-field-of-an-update-takes-the-type-of-the-base.md) | A field of an update takes the type of the base | Accepted |
 | [0328](0328-compare-orders-the-kinds-of-values.md) | `compare` orders the kinds of values | Accepted |
 | [0329](0329-a-small-map-is-persistent-too.md) | A `Map` or `Set` of 64 entries is persistent | Accepted |
+| [0330](0330-many-object-keys-make-a-trie.md) | Many object keys make a trie | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

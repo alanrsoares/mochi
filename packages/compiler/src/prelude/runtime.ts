@@ -963,9 +963,12 @@ export const _built = <C extends { readonly size: number }>(c: C): C =>
   c.size < _P_MIN || "_pTrie" in c
     ? c
     : Object.defineProperty(c, "_pTrie", { value: null, writable: true });
+// The trie of a native collection.
+export const _pTrieOf = (make: any, c: any): any =>
+  _pFrom(make, c instanceof Map ? c : [...c].map((x: any) => [x, true]));
 export const _pOf = (make: any, c: any): any => {
   if (c._pTrie === undefined) return c;
-  c._pTrie ??= _pFrom(make, c instanceof Map ? c : [...c].map((x: any) => [x, true]));
+  c._pTrie ??= _pTrieOf(make, c);
   return c._pTrie;
 };
 // A trie is detected by its `_pPersistent` marker, not `instanceof`: each JS
@@ -979,6 +982,25 @@ export const _keyOf = (c: any, k: any): any => {
   return k;
 };
 export const _setAdd = (s: Set<any>, x: any): Set<any> => s.add(_keyOf(s, x));
+// `c` with one more entry, for a loop that owns `c`: the write is in place. The scan of
+// `_keyOf` for each object key makes the loop quadratic, so a large `c` becomes a trie
+// at its next object key (ADR 0330).
+export const _own = (make: any, c: any, k: any, v: any): any =>
+  c._pPersistent === true
+    ? _pPut(c, k, v)
+    : c.size >= _P_MIN && k !== null && typeof k === "object"
+      ? _pPut(_pTrieOf(make, c), k, v)
+      : make === _PSet
+        ? _setAdd(c, k)
+        : c.set(_keyOf(c, k), v);
+// A Set of `xs`, which `eq` tells apart already.
+export const _distinct = (xs: any[]): Set<any> =>
+  xs.length >= _P_MIN && xs.some((x: any) => x !== null && typeof x === "object")
+    ? _pFrom(
+        _PSet,
+        xs.map((x: any) => [x, true]),
+      )
+    : new Set(xs);
 export const _Set_has: { <A>(a: A): (b: Set<A>) => boolean; <A>(a: A, b: Set<A>): boolean } =
   _curry(2, (x: any, s: any) => s.has(_keyOf(s, x)));
 export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } = _curry(
@@ -990,16 +1012,7 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
     if (s._pPersistent === true) return _pPut(s, x, true);
     const k = _keyOf(s, x);
     if (s.has(k)) return s;
-    return s.size >= _P_MIN
-      ? _pPut(
-          _pFrom(
-            _PSet,
-            [...s].map((y: any) => [y, true]),
-          ),
-          k,
-          true,
-        )
-      : new Set(s).add(k);
+    return s.size >= _P_MIN ? _pPut(_pTrieOf(_PSet, s), k, true) : new Set(s).add(k);
   },
 );
 export const _Set_delete: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } =
@@ -1014,26 +1027,26 @@ export const _Set_delete: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A
 export const _Set_size: <A>(a: Set<A>) => number = (s: any) => s.size;
 export const _Set_toArray: <A>(a: Set<A>) => A[] = (s: any) => [...s];
 export const _Set_fromArray: <A>(a: A[]) => Set<A> = (xs: any) => {
-  const n = new Set<any>();
-  for (const x of xs) _setAdd(n, x);
+  let n: any = new Set<any>();
+  for (const x of xs) n = _own(_PSet, n, x, true);
   return n;
 };
 export const _Set_union: {
   <A>(a: Set<A>): (b: Set<A>) => Set<A>;
   <A>(a: Set<A>, b: Set<A>): Set<A>;
 } = _curry(2, (a: any, b: any) => {
-  const n = new Set<any>(a);
-  for (const x of b) _setAdd(n, x);
+  let n: any = new Set<any>(a);
+  for (const x of b) n = _own(_PSet, n, x, true);
   return n;
 });
 export const _Set_intersect: {
   <A>(a: Set<A>): (b: Set<A>) => Set<A>;
   <A>(a: Set<A>, b: Set<A>): Set<A>;
-} = _curry(2, (a: any, b: any) => new Set([...a].filter((x: any) => b.has(_keyOf(b, x)))));
+} = _curry(2, (a: any, b: any) => _distinct([...a].filter((x: any) => b.has(_keyOf(b, x)))));
 export const _Set_diff: {
   <A>(a: Set<A>): (b: Set<A>) => Set<A>;
   <A>(a: Set<A>, b: Set<A>): Set<A>;
-} = _curry(2, (a: any, b: any) => new Set([...a].filter((x: any) => !b.has(_keyOf(b, x)))));
+} = _curry(2, (a: any, b: any) => _distinct([...a].filter((x: any) => !b.has(_keyOf(b, x)))));
 export const _Map_has: {
   <A, B>(a: A): (b: Map<A, B>) => boolean;
   <A, B>(a: A, b: Map<A, B>): boolean;
@@ -1058,7 +1071,7 @@ export const _Map_set: {
   if (m._pPersistent === true) return _pPut(m, k, v);
   const key = _keyOf(m, k);
   if (m.has(key) && Object.is(m.get(key), v)) return m;
-  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);
+  return m.size >= _P_MIN ? _pPut(_pTrieOf(_PMap, m), key, v) : new Map(m).set(key, v);
 });
 export const _Map_delete: {
   <A, B>(a: A): (b: Map<A, B>) => Map<A, B>;
@@ -1072,11 +1085,11 @@ export const _Map_delete: {
   return n;
 });
 // Same result as folding `_Map_set` without a copy per entry: a repeated key keeps
-// its first position and takes the last value. Linear for primitive keys; object
-// keys still resolve through `_keyOf`'s ordered `eq` scan (ADR 0152), so O(N) each.
+// its first position and takes the last value. Linear: many
+// object keys make a trie (ADR 0330).
 export const _Map_fromEntries: <A, B>(a: [A, B][]) => Map<A, B> = (es: any) => {
-  const n = new Map<any, any>();
-  for (const [k, v] of es) n.set(_keyOf(n, k), v);
+  let n: any = new Map<any, any>();
+  for (const [k, v] of es) n = _own(_PMap, n, k, v);
   return n;
 };
 export const _Map_size: <A, B>(a: Map<A, B>) => number = (m: any) => m.size;

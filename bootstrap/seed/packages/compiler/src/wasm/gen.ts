@@ -77,6 +77,7 @@ import {
   _pPut,
   _pRead,
   _pSame,
+  _pTrieOf,
   _push,
   _pushAll,
   _recur,

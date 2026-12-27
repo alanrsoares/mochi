@@ -40,6 +40,7 @@ import {
   _pPut,
   _pRead,
   _pSame,
+  _pTrieOf,
   _tuple,
 } from "@mochi-lang/compiler/runtime";
 

@@ -35,6 +35,7 @@ export type CallForm =
   | { _tag: "CfChar"; _0: string; _1: string; _2: Expr; _3: Expr }
   | { _tag: "CfHas"; _0: Expr; _1: Expr }
   | { _tag: "CfAt"; _0: Expr; _1: Expr }
+  | { _tag: "CfNew"; _0: string; _1: Expr }
   | { _tag: "CfHelper"; _0: string; _1: string }
   | { _tag: "CfPlain" };
 /**
@@ -138,9 +139,11 @@ import {
   _Str_slice,
   _Str_startsWith,
   _curry,
+  _distinct,
   _eqHash,
   _hashStr,
   _keyOf,
+  _own,
   _pBits,
   _pDel,
   _pDrop,
@@ -157,6 +160,7 @@ import {
   _pPut,
   _pRead,
   _pSame,
+  _pTrieOf,
   _setAdd,
   _tuple,
   add,
@@ -399,6 +403,10 @@ export const CfAt = _curry(2, (_0, _1) => ({ _tag: "CfAt", _0, _1 })) as (
   _0: Expr,
   _1: Expr,
 ) => CallForm;
+export const CfNew = _curry(2, (_0, _1) => ({ _tag: "CfNew", _0, _1 })) as (
+  _0: string,
+  _1: Expr,
+) => CallForm;
 export const CfHelper = _curry(2, (_0, _1) => ({ _tag: "CfHelper", _0, _1 })) as (
   _0: string,
   _1: string,
@@ -619,7 +627,7 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         }
       }
     }
-    return _Option_unwrapOr(helper, walkForm(ctx, fn, args));
+    return _Option_unwrapOr(helper, nativeForm(ctx, fn, args));
   }
 };
 export const callForm: _Curry<
@@ -670,11 +678,13 @@ const takesTwo = (params: LamParam[], body: Expr): boolean => {
   return length(cparams) === 2 && length(fills) === 0;
 };
 /**
+ * A call of a prelude helper that JavaScript has a form for. `Set.fromArray` and
+ * `Map.fromEntries` need no helper for keys that JavaScript compares itself.
  * `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters, as the
  * native method. The helper calls `f(acc)(x)`, so it needs `_curry`, and the native
  * method does not. TypeScript output calls the helper (ADR 0287).
  */
-const walkForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
+const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
   const $match = args;
   if ($match.length >= 1 && $match[0]._tag === "ELambda") {
     const [{ params: ps, body, span: sp }, ...rest] = $match as [
@@ -706,6 +716,21 @@ const walkForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
         return Some(
           CfWalk("map", ps, body, sp, [] as Expr[], xs, None as Option<[string, string]>),
         ) as Option<CallForm>;
+      }
+    }
+    return None as Option<CallForm>;
+  }
+  if ($match.length === 1) {
+    const [xs] = $match;
+    const $match$ = ownHelper(ctx, fn);
+    if ($match$._tag === "Some" && $match$.value === "_Set_fromArray") {
+      if (eq(hook1(ctx.nativeKeys, xs), Some("Set") as Option<string>)) {
+        return Some(CfNew("Set", xs)) as Option<CallForm>;
+      }
+    }
+    if ($match$._tag === "Some" && $match$.value === "_Map_fromEntries") {
+      if (eq(hook1(ctx.nativeKeys, xs), Some("Map") as Option<string>)) {
+        return Some(CfNew("Map", xs)) as Option<CallForm>;
       }
     }
     return None as Option<CallForm>;
@@ -1080,7 +1105,7 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
       case "ECall": {
         const { fn, args, origin } = $match;
         const all: Expr[] = _Array_append(left, args);
-        return _Option_isSome(walkForm(ctx, fn, all))
+        return _Option_isSome(nativeForm(ctx, fn, all))
           ? PfCall(Ast.ECall(fn, all, origin, sp))
           : ctx.flattenPipe ||
               (origin._tag === "None" &&
@@ -1089,7 +1114,9 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
             : (PfApply as PipeForm);
       }
       default: {
-        return PfApply as PipeForm;
+        return _Option_isSome(nativeForm(ctx, right, [left]))
+          ? PfCall(Ast.ECall(right, [left], None as Option<string>, sp))
+          : (PfApply as PipeForm);
       }
     }
   }

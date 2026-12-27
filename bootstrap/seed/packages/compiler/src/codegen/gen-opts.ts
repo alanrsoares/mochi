@@ -53,6 +53,7 @@ export type GenOpts = {
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
+  nativeKeys: Option<(a: Expr) => Option<string>>;
   fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   docs: boolean;
@@ -71,10 +72,30 @@ import {
   _Option_flatMap,
   _Option_isSome,
   _Option_map,
+  _PMap,
+  _PSet,
+  _P_MIN,
   _Set_fromArray,
   _Set_has,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _own,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pRead,
+  _pSame,
+  _pTrieOf,
   _setAdd,
   _tuple,
   eq,
@@ -120,6 +141,7 @@ export const jsGenOpts: GenOpts = {
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
   recordOperand: None as Option<(a: Expr) => Option<EqField[]>>,
+  nativeKeys: None as Option<(a: Expr) => Option<string>>,
   fnResult: None as Option<(a: SpanAt) => boolean>,
   moduleExt: ".js",
   docs: true,
@@ -290,6 +312,69 @@ export const recordOperandAt: <B>(
   },
 );
 /**
+ * The native collection that an array of this type fills without `==`: a `Set` of
+ * strings, numbers and bools, or a `Map` with such keys.
+ */
+const nativeKeysOf: (t: Ty) => Option<string> = (t: Ty) => {
+  const $match = t;
+  if (
+    $match._tag === "TyCon" &&
+    $match.name === "Array" &&
+    $match.args.length === 1 &&
+    $match.args[0]._tag === "TyCon" &&
+    $match.args[0].name === "tuple" &&
+    $match.args[0].args.length === 2
+  ) {
+    const {
+      args: [
+        {
+          args: [k],
+        },
+      ],
+    } = $match as Extract<Ty, { _tag: "TyCon" }> & {
+      args: [Extract<Extract<Ty, { _tag: "TyCon" }>["args"][number], { _tag: "TyCon" }>];
+    };
+    if (isPrimTy(k)) {
+      return Some("Map") as Option<string>;
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+    const {
+      args: [k],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    if (isPrimTy(k)) {
+      return Some("Set") as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
+/**
+ * The `nativeKeys` hook (ADR 0330): `nativeKeysOf` the node at this expression's
+ * span. Every type at the span must agree, as in `primOperandAt`.
+ */
+const nativeKeysAt: <A>(
+  types: ({ ty: Ty; span: SpanAt } & A)[],
+) => Option<(a: Expr) => Option<string>> = <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => {
+  const fills: Map<string, Ty> = typeAtTable(
+    filter((r: { ty: Ty; span: SpanAt } & A) => _Option_isSome(nativeKeysOf(r.ty)), types),
+  );
+  const others: Set<string> = _Set_fromArray(
+    filter(
+      (key: string) => _Map_has(key, fills),
+      map(
+        (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
+        filter((r: { ty: Ty; span: SpanAt } & A) => !_Option_isSome(nativeKeysOf(r.ty)), types),
+      ),
+    ),
+  );
+  return Some((e: Expr) => {
+    const key: string = spanKey(exprSpan(e));
+    return _Set_has(key, others)
+      ? (None as Option<string>)
+      : _Option_flatMap(nativeKeysOf, _Map_get(key, fills));
+  }) as Option<(a: Expr) => Option<string>>;
+};
+/**
  * The `fnResult` hook (ADR 0200): does inference type the lambda at this
  * span as a function whose result is a function? Such a lambda with one JS
  * parameter is wrapped in `_curry(1, …)`, so a call with more arguments
@@ -324,5 +409,6 @@ export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Gen
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
   recordOperand: recordOperandAt(isPrimTy, types),
+  nativeKeys: nativeKeysAt(types),
   fnResult: fnResultAt(types),
 });

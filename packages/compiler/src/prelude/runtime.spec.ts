@@ -27,9 +27,12 @@ import {
   _Result_match,
   _Set_add,
   _Set_delete,
+  _Set_diff,
   _Set_fromArray,
   _Set_has,
+  _Set_intersect,
   _Set_size,
+  _Set_union,
   _Task_all,
   _Task_delay,
   _Task_of,
@@ -596,6 +599,48 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     }),
     { numRuns: 200 },
   );
+});
+
+// ADR 0330: with 64 keys, the next object key makes the collection a trie.
+test("a collection that is built from an array compares object keys with eq", () => {
+  const key = fc.oneof(
+    fc.record({ a: fc.nat(60), b: fc.nat(1) }),
+    fc.tuple(fc.nat(60)),
+    fc.nat(60),
+    fc.nat(60).map((n) => new Set([n])),
+    fc.constantFrom<unknown>(NaN, -0, null, undefined, "a"),
+  );
+  const keys = fc.array(key, { minLength: 0, maxLength: 200, size: "max" });
+  const ref = (xs: readonly unknown[]): AnyMap =>
+    xs.reduce((m: AnyMap, k, i) => refSet(m, k, i), new Map());
+  const has = (xs: readonly unknown[], k: unknown) =>
+    xs.some((x) => ref([x]).has(refKey(ref([x]), k)));
+  fc.assert(
+    fc.property(keys, keys, (xs, ys) => {
+      const [rx, ry] = [ref(xs), ref(ys)];
+      const [ex, ey] = [[...rx.keys()], [...ry.keys()]];
+      const m = _Map_fromEntries(xs.map((k, i): [unknown, unknown] => [k, i]));
+      const [sx, sy]: AnySet[] = [_Set_fromArray(xs), _Set_fromArray(ys)];
+      expect([...m]).toEqual([...rx]);
+      expect([...sx!]).toEqual(ex);
+      expect([..._Set_union(sx!, sy!)]).toEqual([...ref([...xs, ...ys]).keys()]);
+      expect([..._Set_diff(sx!, sy!)]).toEqual(ex.filter((k) => !has(ey, k)));
+      expect([..._Set_intersect(sx!, sy!)]).toEqual(ex.filter((k) => has(ey, k)));
+      for (const k of ys.slice(0, 20)) expect(_Set_has(k, sx!)).toBe(has(ex, k));
+    }),
+    { numRuns: 60 },
+  );
+});
+
+test("many record keys do not make a build or a read quadratic", () => {
+  const xs = Array.from({ length: 200 }, (_, i) => ({ x: i }));
+  const s = _Set_fromArray(xs);
+  expect(s).toBeInstanceOf(_PSet);
+  expect(_Set_add({ x: 3 }, s)).toBe(s);
+  expect(_Set_diff(s, new Set())).toBeInstanceOf(_PSet);
+  expect(_Map_fromEntries(xs.map((x) => [x, 1]))).toBeInstanceOf(_PMap);
+  // Other keys stay native.
+  expect(_Set_fromArray(xs.map((x) => x.x))).not.toBeInstanceOf(_PSet);
 });
 
 // ADR 0329: after as many reads as entries, a native index answers the reads.

@@ -377,7 +377,7 @@ Four literal forms and two constructors from entries:
 | `@{1, 2, 3}` | `List<number>` (lazy) | generator-backed pull sequence |
 | `#{1, 2}` | `Set<number>` | native JS `Set` (dedupes) |
 | `#{ "a": 1 }` | `Map<K, V>` | native JS `Map` |
-| `Map.fromEntries([(k, v)])` | `Map<K, V>` | native JS `Map`, built without a copy per entry (linear for primitive keys; object keys keep the O(N) `eq` scan); same result as folding `Map.set` (ADR 0159) |
+| `Map.fromEntries([(k, v)])` | `Map<K, V>` | native JS `Map`, built without a copy per entry; with 64 keys and an object key it is a persistent trie, so the build is not quadratic; same result as folding `Map.set` (ADR 0159, ADR 0330) |
 | `Dict.fromEntries([("a", 1)])` | `Dict<A>` (TS `Record<string, A>`) | null-prototype plain object (ADR 0150) |
 
 `Map.set`, `Map.delete`, `Set.add` and `Set.delete` return a new value. A write

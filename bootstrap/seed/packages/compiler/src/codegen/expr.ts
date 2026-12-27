@@ -58,6 +58,7 @@ import {
   _hashStr,
   _keyOf,
   _list,
+  _own,
   _pBits,
   _pEmpty,
   _pFind,
@@ -72,6 +73,7 @@ import {
   _pPut,
   _pRead,
   _pSame,
+  _pTrieOf,
   _setAdd,
   _tuple,
   add,
@@ -118,6 +120,7 @@ import {
   CfHas,
   CfHelper,
   CfInfix,
+  CfNew,
   CfNot,
   CfPlain,
   CfRecord,
@@ -467,6 +470,10 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
   if ($match._tag === "CfAt") {
     const { _0: index, _1: xs } = $match;
     return `${genMember(ctx, xs)}[${genExpr$(ctx, index)}]`;
+  }
+  if ($match._tag === "CfNew") {
+    const { _0: name, _1: xs } = $match;
+    return `new ${name}(${genExpr$(ctx, xs)})`;
   }
   if ($match._tag === "CfHelper") {
     const { _0: callee } = $match;

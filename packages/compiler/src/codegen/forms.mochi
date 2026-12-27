@@ -147,6 +147,9 @@ export type CallForm =
   | CfHas(Ast.Expr, Ast.Expr)
   /// The element at an index that `CfHas` tested.
   | CfAt(Ast.Expr, Ast.Expr)
+  /// `new Set(xs)` or `new Map(xs)`: the keys are strings, numbers or bools, which
+  /// JavaScript compares as `==` does (ADR 0330).
+  | CfNew(string, Ast.Expr)
   /// An operator that calls its helper: the callee, and the name it refers to.
   | CfHelper(string, string)
   | CfPlain
@@ -254,7 +257,7 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
             | Some(op) => CfInfix(op, left, right)
             | None => helper
           }
-        | _ => ctx->walkForm(fn, args) |> Option.unwrapOr(helper)
+        | _ => ctx->nativeForm(fn, args) |> Option.unwrapOr(helper)
       }
 
 /// The prelude helper that `fn` names, when the output carries its own helpers.
@@ -281,16 +284,27 @@ let takesTwo = (params, body) =>
   let (cparams, _, fills) = collapseLambda(params, body) in
     Array.length(cparams) == 2 && Array.length(fills) == 0
 
+/// A call of a prelude helper that JavaScript has a form for. `Set.fromArray` and
+/// `Map.fromEntries` need no helper for keys that JavaScript compares itself.
 /// `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters, as the
 /// native method. The helper calls `f(acc)(x)`, so it needs `_curry`, and the native
 /// method does not. TypeScript output calls the helper (ADR 0287).
-let walkForm = (ctx: Gen.GCtx, fn, args) => switch args {
+let nativeForm = (ctx: Gen.GCtx, fn, args) => switch args {
   | [Ast.ELambda(ps, body, sp), ...rest] => switch (ctx->ownHelper(fn), rest) {
       | (Some("reduce"), [init, xs]) when foldsNative({ ns: ctx.ns, prim: ctx.primOperand }, init, xs) && takesTwo(ps, body) => Some(
           CfWalk("reduce", ps, body, sp, [init], xs, None)
         )
       | (Some("_Array_mapIndexed"), [xs]) when takesTwo(ps, body) => Some(
           CfWalk("map", ps, body, sp, [], xs, None)
+        )
+      | _ => None
+    }
+  | [xs] => switch ctx->ownHelper(fn) {
+      | Some("_Set_fromArray") when hook1(ctx.nativeKeys, xs) == Some("Set") => Some(
+          CfNew("Set", xs)
+        )
+      | Some("_Map_fromEntries") when hook1(ctx.nativeKeys, xs) == Some("Map") => Some(
+          CfNew("Map", xs)
         )
       | _ => None
     }
@@ -516,14 +530,16 @@ export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
     ? PfCall(pipeAsCall(left, right, fast, sp))
     : switch right {
       | Ast.ECall(fn, args, origin, _) => let all = Array.append(left, args) in
-          Option.isSome(ctx->walkForm(fn, all))
+          Option.isSome(ctx->nativeForm(fn, all))
             ? PfCall(Ast.ECall(fn, all, origin, sp))
             : ctx.flattenPipe || (origin == None && (Option.isSome(
               ctx->twinName(fn, Array.length(all))
             ) || ctx->isBareCallee(fn)))
             ? PfFlat(fn, all)
             : PfApply
-      | _ => PfApply
+      | _ => Option.isSome(ctx->nativeForm(right, [left]))
+          ? PfCall(Ast.ECall(right, [left], None, sp))
+          : PfApply
     }
 
 // ---- collections -----------------------------------------------------------

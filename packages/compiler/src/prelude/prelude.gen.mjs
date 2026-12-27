@@ -5191,33 +5191,36 @@ const _preludeJsDefs = {
   "_push": "const _push = (xs, x) => {\n  xs.push(x);\n  return xs;\n};",
   "_pushAll": "const _pushAll = (xs, ys) => {\n  for (const y of ys)\n    xs.push(y);\n  return xs;\n};",
   "_built": "const _built = (c) => c.size < _P_MIN || \"_pTrie\" in c ? c : Object.defineProperty(c, \"_pTrie\", { value: null, writable: true });",
-  "_pOf": "const _pOf = (make, c) => {\n  if (c._pTrie === undefined)\n    return c;\n  c._pTrie ??= _pFrom(make, c instanceof Map ? c : [...c].map((x) => [x, true]));\n  return c._pTrie;\n};",
+  "_pTrieOf": "const _pTrieOf = (make, c) => _pFrom(make, c instanceof Map ? c : [...c].map((x) => [x, true]));",
+  "_pOf": "const _pOf = (make, c) => {\n  if (c._pTrie === undefined)\n    return c;\n  c._pTrie ??= _pTrieOf(make, c);\n  return c._pTrie;\n};",
   "_keyOf": "const _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};",
   "_setAdd": "const _setAdd = (s, x) => s.add(_keyOf(s, x));",
+  "_own": "const _own = (make, c, k, v) => c._pPersistent === true ? _pPut(c, k, v) : c.size >= _P_MIN && k !== null && typeof k === \"object\" ? _pPut(_pTrieOf(make, c), k, v) : make === _PSet ? _setAdd(c, k) : c.set(_keyOf(c, k), v);",
+  "_distinct": "const _distinct = (xs) => xs.length >= _P_MIN && xs.some((x) => x !== null && typeof x === \"object\") ? _pFrom(_PSet, xs.map((x) => [x, true])) : new Set(xs);",
   "_Set_has$": "const _Set_has$ = (x, s) => s.has(_keyOf(s, x));",
   "_Set_has": "const _Set_has = _curry(2, _Set_has$);",
-  "_Set_add$": "const _Set_add$ = (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pPut(s, x, true);\n  const k = _keyOf(s, x);\n  if (s.has(k))\n    return s;\n  return s.size >= _P_MIN ? _pPut(_pFrom(_PSet, [...s].map((y) => [y, true])), k, true) : new Set(s).add(k);\n};",
+  "_Set_add$": "const _Set_add$ = (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pPut(s, x, true);\n  const k = _keyOf(s, x);\n  if (s.has(k))\n    return s;\n  return s.size >= _P_MIN ? _pPut(_pTrieOf(_PSet, s), k, true) : new Set(s).add(k);\n};",
   "_Set_add": "const _Set_add = _curry(2, _Set_add$);",
   "_Set_delete$": "const _Set_delete$ = (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pDrop(s, x, (ls) => new Set(ls.map((l) => l.k)));\n  const n = new Set(s);\n  n.delete(_keyOf(s, x));\n  return n;\n};",
   "_Set_delete": "const _Set_delete = _curry(2, _Set_delete$);",
   "_Set_size": "const _Set_size = (s) => s.size;",
   "_Set_toArray": "const _Set_toArray = (s) => [...s];",
-  "_Set_fromArray": "const _Set_fromArray = (xs) => {\n  const n = new Set;\n  for (const x of xs)\n    _setAdd(n, x);\n  return n;\n};",
-  "_Set_union$": "const _Set_union$ = (a, b) => {\n  const n = new Set(a);\n  for (const x of b)\n    _setAdd(n, x);\n  return n;\n};",
+  "_Set_fromArray": "const _Set_fromArray = (xs) => {\n  let n = new Set;\n  for (const x of xs)\n    n = _own(_PSet, n, x, true);\n  return n;\n};",
+  "_Set_union$": "const _Set_union$ = (a, b) => {\n  let n = new Set(a);\n  for (const x of b)\n    n = _own(_PSet, n, x, true);\n  return n;\n};",
   "_Set_union": "const _Set_union = _curry(2, _Set_union$);",
-  "_Set_intersect$": "const _Set_intersect$ = (a, b) => new Set([...a].filter((x) => b.has(_keyOf(b, x))));",
+  "_Set_intersect$": "const _Set_intersect$ = (a, b) => _distinct([...a].filter((x) => b.has(_keyOf(b, x))));",
   "_Set_intersect": "const _Set_intersect = _curry(2, _Set_intersect$);",
-  "_Set_diff$": "const _Set_diff$ = (a, b) => new Set([...a].filter((x) => !b.has(_keyOf(b, x))));",
+  "_Set_diff$": "const _Set_diff$ = (a, b) => _distinct([...a].filter((x) => !b.has(_keyOf(b, x))));",
   "_Set_diff": "const _Set_diff = _curry(2, _Set_diff$);",
   "_Map_has$": "const _Map_has$ = (k, m) => m.has(_keyOf(m, k));",
   "_Map_has": "const _Map_has = _curry(2, _Map_has$);",
   "_Map_getOr$": "const _Map_getOr$ = (d, k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? v : d;\n};",
   "_Map_getOr": "const _Map_getOr = _curry(3, _Map_getOr$);",
-  "_Map_set$": "const _Map_set$ = (k, v, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pPut(m, k, v);\n  const key = _keyOf(m, k);\n  if (m.has(key) && Object.is(m.get(key), v))\n    return m;\n  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);\n};",
+  "_Map_set$": "const _Map_set$ = (k, v, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pPut(m, k, v);\n  const key = _keyOf(m, k);\n  if (m.has(key) && Object.is(m.get(key), v))\n    return m;\n  return m.size >= _P_MIN ? _pPut(_pTrieOf(_PMap, m), key, v) : new Map(m).set(key, v);\n};",
   "_Map_set": "const _Map_set = _curry(3, _Map_set$);",
   "_Map_delete$": "const _Map_delete$ = (k, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pDrop(m, k, (ls) => new Map(ls.map((l) => [l.k, l.v])));\n  const n = new Map(m);\n  n.delete(_keyOf(m, k));\n  return n;\n};",
   "_Map_delete": "const _Map_delete = _curry(2, _Map_delete$);",
-  "_Map_fromEntries": "const _Map_fromEntries = (es) => {\n  const n = new Map;\n  for (const [k, v] of es)\n    n.set(_keyOf(n, k), v);\n  return n;\n};",
+  "_Map_fromEntries": "const _Map_fromEntries = (es) => {\n  let n = new Map;\n  for (const [k, v] of es)\n    n = _own(_PMap, n, k, v);\n  return n;\n};",
   "_Map_size": "const _Map_size = (m) => m.size;",
   "_Map_keys": "const _Map_keys = (m) => [...m.keys()];",
   "_Map_values": "const _Map_values = (m) => [...m.values()];",
@@ -5760,15 +5763,32 @@ const _runtimeDeps = {
     "_P_MIN",
     "Object"
   ],
-  "_pOf": [
+  "_pTrieOf": [
     "_pFrom",
     "Map"
+  ],
+  "_pOf": [
+    "_pTrieOf"
   ],
   "_keyOf": [
     "eq"
   ],
   "_setAdd": [
     "_keyOf"
+  ],
+  "_own": [
+    "_P_MIN",
+    "_pPut",
+    "_PSet",
+    "_pTrieOf",
+    "_keyOf",
+    "_setAdd"
+  ],
+  "_distinct": [
+    "_P_MIN",
+    "_pFrom",
+    "_PSet",
+    "Set"
   ],
   "_Set_has$": [
     "_keyOf"
@@ -5780,8 +5800,8 @@ const _runtimeDeps = {
   "_Set_add$": [
     "_P_MIN",
     "_pPut",
-    "_pFrom",
     "_PSet",
+    "_pTrieOf",
     "_pOf",
     "_keyOf",
     "Set"
@@ -5802,11 +5822,13 @@ const _runtimeDeps = {
     "_Set_delete$"
   ],
   "_Set_fromArray": [
-    "_setAdd",
+    "_PSet",
+    "_own",
     "Set"
   ],
   "_Set_union$": [
-    "_setAdd",
+    "_PSet",
+    "_own",
     "Set"
   ],
   "_Set_union": [
@@ -5815,7 +5837,7 @@ const _runtimeDeps = {
   ],
   "_Set_intersect$": [
     "_keyOf",
-    "Set"
+    "_distinct"
   ],
   "_Set_intersect": [
     "_curry",
@@ -5823,7 +5845,7 @@ const _runtimeDeps = {
   ],
   "_Set_diff$": [
     "_keyOf",
-    "Set"
+    "_distinct"
   ],
   "_Set_diff": [
     "_curry",
@@ -5846,8 +5868,8 @@ const _runtimeDeps = {
   "_Map_set$": [
     "_P_MIN",
     "_pPut",
-    "_pFrom",
     "_PMap",
+    "_pTrieOf",
     "_pOf",
     "_keyOf",
     "Map",
@@ -5869,7 +5891,8 @@ const _runtimeDeps = {
     "_Map_delete$"
   ],
   "_Map_fromEntries": [
-    "_keyOf",
+    "_PMap",
+    "_own",
     "Map"
   ],
   "_Map_get$": [

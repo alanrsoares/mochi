@@ -32,6 +32,7 @@ import {
   _pPut,
   _pRead,
   _pSame,
+  _pTrieOf,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";

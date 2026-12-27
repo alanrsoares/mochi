@@ -46,6 +46,7 @@ import {
   _pPut,
   _pRead,
   _pSame,
+  _pTrieOf,
   _tuple,
   concat,
   filter,

@@ -1,0 +1,68 @@
+// Keys of a `Set` or a `Map` that is built from an array (ADR 0330): JavaScript
+// compares strings, numbers and bools itself, and `==` compares each other key.
+import { assertEq, ok, test, testEach } from "@mochi-lang/test"
+import { has, lacks, program, ts } from "./support.mochi"
+
+let point = n => { x: n, y: n % 7 }
+
+let upTo = n => Array.range(0, n)
+
+testEach("a set of records has each of them one time", [
+  10,
+  64,
+  65,
+  300
+], n =>
+  let xs = upTo(n) |> Array.map(point) in
+  let s = Set.fromArray([...xs, ...xs]) in
+    do {
+      assertEq(xs, Set.toArray(s));
+      ok(xs |> Array.every(p => Set.has({ x: p.x, y: p.y }, s)));
+      ok(!Set.has(point(n), s));
+      assertEq(s, Set.union(s, Set.fromArray(xs)));
+      assertEq(0, Set.size(Set.diff(s, Set.fromArray(xs))));
+      assertEq(s, Set.intersect(s, Set.fromArray(xs)))
+    })
+
+test("a map with many record keys keeps the first place and the last value", () =>
+  let es = [...upTo(100), ...upTo(3)]
+    |> Array.mapIndexed((n, i) => (point(n), i)) in
+  let m = Map.fromEntries(es) in
+    do {
+      assertEq(100, Map.size(m));
+      assertEq([100, 101, 102, 3], Map.values(m) |> Array.take(4));
+      assertEq(Some(99), Map.get(point(99), m))
+    })
+
+test("a native constructor gives the value of the helper", () =>
+  let names = ["b", "a", "b"] in
+    do {
+      assertEq(["b", "a"], names |> Set.fromArray |> Set.toArray);
+      assertEq(
+        #{ "b": 2, "a": 1 },
+        names |> Array.mapIndexed((n, i) => (n, i)) |> Map.fromEntries
+      )
+    })
+
+testEach("keys that JavaScript compares need no helper", [
+  ("let f = (xs: Array<string>) => Set.fromArray(xs)", "new Set(xs)"),
+  ("let f = (xs: Array<number>) => xs |> Set.fromArray", "new Set(xs)"),
+  (
+    "let f = (xs: Array<(bool, [number])>) => Map.fromEntries(xs)",
+    "new Map(xs)"
+  )
+], ((src, want)) => {
+  has(want, program(src));
+  lacks("fromArray", program(src));
+  lacks("fromEntries", program(src))
+})
+
+testEach("other keys need the helper", [
+  "let f = (xs: Array<{ x: number }>) => Set.fromArray(xs)",
+  "let f = (xs: Array<(string, number)>) => Set.fromArray(xs)",
+  "let f = xs => Set.fromArray(xs)",
+  "let f = Set.fromArray"
+], src => has("_Set_fromArray", program(src)))
+
+test("TypeScript output imports the helper", () =>
+  has("_Set_fromArray", ts("let f = (xs: Array<string>) => Set.fromArray(xs)")))
