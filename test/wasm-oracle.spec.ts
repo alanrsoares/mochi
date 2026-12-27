@@ -539,6 +539,23 @@ let wide : Set<D> = #{ less, full }
 let f = p => take([less, p, full])
 let out = (Set.toArray(wide), f({ a: 1, b: 2 }))`,
   ),
+  // One case for each call: a crash or an invalid module would hide the others.
+  ...Object.entries({
+    "concat of strings": `[concat(w, "x"), ((x: number | string) => concat(x, "!"))("a")]`,
+    "two unions": "[eq(w, two), eq(two, two), eq(w, w)]",
+    "a union and a number": "[eq(two, 2), eq(two, 3), eq(w, 2), eq(2, two)]",
+    "a union and a string": `[eq(w, "w"), eq(two, "w"), eq("w", w)]`,
+    "in a lambda": `[w, 1, two] |> map(x => [eq(x, "w"), eq(x, 1), eq(x, two)])`,
+    "a field": "((r: { v: number | string }) => [eq(r.v, 2), eq(r.v, w)])({ v: 2 })",
+    "bool or string": `((b: bool | string) => [eq(b, "w"), eq(b, true)])(true)`,
+  }).map(([label, value]) =>
+    inline(
+      `a function called on a union (ADR 0218): ${label}`,
+      `let w : number | string = "w"
+let two : number | string = 2
+let out = ${value}`,
+    ),
+  ),
   inline(
     "a field of an update takes the type of the base (ADR 0327)",
     `type O = { a?: number, b: number }

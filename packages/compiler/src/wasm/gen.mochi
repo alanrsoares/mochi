@@ -1899,14 +1899,11 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
       sp
     )
   | Ast.ECall(Ast.ERef(name, rsp), args, None, sp) => switch Map.get(helperStem(name), inlineCalls) {
-      | Some((n, InlineOp(op))) when n == Array.length(args) && !Map.has(name, ctx.scope) => genOp(
-          ctx,
-          op,
-          rsp,
-          args,
-          extra,
-          sp
-        )
+      | Some((n, InlineOp(op))) when n == Array.length(args) && !Map.has(name, ctx.scope) =>
+        // Only `eq` compares two unions, and the operator knows how (ADR 0218).
+        op == "eq"
+          ? gen(ctx, Ast.ECall(Ast.ERef(op, rsp), args, Some("op"), sp), extra)
+          : genOp(ctx, op, rsp, args, extra, sp)
       | Some((n, InlineCall(to))) when n == Array.length(args) && !Map.has(name, ctx.scope) => gen(
           ctx,
           Ast.ECall(Ast.ERef(to, rsp), args, None, sp),
