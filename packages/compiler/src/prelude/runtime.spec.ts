@@ -672,6 +672,13 @@ test("an index sees the writes of host code", () => {
   expect([has(3), has(200)]).toEqual([true, true]);
 });
 
+test("an index can be read after a deep freeze", () => {
+  const s: AnySet = _Set_fromArray(Array.from({ length: 66 }, (_, x) => ({ x })));
+  Object.freeze((s as unknown as { _pKeys: object })._pKeys);
+  Object.freeze(s);
+  for (let i = 0; i < 20; i++) expect(_Set_has({ x: 65 }, s)).toBe(true);
+});
+
 test("a build with different kinds of keys makes its index once", () => {
   // `Object.keys` is one step of a hash.
   const keys = Object.keys;

@@ -988,10 +988,11 @@ export const _keyOf = (c: any, k: any): any => {
 };
 // The object keys of a native `c` by their hash, to find the one that `eq`s `k` (ADR 0330).
 // It is made at the eighth lookup, because a scan costs less for a few. `n` is the size that
-// it knows: after a write that it did not see, as from host code, it is made again.
+// it knows: after a write that it did not see, as from a loop, it starts again.
 export const _keyIndex = (c: any): any => {
   let at: Map<any, any[]> | undefined;
   let scans = 0;
+  let n = 0;
   const put = (k: any): void => {
     const h = _eqHash(k, 3);
     const same = at!.get(h);
@@ -1001,19 +1002,22 @@ export const _keyIndex = (c: any): any => {
   const make = (): void => {
     at = new Map();
     for (const x of c.keys()) if (x !== null && typeof x === "object") put(x);
-    ix.n = c.size;
+    n = c.size;
   };
   const scan = (k: any): any => {
     for (const x of c.keys()) if (eq(k, x)) return x;
     return undefined;
   };
-  const ix = {
-    n: 0,
+  return {
     find(k: any): any {
       const h = _eqHash(k, 3);
+      if (at !== undefined && n !== c.size) {
+        at = undefined;
+        scans = 0;
+      }
       // A key without a hash can equal one that has it.
       if (h === undefined || (at === undefined && ++scans < 8)) return scan(k);
-      if (at === undefined || ix.n !== c.size) make();
+      if (at === undefined) make();
       const is = (x: any): boolean => eq(k, x);
       const found = at!.get(h)?.find(is) ?? at!.get(undefined)?.find(is);
       if (found === undefined || c.has(found)) return found;
@@ -1023,10 +1027,9 @@ export const _keyIndex = (c: any): any => {
     // `k` is a new key that the caller writes next.
     add(k: any): void {
       if (at !== undefined && k !== null && typeof k === "object") put(k);
-      ix.n++;
+      n++;
     },
   };
-  return ix;
 };
 export const _indexed = (c: any): any =>
   Object.defineProperty(c, "_pKeys", { value: _keyIndex(c) });

@@ -16,8 +16,11 @@ do that, so a lookup of such a key compares it with each stored key. `Set.fromAr
   keys and an object key, it also has an index, from the hash of each object key to the key.
 - The index is made at the eighth lookup of an object key that is not in the collection by identity. A scan costs
   less for a few lookups.
-- When the index does not agree with the size of the collection, or gives a key that is not in it, it is made again.
-  Host code can write to a native collection.
+- When the index does not agree with the size of the collection, it is dropped, and made again after eight more
+  lookups. A loop writes keys that are not objects without the index. When the index gives a key that is not in the
+  collection, it is made again at once.
+- Host code that deletes one object key and adds another keeps the size, so the index does not see it, and a lookup of
+  the new key by an equal record finds nothing. Such host code breaks the rule that a value does not change.
 - When inference types the array of `Set.fromArray` or `Map.fromEntries` with strings, numbers or bools as keys,
   the JavaScript output is `new Set(xs)` or `new Map(xs)`, without a helper. The order, the key that stays
   and the value that stays are the same as with the helper. TypeScript output still calls the helper.
