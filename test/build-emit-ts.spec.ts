@@ -75,6 +75,8 @@ export type Pair<a> = { fst: a, snd: a }
 export type User = User(string, Point)`,
   // A generic type in TypeScript wants all the arguments at once, also through a namespace.
   "generic.mochi": `
+export let both = (a, b) => (a, b)
+export let three = (a, b, c) => (a, b, c)
 export type Two<a, b> = | Two(a, b)
 export type Named<a> = { name: string, value: a }
 export let pair = (a, b) => (a, b)
@@ -127,6 +129,12 @@ import { ask, dot } from "./generic"
 type Spot = | Other(string)
 let next = (ask: number) => ask + 1
 export let asked = [ask(1)(dot), next(1)]`,
+  "generic-partials.mochi": `
+import { both, three } from "./generic"
+let withOne = both(1)
+export let pairs = (withOne("s"), ["x"] |> Array.map(both(1)), three(1)("x")(true))
+let next = (both: number) => both + 1
+export let more = next(1)`,
   "types.mochi": `
 import { Point, Mark, Pair, User } from "./models"
 import { Shape } from "./shapes"
@@ -135,6 +143,7 @@ import "./main"
 import "./partials"
 import "./locals"
 import "./shadowed"
+import "./generic-partials"
 export type Scene = { mark: Mark, shape: Shape, users: [User] }
 export let shown = (s: Shape) => s
 export let x : Point -> number = p => p.x
