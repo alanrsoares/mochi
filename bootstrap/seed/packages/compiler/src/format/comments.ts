@@ -34,6 +34,7 @@ import {
   None,
   Some,
   _Array_append,
+  _Array_contains,
   _Array_drop,
   _Array_flatMap,
   _Array_get,
@@ -417,9 +418,9 @@ const lineStartFrom = (src: string, from: number, to: number, known: number): nu
 };
 /**
  * Is the comment `c`, which comes after the node `m`, about the code after it?
- * It is when an arrow or an opening bracket is before it, or when it is between a
- * function and its arguments. The function in `x->f(` has no mark, so a comment
- * there prints after `x`.
+ * It is when an arrow or the `:` of a type is before it, when a bracket after `m` is
+ * still open, or when it is between a function and its arguments. The function in
+ * `x->f(` has no mark, so a comment there prints after `x`.
  */
 const leadsOn = (
   src: string,
@@ -432,7 +433,48 @@ const leadsOn = (
     ? _Option_contains("(", _Str_get(tokenAfter(src, c.start), src))
     : _Str_endsWith("(", gap)
       ? !inFastPipe
-      : _Array_some((end: string) => _Str_endsWith(end, gap), ["=>", "{", "["]);
+      : (m.kind === ITEM && gap === ":") || _Str_endsWith("=>", gap) || leavesOpen(gap);
+};
+/**
+ * Does a bracket start in `gap` and not end there?
+ */
+const leavesOpen: (gap: string) => boolean = (gap: string) => {
+  let i: number = _Str_length(gap) - 1;
+  let closed: number = 0;
+  while (true) {
+    {
+      const c: string = _Str_slice(i, i + 1, gap);
+      if (i < 0) {
+        return false;
+      } else {
+        if (_Array_contains(c, [")", "]", "}"])) {
+          const $recur0: number = i - 1;
+          const $recur1: number = closed + 1;
+          i = $recur0;
+          closed = $recur1;
+          continue;
+        } else {
+          if (!_Array_contains(c, ["(", "[", "{"])) {
+            const $recur0: number = i - 1;
+            const $recur1: number = closed;
+            i = $recur0;
+            closed = $recur1;
+            continue;
+          } else {
+            if (closed === 0) {
+              return true;
+            } else {
+              const $recur0: number = i - 1;
+              const $recur1: number = closed - 1;
+              i = $recur0;
+              closed = $recur1;
+              continue;
+            }
+          }
+        }
+      }
+    }
+  }
 };
 /**
  * Where the next token starts, past blanks and comments.

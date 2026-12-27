@@ -496,7 +496,9 @@ testEach("a comment at any place prints once, and the output is stable", [
   "let f : { x: number } -> number = ({ x, y }, (a, b), ~c?: [number], ~d = 1) => x",
   "let { x, y } = f(1, g(2), n => { g(n); let (a, b) = n; h(a, b) })",
   "let f = x => switch x { | A(y) => [1, ...y] | [a, ...b] when b => { ...a, x: 1 } | _ => #{ 1: 2 } }",
-  "let a = loop (i = 0, n = []) { i > 3 ? n : recur(i + 1, x->f(i)->g()) }"
+  "let a = loop (i = 0, n = []) { i > 3 ? n : recur(i + 1, x->f(i)->g()) }",
+  "let a = touch({ l: @{1} }, () => f((i: T) => i, <A.B id={x} />))",
+  "let a = f((x, y) => g({ k: [@{(1, 2)}] })(x))"
 ], src =>
   ["\n// why\n", " // why\n", "\n\n/// why\n"]
     |> Array.flatMap(comment => commented(comment, src))

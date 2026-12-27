@@ -220,9 +220,9 @@ let lineStartFrom = (src, from, to, known) =>
   }
 
 /// Is the comment `c`, which comes after the node `m`, about the code after it?
-/// It is when an arrow or an opening bracket is before it, or when it is between a
-/// function and its arguments. The function in `x->f(` has no mark, so a comment
-/// there prints after `x`.
+/// It is when an arrow or the `:` of a type is before it, when a bracket after `m` is
+/// still open, or when it is between a function and its arguments. The function in
+/// `x->f(` has no mark, so a comment there prints after `x`.
 let leadsOn = (src, m: Layout.Mark, c: Comment) =>
   let gap = Str.trim(Str.slice(m.end, c.start, src)) in
   let inFastPipe = m.kind == EXPR && Str.startsWith("->", gap) in
@@ -230,7 +230,25 @@ let leadsOn = (src, m: Layout.Mark, c: Comment) =>
       ? Str.get(tokenAfter(src, c.start), src) |> Option.contains("(")
       : Str.endsWith("(", gap)
       ? !inFastPipe
-      : ["=>", "{", "["] |> Array.some(end => Str.endsWith(end, gap))
+      : m.kind == ITEM && gap == ":" || Str.endsWith(
+        "=>",
+        gap
+      ) || leavesOpen(gap)
+
+/// Does a bracket start in `gap` and not end there?
+let leavesOpen = gap =>
+  loop (i = Str.length(gap) - 1, closed = 0) {
+    let c = Str.slice(i, i + 1, gap) in
+      i < 0
+        ? false
+        : Array.contains(c, [")", "]", "}"])
+        ? recur(i - 1, closed + 1)
+        : !Array.contains(c, ["(", "[", "{"])
+        ? recur(i - 1, closed)
+        : closed == 0
+        ? true
+        : recur(i - 1, closed - 1)
+  }
 
 /// Where the next token starts, past blanks and comments.
 let tokenAfter = (src, from) =>
