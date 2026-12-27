@@ -575,6 +575,14 @@ let w : number | string = "w"
 let out = ${value}`,
     ),
   ),
+  // `show` is a function of this program, so the order of the fields does not matter.
+  inline(
+    "a function with the name show and a union (ADR 0218)",
+    `let show = (x: { a: string, b?: number } | string) => 7
+let v : { a: string, b?: number } = { b: 1, a: "x" }
+let u : { a: string, b?: number } | string = v
+let out = show(u)`,
+  ),
   // A `Set`, a `Map` and a record in a union are the values of the JS backend.
   ...Object.entries({
     "two sets": "[a == b, a == a2, a == a, a == two, compare(a, b) < 0]",
@@ -595,7 +603,7 @@ let out = ${value}`,
       "let v : { q?: number } = { q: 1 } in p({ b: v, a: 2 })",
     "a number with the label _tag": "show({ _tag: 1 })",
     // Each pipe is walked once: twice for each is 2^40 steps.
-    "a show in a long chain of pipes": `show(r)${" |> id".repeat(40)}`,
+    "a show in a long chain of pipes": `show(u)${" |> id".repeat(40)}`,
     "a function with a type that has no converter": `(same(s1, s1), same(s1, s2), same(s1, "a"), task(() => Task.of(3)), task("none"))`,
   }).map(([label, value]) =>
     inline(
@@ -618,6 +626,7 @@ let s1 = (s: Set<number>) => Set.size(s)
 let s2 = (s: Set<number>) => 1
 let same = (a: (Set<number> -> number) | string, b: (Set<number> -> number) | string) => a == b
 let id = x => x
+let u : { b: number, a: string } | string = { b: 1, a: "x" }
 let task = (x: (() -> Task<number, string>) | "none") => switch x { | "none" => 0 | _ => 1 }
 let w = (show, v: { a: number, b?: number } | string) => show(v)
 let p = (x: { b: { q?: number }, a: number } | string) => show(x)

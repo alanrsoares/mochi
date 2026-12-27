@@ -2561,6 +2561,12 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "a member of a union with no JS form",
       91,
     ],
+    // A function in a union that takes the map does not give the map a JS form.
+    [
+      'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet accept = (f: (Map<string, number> -> number) | string) => 0\nlet used = accept((m: Map<string, number>) => Map.size(m))\nlet m : Map<string, number> | string = #{ "k": 1 }',
+      "a member of a union with no JS form",
+      214,
+    ],
     [
       'let f = (x: { a: string, b?: number } | string) => show(x)\nlet v : { a: string, b?: number } = { b: 1, a: "x" }\nexport let g = () => f(v)',
       "show of a union with a record that has an optional field",
