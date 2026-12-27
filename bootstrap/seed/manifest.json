@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "c6fda6164d2513d6f611b8ea9d9cdb5df6f28d00",
+  "sourceRevision": "9dc9bfdb46d25b99eeec1c718939decb591f9d91",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -113,7 +113,7 @@
     "packages/compiler/src/query/unused.ts": "f94ab7f523c027c674e976d1b621b51ebf3bafef692b41951ceb8ad5d2a041c1",
     "packages/compiler/src/wasm/arrays.ts": "362f65d342d68deb6178cbfcd208c19244d42bdaa6edbabc58cfe61cbf8b952d",
     "packages/compiler/src/wasm/binary.ts": "23fef3b04d3f0eb2131cb925175fe760a909f188cbe66b36c2c15ab831deff63",
-    "packages/compiler/src/wasm/boundary.ts": "bbaafb5528e1872ddc8be075e2729bf853ff5c83f960706ac5107b30fbe5cd7f",
+    "packages/compiler/src/wasm/boundary.ts": "e725ce6828d5bc15a35363d7348c3b4affe0ddd01094ba006c55b81f39296d41",
     "packages/compiler/src/wasm/closures.ts": "6028020f392d4a513b38caa0e415f860c16dd00fccfba81f44efc872f78143e4",
     "packages/compiler/src/wasm/code.ts": "0f5d0034f0dbe4c0e703c0c201b7d5c86edf9bd18e8d658d09504ad23cc22d85",
     "packages/compiler/src/wasm/collections.ts": "1eba41d200b92e56a9592ec6febce0631d790a50aad1ed587b7a3112fdc6f7c2",
@@ -133,7 +133,7 @@
     "packages/compiler/src/wasm/mono.ts": "dc553d47fda47a84c8c5758c9b3e896f82d2ef3b6c5e3cc6e246d6de8ac57f0c",
     "packages/compiler/src/wasm/portable-strings.ts": "6080b0ae9aba5478d91b9cd96fbdfa5c76e8180e52b7226b1951295f385be6dc",
     "packages/compiler/src/wasm/runtime.ts": "1fb7cd7d538b980d20248eefd4f92bfe684384c8f67575c4f46ccd586088040c",
-    "packages/compiler/src/wasm/show.ts": "275adecd2a770f3a68523a3248c9823263c6ac58645a6ac2d62369b10cfcafbd",
+    "packages/compiler/src/wasm/show.ts": "4996a246f18fe8d7d91c4b63c6a616da6d6deb095bd67963e530b30dafbc56d7",
     "packages/compiler/src/wasm/strings.ts": "bce7b53c0202d019a7467b15cb6b05737ca601dfd5a533e99a68d8a15146d942",
     "packages/compiler/src/wasm/unpattern.ts": "e1d8584b14595d81a6f3f87d6e7231b1e75660ab601951060c00c37dd38269d1",
     "syntax.bundle.d.mts": "4c0297a328c866c7f3004238fbeb6ae0e3f16003b7c0df7f78ebbbe2be727e7d"
@@ -251,7 +251,7 @@
     "packages/compiler/src/query/unused.ts": "a6ee6b3cba666aec63323bdf7576238a93ed74746a0f7f1170ed3cbaf9d059b9",
     "packages/compiler/src/wasm/arrays.ts": "d43238e4c84b83d9a4173b7231452026d33aa9418a254ef7f15376cd06cbafeb",
     "packages/compiler/src/wasm/binary.ts": "253142f3b8e03e9dead44d08dcdfde8a6d597adadb1832c3c76470780e7add8e",
-    "packages/compiler/src/wasm/boundary.ts": "2588c383d2244258a9a627774fa0fdcbcd527f79761919a6ea15ec5183f167e5",
+    "packages/compiler/src/wasm/boundary.ts": "d97434cc5887753d596581103253c9dd460db7fb1759da97de76ff88524c763c",
     "packages/compiler/src/wasm/closures.ts": "edc2ae7be00982cc45f65048d92af59771ead2d535c8019bd7669cf8cb8769bb",
     "packages/compiler/src/wasm/code.ts": "877f836f6bdcd69f7ac603589626d624b7594f1549dc4ae604dbb84d791e9b00",
     "packages/compiler/src/wasm/collections.ts": "3128ae3f6cf6027de933f6a403ee9c1921163de80ceac8b1cb32f547df0f4910",
@@ -271,7 +271,7 @@
     "packages/compiler/src/wasm/mono.ts": "a21f222ab8e49d6f553b6f340d4a2ba1743ec64b2b480b31389394da6125bd6d",
     "packages/compiler/src/wasm/portable-strings.ts": "bc3948406def58f69dcd00649e49254f6ceb44149a0a57df8438a662cb7845c3",
     "packages/compiler/src/wasm/runtime.ts": "752cbbab506864de6a9a59b9a46a0443b14b6d622c9b63cee2ee5bd4a1bb9e08",
-    "packages/compiler/src/wasm/show.ts": "9fb574c16ef7f69340b1e8845cc62d3843dbce1b2bced7d519b523e99ffc5ee1",
+    "packages/compiler/src/wasm/show.ts": "bc213484fdbea7739358ead781f7a174d7cb385c68ebc1a22a5174b530dc967c",
     "packages/compiler/src/wasm/strings.ts": "803c53e03a6d7d248f768409a6767d80a11bc85f07b0b0a07315db827ebfbc79",
     "packages/compiler/src/wasm/unpattern.ts": "d20ba8d9a596ada46d140b61e3b700b710a3682ca672b8b8216101376a9a9901",
     "syntax.bundle.d.mts": "4c0297a328c866c7f3004238fbeb6ae0e3f16003b7c0df7f78ebbbe2be727e7d"

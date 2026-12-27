@@ -90,10 +90,11 @@ import {
 } from "./compare";
 import { hostCall, keyConst, fnCall, eachIndex, collStart } from "./boundary";
 const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt][] => {
-  const inside: [Ty, SpanAt][] = _Array_flatMap(
-    (c: { expr: Expr; names: string[] }) => shownIn(c.expr, tys, bindAll(c.names, bound)),
-    scopedChildren(e),
-  );
+  const inside: () => [Ty, SpanAt][] = () =>
+    _Array_flatMap(
+      (c: { expr: Expr; names: string[] }) => shownIn(c.expr, tys, bindAll(c.names, bound)),
+      scopedChildren(e),
+    );
   const $match = e;
   if ($match._tag === "ERef") {
     const { name: f, span: sp } = $match;
@@ -124,7 +125,7 @@ const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt
           (t: Ty) => [_tuple(t, exprSpan(a))],
           _Map_get(spanKey(exprSpan(a)), tys),
         ),
-        inside,
+        inside(),
       );
     }
   }
@@ -132,23 +133,33 @@ const shownIn = (e: Expr, tys: Map<number, Ty>, bound: Set<string>): [Ty, SpanAt
     const { left, right, fast, span: sp } = $match;
     return shownIn(pipeCall(left, right, fast, sp), tys, bound);
   }
-  return inside;
+  return inside();
 };
 const shownTys: <A>(items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[]) => [Ty, SpanAt][] = <A>(
   items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
-) =>
-  _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
+) => {
+  const top: Set<string> = _Set_fromArray(
+    _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
+      const $match = it.stmt;
+      if ($match._tag === "SLet" && $match.name === "show") {
+        return ["show"];
+      }
+      return [] as string[];
+    }, items),
+  );
+  return _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
     const $match = it.stmt;
     switch ($match._tag) {
       case "SLet": {
         const { value } = $match;
-        return shownIn(value, it.tys, new Set<string>());
+        return shownIn(value, it.tys, top);
       }
       default: {
         return [] as [Ty, SpanAt][];
       }
     }
   }, items);
+};
 const distinctTys: <A>(items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[]) => Ty[] = <A>(
   items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
 ) => _Array_dedupe(map(([t, ,]: [Ty, SpanAt]) => t, shownTys(items)));

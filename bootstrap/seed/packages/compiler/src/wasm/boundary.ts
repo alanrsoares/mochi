@@ -942,7 +942,7 @@ const outReach: <A, B>(
     dicts: boolean;
   } & B,
   t: Ty,
-) => number[] = _curry(
+) => { ids: number[]; own: number[] } = _curry(
   2,
   <A, B>(
     tys: {
@@ -956,6 +956,7 @@ const outReach: <A, B>(
     } & B,
     t: Ty,
   ) => {
+    const none: { ids: number[]; own: number[] } = { ids: [], own: [] };
     const $match = repOf(t, tys.bases);
     if ($match._tag === "Some" && $match.value._tag === "RRef") {
       const {
@@ -971,10 +972,10 @@ const outReach: <A, B>(
         (j: number) => _Map_has(j, tys.jsArrows) || leaves(tys, eqShape(tys, j)),
         own,
       )
-        ? reachOf(tys, t, (_: WasmEqShape) => true)
-        : ([] as number[]);
+        ? { ids: reachOf(tys, t, (_: WasmEqShape) => true), own: own }
+        : none;
     }
-    return [] as number[];
+    return none;
   },
 );
 const leaves: <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => boolean = _curry(
@@ -1448,7 +1449,13 @@ export const crossings: <A, B, C, D, E, F>(
     );
     const members: Ty[] = _Array_flatMap(mixedMembers, low.types);
     const unions: boolean = length(members) > 0;
-    const memberIds: number[] = _Array_dedupe(_Array_flatMap((t: Ty) => outReach(tys, t), members));
+    const outs: { ids: number[]; own: number[] }[] = map((t: Ty) => outReach(tys, t), members);
+    const memberIds: number[] = _Array_dedupe(
+      _Array_flatMap((o: { ids: number[]; own: number[] }) => o.ids, outs),
+    );
+    const ownIds: number[] = _Array_dedupe(
+      _Array_flatMap((o: { own: number[]; ids: number[] }) => o.own, outs),
+    );
     const holderIds: number[] = _Array_dedupe(
       _Array_flatMap((t: Ty) => valueReach(tys, t), holders),
     );
@@ -1534,7 +1541,7 @@ export const crossings: <A, B, C, D, E, F>(
       ),
       given: given,
       clos: clos,
-      toJs: concat(concat(concat(tasks, memberIds), holderIds), anyIds),
+      toJs: concat(concat(concat(tasks, ownIds), holderIds), anyIds),
       fromJs: concat(tasks, holderIds),
       values: length(ids) > 0 || externBool || unions,
       unions: unions,

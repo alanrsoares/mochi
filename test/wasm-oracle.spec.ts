@@ -594,6 +594,8 @@ let out = ${value}`,
     "an optional field in an inner record":
       "let v : { q?: number } = { q: 1 } in p({ b: v, a: 2 })",
     "a number with the label _tag": "show({ _tag: 1 })",
+    // Each pipe is walked once: twice for each is 2^40 steps.
+    "a show in a long chain of pipes": `show(r)${" |> id".repeat(40)}`,
     "a function with a type that has no converter": `(same(s1, s1), same(s1, s2), same(s1, "a"), task(() => Task.of(3)), task("none"))`,
   }).map(([label, value]) =>
     inline(
@@ -615,6 +617,7 @@ type T = | Node({ b: number, a: string } | string)
 let s1 = (s: Set<number>) => Set.size(s)
 let s2 = (s: Set<number>) => 1
 let same = (a: (Set<number> -> number) | string, b: (Set<number> -> number) | string) => a == b
+let id = x => x
 let task = (x: (() -> Task<number, string>) | "none") => switch x { | "none" => 0 | _ => 1 }
 let w = (show, v: { a: number, b?: number } | string) => show(v)
 let p = (x: { b: { q?: number }, a: number } | string) => show(x)

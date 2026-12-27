@@ -54,10 +54,11 @@ import {
 
 // The type of each value that a `show` in `e` takes, from the span table, with its place.
 // `mono.mochi` renames a `show` on a mixed union, also one that is no call.
-// A parameter can have the name `show`: `bound` has the names of the locals.
+// A parameter or a function can have the name `show`: `bound` has the names of the program.
 let shownIn = (e, tys: Map<number, Types.Ty>, bound: Set<string>) =>
-  let inside = scopedChildren(e)
-    |> Array.flatMap(c => shownIn(c.expr, tys, bindAll(c.names, bound))) in
+  let inside = () =>
+    scopedChildren(e)
+      |> Array.flatMap(c => shownIn(c.expr, tys, bindAll(c.names, bound))) in
     switch e {
       | Ast.ERef(f, sp) when helperStem(f) == "__wasm_show_host" => switch Map.get(spanKey(sp), tys) {
           | Some(Types.TyFn(t, _)) => [(t, sp)]
@@ -68,21 +69,27 @@ let shownIn = (e, tys: Map<number, Types.Ty>, bound: Set<string>) =>
           tys
         )
           |> Option.mapOr([], t => [(t, exprSpan(a))]))
-          ++ inside
+          ++ inside()
       | Ast.EPipe(left, right, fast, sp) => shownIn(
           pipeCall(left, right, fast, sp),
           tys,
           bound
         )
-      | _ => inside
+      | _ => inside()
     }
 
 let shownTys = items =>
-  items
+  let top = items
     |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => shownIn(value, it.tys, Set.empty)
+      | Ast.SLet("show", _, _, _, _, _, _) => ["show"]
       | _ => []
     })
+    |> Set.fromArray in
+    items
+      |> Array.flatMap(it => switch it.stmt {
+        | Ast.SLet(_, _, _, value, _, _, _) => shownIn(value, it.tys, top)
+        | _ => []
+      })
 
 // The same types, each one once: a program shows the same type at many places.
 let distinctTys = items => shownTys(items) |> map(((t, _)) => t) |> Array.dedupe
