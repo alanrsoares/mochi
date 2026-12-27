@@ -62,7 +62,11 @@ export type _Curry<A extends unknown[], R> = [A] extends [[]]
       ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
 
 export const _list = <T>(g: () => Iterator<T>): Iterable<T> => ({ [Symbol.iterator]: g });
-export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[]) => any) => {
+export const _curry: {
+  // The type of a function with one parameter stays, so `tsc` types a lambda inside it.
+  <F extends (a: any) => any>(n: 1, f: F): F;
+  (n: number, f: (...args: any[]) => any): (...args: any[]) => any;
+} = (n: number, f: (...args: any[]) => any): any => {
   // `f` applied to `a`, spelled out for the common arities: a spread call is
   // several times slower.
   const apply = (a: any[]): any => {

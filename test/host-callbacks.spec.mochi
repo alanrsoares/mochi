@@ -33,10 +33,20 @@ testEach("another callback goes through `_host`", [
 testEach("other signatures stay as they were", [
   "extern reg : (string -> ()) -> () = \"./m\" \"reg\"",
   "extern reg : (() -> string -> ()) -> () = \"./m\" \"reg\"",
-  "extern reg : (string -> () -> ()) -> () = \"./m\" \"reg\"",
   "extern reg<a> : a -> () = \"./m\" \"reg\"",
   "extern reg : (string -> number -> ()) -> () = curried \"./m\" \"reg\""
 ], src => lacks("_host", js("${src}\nlet r = reg")))
+
+// A function that returns a function passes the arguments that are left to its result.
+testEach("a callback whose result can be a function takes one argument", [
+  "(string -> () -> ())",
+  "(string -> a)",
+  "(string -> Handler)"
+], callback =>
+  has(
+    "$reg(_host(1, $a0))",
+    js("extern reg : ${callback} -> () = \"./m\" \"reg\"\nlet r = reg")
+  ))
 
 testEach("each convention passes a plain function", [
   {
@@ -73,6 +83,17 @@ test("a host gives more arguments, or fewer", () => {
 
 test("the callback has the number of parameters that the type has", () =>
   assertEq(lengthOf((a, _) => a), 2))
+
+extern mapTo<A, B> : [A] -> (A -> B) -> [B] = send "map"
+
+test("the other arguments of a host do not go to the result", () => {
+  let adder = (a: number) => let twice = a * 2 in (b: number) => twice + b;
+  assertEq([11, 13], [5, 6]->mapTo(adder)->mapTo(f => f(1)));
+  assertEq(
+    [6, 7],
+    [5, 6]->mapTo(a => let k = a in (b: number) => k + b)->mapTo(f => f(1))
+  )
+})
 
 extern mapHost : [number] -> (number -> number) -> [number] = send "map"
 extern flatMapHost : [number] -> (number -> [number]) -> [number] = send "flatMap"

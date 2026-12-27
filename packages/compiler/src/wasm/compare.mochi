@@ -109,18 +109,28 @@ export let eqReach = (tys, root) => reachBy(i => eqParts(eqShape(tys, i)), root)
 
 /// Every struct type that `root` reaches through `parts`, `root` first.
 export let reachBy = (parts: number -> [Code.WasmRep], root) =>
-  loop (todo = [root], seen = []) {
-    switch todo {
-      | [] => seen
-      | [i, ...rest] when Array.contains(i, seen) => recur(rest, seen)
-      | [i, ...rest] => recur(
-          rest
-            ++ (parts(i)
-              |> Array.flatMap(r => switch r { | RRef(j) => [j] | _ => [] })),
-          seen ++ [i]
-        )
+  reachFrom(parts, [RRef(root)])
+
+/// The same for more than one root, which come first.
+export let reachFrom = (parts: number -> [Code.WasmRep], roots) =>
+  let first = refIds(roots) in
+    loop (at = 0, ids = first, seen = Set.fromArray(first)) {
+      switch Array.get(at, ids) {
+        | None => ids
+        | Some(i) => let fresh = refIds(parts(i))
+            |> Array.filter(j => !Set.has(j, seen)) in
+            recur(
+              at + 1,
+              ids ++ fresh,
+              Array.reduce((s, j) => Set.add(j, s), seen, fresh)
+            )
+      }
     }
-  }
+
+let refIds = (reps: [Code.WasmRep]) =>
+  reps
+    |> Array.flatMap(r => switch r { | RRef(i) => [i] | _ => [] })
+    |> Array.dedupe
 
 // Every struct type in a type: the roots of an intrinsic in a lib helper,
 // read from the helper instance's signature, not from its span table.

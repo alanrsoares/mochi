@@ -171,6 +171,25 @@ export let nested = (x: Option<V | number>) => switch x { | Some(C(n)) => n | So
 export let named = (x: Option<number | string>) => switch x { | Some(1 as a) => a + 1 | _ => 0 }
 export let variant = (x: Option<V>) => switch x { | Some(C(n) as v) => (n, v) | _ => (0, D) }
 export let looped = (xs: [V | ()]) => xs |> Array.reduce((acc, x) => switch x { | C(n) => acc + n | _ => acc }, 0)`,
+  // The type of a parameter, a field, a payload or a local function is `(a, b) => c`, and
+  // Mochi permits a call of it in steps.
+  callsInSteps: `
+type Op = { run: number -> string -> string }
+type Step = | Step(number -> number -> number)
+let id = (n: number, s: string) => s
+export let param = (g: number -> string -> string) => g(1)("s")
+export let half = (g: number -> string -> string) => ["x"] |> map(g(1))
+export let generic = (g: a -> b -> a, x: a, y: b) => g(x)(y)
+export let field = (r: { op: Op }) => (r.op.run(1)("s"), ["x"] |> map(r.op.run(1)))
+export let payload = (s: Step) => switch s { | Step(f) => f(1)(2) }
+export let item = [(a: number, b: number) => a + b] |> map(f => f(1)(1))
+export let four = (g: number -> number -> number -> number -> number) => [g(1)(2)(3)(4), g(1, 2)(3, 4)]
+export let local = (n: number) => let g = (a: number, b: number) => a + b + n in g(1)(2)
+let one = (n: number) => let k = n in (a: number, b: number) => a + b + k
+export let made = (one(1)(2)(3), [3] |> map(one(1)(2)))
+let picked = Array.length([1]) > 1 ? id : id
+export let value = picked(1)("s")
+export let hides = (map: number -> number -> number) => map(1)(2)`,
   // ADR 0301: the type of a pattern, and a record pattern in a local `let`.
   patternTypes: `
 type P = { x: number, y: number }

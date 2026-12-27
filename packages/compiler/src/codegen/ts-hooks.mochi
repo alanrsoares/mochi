@@ -7,7 +7,7 @@
 // own body (ADR 0042). Elsewhere only a concrete type is written.
 
 import * as Ast from "../ast/ast.mochi"
-import { isInner } from "../ast/names.mochi"
+import { isInner, localBinderNames } from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
@@ -19,6 +19,7 @@ import { takeArrows, TyCon, TyFn } from "../infer/types.mochi"
 import {
   isTsPrimTy,
   placesOf,
+  fnResultAt,
   jsGenOpts,
   primOperandAt,
   isBoolTy,
@@ -109,6 +110,27 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
                 "((${Str.join(", ", named)}) => ${restType(qualifyTy(rest, recs))})")
           : None
     }
+
+let importedNames = stmts =>
+  Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SImport(names, _, _) => names |> map(n => n.name)
+        | Ast.SImportNs(alias, _, _) => [alias.name]
+        | _ => []
+      })
+  )
+
+/// The top-level names whose value is not a lambda. Their type prints as it is.
+let plainLets = stmts =>
+  Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, Ast.ELambda(_, _, _), _, _, _) => []
+        | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | _ => []
+      })
+  )
 
 /// The names that the module binds at its top or imports, so not those of the prelude.
 let ownNames = stmts =>
@@ -250,21 +272,37 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
   let isGeneric = name =>
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
   let own = ownNames(stmts) in
-  // How many arguments a generic function takes, and 0 for each other function. The
-  // prelude's have a curried type of their own.
-  let genericArity = fn => switch fn {
-    | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
-        name,
-        env
-      )
-        |> Option.mapOr(0, sc => arrows(sc.ty))
-    | Ast.EField(Ast.ERef(alias, _), name, _, _) when !Map.has(alias, env) => Map.getOr(
-        0,
-        "${alias}.${name}",
-        nsArity
-      )
-    | _ => 0
+  let locals = localBinderNames(stmts) in
+  let imported = importedNames(stmts) in
+  let plain = plainLets(stmts) in
+  // Does `fn` start at an imported name?
+  let isImported = fn => switch fn {
+    | Ast.ECall(first, _, _, _) => isImported(first)
+    | Ast.ERef(name, _) => !Set.has(name, locals) && Set.has(name, imported)
+    | Ast.EField(target, _, _, _) => isImported(target)
+    | _ => false
   } in
+  // How many arguments `fn` takes, if its type prints with all of them in one call:
+  // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
+  let flatArity = fn =>
+    let typed = () =>
+      Map.get(spanKey(exprSpan(fn)), typeAt) |> Option.mapOr(0, arrows) in
+      switch fn {
+        | Ast.ERef(name, _) when Set.has(name, locals) || Set.has(name, plain) => typed()
+        | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
+            name,
+            env
+          )
+            |> Option.mapOr(0, sc => arrows(sc.ty))
+        | Ast.ERef(_, _) => 0
+        | Ast.EField(Ast.ERef(alias, _), name, _, _) when isUpperStart(alias) && !Set.has(alias, locals) => Map.getOr(
+            0,
+            "${alias}.${name}",
+            nsArity
+          )
+        // A type of another module can have the name of a type here.
+        | _ => isImported(fn) ? 0 : typed()
+      } in
   let wantedAt = Map.fromEntries(
     stmts
       |> Array.flatMap(s => switch s {
@@ -293,6 +331,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
       |> Option.flatMap(t => nameable(t, concrete)) in
     {
       ...jsGenOpts,
+      fnResult: fnResultAt(typed.types),
       annotateLet: Some((name, value) =>
         isInner(name)
           ? None
@@ -365,7 +404,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
         | _ => None
       }),
       annotatePartial: Some(e => switch e {
-        | Ast.ECall(fn, [_, ..._] as args, _, sp) => let arity = genericArity(
+        | Ast.ECall(fn, [_, ..._] as args, _, sp) => let arity = flatArity(
             fn
           ) in
             Array.length(args) < arity

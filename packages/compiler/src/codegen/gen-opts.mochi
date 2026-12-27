@@ -253,7 +253,7 @@ let nativeKeysAt = types =>
 /// span as a function whose result is a function? Such a lambda with one JS
 /// parameter is wrapped in `_curry(1, …)`, so a call with more arguments
 /// applies the result to the rest.
-let fnResultAt = types =>
+export let fnResultAt = types =>
   let keys = types
     |> Array.filter(r => switch r.ty {
       | TyFn(_, TyFn(_, _)) => true

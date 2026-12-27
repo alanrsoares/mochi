@@ -1,6 +1,7 @@
 // packages/compiler/src/wasm/show.mochi — `show` on a struct type, one function per type (ADR 0226).
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { bindAll, scopedChildren } from "../ast/names.mochi"
 import { children } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Code from "./code.mochi"
@@ -24,11 +25,12 @@ import {
   get,
   tee,
   set,
-  entry
+  entry,
+  unsupportedAt
 } from "./code.mochi"
-import { isTupleRec, repOf, isColl } from "./keys.mochi"
+import { isTupleRec, repOf, isColl, mixedMembers } from "./keys.mochi"
 import { structFn } from "./layout.mochi"
-import { rootCall, maxOrd, ordGet, pipeCall } from "./context.mochi"
+import { rootCall, maxOrd, ordGet, pipeCall, helperStem } from "./context.mochi"
 import {
   EqRecord,
   EqArray,
@@ -40,32 +42,125 @@ import {
   eqShape,
   eqParts,
   eqReach,
+  reachFrom,
   maybeDict
 } from "./compare.mochi"
-import { hostCall, keyConst, fnCall, eachIndex } from "./boundary.mochi"
+import {
+  hostCall,
+  keyConst,
+  fnCall,
+  eachIndex,
+  collStart
+} from "./boundary.mochi"
 
-// The struct types whose values a `show` in `e` takes, from the span table,
-// when each type it reaches prints as on the JS backend: none is a function
-// or has an optional field, and a record's build order fits (ADR 0239).
-let showRoots = (e, tys: Map<number, Types.Ty>, all) => switch e {
-  | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
-      spanKey(exprSpan(a)),
-      tys
-    )
-      |> Option.flatMap(t => repOf(t, all.bases))
-      |> Option.mapOr([], r => switch r {
-        | RRef(i) => let reach = eqReach(all, i) in
-            Array.some(j => !showable(all, j), reach) ? [] : [i]
+// The type of each value that a `show` in `e` takes, from the span table, with its place.
+// `mono.mochi` renames a `show` on a mixed union, also one that is no call.
+// A parameter or a function can have the name `show`: `bound` has the names of the program.
+let shownIn = (e, tys: Map<number, Types.Ty>, bound: Set<string>) =>
+  let inside = () =>
+    scopedChildren(e)
+      |> Array.flatMap(c => shownIn(c.expr, tys, bindAll(c.names, bound))) in
+    switch e {
+      | Ast.ERef(f, sp) when helperStem(f) == "__wasm_show_host" => switch Map.get(spanKey(sp), tys) {
+          | Some(Types.TyFn(t, _)) => [(t, sp)]
+          | _ => []
+        }
+      | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" && !Set.has(f, bound) => (Map.get(
+          spanKey(exprSpan(a)),
+          tys
+        )
+          |> Option.mapOr([], t => [(t, exprSpan(a))]))
+          ++ inside()
+      | Ast.EPipe(left, right, fast, sp) => shownIn(
+          pipeCall(left, right, fast, sp),
+          tys,
+          bound
+        )
+      | _ => inside()
+    }
+
+let shownTys = items =>
+  let top = items
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet("show", _, _, _, _, _, _) => ["show"]
+      | _ => []
+    })
+    |> Set.fromArray in
+    items
+      |> Array.flatMap(it => switch it.stmt {
+        | Ast.SLet(_, _, _, value, _, _, _) => shownIn(value, it.tys, top)
         | _ => []
-      }))
-      ++ showRoots(a, tys, all)
-  | Ast.EPipe(left, right, fast, sp) => showRoots(
-      pipeCall(left, right, fast, sp),
-      tys,
-      all
-    )
-  | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
+      })
+
+// The same types, each one once: a program shows the same type at many places.
+let distinctTys = items => shownTys(items) |> map(((t, _)) => t) |> Array.dedupe
+
+// The struct type of `t`, when each type it reaches prints as on the JS
+// backend: none is a function or has an optional field, and a record's build
+// order fits (ADR 0239).
+let showRoot = (t, all) => switch repOf(t, all.bases) {
+  | Some(RRef(i)) => Array.some(
+      j => !showable(all, j),
+      eqReach(all, i)
+    ) || !jsOrdered(t, all)
+      ? []
+      : [i]
+  | _ => []
 }
+
+// The struct types that the members of the mixed unions in `t` reach, also of the unions
+// in the payload of a variant. The runtime's `show` prints these as JS values.
+let unionReach = (t, all) =>
+  let repsOf = ty => switch repOf(ty, all.bases) {
+    | Some(r) => [r]
+    | _ => []
+  } in
+  let members = ty => Array.flatMap(repsOf, mixedMembers(ty)) in
+  let inPayload = i =>
+    Map.getOr([], i, all.payloadAt) |> Array.flatMap(members) in
+  let parts = i => eqParts(eqShape(all, i)) in
+  let direct = members(t) in
+  // A payload does not lead into its unions, so the first walk adds these.
+  let every = reachFrom(i => parts(i) ++ inPayload(i), repsOf(t) ++ direct) in
+    reachFrom(parts, direct ++ Array.flatMap(inPayload, every))
+
+// Whether each record in a mixed union in `t` can keep its build order as a JS object.
+let jsOrdered = (t, all) =>
+  Array.every(i => inJsOrder(all, i), unionReach(t, all))
+
+// Whether a struct type is no record, or one with a known build order.
+let inJsOrder = (all, i) => switch eqShape(all, i) {
+  | EqRecord(r) when !isTupleRec(r) && Array.length(r.labels) > 1 => Array.length(
+      r.labels
+    ) <= maxOrd && r.opts == []
+  | _ => true
+}
+
+/// The struct types in the mixed unions that the program shows: a record of
+/// these becomes a JS object with its fields in build order.
+export let orderTypes = (items, all) =>
+  distinctTys(items)
+    |> Array.flatMap(t => unionReach(t, all))
+    |> Array.dedupe
+    |> Array.filter(i => inJsOrder(all, i))
+
+/// A diagnostic for each `show` of a union with a record whose build order is not known.
+export let orderErrs = (items, all) =>
+  let bad = distinctTys(items) |> Array.filter(t => !jsOrdered(t, all)) in
+    shownTys(items)
+      |> Array.flatMap(((t, sp)) =>
+        !Array.contains(t, bad)
+          ? []
+          : unsupportedAt(
+            "show of a union with a record that has an optional field or more than ${show(maxOrd)} fields",
+            sp
+          ))
+
+// Whether JS prints the record as a variant: its `_tag` is a string.
+let hasTag = (r: Code.WasmRec) =>
+  indexed(r.labels)
+    |> Array.some(((j, l)) =>
+      l == "_tag" && Array.get(j, r.fields) == Some(RStr))
 
 let showable = (all, i) =>
   let shape = eqShape(all, i) in
@@ -79,13 +174,15 @@ let showable = (all, i) =>
       )) && switch shape {
       | EqRecord(r) => isTupleRec(
           r
-        ) || Array.length(
+        ) || r.labels == [] || (Array.length(
           r.labels
-        ) < 2 || (Array.length(
+        ) <= maxOrd && !hasTag(
+          r
+        ) && (Array.length(
           r.labels
-        ) <= maxOrd && (r.labels
+        ) == 1 || (r.labels
           // JS moves an integer key first, and prints a `_tag` as a variant.
-          |> Array.every(l => l != "_tag" && Option.isNone(Str.toNumber(l)))))
+          |> Array.every(l => Option.isNone(Str.toNumber(l))))))
       | _ => true
     }
 
@@ -127,10 +224,10 @@ export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
     |> Array.flatMap(k =>
       Map.get(k, tys.recs) |> Option.mapOr([], r => [(k, r)])) in
   let sameKey = (r: Code.WasmRec) => Str.join("\n", r.labels) in
-  let plain = (k, r: Code.WasmRec) =>
+  let plain = (r: Code.WasmRec) =>
     Array.length(
       r.labels
-    ) > 1 && !isTupleRec(r) && !isColl(r) && !Str.contains("?:", k) in
+    ) > 1 && !isTupleRec(r) && !isColl(r) && r.opts == [] in
   let keyOf = Map.fromEntries(
     recs |> map(kr => let (_, r) = kr in (r.idx, sameKey(r)))
   ) in
@@ -141,8 +238,8 @@ export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
     Set.fromArray(
       recs
         |> Array.flatMap(kr =>
-          let (k, r) = kr in
-            plain(k, r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
+          let (_, r) = kr in
+            plain(r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
     ),
     pairs
   ) in
@@ -151,7 +248,7 @@ export let withOrd = (tys, shown: [number], grown: [(number, number)]) =>
       : let marked = recs
         |> map(kr =>
           let (k, r) = kr in
-            (k, { ...r, ord: plain(k, r) && Set.has(sameKey(r), wanted) })) in
+            (k, { ...r, ord: plain(r) && Set.has(sameKey(r), wanted) })) in
       let idxs = Set.fromArray(
         marked |> Array.flatMap(kr => let (_, r) = kr in r.ord ? [r.idx] : [])
       ) in
@@ -390,16 +487,6 @@ let showOrd = (r: Code.WasmRec, b: Boundary.WasmBnd, shows: Map<number, number>)
       ++ get(1)
       ++ cat(b, keyConst(b, " }"))
 
-// The `Set` or `Map` in param 0 as the version that owns its members, and
-// its size in local 2 (ADR 0227).
-let collStart = (r: Code.WasmRec, roots: Map<number, number>) =>
-  get(0)
-    ++ rootCall(roots, r.idx)
-    ++ tee(0)
-    ++ structGet(r.idx, 1)
-    ++ [171]
-    ++ set(2)
-
 // `open`, each `item` with ", " between, then `close`: `item` is a string
 // that reads the index in local 3, and local 2 holds the count.
 let showItems = (b: Boundary.WasmBnd, open, item, close) =>
@@ -421,11 +508,8 @@ let showItems = (b: Boundary.WasmBnd, open, item, close) =>
 /// The struct types that need a show function: each that the program shows,
 /// and each that one reaches (ADR 0226).
 export let showTypes = (items, tys) =>
-  items
-    |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
-      | _ => []
-    })
+  distinctTys(items)
+    |> Array.flatMap(t => showRoot(t, tys))
     |> Array.dedupe
     |> Array.flatMap(i => eqReach(tys, i))
     |> Array.dedupe

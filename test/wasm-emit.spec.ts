@@ -2262,6 +2262,33 @@ export let f = (_: number) => switch make() { | Ok(c) => n(c) | Err(_) => -1 }`;
     expect(instance(src, { "mochi:new:app": newImports({ C }) }).f?.(0)).toBe(7);
   });
 
+  test("a field that is a getter stays when its record enters a shown union", () => {
+    const src = `extern probe : () -> { b: number, a: string } = global "mochiProbe" "make"
+let show2 = (x: { b: number, a: string } | string) => show(x)
+let keep = (x: { b: number, a: string } | string) => x
+let r = probe()
+let s = show2(r)
+export let out = () => keep(r)`;
+    class Probe {
+      get b() {
+        return 1;
+      }
+      get a() {
+        return "x";
+      }
+    }
+    Object.defineProperty(globalThis, "mochiProbe", {
+      configurable: true,
+      value: { make: () => new Probe() },
+    });
+    try {
+      const { out } = instance(src) as unknown as { readonly out: () => unknown };
+      expect(out()).toEqual({ b: 1, a: "x" });
+    } finally {
+      Reflect.deleteProperty(globalThis, "mochiProbe");
+    }
+  });
+
   test("try holds the read of a global that throws", () => {
     const src = `extern text : string -> Result<Option<string>, HostError> = try nullable global "mochiGuarded" "getItem"
 export let f = (k: string) => switch text(k) { | Ok(Some(v)) => v | Ok(None) => "none" | Err(e) => e.message }`;
@@ -2523,6 +2550,38 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "Set, Map or Task in the signature of exported 'f'",
       0,
     ],
+    // These have no JS form that a union can hold (ADR 0218).
+    [
+      'export let f = (n: number) => let t : Task<number, string> | string = Task.of(n) in t == "x"',
+      "a member of a union with no JS form",
+      34,
+    ],
+    [
+      'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet m : Map<string, number> | string = #{ "k": 1 }',
+      "a member of a union with no JS form",
+      91,
+    ],
+    // A function in a union that takes the map does not give the map a JS form.
+    [
+      'let d : Dict<number> = Dict.set("a", 1, Dict.empty)\nlet accept = (f: (Map<string, number> -> number) | string) => 0\nlet used = accept((m: Map<string, number>) => Map.size(m))\nlet m : Map<string, number> | string = #{ "k": 1 }',
+      "a member of a union with no JS form",
+      214,
+    ],
+    [
+      'let f = (x: { a: string, b?: number } | string) => show(x)\nlet v : { a: string, b?: number } = { b: 1, a: "x" }\nexport let g = () => f(v)',
+      "show of a union with a record that has an optional field",
+      51,
+    ],
+    // The write would go to a copy, and the program would not see it.
+
+    [
+      'type R = { v: number, w?: number }\nextern put : R -> number -> () = set "v"\nexport let f = () => { let r = { v: 4 }; put(r, 5); r.v }',
+      "extern 'put' that sets a field of a record with another type",
+      117,
+    ],
+
+    // On the JS backend this prints as the variant `Q`.
+    ['export let f = () => show({ _tag: "Q" })', "show of this type", 21],
     // The name has a narrower type than the value, so its struct is another one (ADR 0332).
     [
       "let f = (o: { k: bool | string }) => switch o { | { k: true } as r => !r.k | _ => true }",
@@ -4159,11 +4218,12 @@ test("a host calls a callback with all its arguments (ADR 0305)", () => {
   const src = `extern reg : (string -> number -> ()) -> () = "app:host" "reg"
 extern cur : (string -> number -> ()) -> () = curried "app:host" "cur"
 extern sum : (number -> number -> number -> number) -> number = "app:host" "sum"
+extern later : (number -> () -> number) -> number = "app:host" "later"
 extern note : string -> () = "app:host" "note"
 let named = (s: string, n: number) => note(s)
 export let out = (k: number) => {
   reg((s, n) => note(s)); reg(named); reg(named);
-  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k)
+  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k) + later(a => let n = a * 2 in () => n)
 }`;
   const run = (start: (host: Record<string, AnyFn>) => AnyFn): unknown => {
     const log: unknown[] = [];
@@ -4178,22 +4238,25 @@ export let out = (k: number) => {
       },
       cur: (f: AnyFn) => (f("c") as AnyFn)(9),
       sum: (f: AnyFn) => f(1, 2, 3, 4),
+      // The result gets no argument, so the second one must not go there.
+      later: (f: AnyFn) => (f(5, 6) as AnyFn)(),
       note: (s: unknown) => log.push(s),
     } as unknown as Record<string, AnyFn>);
     return [out(1000), log, seen.size];
   };
   const heard = [2, "one", "two", "three"];
   // The two calls with `named` give the host one function.
-  const want = [1123, [...heard, ...heard, ...heard, "c 9"], 2];
+  const want = [1133, [...heard, ...heard, ...heard, "c 9"], 2];
   const mod = wasmModule(bytesOf(src));
   const onWasm = run((host) => {
     const imports = wasmImports(mod, { "app:host": host as WebAssembly.ModuleImports });
     return new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
   });
   const onJs = run(
-    ({ reg, cur, sum, note }) =>
+    ({ reg, cur, sum, later, note }) =>
       compileAndEval(src.replace("export let", "let"), "out", {
         $reg: reg,
+        $later: later,
         cur,
         $sum: sum,
         note,
