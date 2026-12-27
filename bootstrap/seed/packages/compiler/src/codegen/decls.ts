@@ -275,8 +275,14 @@ const externApplied: (n: number) => string = (n: number) => {
  * returns a function gets the wrapper at arity 1 too, so that a call with more
  * arguments passes the rest to the result (ADR 0200, 0267).
  */
-const curriedHost = (arity: number, total: number, fn: string): string =>
-  arity >= 2 || total > arity ? `_curry(${show(arity)}, ${fn})` : fn;
+const curriedHost = (arity: number, total: number, fn: string, h: HostText): string =>
+  arity >= 2 || total > arity ? `_curry(${arityText(arity, h)}, ${fn})` : fn;
+/**
+ * `arity` for `_curry`. At 1, `_curry` keeps the type of the host, which is not the
+ * curried type that a typed extern has. `as number` takes the other overload.
+ */
+const arityText = (arity: number, h: HostText): string =>
+  arity === 1 && h.typed !== "" ? "1 as number" : show(arity);
 /**
  * `call`, the text that reaches the host, with what the words say about its
  * result (ADR 0278).
@@ -290,33 +296,30 @@ const wrapped = (words: string[], call: string): string => {
  * that have all the arguments. If it is `name`, there are no other calls, and the
  * curried form is not there (ADR 0294).
  */
-const bindCurried: <A>(
+const bindCurried = (
   name: string,
   twin: Option<string>,
-  arity: A,
+  arity: number,
   fn: string,
   h: HostText,
-) => string = _curry(
-  5,
-  <A>(name: string, twin: Option<string>, arity: A, fn: string, h: HostText) => {
-    const $match = twin;
-    switch ($match._tag) {
-      case "None": {
-        return `const ${name}${h.typed} = _curry(${show(arity)}, ${fn});`;
-      }
-      case "Some": {
-        const { value: raw } = $match;
-        return raw === name
-          ? `const ${name} = ${fn};`
-          : `const ${raw} = ${fn};
-const ${name} = _curry(${show(arity)}, ${raw});`;
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
+): string => {
+  const $match = twin;
+  switch ($match._tag) {
+    case "None": {
+      return `const ${name}${h.typed} = _curry(${arityText(arity, h)}, ${fn});`;
     }
-  },
-);
+    case "Some": {
+      const { value: raw } = $match;
+      return raw === name
+        ? `const ${name} = ${fn};`
+        : `const ${raw} = ${fn};
+const ${name} = _curry(${show(arity)}, ${raw});`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * `name` as `fn`, a host of `arity`, for a signature with `total` parameters.
  */
@@ -330,7 +333,7 @@ const bindHost = (
 ): string =>
   arity >= 2
     ? bindCurried(name, twin, arity, fn, h)
-    : `const ${name}${h.typed} = ${curriedHost(arity, total, fn)};`;
+    : `const ${name}${h.typed} = ${curriedHost(arity, total, fn, h)};`;
 /**
  * `name` as a host whose result the words change. `callOf` gives the call from the
  * text of its arguments.
@@ -393,7 +396,7 @@ const lazyHost = (key: string, imported: string, typeExpr: TypeExpr, h: HostText
   const picked: string =
     imported === ""
       ? ""
-      : `.then(($m${h.param}) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})`;
+      : `.then(($m${h.param}) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member, h)})`;
   return `_Task_fromPromise(() => ${h.cast(`import(${key})`)}${picked})`;
 };
 /**
@@ -432,7 +435,7 @@ const genConvention = (
     return `const ${name}${h.typed} = ${lazyHost(key, imported, typeExpr, h)};`;
   }
   if ($match === "get") {
-    return `const ${name}${h.typed} = ${curriedHost(1, total, `($receiver${h.param}) => ${wrapped(words, `$receiver[${key}]`)}`)};`;
+    return `const ${name}${h.typed} = ${curriedHost(1, total, `($receiver${h.param}) => ${wrapped(words, `$receiver[${key}]`)}`, h)};`;
   }
   if ($match === "set") {
     return bindCurried(

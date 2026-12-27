@@ -630,14 +630,9 @@ export const tsGenOpts: <A, B, C>(
           return _Map_getOr(0, `${alias}.${name}`, nsArity);
         }
       }
-      {
-        if (isImported(fn)) {
-          return 0;
-        }
-      }
       if ($match._tag === "ERef") {
         const { name } = $match;
-        if (_Set_has(name, locals) || _Set_has(name, plain)) {
+        if (!isImported(fn) && (_Set_has(name, locals) || _Set_has(name, plain))) {
           return typed();
         }
       }
@@ -650,7 +645,7 @@ export const tsGenOpts: <A, B, C>(
       if ($match._tag === "ERef") {
         return 0;
       }
-      return typed();
+      return isImported(fn) ? 0 : typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
