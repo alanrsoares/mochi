@@ -1180,26 +1180,46 @@ let inferUpdate = (ctx: Env.Ctx, base, fields: [Ast.Field], sp, st: Types.St) =>
   let? (baseT, st2) = ctx->inferExpr(base, st1) in
     ctx->updateType(baseT, row, fields, sp, st2) in
     switch plain {
-      | Err(e) when fields |> Array.some(f => hasParts(f.value) && ctx->canGuide(f.value, e)) => ctx->inferUpdateAs(
-          base,
-          fields,
-          RowEmpty,
-          sp,
-          st
-        )
-      | done => done
+      | Err(e) => switch fields |> Array.filter(f => hasParts(f.value) && ctx->canGuide(f.value, e)) {
+          | [] => plain
+          | wrong => let? (baseT, st1) = ctx->inferExpr(base, st) in
+            let old = fieldsOf(baseT, st1) in
+              // A second reading with a type that says nothing new gives the same error. At
+              // each level of nested updates it would need `2 ^ n` steps.
+              wrong |> Array.some(f => givesType(f.name, old))
+                ? ctx->updateFrom(baseT, fields, old, sp, st1)
+                : plain
+        }
+      | _ => plain
     }
+
+let fieldsOf = (t, st: Types.St) => switch zonk(t, st) {
+  | TyRecord(row) => row
+  | _ => RowEmpty
+}
+
+// Whether `row` has a type for the field `name` that a value cannot show by itself.
+let givesType = (name, row) => switch lookupField(row, name) {
+  | Some((t, _)) => isLoose(t)
+  | None => false
+}
 
 // An update after a reading without expected types failed. A field takes its type in `want`,
 // or else the one that the base has for it.
 let inferUpdateAs = (ctx: Env.Ctx, base, fields: [Ast.Field], want, sp, st: Types.St) =>
   let? (baseT, st1) = ctx->inferExpr(base, st) in
-  let old = switch zonk(baseT, st1) {
-    | TyRecord(row) => row
-    | _ => RowEmpty
-  } in
-  let? (row, st2) = ctx->inferRecordRowAs(fields, joinRows(want, old), st1) in
-    ctx->updateType(baseT, row, fields, sp, st2)
+    ctx->updateFrom(
+      baseT,
+      fields,
+      joinRows(want, fieldsOf(baseT, st1)),
+      sp,
+      st1
+    )
+
+// `row` has the types for the fields.
+let updateFrom = (ctx: Env.Ctx, baseT, fields: [Ast.Field], row, sp, st: Types.St) =>
+  let? (got, st1) = ctx->inferRecordRowAs(fields, row, st) in
+    ctx->updateType(baseT, got, fields, sp, st1)
 
 // The fields of `row`, then those of `rest`.
 let joinRows = (row, rest) => switch row {

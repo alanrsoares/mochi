@@ -34,6 +34,7 @@ import {
   _Array_take,
   _List_concat,
   _Map_get,
+  _Map_has,
   _Option_contains,
   _Option_isNone,
   _Option_isSome,
@@ -199,6 +200,18 @@ const isRefCallee: (fn: Expr) => boolean = (fn: Expr) => {
   switch ($match._tag) {
     case "ERef": {
       return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isCtorRef = (ctx: GCtx, fn: Expr): boolean => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return _Map_has(name, ctx.keys);
     }
     default: {
       return false;
@@ -385,7 +398,7 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
       ", ",
       map((a: Expr) => genExpr$(ctx, a), args),
     )})`;
-    const $match = hook1(ctx.annotateArgs, e);
+    const $match = isCtorRef(ctx, fn) ? hook1(ctx.annotateArgs, e) : (None as Option<string>);
     switch ($match._tag) {
       case "Some": {
         const { value: typeArgs } = $match;

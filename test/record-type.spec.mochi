@@ -300,6 +300,17 @@ testEach("a wrong part of an update is an error about that part (ADR 0327)", [
   ("{ ...base, id: \"x\", items: [{ name: \"a\" }] }", "\"x\" with number")
 ], ((value, want)) => has(want, errorOf("${orderTypes}let r = ${value}")))
 
+test("nested updates with an error are read once (ADR 0327)", () =>
+  let nested = Array.reduce(
+    (inner, _) => "{ ...base, value: ${inner} }",
+    "[1, true]",
+    Array.range(0, 30)
+  ) in
+    has(
+      "number with bool",
+      errorOf("let base = { value: 0 }\nlet x = ${nested}")
+    ))
+
 test("a long chain of literals is read once (ADR 0325)", () =>
   let chain = Array.reduce(
     (inner, _) => "add(${inner}, [{ b: 1 }, { a: 1, b: 1 }])",

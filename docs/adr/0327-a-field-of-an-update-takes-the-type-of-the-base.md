@@ -25,8 +25,10 @@ An update is the usual way to change a state, and there the literal is as correc
 - Inference first reads each program as before. Only after an error in a literal or in a branch of a
   field, it reads the fields a second time, after the base. A field then takes the type that the base
   has for it.
+- The second reading happens only when the base has a type with an optional field or a union for the wrong field.
+  Another type gives the same error again, and at each level of nested updates that would double the time.
 - When the update itself has a written type, a field takes its type there first. This is for a field that
-  the base does not have (ADR 0309).
+  the base does not have (ADR 0292).
 - An update is a part of a literal, as in ADR 0325: `[{ ...o, items: […] }, o]`, and an update in a field of
   another update.
 

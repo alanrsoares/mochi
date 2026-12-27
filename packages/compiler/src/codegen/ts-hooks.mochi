@@ -54,7 +54,7 @@ let typeArgs = (t, env: TsTypes.TsEnv) => switch t {
 
 /// Does `e` make a value with more than one part, or a collection that can get more?
 let hasTypeArgs = e => switch e {
-  | Ast.ECall(Ast.ERef(name, _), [_, _, ..._], _, _) => isUpperStart(name)
+  | Ast.ECall(_, [_, _, ..._], _, _) => true
   | Ast.EMap(_, _) => true
   | Ast.ESet(_, _) => true
   | _ => false

@@ -35,6 +35,8 @@ export let records: Map<O, number> = #{ short: 1, full: 2 }
 export let set: Set<O> = #{ short, full }
 export let more = Set.add({ b: 9 }, set)
 let size = (m: Map<string, number | string>) => Map.size(m)
+let Keep = (m: Map<string, number | string>, n: number) => m
+export let kept = Keep(Map.empty, 0)
 export let count = size(#{ "a": 1, "b": "c" })`,
   // `tsc` narrows a union to the type of its first value, and a `Set` or a `Map` of it
   // then has the narrow type.

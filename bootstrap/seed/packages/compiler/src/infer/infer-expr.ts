@@ -2109,16 +2109,54 @@ const inferUpdate = (
     inferRecordRow(ctx, fields, st),
   );
   const $match = plain;
-  if ($match._tag === "Err") {
-    const { error: e } = $match;
-    if (_Array_some((f: Field) => hasParts(f.value) && canGuide(ctx, f.value, e), fields)) {
-      return inferUpdateAs(ctx, base, fields, RowEmpty as Row, sp, st);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      const $match$ = filter((f: Field) => hasParts(f.value) && canGuide(ctx, f.value, e), fields);
+      if ($match$.length === 0) {
+        return plain;
+      }
+      {
+        const wrong = $match$;
+        return _Result_flatMap(
+          ([baseT, st1]) =>
+            ((old: Row) =>
+              _Array_some((f: Field) => givesType(f.name, old), wrong)
+                ? updateFrom(ctx, baseT, fields, old, sp, st1)
+                : plain)(fieldsOf(baseT, st1)),
+          inferExpr$(ctx, base, st),
+        );
+      }
+    }
+    default: {
+      return plain;
     }
   }
-  {
-    const done = $match;
-    return done;
+};
+const fieldsOf = (t: Ty, st: St): Row => {
+  const $match = zonk(t, st);
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      return row;
+    }
+    default: {
+      return RowEmpty as Row;
+    }
   }
+};
+const givesType = (name: string, row: Row): boolean => {
+  const $match = lookupField$(row, name);
+  if ($match._tag === "Some") {
+    const {
+      value: [t],
+    } = $match as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>;
+    return isLoose(t);
+  }
+  if ($match._tag === "None") {
+    return false;
+  }
+  throw new Error("non-exhaustive match");
 };
 const inferUpdateAs = (
   ctx: Ctx,
@@ -2129,17 +2167,20 @@ const inferUpdateAs = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([baseT, st1]) =>
-      ((old: Row) =>
-        _Result_flatMap(
-          ([row, st2]) => updateType(ctx, baseT, row, fields, sp, st2),
-          inferRecordRowAs(ctx, fields, joinRows(want, old), st1),
-        ))(
-        ((_v) => (_v._tag === "TyRecord" ? (({ row }) => row)(_v) : (RowEmpty as Row)))(
-          zonk(baseT, st1),
-        ),
-      ),
+    ([baseT, st1]) => updateFrom(ctx, baseT, fields, joinRows(want, fieldsOf(baseT, st1)), sp, st1),
     inferExpr$(ctx, base, st),
+  );
+const updateFrom = (
+  ctx: Ctx,
+  baseT: Ty,
+  fields: Field[],
+  row: Row,
+  sp: SpanAt,
+  st: St,
+): Result<[Ty, St], IErr> =>
+  _Result_flatMap(
+    ([got, st1]) => updateType(ctx, baseT, got, fields, sp, st1),
+    inferRecordRowAs(ctx, fields, row, st),
   );
 const joinRows = (row: Row, rest: Row): Row => {
   const $match = row;

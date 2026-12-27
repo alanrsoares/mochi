@@ -115,13 +115,8 @@ const typeArgs = (t: Ty, env: TsEnv): Option<string> => {
  */
 const hasTypeArgs: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length >= 2) {
-    const {
-      fn: { name },
-    } = $match as Extract<Expr, { _tag: "ECall" }> & {
-      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-    };
-    return isUpperStart(name);
+  if ($match._tag === "ECall" && $match.args.length >= 2) {
+    return true;
   }
   if ($match._tag === "EMap") {
     return true;
