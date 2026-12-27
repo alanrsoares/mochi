@@ -152,6 +152,8 @@ export const wasmImports = (
   // Each closure that crossed, with its one JS function, and the reverse.
   const fnOf = new WeakMap<object, AnyFn>();
   const cloOf = new WeakMap<AnyFn, object>();
+  // The function of one argument that a host gets for a closure.
+  const oneOf = new WeakMap<object, AnyFn>();
   const linkClosure = (clo: object, f: AnyFn): void => {
     fnOf.set(clo, f);
     cloOf.set(f, clo);
@@ -268,7 +270,15 @@ export const wasmImports = (
         (f: AnyFn, x: unknown): AnyFn =>
         (...rest) =>
           f(x, ...rest),
-      hostFn: (f: AnyFn, n: number): AnyFn => _host(n, f),
+      hostFn: (f: AnyFn, n: number): AnyFn => {
+        const clo = cloOf.get(f);
+        if (n !== 1 || !clo) return _host(n, f);
+        // `callback` gives each argument after the first one to the result.
+        const one = oneOf.get(clo) ?? ((x: unknown) => f(x));
+        oneOf.set(clo, one);
+        cloOf.set(one, clo);
+        return one;
+      },
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.

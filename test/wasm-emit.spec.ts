@@ -4148,11 +4148,12 @@ test("a host calls a callback with all its arguments (ADR 0305)", () => {
   const src = `extern reg : (string -> number -> ()) -> () = "app:host" "reg"
 extern cur : (string -> number -> ()) -> () = curried "app:host" "cur"
 extern sum : (number -> number -> number -> number) -> number = "app:host" "sum"
+extern later : (number -> () -> number) -> number = "app:host" "later"
 extern note : string -> () = "app:host" "note"
 let named = (s: string, n: number) => note(s)
 export let out = (k: number) => {
   reg((s, n) => note(s)); reg(named); reg(named);
-  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k)
+  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k) + later(a => let n = a * 2 in () => n)
 }`;
   const run = (start: (host: Record<string, AnyFn>) => AnyFn): unknown => {
     const log: unknown[] = [];
@@ -4167,22 +4168,25 @@ export let out = (k: number) => {
       },
       cur: (f: AnyFn) => (f("c") as AnyFn)(9),
       sum: (f: AnyFn) => f(1, 2, 3, 4),
+      // The result gets no argument, so the second one must not go there.
+      later: (f: AnyFn) => (f(5, 6) as AnyFn)(),
       note: (s: unknown) => log.push(s),
     } as unknown as Record<string, AnyFn>);
     return [out(1000), log, seen.size];
   };
   const heard = [2, "one", "two", "three"];
   // The two calls with `named` give the host one function.
-  const want = [1123, [...heard, ...heard, ...heard, "c 9"], 2];
+  const want = [1133, [...heard, ...heard, ...heard, "c 9"], 2];
   const mod = wasmModule(bytesOf(src));
   const onWasm = run((host) => {
     const imports = wasmImports(mod, { "app:host": host as WebAssembly.ModuleImports });
     return new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
   });
   const onJs = run(
-    ({ reg, cur, sum, note }) =>
+    ({ reg, cur, sum, later, note }) =>
       compileAndEval(src.replace("export let", "let"), "out", {
         $reg: reg,
+        $later: later,
         cur,
         $sum: sum,
         note,

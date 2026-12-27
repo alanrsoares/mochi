@@ -112,6 +112,8 @@ export let two = Array.length([G.two("a", 1)])
 export let applied = G.ap(G.okay((a: number, b: string) => a), G.first("1"))
 export let marked = G.mark(G.dot)("a")
 export let boxed = Array.length([G.boxed(1)(2)])
+export let paired = map(x => let k = [x] in y => (k, y))
+export let pairs = paired([1]) |> map(g => g("a"))
 export let failed = G.okay(1) |> Result.mapErr((e: string) => Str.length(e))`,
   "locals.mochi": `
 import * as G from "./generic"
@@ -231,22 +233,20 @@ test("a function that makes a function gets the arguments of both (ADR 0200)", a
     "makers.mochi": `
 export let num = (a: number) => let k = a * 2 in (b: number, c: number) => k + b + c
 export let pick = (a: number) => a > 1 ? ((b: number, c: number) => b + c) : ((b, c) => b * c)
-export let any = a => let n = [a] in (b, c) => (n, b, c)`,
+export let any = a => let n = [a] in (b, c) => (n, b, c)
+export let later = () => let n = 3 in (b: number) => n + b`,
     "calls.mochi": `
 import * as M from "./makers"
 import { any } from "./makers"
 export let out = (
   [M.num(1, 2)(3), M.num(1)(2)(3), M.num(1)(2, 3), M.num(1, 2, 3)],
   [M.pick(2, 2)(3), M.pick(1, 2, 3)],
-  [any(1, "s")(true), any(1, "s", true)]
+  [any(1, "s")(true), any(1, "s", true)],
+  2 |> M.later()
 )`,
   };
   buildIn(dir, modules, "calls.mochi", `../${RUNTIME}`);
   const { out } = await import(join(dir, "calls.ts"));
   const made = [[1], "s", true];
-  expect(out).toEqual([
-    [7, 7, 7, 7],
-    [5, 6],
-    [made, made],
-  ]);
+  expect(out).toEqual([[7, 7, 7, 7], [5, 6], [made, made], 5]);
 });
