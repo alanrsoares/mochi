@@ -658,7 +658,8 @@ test("many record keys do not make a build or a read quadratic", () => {
 });
 
 test("a frozen persistent collection can be read", () => {
-  const m = Object.freeze(_Map_set("a", 1, bigMap(600)));
+  const base: AnyMap = bigMap(600);
+  const m = Object.freeze(_Map_set<unknown, unknown>("a", 1, base));
   for (let i = 0; i < 700; i++) expect(_Map_get("a", m)).toEqual(Some(1));
   expect([...m.keys()]).toHaveLength(601);
 });
