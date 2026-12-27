@@ -151,7 +151,7 @@ let argOf = (id, args, given, st: Types.St) => switch (args, given) {
 }
 
 // What a lone part of a constructor reads.
-let wantOfArg = (ctx: Env.Ctx, curT, want: Option<Types.Ty>, st: Types.St) => switch (resolve(curT, st), resultOf(curT, st)) {
+let wantOfArg = (curT, want: Option<Types.Ty>, st: Types.St) => switch (resolve(curT, st), resultOf(curT, st)) {
   | (TyFn(from, _), TyCon(name, args)) => switch resolve(from, st) {
       | TyVar(id) => argOf(id, args, wantArgs(name, want, st), st)
       | place => Some(place)
@@ -180,7 +180,7 @@ let inferPatCtorArgs = (ctx: Env.Ctx, ctor, curT, args, want: Option<Types.Ty>, 
   | [] => Ok((curT, bindings, st))
   | [argPat, ...rest] => switch resolve(curT, st) {
       | TyFn(fromT, toT) => let part = want
-          |> Option.flatMap(_ => ctx->wantOfArg(curT, want, st)) in
+          |> Option.flatMap(_ => wantOfArg(curT, want, st)) in
         let? (subT, subBindings, st1) = ctx->inferPat(argPat, part, st) in
         let? st2 = ctx->inPlaceAt(fromT, subT, st1, patSpan(argPat)) in
           ctx->inferPatCtorArgs(

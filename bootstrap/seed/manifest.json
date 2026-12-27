@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "a54c5576e19ab000e956fee1a750b1486aecf6bb",
+  "sourceRevision": "9255b4b138fba0723290c91109d1b20c3be37e7e",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -71,7 +71,7 @@
     "packages/compiler/src/infer/infer-err.ts": "ed3b2de3e7141b6a0d0cefd24fa1f945aeb50c4c11f2221d98446dd8128ac879",
     "packages/compiler/src/infer/infer-expr.ts": "de48243b463d1cc420e4248f5d9a3226db242d8af749f7a36777ebd2ef9df4ac",
     "packages/compiler/src/infer/infer-params.ts": "188bd87067dd5a4f7c3e83b967e885def9a2dbcb93c035e6d578ba3bdce206fa",
-    "packages/compiler/src/infer/infer-pat.ts": "c2359a4f173bb0f870019112dd1b23fdc357c646d569f24824a14a97196461d2",
+    "packages/compiler/src/infer/infer-pat.ts": "10a031b503094ec4005970c158629946732d222f621a3e97dc9e23a462476821",
     "packages/compiler/src/infer/infer.ts": "ea80b281b816b3d62bdb54f85855f8e3ac6a6e39b423c15c3a522d0d06df42a8",
     "packages/compiler/src/infer/initial-env.ts": "e8938bda4ec20ed7a98936ec3ccf629f9e0217472fc144d5305c3576fb4474b2",
     "packages/compiler/src/infer/let-groups.ts": "344d6fe7555f2e462a9114de096ef4b608951b6b5d31651c4e67d686ebaca869",
@@ -209,7 +209,7 @@
     "packages/compiler/src/infer/infer-err.ts": "6eeaee0faac5cc1735c7c1d6576458a28af23922a997812636d7f6dfdb09fe2f",
     "packages/compiler/src/infer/infer-expr.ts": "1189608c2329df4cba757edd29249f5e912c085105e56a4b61a972dc22373f6a",
     "packages/compiler/src/infer/infer-params.ts": "5bcf4ded1b9a3c4b460297d73dc875ee9ed80a0b4ee98f3edc28995b02a32a44",
-    "packages/compiler/src/infer/infer-pat.ts": "5957be51023152ada08ccf36cbff9d7d163a1a702f3012b60d64f0b9838a932a",
+    "packages/compiler/src/infer/infer-pat.ts": "66fecf17b5733bc7ffa9a6091eaf4967a7f1af26adce82c0344c982ccefa75b6",
     "packages/compiler/src/infer/infer.ts": "4fd81a5d542b81d4df736729d378bc784fbb0be2e7a7821d7721908924fd2871",
     "packages/compiler/src/infer/initial-env.ts": "f9670665c4c5d66e8b4acfb9a1b1b50d4e61b1a3383e856f0eb86e074a208fd3",
     "packages/compiler/src/infer/let-groups.ts": "211a69d09e535a0b57770a44167e56a714f12cd246c96c43a557203f169cefc8",

@@ -271,7 +271,7 @@ const argOf: <A>(id: number, args: Ty[], given: A[], st: St) => Option<A> = _cur
     return None;
   },
 );
-const wantOfArg = (ctx: Ctx, curT: Ty, want: Option<Ty>, st: St): Option<Ty> => {
+const wantOfArg = (curT: Ty, want: Option<Ty>, st: St): Option<Ty> => {
   const $match = _tuple(resolve(curT, st), resultOf(curT, st));
   if ($match[0]._tag === "TyFn" && $match[1]._tag === "TyCon") {
     const [{ from }, { name, args }] = $match as [
@@ -344,7 +344,7 @@ const inferPatCtorArgs = (
     switch ($match$._tag) {
       case "TyFn": {
         const { from: fromT, to: toT } = $match$;
-        const part: Option<Ty> = _Option_flatMap((_: Ty) => wantOfArg(ctx, curT, want, st), want);
+        const part: Option<Ty> = _Option_flatMap((_: Ty) => wantOfArg(curT, want, st), want);
         return _Result_flatMap(
           ([subT, subBindings, st1]) =>
             _Result_flatMap(
