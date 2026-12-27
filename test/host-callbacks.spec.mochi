@@ -146,3 +146,11 @@ test("a class and an object go to the host as they are, and a frozen function wo
   assertEq("memo", textOf(boxed("memo")));
   assertEq([11], [5]->mapTo(freeze(adder))->mapTo(f => f(1)))
 })
+
+extern functionOf : string -> string -> string -> string -> Maker = global "Function"
+extern foldBy : [number] -> (number -> number -> number) -> number -> number = send "reduce"
+
+test("a `function` of the host gets the arguments of its type only", () => {
+  let add = functionOf("a", "b", "i", "return i === undefined ? a + b : -1");
+  assertEq(11, [5, 6]->foldBy(add, 0))
+})

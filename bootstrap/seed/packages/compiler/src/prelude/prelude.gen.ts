@@ -1474,7 +1474,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_host",
-    'const _host = (n, f) => {\n  if (typeof f !== "function" || f.length === n || f.prototype)\n    return f;\n  const key = `_host${n}`;\n  if (f[key])\n    return f[key];\n  const g = n === 2 ? (x, y) => f(x, y) : (...a) => {\n    while (a.length < n)\n      a.push(undefined);\n    return f(...a.slice(0, n));\n  };\n  if (Object.isExtensible(f))\n    f[key] = g;\n  return g;\n};',
+    'const _host = (n, f) => {\n  if (typeof f !== "function" || f.length === n)\n    return f;\n  const key = `_host${n}`;\n  if (f[key])\n    return f[key];\n  const own = Object.getOwnPropertyDescriptor(f, "prototype");\n  if (own && (n === 1 || !own.writable))\n    return f;\n  const g = n === 2 ? (x, y) => f(x, y) : (...a) => {\n    while (a.length < n)\n      a.push(undefined);\n    return f(...a.slice(0, n));\n  };\n  if (Object.isExtensible(f))\n    f[key] = g;\n  return g;\n};',
   ],
   ["_tuple", "const _tuple = (...xs) => xs;"],
   ["_recur", 'const _recur = (...args) => ({\n  _tag: "recur",\n  args\n});'],

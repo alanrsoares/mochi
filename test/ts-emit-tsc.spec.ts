@@ -802,6 +802,7 @@ export extern find : Canvas -> string -> Option<Canvas> = nullable send "find"
 export extern read : string -> Result<Option<string>, HostError> = try nullable global "read"
 export extern load : Task<string -> number, HostError> = lazy "./host" "load"
 export extern stop : Canvas -> () -> () = send "stop"
+export extern label : Canvas -> number -> string = get "label"
 export extern each<A, B> : (A -> B) -> [A] -> [B] = "./host" "each"
 `,
         { runtimeImport: RUNTIME_IMPORT },
