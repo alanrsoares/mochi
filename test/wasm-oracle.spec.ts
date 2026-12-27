@@ -432,7 +432,7 @@ let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), siz
 extern isArray : [number | string] -> bool = global "Array" "isArray"
 extern wrap : Option<number | string> -> string = global "JSON" "stringify"
 extern some : { a: number, b?: number } -> string = global "JSON" "stringify"
-extern both : (number | string) -> (bool | string) -> [string] = global "Array" "of"
+extern both : (number | string) -> (bool | string) -> [number | bool | string] = global "Array" "of"
 let xs = [1, 2]
 let r = { a: 1 }
 let each = (n: number) => json(n)
@@ -441,7 +441,7 @@ let out = (
   isArray(xs),
   [wrap(Some(1)) == wrap(None), json(1) == json("1")],
   [some(r), some({ a: 1, b: 2 })],
-  Array.length(both(1, true))
+  both(1, true)
 )`,
   ),
   inline(
