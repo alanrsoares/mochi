@@ -3882,7 +3882,7 @@ export const ctxOf: <X>(
         name: string;
         rep: WasmRep;
         sp: { end: number; start: number };
-        tys: Map<string, Ty>;
+        tys: Map<number, Ty>;
       }
     >;
     externs: Map<
@@ -3943,7 +3943,7 @@ export const ctxOf: <X>(
         name: string;
         params: string[];
         sig: { params: WasmRep[]; result: WasmRep };
-        tys: Map<string, Ty>;
+        tys: Map<number, Ty>;
       }
     >;
     fns: Map<
@@ -3955,11 +3955,11 @@ export const ctxOf: <X>(
         name: string;
         params: string[];
         sig: { params: WasmRep[]; result: WasmRep };
-        tys: Map<string, Ty>;
+        tys: Map<number, Ty>;
       }
     >;
   } & X,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   scope: Map<string, WasmLocal>,
   base: number,
   tail: boolean,
@@ -3980,7 +3980,7 @@ export const ctxOf: <X>(
           name: string;
           rep: WasmRep;
           sp: { end: number; start: number };
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }
       >;
       externs: Map<
@@ -4041,7 +4041,7 @@ export const ctxOf: <X>(
           name: string;
           params: string[];
           sig: { params: WasmRep[]; result: WasmRep };
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }
       >;
       fns: Map<
@@ -4053,11 +4053,11 @@ export const ctxOf: <X>(
           name: string;
           params: string[];
           sig: { params: WasmRep[]; result: WasmRep };
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }
       >;
     } & X,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     scope: Map<string, WasmLocal>,
     base: number,
     tail: boolean,

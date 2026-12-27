@@ -77,16 +77,16 @@ import { monomorphize } from "./mono";
 import { arity, unsupportedAt, indexed } from "./code";
 import { distinctTys, aliasTys, hostNames, opaqueTys, mentions, aliasNames } from "./keys";
 import { pipeCall } from "./context";
-const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) => LiftItem[] = _curry(
+const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<number, Ty> } & D)[]) => LiftItem[] = _curry(
   2,
-  <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) =>
+  <D>(stmts: Stmt[], items: ({ tys: Map<number, Ty> } & D)[]) =>
     map((is: [number, Stmt]) => {
       const [i, st] = is;
       return {
         stmt: st,
         tys: _Option_mapOr(
-          new Map<string, Ty>(),
-          (it: { tys: Map<string, Ty> } & D) => it.tys,
+          new Map<number, Ty>(),
+          (it: { tys: Map<number, Ty> } & D) => it.tys,
           _Array_get(i, items),
         ),
       };
@@ -121,7 +121,7 @@ const taskRaw: (ty: Ty) => Ty = (ty: Ty) => {
     }
   }
 };
-const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<string>): Option<Expr> => {
+const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<number>): Option<Expr> => {
   const c: Expr = ((_v) =>
     _v._tag === "EPipe"
       ? (({ left, right, fast, span: sp }) => pipeCall(left, right, fast, sp))(_v)
@@ -143,17 +143,17 @@ const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<string>): Opti
   }
   return None as Option<Expr>;
 };
-const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<string> =>
+const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<number> =>
   _Set_fromArray(
     _Array_flatMap(
       (r: [string, SpanAt]) => {
         const [n, sp] = r;
-        return _Map_has(n, exts) ? [spanKey(sp)] : ([] as string[]);
+        return _Map_has(n, exts) ? [spanKey(sp)] : ([] as number[]);
       },
       freeRefs(e, new Set<string>()),
     ),
   );
-const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<string>): Expr => {
+const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<number>): Expr => {
   const $match = asTaskCall(e, exts, free);
   if ($match._tag === "Some" && $match.value._tag === "ECall" && $match.value.fn._tag === "ERef") {
     const {
@@ -190,9 +190,9 @@ const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<string>): 
 const taskCallTys = (
   e: Expr,
   exts: Map<string, number>,
-  free: Set<string>,
+  free: Set<number>,
   env0: Map<string, Scheme>,
-  tyAt: Map<string, Ty>,
+  tyAt: Map<number, Ty>,
 ): TypeAt[] => {
   const mine = ((_v) =>
     _v._tag === "Some" && _v.value._tag === "ECall" && _v.value.fn._tag === "ERef"
@@ -231,7 +231,7 @@ const taskCallTys = (
     _Array_flatMap((c: Expr) => taskCallTys(c, exts, free, env0, tyAt) as TypeAt[], children(e)),
   );
 };
-const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): HookErr[] => {
+const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<number>): HookErr[] => {
   const $match = asTaskCall(e, exts, free);
   if ($match._tag === "Some" && $match.value._tag === "ECall") {
     const {
@@ -375,10 +375,10 @@ const lowerProgram$ = (
       _Map_keys(env0),
     ),
   );
-  const tyAt: Map<string, Ty> = _built(
+  const tyAt: Map<number, Ty> = _built(
     typed0.reduce(
-      (m: Map<string, Ty>, t: TypeAt) => m.set(spanKey(t.span), t.ty),
-      new Map<string, Ty>(),
+      (m: Map<number, Ty>, t: TypeAt) => m.set(spanKey(t.span), t.ty),
+      new Map<number, Ty>(),
     ),
   );
   const lets: Set<string> = _Set_fromArray(

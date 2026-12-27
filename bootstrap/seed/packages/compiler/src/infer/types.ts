@@ -54,9 +54,9 @@ export type Lits = { _tag: "OneLit"; _0: string } | { _tag: "BothLits"; _0: Lits
  * `letSpans` / `letUses` are the ADR 0035 side-channel: every `let`'s VALUE
  * span, plus each type its body instantiated that binding at. src/infer.ts
  * keys both on the `Scheme` OBJECT (a JS `Map` over identities); Mochi has no
- * reference identity, so the key is the value span's `"start:end"` instead —
- * unique per binding by construction, and the same string the TS backend's
- * `spanKey` builds when it looks the annotation back up.
+ * reference identity, so the key is the `spanKey` of the value span instead —
+ * unique per binding by construction, and the same key that the TS backend
+ * uses when it looks the annotation back up.
  *
  * `St` is copied on every step, so its growing parts are chunked:
  * `tv` / `rv` hold `ID_CHUNK` variable ids per inner map (`idGet` / `idSet`),
@@ -70,14 +70,14 @@ export type St = {
   rv: Map<number, Map<number, Row>>;
   next: number;
   recorded: Recorded;
-  letSpans: Map<string, SpanAt>;
-  letUses: Map<string, Ty[]>;
+  letSpans: Map<number, SpanAt>;
+  letUses: Map<number, Ty[]>;
   eqVars: Set<number>;
   ordVars: Set<number>;
   eqRows: Set<number>;
   ordRows: Set<number>;
   variants: Map<string, VariantInfo>;
-  marks: Map<string, string>;
+  marks: Map<number, string>;
 };
 /**
  * `lits`: the strings that a variable has to accept (ADR 0304), in chunks like `tv`. It can
@@ -630,14 +630,14 @@ export const mkSt: (start: number) => St = (start: number) => ({
   rv: new Map<number, Map<number, Row>>(),
   next: start,
   recorded: { cur: [] as TypeAt[], full: [] as TypeAt[][] },
-  letSpans: new Map<string, SpanAt>(),
-  letUses: new Map<string, Ty[]>(),
+  letSpans: new Map<number, SpanAt>(),
+  letUses: new Map<number, Ty[]>(),
   eqVars: _Set_fromArray([] as number[]),
   ordVars: _Set_fromArray([] as number[]),
   eqRows: _Set_fromArray([] as number[]),
   ordRows: _Set_fromArray([] as number[]),
   variants: new Map<string, VariantInfo>(),
-  marks: new Map<string, string>(),
+  marks: new Map<number, string>(),
 });
 const ID_CHUNK: number = 64;
 /**
@@ -718,11 +718,9 @@ export const recordedTypes: (st: St) => TypeAt[] = (st: St) =>
     _Array_flatMap((c: TypeAt[]) => c, st.recorded.full),
     st.recorded.cur,
   );
-const spanKeyOf: <A, B, C>(sp: { start: A; end: B } & C) => string = <A, B, C>(
-  sp: { start: A; end: B } & C,
-) => `${show(sp.start)}:${show(sp.end)}`;
+const spanKeyOf: (sp: SpanAt) => number = (sp: SpanAt) => sp.start * 67108864 + sp.end;
 const noteLet$ = (span: SpanAt, st: St): St => {
-  const k: string = spanKeyOf(span);
+  const k: number = spanKeyOf(span);
   return {
     ...st,
     letSpans: _Map_set(k, span, st.letSpans),
@@ -734,29 +732,27 @@ const noteLet$ = (span: SpanAt, st: St): St => {
  * use list, mirroring src/infer.ts's `noteLet` (a re-noted scheme starts over).
  */
 export const noteLet: _Curry<[span: SpanAt, st: St], St> = _curry(2, noteLet$);
+const noteUse$ = (span: SpanAt, t: Ty, st: St): St => {
+  const k: number = spanKeyOf(span);
+  const $match = _Map_get(k, st.letUses);
+  switch ($match._tag) {
+    case "None": {
+      return st;
+    }
+    case "Some": {
+      const { value: uses } = $match;
+      return { ...st, letUses: _Map_set(k, _Array_append(t, uses), st.letUses) };
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Record one instantiation of a noted `let`. A span that was never noted (a
  * builtin, an import, a lambda param) is not a candidate and is dropped.
  */
-export const noteUse: <A, B, C>(span: { start: A; end: B } & C, t: Ty, st: St) => St = _curry(
-  3,
-  <A, B, C>(span: { start: A; end: B } & C, t: Ty, st: St) => {
-    const k: string = spanKeyOf(span);
-    const $match = _Map_get(k, st.letUses);
-    switch ($match._tag) {
-      case "None": {
-        return st;
-      }
-      case "Some": {
-        const { value: uses } = $match;
-        return { ...st, letUses: _Map_set(k, _Array_append(t, uses), st.letUses) };
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
-    }
-  },
-);
+export const noteUse: _Curry<[span: SpanAt, t: Ty, st: St], St> = _curry(3, noteUse$);
 export const fail: <B>(message: string) => Result<B, TypeErr> = <B>(message: string) =>
   Err({ message: message }) as Result<B, TypeErr>;
 export const freshVar: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = <A>(

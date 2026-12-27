@@ -115,7 +115,7 @@ import {
 import { hostCall, keyConst, fnCall, eachIndex } from "./boundary";
 const showRoots: <A>(
   e: Expr,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   all: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
@@ -128,7 +128,7 @@ const showRoots: <A>(
   3,
   <A>(
     e: Expr,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     all: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
@@ -220,11 +220,11 @@ const showable: <A>(
 );
 const spreadsIn: <A>(
   e: Expr,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   all: { bases: Map<string, number> } & A,
 ) => [number, number][] = _curry(
   3,
-  <A>(e: Expr, tys: Map<string, Ty>, all: { bases: Map<string, number> } & A) => {
+  <A>(e: Expr, tys: Map<number, Ty>, all: { bases: Map<string, number> } & A) => {
     const idxOf: (a: SpanAt) => number[] = (sp: SpanAt) =>
       _Option_mapOr(
         [] as number[],
@@ -268,15 +268,15 @@ const spreadsIn: <A>(
  * The base and the result of each spread in the program that adds fields (ADR 0292).
  */
 export const growths: <A, B>(
-  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
   tys: { bases: Map<string, number> } & B,
 ) => [number, number][] = _curry(
   2,
   <A, B>(
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
     tys: { bases: Map<string, number> } & B,
   ) =>
-    _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & A) => {
+    _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
       const $match = it.stmt;
       switch ($match._tag) {
         case "SLet": {
@@ -781,7 +781,7 @@ const showItems = (b: WasmBnd, open: string, item: number[], close: string): num
  * and each that one reaches (ADR 0226).
  */
 export const showTypes: <A, B>(
-  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
@@ -793,7 +793,7 @@ export const showTypes: <A, B>(
 ) => number[] = _curry(
   2,
   <A, B>(
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
     tys: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
@@ -807,7 +807,7 @@ export const showTypes: <A, B>(
       _Array_flatMap(
         (i: number) => eqReach(tys, i),
         _Array_dedupe(
-          _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & A) => {
+          _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
             const $match = it.stmt;
             switch ($match._tag) {
               case "SLet": {

@@ -28,7 +28,7 @@ let ctorFields = ty => switch ty {
 // constructor's name starts upper case, after the namespace or the prelude
 // prefix. A function's name may start upper case too, so the reference must be
 // free in `free` (keys of `refKey`) and name no top-level `let` in `lets`.
-let ctorArity = (c, sp, tyAt: Map<string, Types.Ty>, lets: Set<string>, free: Set<string>) =>
+let ctorArity = (c, sp, tyAt: Map<number, Types.Ty>, lets: Set<string>, free: Set<string>) =>
   let parts = Str.split(".", unprelude(c) |> Option.unwrapOr(c)) in
   let name = Array.get(Array.length(parts) - 1, parts) |> Option.unwrapOr(c) in
     (Str.codeAt(0, name)
@@ -81,7 +81,7 @@ let etaIn = (e, arity) => switch e {
 /// `e` with each constructor that is used as a value, and has fields, as a
 /// lambda that calls it. `tyAt` gives the type at a span, and `lets` holds the
 /// top-level `let`s.
-export let etaCtors = (e, tyAt: Map<string, Types.Ty>, lets: Set<string>) =>
+export let etaCtors = (e, tyAt: Map<number, Types.Ty>, lets: Set<string>) =>
   let free = Set.fromArray(
     freeRefs(e, Set.empty) |> map(r => let (n, sp) = r in refKey(n, sp))
   ) in
@@ -97,7 +97,7 @@ let etaSpans = e => switch e {
 
 /// The types of the calls in `e`, a result of `etaCtors`, that it made: each is
 /// the result of the constructor at its lambda's span.
-export let etaTys = (e, tyAt: Map<string, Types.Ty>) =>
+export let etaTys = (e, tyAt: Map<number, Types.Ty>) =>
   etaSpans(e)
     |> Array.flatMap(sp =>
       Map.get(spanKey(sp), tyAt)
@@ -140,7 +140,7 @@ export let givenFnTys = ty => Array.flatMap(fnTys, paramsOfTy(ty))
 
 // The members of a local group whose name is a value in a lambda of the group, and
 // whose type is in `given`: each with its type.
-let ownValues = (group, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
+let ownValues = (group, tyAt: Map<number, Types.Ty>, given: [Types.Ty]) =>
   let used = Set.fromArray(
     group
       |> Array.flatMap(g => valueRefs(g.fn.body))
@@ -196,7 +196,7 @@ let readSelf = (e, own: Set<string>) =>
 /// array of one element, made before the lambda, holds the closure. Only a function of
 /// a type in `given` needs this: no other one goes to an extern. Each local name in
 /// `e` is unique.
-export let holdSelves = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
+export let holdSelves = (e, tyAt: Map<number, Types.Ty>, given: [Types.Ty]) =>
   let go = x => holdSelves(x, tyAt, given) in
     switch e {
       | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
@@ -255,7 +255,7 @@ export let holdSelves = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
     }
 
 /// The types of the nodes that `holdSelves` makes for `e`.
-export let selfTys = (e, tyAt: Map<string, Types.Ty>, given: [Types.Ty]) =>
+export let selfTys = (e, tyAt: Map<number, Types.Ty>, given: [Types.Ty]) =>
   let mine = switch e {
     | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, _) = localGroup(
         e

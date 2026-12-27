@@ -1,3 +1,4 @@
+import { spanKey } from "../ast/spans.mochi"
 import { assertEq, ok, test } from "@mochi-lang/test"
 import * as Ast from "../ast/ast.mochi"
 import * as U from "./usefulness.mochi"
@@ -39,12 +40,18 @@ test("a literal number arm leaves a concrete witness", () => switch U.checkExhau
 })
 
 test("a string column is open unless its type names every string", () =>
-  let arms = [Ast.PStr("a", { start: 1, end: 4 })] in
+  let sp = { start: 1, end: 4 } in
+  let arms = [Ast.PStr("a", sp)] in
+  let at = spanKey(sp) in
   let gap = members => switch U.checkExhaustiveM(arms, U.StrMembers(members), emptyReg) {
     | U.ExWitness(w) => U.showWitness(w)
     | _ => "none"
   } in
     assertEq(
       ["\"\"", "\"b\"", "none"],
-      [gap(#{}), gap(#{ "1:4": ["a", "b"] }), gap(#{ "1:4": ["a"] })]
+      [
+        gap(#{}),
+        gap(Map.set(at, ["a", "b"], #{})),
+        gap(Map.set(at, ["a"], #{}))
+      ]
     ))

@@ -27,7 +27,7 @@ export type URes =
 /**
  * What a string pattern says about the other strings of its type (ADR 0269).
  */
-export type StrDomain = { _tag: "StrNamed" } | { _tag: "StrMembers"; _0: Map<string, string[]> };
+export type StrDomain = { _tag: "StrNamed" } | { _tag: "StrMembers"; _0: Map<number, string[]> };
 export type ExhaustVerdict =
   | { _tag: "ExOk" }
   | { _tag: "ExWitness"; witness: MP }
@@ -134,7 +134,7 @@ const USome = _curry(2, (row, fuel) => ({ _tag: "USome", row, fuel })) as (
 ) => URes;
 const UFuel: URes = { _tag: "UFuel" };
 export const StrNamed: StrDomain = { _tag: "StrNamed" };
-export const StrMembers = (_0: Map<string, string[]>): StrDomain => ({ _tag: "StrMembers", _0 });
+export const StrMembers = (_0: Map<number, string[]>): StrDomain => ({ _tag: "StrMembers", _0 });
 export const ExOk: ExhaustVerdict = { _tag: "ExOk" };
 export const ExWitness = (witness: MP): ExhaustVerdict => ({ _tag: "ExWitness", witness });
 export const ExFuel: ExhaustVerdict = { _tag: "ExFuel" };

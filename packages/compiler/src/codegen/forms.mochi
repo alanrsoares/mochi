@@ -339,15 +339,15 @@ let typesLet = (ctx: Gen.GCtx, sp) =>
   ctx.annotateLetin |> Option.mapOr(true, hook => Option.isSome(hook(sp)))
 
 /// A local function in scope: the span of its lambda, and its JS arity.
-type LocalFn = { key: string, arity: number }
+type LocalFn = { key: number, arity: number }
 
 /// What a walk over the local functions finds (ADR 0300), by span. `bound`: the
 /// lambdas that a `let … in` binds. `curried`: the lambdas that a caller can give
 /// some of the arguments. `calls`: the callees of the pipes that are complete calls.
 type LocalUses = {
-  bound: Set<string>,
-  curried: Set<string>,
-  calls: Set<string>
+  bound: Set<number>,
+  curried: Set<number>,
+  calls: Set<number>
 }
 
 /// The local function that `fn` names, when `argc` arguments are all it takes.

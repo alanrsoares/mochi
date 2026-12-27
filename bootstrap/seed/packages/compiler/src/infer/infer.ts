@@ -184,7 +184,7 @@ const agreedType = (uses: Ty[], st: St): Option<Ty> => {
  * the FINAL state, like `zonkRecorded` — a use recorded mid-inference is still
  * full of unsolved vars.
  */
-const resolveLetParamsFrom = (keys: string[], st: St): TypeAt[] => {
+const resolveLetParamsFrom = (keys: number[], st: St): TypeAt[] => {
   const $match = keys;
   if ($match.length === 0) {
     return [] as TypeAt[];

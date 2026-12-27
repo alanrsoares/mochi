@@ -12,7 +12,6 @@ import {
   _curry,
   _keyOf,
   length,
-  show,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
@@ -274,7 +273,11 @@ export const typeSpan: (t: TypeExpr) => Span = (t: TypeExpr) => {
     }
   }
 };
-export const spanKey: (sp: Span) => string = (sp: Span) => `${show(sp.start)}:${show(sp.end)}`;
+/**
+ * One number for both ends: a table with numbers as keys is several times faster than
+ * one with text. It is exact for a source of less than 2^26 characters (64 MiB).
+ */
+export const spanKey: (sp: Span) => number = (sp: Span) => sp.start * 67108864 + sp.end;
 const synSpan$ = (sp: Span, k: number): Span => ({ start: sp.start, end: sp.start - 1 - k });
 /**
  * The span of the `k`th node that a wasm lowering makes for the node at `sp`

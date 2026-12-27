@@ -79,7 +79,10 @@ export let typeSpan = (t: Ast.TypeExpr) => switch t {
   | Ast.TyFields(_, sp) => sp
 }
 
-export let spanKey = (sp: Ast.Span) => "${show(sp.start)}:${show(sp.end)}"
+/// One number for both ends: a table with numbers as keys is several times faster than
+/// one with text. It is exact for a source of less than 2^26 characters (64 MiB).
+export let spanKey = (sp: { start: number, end: number }) =>
+  sp.start * 67108864 + sp.end
 
 /// The span of the `k`th node that a wasm lowering makes for the node at `sp`
 /// (ADR 0212). It ends before it starts, so no source node has it, and every

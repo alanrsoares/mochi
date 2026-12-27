@@ -181,7 +181,7 @@ let ordKey = (r: Code.WasmRec) => Str.join("\n", r.labels)
 // The types that an extern's type-variable parameters take at each call,
 // and the children of a JSX element (ADR 0228): each converts to JS by its
 // own type. `xs` maps an extern to the type-variable flag of each parameter.
-let anyTys = (e, tys: Map<string, Types.Ty>, xs: Map<string, [bool]>) => switch e {
+let anyTys = (e, tys: Map<number, Types.Ty>, xs: Map<string, [bool]>) => switch e {
   | Ast.ECall(Ast.ERef(f, _), args, _, _) when Map.has(f, xs) || f == jsArrName => let flags = Map.get(
       f,
       xs

@@ -86,7 +86,7 @@ let payloadTypes = (ctx: Env.Ctx, name, ns, arity, t, st: Types.St) =>
 
 // `acc` with the members of each string pattern's union, by the pattern's span.
 // `t` is the type of what `p` matches, with every variable resolved.
-let unionsIn = (ctx: Env.Ctx, p, t, st: Types.St, acc: Map<string, [string]>) => switch (p, t) {
+let unionsIn = (ctx: Env.Ctx, p, t, st: Types.St, acc: Map<number, [string]>) => switch (p, t) {
   | (Ast.PStr(_, sp), TyOneOf(members)) => Map.set(
       spanKey(sp),
       stringsOf(members),
@@ -120,7 +120,7 @@ let unionsIn = (ctx: Env.Ctx, p, t, st: Types.St, acc: Map<string, [string]>) =>
   | _ => acc
 }
 
-let unionsInAll = (ctx: Env.Ctx, pats, types, st: Types.St, acc: Map<string, [string]>) => switch (pats, types) {
+let unionsInAll = (ctx: Env.Ctx, pats, types, st: Types.St, acc: Map<number, [string]>) => switch (pats, types) {
   | ([p, ...ps], [t, ...ts]) => ctx->unionsInAll(
       ps,
       ts,
@@ -138,7 +138,7 @@ let typeAt = (span: Ast.Span, st: Types.St) =>
     |> Option.map(r => zonk(r.ty, st))
 
 let gapOf = (ctx: Env.Ctx, scrutinee, arms: [Ast.MatchArm], reg, st: Types.St) =>
-  let noUnions : Map<string, [string]> = #{} in
+  let noUnions : Map<number, [string]> = #{} in
   let unions = switch typeAt(exprSpan(scrutinee), st) {
     | Some(t) => arms
         |> Array.reduce(

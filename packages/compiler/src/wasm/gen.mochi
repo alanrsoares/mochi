@@ -2036,7 +2036,7 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
   | other => unsupported(exprKind(other), exprSpan(other))
 }
 
-export let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, Context.WasmLocal>, base, tail) =>
+export let ctxOf = (shared, tys: Map<number, Types.Ty>, scope: Map<string, Context.WasmLocal>, base, tail) =>
   {
     fns: shared.fns,
     rt: shared.rt,

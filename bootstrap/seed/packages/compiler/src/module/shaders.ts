@@ -144,7 +144,7 @@ const importOf = (has: (a: Stmt) => Option<string>, code: ShaderCode): Option<st
       ),
     ),
   );
-const entryOf = (arg: Expr, free: Set<string>, code: ShaderCode): Option<ShaderEntry> => {
+const entryOf = (arg: Expr, free: Set<number>, code: ShaderCode): Option<ShaderEntry> => {
   if (!_Set_has(spanKey(exprSpan(arg)), free)) {
     return None as Option<ShaderEntry>;
   } else {
@@ -228,7 +228,7 @@ const shaderArgs: (e: Expr) => [GlslStage, Expr][] = (e: Expr) => {
 const textFor = (
   stage: GlslStage,
   arg: Expr,
-  free: Set<string>,
+  free: Set<number>,
   code: ShaderCode,
   codeAt: (a: string) => Option<ShaderCode>,
 ): Result<string, Stamped[]> => {
@@ -282,7 +282,7 @@ const textFor = (
     }
   }
 };
-const withTexts$ = (texts: Map<string, string>, e: Expr): Expr => {
+const withTexts$ = (texts: Map<number, string>, e: Expr): Expr => {
   const $match = e;
   if (
     $match._tag === "ECall" &&
@@ -313,12 +313,12 @@ const withTexts$ = (texts: Map<string, string>, e: Expr): Expr => {
   }
   return mapChildren(e, (x: Expr) => withTexts$(texts, x));
 };
-const withTexts: _Curry<[texts: Map<string, string>, e: Expr], Expr> = _curry(2, withTexts$);
+const withTexts: _Curry<[texts: Map<number, string>, e: Expr], Expr> = _curry(2, withTexts$);
 const withShaders$ = (
   code: ShaderCode,
   codeAt: (a: string) => Option<ShaderCode>,
 ): { stmts: Stmt[]; errors: Stamped[] } => {
-  const calls: [GlslStage, Expr, Set<string>][] =
+  const calls: [GlslStage, Expr, Set<number>][] =
     importOf((s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
@@ -335,15 +335,15 @@ const withShaders$ = (
         }
       }
     }, code)._tag === "None"
-      ? ([] as [GlslStage, Expr, Set<string>][])
+      ? ([] as [GlslStage, Expr, Set<number>][])
       : _Array_flatMap((e: Expr) => {
           const $match = shaderArgs(e);
           if ($match.length === 0) {
-            return [] as [GlslStage, Expr, Set<string>][];
+            return [] as [GlslStage, Expr, Set<number>][];
           }
           {
             const args = $match;
-            const free: Set<string> = _Set_fromArray(
+            const free: Set<number> = _Set_fromArray(
               map(
                 ([, sp]: [string, SpanAt]) => spanKey(sp),
                 freeRefs(e, _Set_fromArray([] as string[])),
@@ -352,8 +352,8 @@ const withShaders$ = (
             return map(([stage, arg]: [GlslStage, Expr]) => _tuple(stage, arg, free), args);
           }
         }, stmtExprs(code.stmts));
-  const results: [string, Result<string, Stamped[]>][] = map(
-    ([stage, arg, free]: [GlslStage, Expr, Set<string>]) =>
+  const results: [number, Result<string, Stamped[]>][] = map(
+    ([stage, arg, free]: [GlslStage, Expr, Set<number>]) =>
       _tuple(
         spanKey(exprSpan(arg)),
         textFor(stage, arg, free, code, (path: string) =>
@@ -362,8 +362,8 @@ const withShaders$ = (
       ),
     calls,
   );
-  const texts: Map<string, string> = _Map_fromEntries(
-    _Array_flatMap(([key, r]: [string, Result<string, Stamped[]>]) => {
+  const texts: Map<number, string> = _Map_fromEntries(
+    _Array_flatMap(([key, r]: [number, Result<string, Stamped[]>]) => {
       const $match = r;
       switch ($match._tag) {
         case "Ok": {
@@ -371,7 +371,7 @@ const withShaders$ = (
           return [_tuple(key, text)];
         }
         case "Err": {
-          return [] as [string, string][];
+          return [] as [number, string][];
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -379,7 +379,7 @@ const withShaders$ = (
       }
     }, results),
   );
-  const errors: Stamped[] = _Array_flatMap(([, r]: [string, Result<string, Stamped[]>]) => {
+  const errors: Stamped[] = _Array_flatMap(([, r]: [number, Result<string, Stamped[]>]) => {
     const $match = r;
     switch ($match._tag) {
       case "Ok": {
@@ -395,7 +395,7 @@ const withShaders$ = (
     }
   }, results);
   return {
-    stmts: eq(calls, [] as [GlslStage, Expr, Set<string>][])
+    stmts: eq(calls, [] as [GlslStage, Expr, Set<number>][])
       ? code.stmts
       : mapStmtExprs(withTexts(texts), code.stmts),
     errors: errors,

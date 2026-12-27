@@ -390,7 +390,7 @@ const rowRoots = (row: Row, bases: Map<string, number>): number[] => {
 const comparedRep$ = (
   fsp: SpanAt,
   args: Expr[],
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   bases: Map<string, number>,
 ): WasmRep => {
   const own: Option<WasmRep> = ((_v) =>
@@ -433,10 +433,10 @@ const comparedRep$ = (
  * type that both fit, so one operand can be without an optional field of it (ADR 0323).
  */
 export const comparedRep: _Curry<
-  [fsp: SpanAt, args: Expr[], tys: Map<string, Ty>, bases: Map<string, number>],
+  [fsp: SpanAt, args: Expr[], tys: Map<number, Ty>, bases: Map<string, number>],
   WasmRep
 > = _curry(4, comparedRep$);
-const eqRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): number[] => {
+const eqRoots$ = (e: Expr, tys: Map<number, Ty>, bases: Map<string, number>): number[] => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
     const {
@@ -460,9 +460,9 @@ const eqRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): nu
   }
   return _Array_flatMap((c: Expr) => eqRoots$(c, tys, bases), children(e));
 };
-const eqRoots: _Curry<[e: Expr, tys: Map<string, Ty>, bases: Map<string, number>], number[]> =
+const eqRoots: _Curry<[e: Expr, tys: Map<number, Ty>, bases: Map<string, number>], number[]> =
   _curry(3, eqRoots$);
-const cmpRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): number[] => {
+const cmpRoots$ = (e: Expr, tys: Map<number, Ty>, bases: Map<string, number>): number[] => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length === 2) {
     const {
@@ -485,7 +485,7 @@ const cmpRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): n
   }
   return _Array_flatMap((c: Expr) => cmpRoots$(c, tys, bases), children(e));
 };
-const cmpRoots: _Curry<[e: Expr, tys: Map<string, Ty>, bases: Map<string, number>], number[]> =
+const cmpRoots: _Curry<[e: Expr, tys: Map<number, Ty>, bases: Map<string, number>], number[]> =
   _curry(3, cmpRoots$);
 const cmpLocal: <A>(
   tys: {
@@ -1797,7 +1797,7 @@ const unordered = (r: WasmRec, found: number[], hit: number[], same: number[]): 
   );
 };
 const compared: <A>(
-  rootsOf: (a: Expr, b: Map<string, Ty>, c: Map<string, number>) => number[],
+  rootsOf: (a: Expr, b: Map<number, Ty>, c: Map<string, number>) => number[],
   helpers: string[],
   local: (a: number) => boolean,
   fns: WasmFn[],
@@ -1813,7 +1813,7 @@ const compared: <A>(
 ) => number[] = _curry(
   7,
   <A>(
-    rootsOf: (a: Expr, b: Map<string, Ty>, c: Map<string, number>) => number[],
+    rootsOf: (a: Expr, b: Map<number, Ty>, c: Map<string, number>) => number[],
     helpers: string[],
     local: (a: number) => boolean,
     fns: WasmFn[],

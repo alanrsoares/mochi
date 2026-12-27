@@ -280,7 +280,7 @@ let jsxKids = es =>
 
 // The closed record of the props' types. The plugin types each field but not
 // the record.
-let propsTy = (fields, tyAt: Map<string, Types.Ty>) =>
+let propsTy = (fields, tyAt: Map<number, Types.Ty>) =>
   Array.reverse(fields)
     |> Array.reduce(
       (acc, f) =>
@@ -295,7 +295,7 @@ let propsTy = (fields, tyAt: Map<string, Types.Ty>) =>
 /// The types of the nodes that `unpattern` makes for `e`, before it runs:
 /// `Task.andThen` and the lambda of a `let!`, from the types of the value and
 /// the `let!`, and the props record of a JSX element.
-export let unpatternTys = (e, tyAt: Map<string, Types.Ty>) =>
+export let unpatternTys = (e, tyAt: Map<number, Types.Ty>) =>
   let mine = switch e {
     | Ast.ELetBind(_, _, monad, value, _, sp) when monad == "Task" => switch (Map.get(spanKey(exprSpan(value)), tyAt), Map.get(spanKey(sp), tyAt)) {
         | (Some(Types.TyFn(sg, Types.TyCon(res, [a, e]))), Some(r)) => let vt = Types.TyFn(

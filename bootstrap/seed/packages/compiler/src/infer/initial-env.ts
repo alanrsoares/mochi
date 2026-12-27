@@ -501,14 +501,14 @@ const initialCtx$ = (
               sym: Option<{ kind: string; name: string; doc: Option<string> }>;
             }[][];
           };
-          letSpans: Map<string, { start: number; end: number }>;
-          letUses: Map<string, Ty[]>;
+          letSpans: Map<number, { start: number; end: number }>;
+          letUses: Map<number, Ty[]>;
           eqVars: Set<number>;
           ordVars: Set<number>;
           eqRows: Set<number>;
           ordRows: Set<number>;
           variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-          marks: Map<string, string>;
+          marks: Map<number, string>;
         },
         e: {
           inferExpr: (
@@ -530,14 +530,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
           ) => Result<
             [
@@ -559,14 +559,14 @@ const initialCtx$ = (
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
             ],
             {
@@ -597,14 +597,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
           ) => Result<
             [
@@ -626,14 +626,14 @@ const initialCtx$ = (
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
             ],
             {
@@ -664,14 +664,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
             d: { start: number; end: number },
           ) => Result<
@@ -692,14 +692,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
             {
               message: string;
@@ -729,14 +729,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
             d: { start: number; end: number },
           ) => Result<
@@ -757,14 +757,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
             {
               message: string;
@@ -796,14 +796,14 @@ const initialCtx$ = (
                   sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                 }[][];
               };
-              letSpans: Map<string, { start: number; end: number }>;
-              letUses: Map<string, Ty[]>;
+              letSpans: Map<number, { start: number; end: number }>;
+              letUses: Map<number, Ty[]>;
               eqVars: Set<number>;
               ordVars: Set<number>;
               eqRows: Set<number>;
               ordRows: Set<number>;
               variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-              marks: Map<string, string>;
+              marks: Map<number, string>;
             },
           ]
         >,
@@ -919,14 +919,14 @@ export const initialCtx: _Curry<
                 sym: Option<{ kind: string; name: string; doc: Option<string> }>;
               }[][];
             };
-            letSpans: Map<string, { start: number; end: number }>;
-            letUses: Map<string, Ty[]>;
+            letSpans: Map<number, { start: number; end: number }>;
+            letUses: Map<number, Ty[]>;
             eqVars: Set<number>;
             ordVars: Set<number>;
             eqRows: Set<number>;
             ordRows: Set<number>;
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-            marks: Map<string, string>;
+            marks: Map<number, string>;
           },
           e: {
             inferExpr: (
@@ -948,14 +948,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
             ) => Result<
               [
@@ -977,14 +977,14 @@ export const initialCtx: _Curry<
                       sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                     }[][];
                   };
-                  letSpans: Map<string, { start: number; end: number }>;
-                  letUses: Map<string, Ty[]>;
+                  letSpans: Map<number, { start: number; end: number }>;
+                  letUses: Map<number, Ty[]>;
                   eqVars: Set<number>;
                   ordVars: Set<number>;
                   eqRows: Set<number>;
                   ordRows: Set<number>;
                   variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                  marks: Map<string, string>;
+                  marks: Map<number, string>;
                 },
               ],
               {
@@ -1015,14 +1015,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
             ) => Result<
               [
@@ -1044,14 +1044,14 @@ export const initialCtx: _Curry<
                       sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                     }[][];
                   };
-                  letSpans: Map<string, { start: number; end: number }>;
-                  letUses: Map<string, Ty[]>;
+                  letSpans: Map<number, { start: number; end: number }>;
+                  letUses: Map<number, Ty[]>;
                   eqVars: Set<number>;
                   ordVars: Set<number>;
                   eqRows: Set<number>;
                   ordRows: Set<number>;
                   variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                  marks: Map<string, string>;
+                  marks: Map<number, string>;
                 },
               ],
               {
@@ -1082,14 +1082,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
               d: { start: number; end: number },
             ) => Result<
@@ -1110,14 +1110,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
               {
                 message: string;
@@ -1147,14 +1147,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
               d: { start: number; end: number },
             ) => Result<
@@ -1175,14 +1175,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
               {
                 message: string;
@@ -1214,14 +1214,14 @@ export const initialCtx: _Curry<
                     sym: Option<{ kind: string; name: string; doc: Option<string> }>;
                   }[][];
                 };
-                letSpans: Map<string, { start: number; end: number }>;
-                letUses: Map<string, Ty[]>;
+                letSpans: Map<number, { start: number; end: number }>;
+                letUses: Map<number, Ty[]>;
                 eqVars: Set<number>;
                 ordVars: Set<number>;
                 eqRows: Set<number>;
                 ordRows: Set<number>;
                 variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-                marks: Map<string, string>;
+                marks: Map<number, string>;
               },
             ]
           >,

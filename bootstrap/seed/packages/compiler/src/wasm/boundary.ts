@@ -329,7 +329,7 @@ const taskRowResults: (row: Row) => Ty[] = (row: Row) => {
   }
 };
 const ordKey: (r: WasmRec) => string = (r: WasmRec) => _Str_join("\n", r.labels);
-const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[] => {
+const anyTys = (e: Expr, tys: Map<number, Ty>, xs: Map<string, boolean[]>): Ty[] => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef") {
     const {
@@ -1133,7 +1133,7 @@ const outerTy = (params: WasmRep[], result: WasmRep): WasmFnTy =>
 export const crossings: <A, B, C, D, E, F>(
   low: {
     env: Map<string, { ty: Ty } & B>;
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & C)[];
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & C)[];
     types: Ty[];
   } & D,
   externs: ({
@@ -1171,7 +1171,7 @@ export const crossings: <A, B, C, D, E, F>(
   <A, B, C, D, E, F>(
     low: {
       env: Map<string, { ty: Ty } & B>;
-      items: ({ stmt: Stmt; tys: Map<string, Ty> } & C)[];
+      items: ({ stmt: Stmt; tys: Map<number, Ty> } & C)[];
       types: Ty[];
     } & D,
     externs: ({
@@ -1194,7 +1194,7 @@ export const crossings: <A, B, C, D, E, F>(
     holders: Ty[],
   ) => {
     const exportReach: [string, number[]][] = _Array_flatMap(
-      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+      (it: { stmt: Stmt; tys: Map<number, Ty> } & C) => {
         const $match = it.stmt;
         if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
           const {
@@ -1226,7 +1226,7 @@ export const crossings: <A, B, C, D, E, F>(
       low.items,
     );
     const givenReach: [WasmGiven, number[]][] = _Array_flatMap(
-      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+      (it: { stmt: Stmt; tys: Map<number, Ty> } & C) => {
         const $match = it.stmt;
         if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
           return [] as [WasmGiven, number[]][];
@@ -1311,7 +1311,7 @@ export const crossings: <A, B, C, D, E, F>(
         externs,
       ),
     );
-    const anyAt: Ty[] = _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+    const anyAt: Ty[] = _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & C) => {
       const $match = it.stmt;
       switch ($match._tag) {
         case "SLet": {

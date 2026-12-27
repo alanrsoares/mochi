@@ -150,7 +150,7 @@ export const jsGenOpts: GenOpts = {
  * Later records win when two nodes share a span — `zonkRecorded` already put
  * them in source order, and `Map.fromEntries` keeps the last value per key.
  */
-export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<string, A> = <A, B>(
+export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<number, A> = <A, B>(
   types: ({ span: SpanAt; ty: A } & B)[],
 ) =>
   _Map_fromEntries(map((r: { span: SpanAt; ty: A } & B) => _tuple(spanKey(r.span), r.ty), types));
@@ -216,10 +216,10 @@ export const primOperandAt: <A, B>(
           filter((r: { ty: A; span: SpanAt } & B) => p(r.ty), types),
         ),
       );
-    const prims: Set<string> = keysWhere(prim);
-    const others: Set<string> = keysWhere((t: A) => !prim(t));
+    const prims: Set<number> = keysWhere(prim);
+    const others: Set<number> = keysWhere((t: A) => !prim(t));
     return Some((e: Expr) => {
-      const key: string = spanKey(exprSpan(e));
+      const key: number = spanKey(exprSpan(e));
       return _Set_has(key, prims) && !_Set_has(key, others);
     }) as Option<(a: Expr) => boolean>;
   },
@@ -290,10 +290,10 @@ export const recordOperandAt: <B>(
   2,
   <B>(prim: (a: Ty) => boolean, types: ({ ty: Ty; span: SpanAt } & B)[]) => {
     const isRecord: (a: Ty) => boolean = (t: Ty) => _Option_isSome(eqFields$(prim, t));
-    const records: Map<string, Ty> = typeAtTable(
+    const records: Map<number, Ty> = typeAtTable(
       filter((r: { ty: Ty; span: SpanAt } & B) => isRecord(r.ty), types),
     );
-    const others: Set<string> = _Set_fromArray(
+    const others: Set<number> = _Set_fromArray(
       map(
         (r: { span: SpanAt; ty: Ty } & B) => spanKey(r.span),
         filter(
@@ -304,7 +304,7 @@ export const recordOperandAt: <B>(
       ),
     );
     return Some((e: Expr) => {
-      const key: string = spanKey(exprSpan(e));
+      const key: number = spanKey(exprSpan(e));
       return _Set_has(key, others)
         ? None
         : _Option_flatMap((t: Ty) => eqFields$(prim, t), _Map_get(key, records));
@@ -355,12 +355,12 @@ const nativeKeysOf: (t: Ty) => Option<string> = (t: Ty) => {
 const nativeKeysAt: <A>(
   types: ({ ty: Ty; span: SpanAt } & A)[],
 ) => Option<(a: Expr) => Option<string>> = <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => {
-  const fills: Map<string, Ty> = typeAtTable(
+  const fills: Map<number, Ty> = typeAtTable(
     filter((r: { ty: Ty; span: SpanAt } & A) => _Option_isSome(nativeKeysOf(r.ty)), types),
   );
-  const others: Set<string> = _Set_fromArray(
+  const others: Set<number> = _Set_fromArray(
     filter(
-      (key: string) => _Map_has(key, fills),
+      (key: number) => _Map_has(key, fills),
       map(
         (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
         filter((r: { ty: Ty; span: SpanAt } & A) => !_Option_isSome(nativeKeysOf(r.ty)), types),
@@ -368,7 +368,7 @@ const nativeKeysAt: <A>(
     ),
   );
   return Some((e: Expr) => {
-    const key: string = spanKey(exprSpan(e));
+    const key: number = spanKey(exprSpan(e));
     return _Set_has(key, others)
       ? (None as Option<string>)
       : _Option_flatMap(nativeKeysOf, _Map_get(key, fills));
@@ -385,7 +385,7 @@ const fnResultAt: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Option<(a: Spa
 >(
   types: ({ ty: Ty; span: SpanAt } & A)[],
 ) => {
-  const keys: Set<string> = _Set_fromArray(
+  const keys: Set<number> = _Set_fromArray(
     map(
       (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
       filter((r: { ty: Ty; span: SpanAt } & A) => {

@@ -90,7 +90,7 @@ let stmtKind = s => switch s {
 }
 
 // `sigFor` is `sigOf` or `sigIn`: the runtime helpers have no scan to read.
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sigFor, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sigFor, tys: Map<number, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -115,7 +115,7 @@ let noExport = (part, name) =>
   "Set, Map or Task in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)"
 
 // A top-level value, as a global whose index the module assigns later.
-let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) => switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
+let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<number, Types.Ty>, convertible: Set<string>, sp) => switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
   | Some(_) when exported && !Set.has(name, convertible) => unsupported(
       noExport("type", name),
       sp

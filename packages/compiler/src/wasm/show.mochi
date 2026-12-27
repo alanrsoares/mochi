@@ -47,7 +47,7 @@ import { hostCall, keyConst, fnCall, eachIndex } from "./boundary.mochi"
 // The struct types whose values a `show` in `e` takes, from the span table,
 // when each type it reaches prints as on the JS backend: none is a function
 // or has an optional field, and a record's build order fits (ADR 0239).
-let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
+let showRoots = (e, tys: Map<number, Types.Ty>, all) => switch e {
   | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
       spanKey(exprSpan(a)),
       tys
@@ -90,7 +90,7 @@ let showable = (all, i) =>
     }
 
 // The struct types of the base and the result of each spread that can add a field.
-let spreadsIn = (e, tys: Map<string, Types.Ty>, all) =>
+let spreadsIn = (e, tys: Map<number, Types.Ty>, all) =>
   let idxOf = sp =>
     Map.get(spanKey(sp), tys)
       |> Option.flatMap(t => repOf(t, all.bases))

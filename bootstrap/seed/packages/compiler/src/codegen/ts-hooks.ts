@@ -330,10 +330,10 @@ const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
  */
 const wantedIn = (
   e: Expr,
-  typeAt: Map<string, Ty>,
+  typeAt: Map<number, Ty>,
   isGeneric: (a: string) => boolean,
-): [string, Ty][] => {
-  const here: [string, Ty][] = ((_v) =>
+): [number, Ty][] => {
+  const here: [number, Ty][] = ((_v) =>
     _v._tag === "ECall" &&
     _v.fn._tag === "ERef" &&
     (({ fn: { name, span: fnSpan }, args }) => isGeneric(name))(
@@ -367,7 +367,7 @@ const wantedIn = (
                   ];
                   return [_tuple(spanKey(sp), t)];
                 }
-                return [] as [string, Ty][];
+                return [] as [number, Ty][];
               },
               _Array_range(0, length(args)),
             ))(
@@ -384,7 +384,7 @@ const wantedIn = (
             fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
           },
         )
-      : ([] as [string, Ty][]))(e);
+      : ([] as [number, Ty][]))(e);
   return concat(
     here,
     _Array_flatMap((c: Expr) => wantedIn(c, typeAt, isGeneric), children(e)),
@@ -439,8 +439,8 @@ export const tsGenOpts: <A, B, C>(
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
   ) => {
     const env: Map<string, Scheme> = typed.env;
-    const typeAt: Map<string, Ty> = typeAtTable(typed.types);
-    const letParamAt: Map<string, Ty> = typeAtTable(typed.letParams);
+    const typeAt: Map<number, Ty> = typeAtTable(typed.types);
+    const letParamAt: Map<number, Ty> = typeAtTable(typed.letParams);
     const concrete: TsEnv = recsEnv(recs);
     const writtenAt: Map<string, TypeExpr> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
@@ -458,19 +458,19 @@ export const tsGenOpts: <A, B, C>(
       }, stmts),
     );
     const generics: GenericFn[] = genericFns(stmts, env, recs);
-    const genericAt: Map<string, GenericFn> = _Map_fromEntries(
+    const genericAt: Map<number, GenericFn> = _Map_fromEntries(
       map((g: GenericFn) => _tuple(spanKey(exprSpan(g.value)), g), generics),
     );
-    const lettersAt: Map<string, TsEnv> = _Map_fromEntries(
+    const lettersAt: Map<number, TsEnv> = _Map_fromEntries(
       _Array_flatMap(
         (g: GenericFn) => map((sp: SpanAt) => _tuple(spanKey(sp), g.env), askedSpansIn(g.value)),
         generics,
       ),
     );
-    const envAt: (a: string) => TsEnv = (key: string) => _Map_getOr(concrete, key, lettersAt);
+    const envAt: (a: number) => TsEnv = (key: number) => _Map_getOr(concrete, key, lettersAt);
     const isGeneric: (a: string) => boolean = (name: string) =>
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
-    const wantedAt: Map<string, Ty> = _Map_fromEntries(
+    const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
         const $match = s;
         switch ($match._tag) {
@@ -483,12 +483,12 @@ export const tsGenOpts: <A, B, C>(
             return wantedIn(value, typeAt, isGeneric);
           }
           default: {
-            return [] as [string, Ty][];
+            return [] as [number, Ty][];
           }
         }
       }, stmts),
     );
-    const resultAt: (a: string, b: number) => Option<string> = (key: string, arity: number) => {
+    const resultAt: (a: number, b: number) => Option<string> = (key: number, arity: number) => {
       const $match = _tuple(_Map_get(key, wantedAt), _Map_get(key, typeAt));
       if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
         const [{ value: want }, { value: own }] = $match as [
@@ -506,7 +506,7 @@ export const tsGenOpts: <A, B, C>(
       return None as Option<string>;
     };
     const spanTextAt: (a: SpanAt) => Option<string> = (sp: SpanAt) => {
-      const key: string = spanKey(sp);
+      const key: number = spanKey(sp);
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
     };
     const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => spanTextAt(exprSpan(e));
@@ -576,7 +576,7 @@ export const tsGenOpts: <A, B, C>(
       ) as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
       annotateParams: Some(
         _curry(2, (sp: SpanAt, arity: number) => {
-          const key: string = spanKey(sp);
+          const key: number = spanKey(sp);
           const $match = _Map_get(key, genericAt);
           switch ($match._tag) {
             case "Some": {
@@ -609,7 +609,7 @@ export const tsGenOpts: <A, B, C>(
       annotateBind: Some(spanTextAt) as Option<(a: SpanAt) => Option<string>>,
       annotateUnion: Some(
         _curry(2, (nameSpan: SpanAt, value: Expr) => {
-          const key: string = spanKey(nameSpan);
+          const key: number = spanKey(nameSpan);
           const $match = _Map_get(key, typeAt);
           if ($match._tag === "Some" && $match.value._tag === "TyOneOf") {
             const {
@@ -646,7 +646,7 @@ export const tsGenOpts: <A, B, C>(
             isUpperStart(name) ||
             _Option_exists((sc: Scheme) => hasPhantomResult(sc, length(args)), _Map_get(name, env))
           ) {
-            const key: string = spanKey(exprSpan(e));
+            const key: number = spanKey(exprSpan(e));
             return _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt));
           } else {
             return None as Option<string>;
@@ -655,7 +655,7 @@ export const tsGenOpts: <A, B, C>(
         return None as Option<string>;
       }) as Option<(a: Expr) => Option<string>>,
       annotateArgs: Some((e: Expr) => {
-        const key: string = spanKey(exprSpan(e));
+        const key: number = spanKey(exprSpan(e));
         return hasTypeArgs(e)
           ? _Option_flatMap((t: Ty) => typeArgs(t, envAt(key)), _Map_get(key, typeAt))
           : (None as Option<string>);

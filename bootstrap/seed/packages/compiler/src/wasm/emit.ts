@@ -196,7 +196,7 @@ const fnOf: <A, B, C>(
   index: B,
   env: Map<string, Scheme>,
   sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & C>,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   convertible: Set<string>,
   sp: SpanAt,
 ) => Result<
@@ -207,7 +207,7 @@ const fnOf: <A, B, C>(
     params: string[];
     body: A;
     exported: boolean;
-    tys: Map<string, Ty>;
+    tys: Map<number, Ty>;
   },
   HookErr[]
 > = _curry(
@@ -220,7 +220,7 @@ const fnOf: <A, B, C>(
     index: B,
     env: Map<string, Scheme>,
     sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & C>,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     convertible: Set<string>,
     sp: SpanAt,
   ) => {
@@ -237,7 +237,7 @@ const fnOf: <A, B, C>(
           params: string[];
           body: A;
           exported: boolean;
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         },
         HookErr[]
       >;
@@ -251,7 +251,7 @@ const fnOf: <A, B, C>(
             params: string[];
             body: A;
             exported: boolean;
-            tys: Map<string, Ty>;
+            tys: Map<number, Ty>;
           },
           HookErr[]
         >;
@@ -275,7 +275,7 @@ const fnOf: <A, B, C>(
                 params: string[];
                 body: A;
                 exported: boolean;
-                tys: Map<string, Ty>;
+                tys: Map<number, Ty>;
               },
               HookErr[]
             >;
@@ -299,7 +299,7 @@ const fnOf: <A, B, C>(
               params: string[];
               body: A;
               exported: boolean;
-              tys: Map<string, Ty>;
+              tys: Map<number, Ty>;
             },
             HookErr[]
           >;
@@ -316,7 +316,7 @@ const fnOf: <A, B, C>(
               params: string[];
               body: A;
               exported: boolean;
-              tys: Map<string, Ty>;
+              tys: Map<number, Ty>;
             },
             HookErr[]
           >;
@@ -334,7 +334,7 @@ const globalOf = (
   exported: boolean,
   env: Map<string, Scheme>,
   bases: Map<string, number>,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   convertible: Set<string>,
   sp: SpanAt,
 ): Result<WasmGlobal, HookErr[]> => {
@@ -360,7 +360,7 @@ const globalOf = (
   throw new Error("non-exhaustive match");
 };
 const collectFns: <A, B>(
-  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
   env: Map<string, Scheme>,
   sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & B>,
   bases: Map<string, number>,
@@ -375,7 +375,7 @@ const collectFns: <A, B>(
     params: string[];
     body: Expr;
     exported: boolean;
-    tys: Map<string, Ty>;
+    tys: Map<number, Ty>;
   }[];
   failed: string[];
   errs: HookErr[];
@@ -383,7 +383,7 @@ const collectFns: <A, B>(
 } = _curry(
   7,
   <A, B>(
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
     env: Map<string, Scheme>,
     sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & B>,
     bases: Map<string, number>,
@@ -401,13 +401,13 @@ const collectFns: <A, B>(
             params: string[];
             body: Expr;
             exported: boolean;
-            tys: Map<string, Ty>;
+            tys: Map<number, Ty>;
           }[];
           failed: string[];
           errs: HookErr[];
           globals: WasmGlobal[];
         },
-        item: { stmt: Stmt; tys: Map<string, Ty> } & A,
+        item: { stmt: Stmt; tys: Map<number, Ty> } & A,
       ) => {
         const $match = item.stmt;
         if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
@@ -493,7 +493,7 @@ const collectFns: <A, B>(
           params: string[];
           body: Expr;
           exported: boolean;
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }[],
         globals: [] as WasmGlobal[],
         errs: [] as HookErr[],
@@ -1267,7 +1267,7 @@ const emitWith: <A, B, C, D, E, F>(
   stmts: Stmt[],
   low: {
     env: Map<string, Scheme>;
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[];
     types: Ty[];
     generic: string[];
     errs: HookErr[];
@@ -1315,7 +1315,7 @@ const emitWith: <A, B, C, D, E, F>(
     stmts: Stmt[],
     low: {
       env: Map<string, Scheme>;
-      items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+      items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[];
       types: Ty[];
       generic: string[];
       errs: HookErr[];
@@ -1415,7 +1415,7 @@ const emitWith: <A, B, C, D, E, F>(
     const firstHelper: number = firstFn + length(user.fns);
     const helpers: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
       collectFns(
-        map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
+        map((st: Stmt) => ({ stmt: st, tys: new Map<number, Ty>() }), rtStmts),
         rtEnv,
         _curry(2, (ty: Ty, arity: number) => sigOf(ty, arity, new Map<string, number>())),
         new Map<string, number>(),

@@ -217,14 +217,14 @@ export type St = {
   rv: Map<number, Map<number, Row>>;
   next: number;
   recorded: Recorded;
-  letSpans: Map<string, SpanAt>;
-  letUses: Map<string, Ty[]>;
+  letSpans: Map<number, SpanAt>;
+  letUses: Map<number, Ty[]>;
   eqVars: Set<number>;
   ordVars: Set<number>;
   eqRows: Set<number>;
   ordRows: Set<number>;
   variants: Map<string, VariantInfo>;
-  marks: Map<string, string>;
+  marks: Map<number, string>;
 };
 export type Lits = { _tag: "OneLit"; _0: string } | { _tag: "BothLits"; _0: Lits; _1: Lits };
 export type Recorded = { cur: TypeAt[]; full: TypeAt[][] };

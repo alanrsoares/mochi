@@ -465,10 +465,10 @@ const jsxKids: (es: SeqElem[]) => Expr[] = (es: SeqElem[]) =>
   }, es);
 const propsTy: <A>(
   fields: ({ name: string; value: Expr } & A)[],
-  tyAt: Map<string, Ty>,
+  tyAt: Map<number, Ty>,
 ) => Option<Ty> = _curry(
   2,
-  <A>(fields: ({ name: string; value: Expr } & A)[], tyAt: Map<string, Ty>) =>
+  <A>(fields: ({ name: string; value: Expr } & A)[], tyAt: Map<number, Ty>) =>
     _Option_map(
       (r: Row) => Types.TyRecord(r),
       reduce(
@@ -487,7 +487,7 @@ const propsTy: <A>(
       ),
     ),
 );
-const unpatternTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
+const unpatternTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
   const mine = ((_v) =>
     _v._tag === "ELetBind" && (({ monad, value, span: sp }) => monad === "Task")(_v)
       ? (({ monad, value, span: sp }) =>
@@ -575,7 +575,7 @@ const unpatternTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
  * `Task.andThen` and the lambda of a `let!`, from the types of the value and
  * the `let!`, and the props record of a JSX element.
  */
-export const unpatternTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(
+export const unpatternTys: _Curry<[e: Expr, tyAt: Map<number, Ty>], TypeAt[]> = _curry(
   2,
   unpatternTys$,
 );

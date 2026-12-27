@@ -41,13 +41,13 @@ export type CallForm =
 /**
  * A local function in scope: the span of its lambda, and its JS arity.
  */
-export type LocalFn = { key: string; arity: number };
+export type LocalFn = { key: number; arity: number };
 /**
  * What a walk over the local functions finds (ADR 0300), by span. `bound`: the
  * lambdas that a `let … in` binds. `curried`: the lambdas that a caller can give
  * some of the arguments. `calls`: the callees of the pipes that are complete calls.
  */
-export type LocalUses = { bound: Set<string>; curried: Set<string>; calls: Set<string> };
+export type LocalUses = { bound: Set<number>; curried: Set<number>; calls: Set<number> };
 /**
  * How a pipe prints.
  */
@@ -874,7 +874,7 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
         _curry(
           2,
           (
-            s: Set<string>,
+            s: Set<number>,
             g: {
               fn: { sp: SpanAt; params: LamParam[]; body: Expr };
               name: string;
@@ -966,7 +966,7 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
  * arguments, and the callees of the pipes that are such calls (ADR 0300). A span
  * that two lambdas share is in `curried` when one of them needs the wrapper.
  */
-export const bareLocals: (stmts: Stmt[]) => [Set<string>, Set<string>] = (stmts: Stmt[]) => {
+export const bareLocals: (stmts: Stmt[]) => [Set<number>, Set<number>] = (stmts: Stmt[]) => {
   const uses: LocalUses = usesIn(
     new Map<string, LocalFn>(),
     _Array_flatMap((s: Stmt) => {
@@ -985,11 +985,11 @@ export const bareLocals: (stmts: Stmt[]) => [Set<string>, Set<string>] = (stmts:
         }
       }
     }, stmts),
-    { bound: new Set<string>(), curried: new Set<string>(), calls: new Set<string>() },
+    { bound: new Set<number>(), curried: new Set<number>(), calls: new Set<number>() },
   );
   return _tuple(_Set_diff(uses.bound, uses.curried), uses.calls);
 };
-const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
+const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<number> => {
   const hosts: Map<string, number[]> = _Map_fromEntries(
     filter(
       ([, arities]: [string, number[]]) => someOf((n: number) => n > 0, arities),
@@ -1006,10 +1006,10 @@ const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
     ),
   );
   return _Map_size(hosts) === 0
-    ? new Set<string>()
+    ? new Set<number>()
     : reduce(
-        _curry(2, (acc: Set<string>, e: Expr) => lambdasTo(hosts, e, acc)),
-        new Set<string>(),
+        _curry(2, (acc: Set<number>, e: Expr) => lambdasTo(hosts, e, acc)),
+        new Set<number>(),
         stmtExprs(stmts),
       );
 };
@@ -1018,27 +1018,27 @@ const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
  * arguments, so it needs no `_curry` (ADR 0305). `locals`: names that a local binding
  * can take from an extern.
  */
-export const hostLambdas: _Curry<[stmts: Stmt[], locals: Set<string>], Set<string>> = _curry(
+export const hostLambdas: _Curry<[stmts: Stmt[], locals: Set<string>], Set<number>> = _curry(
   2,
   hostLambdas$,
 );
-const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<string>): Set<string> => {
-  const found: string[] = ((_v) =>
+const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<number>): Set<number> => {
+  const found: number[] = ((_v) =>
     _v._tag === "EPipe" && (({ left, right, fast, span: sp }) => fast || hasPipeHole(right))(_v)
       ? (({ left, right, fast, span: sp }) =>
           hostArgSpans(hosts, pipeAsCall(left, right, fast, sp)))(_v)
       : hostArgSpans(hosts, e))(e);
   return reduce(
-    _curry(2, (a: Set<string>, c: Expr) => lambdasTo(hosts, c, a)),
+    _curry(2, (a: Set<number>, c: Expr) => lambdasTo(hosts, c, a)),
     reduce(
-      _curry(2, (a: Set<string>, key: string) => _Set_add(key, a)),
+      _curry(2, (a: Set<number>, key: number) => _Set_add(key, a)),
       acc,
       found,
     ),
     children(e),
   );
 };
-const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
+const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): number[] => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
@@ -1049,10 +1049,10 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
     return _Option_mapOr(
-      [] as string[],
+      [] as number[],
       (arities: number[]) =>
         _Array_flatMap(
-          (x: string[]) => x,
+          (x: number[]) => x,
           _Array_mapIndexed(
             _curry(2, (arg: Expr, i: number) => {
               const $match$ = _tuple(arg, _Array_get(i, arities));
@@ -1065,7 +1065,7 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
                   return [spanKey(sp)];
                 }
               }
-              return [] as string[];
+              return [] as number[];
             }),
             args,
           ),
@@ -1073,7 +1073,7 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
       _Map_get(name, hosts),
     );
   }
-  return [] as string[];
+  return [] as number[];
 };
 export const PfCall = (_0: Expr): PipeForm => ({ _tag: "PfCall", _0 });
 export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (

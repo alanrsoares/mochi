@@ -141,7 +141,7 @@ let rowRoots = (row, bases: Map<string, number>) => switch row {
 
 /// The rep that both operands of a `==` or a `compare` get. The operator at `fsp` has the
 /// type that both fit, so one operand can be without an optional field of it (ADR 0323).
-export let comparedRep = (fsp, args, tys: Map<string, Types.Ty>, bases: Map<string, number>) =>
+export let comparedRep = (fsp, args, tys: Map<number, Types.Ty>, bases: Map<string, number>) =>
   let own = switch Map.get(spanKey(fsp), tys) {
     | Some(Types.TyFn(t, Types.TyFn(_, _))) => repOf(t, bases)
     | _ => None
@@ -158,7 +158,7 @@ export let comparedRep = (fsp, args, tys: Map<string, Types.Ty>, bases: Map<stri
 
 // The struct types that a `==` in `e` compares, from the span table. A
 // saturated `eq(a, b)` is a `==` too (ADR 0208).
-let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+let eqRoots = (e, tys: Map<number, Types.Ty>, bases: Map<string, number>) => switch e {
   | Ast.ECall(Ast.ERef(f, fsp), args, origin, _) when f == "eq" && origin == Some("op") || (helperStem(f) == "__wasm_eqv" && Array.length(args) == 2) => switch comparedRep(fsp, args, tys, bases) {
       | RRef(i) => [i]
       | _ => []
@@ -170,7 +170,7 @@ let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => swi
 // The struct types that a `compare` in `e` orders, from the span table. A
 // dependency's `compare` has the prelude spelling (ADR 0198), and a
 // saturated call to the helper is a `compare` too (ADR 0208).
-let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+let cmpRoots = (e, tys: Map<number, Types.Ty>, bases: Map<string, number>) => switch e {
   | Ast.ECall(Ast.ERef(f, fsp), [a, b], _, _) when f == "compare" || f == "prelude:compare" || helperStem(f) == "__wasm_compare" => switch comparedRep(fsp, [a, b], tys, bases) {
       | RRef(i) => [i]
       | _ => []

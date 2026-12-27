@@ -38,7 +38,7 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { listTy } from "./arrays";
 import { indexed } from "./code";
-const elemTyAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<Ty> => {
+const elemTyAt = (tyAt: Map<number, Ty>, sp: SpanAt): Option<Ty> => {
   const $match = _Map_get(spanKey(sp), tyAt);
   if ($match._tag === "Some" && $match.value._tag === "TyCon" && $match.value.args.length === 1) {
     const {
@@ -56,7 +56,7 @@ const elemTyAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<Ty> => {
   return None as Option<Ty>;
 };
 
-const mapAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<WasmMapLit> => {
+const mapAt = (tyAt: Map<number, Ty>, sp: SpanAt): Option<WasmMapLit> => {
   const $match = _Option_map(Schemes.widenLits, _Map_get(spanKey(sp), tyAt));
   if (
     $match._tag === "Some" &&
@@ -131,7 +131,7 @@ const lazySwitch: <A, B>(arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) =
   _Option_isSome(
     _Array_find((a: { pattern: Pattern; guard: Option<A> } & B) => isListPat(a.pattern), arms),
   ) && _Array_every((a: { guard: Option<A>; pattern: Pattern } & B) => lowerableArm(a), arms);
-const lowerCollections$ = (e: Expr, tyAt: Map<string, Ty>): Expr => {
+const lowerCollections$ = (e: Expr, tyAt: Map<number, Ty>): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => lowerCollections$(x, tyAt);
   const $match = e;
   if ($match._tag === "EList") {
@@ -234,7 +234,7 @@ const lowerCollections$ = (e: Expr, tyAt: Map<string, Ty>): Expr => {
  *   distinct elements (ADR 0176, 0201), so a spread of a `Set` is one of its
  *   array. The array keeps the literal's span.
  */
-export const lowerCollections: _Curry<[e: Expr, tyAt: Map<string, Ty>], Expr> = _curry(
+export const lowerCollections: _Curry<[e: Expr, tyAt: Map<number, Ty>], Expr> = _curry(
   2,
   lowerCollections$,
 );
@@ -451,7 +451,7 @@ const lazyArmTys = (i: number, l: Ty, a: Ty, sp: SpanAt): TypeAt[] => {
     indexed([fn2(num, l, arr), num, arr, fn2(num, l, l), num, arr, l, fn2(num, l, l), num, l]),
   );
 };
-const collectionTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
+const collectionTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] => {
   const mine = ((_v) =>
     _v._tag === "EList"
       ? (({ elements: elems, span: sp }) =>
@@ -522,7 +522,7 @@ const collectionTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
  * The types of the nodes that `lowerCollections` makes for `e`, from the type
  * of each literal and of each lazy switch's scrutinee.
  */
-export const collectionTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(
+export const collectionTys: _Curry<[e: Expr, tyAt: Map<number, Ty>], TypeAt[]> = _curry(
   2,
   collectionTys$,
 );
