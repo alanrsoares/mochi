@@ -75,7 +75,19 @@ testEach("the parts before the widest one need not fit each other", [
   ("[\"q\", 1, 2, word, 3]", "[number | string]"),
   ("#{ less, more, full }", "Set<${wide}>"),
   ("#{ \"x\": 1, \"y\": \"q\", \"z\": word }", "Map<string, number | string>"),
-  ("#{ less: 1, more: \"q\", full: word }", "Map<${wide}, number | string>")
+  ("#{ less: 1, more: \"q\", full: word }", "Map<${wide}, number | string>"),
+  // One entry has the wide key, and another one has the wide value.
+  ("#{ less: \"q\", more: word, full: 1 }", "Map<${wide}, number | string>"),
+  ("#{ less: 1, full: \"q\", more: word }", "Map<${wide}, number | string>"),
+  ("[[1], [\"s\"], [1, word]]", "[[number | string]]"),
+  (
+    "[{ os: [less] }, { os: [more] }, { os: [less, full] }]",
+    "[{ os: [${wide}] }]"
+  ),
+  (
+    "#{ \"a\": [\"s\"], \"b\": [1], \"c\": [1, word] }",
+    "Map<string, [number | string]>"
+  )
 ], ((value, type_)) =>
   assertEq(
     type_,
@@ -85,7 +97,12 @@ testEach("the parts before the widest one need not fit each other", [
 testEach("an error of the wider literal is at the part that made it wider", [
   "let x = nums([1, 2, word, 3])",
   "nums([1, word])",
-  "let g = n => n == 0 ? nums([1, word]) : g(n - 1)"
+  "let g = n => n == 0 ? nums([1, word]) : g(n - 1)",
+  "let rn = (r: { xs: [number] }) => 1\nlet x = rn({ xs: [1, word] })",
+  "let tn = (t: (number, [number])) => 1\nlet x = tn((1, [1, word]))",
+  "let on = (o: Option<[number]>) => 1\nlet x = on(Some([1, word]))",
+  "let x = nums(true ? [1, word] : [])",
+  "let x = nums(let q = 1 in [1, word])"
 ], code =>
   let src = start ++ "let nums = (xs: [number]) => ()\n" ++ code in
   let at = Str.length(
@@ -99,4 +116,14 @@ test("many such literals in one binding take their types", () =>
     assertEq(
       "[{ id: number, os: [${wide}] }]",
       typeOf("x", start ++ "let x = [" ++ rows ++ "]")
+    ))
+
+test("nested literals of this kind compile in a short time", () =>
+  let nest = d =>
+    d == 0
+      ? "[less, more, full]"
+      : "[less, more, full] |> map(_ => ${nest(d - 1)})" in
+    has(
+      "[",
+      typeOf("x", start ++ "let more = { a: 4, b: 5 }\nlet x = " ++ nest(20))
     ))

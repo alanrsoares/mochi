@@ -59,7 +59,7 @@ const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St,
   }
 };
 /**
- * Where a part starts whose literal takes the wider type of that part (ADR 0331).
+ * A place where a part starts of each literal that takes the widest type of its parts (ADR 0331).
  * The value has an error against its written type, and this pass looks for the part of it.
  * An unbound name is a host global.
  * The prelude's schemes. An operator call finds its callee here even when the

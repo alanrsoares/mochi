@@ -27,13 +27,11 @@ a conditional accept both orders since ADR 0316.
 - Inference first reads each top-level binding by the old rule: the parts before give the type of the next one, or
   the place gives it (ADR 0325).
 - When that fails at a part of an array, `List`, `Set` or `Map` literal, inference reads the binding again. In this
-  reading, that part may have the wider type: when the parts before it fit its type, the literal takes that type.
-  This is the rule of ADR 0316 for branches.
-- When neither of the two takes the other, as in `[{ id: 1 }, { id: 2, text: "b" }, full]`, inference looks for a later
-  part whose type takes both, and reads that part first.
-- Only the part that failed can widen the type. If the next failure is at another part, there is one more reading. After
-  eight parts, the next reading may widen each part of each literal in the binding.
-- When the wider literal then does not fit its place, the error is at the part that made it wider, as before.
+  reading that literal takes the widest type: inference reads each of its parts once, and then compares their types.
+  When a part does not fit the type so far, the literal takes the type of the first part from there on that takes both.
+- Only the literal that failed changes. If the next failure is in another literal, there is one more reading. After eight
+  literals, the next reading may change each literal of the binding.
+- When a value with the wider literal then does not fit its place, the error is at the part that failed first, as before.
 - Only a type that a part already has can be the result. The literal does not make a new type from two parts.
 - A spread must be a collection. A union that has a collection as one member is still an error.
 
@@ -43,8 +41,8 @@ a conditional accept both orders since ADR 0316.
   it never gets the second reading.
 - `[{ a: 1 }, { b: 2 }]` and `[1, "s"]` are still errors, with the same messages.
 - Each part keeps its own type, so another use of `short` does not see the field `text`.
-- A binding with such parts is read at most ten times. A table with 800 of them takes about 0.1 s.
-- In a binding with more than eight such parts, a parameter without a type inside a literal can get a narrower type than
+- A binding with such literals is read at most ten times. A table with 800 of them takes about 0.1 s.
+- In a binding with more than eight such literals, a parameter without a type inside a literal can get a narrower type than
   the place of that literal says. A written type on the parameter prevents this.
 - On wasm, a `Set`, `Map` or `List` that must change the layout of a part after it is made, such as a `Map` with the
   values `short` and `full`, is a diagnostic, in both orders, as before.
@@ -63,6 +61,8 @@ a conditional accept both orders since ADR 0316.
 
 - **Make a record with optional fields from the parts.** ADR 0325 gives the reason: a wrong field name would not be an
   error.
-- **One more reading for each part, without a limit.** A table with 800 such rows took 14 s.
+- **One more reading for each literal, without a limit.** A table with 800 such rows took 14 s.
+- **Move the widest part to the front and read the literal again.** Nested literals then took `2 ^ n` steps, and a `Map`
+  with the wide key in one entry and the wide value in another one did not end.
 - **Widen in the first reading.** It is less code, but a literal in a place with a type then succeeds too early. In
   `p => take([short, p, full])`, where `take` has a `[Note]` parameter, `p` lost the field `text`.
