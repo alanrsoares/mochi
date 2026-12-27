@@ -582,22 +582,6 @@ let b = (x: bool | string) => switch x { | true as a => !a | _ => true }
 let o = (x: Option<number | string>) => switch x { | Some(1 as a) => [a, 7] | _ => [] }
 let out = ([n(1), n(2), n(3), n("1")], [b(true), b("true")], [o(Some(1)), o(None)])`,
   ),
-  // The name has a narrower type than the value, so its struct differs.
-  inline(
-    "a name for a part with a literal of a union (ADR 0332)",
-    `let r = (x: { k: bool | string }) => switch x { | { k: true } as q => [!q.k, ({ ...q, z: 1 }).k] | _ => [] }
-let n = (x: { k: number | string }) => switch x { | { k: 1 } as q => q.k + 1 | _ => 9 }
-let o = (x: Option<bool | string>) => switch x { | Some(true) as q => Option.map(b => !b, q) | _ => None }
-let t = (x: (bool | string, number)) => switch x { | (true, 1) as q => (switch q { | (b, _) => !b }) | _ => true }
-let d = (x: { a: { k: bool | string } }) => switch x { | { a: { k: true } as q } => !q.k | _ => true }
-let out = (
-  [r({ k: true }), r({ k: "1" })],
-  [n({ k: 1 }), n({ k: "1" })],
-  [o(Some(true)), o(Some("1"))],
-  [t((true, 1)), t(("a", 1))],
-  [d({ a: { k: true } }), d({ a: { k: "x" } })]
-)`,
-  ),
   inline(
     "names beside a literal pattern on a union (ADR 0332)",
     `type P a = | P(a, a)

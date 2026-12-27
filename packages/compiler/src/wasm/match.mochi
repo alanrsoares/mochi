@@ -122,17 +122,23 @@ let litValue = (ctx: Context.WasmCtx, p, path, sp) =>
     }
 
 // The value of a struct that matched, for a name of the type `want`. A literal in the
-// pattern makes that type narrower than the value's, so its struct has other parts: it
-// converts through JS, where both are the same value.
-let partValue = (ctx: Context.WasmCtx, path, rep, want, sp) => switch (rep, want) {
-  | (RRef(i), RRef(j)) when i != j => switch (Map.get(i, ctx.tojs), Map.get(j, ctx.froms)) {
-      | (Some(to), Some(from)) => Ok(
-          { path: path ++ [16] ++ uleb(to) ++ [16] ++ uleb(from), rep: want }
-        )
-      | _ => unsupported("name for a pattern with a literal of a union", sp)
-    }
+// pattern makes that type narrower than the value's, so its struct has other parts.
+let partValue = (path, rep, want, sp) => switch (rep, want) {
+  | (RRef(i), RRef(j)) when i != j => unsupported(
+      "name for a pattern with a number or bool of a union in it",
+      sp
+    )
   | _ => Ok({ path, rep })
 }
+
+// Whether each alternative gives each name a value of one kind.
+let sameReps = (plans: [Context.WasmPlan], binds: [Context.WasmBind]) =>
+  binds
+    |> Array.every(b =>
+      plans
+        |> Array.flatMap(pl => pl.binds)
+        |> Array.every(x =>
+          x.name != b.name || x.rep == RNever || x.rep == b.rep))
 
 // A pattern against the value `path` loads. A constructor tests its tag first,
 // so the casts in its payload's tests run only on a value of that constructor.
@@ -162,7 +168,7 @@ export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
     ) in
     let? own = rep == RStr
       ? litValue(ctx, inner, path, sp)
-      : partValue(ctx, path, rep, repAt(ctx, nameSpan), sp) in
+      : partValue(path, rep, repAt(ctx, nameSpan), sp) in
       Ok({ ...pl, binds: pl.binds ++ [{ ...own, name, slice: None }] })
   | Ast.PLit(v, _, _) when rep == RF64 || rep == RNever => Ok(
       { checks: [path ++ [68] ++ f64Bytes(v) ++ [97]], binds: [] }
@@ -296,11 +302,13 @@ export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
           )
       | _ => unsupported(patKind(p), sp)
     }
-  | Ast.POr(alts, _) => let? plans = alts
+  | Ast.POr(alts, sp) => let? plans = alts
       |> map(a => patPlan(ctx, a, path, rep))
       |> allOk in
     let binds = orBinds(plans) in
-      Array.some(pl => Array.length(pl.checks) == 0, plans)
+      !sameReps(plans, binds)
+        ? unsupported("name with a type of its own in each alternative", sp)
+        : Array.some(pl => Array.length(pl.checks) == 0, plans)
         ? Ok({ checks: [], binds })
         : Ok({ checks: [orAll(plans |> map(pl => andAll(pl.checks)))], binds })
   | other => unsupported(patKind(other), patSpan(other))

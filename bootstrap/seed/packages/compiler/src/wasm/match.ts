@@ -11,6 +11,7 @@ import {
   None,
   Ok,
   Some,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -27,6 +28,7 @@ import {
   _curry,
   _tuple,
   concat,
+  eq,
   length,
   map,
   reduce,
@@ -238,39 +240,39 @@ const litValue = (
     HookErr[]
   >;
 };
-const partValue = (
-  ctx: WasmCtx,
-  path: number[],
+const partValue: <A>(
+  path: A,
   rep: WasmRep,
   want: WasmRep,
   sp: SpanAt,
-): Result<{ path: number[]; rep: WasmRep }, HookErr[]> => {
-  const $match = _tuple(rep, want);
-  if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
-    const [{ base: i }, { base: j }] = $match as [
-      Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
-      Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
-    ];
-    if (i !== j) {
-      const $match$ = _tuple(_Map_get(i, ctx.tojs), _Map_get(j, ctx.froms));
-      if ($match$[0]._tag === "Some" && $match$[1]._tag === "Some") {
-        const [{ value: to }, { value: from }] = $match$ as [
-          Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
-          Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
-        ];
-        return Ok({
-          path: concat(concat(concat(concat(path, [16]), uleb(to)), [16]), uleb(from)),
-          rep: want,
-        }) as Result<{ path: number[]; rep: WasmRep }, HookErr[]>;
+) => Result<{ path: A; rep: WasmRep }, HookErr[]> = _curry(
+  4,
+  <A>(path: A, rep: WasmRep, want: WasmRep, sp: SpanAt) => {
+    const $match = _tuple(rep, want);
+    if ($match[0]._tag === "RRef" && $match[1]._tag === "RRef") {
+      const [{ base: i }, { base: j }] = $match as [
+        Extract<[WasmRep, WasmRep][0], { _tag: "RRef" }>,
+        Extract<[WasmRep, WasmRep][1], { _tag: "RRef" }>,
+      ];
+      if (i !== j) {
+        return unsupported(
+          "name for a pattern with a number or bool of a union in it",
+          sp,
+        ) as Result<{ path: A; rep: WasmRep }, HookErr[]>;
       }
-      return unsupported("name for a pattern with a literal of a union", sp) as Result<
-        { path: number[]; rep: WasmRep },
-        HookErr[]
-      >;
     }
-  }
-  return Ok({ path: path, rep: rep }) as Result<{ path: number[]; rep: WasmRep }, HookErr[]>;
-};
+    return Ok({ path: path, rep: rep }) as Result<{ path: A; rep: WasmRep }, HookErr[]>;
+  },
+);
+const sameReps = (plans: WasmPlan[], binds: WasmBind[]): boolean =>
+  _Array_every(
+    (b: WasmBind) =>
+      _Array_every(
+        (x: WasmBind) => x.name !== b.name || x.rep._tag === "RNever" || eq(x.rep, b.rep),
+        _Array_flatMap((pl: WasmPlan) => pl.binds, plans),
+      ),
+    binds,
+  );
 const patPlan$ = (
   ctx: WasmCtx,
   p: Pattern,
@@ -315,7 +317,7 @@ const patPlan$ = (
             }) as Result<WasmPlan, HookErr[]>,
           rep._tag === "RStr"
             ? litValue(ctx, inner, path, sp)
-            : partValue(ctx, path, rep, repAt(ctx, nameSpan), sp),
+            : partValue(path, rep, repAt(ctx, nameSpan), sp),
         ),
       patPlan$(ctx, inner, path, rep),
     );
@@ -594,16 +596,21 @@ const patPlan$ = (
     return unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>;
   }
   if ($match._tag === "POr") {
-    const { alts } = $match;
+    const { alts, span: sp } = $match;
     return _Result_flatMap(
       (plans: WasmPlan[]) =>
         ((binds: WasmBind[]) =>
-          _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
-            ? (Ok({ checks: [] as number[][], binds: binds }) as Result<WasmPlan, HookErr[]>)
-            : (Ok({
-                checks: [orAll(map((pl: WasmPlan) => andAll(pl.checks), plans))],
-                binds: binds,
-              }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
+          !sameReps(plans, binds)
+            ? (unsupported("name with a type of its own in each alternative", sp) as Result<
+                WasmPlan,
+                HookErr[]
+              >)
+            : _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
+              ? (Ok({ checks: [] as number[][], binds: binds }) as Result<WasmPlan, HookErr[]>)
+              : (Ok({
+                  checks: [orAll(map((pl: WasmPlan) => andAll(pl.checks), plans))],
+                  binds: binds,
+                }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
       allOk(map((a: Pattern) => patPlan$(ctx, a, path, rep), alts)),
     );
   }
