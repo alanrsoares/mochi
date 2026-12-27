@@ -133,7 +133,7 @@ test("pattern-only local ctors omit factories but keep the union", () => {
 
 test("runtime builtins are imported from the typed runtime, not inlined", () => {
   const out = ts("let wrap = x => mod(x, 2)");
-  expect(out).toContain('import { _curry, mod } from "@mochi-lang/runtime";');
+  expect(out).toContain('import { mod } from "@mochi-lang/runtime";');
   expect(out).not.toContain("const mod = _curry"); // no inlined preamble
 });
 
@@ -147,7 +147,13 @@ test("runtime-equivalent numeric calls re-fold to TS operators", () => {
 test("structural equality remains a runtime call", () => {
   const out = ts("let same = (a, b) => eq(a, b)");
   expect(out).toContain("eq(a, b)");
-  expect(out).toContain('import { _curry, _keyOf, eq } from "@mochi-lang/runtime";');
+  expect(out).toContain('import { _curry, eq } from "@mochi-lang/runtime";');
+});
+
+test("the import names the helpers in the text, not the helpers of a helper", () => {
+  const out = ts("let more = (xs: Set<{ x: number }>) => Set.add({ x: 1 }, xs)");
+  expect(out).toContain('import { _Set_add } from "@mochi-lang/runtime";');
+  expect(ts("let f = (mod$: number) => mod$ + 1")).not.toContain("import {");
 });
 
 // ADR 0115: only where structural `eq` and `===` agree exactly.

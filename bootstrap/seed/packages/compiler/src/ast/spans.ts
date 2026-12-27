@@ -10,7 +10,6 @@ import {
   _Option_flatMap,
   _Option_map,
   _curry,
-  _keyOf,
   length,
 } from "@mochi-lang/compiler/runtime";
 

@@ -4,7 +4,6 @@ import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
-  Some,
   _Array_append,
   _Array_concat,
   _Array_drop,
@@ -12,12 +11,9 @@ import {
   _Array_get,
   _Array_some,
   _Array_take,
-  _List_concat,
   _Set_has,
   _Str_join,
   _curry,
-  _keyOf,
-  _list,
   _tuple,
   concat,
   length,

@@ -13,7 +13,6 @@ import {
   None,
   Some,
   _Array_append,
-  _List_concat,
   _Option_contains,
   _Str_chars,
   _Str_fromCode,
@@ -24,8 +23,6 @@ import {
   _Str_split,
   _Str_trim,
   _curry,
-  _keyOf,
-  _list,
   concat,
   map,
 } from "@mochi-lang/compiler/runtime";

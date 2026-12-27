@@ -11,7 +11,7 @@ import {
   preludeJsDefs,
   runtimeDeps
 } from "../prelude/prelude.gen.mochi"
-import { codegenWith, runtimeDepNames } from "./codegen.mochi"
+import { codegenImports } from "./codegen.mochi"
 import { typeDeclsTs } from "./ts-decls.mochi"
 import { tsGenOpts } from "./ts-hooks.mochi"
 import { builtinTypesUsed } from "./ts-names.mochi"
@@ -32,20 +32,12 @@ let infixHelpers = Set.fromArray(
 /// The runtime helpers to import. The scan reads the AST, and the text corrects
 /// it: `_tuple` is only in the text (ADR 0036), and an operator's helper only in
 /// the AST. An aliased operator is `helper as alias` (ADR 0161).
-let helpersUsed = (stmts, ctorKeys, opts, body) =>
-  let found = runtimeDepNames(
-    stmts,
-    ctorKeys,
-    namespaceRuntime,
-    preludeJsDefs,
-    runtimeDeps,
-    opts
-  ) in
-    (Str.contains("_tuple(", body) ? Array.append("_tuple", found) : found)
-      |> filter(name => switch Str.split(" as ", name) {
-        | [_, alias] => Str.contains(alias, body)
-        | _ => !Set.has(name, infixHelpers) || Str.contains(name, body)
-      })
+let helpersUsed = (found, body) =>
+  (Str.contains("_tuple(", body) ? Array.append("_tuple", found) : found)
+    |> filter(name => switch Str.split(" as ", name) {
+      | [_, alias] => Str.contains(alias, body)
+      | _ => !Set.has(name, infixHelpers) || Str.contains(name, body)
+    })
 
 let importLine = (keyword, names, from) =>
   Array.length(names) == 0
@@ -65,15 +57,15 @@ export let emitTsModule = (stmts, typed, recs, ctorKeys, runtimeImport, docs, bi
     typeDeclsTs(stmts, te => te, docs, typed.aliases, recs)
   ) in
   let opts = tsGenOpts(stmts, typed, recs, docs, bindingHooks) in
-  let body = codegenWith(
+  let emitted = codegenImports(
     stmts,
     ctorKeys,
-    false,
     namespaceRuntime,
     preludeJsDefs,
     runtimeDeps,
     opts
   ) in
+  let body = emitted.text in
   let curry = Str.contains("_Curry<", header) || Str.contains("_Curry<", body)
     ? ["_Curry"]
     : [] in
@@ -82,11 +74,7 @@ export let emitTsModule = (stmts, typed, recs, ctorKeys, runtimeImport, docs, bi
     anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
     header,
     importLine("import type", types, runtimeImport),
-    importLine(
-      "import",
-      helpersUsed(stmts, ctorKeys, opts, body),
-      runtimeImport
-    ),
+    importLine("import", helpersUsed(emitted.helpers, body), runtimeImport),
     body
   ] in
     "${Str.join("\n\n", parts |> filter(part => part != ""))}\n"

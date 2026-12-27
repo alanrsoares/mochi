@@ -13,7 +13,6 @@ import {
   _Option_exists,
   _Str_join,
   _curry,
-  _keyOf,
   _tuple,
   eq,
   length,

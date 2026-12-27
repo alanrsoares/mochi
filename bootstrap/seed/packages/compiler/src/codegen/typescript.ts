@@ -10,46 +10,14 @@ import {
   _Array_append,
   _Array_some,
   _Array_sort,
-  _List_concat,
-  _PSet,
-  _P_MIN,
   _Set_fromArray,
   _Set_has,
   _Str_contains,
   _Str_join,
   _Str_split,
-  _compare,
-  _compareFieldNames,
-  _compareFirstKey,
-  _compareKeyUnion,
-  _compareRecords,
-  _compareSortedKeys,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _own,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOrder,
-  _pPut,
-  _pRead,
-  _pSame,
-  _pTrieOf,
-  _setAdd,
   _tuple,
-  add,
-  compare,
   concat,
-  eq,
   filter,
   length,
 } from "@mochi-lang/compiler/runtime";
@@ -57,7 +25,7 @@ import {
 import * as Ast from "../ast/ast";
 import { children, stmtExprs } from "../ast/walk";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
-import { codegenWith, runtimeDepNames } from "./codegen";
+import { codegenImports } from "./codegen";
 import { typeDeclsTs } from "./ts-decls";
 import { tsGenOpts } from "./ts-hooks";
 import { builtinTypesUsed } from "./ts-names";
@@ -90,21 +58,8 @@ const infixHelpers: Set<string> = _Set_fromArray([
  * it: `_tuple` is only in the text (ADR 0036), and an operator's helper only in
  * the AST. An aliased operator is `helper as alias` (ADR 0161).
  */
-const helpersUsed = (
-  stmts: Stmt[],
-  ctorKeys: Map<string, string[]>,
-  opts: GenOpts,
-  body: string,
-): string[] => {
-  const found: string[] = runtimeDepNames(
-    stmts,
-    ctorKeys,
-    namespaceRuntime,
-    preludeJsDefs,
-    runtimeDeps,
-    opts,
-  );
-  return filter(
+const helpersUsed = (found: string[], body: string): string[] =>
+  filter(
     (name: string) => {
       const $match = _Str_split(" as ", name);
       if ($match.length === 2) {
@@ -115,7 +70,6 @@ const helpersUsed = (
     },
     _Str_contains("_tuple(", body) ? _Array_append("_tuple", found) : found,
   );
-};
 const importLine = (keyword: string, names: string[], from: string): string =>
   length(names) === 0
     ? ""
@@ -163,15 +117,15 @@ export const emitTsModule: <A, B, C>(
       typeDeclsTs(stmts, (te: TypeExpr) => te, docs, typed.aliases, recs),
     );
     const opts: GenOpts = tsGenOpts(stmts, typed, recs, docs, bindingHooks);
-    const body: string = codegenWith(
+    const emitted: { text: string; helpers: string[] } = codegenImports(
       stmts,
       ctorKeys,
-      false,
       namespaceRuntime,
       preludeJsDefs,
       runtimeDeps,
       opts,
     );
+    const body: string = emitted.text;
     const curry: string[] =
       _Str_contains("_Curry<", header) || _Str_contains("_Curry<", body)
         ? ["_Curry"]
@@ -181,7 +135,7 @@ export const emitTsModule: <A, B, C>(
       anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
       header,
       importLine("import type", types, runtimeImport),
-      importLine("import", helpersUsed(stmts, ctorKeys, opts, body), runtimeImport),
+      importLine("import", helpersUsed(emitted.helpers, body), runtimeImport),
       body,
     ];
     return `${_Str_join(

@@ -24,7 +24,6 @@ import {
   _Str_length,
   _Str_slice,
   _curry,
-  _keyOf,
   _tuple,
   length,
   map,

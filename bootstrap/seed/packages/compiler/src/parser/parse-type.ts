@@ -15,7 +15,6 @@ import {
   _Result_map,
   _Str_contains,
   _curry,
-  _keyOf,
   _tuple,
   lt,
   show,

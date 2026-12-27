@@ -20,7 +20,7 @@ import type { SpanAt } from "../infer/types";
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { None, Some, _Option_map, _curry, map, mod } from "@mochi-lang/compiler/runtime";
+import { _Option_map, _curry, map, mod } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
 const shiftSpan$ = (sp: SpanAt, d: number): SpanAt => ({ start: sp.start + d, end: sp.end + d });

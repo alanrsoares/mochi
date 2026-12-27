@@ -12,8 +12,6 @@ import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   Err,
-  None,
-  Some,
   _Array_get,
   _Result_mapErr,
   _curry,

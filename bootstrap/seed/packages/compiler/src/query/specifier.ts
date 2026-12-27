@@ -27,7 +27,6 @@ import {
   _Option_map,
   _Str_startsWith,
   _curry,
-  _keyOf,
   eq,
 } from "@mochi-lang/compiler/runtime";
 

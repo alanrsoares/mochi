@@ -4,7 +4,6 @@ import type { St } from "./types";
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
   Some,
   _Map_get,
   _Map_has,
@@ -12,27 +11,7 @@ import {
   _Map_size,
   _Option_isSome,
   _Option_unwrapOr,
-  _PMap,
-  _P_MIN,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pRead,
-  _pSame,
-  _pTrieOf,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";

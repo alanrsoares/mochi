@@ -27,8 +27,6 @@ export type Work = { _tag: "WNil" } | { _tag: "WCons"; head: Item; tail: Work };
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_append,
   _Array_flatMap,
   _Array_get,

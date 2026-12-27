@@ -234,7 +234,25 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
 /// Emit one program under explicit backend options. The JS backend calls
 /// `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
 /// the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
-export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
+export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
+  emitted(stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts).text
+
+/// `codegenWith` for the TypeScript backend, with the runtime helpers that the text
+/// needs, for the line `import { … } from "@mochi-lang/runtime"`.
+export let codegenImports = (stmts0, imported, ns, jsDefs, runtimeDeps, opts) =>
+  let { text, named, stmts } = emitted(
+    stmts0,
+    imported,
+    false,
+    ns,
+    jsDefs,
+    runtimeDeps,
+    opts
+  ) in
+    { text, helpers: named->runtimeImports(stmts, jsDefs) }
+
+/// The text, with the context and the statements that it came from.
+let emitted = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
   let stmts = rewriteLoops(
     { ns, prim: opts.primOperand },
     lowerStmtVectors(stmts0)
@@ -282,31 +300,7 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     : "" in
   let helpers = ctx->preamble(stmts, useRuntime, jsDefs, runtimeDeps) in
   let body = Str.join("\n", ctx->genStmtAllFrom(stmts, 0)) in
-    "${header}${helpers}${body}\n"
-
-/// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi-lang/runtime"` line. `opts` are the options that the module
-/// is emitted with: the two must rewrite the same folds, and give each match the
-/// same form.
-export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts) =>
-  // The helpers of the code that codegen emits, after its rewrites.
-  let stmts = rewriteLoops(
-    { ns, prim: opts.primOperand },
-    lowerStmtVectors(stmts0)
-  ) in
-    moduleCtx(
-      stmts,
-      imported,
-      ns,
-      jsDefs,
-      runtimeDeps,
-      {
-        ...jsGenOpts,
-        guardBaseType: opts.guardBaseType,
-        annotateLetin: opts.annotateLetin
-      },
-      false
-    )->runtimeImports(stmts, jsDefs, runtimeDeps)
+    { text: "${header}${helpers}${body}\n", named, stmts }
 
 /// The JS backend with `runtime: false` reads each prelude helper by name from
 /// the caller's scope. A top-level binding of that name hides it, so an

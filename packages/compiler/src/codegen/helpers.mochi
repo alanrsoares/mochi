@@ -68,8 +68,7 @@ let closeRefsFrom = (queue, i, refs, runtimeDeps) => switch Array.get(i, queue) 
 // and does not itself define, emitted in prelude declaration order for determinism.
 /// The runtime helper names a program actually references, transitively closed
 /// over `runtimeDeps` and minus anything the program binds itself. The JS
-/// backend inlines their defs (`preludePreamble`); the TS backend imports them
-/// from the typed runtime instead (ADR 0026 / 0075), so both start here.
+/// backend inlines their defs (`preludePreamble`).
 let runtimeRefNames = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
   let bound = boundNames(ctx.valueRefs, stmts) in
   // The module's own `hypot` is not the helper, so it needs none of its parts.
@@ -168,10 +167,16 @@ export let preamble = (ctx: Gen.GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
 
 /// The TS backend's import names. `helper as alias` for each aliased operator
 /// call: the import renames the runtime's own helper, so no module name can
-/// reach it. The runtime module has no raw twins (ADR 0258).
-export let runtimeImports = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
-  Array.concat(
-    ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps)
-      |> filter(n => !Str.endsWith("$", n)),
-    ctx->opUses(stmts) |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
-  )
+/// reach it. A helper that only another helper needs stays in the runtime.
+/// The runtime has no raw twins (ADR 0258), so a name `mod$` is a parameter.
+export let runtimeImports = (ctx: Gen.GCtx, stmts, jsDefs) =>
+  let used = Set.diff(
+    ctx->moduleRefs(stmts),
+    boundNames(ctx.valueRefs, stmts)
+  ) in
+    Array.concat(
+      Map.keys(jsDefs)
+        |> filter(n => Set.has(n, used) && !Str.endsWith("$", n)),
+      ctx->opUses(stmts)
+        |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
+    )

@@ -10,7 +10,6 @@ import {
   Err,
   None,
   Ok,
-  Some,
   _Array_get,
   _Option_match,
   _Result_flatMap,

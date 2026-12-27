@@ -19,9 +19,6 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
-  _PMap,
-  _PSet,
-  _P_MIN,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -31,28 +28,7 @@ import {
   _Str_split,
   _built,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _own,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pRead,
-  _pSame,
-  _pTrieOf,
-  _setAdd,
   _tuple,
-  add,
   filter,
   length,
   map,
@@ -362,6 +338,65 @@ const moduleCtx: <A>(
   },
 );
 const codegenWith$ = (
+  stmts: Stmt[],
+  imported: Map<string, string[]>,
+  useRuntime: boolean,
+  ns: Map<string, Map<string, string>>,
+  jsDefs: Map<string, string>,
+  runtimeDeps: Map<string, string[]>,
+  opts: GenOpts,
+): string => emitted(stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts).text;
+/**
+ * `useRuntime`: inline the prelude builtins the program uses, so the emitted
+ * module runs standalone. `ns`/`jsDefs`/`runtimeDeps` are the TS prelude's
+ * `namespaceRuntime`/`preludeJsDefs`/`runtimeDeps` tables, converted to
+ * mochi Maps — the same tables the TS codegen consults, not a fork of them.
+ * Emit one program under explicit backend options. The JS backend calls
+ * `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
+ * the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
+ */
+export const codegenWith: _Curry<
+  [
+    stmts: Stmt[],
+    imported: Map<string, string[]>,
+    useRuntime: boolean,
+    ns: Map<string, Map<string, string>>,
+    jsDefs: Map<string, string>,
+    runtimeDeps: Map<string, string[]>,
+    opts: GenOpts,
+  ],
+  string
+> = _curry(7, codegenWith$);
+const codegenImports$ = (
+  stmts0: Stmt[],
+  imported: Map<string, string[]>,
+  ns: Map<string, Map<string, string>>,
+  jsDefs: Map<string, string>,
+  runtimeDeps: Map<string, string[]>,
+  opts: GenOpts,
+): { text: string; helpers: string[] } => {
+  const { text, named, stmts } = emitted(stmts0, imported, false, ns, jsDefs, runtimeDeps, opts);
+  return { text: text, helpers: runtimeImports(named, stmts, jsDefs) };
+};
+/**
+ * `codegenWith` for the TypeScript backend, with the runtime helpers that the text
+ * needs, for the line `import { … } from "@mochi-lang/runtime"`.
+ */
+export const codegenImports: _Curry<
+  [
+    stmts0: Stmt[],
+    imported: Map<string, string[]>,
+    ns: Map<string, Map<string, string>>,
+    jsDefs: Map<string, string>,
+    runtimeDeps: Map<string, string[]>,
+    opts: GenOpts,
+  ],
+  { text: string; helpers: string[] }
+> = _curry(6, codegenImports$);
+/**
+ * The text, with the context and the statements that it came from.
+ */
+const emitted = (
   stmts0: Stmt[],
   imported: Map<string, string[]>,
   useRuntime: boolean,
@@ -369,7 +404,7 @@ const codegenWith$ = (
   jsDefs: Map<string, string>,
   runtimeDeps: Map<string, string[]>,
   opts: GenOpts,
-): string => {
+): { text: string; named: GCtx; stmts: Stmt[] } => {
   const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: opts.primOperand }, lowerStmtVectors(stmts0));
   const named: GCtx = moduleCtx(
     stmts,
@@ -426,73 +461,13 @@ const codegenWith$ = (
     : "";
   const helpers: string = preamble(ctx, stmts, useRuntime, jsDefs, runtimeDeps);
   const body: string = _Str_join("\n", genStmtAllFrom(ctx, stmts, 0));
-  return `${header}${helpers}${body}
-`;
+  return {
+    text: `${header}${helpers}${body}
+`,
+    named: named,
+    stmts: stmts,
+  };
 };
-/**
- * `useRuntime`: inline the prelude builtins the program uses, so the emitted
- * module runs standalone. `ns`/`jsDefs`/`runtimeDeps` are the TS prelude's
- * `namespaceRuntime`/`preludeJsDefs`/`runtimeDeps` tables, converted to
- * mochi Maps — the same tables the TS codegen consults, not a fork of them.
- * Emit one program under explicit backend options. The JS backend calls
- * `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
- * the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
- */
-export const codegenWith: _Curry<
-  [
-    stmts0: Stmt[],
-    imported: Map<string, string[]>,
-    useRuntime: boolean,
-    ns: Map<string, Map<string, string>>,
-    jsDefs: Map<string, string>,
-    runtimeDeps: Map<string, string[]>,
-    opts: GenOpts,
-  ],
-  string
-> = _curry(7, codegenWith$);
-/**
- * The runtime helpers a program references, for the TS backend's
- * `import { … } from "@mochi-lang/runtime"` line. `opts` are the options that the module
- * is emitted with: the two must rewrite the same folds, and give each match the
- * same form.
- */
-export const runtimeDepNames: <A>(
-  stmts0: Stmt[],
-  imported: Map<string, string[]>,
-  ns: Map<string, Map<string, string>>,
-  jsDefs: Map<string, A>,
-  runtimeDeps: Map<string, string[]>,
-  opts: GenOpts,
-) => string[] = _curry(
-  6,
-  <A>(
-    stmts0: Stmt[],
-    imported: Map<string, string[]>,
-    ns: Map<string, Map<string, string>>,
-    jsDefs: Map<string, A>,
-    runtimeDeps: Map<string, string[]>,
-    opts: GenOpts,
-  ) => {
-    const stmts: Stmt[] = rewriteLoops(
-      { ns: ns, prim: opts.primOperand },
-      lowerStmtVectors(stmts0),
-    );
-    return runtimeImports(
-      moduleCtx(
-        stmts,
-        imported,
-        ns,
-        jsDefs,
-        runtimeDeps,
-        { ...jsGenOpts, guardBaseType: opts.guardBaseType, annotateLetin: opts.annotateLetin },
-        false,
-      ),
-      stmts,
-      jsDefs,
-      runtimeDeps,
-    );
-  },
-);
 /**
  * The JS backend with `runtime: false` reads each prelude helper by name from
  * the caller's scope. A top-level binding of that name hides it, so an
