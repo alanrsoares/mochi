@@ -740,6 +740,13 @@ let genericFieldCall = (ctx: Context.WasmCtx, name, label, s: Context.WasmSeq, s
         )
     }
 
+// Would an inline `set` (`struct.set`) write to a converted copy of the record? The
+// program would not see it.
+let writesFitted = (x, s: Context.WasmSeq) => switch (x.call, Array.get(0, x.params), Array.get(0, s.reps)) {
+  | ([251, 5, ..._], Some(XRep(want)), Some(got)) => got != RNever && got != want
+  | _ => false
+}
+
 // A saturated call to an extern, each value converted at the boundary
 // (ADR 0206). A unit argument is dropped and a unit result is 0; a type
 // variable converts by the rep its value has at the call (ADR 0216).
@@ -749,6 +756,10 @@ let externCall = (ctx: Context.WasmCtx, name, s0: Context.WasmSeq, sp) => switch
       name,
       label,
       s0,
+      sp
+    )
+  | Some(x) when writesFitted(x, s0) => unsupported(
+      "extern '${name}' that sets a field of a record with another type",
       sp
     )
   | Some(x) when Array.length(s0.codes) == Array.length(x.params) =>

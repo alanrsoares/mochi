@@ -1358,6 +1358,37 @@ const genericFieldCall = (
     HookErr[]
   >;
 };
+const writesFitted: <A>(x: { call: number[]; params: WasmXPos[] } & A, s: WasmSeq) => boolean =
+  _curry(2, <A>(x: { call: number[]; params: WasmXPos[] } & A, s: WasmSeq) => {
+    const $match = _tuple(x.call, _Array_get(0, x.params), _Array_get(0, s.reps));
+    if (
+      $match[0].length >= 2 &&
+      $match[0][0] === 251 &&
+      $match[0][1] === 5 &&
+      $match[1]._tag === "Some" &&
+      $match[1].value._tag === "XRep" &&
+      $match[2]._tag === "Some"
+    ) {
+      const [
+        ,
+        {
+          value: { rep: want },
+        },
+        { value: got },
+      ] = $match as [
+        [number[], Option<WasmXPos>, Option<WasmRep>][0],
+        Extract<[number[], Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }> & {
+          value: Extract<
+            Extract<[number[], Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>["value"],
+            { _tag: "XRep" }
+          >;
+        },
+        Extract<[number[], Option<WasmXPos>, Option<WasmRep>][2], { _tag: "Some" }>,
+      ];
+      return got._tag !== "RNever" && !eq(got, want);
+    }
+    return false;
+  });
 const externCall = (
   ctx: WasmCtx,
   name: string,
@@ -1381,6 +1412,15 @@ const externCall = (
     };
     if (length(s0.codes) === length(params)) {
       return genericFieldCall(ctx, name, label, s0, sp);
+    }
+  }
+  if ($match._tag === "Some") {
+    const { value: x } = $match;
+    if (writesFitted(x, s0)) {
+      return unsupported(
+        `extern '${name}' that sets a field of a record with another type`,
+        sp,
+      ) as Result<WasmGen, HookErr[]>;
     }
   }
   if ($match._tag === "Some") {

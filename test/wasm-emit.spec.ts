@@ -2572,6 +2572,14 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "show of a union with a record that has an optional field",
       51,
     ],
+    // The write would go to a copy, and the program would not see it.
+
+    [
+      'type R = { v: number, w?: number }\nextern put : R -> number -> () = set "v"\nexport let f = () => { let r = { v: 4 }; put(r, 5); r.v }',
+      "extern 'put' that sets a field of a record with another type",
+      117,
+    ],
+
     // On the JS backend this prints as the variant `Q`.
     ['export let f = () => show({ _tag: "Q" })', "show of this type", 21],
   ] as const)("%p", (code, message, start) => {
