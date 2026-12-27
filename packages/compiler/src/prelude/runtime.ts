@@ -126,17 +126,17 @@ export const _curry: {
 /**
  * `f` as the function of `n` arguments that a JS host calls: an argument that the host
  * leaves out is `undefined`, and one too many is dropped (ADR 0305). The same `f` gives
- * the same function, which `removeEventListener` needs. The host gets a class or an
- * object as it is, and also a `function` for `n` = 1, which can be a component with
- * properties: only an arrow that `_curry` made reads the number of its arguments.
+ * the same function, which `removeEventListener` needs. For `n` = 1,
+ * the host gets a class, a `function`, an object or a function with properties as it is,
+ * because it can be a component. Only an arrow that `_curry` made reads the number of its
+ * arguments.
  */
 export const _host = (n: number, f: any): any => {
   if (typeof f !== "function" || f.length === n) return f;
   const key = `_host${n}`;
   if (f[key]) return f[key];
-  // The `prototype` of a class is read-only.
-  const own = Object.getOwnPropertyDescriptor(f, "prototype");
-  if (own && (n === 1 || !own.writable)) return f;
+  if (n === 1 && Object.getOwnPropertyNames(f).some((k) => !/^(name|length|_host\d+)$/.test(k)))
+    return f;
   const g =
     n === 2
       ? (x: any, y: any) => f(x, y)
