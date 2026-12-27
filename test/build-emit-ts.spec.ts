@@ -137,14 +137,24 @@ export let scene : Scene = { mark: mark, shape: unit, users: [User("ada", { x: 0
 
 let outputs: CompilerModuleOutput[] = [];
 
-beforeAll(() => {
-  mkdirSync(DIR, { recursive: true });
-  for (const [name, src] of Object.entries(MODULES)) writeFileSync(join(DIR, name), src);
-  const built = buildModulesTsWith(join(DIR, "types.mochi"), RUNTIME, defaultOptions);
+/** Write `modules` to `dir`, and the TypeScript of the graph of `entry` beside them. */
+const buildIn = (
+  dir: string,
+  modules: Record<string, string>,
+  entry: string,
+  runtime: string,
+): CompilerModuleOutput[] => {
+  mkdirSync(dir, { recursive: true });
+  for (const [name, src] of Object.entries(modules)) writeFileSync(join(dir, name), src);
+  const built = buildModulesTsWith(join(dir, entry), runtime, defaultOptions);
   if (built._tag === "Err") throw new Error(`build --emit=ts failed: ${built.error[0]!.message}`);
-  outputs = built.value;
-  for (const { path, js } of outputs)
+  for (const { path, js } of built.value)
     writeFileSync(path.endsWith(".ts") ? path : path.replace(/\.mochi$/, ".ts"), js);
+  return built.value;
+};
+
+beforeAll(() => {
+  outputs = buildIn(DIR, MODULES, "types.mochi", RUNTIME);
   writeFileSync(
     join(DIR, "tsconfig.json"),
     JSON.stringify({
@@ -212,4 +222,31 @@ test("an extern module's `.d.ts` imports the opaque types that it names", () => 
   const dts = readFileSync(join(DIR, "canvas-host.d.ts"), "utf8");
   expect(dts).toContain('import type { Canvas } from "./canvas";');
   expect(dts).toContain("export declare const make: (a?: undefined) => Canvas;");
+});
+
+// `tsc` refuses some of these groupings, so this graph is not in the check above.
+test("a function that makes a function gets the arguments of both (ADR 0200)", async () => {
+  const dir = join(DIR, "run");
+  const modules = {
+    "makers.mochi": `
+export let num = (a: number) => let k = a * 2 in (b: number, c: number) => k + b + c
+export let pick = (a: number) => a > 1 ? ((b: number, c: number) => b + c) : ((b, c) => b * c)
+export let any = a => let n = [a] in (b, c) => (n, b, c)`,
+    "calls.mochi": `
+import * as M from "./makers"
+import { any } from "./makers"
+export let out = (
+  [M.num(1, 2)(3), M.num(1)(2)(3), M.num(1)(2, 3), M.num(1, 2, 3)],
+  [M.pick(2, 2)(3), M.pick(1, 2, 3)],
+  [any(1, "s")(true), any(1, "s", true)]
+)`,
+  };
+  buildIn(dir, modules, "calls.mochi", `../${RUNTIME}`);
+  const { out } = await import(join(dir, "calls.ts"));
+  const made = [[1], "s", true];
+  expect(out).toEqual([
+    [7, 7, 7, 7],
+    [5, 6],
+    [made, made],
+  ]);
 });

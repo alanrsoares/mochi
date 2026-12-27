@@ -18,6 +18,7 @@ import * as Types from "../infer/types.mochi"
 import { takeArrows, TyCon, TyFn } from "../infer/types.mochi"
 import {
   isTsPrimTy,
+  fnResultAt,
   jsGenOpts,
   primOperandAt,
   recordOperandAt,
@@ -291,6 +292,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
       |> Option.flatMap(t => nameable(t, concrete)) in
     {
       ...jsGenOpts,
+      fnResult: fnResultAt(typed.types),
       annotateLet: Some((name, value) =>
         isInner(name)
           ? None

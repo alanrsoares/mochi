@@ -57,7 +57,14 @@ import * as Schemes from "../infer/schemes";
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes";
 import * as Types from "../infer/types";
 import { takeArrows, TyCon, TyFn } from "../infer/types";
-import { isTsPrimTy, jsGenOpts, primOperandAt, recordOperandAt, typeAtTable } from "./gen-opts";
+import {
+  isTsPrimTy,
+  fnResultAt,
+  jsGenOpts,
+  primOperandAt,
+  recordOperandAt,
+  typeAtTable,
+} from "./gen-opts";
 import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings";
 import { ctorFactoryTs } from "./ts-decls";
 import { externType, flatHostType } from "./ts-externs";
@@ -611,6 +618,7 @@ export const tsGenOpts: <A, B, C>(
       _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
     return {
       ...jsGenOpts,
+      fnResult: fnResultAt(typed.types),
       annotateLet: Some(
         _curry(2, (name: string, value: Expr) => {
           if (isInner(name)) {
