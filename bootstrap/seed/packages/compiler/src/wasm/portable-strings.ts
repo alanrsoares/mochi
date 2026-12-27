@@ -3,8 +3,6 @@ import type { WasmRep } from "./code";
 import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_range,
   _Option_unwrapOr,
   _Str_codeAt,

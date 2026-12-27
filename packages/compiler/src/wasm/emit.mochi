@@ -90,7 +90,7 @@ let stmtKind = s => switch s {
 }
 
 // `sigFor` is `sigOf` or `sigIn`: the runtime helpers have no scan to read.
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sigFor, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sigFor, tys: Map<number, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -115,7 +115,7 @@ let noExport = (part, name) =>
   "Set, Map or Task in the ${part} of exported '${name}' (exports convert number, bool, string, records, variants, arrays and functions)"
 
 // A top-level value, as a global whose index the module assigns later.
-let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) => switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
+let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<number, Types.Ty>, convertible: Set<string>, sp) => switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
   | Some(_) when exported && !Set.has(name, convertible) => unsupported(
       noExport("type", name),
       sp
@@ -192,7 +192,7 @@ let initParts = (shared, globals: [Context.WasmGlobal]) =>
     |> Array.reduce(
       (acc, g: Context.WasmGlobal) =>
         let ctx = ctxOf(shared, g.tys, #{}, 0, false) in
-        let fresh = { code: [], rep: RNever, extra: [] } in
+        let fresh = { codes: [], extra: [] } in
         let genIn = (extra: [Code.WasmRep]) =>
           gen(ctx, g.body, extra)
             |> Result.flatMap(b => fitAt(ctx, b, g.rep, exprSpan(g.body))) in
@@ -204,7 +204,7 @@ let initParts = (shared, globals: [Context.WasmGlobal]) =>
         let cur = full ? fresh : last |> Option.unwrapOr(fresh) in
         let placed = genIn(cur.extra)
           |> Result.flatMap(b =>
-            Array.length(b.extra) > maxLocals && Array.length(cur.code) > 0
+            Array.length(b.extra) > maxLocals && Array.length(cur.codes) > 0
               ? genIn([]) |> Result.map(b2 => (parts, fresh, b2))
               : Ok((prev, cur, b))) in
           both(acc, placed, (_, p) =>
@@ -212,13 +212,14 @@ let initParts = (shared, globals: [Context.WasmGlobal]) =>
               before
                 ++ [
                   {
-                    code: into.code ++ b.code ++ [36] ++ uleb(g.index),
-                    rep: RNever,
+                    // Joined at the end: a join here copies all the code before `g`.
+                    codes: into.codes ++ [b.code, [36], uleb(g.index)],
                     extra: b.extra
                   }
                 ]),
       Ok([])
     )
+    |> Result.map(ps => ps |> map(p => { code: flat(p.codes), extra: p.extra }))
 
 // The top-level values each top-level value may read before it is set: those
 // at or after it that its value reaches through the functions it names. JS

@@ -36,7 +36,6 @@ import {
   _Array_reverse,
   _Array_some,
   _Array_take,
-  _List_concat,
   _Map_get,
   _Map_has,
   _Map_set,
@@ -50,8 +49,6 @@ import {
   _Option_match,
   _Option_orElse,
   _Option_unwrapOr,
-  _PMap,
-  _P_MIN,
   _Result_flatMap,
   _Result_map,
   _Result_match,
@@ -59,23 +56,6 @@ import {
   _Str_startsWith,
   _curry,
   _done,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
   _push,
   _pushAll,
   _recur,
@@ -3880,7 +3860,7 @@ export const ctxOf: <X>(
         name: string;
         rep: WasmRep;
         sp: { end: number; start: number };
-        tys: Map<string, Ty>;
+        tys: Map<number, Ty>;
       }
     >;
     externs: Map<
@@ -3941,7 +3921,7 @@ export const ctxOf: <X>(
         name: string;
         params: string[];
         sig: { params: WasmRep[]; result: WasmRep };
-        tys: Map<string, Ty>;
+        tys: Map<number, Ty>;
       }
     >;
     fns: Map<
@@ -3953,11 +3933,11 @@ export const ctxOf: <X>(
         name: string;
         params: string[];
         sig: { params: WasmRep[]; result: WasmRep };
-        tys: Map<string, Ty>;
+        tys: Map<number, Ty>;
       }
     >;
   } & X,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   scope: Map<string, WasmLocal>,
   base: number,
   tail: boolean,
@@ -3978,7 +3958,7 @@ export const ctxOf: <X>(
           name: string;
           rep: WasmRep;
           sp: { end: number; start: number };
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }
       >;
       externs: Map<
@@ -4039,7 +4019,7 @@ export const ctxOf: <X>(
           name: string;
           params: string[];
           sig: { params: WasmRep[]; result: WasmRep };
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }
       >;
       fns: Map<
@@ -4051,11 +4031,11 @@ export const ctxOf: <X>(
           name: string;
           params: string[];
           sig: { params: WasmRep[]; result: WasmRep };
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }
       >;
     } & X,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     scope: Map<string, WasmLocal>,
     base: number,
     tail: boolean,

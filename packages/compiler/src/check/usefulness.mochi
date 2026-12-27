@@ -58,7 +58,7 @@ export type StrDomain =
   | StrNamed
   /// The members of a string union, by the span of the pattern. A pattern that
   /// is not here has a type with any string.
-  | StrMembers(Map<string, [string]>)
+  | StrMembers(Map<number, [string]>)
 
 export type ExhaustVerdict =
   | ExOk

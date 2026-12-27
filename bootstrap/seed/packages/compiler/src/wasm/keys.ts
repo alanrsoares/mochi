@@ -17,7 +17,6 @@ import {
   _Array_sort,
   _Array_sortBy,
   _Array_tail,
-  _List_concat,
   _Map_get,
   _Map_has,
   _Option_flatMap,
@@ -26,22 +25,8 @@ import {
   _Set_has,
   _Str_join,
   _Str_length,
-  _compare,
-  _compareFieldNames,
-  _compareFirstKey,
-  _compareKeyUnion,
-  _compareKinds,
-  _compareListError,
-  _compareRecords,
-  _compareSortedKeys,
   _curry,
-  _eqHash,
-  _hashStr,
-  _isLazyList,
-  _keyOf,
-  _list,
   _tuple,
-  compare,
   concat,
   eq,
   filter,
@@ -122,7 +107,13 @@ export const tyRepr: (t: Ty) => string = (t: Ty) => {
     }
     case "TyCon": {
       const { name, args } = $match;
-      return `c${show(_Str_length(name))}:${name}(${_Str_join(",", map(tyRepr, args))})`;
+      const $match$ = args;
+      if ($match$.length === 0) {
+        return `c${name}
+`;
+      }
+      return `c${name}
+(${_Str_join(",", map(tyRepr, args))})`;
     }
     case "TyFn": {
       const { from: a, to: b } = $match;
@@ -134,7 +125,8 @@ export const tyRepr: (t: Ty) => string = (t: Ty) => {
     }
     case "TySingleton": {
       const { base, value } = $match;
-      return `s${show(_Str_length(base))}:${base}${show(_Str_length(value))}:${value}`;
+      return `s${base}
+${show(_Str_length(value))}:${value}`;
     }
     case "TyOneOf": {
       const { members: ms } = $match;
@@ -157,7 +149,8 @@ const rowRepr: (row: Row) => string = (row: Row) => {
     }
     case "RowExtend": {
       const { label: l, fieldType: t, optional: o, rest } = $match;
-      return `x${show(_Str_length(l))}:${l}${o ? "?" : "!"}${tyRepr(t)};${rowRepr(rest)}`;
+      return `${o ? "?" : "!"}${l}
+${tyRepr(t)}${rowRepr(rest)}`;
     }
     default: {
       throw new Error("non-exhaustive match");

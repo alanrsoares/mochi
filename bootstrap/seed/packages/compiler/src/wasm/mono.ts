@@ -27,7 +27,7 @@ export type HoistCtx = {
   tvs: Set<number>;
   global: Set<string>;
   moved: Set<string>;
-  tys: Map<string, Ty>;
+  tys: Map<number, Ty>;
 };
 /**
  * An expression with its lambdas moved out, the moved lambdas, and the types
@@ -48,7 +48,6 @@ import {
   _Array_append,
   _Array_contains,
   _Array_dedupe,
-  _Array_dedupeBy,
   _Array_drop,
   _Array_every,
   _Array_find,
@@ -60,7 +59,6 @@ import {
   _Array_some,
   _Array_sortBy,
   _Array_take,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
@@ -78,9 +76,6 @@ import {
   _Option_match,
   _Option_orElse,
   _Option_unwrapOr,
-  _PMap,
-  _PSet,
-  _P_MIN,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -93,41 +88,12 @@ import {
   _Str_split,
   _Str_startsWith,
   _built,
-  _compare,
-  _compareFieldNames,
-  _compareFirstKey,
-  _compareKeyUnion,
-  _compareKinds,
-  _compareListError,
-  _compareRecords,
-  _compareSortedKeys,
   _curry,
   _done,
-  _eqHash,
-  _hashStr,
-  _isLazyList,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
   _push,
   _pushAll,
   _recur,
-  _setAdd,
   _tuple,
-  add,
-  compare,
   concat,
   eq,
   filter,
@@ -445,7 +411,7 @@ const concrete: (t: Ty) => boolean = (t: Ty) => {
   const f: VarSets = freeInType(t);
   return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
 };
-const refKey$ = (name: string, sp: SpanAt): string => `${name}@${spanKey(sp)}`;
+const refKey$ = (name: string, sp: SpanAt): string => `${name}@${show(spanKey(sp))}`;
 export const refKey: _Curry<[name: string, sp: SpanAt], string> = _curry(2, refKey$);
 const rename$ = (e: Expr, renames: Map<string, string>): Expr => {
   const $match = e;
@@ -527,7 +493,7 @@ const markPrelude = (value: Expr, own: Set<string>): Expr => {
   );
   return _Map_size(renames) === 0 ? value : rename$(value, renames);
 };
-const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
+const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<number, Ty> =>
   _Map_fromEntries(
     map(
       (t: TypeAt) => _tuple(spanKey(t.span), applyTy$(s, t.ty)),
@@ -916,7 +882,7 @@ const addInst: <H, I, J>(
       env: _Map_set(q.name, scheme(t), st.env),
     }),
   );
-const callHeads: (e: Expr) => [string, number][] = (e: Expr) => {
+const callHeads: (e: Expr) => [number, number][] = (e: Expr) => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
@@ -933,7 +899,7 @@ const callHeads: (e: Expr) => [string, number][] = (e: Expr) => {
 const walk: <G>(
   stmt: Stmt,
   name: string,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   generic: Map<string, Ty>,
   effectful: Set<string>,
   resolve: (a: string, b: Option<Ty>) => Option<string>,
@@ -945,7 +911,7 @@ const walk: <G>(
     queue: MonoInst[];
   } & G,
 ) => {
-  item: { stmt: Stmt; tys: Map<string, Ty> };
+  item: { stmt: Stmt; tys: Map<number, Ty> };
   st: {
     insts: Map<string, string>;
     made: Map<string, string[]>;
@@ -958,7 +924,7 @@ const walk: <G>(
   <G>(
     stmt: Stmt,
     name: string,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     generic: Map<string, Ty>,
     effectful: Set<string>,
     resolve: (a: string, b: Option<Ty>) => Option<string>,
@@ -978,7 +944,7 @@ const walk: <G>(
           _v._tag === "ELambda"
             ? (({ params: ps, body: b }) => _tuple(ps, b))(_v)
             : ((v) => _tuple([] as LamParam[], v))(_v))(value);
-        const heads: Map<string, number> = _Map_fromEntries(callHeads(body));
+        const heads: Map<number, number> = _Map_fromEntries(callHeads(body));
         const found = reduce(
           _curry(
             2,
@@ -1132,7 +1098,7 @@ const letSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
     }
   }
 };
-const letVars = (stmts: Stmt[], tys: Map<string, Ty>): VarSets =>
+const letVars = (stmts: Stmt[], tys: Map<number, Ty>): VarSets =>
   reduce(
     _curry(2, (acc: VarSets, sp: SpanAt) => {
       const $match = _Map_get(spanKey(sp), tys);
@@ -1164,11 +1130,11 @@ const letVars = (stmts: Stmt[], tys: Map<string, Ty>): VarSets =>
     }, stmts),
   );
 const defaults: <A>(
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   keep: { rv: Set<number>; tv: Set<number> } & A,
-) => { tys: Map<string, Ty>; changed: Ty[] } = _curry(
+) => { tys: Map<number, Ty>; changed: Ty[] } = _curry(
   2,
-  <A>(tys: Map<string, Ty>, keep: { rv: Set<number>; tv: Set<number> } & A) => {
+  <A>(tys: Map<number, Ty>, keep: { rv: Set<number>; tv: Set<number> } & A) => {
     const free: VarSets = reduce(
       _curry(2, (acc: VarSets, t: Ty) => Schemes.collect(t, acc)),
       Schemes.emptyVarSets,
@@ -1178,10 +1144,10 @@ const defaults: <A>(
     if (_Map_size(s.tv) + _Map_size(s.rv) === 0) {
       return { tys: tys, changed: [] as Ty[] };
     } else {
-      const pairs: [string, Ty, Option<Ty>][] = _Array_flatMap(
-        (k: string) =>
+      const pairs: [number, Ty, Option<Ty>][] = _Array_flatMap(
+        (k: number) =>
           _Option_mapOr(
-            [] as [string, Ty, Option<Ty>][],
+            [] as [number, Ty, Option<Ty>][],
             (t: Ty) => [_tuple(k, t, applyOpt(s, t))],
             _Map_get(k, tys),
           ),
@@ -1189,12 +1155,12 @@ const defaults: <A>(
       );
       return {
         tys: _Map_fromEntries(
-          map((p: [string, Ty, Option<Ty>]) => {
+          map((p: [number, Ty, Option<Ty>]) => {
             const [k, t, o] = p;
             return _tuple(k, _Option_unwrapOr(t, o));
           }, pairs),
         ),
-        changed: _Array_flatMap((p: [string, Ty, Option<Ty>]) => {
+        changed: _Array_flatMap((p: [number, Ty, Option<Ty>]) => {
           const [, , o] = p;
           return _Option_mapOr([] as Ty[], (t2: Ty) => [t2], o);
         }, pairs),
@@ -1271,13 +1237,13 @@ const localLetsIn = (
 };
 const pinOf: <A, B>(
   l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   lets: { rv: Set<number>; tv: Set<number> } & B,
 ) => Option<Subst> = _curry(
   3,
   <A, B>(
     l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     lets: { rv: Set<number>; tv: Set<number> } & B,
   ) => {
     const $match = _Map_get(spanKey(l.nsp), tys);
@@ -1357,7 +1323,7 @@ const pinStmt: <A, B, C>(
     sp: { start: number; end: number } & A;
   } & B)[],
   lets: { rv: Set<number>; tv: Set<number> } & C,
-) => { tys: Map<string, Ty>; failed: SpanAt[] } = _curry(
+) => { tys: Map<number, Ty>; failed: SpanAt[] } = _curry(
   3,
   <A, B, C>(
     entries: TypeAt[],
@@ -1374,7 +1340,7 @@ const pinStmt: <A, B, C>(
       _curry(
         2,
         (
-          acc: { tys: Map<string, Ty>; failed: SpanAt[] },
+          acc: { tys: Map<number, Ty>; failed: SpanAt[] },
           c: {
             nsp: SpanAt;
             name: string;
@@ -1390,8 +1356,8 @@ const pinStmt: <A, B, C>(
               return {
                 ...acc,
                 tys: reduce(
-                  _curry(2, (m: Map<string, Ty>, t: TypeAt) => {
-                    const k: string = spanKey(t.span);
+                  _curry(2, (m: Map<number, Ty>, t: TypeAt) => {
+                    const k: number = spanKey(t.span);
                     return _Map_set(k, applyTy$(s, _Map_getOr(t.ty, k, m)), m);
                   }),
                   acc.tys,
@@ -1430,7 +1396,7 @@ const pinLets = (
   stmts: Stmt[],
   typed: TypeAt[],
 ): { typed: TypeAt[]; changed: Ty[]; keep: VarSets } => {
-  const tys0: Map<string, Ty> = _Map_fromEntries(
+  const tys0: Map<number, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
   );
   const lets: VarSets = letVars(stmts, tys0);
@@ -1466,9 +1432,9 @@ const pinLets = (
     return { typed: typed, changed: [] as Ty[], keep: lets };
   } else {
     const sorted: TypeAt[] = _Array_sortBy((t: TypeAt) => t.span.start, typed);
-    const done: { failed: SpanAt[]; tys: Map<string, Ty> } = work.reduce(
+    const done: { failed: SpanAt[]; tys: Map<number, Ty> } = work.reduce(
       (
-        acc: { failed: SpanAt[]; tys: Map<string, Ty> },
+        acc: { failed: SpanAt[]; tys: Map<number, Ty> },
         w: {
           sp: SpanAt;
           cands: { nsp: SpanAt; name: string; body: Expr; pre: Expr[]; sp: SpanAt }[];
@@ -1480,10 +1446,10 @@ const pinLets = (
           (t: TypeAt) => t.span.end <= w.sp.end,
           _Array_take(hi - lo, _Array_drop(lo, sorted)),
         );
-        const r: { tys: Map<string, Ty>; failed: SpanAt[] } = pinStmt(entries, w.cands, lets);
+        const r: { tys: Map<number, Ty>; failed: SpanAt[] } = pinStmt(entries, w.cands, lets);
         return {
           tys: reduce(
-            _curry(2, (m: Map<string, Ty>, k: string) => {
+            _curry(2, (m: Map<number, Ty>, k: number) => {
               const $match = _tuple(_Map_get(k, r.tys), _Map_get(k, tys0));
               if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
                 const [{ value: t2 }, { value: t }] = $match as [
@@ -1502,7 +1468,7 @@ const pinLets = (
           failed: _pushAll(acc.failed, r.failed),
         };
       },
-      { tys: new Map<string, Ty>(), failed: [] as SpanAt[] },
+      { tys: new Map<number, Ty>(), failed: [] as SpanAt[] },
     );
     return {
       typed: map(
@@ -1705,7 +1671,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut => {
       annot: Option<TypeExpr>;
       sp: SpanAt;
     }) => boolean = (g) => {
-      const own: Set<string> = _Set_fromArray(
+      const own: Set<number> = _Set_fromArray(
         map(
           (r: [string, SpanAt]) => {
             const [, rsp] = r;
@@ -2030,7 +1996,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut => {
         ),
       ),
       tys: reduce(
-        _curry(2, (m: Map<string, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
+        _curry(2, (m: Map<number, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
         c.tys,
         typed,
       ),
@@ -2224,7 +2190,7 @@ const hoistLocals = (
   env: Map<string, Scheme>,
   typed: TypeAt[],
 ): { env: Map<string, Scheme>; stmts: Stmt[]; made: TypeAt[] } => {
-  const tys: Map<string, Ty> = _Map_fromEntries(
+  const tys: Map<number, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
   );
   return stmts.reduce(
@@ -2378,7 +2344,7 @@ const monomorphize$ = (
   typed: TypeAt[],
   lib: MonoLib,
 ): {
-  items: { stmt: Stmt; tys: Map<string, Ty> }[];
+  items: { stmt: Stmt; tys: Map<number, Ty> }[];
   env: Map<string, Scheme>;
   errs: HookErr[];
   generic: string[];
@@ -2427,13 +2393,13 @@ const monomorphize$ = (
     concat(typed, hoisted.made),
   );
   const libPinned: { typed: TypeAt[]; changed: Ty[]; keep: VarSets } = pinLets(libStmts, lib.typed);
-  const spanTys: Map<string, Ty> = _Map_fromEntries(
+  const spanTys: Map<number, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), pinned.typed),
   );
   const progKeep: VarSets = pinned.keep;
   const libKeep: VarSets = libPinned.keep;
-  const rooted: { tys: Map<string, Ty>; changed: Ty[] } = defaults(spanTys, progKeep);
-  const rootTys: Map<string, Ty> = rooted.tys;
+  const rooted: { tys: Map<number, Ty>; changed: Ty[] } = defaults(spanTys, progKeep);
+  const rootTys: Map<number, Ty> = rooted.tys;
   const fns: Map<string, MonoFn> = _Map_fromEntries(
     concat(
       fnsOf(stmts, env, pinned.typed, isGeneric),
@@ -2771,7 +2737,7 @@ const monomorphize$ = (
     }, stmts),
   );
   const unmade: (
-    a: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]>,
+    a: Map<string, { stmt: Stmt; tys: Map<number, Ty> }[]>,
     b: {
       made: Map<string, string[]>;
       env: Map<string, Scheme>;
@@ -2877,7 +2843,7 @@ const monomorphize$ = (
     }
   };
   const roots: [
-    { stmt: Stmt; tys: Map<string, Ty> }[],
+    { stmt: Stmt; tys: Map<number, Ty> }[],
     {
       env: Map<string, Scheme>;
       queue: MonoInst[];
@@ -2888,7 +2854,7 @@ const monomorphize$ = (
   ] = stmts.reduce(
     (
       acc: [
-        { stmt: Stmt; tys: Map<string, Ty> }[],
+        { stmt: Stmt; tys: Map<number, Ty> }[],
         {
           env: Map<string, Scheme>;
           queue: MonoInst[];
@@ -2923,7 +2889,7 @@ const monomorphize$ = (
       if ($match._tag === "SLet") {
         const { name } = $match;
         const next: {
-          item: { stmt: Stmt; tys: Map<string, Ty> };
+          item: { stmt: Stmt; tys: Map<number, Ty> };
           st: {
             insts: Map<string, string>;
             made: Map<string, string[]>;
@@ -2939,14 +2905,14 @@ const monomorphize$ = (
         return _tuple(_push(items, { stmt: other, tys: rootTys }), st);
       }
     },
-    _tuple([] as { stmt: Stmt; tys: Map<string, Ty> }[], reserved),
+    _tuple([] as { stmt: Stmt; tys: Map<number, Ty> }[], reserved),
   );
   const [items0, st0] = roots;
   let $i: number = 0;
-  let $items: { stmt: Stmt; tys: Map<string, Ty> }[] = [] as { stmt: Stmt; tys: Map<string, Ty> }[];
-  let $vals: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]> = new Map<
+  let $items: { stmt: Stmt; tys: Map<number, Ty> }[] = [] as { stmt: Stmt; tys: Map<number, Ty> }[];
+  let $vals: Map<string, { stmt: Stmt; tys: Map<number, Ty> }[]> = new Map<
     string,
-    { stmt: Stmt; tys: Map<string, Ty> }[]
+    { stmt: Stmt; tys: Map<number, Ty> }[]
   >();
   let $st: {
     env: Map<string, Scheme>;
@@ -2971,7 +2937,7 @@ const monomorphize$ = (
           if ($loopMatch._tag === "Some") {
             const { value: f } = $loopMatch;
             {
-              const base: Map<string, Ty> = ((_v) =>
+              const base: Map<number, Ty> = ((_v) =>
                 _v._tag === "SLet" && _v.value._tag === "ELambda"
                   ? (({ value: { span: lsp } }) => instTable(f.typed, lsp, q.subst))(
                       _v as Extract<Stmt, { _tag: "SLet" }> & {
@@ -2987,7 +2953,7 @@ const monomorphize$ = (
               {
                 const keep: VarSets = _Set_has(q.generic, own) ? progKeep : libKeep;
                 {
-                  const tys: Map<string, Ty> = defaults(base, keep).tys;
+                  const tys: Map<number, Ty> = defaults(base, keep).tys;
                   {
                     const unexported: Stmt = ((_v) =>
                       _v._tag === "SLet"
@@ -3004,7 +2970,7 @@ const monomorphize$ = (
                         : ((other) => other)(_v))(f.stmt);
                     {
                       const next: {
-                        item: { stmt: Stmt; tys: Map<string, Ty> };
+                        item: { stmt: Stmt; tys: Map<number, Ty> };
                         st: {
                           insts: Map<string, string>;
                           made: Map<string, string[]>;
@@ -3029,7 +2995,7 @@ const monomorphize$ = (
                                 q.generic,
                                 concat(
                                   _Map_getOr(
-                                    [] as { stmt: Stmt; tys: Map<string, Ty> }[],
+                                    [] as { stmt: Stmt; tys: Map<number, Ty> }[],
                                     q.generic,
                                     vals,
                                   ),
@@ -3050,8 +3016,8 @@ const monomorphize$ = (
           }
           if ($loopMatch._tag === "None") {
             const $recur0: number = i + 1;
-            const $recur1: { stmt: Stmt; tys: Map<string, Ty> }[] = items;
-            const $recur2: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]> = vals;
+            const $recur1: { stmt: Stmt; tys: Map<number, Ty> }[] = items;
+            const $recur2: Map<string, { stmt: Stmt; tys: Map<number, Ty> }[]> = vals;
             const $recur3: {
               env: Map<string, Scheme>;
               queue: MonoInst[];
@@ -3076,8 +3042,8 @@ const monomorphize$ = (
           if ($loopMatch._tag === "Some") {
             const { value: n } = $loopMatch;
             const $recur0: number = i;
-            const $recur1: { stmt: Stmt; tys: Map<string, Ty> }[] = items;
-            const $recur2: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]> = vals;
+            const $recur1: { stmt: Stmt; tys: Map<number, Ty> }[] = items;
+            const $recur2: Map<string, { stmt: Stmt; tys: Map<number, Ty> }[]> = vals;
             const $recur3: {
               env: Map<string, Scheme>;
               queue: MonoInst[];
@@ -3099,15 +3065,15 @@ const monomorphize$ = (
                 concat(
                   _Array_flatMap(
                     (n: string) =>
-                      _Map_getOr([] as { stmt: Stmt; tys: Map<string, Ty> }[], n, vals),
+                      _Map_getOr([] as { stmt: Stmt; tys: Map<number, Ty> }[], n, vals),
                     filter((n: string) => !_Set_has(n, own), _Map_keys(vals)),
                   ),
-                  _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> }) => {
+                  _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> }) => {
                     const $match = it.stmt;
                     if ($match._tag === "SLet" && $match.exported === false) {
                       const { name: n, value: v } = $match;
                       if (_Map_has(n, generic) && !isLambda(v)) {
-                        return _Map_getOr([] as { stmt: Stmt; tys: Map<string, Ty> }[], n, vals);
+                        return _Map_getOr([] as { stmt: Stmt; tys: Map<number, Ty> }[], n, vals);
                       }
                     }
                     return [it];
@@ -3155,7 +3121,7 @@ const monomorphize$ = (
 export const monomorphize: _Curry<
   [stmts0: Stmt[], env0: Map<string, Scheme>, typed: TypeAt[], lib: MonoLib],
   {
-    items: { stmt: Stmt; tys: Map<string, Ty> }[];
+    items: { stmt: Stmt; tys: Map<number, Ty> }[];
     env: Map<string, Scheme>;
     errs: HookErr[];
     generic: string[];

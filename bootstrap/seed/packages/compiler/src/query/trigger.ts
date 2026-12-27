@@ -31,7 +31,6 @@ import {
   _Str_slice,
   _Str_trim,
   _curry,
-  _keyOf,
   _tuple,
   eq,
 } from "@mochi-lang/compiler/runtime";

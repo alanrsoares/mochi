@@ -254,9 +254,9 @@ export type Lits =
 /// `letSpans` / `letUses` are the ADR 0035 side-channel: every `let`'s VALUE
 /// span, plus each type its body instantiated that binding at. src/infer.ts
 /// keys both on the `Scheme` OBJECT (a JS `Map` over identities); Mochi has no
-/// reference identity, so the key is the value span's `"start:end"` instead —
-/// unique per binding by construction, and the same string the TS backend's
-/// `spanKey` builds when it looks the annotation back up.
+/// reference identity, so the key is the `spanKey` of the value span instead —
+/// unique per binding by construction, and the same key that the TS backend
+/// uses when it looks the annotation back up.
 ///
 /// `St` is copied on every step, so its growing parts are chunked:
 /// `tv` / `rv` hold `ID_CHUNK` variable ids per inner map (`idGet` / `idSet`),
@@ -269,14 +269,14 @@ export type St = {
   rv: Map<number, Map<number, Row>>,
   next: number,
   recorded: Recorded,
-  letSpans: Map<string, SpanAt>,
-  letUses: Map<string, [Ty]>,
+  letSpans: Map<number, SpanAt>,
+  letUses: Map<number, [Ty]>,
   eqVars: Set<number>,
   ordVars: Set<number>,
   eqRows: Set<number>,
   ordRows: Set<number>,
   variants: Map<string, VariantInfo>,
-  marks: Map<string, string>
+  marks: Map<number, string>
 }
 /// `lits`: the strings that a variable has to accept (ADR 0304), in chunks like `tv`. It can
 /// become `string`, or a union with all of them.
@@ -344,7 +344,9 @@ export let recordBinder = (span, t, kind, name, doc, st: St) =>
 export let recordedTypes = (st: St) =>
   Array.concat(Array.flatMap(c => c, st.recorded.full), st.recorded.cur)
 
-let spanKeyOf = sp => "${show(sp.start)}:${show(sp.end)}"
+// `spanKey` of ast/spans.mochi. This module has no imports.
+let spanKeyOf = (sp: { start: number, end: number }) =>
+  sp.start * 67108864 + sp.end
 
 /// Register a `let`'s value span as an ADR 0035 annotation candidate. Resets its
 /// use list, mirroring src/infer.ts's `noteLet` (a re-noted scheme starts over).

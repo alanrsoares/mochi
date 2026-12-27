@@ -13,7 +13,6 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_range,
-  _List_concat,
   _Map_get,
   _Map_has,
   _Option_exists,
@@ -25,9 +24,6 @@ import {
   _Str_codeAt,
   _Str_split,
   _curry,
-  _keyOf,
-  _list,
-  _setAdd,
   _tuple,
   concat,
   gt,
@@ -62,7 +58,7 @@ const ctorFields: (ty: Ty) => number = (ty: Ty) => {
 const ctorArity = (
   c: string,
   sp: SpanAt,
-  tyAt: Map<string, Ty>,
+  tyAt: Map<number, Ty>,
   lets: Set<string>,
   free: Set<string>,
 ): Option<number> => {
@@ -140,7 +136,7 @@ const etaIn = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =
   }
   return mapChildren(e, (x: Expr) => etaIn(x, arity));
 };
-const etaCtors$ = (e: Expr, tyAt: Map<string, Ty>, lets: Set<string>): Expr => {
+const etaCtors$ = (e: Expr, tyAt: Map<number, Ty>, lets: Set<string>): Expr => {
   const free: Set<string> = _Set_fromArray(
     map(
       (r: [string, SpanAt]) => {
@@ -160,7 +156,7 @@ const etaCtors$ = (e: Expr, tyAt: Map<string, Ty>, lets: Set<string>): Expr => {
  * lambda that calls it. `tyAt` gives the type at a span, and `lets` holds the
  * top-level `let`s.
  */
-export const etaCtors: _Curry<[e: Expr, tyAt: Map<string, Ty>, lets: Set<string>], Expr> = _curry(
+export const etaCtors: _Curry<[e: Expr, tyAt: Map<number, Ty>, lets: Set<string>], Expr> = _curry(
   3,
   etaCtors$,
 );
@@ -196,7 +192,7 @@ const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
   }
   return _Array_flatMap(etaSpans, children(e));
 };
-const etaTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] =>
+const etaTys$ = (e: Expr, tyAt: Map<number, Ty>): TypeAt[] =>
   _Array_flatMap(
     (sp: SpanAt) =>
       _Option_mapOr(
@@ -210,7 +206,7 @@ const etaTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] =>
  * The types of the calls in `e`, a result of `etaCtors`, that it made: each is
  * the result of the constructor at its lambda's span.
  */
-export const etaTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(2, etaTys$);
+export const etaTys: _Curry<[e: Expr, tyAt: Map<number, Ty>], TypeAt[]> = _curry(2, etaTys$);
 const valueRefs: (e: Expr) => [string, SpanAt][] = (e: Expr) => {
   const $match = e;
   if ($match._tag === "ERef") {
@@ -295,13 +291,13 @@ const rowFnTys: (row: Row) => Ty[] = (row: Row) => {
 export const givenFnTys: (ty: Ty) => Ty[] = (ty: Ty) => _Array_flatMap(fnTys, paramsOfTy(ty));
 const ownValues: <A, B>(
   group: ({ fn: { body: Expr; sp: SpanAt } & A; name: string } & B)[],
-  tyAt: Map<string, Ty>,
+  tyAt: Map<number, Ty>,
   given: Ty[],
 ) => [{ fn: { sp: SpanAt; body: Expr } & A; name: string } & B, Ty][] = _curry(
   3,
   <A, B>(
     group: ({ fn: { body: Expr; sp: SpanAt } & A; name: string } & B)[],
-    tyAt: Map<string, Ty>,
+    tyAt: Map<number, Ty>,
     given: Ty[],
   ) => {
     const used: Set<string> = _Set_fromArray(
@@ -388,7 +384,7 @@ const readSelf = (e: Expr, own: Set<string>): Expr => {
   }
   return mapChildren(e, go);
 };
-const holdSelves$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): Expr => {
+const holdSelves$ = (e: Expr, tyAt: Map<number, Ty>, given: Ty[]): Expr => {
   const go: (a: Expr) => Expr = (x: Expr) => holdSelves$(x, tyAt, given);
   const $match = e;
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
@@ -510,11 +506,11 @@ const holdSelves$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): Expr => {
  * a type in `given` needs this: no other one goes to an extern. Each local name in
  * `e` is unique.
  */
-export const holdSelves: _Curry<[e: Expr, tyAt: Map<string, Ty>, given: Ty[]], Expr> = _curry(
+export const holdSelves: _Curry<[e: Expr, tyAt: Map<number, Ty>, given: Ty[]], Expr> = _curry(
   3,
   holdSelves$,
 );
-const selfTys$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): TypeAt[] => {
+const selfTys$ = (e: Expr, tyAt: Map<number, Ty>, given: Ty[]): TypeAt[] => {
   const mine = ((_v) =>
     _v._tag === "ELetIn" && _v.value._tag === "ELambda"
       ? (([group, ,]: [
@@ -595,7 +591,7 @@ const selfTys$ = (e: Expr, tyAt: Map<string, Ty>, given: Ty[]): TypeAt[] => {
 /**
  * The types of the nodes that `holdSelves` makes for `e`.
  */
-export const selfTys: _Curry<[e: Expr, tyAt: Map<string, Ty>, given: Ty[]], TypeAt[]> = _curry(
+export const selfTys: _Curry<[e: Expr, tyAt: Map<number, Ty>, given: Ty[]], TypeAt[]> = _curry(
   3,
   selfTys$,
 );

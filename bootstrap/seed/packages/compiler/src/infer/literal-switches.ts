@@ -20,25 +20,7 @@ import {
   _Option_isNone,
   _Option_map,
   _Option_match,
-  _PMap,
-  _P_MIN,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
   _tuple,
   filter,
   length,
@@ -207,8 +189,8 @@ const unionsIn = (
   p: Pattern,
   t: Ty,
   st: St,
-  acc: Map<string, string[]>,
-): Map<string, string[]> => {
+  acc: Map<number, string[]>,
+): Map<number, string[]> => {
   const $match = _tuple(p, t);
   if ($match[0]._tag === "PStr" && $match[1]._tag === "TyOneOf") {
     const [{ span: sp }, { members }] = $match as [
@@ -224,7 +206,7 @@ const unionsIn = (
   if ($match[0]._tag === "POr") {
     const [{ alts }] = $match as [Extract<[Pattern, Ty][0], { _tag: "POr" }>, [Pattern, Ty][1]];
     return reduce(
-      _curry(2, (found: Map<string, string[]>, alt: Pattern) => unionsIn(ctx, alt, t, st, found)),
+      _curry(2, (found: Map<number, string[]>, alt: Pattern) => unionsIn(ctx, alt, t, st, found)),
       acc,
       alts,
     );
@@ -247,7 +229,7 @@ const unionsIn = (
       Extract<[Pattern, Ty][1], { _tag: "TyCon" }>,
     ];
     return reduce(
-      _curry(2, (found: Map<string, string[]>, el: Pattern) => unionsIn(ctx, el, elem, st, found)),
+      _curry(2, (found: Map<number, string[]>, el: Pattern) => unionsIn(ctx, el, elem, st, found)),
       acc,
       elems,
     );
@@ -258,7 +240,7 @@ const unionsIn = (
       Extract<[Pattern, Ty][1], { _tag: "TyRecord" }>,
     ];
     return reduce(
-      _curry(2, (found: Map<string, string[]>, f: PatField) => {
+      _curry(2, (found: Map<number, string[]>, f: PatField) => {
         const $match$ = lookupField(row, f.label);
         if ($match$._tag === "Some") {
           const {
@@ -289,8 +271,8 @@ const unionsInAll = (
   pats: Pattern[],
   types: Ty[],
   st: St,
-  acc: Map<string, string[]>,
-): Map<string, string[]> => {
+  acc: Map<number, string[]>,
+): Map<number, string[]> => {
   const $match = _tuple(pats, types);
   if ($match[0].length >= 1 && $match[1].length >= 1) {
     const [[p, ...ps], [t, ...ts]] = $match;
@@ -315,13 +297,13 @@ const gapOf = (
   reg: Registry,
   st: St,
 ): Option<string> => {
-  const noUnions: Map<string, string[]> = new Map<string, string[]>();
-  const unions: Map<string, string[]> = _Option_match(
+  const noUnions: Map<number, string[]> = new Map<number, string[]>();
+  const unions: Map<number, string[]> = _Option_match(
     typeAt(exprSpan(scrutinee), st),
     () => noUnions,
     (t) =>
       reduce(
-        _curry(2, (found: Map<string, string[]>, a: MatchArm) =>
+        _curry(2, (found: Map<number, string[]>, a: MatchArm) =>
           unionsIn(ctx, a.pattern, t, st, found),
         ),
         noUnions,

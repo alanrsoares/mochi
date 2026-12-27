@@ -3,7 +3,8 @@
 - **Status:** Accepted (2026-12-18; stage 2 and 3 as in *Implementation*)
 - **Date:** 2026-10-07
 - **Source:** issue #163 (item 3), `scripts/bench-persistent-map.ts`
-- **Amended by:** [ADR 0254](0254-a-fold-writes-to-its-own-map-in-place.md) (a large fold result is native and keeps its trie)
+- **Amended by:** [ADR 0254](0254-a-fold-writes-to-its-own-map-in-place.md) (a large fold result is native and keeps its trie),
+  [ADR 0329](0329-the-compiler-has-small-persistent-maps.md) (a value that is read often has a native index)
 - **Extends:** ADR 0150, ADR 0152 (native `Map`/`Set`, structural keys). No change to `==`, `compare`, `show` or the surface.
 
 ## Context

@@ -19,32 +19,12 @@ import {
   _Array_append,
   _Array_get,
   _Array_prepend,
-  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_keys,
   _Map_set,
-  _PMap,
-  _P_MIN,
   _Set_size,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
   _tuple,
   concat,
   filter,
@@ -182,7 +162,7 @@ const agreedType = (uses: Ty[], st: St): Option<Ty> => {
  * the FINAL state, like `zonkRecorded` — a use recorded mid-inference is still
  * full of unsolved vars.
  */
-const resolveLetParamsFrom = (keys: string[], st: St): TypeAt[] => {
+const resolveLetParamsFrom = (keys: number[], st: St): TypeAt[] => {
   const $match = keys;
   if ($match.length === 0) {
     return [] as TypeAt[];

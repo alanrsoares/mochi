@@ -35,13 +35,14 @@ export type GCtx = {
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
+  nativeKeys: Option<(a: Expr) => Option<string>>;
   fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   rawNames: Map<string, string>;
   rawArity: Map<string, number>;
   arity: Map<string, number>;
-  bareFns: Set<string>;
-  bareCallees: Set<string>;
+  bareFns: Set<number>;
+  bareCallees: Set<number>;
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;
@@ -53,7 +54,7 @@ export type GCtx = {
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { None, _Map_has, _Set_has, _curry, _keyOf } from "@mochi-lang/compiler/runtime";
+import { None, _Map_has, _Set_has, _curry } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Hooks from "./gen-opts";

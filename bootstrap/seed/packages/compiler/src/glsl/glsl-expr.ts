@@ -24,7 +24,7 @@ export type GlslModule = {
   tops: Map<string, Stmt>;
   named: Map<string, string>;
   quals: Map<string, string>;
-  types: Map<string, Ty>;
+  types: Map<number, Ty>;
 };
 /**
  * Where the walk is. `hint` is a name for the next local variable, and `loopVars` the
@@ -60,7 +60,6 @@ import {
   _Array_range,
   _Array_some,
   _Array_take,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
@@ -74,8 +73,6 @@ import {
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
-  _PMap,
-  _P_MIN,
   _Set_fromArray,
   _Set_has,
   _Str_join,
@@ -83,26 +80,8 @@ import {
   _Str_split,
   _Str_toUpper,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
   _push,
   _pushAll,
-  _setAdd,
   _tuple,
   concat,
   eq,
@@ -554,7 +533,7 @@ const staticKey: (v: GlslValue) => string = (v: GlslValue) => {
 const fnKey: (fn: GlslClosure) => string = (fn: GlslClosure) => {
   const types: string[] = map(showType, _Map_values(fn.tv));
   const rows: string[] = map((row: Row) => showType(Types.TyRecord(row)), _Map_values(fn.rv));
-  return `${fn.path}:${spanKey(fn.span)}<${_Str_join(",", concat(types, rows))}>`;
+  return `${fn.path}:${show(spanKey(fn.span))}<${_Str_join(",", concat(types, rows))}>`;
 };
 const callKey = (fn: GlslClosure, args: GlslArg[], inner: GlslCtx): string => {
   const statics: string[] = map((a: GlslArg) => (isStatic(a.v) ? staticKey(a.v) : "_"), args);

@@ -25,8 +25,6 @@ import {
   _Option_map,
   _Option_match,
   _curry,
-  _keyOf,
-  eq,
   filter,
   map,
   show,

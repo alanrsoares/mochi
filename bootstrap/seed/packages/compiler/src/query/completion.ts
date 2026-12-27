@@ -23,7 +23,6 @@ import {
   _Option_mapOr,
   _Option_unwrapOr,
   _curry,
-  _keyOf,
   _tuple,
   filter,
   identity,

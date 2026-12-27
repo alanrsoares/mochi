@@ -45,8 +45,10 @@ import {
   CfAt,
   CfChar,
   CfHas,
+  CfBool,
   CfHelper,
   CfInfix,
+  CfNew,
   CfNot,
   CfPlain,
   CfRecord,
@@ -233,11 +235,14 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
       | CfChar(method, absent, index, text) => let i = ctx->genExpr(index) in
         let s = ctx->genMember(text) in
           "(${ctx->genInBounds(i, s)} ? ${s}.${method}(${i}) : ${absent})"
+      | CfBool(cond) => ctx->genExpr(cond)
+          ++ (Option.isSome(ctx->baseType(cond)) ? " as boolean" : "")
       | CfHas(index, xs) => ctx->genInBounds(
           ctx->genExpr(index),
           ctx->genMember(xs)
         )
       | CfAt(index, xs) => "${ctx->genMember(xs)}[${ctx->genExpr(index)}]"
+      | CfNew(name, xs) => "new ${name}(${ctx->genExpr(xs)})"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
           | Some(split) => split

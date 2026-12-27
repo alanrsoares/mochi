@@ -27,9 +27,12 @@ import {
   _Result_match,
   _Set_add,
   _Set_delete,
+  _Set_diff,
   _Set_fromArray,
   _Set_has,
+  _Set_intersect,
   _Set_size,
+  _Set_union,
   _Task_all,
   _Task_delay,
   _Task_of,
@@ -563,6 +566,9 @@ type MapOp = {
   readonly v: number;
 };
 
+// Around both limits of ADR 0159, and a small one.
+const size = fc.constantFrom(30, 250, 262, 505, 520);
+
 test("a persistent Map agrees with the copy-on-write Map over branching histories", () => {
   const op = fc.record({
     from: fc.nat(),
@@ -571,9 +577,9 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     v: fc.integer({ min: 0, max: 3 }),
   });
   fc.assert(
-    fc.property(fc.array(op, { maxLength: 40 }), fc.boolean(), (ops: MapOp[], built) => {
-      const mine: AnyMap[] = [built ? _built(bigMap(520)) : bigMap(520)];
-      const refs: AnyMap[] = [bigMap(520)];
+    fc.property(fc.array(op, { maxLength: 40 }), fc.boolean(), size, (ops: MapOp[], built, n) => {
+      const mine: AnyMap[] = [built ? _built(bigMap(n)) : bigMap(n)];
+      const refs: AnyMap[] = [bigMap(n)];
       for (const o of ops) {
         const i = o.from % mine.length;
         const [m, r] = [mine[i]!, refs[i]!];
@@ -593,6 +599,134 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     }),
     { numRuns: 200 },
   );
+});
+
+// ADR 0330: with 64 keys, the next object key makes an index of the object keys.
+test("a collection that is built from an array compares object keys with eq", () => {
+  const key = fc.oneof(
+    fc.record({ a: fc.nat(60), b: fc.nat(1) }),
+    fc.tuple(fc.nat(60)),
+    fc.nat(60),
+    fc.nat(60).map((n) => new Set([n])),
+    fc.constantFrom<unknown>(NaN, -0, null, undefined, "a"),
+  );
+  const keys = fc.array(key, { minLength: 0, maxLength: 200, size: "max" });
+  const ref = (xs: readonly unknown[]): AnyMap =>
+    xs.reduce((m: AnyMap, k, i) => refSet(m, k, i), new Map());
+  const has = (xs: readonly unknown[], k: unknown) =>
+    xs.some((x) => ref([x]).has(refKey(ref([x]), k)));
+  fc.assert(
+    fc.property(keys, keys, (xs, ys) => {
+      const [rx, ry] = [ref(xs), ref(ys)];
+      const [ex, ey] = [[...rx.keys()], [...ry.keys()]];
+      const m = _Map_fromEntries(xs.map((k, i): [unknown, unknown] => [k, i]));
+      const [sx, sy]: AnySet[] = [_Set_fromArray(xs), _Set_fromArray(ys)];
+      expect([...m]).toEqual([...rx]);
+      expect([...sx!]).toEqual(ex);
+      expect([..._Set_union(sx!, sy!)]).toEqual([...ref([...xs, ...ys]).keys()]);
+      expect([..._Set_diff(sx!, sy!)]).toEqual(ex.filter((k) => !has(ey, k)));
+      expect([..._Set_intersect(sx!, sy!)]).toEqual(ex.filter((k) => has(ey, k)));
+      for (const k of ys.slice(0, 20)) expect(_Set_has(k, sx!)).toBe(has(ex, k));
+    }),
+    { numRuns: 60 },
+  );
+});
+
+test("many record keys do not make a build or a read quadratic", () => {
+  // `eq` reads `x` of both records, and a hash reads it one time.
+  let reads = 0;
+  const point = (n: number) => ({
+    get x() {
+      reads++;
+      return n;
+    },
+  });
+  const plain = Array.from({ length: 2000 }, (_, i) => ({ x: i }));
+  const s = _Set_fromArray(plain);
+  const m = _Map_fromEntries(plain.map((k): [unknown, unknown] => [k, 1]));
+  for (const c of [s, m, _Set_diff(s, new Set()), _Set_union(s, new Set())])
+    expect("_pKeys" in c).toBe(true);
+  expect(_Set_has({ x: 1999 }, s)).toBe(true);
+  expect(_Set_has({ x: 2000 }, s)).toBe(false);
+  // A getter has no hash, and still equals a record that has one.
+  expect(_Set_has(point(3), s)).toBe(true);
+  expect(reads).toBeGreaterThan(0);
+  expect(_Set_add({ x: 3 }, s)).toBe(s);
+  // Host code sees all of it.
+  expect(structuredClone(s).size).toBe(2000);
+  expect(structuredClone(m).size).toBe(2000);
+});
+
+test("an index sees the writes of host code", () => {
+  const points = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => ({ x: from + i }));
+  const s: AnySet = _Set_fromArray(points(0, 200));
+  const has = (x: number) => _Set_has({ x }, s);
+  for (let i = 0; i < 20; i++) expect([has(3), has(500)]).toEqual([true, false]);
+  s.add({ x: 500 });
+  expect([has(3), has(500)]).toEqual([true, true]);
+  expect(_Set_add({ x: 500 }, s).size).toBe(201);
+  // The same number of keys, but other objects.
+  s.clear();
+  for (const p of points(0, 201)) s.add(p);
+  expect([has(3), has(200)]).toEqual([true, true]);
+});
+
+test("an index can be read after a deep freeze", () => {
+  const s: AnySet = _Set_fromArray(Array.from({ length: 66 }, (_, x) => ({ x })));
+  Object.freeze((s as unknown as { _pKeys: object })._pKeys);
+  Object.freeze(s);
+  for (let i = 0; i < 20; i++) expect(_Set_has({ x: 65 }, s)).toBe(true);
+});
+
+test("a build with different kinds of keys makes its index once", () => {
+  // `Object.keys` is one step of a hash.
+  const keys = Object.keys;
+  let hashes = 0;
+  Object.keys = (o: object) => {
+    hashes++;
+    return keys(o);
+  };
+  try {
+    const s = _Set_fromArray(Array.from({ length: 2000 }, (_, i) => (i % 2 ? i : { x: i })));
+    expect(s.size).toBe(2000);
+  } finally {
+    Object.keys = keys;
+  }
+  expect(hashes).toBeLessThan(20_000);
+});
+
+test("a frozen persistent collection can be read", () => {
+  const base: AnyMap = bigMap(600);
+  const m = Object.freeze(_Map_set<unknown, unknown>("a", 1, base));
+  for (let i = 0; i < 700; i++) expect(_Map_get("a", m)).toEqual(Some(1));
+  expect([...m.keys()]).toHaveLength(601);
+});
+
+// ADR 0329: after as many reads as entries, a native index answers the reads.
+test("a persistent collection reads the same before and after it has its index", () => {
+  const f = () => 1;
+  const odd = [NaN, -0, "a", null, undefined, true, f, { a: 1 }, [2], new Set([3])];
+  let m: AnyMap = bigMap(512);
+  let s: AnySet = new Set(m.keys());
+  for (const [i, k] of odd.entries()) {
+    m = _Map_set(k, i, m);
+    s = _Set_add(k, s);
+  }
+  const keys = [...odd, 0, 5, 511, 512, "b", false, { a: 2 }, [3], new Set([4]), () => 1];
+  const reads = () => keys.map((k) => [_Map_get(k, m), _Set_has(k, s)]);
+  const first = reads();
+  const index = (c: object) => (c as { m?: unknown }).m;
+  expect(index(m)).toBeUndefined();
+  for (let i = 0; i < 600; i++) reads();
+  expect(index(m)).toBeInstanceOf(Map);
+  expect(index(s)).toBeInstanceOf(Map);
+  expect(reads()).toEqual(first);
+  expect(first.filter(([, has]) => has)).toHaveLength(odd.length + 3);
+  // A new version does not use the index of the old one.
+  const next = _Map_set("b", 7, _Map_delete("a", m));
+  expect([_Map_get("a", next), _Map_get("b", next)]).toEqual([None, Some(7)]);
+  expect(_Map_get("b", m)).toEqual(None);
 });
 
 test("Map.get and Map.getOr tell a stored undefined from a missing key", () => {

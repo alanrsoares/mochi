@@ -93,6 +93,7 @@ export type GenOpts = {
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
   recordOperand: Option<Ast.Expr -> Option<[EqField]>>,
+  nativeKeys: Option<Ast.Expr -> Option<string>>,
   fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   docs: bool
@@ -120,6 +121,7 @@ export let jsGenOpts : GenOpts = {
   preserveJsx: false,
   primOperand: None,
   recordOperand: None,
+  nativeKeys: None,
   fnResult: None,
   moduleExt: ".js",
   docs: true
@@ -204,6 +206,31 @@ export let recordOperandAt = (prim, types) =>
           ? None
           : Map.get(key, records) |> Option.flatMap(t => eqFields(prim, t)))
 
+/// The native collection that an array of this type fills without `==`: a `Set` of
+/// strings, numbers and bools, or a `Map` with such keys.
+let nativeKeysOf = t => switch t {
+  | TyCon("Array", [TyCon("tuple", [k, _])]) when isPrimTy(k) => Some("Map")
+  | TyCon("Array", [k]) when isPrimTy(k) => Some("Set")
+  | _ => None
+}
+
+/// The `nativeKeys` hook (ADR 0330): `nativeKeysOf` the node at this expression's
+/// span. Every type at the span must agree, as in `primOperandAt`.
+let nativeKeysAt = types =>
+  let fills = typeAtTable(
+    types |> Array.filter(r => Option.isSome(nativeKeysOf(r.ty)))
+  ) in
+  let others = types
+    |> Array.filter(r => !Option.isSome(nativeKeysOf(r.ty)))
+    |> Array.map(r => spanKey(r.span))
+    |> Array.filter(key => Map.has(key, fills))
+    |> Set.fromArray in
+    Some(e =>
+      let key = spanKey(exprSpan(e)) in
+        Set.has(key, others)
+          ? None
+          : Map.get(key, fills) |> Option.flatMap(nativeKeysOf))
+
 /// The `fnResult` hook (ADR 0200): does inference type the lambda at this
 /// span as a function whose result is a function? Such a lambda with one JS
 /// parameter is wrapped in `_curry(1, …)`, so a call with more arguments
@@ -225,5 +252,6 @@ export let typedJsGenOpts = types =>
     ...jsGenOpts,
     primOperand: primOperandAt(isPrimTy, types),
     recordOperand: recordOperandAt(isPrimTy, types),
+    nativeKeys: nativeKeysAt(types),
     fnResult: fnResultAt(types)
   }

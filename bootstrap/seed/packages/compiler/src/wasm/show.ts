@@ -8,17 +8,13 @@ import type { WasmBnd } from "./boundary";
 import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_contains,
   _Array_dedupe,
-  _Array_dedupeBy,
   _Array_every,
   _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_some,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
@@ -27,8 +23,6 @@ import {
   _Option_isNone,
   _Option_mapOr,
   _Option_unwrapOr,
-  _PSet,
-  _P_MIN,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -37,26 +31,7 @@ import {
   _Str_join,
   _Str_toNumber,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
-  _setAdd,
   _tuple,
-  add,
   concat,
   eq,
   length,
@@ -111,7 +86,7 @@ import {
 import { hostCall, keyConst, fnCall, eachIndex } from "./boundary";
 const showRoots: <A>(
   e: Expr,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   all: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
@@ -124,7 +99,7 @@ const showRoots: <A>(
   3,
   <A>(
     e: Expr,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     all: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
@@ -216,11 +191,11 @@ const showable: <A>(
 );
 const spreadsIn: <A>(
   e: Expr,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   all: { bases: Map<string, number> } & A,
 ) => [number, number][] = _curry(
   3,
-  <A>(e: Expr, tys: Map<string, Ty>, all: { bases: Map<string, number> } & A) => {
+  <A>(e: Expr, tys: Map<number, Ty>, all: { bases: Map<string, number> } & A) => {
     const idxOf: (a: SpanAt) => number[] = (sp: SpanAt) =>
       _Option_mapOr(
         [] as number[],
@@ -264,15 +239,15 @@ const spreadsIn: <A>(
  * The base and the result of each spread in the program that adds fields (ADR 0292).
  */
 export const growths: <A, B>(
-  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
   tys: { bases: Map<string, number> } & B,
 ) => [number, number][] = _curry(
   2,
   <A, B>(
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
     tys: { bases: Map<string, number> } & B,
   ) =>
-    _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & A) => {
+    _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
       const $match = it.stmt;
       switch ($match._tag) {
         case "SLet": {
@@ -777,7 +752,7 @@ const showItems = (b: WasmBnd, open: string, item: number[], close: string): num
  * and each that one reaches (ADR 0226).
  */
 export const showTypes: <A, B>(
-  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
@@ -789,7 +764,7 @@ export const showTypes: <A, B>(
 ) => number[] = _curry(
   2,
   <A, B>(
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
     tys: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
@@ -803,7 +778,7 @@ export const showTypes: <A, B>(
       _Array_flatMap(
         (i: number) => eqReach(tys, i),
         _Array_dedupe(
-          _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & A) => {
+          _Array_flatMap((it: { stmt: Stmt; tys: Map<number, Ty> } & A) => {
             const $match = it.stmt;
             switch ($match._tag) {
               case "SLet": {

@@ -19,7 +19,6 @@ import {
   _Str_slice,
   _Str_startsWith,
   _curry,
-  _keyOf,
   _tuple,
   eq,
   length,

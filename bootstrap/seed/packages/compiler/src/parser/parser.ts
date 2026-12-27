@@ -12,7 +12,6 @@ import {
   Err,
   None,
   Ok,
-  Some,
   _Array_append,
   _Array_concat,
   _Array_get,
@@ -20,7 +19,6 @@ import {
   _Str_fromCode,
   _curry,
   _done,
-  _keyOf,
   _recur,
   length,
 } from "@mochi-lang/compiler/runtime";

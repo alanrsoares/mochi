@@ -34,19 +34,21 @@ export type CallForm =
     }
   | { _tag: "CfChar"; _0: string; _1: string; _2: Expr; _3: Expr }
   | { _tag: "CfHas"; _0: Expr; _1: Expr }
+  | { _tag: "CfBool"; _0: Expr }
   | { _tag: "CfAt"; _0: Expr; _1: Expr }
+  | { _tag: "CfNew"; _0: string; _1: Expr }
   | { _tag: "CfHelper"; _0: string; _1: string }
   | { _tag: "CfPlain" };
 /**
  * A local function in scope: the span of its lambda, and its JS arity.
  */
-export type LocalFn = { key: string; arity: number };
+export type LocalFn = { key: number; arity: number };
 /**
  * What a walk over the local functions finds (ADR 0300), by span. `bound`: the
  * lambdas that a `let … in` binds. `curried`: the lambdas that a caller can give
  * some of the arguments. `calls`: the callees of the pipes that are complete calls.
  */
-export type LocalUses = { bound: Set<string>; curried: Set<string>; calls: Set<string> };
+export type LocalUses = { bound: Set<number>; curried: Set<number>; calls: Set<number> };
 /**
  * How a pipe prints.
  */
@@ -125,9 +127,6 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
-  _PMap,
-  _PSet,
-  _P_MIN,
   _Set_add,
   _Set_diff,
   _Set_fromArray,
@@ -138,27 +137,7 @@ import {
   _Str_slice,
   _Str_startsWith,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _pBits,
-  _pDel,
-  _pDrop,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
-  _setAdd,
   _tuple,
-  add,
   eq,
   filter,
   length,
@@ -394,8 +373,13 @@ export const CfHas = _curry(2, (_0, _1) => ({ _tag: "CfHas", _0, _1 })) as (
   _0: Expr,
   _1: Expr,
 ) => CallForm;
+export const CfBool = (_0: Expr): CallForm => ({ _tag: "CfBool", _0 });
 export const CfAt = _curry(2, (_0, _1) => ({ _tag: "CfAt", _0, _1 })) as (
   _0: Expr,
+  _1: Expr,
+) => CallForm;
+export const CfNew = _curry(2, (_0, _1) => ({ _tag: "CfNew", _0, _1 })) as (
+  _0: string,
   _1: Expr,
 ) => CallForm;
 export const CfHelper = _curry(2, (_0, _1) => ({ _tag: "CfHelper", _0, _1 })) as (
@@ -535,6 +519,10 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
       ];
       return CfHas(i, xs);
     }
+    if ($match[0]._tag === "ERef" && $match[0].name === "@bool" && $match[1].length === 1) {
+      const [, [c]] = $match as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]];
+      return CfBool(c);
+    }
     if ($match[0]._tag === "ERef" && $match[0].name === "@at" && $match[1].length === 2) {
       const [, [i, xs]] = $match as [
         Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
@@ -618,7 +606,7 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         }
       }
     }
-    return _Option_unwrapOr(helper, walkForm(ctx, fn, args));
+    return _Option_unwrapOr(helper, nativeForm(ctx, fn, args));
   }
 };
 export const callForm: _Curry<
@@ -669,11 +657,13 @@ const takesTwo = (params: LamParam[], body: Expr): boolean => {
   return length(cparams) === 2 && length(fills) === 0;
 };
 /**
+ * A call of a prelude helper that JavaScript has a form for. `Set.fromArray` and
+ * `Map.fromEntries` need no helper for keys that JavaScript compares itself.
  * `Array.reduce` and `Array.mapIndexed` of a lambda with two parameters, as the
  * native method. The helper calls `f(acc)(x)`, so it needs `_curry`, and the native
  * method does not. TypeScript output calls the helper (ADR 0287).
  */
-const walkForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
+const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
   const $match = args;
   if ($match.length >= 1 && $match[0]._tag === "ELambda") {
     const [{ params: ps, body, span: sp }, ...rest] = $match as [
@@ -705,6 +695,21 @@ const walkForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
         return Some(
           CfWalk("map", ps, body, sp, [] as Expr[], xs, None as Option<[string, string]>),
         ) as Option<CallForm>;
+      }
+    }
+    return None as Option<CallForm>;
+  }
+  if ($match.length === 1) {
+    const [xs] = $match;
+    const $match$ = ownHelper(ctx, fn);
+    if ($match$._tag === "Some" && $match$.value === "_Set_fromArray") {
+      if (eq(hook1(ctx.nativeKeys, xs), Some("Set") as Option<string>)) {
+        return Some(CfNew("Set", xs)) as Option<CallForm>;
+      }
+    }
+    if ($match$._tag === "Some" && $match$.value === "_Map_fromEntries") {
+      if (eq(hook1(ctx.nativeKeys, xs), Some("Map") as Option<string>)) {
+        return Some(CfNew("Map", xs)) as Option<CallForm>;
       }
     }
     return None as Option<CallForm>;
@@ -848,7 +853,7 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
         _curry(
           2,
           (
-            s: Set<string>,
+            s: Set<number>,
             g: {
               fn: { sp: SpanAt; params: LamParam[]; body: Expr };
               name: string;
@@ -940,7 +945,7 @@ const localUses = (scope: Map<string, LocalFn>, e: Expr, acc: LocalUses): LocalU
  * arguments, and the callees of the pipes that are such calls (ADR 0300). A span
  * that two lambdas share is in `curried` when one of them needs the wrapper.
  */
-export const bareLocals: (stmts: Stmt[]) => [Set<string>, Set<string>] = (stmts: Stmt[]) => {
+export const bareLocals: (stmts: Stmt[]) => [Set<number>, Set<number>] = (stmts: Stmt[]) => {
   const uses: LocalUses = usesIn(
     new Map<string, LocalFn>(),
     _Array_flatMap((s: Stmt) => {
@@ -959,11 +964,11 @@ export const bareLocals: (stmts: Stmt[]) => [Set<string>, Set<string>] = (stmts:
         }
       }
     }, stmts),
-    { bound: new Set<string>(), curried: new Set<string>(), calls: new Set<string>() },
+    { bound: new Set<number>(), curried: new Set<number>(), calls: new Set<number>() },
   );
   return _tuple(_Set_diff(uses.bound, uses.curried), uses.calls);
 };
-const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
+const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<number> => {
   const hosts: Map<string, number[]> = _Map_fromEntries(
     filter(
       ([, arities]: [string, number[]]) => someOf((n: number) => n > 0, arities),
@@ -980,10 +985,10 @@ const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
     ),
   );
   return _Map_size(hosts) === 0
-    ? new Set<string>()
+    ? new Set<number>()
     : reduce(
-        _curry(2, (acc: Set<string>, e: Expr) => lambdasTo(hosts, e, acc)),
-        new Set<string>(),
+        _curry(2, (acc: Set<number>, e: Expr) => lambdasTo(hosts, e, acc)),
+        new Set<number>(),
         stmtExprs(stmts),
       );
 };
@@ -992,27 +997,27 @@ const hostLambdas$ = (stmts: Stmt[], locals: Set<string>): Set<string> => {
  * arguments, so it needs no `_curry` (ADR 0305). `locals`: names that a local binding
  * can take from an extern.
  */
-export const hostLambdas: _Curry<[stmts: Stmt[], locals: Set<string>], Set<string>> = _curry(
+export const hostLambdas: _Curry<[stmts: Stmt[], locals: Set<string>], Set<number>> = _curry(
   2,
   hostLambdas$,
 );
-const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<string>): Set<string> => {
-  const found: string[] = ((_v) =>
+const lambdasTo = (hosts: Map<string, number[]>, e: Expr, acc: Set<number>): Set<number> => {
+  const found: number[] = ((_v) =>
     _v._tag === "EPipe" && (({ left, right, fast, span: sp }) => fast || hasPipeHole(right))(_v)
       ? (({ left, right, fast, span: sp }) =>
           hostArgSpans(hosts, pipeAsCall(left, right, fast, sp)))(_v)
       : hostArgSpans(hosts, e))(e);
   return reduce(
-    _curry(2, (a: Set<string>, c: Expr) => lambdasTo(hosts, c, a)),
+    _curry(2, (a: Set<number>, c: Expr) => lambdasTo(hosts, c, a)),
     reduce(
-      _curry(2, (a: Set<string>, key: string) => _Set_add(key, a)),
+      _curry(2, (a: Set<number>, key: number) => _Set_add(key, a)),
       acc,
       found,
     ),
     children(e),
   );
 };
-const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
+const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): number[] => {
   const $match = e;
   if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.origin._tag === "None") {
     const {
@@ -1023,10 +1028,10 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
       origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
     };
     return _Option_mapOr(
-      [] as string[],
+      [] as number[],
       (arities: number[]) =>
         _Array_flatMap(
-          (x: string[]) => x,
+          (x: number[]) => x,
           _Array_mapIndexed(
             _curry(2, (arg: Expr, i: number) => {
               const $match$ = _tuple(arg, _Array_get(i, arities));
@@ -1039,7 +1044,7 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
                   return [spanKey(sp)];
                 }
               }
-              return [] as string[];
+              return [] as number[];
             }),
             args,
           ),
@@ -1047,7 +1052,7 @@ const hostArgSpans = (hosts: Map<string, number[]>, e: Expr): string[] => {
       _Map_get(name, hosts),
     );
   }
-  return [] as string[];
+  return [] as number[];
 };
 export const PfCall = (_0: Expr): PipeForm => ({ _tag: "PfCall", _0 });
 export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
@@ -1079,7 +1084,7 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
       case "ECall": {
         const { fn, args, origin } = $match;
         const all: Expr[] = _Array_append(left, args);
-        return _Option_isSome(walkForm(ctx, fn, all))
+        return _Option_isSome(nativeForm(ctx, fn, all))
           ? PfCall(Ast.ECall(fn, all, origin, sp))
           : ctx.flattenPipe ||
               (origin._tag === "None" &&
@@ -1088,7 +1093,9 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
             : (PfApply as PipeForm);
       }
       default: {
-        return PfApply as PipeForm;
+        return _Option_isSome(nativeForm(ctx, right, [left]))
+          ? PfCall(Ast.ECall(right, [left], None as Option<string>, sp))
+          : (PfApply as PipeForm);
       }
     }
   }

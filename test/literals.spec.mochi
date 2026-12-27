@@ -84,12 +84,27 @@ testEach("a literal arm lowers to an equality test", [
   {
     label: "true",
     src: "let f = b => switch b { | true => 1 | false => 0 }",
-    want: "if ($match === true) {  return 1; }"
+    want: "b ? 1 : 0"
   },
   {
     label: "false",
-    src: "let f = b => switch b { | true => 1 | false => 0 }",
-    want: "if ($match === false) {  return 0; }"
+    src: "let f = b => switch b { | false => 0 | true => 1 }",
+    want: "b ? 1 : 0"
+  },
+  {
+    label: "false and a wildcard",
+    src: "let f = b => switch b { | false => 0 | _ => 1 }",
+    want: "b ? 1 : 0"
+  },
+  {
+    label: "true with a guard",
+    src: "let f = (b, n) => switch b { | true when n > 1 => 1 | _ => 0 }",
+    want: "if ($match === true) {"
+  },
+  {
+    label: "true in a loop",
+    src: "let f = n => loop (i = 0) { switch i >= n { | true => i | false => recur(i + 1) } }",
+    want: "if ((i >= n)) { return i; } else { i = (i + 1); continue; }"
   }
 ], c => has(c.want, js(c.src)))
 

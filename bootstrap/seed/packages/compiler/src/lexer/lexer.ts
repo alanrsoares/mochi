@@ -99,8 +99,6 @@ import {
   _Str_split,
   _Str_toNumber,
   _curry,
-  _keyOf,
-  _setAdd,
   eq,
   length,
   lt,

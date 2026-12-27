@@ -53,6 +53,7 @@ export type GenOpts = {
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
+  nativeKeys: Option<(a: Expr) => Option<string>>;
   fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   docs: boolean;
@@ -74,10 +75,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _curry,
-  _keyOf,
-  _setAdd,
   _tuple,
-  eq,
   filter,
   length,
   map,
@@ -120,6 +118,7 @@ export const jsGenOpts: GenOpts = {
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
   recordOperand: None as Option<(a: Expr) => Option<EqField[]>>,
+  nativeKeys: None as Option<(a: Expr) => Option<string>>,
   fnResult: None as Option<(a: SpanAt) => boolean>,
   moduleExt: ".js",
   docs: true,
@@ -128,7 +127,7 @@ export const jsGenOpts: GenOpts = {
  * Later records win when two nodes share a span — `zonkRecorded` already put
  * them in source order, and `Map.fromEntries` keeps the last value per key.
  */
-export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<string, A> = <A, B>(
+export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<number, A> = <A, B>(
   types: ({ span: SpanAt; ty: A } & B)[],
 ) =>
   _Map_fromEntries(map((r: { span: SpanAt; ty: A } & B) => _tuple(spanKey(r.span), r.ty), types));
@@ -194,10 +193,10 @@ export const primOperandAt: <A, B>(
           filter((r: { ty: A; span: SpanAt } & B) => p(r.ty), types),
         ),
       );
-    const prims: Set<string> = keysWhere(prim);
-    const others: Set<string> = keysWhere((t: A) => !prim(t));
+    const prims: Set<number> = keysWhere(prim);
+    const others: Set<number> = keysWhere((t: A) => !prim(t));
     return Some((e: Expr) => {
-      const key: string = spanKey(exprSpan(e));
+      const key: number = spanKey(exprSpan(e));
       return _Set_has(key, prims) && !_Set_has(key, others);
     }) as Option<(a: Expr) => boolean>;
   },
@@ -268,10 +267,10 @@ export const recordOperandAt: <B>(
   2,
   <B>(prim: (a: Ty) => boolean, types: ({ ty: Ty; span: SpanAt } & B)[]) => {
     const isRecord: (a: Ty) => boolean = (t: Ty) => _Option_isSome(eqFields$(prim, t));
-    const records: Map<string, Ty> = typeAtTable(
+    const records: Map<number, Ty> = typeAtTable(
       filter((r: { ty: Ty; span: SpanAt } & B) => isRecord(r.ty), types),
     );
-    const others: Set<string> = _Set_fromArray(
+    const others: Set<number> = _Set_fromArray(
       map(
         (r: { span: SpanAt; ty: Ty } & B) => spanKey(r.span),
         filter(
@@ -282,13 +281,76 @@ export const recordOperandAt: <B>(
       ),
     );
     return Some((e: Expr) => {
-      const key: string = spanKey(exprSpan(e));
+      const key: number = spanKey(exprSpan(e));
       return _Set_has(key, others)
         ? None
         : _Option_flatMap((t: Ty) => eqFields$(prim, t), _Map_get(key, records));
     }) as Option<(a: Expr) => Option<EqField[]>>;
   },
 );
+/**
+ * The native collection that an array of this type fills without `==`: a `Set` of
+ * strings, numbers and bools, or a `Map` with such keys.
+ */
+const nativeKeysOf: (t: Ty) => Option<string> = (t: Ty) => {
+  const $match = t;
+  if (
+    $match._tag === "TyCon" &&
+    $match.name === "Array" &&
+    $match.args.length === 1 &&
+    $match.args[0]._tag === "TyCon" &&
+    $match.args[0].name === "tuple" &&
+    $match.args[0].args.length === 2
+  ) {
+    const {
+      args: [
+        {
+          args: [k],
+        },
+      ],
+    } = $match as Extract<Ty, { _tag: "TyCon" }> & {
+      args: [Extract<Extract<Ty, { _tag: "TyCon" }>["args"][number], { _tag: "TyCon" }>];
+    };
+    if (isPrimTy(k)) {
+      return Some("Map") as Option<string>;
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array" && $match.args.length === 1) {
+    const {
+      args: [k],
+    } = $match as Extract<Ty, { _tag: "TyCon" }>;
+    if (isPrimTy(k)) {
+      return Some("Set") as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
+/**
+ * The `nativeKeys` hook (ADR 0330): `nativeKeysOf` the node at this expression's
+ * span. Every type at the span must agree, as in `primOperandAt`.
+ */
+const nativeKeysAt: <A>(
+  types: ({ ty: Ty; span: SpanAt } & A)[],
+) => Option<(a: Expr) => Option<string>> = <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => {
+  const fills: Map<number, Ty> = typeAtTable(
+    filter((r: { ty: Ty; span: SpanAt } & A) => _Option_isSome(nativeKeysOf(r.ty)), types),
+  );
+  const others: Set<number> = _Set_fromArray(
+    filter(
+      (key: number) => _Map_has(key, fills),
+      map(
+        (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
+        filter((r: { ty: Ty; span: SpanAt } & A) => !_Option_isSome(nativeKeysOf(r.ty)), types),
+      ),
+    ),
+  );
+  return Some((e: Expr) => {
+    const key: number = spanKey(exprSpan(e));
+    return _Set_has(key, others)
+      ? (None as Option<string>)
+      : _Option_flatMap(nativeKeysOf, _Map_get(key, fills));
+  }) as Option<(a: Expr) => Option<string>>;
+};
 /**
  * The `fnResult` hook (ADR 0200): does inference type the lambda at this
  * span as a function whose result is a function? Such a lambda with one JS
@@ -300,7 +362,7 @@ const fnResultAt: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Option<(a: Spa
 >(
   types: ({ ty: Ty; span: SpanAt } & A)[],
 ) => {
-  const keys: Set<string> = _Set_fromArray(
+  const keys: Set<number> = _Set_fromArray(
     map(
       (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
       filter((r: { ty: Ty; span: SpanAt } & A) => {
@@ -324,5 +386,6 @@ export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Gen
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
   recordOperand: recordOperandAt(isPrimTy, types),
+  nativeKeys: nativeKeysAt(types),
   fnResult: fnResultAt(types),
 });

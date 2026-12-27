@@ -25,7 +25,6 @@ import {
   _Result_map,
   _Str_join,
   _curry,
-  _keyOf,
   _tuple,
   eq,
   map,

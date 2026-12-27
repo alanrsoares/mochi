@@ -24,7 +24,7 @@ export type WasmFn = {
   params: [string],
   body: Ast.Expr,
   exported: bool,
-  tys: Map<string, Types.Ty>
+  tys: Map<number, Types.Ty>
 }
 
 export type WasmLocal = { slot: number, rep: Code.WasmRep }
@@ -36,7 +36,7 @@ export type WasmGlobal = {
   index: number,
   rep: Code.WasmRep,
   body: Ast.Expr,
-  tys: Map<string, Types.Ty>,
+  tys: Map<number, Types.Ty>,
   sp: Ast.Span
 }
 
@@ -118,7 +118,7 @@ export type WasmCtx = {
   arrows: Map<number, Layout.WasmArrow>,
   arrs: Map<number, Code.WasmArr>,
   paps: Map<string, WasmPap>,
-  tys: Map<string, Types.Ty>,
+  tys: Map<number, Types.Ty>,
   failed: Set<string>,
   strs: Map<string, number>,
   imports: Map<string, number>,

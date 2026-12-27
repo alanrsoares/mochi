@@ -29,14 +29,12 @@ import {
   Some,
   _Array_contains,
   _Array_dedupe,
-  _Array_dedupeBy,
   _Array_drop,
   _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_some,
   _Array_take,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Map_set,
@@ -46,9 +44,6 @@ import {
   _Option_isSome,
   _Option_mapOr,
   _Option_unwrapOr,
-  _PMap,
-  _PSet,
-  _P_MIN,
   _Result_flatMap,
   _Result_map,
   _Result_match,
@@ -60,29 +55,10 @@ import {
   _Str_split,
   _curry,
   _done,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
   _push,
   _pushAll,
   _recur,
-  _setAdd,
   _tuple,
-  add,
   concat,
   eq,
   filter,
@@ -193,7 +169,7 @@ const fnOf: <A, B, C>(
   index: B,
   env: Map<string, Scheme>,
   sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & C>,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   convertible: Set<string>,
   sp: SpanAt,
 ) => Result<
@@ -204,7 +180,7 @@ const fnOf: <A, B, C>(
     params: string[];
     body: A;
     exported: boolean;
-    tys: Map<string, Ty>;
+    tys: Map<number, Ty>;
   },
   HookErr[]
 > = _curry(
@@ -217,7 +193,7 @@ const fnOf: <A, B, C>(
     index: B,
     env: Map<string, Scheme>,
     sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & C>,
-    tys: Map<string, Ty>,
+    tys: Map<number, Ty>,
     convertible: Set<string>,
     sp: SpanAt,
   ) => {
@@ -234,7 +210,7 @@ const fnOf: <A, B, C>(
           params: string[];
           body: A;
           exported: boolean;
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         },
         HookErr[]
       >;
@@ -248,7 +224,7 @@ const fnOf: <A, B, C>(
             params: string[];
             body: A;
             exported: boolean;
-            tys: Map<string, Ty>;
+            tys: Map<number, Ty>;
           },
           HookErr[]
         >;
@@ -272,7 +248,7 @@ const fnOf: <A, B, C>(
                 params: string[];
                 body: A;
                 exported: boolean;
-                tys: Map<string, Ty>;
+                tys: Map<number, Ty>;
               },
               HookErr[]
             >;
@@ -296,7 +272,7 @@ const fnOf: <A, B, C>(
               params: string[];
               body: A;
               exported: boolean;
-              tys: Map<string, Ty>;
+              tys: Map<number, Ty>;
             },
             HookErr[]
           >;
@@ -313,7 +289,7 @@ const fnOf: <A, B, C>(
               params: string[];
               body: A;
               exported: boolean;
-              tys: Map<string, Ty>;
+              tys: Map<number, Ty>;
             },
             HookErr[]
           >;
@@ -331,7 +307,7 @@ const globalOf = (
   exported: boolean,
   env: Map<string, Scheme>,
   bases: Map<string, number>,
-  tys: Map<string, Ty>,
+  tys: Map<number, Ty>,
   convertible: Set<string>,
   sp: SpanAt,
 ): Result<WasmGlobal, HookErr[]> => {
@@ -357,7 +333,7 @@ const globalOf = (
   throw new Error("non-exhaustive match");
 };
 const collectFns: <A, B>(
-  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
   env: Map<string, Scheme>,
   sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & B>,
   bases: Map<string, number>,
@@ -372,7 +348,7 @@ const collectFns: <A, B>(
     params: string[];
     body: Expr;
     exported: boolean;
-    tys: Map<string, Ty>;
+    tys: Map<number, Ty>;
   }[];
   failed: string[];
   errs: HookErr[];
@@ -380,7 +356,7 @@ const collectFns: <A, B>(
 } = _curry(
   7,
   <A, B>(
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[],
     env: Map<string, Scheme>,
     sigFor: (a: Ty, b: number) => Option<{ result: WasmRep; params: WasmRep[] } & B>,
     bases: Map<string, number>,
@@ -398,13 +374,13 @@ const collectFns: <A, B>(
             params: string[];
             body: Expr;
             exported: boolean;
-            tys: Map<string, Ty>;
+            tys: Map<number, Ty>;
           }[];
           failed: string[];
           errs: HookErr[];
           globals: WasmGlobal[];
         },
-        item: { stmt: Stmt; tys: Map<string, Ty> } & A,
+        item: { stmt: Stmt; tys: Map<number, Ty> } & A,
       ) => {
         const $match = item.stmt;
         if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
@@ -490,7 +466,7 @@ const collectFns: <A, B>(
           params: string[];
           body: Expr;
           exported: boolean;
-          tys: Map<string, Ty>;
+          tys: Map<number, Ty>;
         }[],
         globals: [] as WasmGlobal[],
         errs: [] as HookErr[],
@@ -609,7 +585,7 @@ const initParts: <A>(
     fns: Map<string, WasmFn>;
   } & A,
   globals: WasmGlobal[],
-) => Result<WasmGen[], HookErr[]> = _curry(
+) => Result<{ code: number[]; extra: WasmRep[] }[], HookErr[]> = _curry(
   2,
   <A>(
     shared: {
@@ -636,51 +612,91 @@ const initParts: <A>(
     } & A,
     globals: WasmGlobal[],
   ) =>
-    reduce(
-      _curry(2, (acc: Result<WasmGen[], HookErr[]>, g: WasmGlobal) => {
-        const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
-        const fresh: WasmGen = { code: [], rep: RNever as WasmRep, extra: [] };
-        const genIn: (a: WasmRep[]) => Result<WasmGen, HookErr[]> = (extra: WasmRep[]) =>
-          _Result_flatMap(
-            (b: WasmGen) => fitAt(ctx, b, g.rep, exprSpan(g.body)),
-            gen(ctx, g.body, extra),
-          );
-        const parts: WasmGen[] = _Result_match(
-          acc,
-          () => [] as WasmGen[],
-          (ps) => ps,
-        );
-        const last: Option<WasmGen> = _Array_get(length(parts) - 1, parts);
-        const full: boolean = _Option_exists(
-          (p: WasmGen) => length(p.extra) >= maxInitLocals,
-          last,
-        );
-        const prev: WasmGen[] = full ? parts : _Array_take(length(parts) - 1, parts);
-        const cur: WasmGen = full ? fresh : _Option_unwrapOr(fresh, last);
-        const placed: Result<[WasmGen[], WasmGen, WasmGen], HookErr[]> = _Result_flatMap(
-          (b: WasmGen) =>
-            length(b.extra) > maxLocals && length(cur.code) > 0
-              ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn([] as WasmRep[]))
-              : (Ok(_tuple(prev, cur, b)) as Result<[WasmGen[], WasmGen, WasmGen], HookErr[]>),
-          genIn(cur.extra),
-        );
-        return both(
-          acc,
-          placed,
-          _curry(2, (_: WasmGen[], p: [WasmGen[], WasmGen, WasmGen]) => {
-            const [before, into, b] = p;
-            return concat(before, [
-              {
-                code: concat(concat(concat(into.code, b.code), [36]), uleb(g.index)),
-                rep: RNever as WasmRep,
-                extra: b.extra,
-              },
-            ]);
-          }),
-        );
-      }),
-      Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>,
-      globals,
+    _Result_map(
+      (ps: { extra: WasmRep[]; codes: number[][] }[]) =>
+        map(
+          (p: { extra: WasmRep[]; codes: number[][] }) => ({ code: flat(p.codes), extra: p.extra }),
+          ps,
+        ),
+      reduce(
+        _curry(
+          2,
+          (acc: Result<{ extra: WasmRep[]; codes: number[][] }[], HookErr[]>, g: WasmGlobal) => {
+            const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
+            const fresh: { codes: number[][]; extra: WasmRep[] } = { codes: [], extra: [] };
+            const genIn: (a: WasmRep[]) => Result<WasmGen, HookErr[]> = (extra: WasmRep[]) =>
+              _Result_flatMap(
+                (b: WasmGen) => fitAt(ctx, b, g.rep, exprSpan(g.body)),
+                gen(ctx, g.body, extra),
+              );
+            const parts: { extra: WasmRep[]; codes: number[][] }[] = _Result_match(
+              acc,
+              () => [] as { extra: WasmRep[]; codes: number[][] }[],
+              (ps) => ps,
+            );
+            const last: Option<{ extra: WasmRep[]; codes: number[][] }> = _Array_get(
+              length(parts) - 1,
+              parts,
+            );
+            const full: boolean = _Option_exists(
+              (p: { extra: WasmRep[]; codes: number[][] }) => length(p.extra) >= maxInitLocals,
+              last,
+            );
+            const prev: { extra: WasmRep[]; codes: number[][] }[] = full
+              ? parts
+              : _Array_take(length(parts) - 1, parts);
+            const cur: { codes: number[][]; extra: WasmRep[] } = full
+              ? fresh
+              : _Option_unwrapOr(fresh, last);
+            const placed: Result<
+              [
+                { extra: WasmRep[]; codes: number[][] }[],
+                { codes: number[][]; extra: WasmRep[] },
+                WasmGen,
+              ],
+              HookErr[]
+            > = _Result_flatMap(
+              (b: WasmGen) =>
+                length(b.extra) > maxLocals && length(cur.codes) > 0
+                  ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn([] as WasmRep[]))
+                  : (Ok(_tuple(prev, cur, b)) as Result<
+                      [
+                        { extra: WasmRep[]; codes: number[][] }[],
+                        { codes: number[][]; extra: WasmRep[] },
+                        WasmGen,
+                      ],
+                      HookErr[]
+                    >),
+              genIn(cur.extra),
+            );
+            return both(
+              acc,
+              placed,
+              _curry(
+                2,
+                (
+                  _: { extra: WasmRep[]; codes: number[][] }[],
+                  p: [
+                    { codes: number[][]; extra: WasmRep[] }[],
+                    { codes: number[][]; extra: WasmRep[] },
+                    WasmGen,
+                  ],
+                ) => {
+                  const [before, into, b] = p;
+                  return concat(before, [
+                    { codes: concat(into.codes, [b.code, [36], uleb(g.index)]), extra: b.extra },
+                  ]);
+                },
+              ),
+            );
+          },
+        ),
+        Ok([] as { extra: WasmRep[]; codes: number[][] }[]) as Result<
+          { extra: WasmRep[]; codes: number[][] }[],
+          HookErr[]
+        >,
+        globals,
+      ),
     ),
 );
 const earlyReads = (
@@ -1264,7 +1280,7 @@ const emitWith: <A, B, C, D, E, F>(
   stmts: Stmt[],
   low: {
     env: Map<string, Scheme>;
-    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+    items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[];
     types: Ty[];
     generic: string[];
     errs: HookErr[];
@@ -1312,7 +1328,7 @@ const emitWith: <A, B, C, D, E, F>(
     stmts: Stmt[],
     low: {
       env: Map<string, Scheme>;
-      items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[];
+      items: ({ stmt: Stmt; tys: Map<number, Ty> } & A)[];
       types: Ty[];
       generic: string[];
       errs: HookErr[];
@@ -1412,7 +1428,7 @@ const emitWith: <A, B, C, D, E, F>(
     const firstHelper: number = firstFn + length(user.fns);
     const helpers: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
       collectFns(
-        map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
+        map((st: Stmt) => ({ stmt: st, tys: new Map<number, Ty>() }), rtStmts),
         rtEnv,
         _curry(2, (ty: Ty, arity: number) => sigOf(ty, arity, new Map<string, number>())),
         new Map<string, number>(),
@@ -1530,14 +1546,20 @@ const emitWith: <A, B, C, D, E, F>(
       : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
     const loadValue: (a: string) => number[] = (name: string) =>
       _Option_mapOr([] as number[], globalGet, _Map_get(name, shared.globals));
-    const inits: Result<WasmGen[], HookErr[]> = hasInit
+    const inits: Result<{ code: number[]; extra: WasmRep[] }[], HookErr[]> = hasInit
       ? initParts(shared, globals)
-      : (Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>);
-    const parts: WasmGen[] = _Result_unwrapOr([] as WasmGen[], inits);
-    const laterParts: WasmGen[] = _Array_drop(1, parts);
+      : (Ok([] as { code: number[]; extra: WasmRep[] }[]) as Result<
+          { code: number[]; extra: WasmRep[] }[],
+          HookErr[]
+        >);
+    const parts: { code: number[]; extra: WasmRep[] }[] = _Result_unwrapOr(
+      [] as { code: number[]; extra: WasmRep[] }[],
+      inits,
+    );
+    const laterParts: { code: number[]; extra: WasmRep[] }[] = _Array_drop(1, parts);
     const startFns: { name: string; sig: WasmFnTy; body: number[] }[] = _Option_mapOr(
       [] as { name: string; sig: WasmFnTy; body: number[] }[],
-      (p: WasmGen) => [
+      (p: { extra: WasmRep[]; code: number[] }) => [
         {
           name: "__wasm_init",
           sig: OwnTy([96, 0, 0]),
@@ -1547,7 +1569,7 @@ const emitWith: <A, B, C, D, E, F>(
               concat(
                 p.code,
                 flat(
-                  map((jp: [number, WasmGen]) => {
+                  map((jp: [number, { code: number[]; extra: WasmRep[] }]) => {
                     const [j, ,] = jp;
                     return concat([16], uleb(slots.next + j));
                   }, indexed(laterParts)),
@@ -1640,7 +1662,7 @@ const emitWith: <A, B, C, D, E, F>(
               ),
               crossFns(cross, user.fns, tys, bnd, loadValue),
             ),
-            map((jp: [number, WasmGen]) => {
+            map((jp: [number, { extra: WasmRep[]; code: number[] }]) => {
               const [j, p] = jp;
               return {
                 name: `__wasm_init${show(j + 1)}`,

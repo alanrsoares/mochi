@@ -29,7 +29,6 @@ import {
   _Str_trim,
   _curry,
   _done,
-  _keyOf,
   _recur,
   _tuple,
   length,

@@ -24,7 +24,7 @@ export type Ctx = {
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { Err, Ok, _Set_fromArray, _curry, _keyOf, _setAdd } from "@mochi-lang/compiler/runtime";
+import { Err, Ok, _Set_fromArray, _curry } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Plugins from "../extensions/plugin";

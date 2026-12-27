@@ -5,13 +5,13 @@ import type { SpanAt, Ty } from "../infer/types";
  * A lifted lambda: its name, its new top-level `let`, its curried type,
  * captures first, and the span table of the function it comes from.
  */
-export type Lifted = { name: string; stmt: Stmt; ty: Ty; tys: Map<string, Ty> };
+export type Lifted = { name: string; stmt: Stmt; ty: Ty; tys: Map<number, Ty> };
 /**
  * A statement with the span table of its function, which maps `spanKey`s
  * to inferred types.
  */
-export type LiftItem = { stmt: Stmt; tys: Map<string, Ty> };
-export type LiftOwner = { owner: string; tys: Map<string, Ty> };
+export type LiftItem = { stmt: Stmt; tys: Map<number, Ty> };
+export type LiftOwner = { owner: string; tys: Map<number, Ty> };
 export type LiftSt = { next: number; out: Lifted[] };
 
 import type { Option } from "@mochi-lang/compiler/runtime";
@@ -25,7 +25,6 @@ import {
   _Array_range,
   _Array_reverse,
   _Array_some,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Option_mapOr,
@@ -33,10 +32,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _curry,
-  _keyOf,
-  _list,
   _push,
-  _setAdd,
   _tuple,
   concat,
   eq,
@@ -162,7 +158,11 @@ const renameAt = (e: Expr, at: Map<string, string>): Expr => {
   switch ($match._tag) {
     case "ERef": {
       const { name: n, span: sp } = $match;
-      return _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(`${n}@${spanKey(sp)}`, at));
+      return _Option_mapOr(
+        e,
+        (m: string) => Ast.ERef(m, sp),
+        _Map_get(`${n}@${show(spanKey(sp))}`, at),
+      );
     }
     default: {
       return mapChildren(e, (x: Expr) => renameAt(x, at));
@@ -227,7 +227,7 @@ const liftFns = (
         (r: [string, SpanAt]) => {
           const [n, sp] = r;
           return _Array_contains(n, capNames)
-            ? [_tuple(`${n}@${spanKey(sp)}`, capName(n))]
+            ? [_tuple(`${n}@${show(spanKey(sp))}`, capName(n))]
             : ([] as [string, string][]);
         },
         refsIn(f.params, f.body),

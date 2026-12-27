@@ -129,9 +129,7 @@ testEach("function-tail statement eligibility preserves ordered pattern tests", 
 
 test("flat tail switch uses scalar statements without step helpers", () => switch genSrc("let run = n => loop (i = 0, total = 0) { switch i >= n { | true => total | false => recur(i + 1, total + i) } }") {
   | Ok(js) => (js
-      |> Str.contains(
-        "if ($loopMatch === true)"
-      )) && !(js |> Str.contains("_recur"))
+      |> Str.contains("if ((i >= n))")) && !(js |> Str.contains("_recur"))
       |> ok
   | Err(_) => false |> ok
 })

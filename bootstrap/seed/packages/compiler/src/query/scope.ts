@@ -14,8 +14,6 @@ export type BindingSite = { binding: Binding; span: SpanAt; role: string };
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_concat,
   _Array_flatMap,
   _Array_head,
@@ -28,19 +26,8 @@ import {
   _Option_exists,
   _Str_codeAt,
   _Str_length,
-  _compare,
-  _compareFieldNames,
-  _compareFirstKey,
-  _compareKeyUnion,
-  _compareKinds,
-  _compareListError,
-  _compareRecords,
-  _compareSortedKeys,
   _curry,
-  _isLazyList,
-  _keyOf,
   _tuple,
-  compare,
   eq,
   filter,
   map,

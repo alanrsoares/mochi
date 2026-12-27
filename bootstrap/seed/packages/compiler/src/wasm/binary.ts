@@ -4,18 +4,13 @@ import type { WasmImport } from "./imports";
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_flatMap,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Option_mapOr,
   _Option_unwrapOr,
   _Str_split,
   _curry,
-  _keyOf,
-  _list,
   _tuple,
   concat,
   length,

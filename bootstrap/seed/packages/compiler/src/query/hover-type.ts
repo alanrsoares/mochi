@@ -7,12 +7,9 @@ import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 import {
   _Array_prepend,
   _Array_reverse,
-  _List_concat,
   _Option_match,
   _Str_join,
   _curry,
-  _keyOf,
-  _list,
   concat,
   length,
   map,

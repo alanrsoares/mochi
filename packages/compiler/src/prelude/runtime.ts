@@ -646,8 +646,10 @@ export const _List_flatMap: {
 // Persistent Map/Set (ADR 0159). A collection of `_P_MIN` or more entries is a
 // hash trie under the native `Map`/`Set` interface, so a write copies a path,
 // not the whole collection. A leaf is `{ t: 0, h, k, v, s }`: `s` is its
-// insertion number, which gives the iteration order. A key without an `eq`
+// insertion number, which gives the iteration order. Do not rename a field: a program can
+// get a trie from a library with another version of this code. A key without an `eq`
 // hash (`_eqHash` is undefined) is kept in the list `u` and scanned.
+// The bundles of the compiler have their own runtime with a limit of 64 (ADR 0329).
 export const _P_MIN = 512;
 export const _pMix = (x: number): number => {
   let h = x ^ (x >>> 16);
@@ -745,8 +747,9 @@ export const _pOrder = (p: any): any[] => {
   const out = new Array(p.q);
   _pLeaves(p.r, out);
   for (const l of p.u) out[l.s] = l;
-  p.o = out.filter((l: any) => l !== undefined);
-  return p.o;
+  const o = out.filter((l: any) => l !== undefined);
+  if (!Object.isFrozen(p)) p.o = o;
+  return o;
 };
 export const _pFind = (p: any, k: any, h: number | undefined = _pHash(k)): any => {
   if (h === undefined) return _pOrder(p).find((l: any) => _pSame(l.k, k));
@@ -754,6 +757,14 @@ export const _pFind = (p: any, k: any, h: number | undefined = _pHash(k)): any =
   return l !== undefined || p.u.length === 0 || k === null || typeof k !== "object"
     ? l
     : p.u.find((x: any) => _pSame(x.k, k));
+};
+// The leaf of `k` for a read. A value that is read as often as it has entries gets a
+// native index of its leaves (ADR 0329). An object key needs `eq`, so it stays with the trie.
+export const _pRead = (p: any, k: any): any => {
+  if (k !== null && typeof k === "object") return _pFind(p, k);
+  if (p.m) return p.m.get(k);
+  if (!Object.isFrozen(p) && ++p.g > p.n) p.m = new Map(_pOrder(p).map((l: any) => [l.k, l]));
+  return _pFind(p, k);
 };
 // `p` with key `k` set to `v`. A new key goes last; an old key keeps its place.
 export const _pPut = (p: any, k: any, v: any): any => {
@@ -817,6 +828,8 @@ export const _PMap = (() => {
     q: number;
     u: any[];
     o: any[] | undefined;
+    m: Map<any, any> | undefined;
+    g: number;
     constructor(r: any, n: number, q: number, u: any[]) {
       super();
       this.r = r;
@@ -824,12 +837,14 @@ export const _PMap = (() => {
       this.q = q;
       this.u = u;
       this.o = undefined;
+      this.m = undefined;
+      this.g = 0;
     }
     override has(k: any): boolean {
-      return _pFind(this, k) !== undefined;
+      return _pRead(this, k) !== undefined;
     }
     override get(k: any): any {
-      return _pFind(this, k)?.v;
+      return _pRead(this, k)?.v;
     }
     override set(): never {
       throw new TypeError("a Mochi Map is persistent: use Map.set");
@@ -879,6 +894,8 @@ export const _PSet = (() => {
     q: number;
     u: any[];
     o: any[] | undefined;
+    m: Map<any, any> | undefined;
+    g: number;
     constructor(r: any, n: number, q: number, u: any[]) {
       super();
       this.r = r;
@@ -886,9 +903,11 @@ export const _PSet = (() => {
       this.q = q;
       this.u = u;
       this.o = undefined;
+      this.m = undefined;
+      this.g = 0;
     }
     override has(k: any): boolean {
-      return _pFind(this, k) !== undefined;
+      return _pRead(this, k) !== undefined;
     }
     override add(): never {
       throw new TypeError("a Mochi Set is persistent: use Set.add");
@@ -947,9 +966,12 @@ export const _built = <C extends { readonly size: number }>(c: C): C =>
   c.size < _P_MIN || "_pTrie" in c
     ? c
     : Object.defineProperty(c, "_pTrie", { value: null, writable: true });
+// The trie of a native collection.
+export const _pTrieOf = (make: any, c: any): any =>
+  _pFrom(make, c instanceof Map ? c : [...c].map((x: any) => [x, true]));
 export const _pOf = (make: any, c: any): any => {
   if (c._pTrie === undefined) return c;
-  c._pTrie ??= _pFrom(make, c instanceof Map ? c : [...c].map((x: any) => [x, true]));
+  c._pTrie ??= _pTrieOf(make, c);
   return c._pTrie;
 };
 // A trie is detected by its `_pPersistent` marker, not `instanceof`: each JS
@@ -959,10 +981,73 @@ export const _pOf = (make: any, c: any): any => {
 export const _keyOf = (c: any, k: any): any => {
   // A persistent collection's `has` already compares by `eq` (`_pPersistent`).
   if (k === null || typeof k !== "object" || c._pPersistent || c.has(k)) return k;
+  // A marker, so that a program without a large collection does not carry the index.
+  if (c._pKeys !== undefined) return c._pKeys.find(k) ?? k;
   for (const x of c.keys()) if (eq(k, x)) return x;
   return k;
 };
-export const _setAdd = (s: Set<any>, x: any): Set<any> => s.add(_keyOf(s, x));
+// The object keys of a native `c` by their hash, to find the one that `eq`s `k` (ADR 0330).
+// It is made at the eighth lookup, because a scan costs less for a few. `n` is the size that
+// it knows: after a write that it did not see, as from a loop, it starts again.
+export const _keyIndex = (c: any): any => {
+  let at: Map<any, any[]> | undefined;
+  let scans = 0;
+  let n = 0;
+  const put = (k: any): void => {
+    const h = _eqHash(k, 3);
+    const same = at!.get(h);
+    if (same) same.push(k);
+    else at!.set(h, [k]);
+  };
+  const make = (): void => {
+    at = new Map();
+    for (const x of c.keys()) if (x !== null && typeof x === "object") put(x);
+    n = c.size;
+  };
+  const scan = (k: any): any => {
+    for (const x of c.keys()) if (eq(k, x)) return x;
+    return undefined;
+  };
+  return {
+    find(k: any): any {
+      const h = _eqHash(k, 3);
+      if (at !== undefined && n !== c.size) {
+        at = undefined;
+        scans = 0;
+      }
+      // A key without a hash can equal one that has it.
+      if (h === undefined || (at === undefined && ++scans < 8)) return scan(k);
+      if (at === undefined) make();
+      const is = (x: any): boolean => eq(k, x);
+      const found = at!.get(h)?.find(is) ?? at!.get(undefined)?.find(is);
+      if (found === undefined || c.has(found)) return found;
+      make();
+      return scan(k);
+    },
+    // `k` is a new key that the caller writes next.
+    add(k: any): void {
+      if (at !== undefined && k !== null && typeof k === "object") put(k);
+      n++;
+    },
+  };
+};
+export const _indexed = (c: any): any =>
+  Object.defineProperty(c, "_pKeys", { value: _keyIndex(c) });
+// The key to write for `k` in a new `c`. With many entries, an object key makes an index:
+// a scan for each key makes the build quadratic.
+export const _ownKey = (c: any, k: any): any => {
+  if (c.has(k)) return k;
+  const object = k !== null && typeof k === "object";
+  if (object && c._pKeys === undefined && c.size >= 64) _indexed(c);
+  const key = object ? _keyOf(c, k) : k;
+  if (c._pKeys !== undefined && key === k) c._pKeys.add(k);
+  return key;
+};
+// A Set of `xs`, which `eq` tells apart already.
+export const _distinct = (xs: any[]): Set<any> =>
+  xs.length >= 64 && xs.some((x: any) => x !== null && typeof x === "object")
+    ? _indexed(new Set(xs))
+    : new Set(xs);
 export const _Set_has: { <A>(a: A): (b: Set<A>) => boolean; <A>(a: A, b: Set<A>): boolean } =
   _curry(2, (x: any, s: any) => s.has(_keyOf(s, x)));
 export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } = _curry(
@@ -974,16 +1059,7 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
     if (s._pPersistent === true) return _pPut(s, x, true);
     const k = _keyOf(s, x);
     if (s.has(k)) return s;
-    return s.size >= _P_MIN
-      ? _pPut(
-          _pFrom(
-            _PSet,
-            [...s].map((y: any) => [y, true]),
-          ),
-          k,
-          true,
-        )
-      : new Set(s).add(k);
+    return s.size >= _P_MIN ? _pPut(_pTrieOf(_PSet, s), k, true) : new Set(s).add(k);
   },
 );
 export const _Set_delete: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } =
@@ -999,7 +1075,7 @@ export const _Set_size: <A>(a: Set<A>) => number = (s: any) => s.size;
 export const _Set_toArray: <A>(a: Set<A>) => A[] = (s: any) => [...s];
 export const _Set_fromArray: <A>(a: A[]) => Set<A> = (xs: any) => {
   const n = new Set<any>();
-  for (const x of xs) _setAdd(n, x);
+  for (const x of xs) n.add(_ownKey(n, x));
   return n;
 };
 export const _Set_union: {
@@ -1007,17 +1083,17 @@ export const _Set_union: {
   <A>(a: Set<A>, b: Set<A>): Set<A>;
 } = _curry(2, (a: any, b: any) => {
   const n = new Set<any>(a);
-  for (const x of b) _setAdd(n, x);
-  return n;
+  for (const x of b) n.add(_ownKey(n, x));
+  return a._pKeys !== undefined && !("_pKeys" in n) ? _indexed(n) : n;
 });
 export const _Set_intersect: {
   <A>(a: Set<A>): (b: Set<A>) => Set<A>;
   <A>(a: Set<A>, b: Set<A>): Set<A>;
-} = _curry(2, (a: any, b: any) => new Set([...a].filter((x: any) => b.has(_keyOf(b, x)))));
+} = _curry(2, (a: any, b: any) => _distinct([...a].filter((x: any) => b.has(_keyOf(b, x)))));
 export const _Set_diff: {
   <A>(a: Set<A>): (b: Set<A>) => Set<A>;
   <A>(a: Set<A>, b: Set<A>): Set<A>;
-} = _curry(2, (a: any, b: any) => new Set([...a].filter((x: any) => !b.has(_keyOf(b, x)))));
+} = _curry(2, (a: any, b: any) => _distinct([...a].filter((x: any) => !b.has(_keyOf(b, x)))));
 export const _Map_has: {
   <A, B>(a: A): (b: Map<A, B>) => boolean;
   <A, B>(a: A, b: Map<A, B>): boolean;
@@ -1042,7 +1118,7 @@ export const _Map_set: {
   if (m._pPersistent === true) return _pPut(m, k, v);
   const key = _keyOf(m, k);
   if (m.has(key) && Object.is(m.get(key), v)) return m;
-  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);
+  return m.size >= _P_MIN ? _pPut(_pTrieOf(_PMap, m), key, v) : new Map(m).set(key, v);
 });
 export const _Map_delete: {
   <A, B>(a: A): (b: Map<A, B>) => Map<A, B>;
@@ -1056,11 +1132,11 @@ export const _Map_delete: {
   return n;
 });
 // Same result as folding `_Map_set` without a copy per entry: a repeated key keeps
-// its first position and takes the last value. Linear for primitive keys; object
-// keys still resolve through `_keyOf`'s ordered `eq` scan (ADR 0152), so O(N) each.
+// its first position and takes the last value. Linear: many
+// object keys make an index (ADR 0330).
 export const _Map_fromEntries: <A, B>(a: [A, B][]) => Map<A, B> = (es: any) => {
   const n = new Map<any, any>();
-  for (const [k, v] of es) n.set(_keyOf(n, k), v);
+  for (const [k, v] of es) n.set(_ownKey(n, k), v);
   return n;
 };
 export const _Map_size: <A, B>(a: Map<A, B>) => number = (m: any) => m.size;

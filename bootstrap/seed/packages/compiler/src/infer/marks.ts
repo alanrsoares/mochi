@@ -4,7 +4,6 @@ import type { St } from "./types";
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
   Some,
   _Map_get,
   _Map_has,
@@ -12,25 +11,7 @@ import {
   _Map_size,
   _Option_isSome,
   _Option_unwrapOr,
-  _PMap,
-  _P_MIN,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -61,7 +42,7 @@ const markedPipe = (call: Expr, origin: string): Expr => {
     }
   }
 };
-const withMarks = (marks: Map<string, string>, e: Expr): Expr => {
+const withMarks = (marks: Map<number, string>, e: Expr): Expr => {
   const $match = mapChildren(e, (x: Expr) => withMarks(marks, x));
   if ($match._tag === "ELetBind") {
     const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
@@ -141,9 +122,9 @@ const withMarks = (marks: Map<string, string>, e: Expr): Expr => {
     return other;
   }
 };
-const applyMarks$ = (stmts: Stmt[], marks: Map<string, string>): Stmt[] =>
+const applyMarks$ = (stmts: Stmt[], marks: Map<number, string>): Stmt[] =>
   _Map_size(marks) === 0 ? stmts : mapStmtExprs((e: Expr) => withMarks(marks, e), stmts);
-export const applyMarks: _Curry<[stmts: Stmt[], marks: Map<string, string>], Stmt[]> = _curry(
+export const applyMarks: _Curry<[stmts: Stmt[], marks: Map<number, string>], Stmt[]> = _curry(
   2,
   applyMarks$,
 );

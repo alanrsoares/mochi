@@ -377,7 +377,7 @@ Four literal forms and two constructors from entries:
 | `@{1, 2, 3}` | `List<number>` (lazy) | generator-backed pull sequence |
 | `#{1, 2}` | `Set<number>` | native JS `Set` (dedupes) |
 | `#{ "a": 1 }` | `Map<K, V>` | native JS `Map` |
-| `Map.fromEntries([(k, v)])` | `Map<K, V>` | native JS `Map`, built without a copy per entry (linear for primitive keys; object keys keep the O(N) `eq` scan); same result as folding `Map.set` (ADR 0159) |
+| `Map.fromEntries([(k, v)])` | `Map<K, V>` | native JS `Map`, built without a copy per entry; from 64 keys, object keys have an index by hash, so the build is not quadratic; same result as folding `Map.set` (ADR 0159, ADR 0330) |
 | `Dict.fromEntries([("a", 1)])` | `Dict<A>` (TS `Record<string, A>`) | null-prototype plain object (ADR 0150) |
 
 `Map.set`, `Map.delete`, `Set.add` and `Set.delete` return a new value. A write
@@ -389,7 +389,9 @@ persistent collection a write is O(log N) for hashable keys, and a fold of N
 writes is O(N log N); a key that has no hash, such as one with a getter, uses a
 scan. Iteration keeps insertion order. A persistent
 collection throws on the native mutators (`set`, `add`, `delete`, `clear`)
-([ADR 0159](adr/0159-persistent-map-set.md)).
+([ADR 0159](adr/0159-persistent-map-set.md)). Host code that reads the native slots
+of such a collection, such as `structuredClone`, sees no entries: give it an array,
+for example from `Set.toArray`.
 
 Array / List / Set literals may splice with `...` (`[a, ...xs]`, `@{a, ...xs}`,
 `#{a, ...s}` — ADR 0001). Each spread must be the **same** collection kind.

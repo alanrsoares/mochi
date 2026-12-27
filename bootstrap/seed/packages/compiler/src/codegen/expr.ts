@@ -32,7 +32,6 @@ import {
   _Array_range,
   _Array_some,
   _Array_take,
-  _List_concat,
   _Map_get,
   _Map_has,
   _Option_contains,
@@ -42,8 +41,6 @@ import {
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
-  _PSet,
-  _P_MIN,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -54,26 +51,7 @@ import {
   _Str_join,
   _built,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
-  _setAdd,
   _tuple,
-  add,
   concat,
   eq,
   filter,
@@ -115,8 +93,10 @@ import {
   CfAt,
   CfChar,
   CfHas,
+  CfBool,
   CfHelper,
   CfInfix,
+  CfNew,
   CfNot,
   CfPlain,
   CfRecord,
@@ -459,6 +439,10 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
     const s: string = genMember(ctx, text);
     return `(${genInBounds(ctx, i, s)} ? ${s}.${method}(${i}) : ${absent})`;
   }
+  if ($match._tag === "CfBool") {
+    const { _0: cond } = $match;
+    return concat(genExpr$(ctx, cond), _Option_isSome(baseType(ctx, cond)) ? " as boolean" : "");
+  }
   if ($match._tag === "CfHas") {
     const { _0: index, _1: xs } = $match;
     return genInBounds(ctx, genExpr$(ctx, index), genMember(ctx, xs));
@@ -466,6 +450,10 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
   if ($match._tag === "CfAt") {
     const { _0: index, _1: xs } = $match;
     return `${genMember(ctx, xs)}[${genExpr$(ctx, index)}]`;
+  }
+  if ($match._tag === "CfNew") {
+    const { _0: name, _1: xs } = $match;
+    return `new ${name}(${genExpr$(ctx, xs)})`;
   }
   if ($match._tag === "CfHelper") {
     const { _0: callee } = $match;

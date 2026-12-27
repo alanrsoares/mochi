@@ -16,7 +16,6 @@ import {
   Err,
   None,
   Ok,
-  Some,
   _Array_get,
   _Option_mapOr,
   _Result_flatMap,

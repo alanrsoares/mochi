@@ -4,24 +4,18 @@ import type { GCtx } from "./gen-ctx";
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_append,
   _Array_concat,
   _Array_contains,
   _Array_flatMap,
   _Array_get,
   _Array_sort,
-  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
   _Option_unwrapOr,
-  _PMap,
-  _PSet,
-  _P_MIN,
   _Set_add,
   _Set_diff,
   _Set_fromArray,
@@ -30,39 +24,9 @@ import {
   _Set_union,
   _Str_endsWith,
   _Str_join,
-  _compare,
-  _compareFieldNames,
-  _compareFirstKey,
-  _compareKeyUnion,
-  _compareKinds,
-  _compareListError,
-  _compareRecords,
-  _compareSortedKeys,
   _curry,
-  _eqHash,
-  _hashStr,
-  _isLazyList,
-  _keyOf,
-  _list,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOf,
-  _pOrder,
-  _pPut,
-  _pSame,
-  _setAdd,
   _tuple,
-  add,
-  compare,
   concat,
-  eq,
   filter,
   length,
   map,
@@ -216,8 +180,7 @@ const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A
 /**
  * The runtime helper names a program actually references, transitively closed
  * over `runtimeDeps` and minus anything the program binds itself. The JS
- * backend inlines their defs (`preludePreamble`); the TS backend imports them
- * from the typed runtime instead (ADR 0026 / 0075), so both start here.
+ * backend inlines their defs (`preludePreamble`).
  */
 const runtimeRefNames: <A>(
   ctx: GCtx,
@@ -410,21 +373,14 @@ export const preamble: _Curry<
 /**
  * The TS backend's import names. `helper as alias` for each aliased operator
  * call: the import renames the runtime's own helper, so no module name can
- * reach it. The runtime module has no raw twins (ADR 0258).
+ * reach it. A helper that only another helper needs stays in the runtime.
+ * The runtime has no raw twins (ADR 0258), so a name `mod$` is a parameter.
  */
-export const runtimeImports: <A>(
-  ctx: GCtx,
-  stmts: Stmt[],
-  jsDefs: Map<string, A>,
-  runtimeDeps: Map<string, string[]>,
-) => string[] = _curry(
-  4,
-  <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, runtimeDeps: Map<string, string[]>) =>
-    _Array_concat(
-      filter(
-        (n: string) => !_Str_endsWith("$", n),
-        runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
-      ),
+export const runtimeImports: <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>) => string[] =
+  _curry(3, <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>) => {
+    const used: Set<string> = _Set_diff(moduleRefs(ctx, stmts), boundNames(ctx.valueRefs, stmts));
+    return _Array_concat(
+      filter((n: string) => _Set_has(n, used) && !_Str_endsWith("$", n), _Map_keys(jsDefs)),
       map((b: string) => `${b} as ${_Map_getOr(b, b, ctx.opAliases)}`, opUses$(ctx, stmts)),
-    ),
-);
+    );
+  });

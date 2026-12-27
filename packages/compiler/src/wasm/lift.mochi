@@ -35,15 +35,15 @@ export type Lifted = {
   name: string,
   stmt: Ast.Stmt,
   ty: Types.Ty,
-  tys: Map<string, Types.Ty>
+  tys: Map<number, Types.Ty>
 }
 
 /// A statement with the span table of its function, which maps `spanKey`s
 /// to inferred types.
-export type LiftItem = { stmt: Ast.Stmt, tys: Map<string, Types.Ty> }
+export type LiftItem = { stmt: Ast.Stmt, tys: Map<number, Types.Ty> }
 
 // The function that the lambdas are in, and its span table.
-type LiftOwner = { owner: string, tys: Map<string, Types.Ty> }
+type LiftOwner = { owner: string, tys: Map<number, Types.Ty> }
 
 type LiftSt = { next: number, out: [Lifted] }
 
@@ -87,7 +87,7 @@ let callLifted = (e, renames: Map<string, string>, caps) => switch e {
 
 // `e` with each reference in `at`, keyed by name and span, renamed.
 let renameAt = (e, at: Map<string, string>) => switch e {
-  | Ast.ERef(n, sp) => Map.get("${n}@${spanKey(sp)}", at)
+  | Ast.ERef(n, sp) => Map.get("${n}@${show(spanKey(sp))}", at)
       |> Option.mapOr(e, m => Ast.ERef(m, sp))
   | _ => mapChildren(e, x => renameAt(x, at))
 }
@@ -124,7 +124,7 @@ let liftFns = (fns, group, locals, o: LiftOwner, st: LiftSt) =>
         |> Array.flatMap(r =>
           let (n, sp) = r in
             Array.contains(n, capNames)
-              ? [("${n}@${spanKey(sp)}", capName(n))]
+              ? [("${n}@${show(spanKey(sp))}", capName(n))]
               : [])
     ) in
     let direct = callLifted(

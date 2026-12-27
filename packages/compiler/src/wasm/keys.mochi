@@ -70,22 +70,26 @@ let collLabels = label =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
-// A type's text that two types share exactly when they are `==`: every
-// name and label carries its length, so no spelling can stand for another.
+// A type's text that two types share exactly when they are `==`: a
+// line break, which no name or label holds, ends each one, and the text of a
+// literal carries its length, so no spelling can stand for another.
 // (`showType` prints `()` for both unit and the empty tuple.)
 export let tyRepr = t => switch t {
   | Types.TyVar(id) => "v${show(id)}"
-  | Types.TyCon(name, args) => "c${show(Str.length(name))}:${name}(${Str.join(",", args |> map(tyRepr))})"
+  | Types.TyCon(name, args) => switch args {
+      | [] => "c${name}\n"
+      | _ => "c${name}\n(${Str.join(",", args |> map(tyRepr))})"
+    }
   | Types.TyFn(a, b) => "f(${tyRepr(a)},${tyRepr(b)})"
   | Types.TyRecord(row) => "r(${rowRepr(row)})"
-  | Types.TySingleton(base, value) => "s${show(Str.length(base))}:${base}${show(Str.length(value))}:${value}"
+  | Types.TySingleton(base, value) => "s${base}\n${show(Str.length(value))}:${value}"
   | Types.TyOneOf(ms) => "u(${Str.join(",", ms |> map(tyRepr))})"
 }
 
 let rowRepr = row => switch row {
   | Types.RowEmpty => "e"
   | Types.RowVar(id) => "w${show(id)}"
-  | Types.RowExtend(l, t, o, rest) => "x${show(Str.length(l))}:${l}${o ? "?" : "!"}${tyRepr(t)};${rowRepr(rest)}"
+  | Types.RowExtend(l, t, o, rest) => "${o ? "?" : "!"}${l}\n${tyRepr(t)}${rowRepr(rest)}"
 }
 
 // The distinct types, in first-use order. A string key hashes in full, where

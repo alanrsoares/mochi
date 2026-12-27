@@ -7,9 +7,7 @@ import {
   None,
   _Array_prepend,
   _Array_some,
-  _List_concat,
   _curry,
-  _list,
   concat,
   map,
 } from "@mochi-lang/compiler/runtime";

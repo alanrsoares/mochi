@@ -73,7 +73,7 @@ let importOf = (has, code: ShaderCode) =>
     |> Option.map(from => resolveImport(code.path, from))
 
 // `free` has the names in the call's statement that no local binder hides.
-let entryOf = (arg, free: Set<string>, code: ShaderCode) =>
+let entryOf = (arg, free: Set<number>, code: ShaderCode) =>
   !Set.has(spanKey(exprSpan(arg)), free)
     ? None
     : switch arg {
@@ -153,7 +153,7 @@ let textFor = (stage, arg, free, code: ShaderCode, codeAt) =>
     }
 
 // The call keeps its place and its type. A backend prints the text alone.
-let withTexts = (texts: Map<string, string>, e) => switch e {
+let withTexts = (texts: Map<number, string>, e) => switch e {
   | Ast.ECall(fn, [arg], Some("shader"), sp) => switch Map.get(spanKey(exprSpan(arg)), texts) {
       | Some(text) => Ast.ECall(fn, [Ast.EStr(text, sp)], Some("glsl"), sp)
       | None => e

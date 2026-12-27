@@ -17,6 +17,15 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // A test of a bool must not narrow it: an arm can test the same bool again.
+  boolTestedTwice: `
+type R = { on: bool, x: number }
+export let pair = (on: bool, x: number) => switch on { | false => 0 | true => switch (on, x) { | (false, _) => 1 | (true, n) => n } }
+export let guarded = (b: bool, n: number) => switch b { | false => n | _ => n + (switch b { | false when n > 1 => 1 | _ => 2 }) }
+export let field = (r: R) => switch r.on { | false => 0 | true => r.on == false ? 1 : r.on == true ? 2 : 3 }
+export let literal = (x: "a" | "b") => switch x == "a" { | true => x == "b" ? 1 : 2 | false => 3 }
+export let both = (b: bool, c: bool) => switch !b && c { | true => b == true ? 1 : 2 | false => 3 }
+`,
   // ADR 0325: the parts of a value can have different types, and `tsc` takes the type of the
   // first part for all of them.
   partsWithTypes: `

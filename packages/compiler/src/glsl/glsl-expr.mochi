@@ -71,7 +71,7 @@ export type GlslModule = {
   tops: Map<string, Ast.Stmt>,
   named: Map<string, string>,
   quals: Map<string, string>,
-  types: Map<string, Types.Ty>
+  types: Map<number, Types.Ty>
 }
 
 /// Where the walk is. `hint` is a name for the next local variable, and `loopVars` the
@@ -324,7 +324,7 @@ let staticKey = v => switch v {
 let fnKey = (fn: Glsl.GlslClosure) =>
   let types = Map.values(fn.tv) |> map(showType) in
   let rows = Map.values(fn.rv) |> map(row => showType(Types.TyRecord(row))) in
-    "${fn.path}:${spanKey(fn.span)}<${Str.join(",", types ++ rows)}>"
+    "${fn.path}:${show(spanKey(fn.span))}<${Str.join(",", types ++ rows)}>"
 
 // A function with its types and its function arguments. A second call with the same key
 // inside the first one is recursion.

@@ -11,8 +11,6 @@ export type TopLevel = { exported: boolean; span: SpanAt };
 import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
-  None,
-  Some,
   _Array_flatMap,
   _Map_fromEntries,
   _Map_get,
@@ -20,9 +18,6 @@ import {
   _Set_fromArray,
   _Set_has,
   _Str_startsWith,
-  _curry,
-  _keyOf,
-  _setAdd,
   _tuple,
   filter,
   map,

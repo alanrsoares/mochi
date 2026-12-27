@@ -26,8 +26,6 @@ import {
   _Str_replace,
   _Str_split,
   _curry,
-  _keyOf,
-  _setAdd,
   length,
 } from "@mochi-lang/compiler/runtime";
 

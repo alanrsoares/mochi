@@ -10,7 +10,7 @@ export type WasmFn = {
   params: string[];
   body: Expr;
   exported: boolean;
-  tys: Map<string, Ty>;
+  tys: Map<number, Ty>;
 };
 export type WasmLocal = { slot: number; rep: WasmRep };
 /**
@@ -22,7 +22,7 @@ export type WasmGlobal = {
   index: number;
   rep: WasmRep;
   body: Expr;
-  tys: Map<string, Ty>;
+  tys: Map<number, Ty>;
   sp: SpanAt;
 };
 /**
@@ -99,7 +99,7 @@ export type WasmCtx = {
   arrows: Map<number, WasmArrow>;
   arrs: Map<number, WasmArr>;
   paps: Map<string, WasmPap>;
-  tys: Map<string, Ty>;
+  tys: Map<number, Ty>;
   failed: Set<string>;
   strs: Map<string, number>;
   imports: Map<string, number>;
@@ -137,7 +137,6 @@ import {
   _Array_get,
   _Array_head,
   _Array_some,
-  _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Option_flatMap,
@@ -147,8 +146,6 @@ import {
   _Str_split,
   _Str_startsWith,
   _curry,
-  _keyOf,
-  _list,
   _tuple,
   concat,
   eq,

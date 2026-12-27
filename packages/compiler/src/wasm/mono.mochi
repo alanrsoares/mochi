@@ -196,7 +196,7 @@ let fail = (st, message, sp: Ast.Span) =>
 let concrete = t =>
   let f = freeInType(t) in Set.size(f.tv) == 0 && Set.size(f.rv) == 0
 
-export let refKey = (name, sp: Ast.Span) => "${name}@${spanKey(sp)}"
+export let refKey = (name, sp: Ast.Span) => "${name}@${show(spanKey(sp))}"
 
 // `e` with each reference in `renames` renamed to its instance. A
 // namespace member's key is its qualified name (`freeRefs`).
@@ -411,7 +411,7 @@ let callHeads = e => switch e {
 // functions, and make each new instance they name. A saturated call to a
 // helper that the emitter writes inline names the helper and makes no
 // instance (ADR 0208).
-let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, effectful: Set<string>, resolve, st) => switch stmt {
+let walk = (stmt, name, tys: Map<number, Types.Ty>, generic: Map<string, Types.Ty>, effectful: Set<string>, resolve, st) => switch stmt {
   | Ast.SLet(_, ns, _, value, exported, doc, sp) => let (params, body) = switch value {
       | Ast.ELambda(ps, b, _) => (ps, b)
       | v => ([], v)
@@ -527,7 +527,7 @@ let letSpans = e => switch e {
 
 // The type variables that the `let … in` bindings of `stmts` may generalize:
 // those in each binding's type, recorded at its name.
-let letVars = (stmts, tys: Map<string, Types.Ty>) =>
+let letVars = (stmts, tys: Map<number, Types.Ty>) =>
   stmts
     |> Array.flatMap(s => switch s {
       | Ast.SLet(_, _, _, v, _, _, _) => letSpans(v)
@@ -544,7 +544,7 @@ let letVars = (stmts, tys: Map<string, Types.Ty>) =>
 // A span table with each type variable that is still open, other than those
 // in `keep`, as unit, and each such row closed (ADR 0188). Nothing fixes such
 // a variable, so no operation depends on it. Also the types it changed.
-let defaults = (tys: Map<string, Types.Ty>, keep) =>
+let defaults = (tys: Map<number, Types.Ty>, keep) =>
   let free = Map.values(tys)
     |> Array.reduce(
       (acc, t) => Schemes.collect(t, acc),
@@ -599,7 +599,7 @@ let localLetsIn = (e, pre) => switch e {
 // recursive one, and fixes nothing. Two uses agree when they differ only in
 // variables that no binding generalizes, which default to unit, and in
 // literal types.
-let pinOf = (l, tys: Map<string, Types.Ty>, lets) => switch Map.get(spanKey(l.nsp), tys) {
+let pinOf = (l, tys: Map<number, Types.Ty>, lets) => switch Map.get(spanKey(l.nsp), tys) {
   | None => Some(noSubst)
   | Some(def) => let uses = freeRefs(l.body, Set.empty)
       ++ Array.flatMap(v => freeRefs(v, Set.empty), l.pre)
@@ -729,7 +729,7 @@ type HoistCtx = {
   tvs: Set<number>,
   global: Set<string>,
   moved: Set<string>,
-  tys: Map<string, Types.Ty>
+  tys: Map<number, Types.Ty>
 }
 
 /// An expression with its lambdas moved out, the moved lambdas, and the types
