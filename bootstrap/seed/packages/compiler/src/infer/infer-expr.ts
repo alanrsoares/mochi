@@ -2588,7 +2588,7 @@ const exactErr = (e: Expr, first: IErr, err: IErr): IErr =>
         filter((child: Expr) => isInside(err, child), children(e)),
       );
 const inferTop$ = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
-  const $match = inferExpr$(ctx, e, st);
+  const $match = inferExpr$({ ...ctx, isLocal: true }, e, st);
   switch ($match._tag) {
     case "Err": {
       const { error: first } = $match;
@@ -3955,16 +3955,22 @@ const inferMember = (
   span: SpanAt,
   st: St,
 ): Result<[Ty, St], MemberErr> => {
-  const $match = readMember(ctx, name, annot, value, span, st);
-  switch ($match._tag) {
-    case "Err": {
-      const { error: me } = $match;
+  const $match = readMember({ ...ctx, isLocal: true }, name, annot, value, span, st);
+  if ($match._tag === "Err") {
+    const { error: me } = $match;
+    if (!ctx.isLocal) {
       const $match$ = widerCtx(ctx, value, me.err);
       switch ($match$._tag) {
         case "Some": {
           const { value: wider } = $match$;
           return _Result_mapErr(
-            (last: MemberErr) => ({ err: exactErr(value, me.err, last.err), st: last.st }),
+            (last: MemberErr) => {
+              const isAll: boolean = last.err.start === span.start && last.err.end === span.end;
+              return {
+                err: isAll && holds(value, me.err) ? me.err : exactErr(value, me.err, last.err),
+                st: last.st,
+              };
+            },
             inferMember(wider, name, annot, value, span, st),
           );
         }
@@ -3976,10 +3982,10 @@ const inferMember = (
         }
       }
     }
-    default: {
-      const done = $match;
-      return done;
-    }
+  }
+  {
+    const done = $match;
+    return done;
   }
 };
 const readMember = (

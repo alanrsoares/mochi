@@ -29,6 +29,7 @@ a conditional accept both orders since ADR 0316.
 - When that fails at a part of an array, `List`, `Set` or `Map` literal, inference reads the binding again. In this
   reading that literal takes the widest type: inference reads each of its parts once, and then compares their types.
   When a part does not fit the type so far, the literal takes the type of the first part from there on that takes both.
+- Only a top-level binding or expression starts a new reading, also for a literal in a local function.
 - Only the literal that failed changes. If the next failure is in another literal, there is one more reading. After eight
   literals, the next reading may change each literal of the binding.
 - When a value with the wider literal then does not fit its place, the error is at the part that failed first, as before.
@@ -42,10 +43,14 @@ a conditional accept both orders since ADR 0316.
 - `[{ a: 1 }, { b: 2 }]` and `[1, "s"]` are still errors, with the same messages.
 - Each part keeps its own type, so another use of `short` does not see the field `text`.
 - A binding with such literals is read at most ten times. A table with 800 of them takes about 0.1 s.
+- Callbacks in callbacks that each return such a literal still take two times as long for each level, because of the
+  second reading of ADR 0325: ten levels take about 0.1 s.
 - In a binding with more than eight such literals, a parameter without a type inside a literal can get a narrower type than
   the place of that literal says. A written type on the parameter prevents this.
-- On wasm, a `Set`, `Map` or `List` that must change the layout of a part after it is made, such as a `Map` with the
-  values `short` and `full`, is a diagnostic, in both orders, as before.
+- On wasm, a `Map`, and a `List` that another `List` spreads, cannot change the layout of their parts. A `Map` with the
+  values `short` and `full` is a diagnostic in both orders, as before. `@{ Some(1), ...@{ None }, Some(word) }`, with
+  `word : number | string`, is a diagnostic, and with `Some(word)` first it is correct, because the spread takes its
+  type from the part before it.
 
 ## Not covered
 
@@ -62,6 +67,7 @@ a conditional accept both orders since ADR 0316.
 - **Make a record with optional fields from the parts.** ADR 0325 gives the reason: a wrong field name would not be an
   error.
 - **One more reading for each literal, without a limit.** A table with 800 such rows took 14 s.
+- **Let each local function start its own readings.** The readings of all levels then multiplied: ten levels took 2 s.
 - **Move the widest part to the front and read the literal again.** Nested literals then took `2 ^ n` steps, and a `Map`
   with the wide key in one entry and the wide value in another one did not end.
 - **Widen in the first reading.** It is less code, but a literal in a place with a type then succeeds too early. In

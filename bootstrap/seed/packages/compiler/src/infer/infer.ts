@@ -257,6 +257,7 @@ const inferProgram$ = (
       loopStack: Ty[][];
       finding: boolean;
       widened: Set<number>;
+      isLocal: boolean;
       letOwner: Map<string, LetOwner>;
       localNames: Set<string>;
       scopeNames: string[];

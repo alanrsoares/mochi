@@ -1443,7 +1443,7 @@ let exactErr = (e, first: Errors.IErr, err: Errors.IErr) =>
       |> Array.reduce((found, child) => exactErr(child, first, found), err)
 
 /// `inferExpr` for a top-level expression, read again for each literal that has a wider type.
-export let inferTop = (ctx: Env.Ctx, e, st: Types.St) => switch ctx->inferExpr(e, st) {
+export let inferTop = (ctx: Env.Ctx, e, st: Types.St) => switch { ...ctx, isLocal: true }->inferExpr(e, st) {
   | Err(first) => switch ctx->widerCtx(e, first) {
       | Some(wider) => wider->inferTop(e, st)
           |> Result.mapErr(err => exactErr(e, first, err))
@@ -2170,12 +2170,19 @@ let tieFirst = (ctx: Env.Ctx, name, value, annotT, span, st: Types.St) => switch
   | _ => Ok(st)
 }
 
-// One member of a group, read again for each literal that has a wider type.
-let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch ctx->readMember(name, annot, value, span, st) {
-  | Err(me) => switch ctx->widerCtx(value, me.err) {
+// One member of a group. A top-level one is read again for each literal in it that has a
+// wider type.
+let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch { ...ctx, isLocal: true }->readMember(name, annot, value, span, st) {
+  | Err(me) when !ctx.isLocal => switch ctx->widerCtx(value, me.err) {
       | Some(wider) => wider->inferMember(name, annot, value, span, st)
           |> Result.mapErr(last =>
-            { err: exactErr(value, me.err, last.err), st: last.st })
+            let isAll = last.err.start == span.start && last.err.end == span.end in
+              {
+                err: isAll && holds(value, me.err)
+                  ? me.err
+                  : exactErr(value, me.err, last.err),
+                st: last.st
+              })
       | None => Err(me)
     }
   | done => done

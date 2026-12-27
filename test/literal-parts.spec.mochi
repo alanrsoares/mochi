@@ -102,7 +102,8 @@ testEach("an error of the wider literal is at the part that made it wider", [
   "let tn = (t: (number, [number])) => 1\nlet x = tn((1, [1, word]))",
   "let on = (o: Option<[number]>) => 1\nlet x = on(Some([1, word]))",
   "let x = nums(true ? [1, word] : [])",
-  "let x = nums(let q = 1 in [1, word])"
+  "let x = nums(let q = 1 in [1, word])",
+  "let go = n => n == 0 ? [1, word] : [1, ...go(n - 1), 2] |> map(x => x + 1)"
 ], code =>
   let src = start ++ "let nums = (xs: [number]) => ()\n" ++ code in
   let at = Str.length(
@@ -127,3 +128,9 @@ test("nested literals of this kind compile in a short time", () =>
       "[",
       typeOf("x", start ++ "let more = { a: 4, b: 5 }\nlet x = " ++ nest(20))
     ))
+
+test("local functions do not multiply the readings", () =>
+  let three = "[less, full], [less, full], [less, full]" in
+  let nest = d =>
+    d == 0 ? "0" : "(let f = n => ${nest(d - 1)} in (${three}, f(1)))" in
+    assertEq("number", typeOf("y", start ++ "let x = ${nest(14)}\nlet y = 1")))

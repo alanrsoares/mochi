@@ -26,6 +26,7 @@ export type Ctx = {
   scopeNames: string[];
   finding: boolean;
   widened: Set<number>;
+  isLocal: boolean;
 };
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
@@ -59,6 +60,8 @@ const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St,
   }
 };
 /**
+ * Inside a top-level value. A local function there starts no new reading, because the
+ * readings of each level would multiply.
  * A place where a part starts of each literal that takes the widest type of its parts (ADR 0331).
  * The value has an error against its written type, and this pass looks for the part of it.
  * An unbound name is a host global.
