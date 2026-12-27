@@ -495,10 +495,11 @@ export const tsGenOpts: <A, B, C>(
     aliases: Map<string, AliasInfo>;
   } & C,
   recs: Map<string, string>,
+  nsArity: Map<string, number>,
   docs: boolean,
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => GenOpts = _curry(
-  5,
+  6,
   <A, B, C>(
     stmts: Stmt[],
     typed: {
@@ -508,6 +509,7 @@ export const tsGenOpts: <A, B, C>(
       aliases: Map<string, AliasInfo>;
     } & C,
     recs: Map<string, string>,
+    nsArity: Map<string, number>,
     docs: boolean,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
   ) => {
@@ -544,6 +546,27 @@ export const tsGenOpts: <A, B, C>(
     const isGeneric: (a: string) => boolean = (name: string) =>
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
     const own: Set<string> = ownNames(stmts);
+    const genericArity: (a: Expr) => number = (fn: Expr) => {
+      const $match = fn;
+      if ($match._tag === "ERef") {
+        const { name } = $match;
+        if (_Set_has(name, own) && isGeneric(name)) {
+          return _Option_mapOr(0, (sc: Scheme) => arrows(sc.ty), _Map_get(name, env));
+        }
+      }
+      if ($match._tag === "EField" && $match.target._tag === "ERef") {
+        const {
+          target: { name: alias },
+          name,
+        } = $match as Extract<Expr, { _tag: "EField" }> & {
+          target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+        };
+        if (!_Map_has(alias, env)) {
+          return _Map_getOr(0, `${alias}.${name}`, nsArity);
+        }
+      }
+      return 0;
+    };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
         const $match = s;
@@ -730,27 +753,15 @@ export const tsGenOpts: <A, B, C>(
       }) as Option<(a: Expr) => Option<string>>,
       annotatePartial: Some((e: Expr) => {
         const $match = e;
-        if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.args.length >= 1) {
-          const {
-            fn: { name, span: fnSpan },
-            args,
-            span: sp,
-          } = $match as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-          };
-          if (_Set_has(name, own) && isGeneric(name)) {
-            const arity: number = _Option_mapOr(
-              0,
-              (sc: Scheme) => arrows(sc.ty),
-              _Map_get(name, env),
-            );
-            return length(args) < arity
-              ? _Option_flatMap(
-                  (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
-                  _Map_get(spanKey(fnSpan), typeAt),
-                )
-              : (None as Option<string>);
-          }
+        if ($match._tag === "ECall" && $match.args.length >= 1) {
+          const { fn, args, span: sp } = $match as Extract<Expr, { _tag: "ECall" }>;
+          const arity: number = genericArity(fn);
+          return length(args) < arity
+            ? _Option_flatMap(
+                (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
+                _Map_get(spanKey(exprSpan(fn)), typeAt),
+              )
+            : (None as Option<string>);
         }
         return None as Option<string>;
       }) as Option<(a: Expr) => Option<string>>,

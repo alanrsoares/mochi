@@ -223,7 +223,7 @@ let narrows = e => switch e {
 /// The TypeScript backend's options, from the results of inference. Letters go by
 /// position, so one variable can have two letters in two bindings: each binding's
 /// nodes keep its own map.
-export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
+export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, bindingHooks) =>
   let env = typed.env in
   let typeAt = typeAtTable(typed.types) in
   let letParamAt = typeAtTable(typed.letParams) in
@@ -248,6 +248,21 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
   let isGeneric = name =>
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
   let own = ownNames(stmts) in
+  // How many arguments a generic function takes, and 0 for each other function. The
+  // prelude's have a curried type of their own.
+  let genericArity = fn => switch fn {
+    | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
+        name,
+        env
+      )
+        |> Option.mapOr(0, sc => arrows(sc.ty))
+    | Ast.EField(Ast.ERef(alias, _), name, _, _) when !Map.has(alias, env) => Map.getOr(
+        0,
+        "${alias}.${name}",
+        nsArity
+      )
+    | _ => 0
+  } in
   let wantedAt = Map.fromEntries(
     stmts
       |> Array.flatMap(s => switch s {
@@ -348,13 +363,11 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
         | _ => None
       }),
       annotatePartial: Some(e => switch e {
-        | Ast.ECall(Ast.ERef(name, fnSpan), [_, ..._] as args, _, sp) when Set.has(name, own) && isGeneric(name) => let arity = Map.get(
-            name,
-            env
-          )
-            |> Option.mapOr(0, sc => arrows(sc.ty)) in
+        | Ast.ECall(fn, [_, ..._] as args, _, sp) => let arity = genericArity(
+            fn
+          ) in
             Array.length(args) < arity
-              ? Map.get(spanKey(fnSpan), typeAt)
+              ? Map.get(spanKey(exprSpan(fn)), typeAt)
                 |> Option.flatMap(t =>
                   partialType(
                     t,

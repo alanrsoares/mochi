@@ -78,7 +78,8 @@ const importLine = (keyword: string, names: string[], from: string): string =>
  * One module as TypeScript. `typed` is what inference returns for it: `env`,
  * `types`, `letParams` and the record `aliases` in scope. `recs` is the index of
  * the record names that can print (`aliasNames`). `ctorKeys` has the field keys of
- * the constructors that it imports.
+ * the constructors that it imports. `nsArity` has the number of parameters of each generic
+ * function `Alias.name` that a call can give only some of its arguments.
  *
  * The builtin variants and `_Curry` are types in the runtime, so they have their
  * own `import type` line (ADR 0093).
@@ -93,11 +94,12 @@ export const emitTsModule: <A, B, C>(
   } & C,
   recs: Map<string, string>,
   ctorKeys: Map<string, string[]>,
+  nsArity: Map<string, number>,
   runtimeImport: string,
   docs: boolean,
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => string = _curry(
-  7,
+  8,
   <A, B, C>(
     stmts: Stmt[],
     typed: {
@@ -108,6 +110,7 @@ export const emitTsModule: <A, B, C>(
     } & C,
     recs: Map<string, string>,
     ctorKeys: Map<string, string[]>,
+    nsArity: Map<string, number>,
     runtimeImport: string,
     docs: boolean,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
@@ -116,7 +119,7 @@ export const emitTsModule: <A, B, C>(
       "\n",
       typeDeclsTs(stmts, (te: TypeExpr) => te, docs, typed.aliases, recs),
     );
-    const opts: GenOpts = tsGenOpts(stmts, typed, recs, docs, bindingHooks);
+    const opts: GenOpts = tsGenOpts(stmts, typed, recs, nsArity, docs, bindingHooks);
     const emitted: { text: string; helpers: string[] } = codegenImports(
       stmts,
       ctorKeys,

@@ -220,9 +220,27 @@ test("the TypeScript of a module imports the types that its text names", () => s
 
 // The TypeScript of module `two`, which comes after module `one`.
 let secondTs = (one, two) => switch emitTsGraph(checkGraph(graphOf([("one", one), ("two", two)]), editor).mods, "rt", editor) {
-  | [_, second] => second.js
+  | [_, second, ..._] => second.js
   | _ => ""
 }
+
+let genericOne = "export type Two<a, b> = | Two(a, b)\nexport let pair = (a, b) => (a, b)\nexport let nested = a => b => (a, b)\nexport let sum = (a: number, b: number) => a + b\nexport extern keep : a -> b -> a = \"./host.js\" \"keep\"\n"
+
+// `tsc` wants all the parameters of a generic lambda at once, and takes each other call.
+testEach("only a partial call of a generic function gets a type through a namespace", [
+  ("G.pair(1)", true),
+  ("G.Two(1)", true),
+  ("G.pair(1, 2)", false),
+  ("G.nested(1)", false),
+  ("G.sum(1)", false),
+  ("G.keep(1)", false),
+  ("((G: { pair: number -> number }) => G.pair(1))({ pair: a => a })", false)
+], ((call, typed)) =>
+  assertEq(
+    typed,
+    secondTs(genericOne, "import * as G from \"./one\"\nexport let r = ${call}")
+      |> Str.contains("as unknown as")
+  ))
 
 let recordOne = "export type Foo = { n: number }\nexport type A = { x: Foo }\nexport let a = (n: number) => { x: { n } }"
 

@@ -693,6 +693,7 @@ export const emitTsWith: <A, B, C>(
       r,
       withPluginTypes(opts.plugins, ownTypeNames(stmts), aliasNames(stmts, r.aliases)),
       noImportedKeys,
+      new Map<string, number>(),
       runtimeImport,
       opts.docs,
       bindingHooksFor(opts.plugins),

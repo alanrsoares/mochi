@@ -73,11 +73,59 @@ type Style = { fill: string }
 export type Mark = { at: Point, style?: Style }
 export type Pair<a> = { fst: a, snd: a }
 export type User = User(string, Point)`,
+  // A generic type in TypeScript wants all the arguments at once, also through a namespace.
+  "generic.mochi": `
+export type Two<a, b> = | Two(a, b)
+export type Named<a> = { name: string, value: a }
+export let pair = (a, b) => (a, b)
+export let tri = (a, b, c) => (a, b, c)
+export let named : string -> a -> Named<a> = (name, value) => { name, value }
+export let okay = a => Ok(a)
+export let plain = (a: number, b: string) => b
+export let ap = (rf: Result<a -> b, string>, r: Result<a, string>) => rf |> Result.flatMap(f => r |> Result.map(f))
+export let first = (s: string) => Str.length(s) > 0 ? Ok(1) : Err("empty")
+export let six = (a, b, c, d, e, f) => [(a, b), (a, b)] |> map(p => (p, c, d, e, f))
+export type Spot = | Dot(number)
+export let dot = Dot(1)
+export extern keep : a -> Spot -> a = "./generic-host.js" "keep"
+export let nested = a => (s: Spot) => (k: number) => (a, s)
+export let two = (a, b) => (s: Spot) => (a, b, s)
+export type Box = { value: string, id: number }
+export let mark = (s: Spot, v) => { value: v, id: 1 }
+export let boxed = (a: number, b: number, c: number, d: number, e: number, v) => { value: v, id: a }`,
+  "partials.mochi": `
+import * as G from "./generic"
+export let half = G.pair(1)
+export let both = (half("s"), half(true))
+export let used = G.pair(1)("s")
+export let steps = G.tri(1)("x")(true)
+export let last = [true] |> Array.map(G.tri(1, "a"))
+export let ps = ["x"] |> Array.map(G.pair({ a: 1 }))
+export let ctors = ["x"] |> Array.map(G.Two(1))
+export let gen = x => ["x"] |> Array.map(G.pair(x))
+export let named = [Some(2)] |> Array.map(G.named("n"))
+export let plain = ["x"] |> Array.map(G.plain(1))
+type Spot = | Other(string)
+export let kept = [G.dot] |> Array.map(G.keep(1))
+export let nested = G.nested("a")(G.dot)(2)
+export let two = Array.length([G.two("a", 1)])
+export let applied = G.ap(G.okay((a: number, b: string) => a), G.first("1"))
+export let marked = G.mark(G.dot)("a")
+export let boxed = Array.length([G.boxed(1)(2)])
+export let failed = G.okay(1) |> Result.mapErr((e: string) => Str.length(e))`,
+  "locals.mochi": `
+import * as G from "./generic"
+export let hidden = let G = { six: (a: number) => [] } in Array.length(G.six(1))
+export let same = let G = { six: (a, b, c, d, e, f) => a } in Array.length([G.six(1)(2)])
+let first = (a, b) => a
+export let units = [()] |> Array.map(first("v"))`,
   "types.mochi": `
 import { Point, Mark, Pair, User } from "./models"
 import { Shape } from "./shapes"
 import { unit } from "./ops"
 import "./main"
+import "./partials"
+import "./locals"
 export type Scene = { mark: Mark, shape: Shape, users: [User] }
 export let shown = (s: Shape) => s
 export let x : Point -> number = p => p.x

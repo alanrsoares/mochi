@@ -9,13 +9,16 @@ import { hostArity } from "../ast/externs.mochi"
 import { aliasNamesFrom, aliasShapes } from "../codegen/ts-aliases.mochi"
 import { externModuleDts } from "../codegen/ts-externs.mochi"
 import { qualifyTy } from "../dts/ts-types.mochi"
-import { declaredTypeNames } from "../ast/names.mochi"
+import { declaredTypeNames, localBinderNames } from "../ast/names.mochi"
+import { arityTable } from "../codegen/codegen.mochi"
+import { bindingRender } from "../codegen/ts-bindings.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
 import * as Compile from "../compile/compile.mochi"
 import {
   bindingHooksFor,
   withPluginTypes
 } from "../extensions/extensions.mochi"
+import * as Schemes from "../infer/schemes.mochi"
 import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope.mochi"
 import { resolveImport } from "./load.mochi"
 import { mergeMap, withoutTypeImports } from "./type-module.mochi"
@@ -223,30 +226,103 @@ let externBindingsInto = (stmts, path, env, pluginTypes, acc) =>
       acc
     )
 
+// How many arguments TypeScript wants at once for each generic function and constructor
+// of a module: the parameters of the first lambda, as the next one is a type of its own.
+// Not its externs, whose type has a form for each number of arguments, and not a function
+// whose variables a record alias explains: its type is a `_Curry`.
+let genericArities = (m, recs: Map<string, string>) =>
+  let stmts = m.loaded.stmts in
+  let joined = arityTable(Set.fromArray([]), stmts) in
+  let schemeOf = name => Map.get(name, m.program.env) in
+  let arityOf = (name, value, acc: Map<string, number>) => switch value {
+    | Ast.ELambda(params, _, _) when Map.has(name, joined) => Some(
+        Array.length(params)
+      )
+    | Ast.ERef(target, _) => Map.get(target, acc)
+    | _ => None
+  } in
+    stmts
+      |> Array.reduce(
+        (acc, s) => switch s {
+          | Ast.SLet(name, _, annot, value, _, _, _) => switch (arityOf(name, value, acc), schemeOf(name)) {
+              | (Some(n), Some(sc)) when bindingRender(sc, annot, value, recs).head != "" => Map.set(
+                  name,
+                  n,
+                  acc
+                )
+              | _ => acc
+            }
+          | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors
+              |> Array.filter(c =>
+                schemeOf(c.name)
+                  |> Option.exists((sc: Schemes.Scheme) =>
+                    Array.length(sc.vars) > 0))
+              |> Array.reduce(
+                (seen, c: Ast.Ctor) =>
+                  Map.set(c.name, Array.length(c.fields), seen),
+                acc
+              )
+          | _ => acc
+        },
+        #{}
+      )
+
+// Those of the modules that `m` imports as a namespace, by `Alias.name`. Not when a local
+// has the name of the alias, because then `Alias.name` can be a function of the local.
+let nsArities = (m, arities: Map<string, Map<string, number>>) =>
+  let locals = localBinderNames(m.loaded.stmts) in
+    m.loaded.stmts
+      |> Array.reduce(
+        (acc, s) => switch s {
+          | Ast.SImportNs(alias, from, _) when !Set.has(alias.name, locals) => let dep = Map.getOr(
+              #{},
+              resolveImport(m.loaded.path, from),
+              arities
+            ) in
+              Map.keys(dep)
+                |> Array.reduce(
+                  (seen, name) =>
+                    Map.set(
+                      "${alias.name}.${name}",
+                      Map.getOr(0, name, dep),
+                      seen
+                    ),
+                  acc
+                )
+          | _ => acc
+        },
+        #{}
+      )
+
+// The names that the types of a module can print. `names` holds the aliases and the
+// shapes of the modules before it too: inference expands record aliases to rows, so
+// without them an imported type prints inline.
+let recsFor = (m, names, owners, pluginTypes) =>
+  // A bare name declared twice stays only for the module whose own alias is the
+  // nullary record (ADR 0106).
+  mergeMap(
+    pluginTypes,
+    aliasNamesFrom(
+      m.program.stmts,
+      aliasesForTs(
+        names.aliases,
+        scopeAliases(m.loaded.stmts, noQuals, m.imports.named),
+        owners.dupNames
+      ),
+      names.shapes
+    )
+  )
+
 // One module's TypeScript, with the `import type` lines its text turned out to
-// need. `names` holds the aliases and the shapes of the modules before it too:
-// inference expands record aliases to rows, so without them an imported type prints
-// inline. The declarations of the module read only its own scope.
-let emitTs = (m, names, owners, pluginTypes, runtimeImport, opts: Compile.Opts) =>
+// need. The declarations of the module read only its own scope.
+let emitTs = (m, recs, owners, nsArity, runtimeImport, opts: Compile.Opts) =>
   let stmts = m.loaded.stmts in
   let body = emitTsModule(
     withoutTypeImports(m),
     m.program,
-    // A bare name declared twice stays only for the module whose own alias is the
-    // nullary record (ADR 0106).
-    mergeMap(
-      pluginTypes,
-      aliasNamesFrom(
-        m.program.stmts,
-        aliasesForTs(
-          names.aliases,
-          scopeAliases(stmts, noQuals, m.imports.named),
-          owners.dupNames
-        ),
-        names.shapes
-      )
-    ),
+    recs,
     m.keys,
+    nsArity,
     runtimeImport,
     opts.docs,
     bindingHooksFor(opts.plugins)
@@ -302,9 +378,15 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
       (st, m) =>
         let aliases = mergeMap(m.program.aliases, st.aliases) in
         let shapes = mergeMap(aliasShapes(m.program.aliases), st.shapes) in
+        let recs = recsFor(m, { aliases, shapes }, owners, pluginTypes) in
           {
             aliases,
             shapes,
+            arities: Map.set(
+              m.loaded.path,
+              genericArities(m, recs),
+              st.arities
+            ),
             externs: externBindingsInto(
               m.loaded.stmts,
               m.loaded.path,
@@ -317,9 +399,9 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
                 path: m.loaded.path,
                 js: emitTs(
                   m,
-                  { aliases, shapes },
+                  recs,
                   owners,
-                  pluginTypes,
+                  nsArities(m, st.arities),
                   runtimeImport,
                   opts
                 )
@@ -327,6 +409,6 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
               st.outputs
             )
           },
-      { aliases: #{}, shapes: #{}, externs: #{}, outputs: [] }
+      { aliases: #{}, shapes: #{}, arities: #{}, externs: #{}, outputs: [] }
     ) in
     done.outputs ++ externOutputs(done.externs, owners.owner)
