@@ -25,6 +25,49 @@ export let guarded = (b: bool, n: number) => switch b { | false => n | _ => n + 
 export let field = (r: R) => switch r.on { | false => 0 | true => r.on == false ? 1 : r.on == true ? 2 : 3 }
 export let literal = (x: "a" | "b") => switch x == "a" { | true => x == "b" ? 1 : 2 | false => 3 }
 export let both = (b: bool, c: bool) => switch !b && c { | true => b == true ? 1 : 2 | false => 3 }
+export let ternary = (b: bool) => b ? 1 : b == true ? 3 : 4
+export let chain = (b: bool) => b && false == b
+export let not = (b: bool) => b ? 1 : !b == false ? 3 : 4
+`,
+  // A generic type in TypeScript wants all the arguments at once.
+  partialGeneric: `
+type T<a, b> = | Two(a, b)
+let pair = (a, b) => (a, b)
+let tri = (a, b, c) => (a, b, c)
+export let ps = Array.map(pair(1), ["x"])
+export let ts = Array.map(Two(1), ["x"])
+export let half = pair(1)
+export let used = half("s")
+export let steps = tri(1)("x")(true)
+export let gen = (x) => Array.map(pair(x), ["x"])
+export let last = [true] |> Array.map(tri(1, "a"))
+export let rec = Array.map(pair({ a: 1 }), [Some(2)])
+export let open = pair(1)
+export let both = (open("s"), open(true))
+let later = (a, b) => () => (a, b)
+export let now = later(1)("x")()
+let many = (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v) => v
+let most = many(1)
+export let end = most(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, "v")
+`,
+  // A name that hides a top-level `let` is not a use of it.
+  hiddenLet: `
+export let r = (1, 2)
+export let q = Array.map(r => "\${r}!", ["a"])
+export let t = #{ "k": [(1, 2)] }
+export let v = Array.map(t => t + 1, [1])
+export let p = (1, "a")
+export let u = switch Some(3) { | Some(p) => p | None => 0 }
+export let w = (1, "b")
+export let x = loop (w = 0) { w > 3 ? w : recur(w + 1) }
+`,
+  // A value named `Set` or `Map` hides the global of JavaScript.
+  ownSet: `
+type C = | Set(number) | Map(string)
+export let s = #{1, 2}
+export let m = #{"a": 1}
+export let c = [Set(3), Map("a")]
+export let f = (Set: number, Map: string) => (#{Set, 2}, #{Map: 1})
 `,
   // ADR 0325: the parts of a value can have different types, and `tsc` takes the type of the
   // first part for all of them.

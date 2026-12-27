@@ -27,6 +27,7 @@ export type GCtx = {
   annotateBind: Option<(a: SpanAt) => Option<string>>;
   annotateUnion: Option<(a: SpanAt, b: Expr) => Option<string>>;
   annotateCall: Option<(a: Expr) => Option<string>>;
+  annotatePartial: Option<(a: Expr) => Option<string>>;
   annotateArgs: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
@@ -54,7 +55,14 @@ export type GCtx = {
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
-import { None, _Map_has, _Set_has, _curry } from "@mochi-lang/compiler/runtime";
+import {
+  None,
+  _Map_has,
+  _Set_has,
+  _Str_length,
+  _Str_slice,
+  _curry,
+} from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Hooks from "./gen-opts";
@@ -107,6 +115,12 @@ const hostName$ = (ctx: GCtx, name: string): string =>
  * same name, for example as a constructor of `type Json = Number(number) | …`.
  */
 export const hostName: _Curry<[ctx: GCtx, name: string], string> = _curry(2, hostName$);
+const newOf$ = (ctx: GCtx, text: string): string =>
+  `new ${hostName$(ctx, _Str_slice(0, 3, text))}${_Str_slice(3, _Str_length(text), text)}`;
+/**
+ * `new` before `text`, which is a `Set` or `Map` type.
+ */
+export const newOf: _Curry<[ctx: GCtx, text: string], string> = _curry(2, newOf$);
 const throwError$ = (ctx: GCtx, message: string): string =>
   `throw new ${hostName$(ctx, "Error")}("${message}");`;
 /**

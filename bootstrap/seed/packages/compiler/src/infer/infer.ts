@@ -6,7 +6,7 @@ import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { IErr } from "./infer-err";
 import type { HookErr, HostPlugin, InferApi, TsApi } from "../extensions/plugin";
-import type { Ctx } from "./infer-ctx";
+import type { Ctx, LetOwner } from "./infer-ctx";
 import type { ModuleImports } from "./initial-env";
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
@@ -256,7 +256,7 @@ const inferProgram$ = (
       ops: Map<string, Scheme>;
       loopStack: Ty[][];
       finding: boolean;
-      letOwner: Map<string, SpanAt>;
+      letOwner: Map<string, LetOwner>;
       localNames: Set<string>;
       scopeNames: string[];
     },

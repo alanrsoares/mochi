@@ -14,7 +14,7 @@ import type { Row, SpanAt, St, Ty } from "./types";
 import type { Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { InferApi } from "../extensions/plugin";
-import type { Ctx } from "./infer-ctx";
+import type { Ctx, LetOwner } from "./infer-ctx";
 
 /**
  * A group member that failed to type: its diagnostic, and the state the rest
@@ -175,14 +175,14 @@ const inferLoopParamsFrom = (
   i: number,
   envAcc: Map<string, Scheme>,
   frameAcc: Ty[],
-  ownerAcc: Map<string, SpanAt>,
+  ownerAcc: Map<string, LetOwner>,
   st: St,
-): Result<[Ty[], Map<string, Scheme>, Map<string, SpanAt>, St], IErr> => {
+): Result<[Ty[], Map<string, Scheme>, Map<string, LetOwner>, St], IErr> => {
   const $match = _Array_get(i, params);
   switch ($match._tag) {
     case "None": {
       return Ok(_tuple(frameAcc, envAcc, ownerAcc, st)) as Result<
-        [Ty[], Map<string, Scheme>, Map<string, SpanAt>, St],
+        [Ty[], Map<string, Scheme>, Map<string, LetOwner>, St],
         IErr
       >;
     }
@@ -197,7 +197,7 @@ const inferLoopParamsFrom = (
               i + 1,
               _Map_set(p.name, mono(t), envAcc),
               _Array_append(t, frameAcc),
-              _Map_set(p.name, sp, ownerAcc),
+              _Map_set(p.name, { letAt: sp, letScheme: mono(t) }, ownerAcc),
               noteLet(sp, recordBinder(p.nameSpan, t, "let", p.name, None as Option<string>, st1)),
             ))(exprSpan(p.init)),
         inferExpr$(ctx, p.init, st),
@@ -2800,7 +2800,7 @@ const inferLetIn = (ctx: Ctx, e: Expr, expected: Option<Ty>, st: St): Result<[Ty
                         withLets(
                           ctx,
                           _Map_set(name, sc, ctx.env),
-                          _Map_set(name, vsp, ctx.letOwner),
+                          _Map_set(name, { letAt: vsp, letScheme: sc }, ctx.letOwner),
                         ),
                       ))(exprSpan(value)))(
                     generalizeOver(ctx.env, ctx.scopeNames, held, pinned, st2, widen),
@@ -2856,11 +2856,20 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
         return Ok(
           _tuple(
             t,
-            _Option_match(
-              _Map_get(name, ctx.letOwner),
-              () => st1,
-              (vsp) => noteUse(vsp, t, st1),
-            ),
+            ((_v) =>
+              _v._tag === "Some" &&
+              (({ value: owner }) =>
+                owner.letScheme === sc ||
+                (eq(owner.letScheme.vars, sc.vars) &&
+                  eq(owner.letScheme.rvars, sc.rvars) &&
+                  eq(owner.letScheme.ty, sc.ty) &&
+                  eq(owner.letScheme.eq, sc.eq) &&
+                  eq(owner.letScheme.ord, sc.ord) &&
+                  eq(owner.letScheme.eqRows, sc.eqRows) &&
+                  eq(owner.letScheme.ordRows, sc.ordRows) &&
+                  eq(owner.letScheme.gpu, sc.gpu)))(_v)
+                ? (({ value: owner }) => noteUse(owner.letAt, t, st1))(_v)
+                : st1)(_Map_get(name, ctx.letOwner)),
           ),
         ) as Result<[Ty, St], IErr>;
       }

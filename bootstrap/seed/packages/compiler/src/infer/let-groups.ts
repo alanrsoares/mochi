@@ -2,7 +2,7 @@ import type { Expr, Stmt } from "../ast/ast";
 import type { SpanAt, St, Ty } from "./types";
 import type { Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
-import type { Ctx } from "./infer-ctx";
+import type { Ctx, LetOwner } from "./infer-ctx";
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -490,9 +490,22 @@ const generalizeGroupFrom = (
 };
 const noteGroupLets = (
   group: Stmt[],
-  letOwner: Map<string, SpanAt>,
+  env: Map<
+    string,
+    {
+      eq: number[];
+      eqRows: number[];
+      gpu: boolean;
+      ord: number[];
+      ordRows: number[];
+      rvars: number[];
+      ty: Ty;
+      vars: number[];
+    }
+  >,
+  letOwner: Map<string, LetOwner>,
   st: St,
-): [Map<string, SpanAt>, St] => {
+): [Map<string, LetOwner>, St] => {
   const $match = group;
   if ($match.length === 0) {
     return _tuple(letOwner, st);
@@ -504,10 +517,28 @@ const noteGroupLets = (
       const { name, value } = $match$;
       if (!isInner(name)) {
         const sp: SpanAt = exprSpan(value);
-        return noteGroupLets(rest, _Map_set(name, sp, letOwner), noteLet(sp, st));
+        return noteGroupLets(
+          rest,
+          env,
+          _Option_mapOr(
+            letOwner,
+            (sc: {
+              eq: number[];
+              eqRows: number[];
+              gpu: boolean;
+              ord: number[];
+              ordRows: number[];
+              rvars: number[];
+              ty: Ty;
+              vars: number[];
+            }) => _Map_set(name, { letAt: sp, letScheme: sc }, letOwner),
+            _Map_get(name, env),
+          ),
+          noteLet(sp, st),
+        );
       }
     }
-    return noteGroupLets(rest, letOwner, st);
+    return noteGroupLets(rest, env, letOwner, st);
   }
   throw new Error("non-exhaustive match");
 };
@@ -527,7 +558,7 @@ const closeGroup$ = (
     heldInGroup(group, bodyTypes, st),
     st,
   );
-  const [letOwner, st1] = noteGroupLets(group, ctx.letOwner, st);
+  const [letOwner, st1] = noteGroupLets(group, env, ctx.letOwner, st);
   const scopeNames: string[] = concat(
     map(
       (p: { name: string; span: SpanAt; open: Set<number> }) => p.name,

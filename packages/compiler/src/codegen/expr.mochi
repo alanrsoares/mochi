@@ -18,7 +18,14 @@ import {
 } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { ctorKeyOf, tagOf } from "../ast/ctors.mochi"
-import { hook1, hook2, hostName, tempName, throwError } from "./gen-ctx.mochi"
+import {
+  hook1,
+  hook2,
+  hostName,
+  newOf,
+  tempName,
+  throwError
+} from "./gen-ctx.mochi"
 import {
   collapseLambda,
   fillNames,
@@ -195,6 +202,23 @@ let recordEq = (op, left, right, fields: [Hooks.EqField], eqName) =>
 let typeArgsOf = (ctx: Gen.GCtx, e) =>
   hook1(ctx.annotateArgs, e) |> Option.unwrapOr("")
 
+let isBoolLit = e => switch e { | Ast.EBool(_, _) => true | _ => false }
+
+/// `side` of a comparison with `other`. `tsc` refuses `b === true` where a test before it
+/// narrowed `b` to `false` (TS2367), so `b` has its whole type again. A test cannot narrow
+/// the call of a function.
+let boolSide = (ctx: Gen.GCtx, side, other) =>
+  let text = ctx->genExpr(side) in
+  let isCall = switch side {
+    | Ast.ECall(_, _, origin, _) => origin != Some("op")
+    | _ => false
+  } in
+    isBoolLit(
+      other
+    ) && !isBoolLit(side) && !isCall && Option.isSome(ctx->baseType(side))
+      ? "(${text} as boolean)"
+      : text
+
 /// A call in the form that `callForm` chose. An applied parametric ctor
 /// (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
 /// to `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
@@ -206,12 +230,15 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
       switch ctx->isCtorRef(fn) ? hook1(ctx.annotateArgs, e) : None {
         | Some(typeArgs) => "${callee}${typeArgs}${given}"
         | None => castOr(
-            "${callee}${given}",
+            switch hook1(ctx.annotatePartial, e) {
+              | Some(t) => "(${callee} as unknown as ${t})${given}"
+              | None => "${callee}${given}"
+            },
             isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
           )
       } in
     switch ctx->callForm(fn, args, origin) {
-      | CfInfix(op, left, right) => "(${ctx->genExpr(left)} ${op} ${ctx->genExpr(right)})"
+      | CfInfix(op, left, right) => "(${ctx->boolSide(left, right)} ${op} ${ctx->boolSide(right, left)})"
       | CfTagTest(op, value, ctor) => let (key, lit) = ctx.keys->tagOf(ctor) in
           "(${ctx->genMember(value)}.${key} ${op} ${jsStringLit(lit)})"
       | CfRecord(op, left, right, fields, (eqName, _)) => recordEq(
@@ -242,7 +269,7 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
           ctx->genMember(xs)
         )
       | CfAt(index, xs) => "${ctx->genMember(xs)}[${ctx->genExpr(index)}]"
-      | CfNew(name, xs) => "new ${name}(${ctx->genExpr(xs)})"
+      | CfNew(name, xs) => "${ctx->newOf(name)}(${ctx->genExpr(xs)})"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
           | Some(split) => split
@@ -484,7 +511,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
       | FfEmpty(ns) =>
         // A bare `new Set()` infers `Set<never>`, so the TS backend names the
         // element type (ADR 0035).
-        "new ${Option.unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()"
+        "${ctx->newOf(Option.unwrapOr(ns, hook1(ctx.annotateEmpty, e)))}()"
       | FfRuntime(_, (text, _)) => text
       | FfMember => let member = "${ctx->genMember(target)}.${name}" in
           optional ? "_opt(${member})" : member
@@ -511,14 +538,14 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     let items = Str.join(", ", elements |> map(el => ctx->genSeqSlot(el))) in
     let typeArgs = ctx->typeArgsOf(e) in
       switch ctx->setHelper(elements) {
-        | None => "new Set${typeArgs}([${items}])"
+        | None => "${ctx->newOf("Set")}${typeArgs}([${items}])"
         | Some((callee, _)) => "${callee}${typeArgs}([${items}])"
       }
   | Ast.EMap(entries, _) =>
     // Empty `#{}` infers `Map<unknown, unknown>` — emit `new Map<K, V>()` with
     // the resolved key/value types instead (ADR 0035).
     switch Array.length(entries) == 0 ? hook1(ctx.annotateEmpty, e) : None {
-      | Some(t) => "new ${t}()"
+      | Some(t) => "${ctx->newOf(t)}()"
       | None =>
         // Native `new Map` keys by identity; a key that may be composite
         // merges by `==` through `_Map_fromEntries`, as on wasm (ADR 0221).
@@ -534,7 +561,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
         ) in
         let typeArgs = ctx->typeArgsOf(e) in
           switch helper {
-            | None => "new Map${typeArgs}([${pairs}])"
+            | None => "${ctx->newOf("Map")}${typeArgs}([${pairs}])"
             | Some((callee, _)) => "${callee}${typeArgs}([${pairs}])"
           }
     }

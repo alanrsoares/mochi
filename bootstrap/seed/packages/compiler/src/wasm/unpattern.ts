@@ -356,7 +356,7 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) => {
     } = $match as Extract<Expr, { _tag: "EPipe" }> & {
       right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
     };
-    if (fast === true) {
+    if ((fast as boolean) === true) {
       return Ast.EPipe(
         unpattern(left),
         Ast.ECall(unpattern(fn), [] as Expr[], origin, csp),

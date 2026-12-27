@@ -48,6 +48,8 @@ export type ParamAnnots = {
 //   and the value: `tsc` narrows a union to the type of its first value.
 // - `annotateCall` — type to cast a ref call to: an applied ctor or a
 //   phantom-result helper (ADR 0043 / 0164).
+// - `annotatePartial` — type of the generic function that a call gives only some of its
+//   arguments: a generic type in TypeScript wants them all at once.
 // - `annotateArgs` — type arguments of a constructor call or a `Map` or `Set` literal, when
 //   its parts can have different types: `tsc` takes the type of the first part for all.
 // - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
@@ -85,6 +87,7 @@ export type GenOpts = {
   annotateBind: Option<Ast.Span -> Option<string>>,
   annotateUnion: Option<Ast.Span -> Ast.Expr -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
+  annotatePartial: Option<Ast.Expr -> Option<string>>,
   annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
@@ -113,6 +116,7 @@ export let jsGenOpts : GenOpts = {
   annotateBind: None,
   annotateUnion: None,
   annotateCall: None,
+  annotatePartial: None,
   annotateArgs: None,
   guardBaseType: None,
   flattenPipe: false,

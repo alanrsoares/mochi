@@ -36,6 +36,12 @@ test("a function named like a helper does not reach another helper", () =>
     )
   ))
 
+testEach("a value named Set or Map does not hide the one of a literal", [
+  "type C = | Set(number)\nlet c = Set(3)\nlet r = #{1, 2} == #{2, 1}",
+  "type C = | Map(number)\nlet c = Map(3)\nlet r = #{\"a\": 1} == #{\"a\": 1}",
+  "let f = (Set: number, Map: number) => #{Set, Map}\nlet r = f(1, 2) == f(2, 1)"
+], src => assertEq(true, valueOf("r", src)))
+
 test("an operator alias reads the host's globals", () =>
   assertEq(
     [true, false],

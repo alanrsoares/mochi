@@ -5,6 +5,11 @@ import type { IErr } from "./infer-err";
 import type { HostPlugin } from "../extensions/plugin";
 
 /**
+ * The `let` that a name reads: the span of its value, and its scheme. A parameter or a
+ * pattern can hide it, and then the scheme of the name in `env` is another one.
+ */
+export type LetOwner = { letAt: SpanAt; letScheme: Scheme };
+/**
  * What the names of an expression mean. Annotate every `ctx` parameter with it,
  * so the emitted TypeScript names the type (ADR 0044).
  */
@@ -16,7 +21,7 @@ export type Ctx = {
   plugins: HostPlugin[];
   ops: Map<string, Scheme>;
   loopStack: Ty[][];
-  letOwner: Map<string, SpanAt>;
+  letOwner: Map<string, LetOwner>;
   localNames: Set<string>;
   scopeNames: string[];
   finding: boolean;
@@ -167,7 +172,7 @@ const withEnv$ = (ctx: Ctx, env: Map<string, Scheme>): Ctx => ({ ...ctx, env: en
  * The same scope with another `env`.
  */
 export const withEnv: _Curry<[ctx: Ctx, env: Map<string, Scheme>], Ctx> = _curry(2, withEnv$);
-const withLets$ = (ctx: Ctx, env: Map<string, Scheme>, letOwner: Map<string, SpanAt>): Ctx => ({
+const withLets$ = (ctx: Ctx, env: Map<string, Scheme>, letOwner: Map<string, LetOwner>): Ctx => ({
   ...ctx,
   env: env,
   letOwner: letOwner,
@@ -177,6 +182,6 @@ const withLets$ = (ctx: Ctx, env: Map<string, Scheme>, letOwner: Map<string, Spa
  * as `env` is, so a binding that shadows a name takes over its annotation.
  */
 export const withLets: _Curry<
-  [ctx: Ctx, env: Map<string, Scheme>, letOwner: Map<string, SpanAt>],
+  [ctx: Ctx, env: Map<string, Scheme>, letOwner: Map<string, LetOwner>],
   Ctx
 > = _curry(3, withLets$);

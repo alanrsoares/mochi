@@ -25,6 +25,7 @@ export type GCtx = {
   annotateBind: Option<Ast.Span -> Option<string>>,
   annotateUnion: Option<Ast.Span -> Ast.Expr -> Option<string>>,
   annotateCall: Option<Ast.Expr -> Option<string>>,
+  annotatePartial: Option<Ast.Expr -> Option<string>>,
   annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
@@ -61,6 +62,10 @@ export let hook2 = (h, x, y) => switch h { | None => None | Some(f) => f(x, y) }
 /// same name, for example as a constructor of `type Json = Number(number) | …`.
 export let hostName = (ctx: GCtx, name) =>
   Set.has(name, ctx.userNames) ? "globalThis.${name}" : name
+
+/// `new` before `text`, which is a `Set` or `Map` type.
+export let newOf = (ctx: GCtx, text) =>
+  "new ${ctx->hostName(Str.slice(0, 3, text))}${Str.slice(3, Str.length(text), text)}"
 
 /// `throw new Error("…")`, as a statement.
 export let throwError = (ctx: GCtx, message) =>

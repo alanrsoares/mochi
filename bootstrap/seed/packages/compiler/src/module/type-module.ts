@@ -246,7 +246,7 @@ const importName = (
       const typed: Resolved = withTypes(from, d.quals, res);
       const $match$ = _Map_get(name, d.values);
       if ($match$._tag === "None") {
-        if (isType === true) {
+        if ((isType as boolean) === true) {
           return _Set_has(name, local) ? withError(`duplicate type '${name}'`, span, typed) : typed;
         }
       }
