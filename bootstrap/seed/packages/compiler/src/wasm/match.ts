@@ -1,4 +1,5 @@
 import type { PatField, Pattern } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
 import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
@@ -164,6 +165,34 @@ const orBinds: (plans: WasmPlan[]) => WasmBind[] = (plans: WasmPlan[]) => {
     };
   }, first);
 };
+const unionLit = (
+  ctx: WasmCtx,
+  path: number[],
+  lit: number[],
+  box: string,
+  sp: SpanAt,
+): Result<WasmPlan, HookErr[]> => {
+  const $match = _tuple(_Map_get(box, ctx.imports), _Map_get("eqAny", ctx.imports));
+  if ($match[0]._tag === "Some" && $match[1]._tag === "Some") {
+    const [{ value: b }, { value: i }] = $match as [
+      Extract<[Option<number>, Option<number>][0], { _tag: "Some" }>,
+      Extract<[Option<number>, Option<number>][1], { _tag: "Some" }>,
+    ];
+    return Ok({
+      checks: [concat(concat(concat(concat(concat(path, lit), [16]), uleb(b)), [16]), uleb(i))],
+      binds: [] as {
+        name: string;
+        path: number[];
+        rep: WasmRep;
+        slice: Option<{ arr: number; from: number[] }>;
+      }[],
+    }) as Result<WasmPlan, HookErr[]>;
+  }
+  return unsupported("literal pattern on a union (import missing)", sp) as Result<
+    WasmPlan,
+    HookErr[]
+  >;
+};
 const patPlan$ = (
   ctx: WasmCtx,
   p: Pattern,
@@ -224,6 +253,21 @@ const patPlan$ = (
         WasmPlan,
         HookErr[]
       >;
+    }
+  }
+  if ($match._tag === "PLit") {
+    const { value: v, span: sp } = $match;
+    if (rep._tag === "RStr") {
+      return unionLit(ctx, path, concat([68], f64Bytes(v)), "boxNum", sp) as Result<
+        WasmPlan,
+        HookErr[]
+      >;
+    }
+  }
+  if ($match._tag === "PBool") {
+    const { value: v, span: sp } = $match;
+    if (rep._tag === "RStr") {
+      return unionLit(ctx, path, [65, v ? 1 : 0], "boxBool", sp) as Result<WasmPlan, HookErr[]>;
     }
   }
   if ($match._tag === "PStr") {

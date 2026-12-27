@@ -23,7 +23,11 @@ export type LoopStep = { body: Expr; always: boolean };
  * What the rewrites ask about a node. `ns`: the prelude helper of each
  * `Ns.member`. `prim`: does inference type a node as a string, number or bool?
  */
-export type Own = { ns: Map<string, Map<string, string>>; prim: Option<(a: Expr) => boolean> };
+export type Own = {
+  ns: Map<string, Map<string, string>>;
+  prim: Option<(a: Expr) => boolean>;
+  bool: Option<(a: Expr) => boolean>;
+};
 /**
  * How a `recur` argument grows its parameter's own collection.
  */
@@ -1644,7 +1648,12 @@ const loopsIn = (own: Own, e: Expr): Expr => {
     }
     case "EMatch": {
       const { scrutinee: cond, arms, span: sp } = $match;
-      const plain: Expr = _Option_unwrapOr(e, boolTernary(cond, arms, sp));
+      const plain: Expr = _Option_unwrapOr(
+        e,
+        _Option_exists((f: (a: Expr) => boolean) => f(cond), own.bool)
+          ? boolTernary(cond, arms, sp)
+          : (None as Option<Expr>),
+      );
       return ownedIn(
         own,
         mapChildren(plain, (x: Expr) => loopsIn(own, x)),

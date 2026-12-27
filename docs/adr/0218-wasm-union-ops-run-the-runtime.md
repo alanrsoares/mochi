@@ -34,6 +34,8 @@ the same values, and a template literal makes a hole a string.
    Three more imports treat such a value as a key: `sameKey` (`NaN` is itself),
    `storeKey` (`-0` is stored as `0`) and `numOrZero` (the number to hash, so
    that number keys do not share one list).
+   A number or bool pattern on a union also calls `eqAny`, with the literal in its JS
+   form (`boxNum`, `boxBool`). Before, it was a diagnostic.
 
 ## Consequences
 

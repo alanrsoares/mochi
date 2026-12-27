@@ -400,7 +400,8 @@ let tailLoop = (own, f, given, lam) => switch lam {
 /// `Ns.member`. `prim`: does inference type a node as a string, number or bool?
 export type Own = {
   ns: Map<string, Map<string, string>>,
-  prim: Option<Ast.Expr -> bool>
+  prim: Option<Ast.Expr -> bool>,
+  bool: Option<Ast.Expr -> bool>
 }
 
 /// How a `recur` argument grows its parameter's own collection.
@@ -824,7 +825,8 @@ let ownLoop = (own, params, owns, body) =>
       )
 
 // `switch c { | true => a | false => b }` as `c ? a : b`: the engines run a plain `if`
-// up to 5 times as fast as two tests and a `throw`.
+// up to 5 times as fast as two tests and a `throw`. Only for a bool: in a union, a string
+// also passes a plain `if`.
 let boolTernary = (cond, arms, sp) => switch arms {
   | [{ pattern: Ast.PBool(v, _), guard: None, body }, { pattern, guard: None, body: other }] => switch pattern {
       | Ast.PBool(w, _) when v == w => None
@@ -855,7 +857,10 @@ let narrows = c => switch c {
 
 let loopsIn = (own, e) => switch e {
   | Ast.ELetIn(_, _, _, _, _, _) => letLoops(own, [], e)
-  | Ast.EMatch(cond, arms, sp) => let plain = boolTernary(cond, arms, sp)
+  | Ast.EMatch(cond, arms, sp) => let plain = (own.bool
+      |> Option.exists(f => f(cond))
+      ? boolTernary(cond, arms, sp)
+      : None)
       |> Option.unwrapOr(e) in
       ownedIn(own, mapChildren(plain, x => loopsIn(own, x)))
   | _ => ownedIn(own, mapChildren(e, x => loopsIn(own, x)))

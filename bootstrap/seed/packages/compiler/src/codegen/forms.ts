@@ -676,7 +676,14 @@ const nativeForm = (ctx: GCtx, fn: Expr, args: Expr[]): Option<CallForm> => {
         Extract<[Option<string>, Expr[]][0], { _tag: "Some" }>,
         [Option<string>, Expr[]][1],
       ];
-      if (foldsNative({ ns: ctx.ns, prim: ctx.primOperand }, init, xs) && takesTwo(ps, body)) {
+      if (
+        foldsNative(
+          { ns: ctx.ns, prim: ctx.primOperand, bool: None as Option<(a: Expr) => boolean> },
+          init,
+          xs,
+        ) &&
+        takesTwo(ps, body)
+      ) {
         return Some(
           CfWalk("reduce", ps, body, sp, [init], xs, None as Option<[string, string]>),
         ) as Option<CallForm>;

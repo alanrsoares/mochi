@@ -97,6 +97,14 @@ let orBinds = (plans: [Context.WasmPlan]) =>
                 })
           })
 
+// A number or bool literal against a mixed union: both are JS values (ADR 0217).
+let unionLit = (ctx: Context.WasmCtx, path, lit, box, sp) => switch (Map.get(box, ctx.imports), Map.get("eqAny", ctx.imports)) {
+  | (Some(b), Some(i)) => Ok(
+      { checks: [path ++ lit ++ [16] ++ uleb(b) ++ [16] ++ uleb(i)], binds: [] }
+    )
+  | _ => unsupported("literal pattern on a union (import missing)", sp)
+}
+
 // A pattern against the value `path` loads. A constructor tests its tag first,
 // so the casts in its payload's tests run only on a value of that constructor.
 // Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
@@ -125,6 +133,20 @@ export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
     )
   | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
       { checks: [v ? path : path ++ [69]], binds: [] }
+    )
+  | Ast.PLit(v, _, sp) when rep == RStr => unionLit(
+      ctx,
+      path,
+      [68] ++ f64Bytes(v),
+      "boxNum",
+      sp
+    )
+  | Ast.PBool(v, sp) when rep == RStr => unionLit(
+      ctx,
+      path,
+      [65, v ? 1 : 0],
+      "boxBool",
+      sp
     )
   | Ast.PStr(v, sp) when rep == RStr || rep == RNever => switch (strConst(ctx, v), Map.get("eqAny", ctx.imports) |> Option.orElse(Map.get("equals", ctx.imports))) {
       | (Some(c), Some(i)) => Ok(

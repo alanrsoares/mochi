@@ -30,6 +30,14 @@ test("a member is its union", () => {
   assertEq("auto!", ((s: Size) => text(s))("auto"))
 })
 
+// A string that is not empty passes a plain `if`, and is not `true`.
+test("a bool pattern matches only that bool in a union", () => {
+  let isOn = (x: bool | string) => switch x { | true => 1 | _ => 0 } in
+    assertEq([1, 0, 0], [isOn(true), isOn("on"), isOn(false)]);
+  let isOff = (x: bool | number) => switch x { | false => 1 | _ => 0 } in
+    assertEq([1, 0, 0], [isOff(false), isOff(0), isOff(true)])
+})
+
 test("a fresh value and an untyped lambda take the union", () => {
   let box : { size: Size } = { size: 5 } in assertEq(50, width(box.size));
   let sizes : [Size] = [5, 6] in assertEq([50, 1], map(width, sizes));

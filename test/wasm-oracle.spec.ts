@@ -556,6 +556,24 @@ let two : number | string = 2
 let out = ${value}`,
     ),
   ),
+  // A number or bool literal against a union is the JS value of that literal.
+  inline(
+    "literal patterns on a union (ADR 0218)",
+    `let n = (x: number | string) => switch x { | 1 => "one" | "a" => "A" | 0 => "zero" | 2 | 3 => "few" | _ => "other" }
+let b = (x: bool | string) => switch x { | true => "T" | false => "F" | _ => "other" }
+let on = (x: bool | string) => switch x { | true => 1 | _ => 0 }
+let r = (x: { k: number | string }) => switch x { | { k: 1 } => "one" | { k: "a" } => "A" | _ => "other" }
+let o = (x: Option<bool | number>) => switch x { | Some(true) => "T" | Some(1) => "one" | _ => "other" }
+let t = (x: (number | string, bool | string)) => switch x { | (1, true) => "both" | (_, "q") => "q" | _ => "other" }
+let out = (
+  [n(1), n("a"), n("1"), n(-0), n(3), n(0 / 0)],
+  [b(true), b("true"), b(false)],
+  [on(true), on("on")],
+  [r({ k: 1 }), r({ k: "a" }), r({ k: "1" })],
+  [o(Some(true)), o(Some(1)), o(Some(false)), o(None)],
+  [t((1, true)), t(("z", "q")), t(("1", true))]
+)`,
+  ),
   // The value of a union in a struct is a JS value, not always a string.
   ...Object.entries({
     "a number in an array": "show([nan, inf, one, w])",
