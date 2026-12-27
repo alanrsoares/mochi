@@ -48,7 +48,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { isInner } from "../ast/names";
+import { isInner, localBinderNames } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
@@ -222,6 +222,23 @@ const partialType = (
       }, texts(first))
     : (None as Option<string>);
 };
+/**
+ * The top-level names whose value is not a lambda. Their type prints as it is.
+ */
+const plainLets: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
+  _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+        return [] as string[];
+      }
+      if ($match._tag === "SLet") {
+        const { name } = $match;
+        return [name];
+      }
+      return [] as string[];
+    }, stmts),
+  );
 /**
  * The names that the module binds at its top or imports, so not those of the prelude.
  */
@@ -553,13 +570,26 @@ export const tsGenOpts: <A, B, C>(
     const isGeneric: (a: string) => boolean = (name: string) =>
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
     const own: Set<string> = ownNames(stmts);
-    const genericArity: (a: Expr) => number = (fn: Expr) => {
+    const locals: Set<string> = localBinderNames(stmts);
+    const plain: Set<string> = plainLets(stmts);
+    const flatArity: (a: Expr) => number = (fn: Expr) => {
+      const typed: () => number = () =>
+        _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
       const $match = fn;
+      if ($match._tag === "ERef") {
+        const { name } = $match;
+        if (_Set_has(name, locals) || _Set_has(name, plain)) {
+          return typed();
+        }
+      }
       if ($match._tag === "ERef") {
         const { name } = $match;
         if (_Set_has(name, own) && isGeneric(name)) {
           return _Option_mapOr(0, (sc: Scheme) => arrows(sc.ty), _Map_get(name, env));
         }
+      }
+      if ($match._tag === "ERef") {
+        return 0;
       }
       if ($match._tag === "EField" && $match.target._tag === "ERef") {
         const {
@@ -568,11 +598,11 @@ export const tsGenOpts: <A, B, C>(
         } = $match as Extract<Expr, { _tag: "EField" }> & {
           target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
         };
-        if (!_Map_has(alias, env)) {
+        if (isUpperStart(alias) && !_Set_has(alias, locals)) {
           return _Map_getOr(0, `${alias}.${name}`, nsArity);
         }
       }
-      return 0;
+      return typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
@@ -763,7 +793,7 @@ export const tsGenOpts: <A, B, C>(
         const $match = e;
         if ($match._tag === "ECall" && $match.args.length >= 1) {
           const { fn, args, span: sp } = $match as Extract<Expr, { _tag: "ECall" }>;
-          const arity: number = genericArity(fn);
+          const arity: number = flatArity(fn);
           return length(args) < arity
             ? _Option_flatMap(
                 (t: Ty) => partialType(t, length(args), arity, envAt(spanKey(sp)), recs),
