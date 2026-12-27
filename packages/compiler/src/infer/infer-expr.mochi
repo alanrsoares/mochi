@@ -586,7 +586,7 @@ let checkEqEligible = (ctx: Env.Ctx, fn, fnT, st: Types.St, builtin) => switch f
               typeErrHelp(
                 lazyListMsg,
                 exprSpan(fn),
-                "force it first with `List.toArray`"
+                "force it first with `toArray`"
               )
             )
             : Ok(())

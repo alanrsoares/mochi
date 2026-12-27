@@ -47,7 +47,7 @@ export type Ctx = {
 export let unifyAt = (ctx: Ctx, left, right, st: Types.St, sp) => switch unify(left, right, st) {
   | Ok(newSt) => Ok(newSt)
   | Err(e) => e.message == lazyListMsg
-      ? Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`"))
+      ? Err(typeErrHelp(e.message, sp, "force it first with `toArray`"))
       : Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
 }
 

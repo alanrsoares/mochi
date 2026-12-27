@@ -1017,7 +1017,7 @@ const checkEqEligible = (
             const { from: operandT } = $match$;
             return reachesList(zonk(operandT, st))
               ? (Err(
-                  typeErrHelp(lazyListMsg, exprSpan(fn), "force it first with `List.toArray`"),
+                  typeErrHelp(lazyListMsg, exprSpan(fn), "force it first with `toArray`"),
                 ) as Result<undefined, IErr>)
               : (Ok(undefined) as Result<undefined, IErr>);
           }

@@ -49,10 +49,7 @@ const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St,
     case "Err": {
       const { error: e } = $match;
       return e.message === lazyListMsg
-        ? (Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`")) as Result<
-            St,
-            IErr
-          >)
+        ? (Err(typeErrHelp(e.message, sp, "force it first with `toArray`")) as Result<St, IErr>)
         : (Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>);
     }
     default: {

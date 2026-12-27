@@ -35,8 +35,8 @@ a conditional accept both orders since ADR 0316.
 - Each program that was correct before is still correct, and has the same types and the same emitted code.
 - `[{ a: 1 }, { b: 2 }]` and `[1, "s"]` are still errors.
 - Each part keeps its own type, so another use of `short` does not see the field `text`.
-- On wasm, the parts of an array or a tuple are converted to the layout of the result. A `Map` or a `List` with
-  such parts is a diagnostic there, in both orders, as before.
+- On wasm, the parts of an array, a `List` or a `Set` are converted to the layout of the result. A `Map` with such
+  parts is a diagnostic there, in both orders, as before.
 
 ## Not covered
 

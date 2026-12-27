@@ -463,7 +463,7 @@ on it ([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
   Named costs: functions compare by reference (`eq(x => x, x => x)` is `false`);
   opaque host values `show` enumerable fields; a hot loop pays O(n) with no call-site
   warning. `eq`/`compare` reject a lazy List the walk can reach, including through a
-  generic, an open row, or a variant payload (`List.toArray` first); `show` prints
+  generic, an open row, or a variant payload (`toArray` first); `show` prints
   `<List>` without pulling. Map/Set lookup compares object **keys** with `eq`.
   `Task` is a thunk and `Promise` is a host object, so neither walk enters
   their type arguments.
@@ -476,7 +476,7 @@ on it ([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
   undefined fields; undefined sorts before null before populated values.
   NaN retains the primitive comparison behavior and does not define a total
   order. Opaque host values should use a safe projection
-  ([ADR 0145](adr/0145-structural-ordering.md)). Convert known finite Lists with `List.toArray`
+  ([ADR 0145](adr/0145-structural-ordering.md)). Convert known finite Lists with `toArray`
   before comparing when traversal reaches them, or compare a safe projection.
   Identity shortcuts or earlier mismatches can avoid reaching a List; a
   successful comparison does not establish that every input is safe.

@@ -511,7 +511,7 @@ let out = (parts, branch(0), branch(1), branch(2), held)`,
     "map values": `#{ "x": less, "y": full, "z": less } |> Map.values |> map(o => (read(o), o.b))`,
     "map keys": `#{ less: "x", full: "y" } |> Map.keys |> map(o => (read(o), o.b))`,
     "set elements": "#{ less, full } |> Set.toArray |> map(o => (read(o), o.b))",
-    "a list": "@{ less, full } |> List.toArray |> map(o => (read(o), o.b))",
+    "a list": "@{ less, full } |> toArray |> map(o => (read(o), o.b))",
     nested: "[[less], [full, full]] |> Array.flatMap(os => os |> map(o => (read(o), o.b)))",
     options:
       "[Some(less), None, Some(full)] |> map(x => switch x { | Some(o) => read(o) + o.b | None => 0 })",
@@ -1015,7 +1015,7 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 
 const capability: Record<string, string> = Object.fromEntries(
   // gap: a collection whose parts have a narrower type than the collection
-  ["map values", "map keys", "a list"].map((label) => [
+  ["map values", "map keys"].map((label) => [
     `examples.spec/a literal takes the wider type of a later part: ${label} (ADR 0331)`,
     "of a type that only fits the expected one",
   ]),
