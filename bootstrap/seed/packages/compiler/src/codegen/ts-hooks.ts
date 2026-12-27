@@ -223,6 +223,25 @@ const partialType = (
       }, texts(first))
     : (None as Option<string>);
 };
+const importedNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
+  _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SImport": {
+          const { names } = $match;
+          return map((n: Name) => n.name, names);
+        }
+        case "SImportNs": {
+          const { alias } = $match;
+          return [alias.name];
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
 /**
  * The top-level names whose value is not a lambda. Their type prints as it is.
  */
@@ -572,7 +591,30 @@ export const tsGenOpts: <A, B, C>(
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
     const own: Set<string> = ownNames(stmts);
     const locals: Set<string> = localBinderNames(stmts);
+    const imported: Set<string> = importedNames(stmts);
     const plain: Set<string> = plainLets(stmts);
+    const isImported: (a: Expr) => boolean = (fn: Expr) => {
+      while (true) {
+        {
+          const $loopMatch = fn;
+          if ($loopMatch._tag === "ECall") {
+            const { fn: first } = $loopMatch;
+            fn = first;
+            continue;
+          }
+          if ($loopMatch._tag === "ERef") {
+            const { name } = $loopMatch;
+            return !_Set_has(name, locals) && _Set_has(name, imported);
+          }
+          if ($loopMatch._tag === "EField") {
+            const { target } = $loopMatch;
+            fn = target;
+            continue;
+          }
+          return false;
+        }
+      }
+    };
     const flatArity: (a: Expr) => number = (fn: Expr) => {
       const typed: () => number = () =>
         _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
@@ -603,7 +645,7 @@ export const tsGenOpts: <A, B, C>(
           return _Map_getOr(0, `${alias}.${name}`, nsArity);
         }
       }
-      return typed();
+      return isImported(fn) ? 0 : typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {

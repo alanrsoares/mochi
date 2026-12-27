@@ -110,6 +110,16 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
           : None
     }
 
+let importedNames = stmts =>
+  Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SImport(names, _, _) => names |> map(n => n.name)
+        | Ast.SImportNs(alias, _, _) => [alias.name]
+        | _ => []
+      })
+  )
+
 /// The top-level names whose value is not a lambda. Their type prints as it is.
 let plainLets = stmts =>
   Set.fromArray(
@@ -262,7 +272,15 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
   let own = ownNames(stmts) in
   let locals = localBinderNames(stmts) in
+  let imported = importedNames(stmts) in
   let plain = plainLets(stmts) in
+  // Does `fn` start at an imported name?
+  let isImported = fn => switch fn {
+    | Ast.ECall(first, _, _, _) => isImported(first)
+    | Ast.ERef(name, _) => !Set.has(name, locals) && Set.has(name, imported)
+    | Ast.EField(target, _, _, _) => isImported(target)
+    | _ => false
+  } in
   // How many arguments `fn` takes, if its type prints with all of them in one call:
   // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
   let flatArity = fn =>
@@ -281,7 +299,8 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             "${alias}.${name}",
             nsArity
           )
-        | _ => typed()
+        // A type of another module can have the name of a type here.
+        | _ => isImported(fn) ? 0 : typed()
       } in
   let wantedAt = Map.fromEntries(
     stmts
