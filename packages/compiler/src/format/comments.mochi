@@ -250,35 +250,40 @@ let tokenAfter = (src, from) =>
 /// comment leads what follows: in `f(n => // why` it leads the body.
 let trailedBy = (idx: MarkIndex, c: Comment, src) =>
   endingAt(idx, c, src)
-    |> Option.flatMap(m =>
-      let end = chainEnd(idx, m.start, m.end, src) in
-        end == m.end ? Some(m) : endingAt(idx, { ...c, start: end, end }, src))
+    |> Option.map(m =>
+      m.kind == EXPR && isStep(src, skipParens(src, c.start, ")"))
+        ? chainEnd(idx, m.start, m.end, src)
+          |> Option.flatMap(end =>
+            endingAt(idx, { ...c, start: end, end }, src))
+          |> Option.unwrapOr(m)
+        : m)
+
+/// Does a field or a fast pipe start at `at`?
+let isStep = (src, at) =>
+  Str.get(at, src) == Some(".") || Str.slice(at, at + 2, src) == "->"
 
 /// Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
 /// print on its line, before a comment that stands between them, and without the
-/// parentheses of the source.
+/// parentheses of the source. `None` when one of them needs more than one line: the
+/// comment then stays at the start of the chain.
 let chainEnd = (idx: MarkIndex, start, end, src) =>
-  goesOn(src, end)
-    ? switch nextLink(idx, start, end, src) {
-      | Some(link) => let outer = Array.get(
-          lowerBound(idx.byEnd, endOf, link.end, 0, Array.length(idx.byEnd)),
-          idx.byEnd
-        ) in
-          chainEnd(
-            idx,
-            Option.mapOr(link.start, m => m.start, outer),
-            link.end,
-            src
-          )
-      | None => end
-    }
-    : end
-
-/// Does a field, a fast pipe or a call follow `end`, after closing parentheses?
-let goesOn = (src, end) =>
   let at = skipParens(src, end, ")") in
-  let next = Str.slice(at, at + 1, src) in
-    next == "." || next == "(" || Str.slice(at, at + 2, src) == "->"
+    isStep(src, at) || Str.get(at, src) == Some("(")
+      ? switch nextLink(idx, start, end, src) {
+        | Some(link) when link.end - at > Layout.WIDTH || Str.contains("\n", Str.slice(at, link.end, src)) => None
+        | Some(link) => let outer = Array.get(
+            lowerBound(idx.byEnd, endOf, link.end, 0, Array.length(idx.byEnd)),
+            idx.byEnd
+          ) in
+            chainEnd(
+              idx,
+              Option.mapOr(link.start, m => m.start, outer),
+              link.end,
+              src
+            )
+        | None => Some(end)
+      }
+      : Some(end)
 
 /// The smallest node around `start` to `end` with only parentheses before `start`. No
 /// such node can end after a node that has more there.

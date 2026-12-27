@@ -44,10 +44,12 @@ import {
   _Option_contains,
   _Option_exists,
   _Option_flatMap,
+  _Option_map,
   _Option_mapOr,
   _Option_orElse,
   _Option_unwrapOr,
   _Str_codeAt,
+  _Str_contains,
   _Str_endsWith,
   _Str_get,
   _Str_length,
@@ -464,65 +466,79 @@ const trailedBy = (
   idx: MarkIndex,
   c: Comment,
   src: string,
-): Option<{ start: number; end: number; kind: string }> =>
-  _Option_flatMap(
-    (m: { start: number; end: number; kind: string }) => {
-      const end: number = chainEnd(idx, m.start, m.end, src);
-      return end === m.end
-        ? (Some(m) as Option<{ start: number; end: number; kind: string }>)
-        : endingAt(idx, { ...c, start: end, end: end }, src);
-    },
+): Option<{ kind: string; start: number; end: number }> =>
+  _Option_map(
+    (m: { kind: string; start: number; end: number }) =>
+      m.kind === EXPR && isStep(src, skipParens(src, c.start, ")"))
+        ? _Option_unwrapOr(
+            m,
+            _Option_flatMap(
+              (end: number) => endingAt(idx, { ...c, start: end, end: end }, src),
+              chainEnd(idx, m.start, m.end, src),
+            ),
+          )
+        : m,
     endingAt(idx, c, src),
   );
 /**
+ * Does a field or a fast pipe start at `at`?
+ */
+const isStep = (src: string, at: number): boolean =>
+  eq(_Str_get(at, src), Some(".") as Option<string>) || _Str_slice(at, at + 2, src) === "->";
+/**
  * Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
  * print on its line, before a comment that stands between them, and without the
- * parentheses of the source.
+ * parentheses of the source. `None` when one of them needs more than one line: the
+ * comment then stays at the start of the chain.
  */
-const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): number => {
+const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): Option<number> => {
   while (true) {
-    if (goesOn(src, end)) {
-      {
-        const $loopMatch = nextLink(idx, start, end, src);
-        if ($loopMatch._tag === "Some") {
-          const { value: link } = $loopMatch;
-          {
-            const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
-              lowerBound(idx.byEnd, endOf, link.end, 0, length(idx.byEnd)),
-              idx.byEnd,
-            );
-            const $recur0 = idx;
-            const $recur1 = _Option_mapOr(
-              link.start,
-              (m: { start: number; kind: string; end: number }) => m.start,
-              outer,
-            );
-            const $recur2 = link.end;
-            const $recur3 = src;
-            idx = $recur0;
-            start = $recur1;
-            end = $recur2;
-            src = $recur3;
-            continue;
+    {
+      const at: number = skipParens(src, end, ")");
+      if (isStep(src, at) || eq(_Str_get(at, src), Some("(") as Option<string>)) {
+        {
+          const $loopMatch = nextLink(idx, start, end, src);
+          if ($loopMatch._tag === "Some") {
+            const { value: link } = $loopMatch;
+            if (
+              link.end - at > Layout.WIDTH ||
+              _Str_contains("\n", _Str_slice(at, link.end, src))
+            ) {
+              return None as Option<number>;
+            }
           }
+          if ($loopMatch._tag === "Some") {
+            const { value: link } = $loopMatch;
+            {
+              const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
+                lowerBound(idx.byEnd, endOf, link.end, 0, length(idx.byEnd)),
+                idx.byEnd,
+              );
+              const $recur0 = idx;
+              const $recur1 = _Option_mapOr(
+                link.start,
+                (m: { start: number; kind: string; end: number }) => m.start,
+                outer,
+              );
+              const $recur2 = link.end;
+              const $recur3 = src;
+              idx = $recur0;
+              start = $recur1;
+              end = $recur2;
+              src = $recur3;
+              continue;
+            }
+          }
+          if ($loopMatch._tag === "None") {
+            return Some(end) as Option<number>;
+          }
+          throw new Error("non-exhaustive match");
         }
-        if ($loopMatch._tag === "None") {
-          return end;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return Some(end) as Option<number>;
       }
-    } else {
-      return end;
     }
   }
-};
-/**
- * Does a field, a fast pipe or a call follow `end`, after closing parentheses?
- */
-const goesOn = (src: string, end: number): boolean => {
-  const at: number = skipParens(src, end, ")");
-  const next: string = _Str_slice(at, at + 1, src);
-  return next === "." || next === "(" || _Str_slice(at, at + 2, src) === "->";
 };
 /**
  * The smallest node around `start` to `end` with only parentheses before `start`. No
@@ -728,7 +744,7 @@ const attachComments$ = (
           {
             const $loopMatch = c.trailing
               ? trailedBy(idx, c, src)
-              : (None as Option<{ start: number; end: number; kind: string }>);
+              : (None as Option<{ kind: string; start: number; end: number }>);
             if ($loopMatch._tag === "Some") {
               const { value: m } = $loopMatch;
               const $recur0: number = i + 1;

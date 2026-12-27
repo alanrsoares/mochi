@@ -255,6 +255,18 @@ test("a comment in an argument stays there", () =>
   let once = fmt("let f = p =>\n  g(p // why\n    .x).y\n") in
     assertEq((once, true), (fmt(once), Str.contains("p.x // why\n", once))))
 
+// The arrow of a type is not a fast pipe.
+testEach("a comment on a part of a function type stays there", [
+  "extern rect :\n  Ctx -> // the context\n  number -> // the width\n  () = \"./a.js\" \"b\"\n",
+  "type Api = {\n  send: string -> // the url\n    number -> // the port\n    (),\n  close: () -> ()\n}\n"
+], src => assertEq(src, fmt(src)))
+
+// The comment does not go past the arguments, to another call.
+testEach("a comment before arguments on many lines stays there", [
+  "let draw = ctx =>\n  ctx->rect( // x, y\n    leftEdgeOfTheBox,\n    topEdgeOfTheBox,\n    widthOfTheWholeBox,\n    heightOfTheWholeBox\n  )->fill(1)\n",
+  "let f = xs->g( // first\n  1, // second\n  2\n)\n"
+], src => assertEq(src, fmt(src)))
+
 // The blank line keeps the line's indentation.
 test("a blank line after a comment survives", () =>
   assertEq("f(\n  // why\n  \n  x\n)", exprText("f(\n  // why\n\n  x\n)")))
