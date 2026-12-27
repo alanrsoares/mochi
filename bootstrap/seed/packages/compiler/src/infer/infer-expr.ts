@@ -2520,6 +2520,17 @@ const inferTupleElems = (
   }
   throw new Error("non-exhaustive match");
 };
+const widerPart = (
+  ctx: Ctx,
+  t: Ty,
+  next: Ty,
+  placed: boolean,
+  st: St,
+  sp: SpanAt,
+): Result<[Ty, St], IErr> =>
+  placed
+    ? _Result_map((st1: St) => _tuple(t, st1), takePart(ctx, t, next, st, sp))
+    : joinBranch(ctx, t, next, st, sp);
 const inferSeqSlotsElems = (
   ctx: Ctx,
   con: string,
@@ -2527,10 +2538,10 @@ const inferSeqSlotsElems = (
   elements: SeqElem[],
   placed: boolean,
   st: St,
-): Result<St, IErr> => {
+): Result<[Ty, St], IErr> => {
   const $match = elements;
   if ($match.length === 0) {
-    return Ok(st) as Result<St, IErr>;
+    return Ok(_tuple(elem, st)) as Result<[Ty, St], IErr>;
   }
   if ($match.length >= 1) {
     const [slot, ...rest] = $match;
@@ -2546,8 +2557,26 @@ const inferSeqSlotsElems = (
     return _Result_flatMap(
       ([et, st1]) =>
         _Result_flatMap(
-          (st2: St) => inferSeqSlotsElems(ctx, con, elem, rest, placed, st2),
-          takePart(ctx, want, et, st1, exprSpan(ex)),
+          ([joined, st2]) =>
+            ((elem1: Ty) => inferSeqSlotsElems(ctx, con, elem1, rest, placed, st2))(
+              ((_v) =>
+                _v[0]._tag === "SESpread" && _v[1]._tag === "TyCon" && _v[1].args.length === 1
+                  ? (([
+                      ,
+                      {
+                        args: [inner],
+                      },
+                    ]) => inner)(
+                      _v as [
+                        Extract<[SeqElem, Ty][0], { _tag: "SESpread" }>,
+                        Extract<[SeqElem, Ty][1], { _tag: "TyCon" }>,
+                      ],
+                    )
+                  : _v[0]._tag === "SESpread"
+                    ? elem
+                    : joined)(_tuple(slot, resolve(joined, st2))),
+            ),
+          widerPart(ctx, want, et, placed, st1, exprSpan(ex)),
         ),
       placed ? inferExprAs(ctx, ex, want, st) : inferExpr$(ctx, ex, st),
     );
@@ -2562,7 +2591,7 @@ const inferSeqSlots = (
 ): Result<[Ty, St], IErr> => {
   const [elem, st1] = freshVar(st);
   return _Result_flatMap(
-    (st2: St) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
+    ([joined, st2]) => Ok(_tuple(tCon(con, [joined]), st2)) as Result<[Ty, St], IErr>,
     inferSeqSlotsElems(ctx, con, elem, elements, false, st1),
   );
 };
@@ -2573,28 +2602,28 @@ const inferMapEntries = (
   entries: MapEntry[],
   placed: boolean,
   st: St,
-): Result<St, IErr> => {
+): Result<[Ty, Ty, St], IErr> => {
   const read: (a: Expr, b: Ty, c: St) => Result<[Ty, St], IErr> = (e: Expr, want: Ty, st0: St) =>
     placed ? inferExprAs(ctx, e, want, st0) : inferExpr$(ctx, e, st0);
   const $match = entries;
   if ($match.length === 0) {
-    return Ok(st) as Result<St, IErr>;
+    return Ok(_tuple(k, v, st)) as Result<[Ty, Ty, St], IErr>;
   }
   if ($match.length >= 1) {
     const [ent, ...rest] = $match;
     return _Result_flatMap(
       ([kt, st1]) =>
         _Result_flatMap(
-          (st2: St) =>
+          ([k1, st2]) =>
             _Result_flatMap(
               ([vt, st3]) =>
                 _Result_flatMap(
-                  (st4: St) => inferMapEntries(ctx, k, v, rest, placed, st4),
-                  takePart(ctx, v, vt, st3, exprSpan(ent.value)),
+                  ([v1, st4]) => inferMapEntries(ctx, k1, v1, rest, placed, st4),
+                  widerPart(ctx, v, vt, placed, st3, exprSpan(ent.value)),
                 ),
               read(ent.value, v, st2),
             ),
-          takePart(ctx, k, kt, st1, exprSpan(ent.key)),
+          widerPart(ctx, k, kt, placed, st1, exprSpan(ent.key)),
         ),
       read(ent.key, k, st),
     );
@@ -2605,7 +2634,7 @@ const inferMapExpr = (ctx: Ctx, entries: MapEntry[], st: St): Result<[Ty, St], I
   const [k, st1] = freshVar(st);
   const [v, st2] = freshVar(st1);
   return _Result_flatMap(
-    (st3: St) => Ok(_tuple(tCon("Map", [k, v]), st3)) as Result<[Ty, St], IErr>,
+    ([k1, v1, st3]) => Ok(_tuple(tCon("Map", [k1, v1]), st3)) as Result<[Ty, St], IErr>,
     inferMapEntries(ctx, k, v, entries, false, st2),
   );
 };
@@ -3299,7 +3328,10 @@ const inferPartsAs = (ctx: Ctx, e: Expr, want: Ty, st: St): Result<[Ty, St], IEr
       Extract<[Expr, Ty][1], { _tag: "TyCon" }>,
     ];
     return _Result_map(
-      (st1: St) => _tuple(want, st1),
+      (r: [Ty, Ty, St]) => {
+        const [, , st1] = r;
+        return _tuple(want, st1);
+      },
       inferMapEntries(ctx, k, v, entries, true, st),
     );
   }
@@ -3389,7 +3421,10 @@ const inferSeqAs = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_map(
-    (st1: St) => _tuple(tCon(con, [elem]), st1),
+    (r: [Ty, St]) => {
+      const [, st1] = r;
+      return _tuple(tCon(con, [elem]), st1);
+    },
     inferSeqSlotsElems(ctx, con, elem, elements, true, st),
   );
 const inferCtorAs = (

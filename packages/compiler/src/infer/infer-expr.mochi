@@ -1393,9 +1393,16 @@ let inferTupleElems = (ctx: Env.Ctx, elements, wants, st: Types.St) => switch el
       Ok((Array.prepend(t, restTs), st2))
 }
 
+// `t` or a wider type that `next` has (ADR 0331). An expected type (`placed`) stays as it is.
+let widerPart = (ctx: Env.Ctx, t, next, placed, st: Types.St, sp) =>
+  placed
+    ? ctx->takePart(t, next, st, sp) |> Result.map(st1 => (t, st1))
+    : ctx->joinBranch(t, next, st, sp)
+
 // `placed`: `elem` is the expected type of an element, and not the type of the ones before.
+// Gives the type of an element too.
 let inferSeqSlotsElems = (ctx: Env.Ctx, con, elem, elements, placed, st: Types.St) => switch elements {
-  | [] => Ok(st)
+  | [] => Ok((elem, st))
   | [slot, ...rest] => let ex = slotExpr(slot) in
     let want = switch slot {
       | Ast.SEExpr(_) => elem
@@ -1404,33 +1411,56 @@ let inferSeqSlotsElems = (ctx: Env.Ctx, con, elem, elements, placed, st: Types.S
     let? (et, st1) = placed
       ? ctx->inferExprAs(ex, want, st)
       : ctx->inferExpr(ex, st) in
-    let? st2 = ctx->takePart(want, et, st1, exprSpan(ex)) in
-      ctx->inferSeqSlotsElems(con, elem, rest, placed, st2)
+    let? (joined, st2) = ctx->widerPart(want, et, placed, st1, exprSpan(ex)) in
+    let elem1 = switch (slot, resolve(joined, st2)) {
+      | (Ast.SESpread(_), TyCon(_, [inner])) => inner
+      | (Ast.SESpread(_), _) => elem
+      | _ => joined
+    } in
+      ctx->inferSeqSlotsElems(con, elem1, rest, placed, st2)
 }
 
 let inferSeqSlots = (ctx: Env.Ctx, con, elements, st: Types.St) =>
   let (elem, st1) = freshVar(st) in
-  let? st2 = ctx->inferSeqSlotsElems(con, elem, elements, false, st1) in
-    Ok((tCon(con, [elem]), st2))
+  let? (joined, st2) = ctx->inferSeqSlotsElems(
+    con,
+    elem,
+    elements,
+    false,
+    st1
+  ) in
+    Ok((tCon(con, [joined]), st2))
 
 // `placed`: `k` and `v` are expected types, and not the types of the entries before.
 let inferMapEntries = (ctx: Env.Ctx, k, v, entries, placed, st: Types.St) =>
   let read = (e, want, st0) =>
     placed ? ctx->inferExprAs(e, want, st0) : ctx->inferExpr(e, st0) in
     switch entries {
-      | [] => Ok(st)
+      | [] => Ok((k, v, st))
       | [ent, ...rest] => let? (kt, st1) = read(ent.key, k, st) in
-        let? st2 = ctx->takePart(k, kt, st1, exprSpan(ent.key)) in
+        let? (k1, st2) = ctx->widerPart(
+          k,
+          kt,
+          placed,
+          st1,
+          exprSpan(ent.key)
+        ) in
         let? (vt, st3) = read(ent.value, v, st2) in
-        let? st4 = ctx->takePart(v, vt, st3, exprSpan(ent.value)) in
-          ctx->inferMapEntries(k, v, rest, placed, st4)
+        let? (v1, st4) = ctx->widerPart(
+          v,
+          vt,
+          placed,
+          st3,
+          exprSpan(ent.value)
+        ) in
+          ctx->inferMapEntries(k1, v1, rest, placed, st4)
     }
 
 let inferMapExpr = (ctx: Env.Ctx, entries, st: Types.St) =>
   let (k, st1) = freshVar(st) in
   let (v, st2) = freshVar(st1) in
-  let? st3 = ctx->inferMapEntries(k, v, entries, false, st2) in
-    Ok((tCon("Map", [k, v]), st3))
+  let? (k1, v1, st3) = ctx->inferMapEntries(k, v, entries, false, st2) in
+    Ok((tCon("Map", [k1, v1]), st3))
 
 let mergeEnvBindingsFrom = (keys, bindings, env) => switch keys {
   | [] => env
@@ -1846,7 +1876,7 @@ let inferPartsAs = (ctx: Env.Ctx, e, want, st: Types.St) => switch (e, want) {
       true,
       st
     )
-      |> Result.map(st1 => (want, st1))
+      |> Result.map(r => let (_, _, st1) = r in (want, st1))
   | (Ast.ETuple(elements, _), TyCon("tuple", wants)) => ctx->inferTupleElems(
       elements,
       wants,
@@ -1874,7 +1904,7 @@ let inferPartsAs = (ctx: Env.Ctx, e, want, st: Types.St) => switch (e, want) {
 
 let inferSeqAs = (ctx: Env.Ctx, con, elem, elements, st: Types.St) =>
   ctx->inferSeqSlotsElems(con, elem, elements, true, st)
-    |> Result.map(st1 => (tCon(con, [elem]), st1))
+    |> Result.map(r => let (_, st1) = r in (tCon(con, [elem]), st1))
 
 // `Some(…)` where an `Option<[Opts]>` is expected: the payload is a `[Opts]`.
 let inferCtorAs = (ctx: Env.Ctx, e, fn, args, want, st: Types.St) =>

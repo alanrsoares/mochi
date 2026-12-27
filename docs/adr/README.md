@@ -362,6 +362,7 @@ What else was on the table and why not.
 | [0328](0328-compare-orders-the-kinds-of-values.md) | `compare` orders the kinds of values | Accepted |
 | [0329](0329-the-compiler-has-small-persistent-maps.md) | The maps of the compiler are persistent from 64 entries | Accepted |
 | [0330](0330-many-object-keys-make-an-index.md) | Many object keys make an index | Accepted |
+| [0331](0331-a-literal-takes-its-widest-part.md) | A literal takes the type of its widest part | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

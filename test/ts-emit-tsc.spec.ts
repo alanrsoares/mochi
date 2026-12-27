@@ -29,6 +29,24 @@ export let ternary = (b: bool) => b ? 1 : b == true ? 3 : 4
 export let chain = (b: bool) => b && false == b
 export let not = (b: bool) => b ? 1 : !b == false ? 3 : 4
 `,
+  // ADR 0331: a later part of a literal can have the wider type.
+  widerLater: `
+type O = { a?: number, b: number }
+let full: O = { a: 3, b: 1 }
+let less = { b: 2 }
+let word: number | string = "s"
+export let elements = [less, full, less]
+export let spread = [...[less], ...[full]]
+export let values = #{ "x": less, "y": full }
+export let keys = #{ less: 1, full: 2 }
+export let set = #{ less, full }
+export let list = @{ less, full }
+export let nested = [[less], [full]]
+export let options = [Some(less), None, Some(full)]
+export let tuples = [(1, less), (2, full)]
+export let unions = [1, word, 2]
+export let read = [less, full] |> Array.map(o => o.a)
+`,
   // A generic type in TypeScript wants all the arguments at once.
   partialGeneric: `
 type T<a, b> = | Two(a, b)

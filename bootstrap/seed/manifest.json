@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "87cd39eb1912d1846e1bd5b1a6dd837ebca6a22a",
+  "sourceRevision": "775e778d2a59a9ffadd9d7bac8f302a093443202",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -69,7 +69,7 @@
     "packages/compiler/src/glsl/glsl.ts": "acdbc5b950806e68804e5e1304fadd6f54945c184d8f34957441e2dad86b44bf",
     "packages/compiler/src/infer/infer-ctx.ts": "d4e2fe0896bd9661c9870f93aae852298fdce1351111f15fa82e153b339abfe8",
     "packages/compiler/src/infer/infer-err.ts": "ed3b2de3e7141b6a0d0cefd24fa1f945aeb50c4c11f2221d98446dd8128ac879",
-    "packages/compiler/src/infer/infer-expr.ts": "9029d707445eb6a06fbfec9b88e454688cc03b27a54adc2d3c38a29e0ed065b9",
+    "packages/compiler/src/infer/infer-expr.ts": "01b42ab0509dcd3cc28831bbf7f5964ca63cefcfde6dc1221112319b64621f59",
     "packages/compiler/src/infer/infer-params.ts": "188bd87067dd5a4f7c3e83b967e885def9a2dbcb93c035e6d578ba3bdce206fa",
     "packages/compiler/src/infer/infer-pat.ts": "9c1d8b220cdb68ff6269300de0298c19a9892675dbb5f72b57efb9aea6195b2c",
     "packages/compiler/src/infer/infer.ts": "87d8ca629add444993486df08283a480051281315f446cc84ebb408bd777fbdf",
@@ -207,7 +207,7 @@
     "packages/compiler/src/glsl/glsl.ts": "30f5d5bc4ce1799dd28bdce674ec830dfa8d1a2c9ba9c0e2a5fd2d8b3f0902e8",
     "packages/compiler/src/infer/infer-ctx.ts": "6727948bd8b5b344ee58f07f4e1bbe6f0dc80e759eb37bf7afdf02e61a246e8f",
     "packages/compiler/src/infer/infer-err.ts": "6eeaee0faac5cc1735c7c1d6576458a28af23922a997812636d7f6dfdb09fe2f",
-    "packages/compiler/src/infer/infer-expr.ts": "a7d2ce27c5dac29ae1d024febbb71201676fb9631a298943b3f29e6138c24f3e",
+    "packages/compiler/src/infer/infer-expr.ts": "ff503a5075646ab873484fe6a06a6f04710af22bc213fb9af1508122ca1d4d8f",
     "packages/compiler/src/infer/infer-params.ts": "5bcf4ded1b9a3c4b460297d73dc875ee9ed80a0b4ee98f3edc28995b02a32a44",
     "packages/compiler/src/infer/infer-pat.ts": "a28dbfe9f13bbb7ed4e3243679aebb399b88a91e2f0e866fada8f71cd26f5065",
     "packages/compiler/src/infer/infer.ts": "d13d110b3cb9fafedf1e6680ade2da0e9f452ee7afd3a5f65ef1241a0f3f0f37",
