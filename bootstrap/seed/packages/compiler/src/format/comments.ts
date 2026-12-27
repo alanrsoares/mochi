@@ -489,8 +489,8 @@ const trailedBy = (
 const isStep = (src: string, at: number): boolean =>
   eq(_Str_get(at, src), Some(".") as Option<string>) || _Str_slice(at, at + 2, src) === "->";
 /**
- * Does `gap` have a comment on a line of its own, or after a `)` there? It goes to the node after it, so a
- * comment before it must not go past that node.
+ * Does `gap` have a comment on a line of its own, or after a `)` there? It goes to
+ * the node after it, so a comment before it must not go past that node.
  */
 const hasOwnLine: (gap: string) => boolean = (gap: string) =>
   _Array_some(
@@ -500,57 +500,63 @@ const hasOwnLine: (gap: string) => boolean = (gap: string) =>
 /**
  * Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
  * print on its line, before a comment that stands between them, and without the
- * parentheses of the source. `None` when one of them needs more than one line: the
- * comment then stays at the start of the chain.
+ * parentheses of the source. `None` when one of them needs more than one line, or when
+ * a comment before it goes inside it: the comment then stays at the start of the chain.
  */
 const chainEnd = (idx: MarkIndex, start: number, end: number, src: string): Option<number> => {
   while (true) {
     {
       const at: number = skipParens(src, end, ")");
-      if (hasOwnLine(_Str_slice(end, at, src))) {
-        return None as Option<number>;
-      } else {
-        if (isStep(src, at) || eq(_Str_get(at, src), Some("(") as Option<string>)) {
-          {
-            const $loopMatch = nextLink(idx, start, end, src);
-            if ($loopMatch._tag === "Some") {
-              const { value: link } = $loopMatch;
-              if (
-                link.end - at > Layout.WIDTH ||
-                _Str_contains("\n", _Str_slice(at, link.end, src))
-              ) {
-                return None as Option<number>;
-              }
-            }
-            if ($loopMatch._tag === "Some") {
-              const { value: link } = $loopMatch;
+      {
+        const gap: string = _Str_slice(end, at, src);
+        {
+          const isCall: boolean = eq(_Str_get(at, src), Some("(") as Option<string>);
+          if (!(isStep(src, at) || isCall)) {
+            return Some(end) as Option<number>;
+          } else {
+            if (hasOwnLine(gap) || (isCall && _Str_contains("//", gap))) {
+              return None as Option<number>;
+            } else {
               {
-                const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
-                  lowerBound(idx.byEnd, endOf, link.end, 0, length(idx.byEnd)),
-                  idx.byEnd,
-                );
-                const $recur0 = idx;
-                const $recur1 = _Option_mapOr(
-                  link.start,
-                  (m: { start: number; kind: string; end: number }) => m.start,
-                  outer,
-                );
-                const $recur2 = link.end;
-                const $recur3 = src;
-                idx = $recur0;
-                start = $recur1;
-                end = $recur2;
-                src = $recur3;
-                continue;
+                const $loopMatch = nextLink(idx, start, end, src);
+                if ($loopMatch._tag === "Some") {
+                  const { value: link } = $loopMatch;
+                  if (
+                    link.end - at > Layout.WIDTH ||
+                    _Str_contains("\n", _Str_slice(at, link.end, src))
+                  ) {
+                    return None as Option<number>;
+                  }
+                }
+                if ($loopMatch._tag === "Some") {
+                  const { value: link } = $loopMatch;
+                  {
+                    const outer: Option<{ kind: string; start: number; end: number }> = _Array_get(
+                      lowerBound(idx.byEnd, endOf, link.end, 0, length(idx.byEnd)),
+                      idx.byEnd,
+                    );
+                    const $recur0 = idx;
+                    const $recur1 = _Option_mapOr(
+                      link.start,
+                      (m: { start: number; kind: string; end: number }) => m.start,
+                      outer,
+                    );
+                    const $recur2 = link.end;
+                    const $recur3 = src;
+                    idx = $recur0;
+                    start = $recur1;
+                    end = $recur2;
+                    src = $recur3;
+                    continue;
+                  }
+                }
+                if ($loopMatch._tag === "None") {
+                  return Some(end) as Option<number>;
+                }
+                throw new Error("non-exhaustive match");
               }
             }
-            if ($loopMatch._tag === "None") {
-              return Some(end) as Option<number>;
-            }
-            throw new Error("non-exhaustive match");
           }
-        } else {
-          return Some(end) as Option<number>;
         }
       }
     }
