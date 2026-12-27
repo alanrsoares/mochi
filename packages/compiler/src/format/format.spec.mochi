@@ -301,11 +301,29 @@ test("a comment of two lines before a call stays in one piece", () =>
       )
     ))
 
-test("a comment before one after a `)` stays before it", () =>
-  assertEq(
-    "let f = p->g( // a\n  // b\n  1\n)\n",
-    fmt("let f = (p // a\n  ) // b\n  ->g(1)\n")
-  ))
+// The second comment goes to a node inside the chain, or after all of it.
+testEach("two comments in a chain keep their order", [
+  {
+    label: "one after a `)`",
+    src: "let f = (p // a\n  ) // b\n  ->g(1)\n",
+    want: "let f = p->g( // a\n  // b\n  1\n)\n"
+  },
+  {
+    label: "one before the arguments",
+    src: "let f = p.x // a\n  .g // b\n  (1)\n",
+    want: "let f = p.x.g( // a\n  // b\n  1\n)\n"
+  },
+  {
+    label: "one after the `)` of the chain",
+    src: "let f = (p\n  // a\n  .f // b\n  ->g(1)\n  ) // c\n",
+    want: "let f = p.f->g(\n  // a\n  1\n) // b // c\n"
+  },
+  {
+    label: "one before a `)` and arguments",
+    src: "let f = (q(1) // a\n  .f // b\n  )(1)\n",
+    want: "let f = q(1).f(1) // a // b\n"
+  }
+], c => assertEq(c.want, fmt(c.src)))
 
 // The comment does not go past the arguments, to another call.
 testEach("a comment before arguments on many lines stays there", [

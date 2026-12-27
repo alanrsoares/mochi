@@ -262,8 +262,8 @@ let trailedBy = (idx: MarkIndex, c: Comment, src) =>
 let isStep = (src, at) =>
   Str.get(at, src) == Some(".") || Str.slice(at, at + 2, src) == "->"
 
-/// Does `gap` have a comment on a line of its own, or after a `)` there? It goes to the node after it, so a
-/// comment before it must not go past that node.
+/// Does `gap` have a comment on a line of its own, or after a `)` there? It goes to
+/// the node after it, so a comment before it must not go past that node.
 let hasOwnLine = gap =>
   Str.split("\n", gap)
     |> Array.drop(1)
@@ -272,14 +272,17 @@ let hasOwnLine = gap =>
 
 /// Where the fields, fast pipes and calls after the node at `start` to `end` stop. They
 /// print on its line, before a comment that stands between them, and without the
-/// parentheses of the source. `None` when one of them needs more than one line: the
-/// comment then stays at the start of the chain.
+/// parentheses of the source. `None` when one of them needs more than one line, or when
+/// a comment before it goes inside it: the comment then stays at the start of the chain.
 let chainEnd = (idx: MarkIndex, start, end, src) =>
   let at = skipParens(src, end, ")") in
-    hasOwnLine(Str.slice(end, at, src))
+  let gap = Str.slice(end, at, src) in
+  let isCall = Str.get(at, src) == Some("(") in
+    !(isStep(src, at) || isCall)
+      ? Some(end)
+      : hasOwnLine(gap) || (isCall && Str.contains("//", gap))
       ? None
-      : isStep(src, at) || Str.get(at, src) == Some("(")
-      ? switch nextLink(idx, start, end, src) {
+      : switch nextLink(idx, start, end, src) {
         | Some(link) when link.end - at > Layout.WIDTH || Str.contains("\n", Str.slice(at, link.end, src)) => None
         | Some(link) => let outer = Array.get(
             lowerBound(idx.byEnd, endOf, link.end, 0, Array.length(idx.byEnd)),
@@ -293,7 +296,6 @@ let chainEnd = (idx: MarkIndex, start, end, src) =>
             )
         | None => Some(end)
       }
-      : Some(end)
 
 /// The smallest node around `start` to `end` with only parentheses before `start`. No
 /// such node can end after a node that has more there.
