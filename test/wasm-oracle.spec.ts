@@ -445,6 +445,19 @@ let out = (
 )`,
   ),
   inline(
+    "a set of a new literal in a field of a wider type",
+    `type N = { n: number, w?: number }
+type U = { i: { n: number } | string }
+extern put : { value: a } -> a -> () = set "value"
+extern putN : { value: N } -> N -> () = set "value"
+extern putU : U -> ({ n: number } | string) -> () = set "i"
+let one = (r: { value: N }, k: number) => { put(r, { n: k }); r.value.n }
+let two = (r: { value: [number | string] }) => { put(r, [2]); Array.length(r.value) }
+let three = (r: { value: N }) => { putN(r, { n: 7 }); (r.value.n, r.value.w) }
+let four = (r: U) => { putU(r, { n: 8 }); switch r.i { | "a" => 0 | _ => 1 } }
+let out = (one({ value: { n: 1 } }, 5), two({ value: [] }), three({ value: { n: 1 } }), four({ i: "a" }))`,
+  ),
+  inline(
     "an argument of an extern that changes the argument before it",
     `type I = { n: number }
 extern put : I -> number -> () = set "n"

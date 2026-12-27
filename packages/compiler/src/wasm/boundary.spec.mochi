@@ -41,7 +41,7 @@ testEach("a get or set through a copy is a diagnostic", [
     copy("inner")
   ),
   (
-    "extern put : U -> ({ n: number } | string) -> () = set \"i\"\nexport let f = (r: U) => put(r, { n: 1 })",
+    "extern put : U -> ({ n: number } | string) -> () = set \"i\"\nexport let f = (r: U, i: { n: number }) => put(r, i)",
     copy("put")
   ),
   (
