@@ -34,6 +34,10 @@ the same values, and a template literal makes a hole a string.
    Three more imports treat such a value as a key: `sameKey` (`NaN` is itself),
    `storeKey` (`-0` is stored as `0`) and `numOrZero` (the number to hash, so
    that number keys do not share one list).
+   A number or bool pattern on a union also calls `eqAny`, with the literal in its JS
+   form (`boxNum`, `boxBool`). Before, it was a diagnostic. A name for such a pattern
+   (`1 as n`) is the plain number or bool. A name for a larger pattern with such a literal
+   in it (`{ k: 1 } as r`) has another struct type than the value, and is a diagnostic.
 7. **A member has its JS form, or it is a diagnostic (2026-12-27).** A `Set` and a `Map`
    in a union become a JS `Set` and `Map`. Before, they stayed wasm structs, in which the
    runtime sees no fields: `==` was true for each two of them, and `show` was `{}`. A

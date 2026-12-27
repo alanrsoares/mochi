@@ -20,6 +20,7 @@ import {
   isTsPrimTy,
   jsGenOpts,
   primOperandAt,
+  isBoolTy,
   recordOperandAt,
   typeAtTable
 } from "./gen-opts.mochi"
@@ -391,6 +392,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
       preserveInfix: true,
       preserveJsx: true,
       primOperand: primOperandAt(isTsPrimTy, typed.types),
+      boolOperand: primOperandAt(isBoolTy, typed.types),
       recordOperand: recordOperandAt(isTsPrimTy, typed.types),
       moduleExt: "",
       docs

@@ -384,7 +384,7 @@ export let resolve = (t, st: St) => switch t {
   | _ => t
 }
 
-let resolveRow = (r, st: St) => switch r {
+export let resolveRow = (r, st: St) => switch r {
   | RowVar(id) => switch idGet(id, st.rv) {
       | Some(next) => resolveRow(next, st)
       | None => r

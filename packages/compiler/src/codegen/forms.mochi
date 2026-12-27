@@ -233,6 +233,7 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
         | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
         | (Ast.ERef("@has", _), [i, xs]) => CfHas(i, xs)
         | (Ast.ERef("@bool", _), [c]) => CfBool(c)
+        | (Ast.ERef("@is", _), [c, lit]) => CfInfix("===", c, lit)
         | (Ast.ERef("@at", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("@scan", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("and", _), [left, right]) when origin == Some("op") => CfInfix(
@@ -294,7 +295,7 @@ let takesTwo = (params, body) =>
 /// method does not. TypeScript output calls the helper (ADR 0287).
 let nativeForm = (ctx: Gen.GCtx, fn, args) => switch args {
   | [Ast.ELambda(ps, body, sp), ...rest] => switch (ctx->ownHelper(fn), rest) {
-      | (Some("reduce"), [init, xs]) when foldsNative({ ns: ctx.ns, prim: ctx.primOperand }, init, xs) && takesTwo(ps, body) => Some(
+      | (Some("reduce"), [init, xs]) when foldsNative({ ns: ctx.ns, prim: ctx.primOperand, bool: None }, init, xs) && takesTwo(ps, body) => Some(
           CfWalk("reduce", ps, body, sp, [init], xs, None)
         )
       | (Some("_Array_mapIndexed"), [xs]) when takesTwo(ps, body) => Some(

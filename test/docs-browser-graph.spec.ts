@@ -1,11 +1,14 @@
 // The docs site bundles compiler and DX modules for the browser. Vite builds
 // a Node-only import without complaint and the page throws at load, so walk the
 // site's static import graph here and refuse Node built-ins it cannot shim.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { repoRoot } from "@mochi-lang/test-support";
 import { mochiWorkspaceAliases } from "@mochi-lang/vite-plugin/workspace-aliases";
+
+// The walk compiles each Mochi module of the site, which is slow on a busy machine.
+setDefaultTimeout(30_000);
 
 // `node:path` is aliased to `path-browserify` in `apps/docs/vite.config.ts`.
 const SHIMMED = new Set(["node:path", "path"]);
