@@ -1334,6 +1334,19 @@ const genericFieldCall = (
   if ($match[0]._tag === "Some" && $match[1].length === 2) {
     const [
       {
+        value: [, , rep],
+      },
+    ] = $match as [
+      Extract<[Option<[number, number, WasmRep]>, number[][]][0], { _tag: "Some" }>,
+      [Option<[number, number, WasmRep]>, number[][]][1],
+    ];
+    if (_Option_exists((got: WasmRep) => becomesCopy(got, rep), _Array_get(1, s.reps))) {
+      return unsupported(copyMsg(name), sp) as Result<WasmGen, HookErr[]>;
+    }
+  }
+  if ($match[0]._tag === "Some" && $match[1].length === 2) {
+    const [
+      {
         value: [i, j, rep],
       },
     ] = $match as [
@@ -1358,6 +1371,9 @@ const genericFieldCall = (
     HookErr[]
   >;
 };
+const becomesCopy = (got: WasmRep, want: WasmRep): boolean => isRef(got) && !eq(got, want);
+const copyMsg: (name: string) => string = (name: string) =>
+  `extern '${name}' that gets or sets a record field through a copy, because the types differ`;
 const usesCopy: <A>(
   x: { params: WasmXPos[]; call: number[]; result: WasmXPos } & A,
   s: WasmSeq,
@@ -1385,7 +1401,7 @@ const usesCopy: <A>(
           },
           Extract<[Option<WasmXPos>, Option<WasmRep>][1], { _tag: "Some" }>,
         ];
-        return isRef(got) && isRef(want) && !eq(got, want);
+        return becomesCopy(got, want);
       }
       return false;
     };
@@ -1430,10 +1446,7 @@ const externCall = (
   if ($match._tag === "Some") {
     const { value: x } = $match;
     if (usesCopy(x, s0)) {
-      return unsupported(
-        `extern '${name}' that gets or sets a record field through a copy, because the types differ`,
-        sp,
-      ) as Result<WasmGen, HookErr[]>;
+      return unsupported(copyMsg(name), sp) as Result<WasmGen, HookErr[]>;
     }
   }
   if ($match._tag === "Some") {
