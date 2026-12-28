@@ -154,6 +154,8 @@ export const wasmImports = (
   const cloOf = new WeakMap<AnyFn, object>();
   // The function of one argument that a host gets for a closure.
   const oneOf = new WeakMap<object, AnyFn>();
+  // The functions that `callback` made: `cloOf` has those of a host too.
+  const ours = new WeakSet<AnyFn>();
   const linkClosure = (clo: object, f: AnyFn): void => {
     fnOf.set(clo, f);
     cloOf.set(f, clo);
@@ -276,6 +278,7 @@ export const wasmImports = (
         const f: AnyFn = (x, ...rest) =>
           rest.reduce((g, y) => (cloOf.has(g as AnyFn) ? (g as AnyFn)(y) : g), code(clo, x));
         linkClosure(clo, f);
+        ours.add(f);
         return f;
       },
       closureOf: (f: AnyFn) => cloOf.get(f) ?? null,
@@ -287,7 +290,7 @@ export const wasmImports = (
           f(x, ...rest),
       hostFn: (f: AnyFn, n: number): AnyFn => {
         const clo = cloOf.get(f);
-        if (n !== 1 || !clo) return _host(n, f);
+        if (n !== 1 || !clo || !ours.has(f)) return _host(n, f);
         // `callback` gives each argument after the first one to the result.
         const one = oneOf.get(clo) ?? ((x: unknown) => f(x));
         oneOf.set(clo, one);
