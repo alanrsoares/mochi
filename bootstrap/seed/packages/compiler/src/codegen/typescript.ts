@@ -4,7 +4,7 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
 import type { GenOpts } from "./gen-opts";
 
-import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
+import type { Option } from "@mochi-lang/compiler/runtime";
 
 import {
   _Array_append,
@@ -81,7 +81,7 @@ const importLine = (keyword: string, names: string[], from: string): string =>
  * the constructors that it imports. `nsArity` has the number of parameters of each generic
  * function `Alias.name` that a call can give only some of its arguments.
  *
- * The builtin variants and `_Curry` are types in the runtime, so they have their
+ * The builtin variants, `_Curry` and `_Steps` are types in the runtime, so they have their
  * own `import type` line (ADR 0093).
  */
 export const emitTsModule: <A, B, C>(
@@ -129,10 +129,10 @@ export const emitTsModule: <A, B, C>(
       opts,
     );
     const body: string = emitted.text;
-    const curry: string[] =
-      _Str_contains("_Curry<", header) || _Str_contains("_Curry<", body)
-        ? ["_Curry"]
-        : ([] as string[]);
+    const curry: string[] = filter(
+      (name: string) => _Str_contains(`${name}<`, header) || _Str_contains(`${name}<`, body),
+      ["_Curry", "_Steps"],
+    );
     const types: string[] = concat(curry, builtinTypesUsed(stmts, typed.env, header, body));
     const parts: string[] = [
       anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",

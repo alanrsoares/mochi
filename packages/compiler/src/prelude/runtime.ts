@@ -57,12 +57,24 @@ export type _Curry<A extends unknown[], R> = [A] extends [[]]
   ? R
   : A extends [unknown]
     ? (...args: A) => R
-    : // The plain form lets `tsc` assign the type to `(a: A, b: B) => R`. It is first, because
-      // `tsc` infers from the last one, and `map(f(1))` needs the form with some arguments.
-      ((...args: A) => R) &
+    : <T extends _CurryPre<A>>(
+        ...args: T
+      ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
+/**
+ * `_Curry` of parameters whose types have type variables. `tsc` cannot compute the result
+ * of `_Curry` then, so it does not assign it to `(a: A, b: B) => R`: the plain form is for
+ * that. The plain form is first, because `tsc` infers from the last one, and `map(f(1))`
+ * needs the form with some arguments. `_Curry` has one form, because `tsc` infers less from
+ * a function that has two.
+ */
+export type _Steps<A extends unknown[], R> = [A] extends [[]]
+  ? R
+  : A extends [unknown]
+    ? (...args: A) => R
+    : ((...args: A) => R) &
         (<T extends _CurryPre<A>>(
           ...args: T
-        ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>);
+        ) => [_CurryDrop<A, T>] extends [[]] ? R : _Steps<_CurryDrop<A, T>, R>);
 
 export const _list = <T>(g: () => Iterator<T>): Iterable<T> => ({ [Symbol.iterator]: g });
 export const _curry: {

@@ -18,7 +18,7 @@ import {
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children, stmtExprs } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
-import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
+import { isLetter, qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
@@ -89,6 +89,11 @@ let arrows = t => switch t {
   | _ => 0
 }
 
+/// Does `t` print a type variable? Some variables of `env` print as a concrete type.
+let hasLetters = (t, env: TsTypes.TsEnv) =>
+  Set.toArray(collect(t, emptyVarSets).tv)
+    |> Array.some(id => Map.get(id, env.vars) |> Option.exists(isLetter))
+
 /// The type of a function that gets `given` of its `arity` arguments. A variable of the
 /// other ones can be free, and then the result of the call is generic. `externType` prints
 /// 2^(n-1) overloads for `n` arguments, so more than four get only the call with all of them.
@@ -104,7 +109,9 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
   let left = arity - given in
   let restType = r => left > 4 ? flatHostType(r, left) : externType(r) in
     switch (texts(all), nameable(ret, env)) {
-      | (Some(ps), Some(r)) => Some("_Curry<[${ps}], ${r}>")
+      | (Some(ps), Some(r)) => Some(
+          "${hasLetters(t, env) ? "_Steps" : "_Curry"}<[${ps}], ${r}>"
+        )
       | _ => Map.size(env.vars) == 0
           ? texts(first)
             |> Option.map(_ =>
