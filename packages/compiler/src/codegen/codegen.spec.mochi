@@ -330,7 +330,8 @@ let stubOpts = {
     {
       generics: arity >= 2 ? "<A, B>" : "",
       params: [Some("A"), Some("B")],
-      result: None
+      result: None,
+      hidden: None
     }),
   annotateEmpty: Some(_ => Some("Map<string, number>")),
   annotateLetin: Some(_ => Some("number")),

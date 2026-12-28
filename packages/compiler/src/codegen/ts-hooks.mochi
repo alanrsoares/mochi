@@ -143,6 +143,20 @@ let resultOf = (t, arity) => switch fnOf(t) {
   | _ => None
 }
 
+/// Does a value of type `t` have a string that `tsc` takes for a `string`, if it does not
+/// see `t`? A function keeps its own annotations.
+let hasLiteral = t => switch t {
+  | Types.TySingleton(_, _) => true
+  | Types.TyOneOf(members) => Array.some(hasLiteral, members)
+  | TyCon(_, args) => Array.some(hasLiteral, args)
+  | Types.TyRecord(row) => rowHasLiteral(row)
+  | _ => false
+}
+let rowHasLiteral = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => hasLiteral(t) || rowHasLiteral(rest)
+  | _ => false
+}
+
 /// One annotation for each of a lambda's `arity` parameters.
 let paramTypes = (t, arity, textOf) =>
   let (args, _ret) = takeArrows(fnOf(t), arity) in
@@ -327,7 +341,8 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             | Some(g) => {
                 generics: g.head,
                 params: paramTypes(g.ty, arity, t => Some(tsOf(t, g.env))),
-                result: None
+                result: None,
+                hidden: None
               }
             | None => {
                 generics: "",
@@ -336,7 +351,11 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
                       nameable(p, envAt(key)))
                   | None => []
                 },
-                result: resultAt(key, arity)
+                result: resultAt(key, arity),
+                hidden: Map.get(key, typeAt)
+                  |> Option.flatMap(t => resultOf(t, arity))
+                  |> Option.flatMap(ret =>
+                    hasLiteral(ret) ? nameable(ret, envAt(key)) : None)
               }
           }),
       annotateEmpty: Some(typeTextAt),

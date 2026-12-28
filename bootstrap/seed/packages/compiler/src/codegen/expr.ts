@@ -41,6 +41,7 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_match,
+  _Option_orElse,
   _Option_unwrapOr,
   _Set_add,
   _Set_fromArray,
@@ -224,6 +225,7 @@ const bareParamAnnots: ParamAnnots = {
   generics: "",
   params: [] as Option<string>[],
   result: None as Option<string>,
+  hidden: None as Option<string>,
 };
 const paramAnnotsFor: <A, B>(
   h: Option<(a: A, b: B) => ParamAnnots>,
@@ -643,10 +645,10 @@ export const genArrow: _Curry<
   [string, number]
 > = _curry(5, genArrow$);
 /**
- * The context for code where `tsc` cannot find the type of a parameter: one that has no
- * name for its type gets `any`, because it is an error without a type (TS7006).
+ * The context for code where `tsc` does not see the type that a call expects. A parameter
+ * that has no name for its type gets `any`, because it is an error without a type (TS7006).
  */
-const withAnyParams: (ctx: GCtx) => GCtx = (ctx: GCtx) => ({
+const withHiddenTypes: (ctx: GCtx) => GCtx = (ctx: GCtx) => ({
   ...ctx,
   annotateParams: _Option_map(
     _curry(3, (hook: (a: SpanAt, b: number) => ParamAnnots, sp: SpanAt, n: number) => {
@@ -655,6 +657,7 @@ const withAnyParams: (ctx: GCtx) => GCtx = (ctx: GCtx) => ({
         _Option_flatMap((t: Option<string>) => t, _Array_get(i, found.params));
       return {
         ...found,
+        result: _Option_orElse(found.hidden, found.result),
         params: map(
           (i: number) => Some(_Option_unwrapOr("any", named(i))) as Option<string>,
           _Array_range(0, n),
@@ -793,7 +796,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
     const { params, body, span: sp } = $match;
     const [own, , ,] = collapseLambda(params, body);
     const hidden: boolean = length(own) <= 1 && curries(ctx, 1, sp);
-    const [arrow, arity] = genArrow$(hidden ? withAnyParams(ctx) : ctx, params, body, sp, "");
+    const [arrow, arity] = genArrow$(hidden ? withHiddenTypes(ctx) : ctx, params, body, sp, "");
     return curries(ctx, arity, sp) ? `_curry(${show(callLevel(arity))}, ${arrow})` : arrow;
   }
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {

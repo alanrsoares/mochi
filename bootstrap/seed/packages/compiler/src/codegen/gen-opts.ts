@@ -12,9 +12,15 @@ export type CtorFactoryTs = {
 };
 /**
  * A lambda's generic head, one annotation per collapsed param (`None` =
- * leave it bare, i.e. generic or JS mode), and its result, if it needs one.
+ * leave it bare, i.e. generic or JS mode), and its result, if it needs one. `hidden` is
+ * the result that it needs where `tsc` does not see the type that the code expects.
  */
-export type ParamAnnots = { generics: string; params: Option<string>[]; result: Option<string> };
+export type ParamAnnots = {
+  generics: string;
+  params: Option<string>[];
+  result: Option<string>;
+  hidden: Option<string>;
+};
 /**
  * One field of a closed record that `==` compares. `prim`: by `===`, not `eq`.
  */

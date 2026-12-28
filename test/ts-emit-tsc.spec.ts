@@ -236,6 +236,16 @@ let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b"
 type Row = { b: number, text: string }
 export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
 export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
+  // A lambda whose result is a function: `tsc` does not see the type that the call expects.
+  literalInResult: `
+type Move = { kind: "up" | "down" }
+let ap = (f, x) => f(x)
+let use = (xs: [number -> Move]) => length(xs)
+export let block : [number -> Move] = [1] |> map(a => { let k = a; b => { kind: "up" } })
+export let once : number -> Move = ap(a => { let k = a; b => { kind: "up" } }, 1)
+export let used = [1] |> map(a => { let k = a; b => { kind: "up" } }) |> use
+export let either : [number -> Move] = [1] |> map(a => a > 1 ? (b => { kind: "up" }) : (b => { kind: "down" }))
+export let inArray : [number -> ["up" | "down"]] = [1] |> map(a => { let k = a; b => ["up"] })`,
   effectLoop: `
 extern note : number -> () = global "console" "log"
 let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
