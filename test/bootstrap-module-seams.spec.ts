@@ -21,7 +21,7 @@ type Res<T> = { _tag: "Ok"; value: T } | { _tag: "Err"; error: { message: string
 type AlOption<T> = { _tag: "None" } | { _tag: "Some"; value: T };
 type Stmts = unknown[];
 type Scheme = unknown;
-type CtorInfo = { owner: string; arity: number };
+type CtorInfo = { owner: string; arity: number; tag: string };
 type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
 
 let lex: (s: string) => Res<unknown>;
@@ -73,7 +73,7 @@ test("exportedRegistry publishes only exported variant types, with owner+arity",
   );
   expect([...reg.types.keys()]).toEqual(["Color"]); // Secret is not exported
   expect(reg.types.get("Color")).toEqual(["Red", "Green", "Blue"]);
-  expect(reg.ctors.get("Red")).toEqual({ owner: "Color", arity: 0 });
+  expect(reg.ctors.get("Red")).toEqual({ owner: "Color", arity: 0, tag: "_tag: Red" });
   expect(reg.ctors.has("A")).toBe(false); // Secret's ctors excluded
 });
 

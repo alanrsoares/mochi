@@ -373,7 +373,7 @@ export type Published = {
   code: ShaderCode;
 };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
-export type CtorInfo = { owner: string; arity: number };
+export type CtorInfo = { owner: string; arity: number; tag: string };
 export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
 export type ShaderCode = {
   path: string;

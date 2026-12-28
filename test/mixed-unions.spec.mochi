@@ -1,6 +1,6 @@
 // A member fits its union, and a union does not fit a member (ADR 0316).
 import { assertEq, test, testEach } from "@mochi-lang/test"
-import { errorOf, has, typeOf } from "./support.mochi"
+import { errorOf, has, typeOf, valueOf } from "./support.mochi"
 
 type Size = "auto" | number
 
@@ -474,3 +474,37 @@ test("the arms after a record, a tuple or () get the other members", () => {
   );
   assertEq([1, 2], [ofKind({ kind: "a", x: 1 }), ofKind({ kind: "b", y: 2 })])
 })
+
+let tagSrc = (tag, arms) =>
+  "type Hot = | @as(\"same\") Fire(number) | Ash\ntype Cold = | @as(\"${tag}\") Ice(string) | Fog\nlet f = (x: Hot | Cold) => switch x { ${arms} }\nlet out = f(Ice(\"a\"))"
+
+testEach("two types of a union with the same tag need no guess: %s", [
+  "| Fire(n) => n | Ash => 0 | Ice(_) => 10 | Fog => 20",
+  "| Fire(n) => n | _ => 10",
+  "| Fire(_) as x => 1 | _ => 10"
+], arms => {
+  has(
+    "`Fire` of `Hot` and `Ice` of `Cold` have the same tag",
+    errorOf(tagSrc("same", arms))
+  );
+  assertEq(10, valueOf("out", tagSrc("other", arms)))
+})
+
+testEach("a lazy List pattern has no arm of another type beside it: %s", [
+  "| { k } => k | @{} => 0 | @{h, ..._} => h",
+  "| @{} => 0 | { k } => k | _ => 1",
+  "| { k } => k | @{...all} => 0"
+], arms =>
+  has(
+    "cannot have an arm for another type",
+    errorOf("let f = (x: { k: number } | List<number>) => switch x { ${arms} }")
+  ))
+
+test("a List pattern with a name stays in a lazy List switch", () =>
+  assertEq(
+    4,
+    valueOf(
+      "out",
+      "let f = (x: List<number>) => switch x { | @{} as e => 0 | @{h, ..._} => h | _ => 3 }\nlet out = f(@{4})"
+    )
+  ))

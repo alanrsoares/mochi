@@ -14,7 +14,8 @@ import * as Ast from "./ast.mochi"
 
 // --- shared shapes (checker and usefulness import these) ---
 
-export type CtorInfo = { owner: string, arity: number }
+// `tag` is the runtime discriminant, as `key: literal`.
+export type CtorInfo = { owner: string, arity: number, tag: string }
 export type Registry = {
   ctors: Map<string, CtorInfo>,
   types: Map<string, [string]>
@@ -130,14 +131,15 @@ export let labelBuiltins = stmts => switch redeclaredBuiltins(stmts) {
 
 // --- registry (check's projection: owner + arity + exhaustiveness lists) ---
 
+let ctorInfo = (owner, c: Ast.Ctor) =>
+  { owner, arity: Array.length(c.fields), tag: "${c.tagKey}: ${c.tagLit}" }
+
 let seedRegCtorsFrom = (ctors, i, owner, acc) => switch Array.get(i, ctors) {
   | None => acc
   | Some(c) => ctors->seedRegCtorsFrom(
       i + 1,
       owner,
-      Map.has(c.name, acc)
-        ? acc
-        : Map.set(c.name, { owner, arity: Array.length(c.fields) }, acc)
+      Map.has(c.name, acc) ? acc : Map.set(c.name, ctorInfo(owner, c), acc)
     )
 }
 
@@ -166,7 +168,7 @@ let ctorsInto = (ctors, i, owner, sp, acc) => switch Array.get(i, ctors) {
         i + 1,
         owner,
         sp,
-        Map.set(c.name, { owner, arity: Array.length(c.fields) }, acc)
+        Map.set(c.name, ctorInfo(owner, c), acc)
       )
 }
 

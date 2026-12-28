@@ -1,6 +1,6 @@
 import type { Ctor, CtorField, Span, Stmt, TypeExpr } from "./ast";
 
-export type CtorInfo = { owner: string; arity: number };
+export type CtorInfo = { owner: string; arity: number; tag: string };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
@@ -220,52 +220,43 @@ export const labelBuiltins: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) => {
     }, stmts);
   }
 };
-const seedRegCtorsFrom: <A, B, D>(
-  ctors: ({ name: A; fields: B[] } & D)[],
+const ctorInfo = (owner: string, c: Ctor): CtorInfo => ({
+  owner: owner,
+  arity: length(c.fields),
+  tag: `${c.tagKey}: ${c.tagLit}`,
+});
+const seedRegCtorsFrom = (
+  ctors: Ctor[],
   i: number,
   owner: string,
-  acc: Map<A, CtorInfo>,
-) => Map<A, CtorInfo> = _curry(
-  4,
-  <A, B, D>(
-    ctors: ({ name: A; fields: B[] } & D)[],
-    i: number,
-    owner: string,
-    acc: Map<A, CtorInfo>,
-  ) => {
-    const $match = _Array_get(i, ctors);
-    switch ($match._tag) {
-      case "None": {
-        return acc;
-      }
-      case "Some": {
-        const { value: c } = $match;
-        return seedRegCtorsFrom(
-          ctors,
-          i + 1,
-          owner,
-          _Map_has(c.name, acc)
-            ? acc
-            : _Map_set(c.name, { owner: owner, arity: length(c.fields) }, acc),
-        );
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
+  acc: Map<string, CtorInfo>,
+): Map<string, CtorInfo> => {
+  const $match = _Array_get(i, ctors);
+  switch ($match._tag) {
+    case "None": {
+      return acc;
     }
-  },
-);
-const seedRegDeclsFrom: <C, D, E>(
-  decls: ({ name: string; ctors: ({ name: string; fields: C[] } & D)[] } & E)[],
+    case "Some": {
+      const { value: c } = $match;
+      return seedRegCtorsFrom(
+        ctors,
+        i + 1,
+        owner,
+        _Map_has(c.name, acc) ? acc : _Map_set(c.name, ctorInfo(owner, c), acc),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const seedRegDeclsFrom: <B>(
+  decls: ({ name: string; ctors: Ctor[] } & B)[],
   i: number,
   reg: Registry,
 ) => Registry = _curry(
   3,
-  <C, D, E>(
-    decls: ({ name: string; ctors: ({ name: string; fields: C[] } & D)[] } & E)[],
-    i: number,
-    reg: Registry,
-  ) => {
+  <B>(decls: ({ name: string; ctors: Ctor[] } & B)[], i: number, reg: Registry) => {
     while (true) {
       if (Number.isInteger(i) && i >= 0 && i < decls.length) {
         {
@@ -278,7 +269,7 @@ const seedRegDeclsFrom: <C, D, E>(
               ctors: seedRegCtorsFrom(bt.ctors, 0, bt.name, reg.ctors),
               types: _Map_set(
                 bt.name,
-                map((c: { name: string; fields: C[] } & D) => c.name, bt.ctors),
+                map((c: Ctor) => c.name, bt.ctors),
                 reg.types,
               ),
             };
@@ -308,40 +299,34 @@ export const checkErr: <A, B, C, D>(
     end: sp.end,
   }),
 );
-const ctorsInto: <A, C, D, E, F>(
-  ctors: ({ name: string; fields: A[] } & E)[],
+const ctorsInto: <B, C, D>(
+  ctors: Ctor[],
   i: number,
   owner: string,
-  sp: { end: C; start: D } & F,
+  sp: { end: B; start: C } & D,
   acc: Map<string, CtorInfo>,
-) => Result<Map<string, CtorInfo>, { message: string; start: D; end: C }> = _curry(
+) => Result<Map<string, CtorInfo>, { message: string; start: C; end: B }> = _curry(
   5,
-  <A, C, D, E, F>(
-    ctors: ({ name: string; fields: A[] } & E)[],
+  <B, C, D>(
+    ctors: Ctor[],
     i: number,
     owner: string,
-    sp: { end: C; start: D } & F,
+    sp: { end: B; start: C } & D,
     acc: Map<string, CtorInfo>,
   ) => {
     const $match = _Array_get(i, ctors);
     switch ($match._tag) {
       case "None": {
-        return Ok(acc) as Result<Map<string, CtorInfo>, { message: string; start: D; end: C }>;
+        return Ok(acc) as Result<Map<string, CtorInfo>, { message: string; start: C; end: B }>;
       }
       case "Some": {
         const { value: c } = $match;
         return _Map_has(c.name, acc)
           ? (Err(checkErr(`duplicate constructor '${c.name}'`, sp)) as Result<
               Map<string, CtorInfo>,
-              { message: string; start: D; end: C }
+              { message: string; start: C; end: B }
             >)
-          : ctorsInto(
-              ctors,
-              i + 1,
-              owner,
-              sp,
-              _Map_set(c.name, { owner: owner, arity: length(c.fields) }, acc),
-            );
+          : ctorsInto(ctors, i + 1, owner, sp, _Map_set(c.name, ctorInfo(owner, c), acc));
       }
       default: {
         throw new Error("non-exhaustive match");

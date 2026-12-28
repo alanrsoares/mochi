@@ -716,6 +716,36 @@ const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
       }
     }
   }, arms);
+const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      return isPList(p) || isWildcard(p);
+    }
+  }
+};
+const besideListErrs: <A>(leaves: ({ pattern: Pattern } & A)[]) => Option<PErr> = <A>(
+  leaves: ({ pattern: Pattern } & A)[],
+) =>
+  someOf((a: { pattern: Pattern } & A) => isPList(a.pattern), leaves)
+    ? firstSome(
+        (a: { pattern: Pattern } & A) =>
+          isListArm(a.pattern)
+            ? (None as Option<PErr>)
+            : (Some(
+                checkErr(
+                  "a `switch` with `@{…}` patterns reads its value as a List, so it cannot have an arm for another type",
+                  patSpan(a.pattern),
+                ),
+              ) as Option<PErr>),
+        leaves,
+      )
+    : (None as Option<PErr>);
 const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
   let i: number = i0;
   while (true) {
@@ -1029,7 +1059,10 @@ const checkMatch: <A>(
           (a: MatchArm) => isPList(a.pattern) && !isCatchAll(a.pattern),
           arms,
         );
-        const $match$ = guardErrs(arms, listSwitch);
+        const $match$ = _Option_orElse(
+          besideListErrs(_Array_flatMap(leavesOfArm, arms)),
+          guardErrs(arms, listSwitch),
+        );
         switch ($match$._tag) {
           case "Some": {
             const { value: e } = $match$;

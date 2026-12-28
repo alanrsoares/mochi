@@ -6,9 +6,9 @@ import * as U from "./usefulness.mochi"
 let sp = { start: 0, end: 0 }
 let lightReg = {
   ctors: #{
-    "Red": { owner: "Light", arity: 0 },
-    "Green": { owner: "Light", arity: 0 },
-    "Blue": { owner: "Light", arity: 0 }
+    "Red": { owner: "Light", arity: 0, tag: "" },
+    "Green": { owner: "Light", arity: 0, tag: "" },
+    "Blue": { owner: "Light", arity: 0, tag: "" }
   },
   types: #{ "Light": ["Red", "Green", "Blue"] }
 }

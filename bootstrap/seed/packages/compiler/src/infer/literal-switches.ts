@@ -1,5 +1,5 @@
 import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
-import type { Registry } from "../ast/ctors";
+import type { CtorInfo, Registry } from "../ast/ctors";
 import type { SpanAt, St, Ty, TypeAt } from "./types";
 import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
@@ -23,6 +23,7 @@ import {
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
+  _Map_set,
   _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
@@ -132,12 +133,26 @@ const isTotal: (a: MatchArm) => boolean = (a: MatchArm) =>
 const isShape: (a: MatchArm) => boolean = (a: MatchArm) =>
   isCatchAll(a.pattern) && _Option_isNone(a.guard);
 const canHide: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) => _Array_some(isShape, arms);
+const namesCtor: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) =>
+  _Array_some(
+    (p: Pattern) => {
+      const $match = p;
+      if ($match._tag === "PCtor") {
+        return true;
+      }
+      if ($match._tag === "PAs" && $match.pat._tag === "PCtor") {
+        return true;
+      }
+      return false;
+    },
+    _Array_flatMap((a: MatchArm) => explodePat(a.pattern), arms),
+  );
 const typedSwitches: (e: Expr) => Switch[] = (e: Expr) => {
   const inner: Switch[] = _Array_flatMap(typedSwitches, children(e));
   const $match = e;
   if ($match._tag === "EMatch") {
     const { scrutinee, arms, span } = $match;
-    if (!_Array_some(isTotal, arms) || canHide(arms)) {
+    if (!_Array_some(isTotal, arms) || canHide(arms) || namesCtor(arms)) {
       return _Array_append({ scrutinee: scrutinee, arms: arms, span: span }, inner);
     }
   }
@@ -516,6 +531,74 @@ const hiddenErrs = (ctx: Ctx, arms: MatchArm[], above: MP[], t: Ty, st: St): IEr
   }
   throw new Error("non-exhaustive match");
 };
+const tagClash = (t: Option<Ty>, reg: Registry): Option<string> => {
+  const $match = t;
+  if ($match._tag === "Some" && $match.value._tag === "TyOneOf") {
+    const {
+      value: { members },
+    } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
+      value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyOneOf" }>;
+    };
+    return clashIn(
+      new Map<string, [string, CtorInfo]>(),
+      _Array_flatMap(
+        (name: string) => {
+          const $match$ = _Map_get(name, reg.ctors);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: info } = $match$;
+              return [_tuple(name, info)];
+            }
+            case "None": {
+              return [] as [string, CtorInfo][];
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
+        _Array_flatMap((m: Ty) => {
+          const $match$ = m;
+          switch ($match$._tag) {
+            case "TyCon": {
+              const { name: owner } = $match$;
+              return _Map_getOr([] as string[], owner, reg.types);
+            }
+            default: {
+              return [] as string[];
+            }
+          }
+        }, members),
+      ),
+    );
+  }
+  return None as Option<string>;
+};
+const clashIn = (
+  seen: Map<string, [string, CtorInfo]>,
+  ctors: [string, CtorInfo][],
+): Option<string> => {
+  const $match = ctors;
+  if ($match.length === 0) {
+    return None as Option<string>;
+  }
+  if ($match.length >= 1) {
+    const [[name, info], ...rest] = $match;
+    const $match$ = _Map_get(info.tag, seen);
+    if ($match$._tag === "Some") {
+      const {
+        value: [other, first],
+      } = $match$ as Extract<Option<[string, CtorInfo]>, { _tag: "Some" }>;
+      if (first.owner !== info.owner) {
+        return Some(
+          `\`${other}\` of \`${first.owner}\` and \`${name}\` of \`${info.owner}\` have the same tag, so a \`switch\` cannot tell them apart`,
+        ) as Option<string>;
+      }
+    }
+    return clashIn(_Map_set(info.tag, _tuple(name, info), seen), rest);
+  }
+  throw new Error("non-exhaustive match");
+};
 const typesAt = (spans: Set<number>, st: St): Map<number, Ty> =>
   _Map_fromEntries(
     _Array_flatMap((r: TypeAt) => {
@@ -525,6 +608,39 @@ const typesAt = (spans: Set<number>, st: St): Map<number, Ty> =>
   );
 const readsUnions: (st: St) => boolean = (st: St) =>
   _Array_some((r: TypeAt) => r.span.end < 0 && isLoose(zonk(r.ty, st)), recordedTypes(st));
+const armErrs = (
+  ctx: Ctx,
+  s: Switch,
+  t: Option<Ty>,
+  hasUnion: boolean,
+  reg: Registry,
+  st: St,
+): IErr[] => {
+  const $match = canHide(s.arms)
+    ? hiddenErrs(ctx, s.arms, [] as MP[], _Option_unwrapOr(TyVar(-1), t), st)
+    : noErrs;
+  if ($match.length === 0) {
+    const $match$ = t;
+    if ($match$._tag === "Some") {
+      const { value: ty } = $match$;
+      if (
+        !_Array_some(isTotal, s.arms) &&
+        (hasUnion || isLoose(ty) || anyLiteral(map((a: MatchArm) => a.pattern, s.arms)))
+      ) {
+        return _Option_mapOr(
+          noErrs,
+          (message: string) => [typeErr(message, s.span)],
+          gapOf(ctx, s, ty, reg, st),
+        );
+      }
+    }
+    return noErrs;
+  }
+  {
+    const errs = $match;
+    return errs;
+  }
+};
 const switchErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[] => {
   const $match = _Array_flatMap(typedSwitches, stmtExprs(stmts));
   if ($match.length === 0) {
@@ -549,29 +665,18 @@ const switchErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[
             (ty: Ty) => zonk(ty, st),
             _Map_get(spanKey(exprSpan(s.scrutinee)), types),
           );
-          const $match$$ = canHide(s.arms)
-            ? hiddenErrs(ctx, s.arms, [] as MP[], _Option_unwrapOr(TyVar(-1), t), st)
-            : noErrs;
-          if ($match$$.length === 0) {
-            const $match$$$ = t;
-            if ($match$$$._tag === "Some") {
-              const { value: ty } = $match$$$;
-              if (
-                !_Array_some(isTotal, s.arms) &&
-                (hasUnion || isLoose(ty) || anyLiteral(map((a: MatchArm) => a.pattern, s.arms)))
-              ) {
-                return _Option_mapOr(
-                  noErrs,
-                  (message: string) => [typeErr(message, s.span)],
-                  gapOf(ctx, s, ty, reg, st),
-                );
-              }
+          const $match$$ = namesCtor(s.arms) ? tagClash(t, reg) : (None as Option<string>);
+          switch ($match$$._tag) {
+            case "Some": {
+              const { value: message } = $match$$;
+              return [typeErr(message, s.span)];
             }
-            return noErrs;
-          }
-          {
-            const errs = $match$$;
-            return errs;
+            case "None": {
+              return armErrs(ctx, s, t, hasUnion, reg, st);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
         }, found);
       }

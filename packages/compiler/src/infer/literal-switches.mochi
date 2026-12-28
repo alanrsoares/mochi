@@ -78,11 +78,20 @@ let isShape = (a: Ast.MatchArm) =>
 // Such an arm hides each later arm for the same values.
 let canHide = (arms: [Ast.MatchArm]) => Array.some(isShape, arms)
 
+let namesCtor = (arms: [Ast.MatchArm]) =>
+  arms
+    |> Array.flatMap((a: Ast.MatchArm) => explodePat(a.pattern))
+    |> Array.some(p => switch p {
+      | Ast.PCtor(_, _, _, _) => true
+      | Ast.PAs(Ast.PCtor(_, _, _, _), _, _, _) => true
+      | _ => false
+    })
+
 // The switches that a type can prove wrong.
 let typedSwitches = e =>
   let inner = Array.flatMap(typedSwitches, children(e)) in
     switch e {
-      | Ast.EMatch(scrutinee, arms, span) when !Array.some(isTotal, arms) || canHide(arms) => Array.append(
+      | Ast.EMatch(scrutinee, arms, span) when !Array.some(isTotal, arms) || canHide(arms) || namesCtor(arms) => Array.append(
           { scrutinee, arms, span },
           inner
         )
@@ -260,6 +269,31 @@ let hiddenErrs = (ctx: Env.Ctx, arms, above, t, st: Types.St) => switch arms {
         )
 }
 
+// Two types of a union with one runtime tag: no test can tell their values apart.
+let tagClash = (t, reg: Ctors.Registry) => switch t {
+  | Some(TyOneOf(members)) => members
+      |> Array.flatMap(m => switch m {
+        | TyCon(owner, _) => Map.getOr([], owner, reg.types)
+        | _ => []
+      })
+      |> Array.flatMap(name => switch Map.get(name, reg.ctors) {
+        | Some(info) => [(name, info)]
+        | None => []
+      })
+      |> clashIn(#{})
+  | _ => None
+}
+
+let clashIn = (seen: Map<string, (string, Ctors.CtorInfo)>, ctors: [(string, Ctors.CtorInfo)]) => switch ctors {
+  | [] => None
+  | [(name, info), ...rest] => switch Map.get(info.tag, seen) {
+      | Some((other, first)) when first.owner != info.owner => Some(
+          "`${other}` of `${first.owner}` and `${name}` of `${info.owner}` have the same tag, so a `switch` cannot tell them apart"
+        )
+      | _ => rest |> clashIn(Map.set(info.tag, (name, info), seen))
+    }
+}
+
 // The type that inference recorded at each of the `spans`. The last record wins.
 let typesAt = (spans: Set<number>, st: Types.St) =>
   recordedTypes(st)
@@ -271,6 +305,21 @@ let typesAt = (spans: Set<number>, st: Types.St) =>
 let readsUnions = (st: Types.St) =>
   recordedTypes(st)
     |> Array.some(r => r.span.end < 0 && isLoose(zonk(r.ty, st)))
+
+// The arms that never match, or else the values that no arm matches.
+let armErrs = (ctx: Env.Ctx, s: Switch, t: Option<Types.Ty>, hasUnion, reg: Ctors.Registry, st: Types.St) => switch canHide(s.arms) ? ctx->hiddenErrs(s.arms, [], t |> Option.unwrapOr(TyVar(-1)), st) : noErrs {
+  | [] => switch t {
+      | Some(ty) when !Array.some(isTotal, s.arms) && (hasUnion || isLoose(ty) || anyLiteral(s.arms |> map((a: Ast.MatchArm) => a.pattern))) => ctx->gapOf(
+          s,
+          ty,
+          reg,
+          st
+        )
+          |> Option.mapOr(noErrs, message => [typeErr(message, s.span)])
+      | _ => noErrs
+    }
+  | errs => errs
+}
 
 /// An error for each `switch` that leaves a string or a member of a union out, or that has
 /// an arm after a pattern that matches every value. `st` is the state after the whole
@@ -290,19 +339,9 @@ export let switchErrs = (ctx: Env.Ctx, stmts, imported, st: Types.St) => switch 
             |> Array.flatMap((s: Switch) =>
               let t = Map.get(spanKey(exprSpan(s.scrutinee)), types)
                 |> Option.map(ty => zonk(ty, st)) in
-                switch canHide(s.arms) ? ctx->hiddenErrs(s.arms, [], t |> Option.unwrapOr(TyVar(-1)), st) : noErrs {
-                  | [] => switch t {
-                      | Some(ty) when !Array.some(isTotal, s.arms) && (hasUnion || isLoose(ty) || anyLiteral(s.arms |> map((a: Ast.MatchArm) => a.pattern))) => ctx->gapOf(
-                          s,
-                          ty,
-                          reg,
-                          st
-                        )
-                          |> Option.mapOr(noErrs, message =>
-                            [typeErr(message, s.span)])
-                      | _ => noErrs
-                    }
-                  | errs => errs
+                switch namesCtor(s.arms) ? tagClash(t, reg) : None {
+                  | Some(message) => [typeErr(message, s.span)]
+                  | None => ctx->armErrs(s, t, hasUnion, reg, st)
                 })
     }
 }

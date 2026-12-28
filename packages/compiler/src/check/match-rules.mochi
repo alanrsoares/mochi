@@ -278,6 +278,28 @@ let guardErrs = (arms: [Ast.MatchArm], listSwitch) =>
     arms
   )
 
+let isListArm = p => switch p {
+  | Ast.PAs(pat, _, _, _) => isListArm(pat)
+  | _ => isPList(p) || isWildcard(p)
+}
+
+// Matching a lazy List reads its value as a sequence before it tests an arm.
+let besideListErrs = leaves =>
+  someOf(a => isPList(a.pattern), leaves)
+    ? firstSome(
+      a =>
+        isListArm(a.pattern)
+          ? None
+          : Some(
+            checkErr(
+              "a `switch` with `@{…}` patterns reads its value as a List, so it cannot have an arm for another type",
+              patSpan(a.pattern)
+            )
+          ),
+      leaves
+    )
+    : None
+
 // An arm after an unguarded catch-all can never match — reject rather than
 // let codegen silently reorder it.
 let firstCatchIdx = (arms: [Ast.MatchArm], i0) =>
@@ -443,7 +465,7 @@ let checkMatch = (arms: [Ast.MatchArm], mSpan, reg) => switch firstSome(a => che
       a => isPList(a.pattern) && !isCatchAll(a.pattern),
       arms
     ) in
-      switch guardErrs(arms, listSwitch) {
+      switch guardErrs(arms, listSwitch) |> Option.orElse(besideListErrs(arms |> Array.flatMap(leavesOfArm))) {
         | Some(e) => Some(e)
         | None => switch unreachableAfterCatch(arms) {
             | Some(e) => Some(e)
