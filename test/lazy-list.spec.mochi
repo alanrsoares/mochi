@@ -54,6 +54,44 @@ test("a literal head narrows, and @{...all} binds the whole List", () => {
     assertEq([9, 8], g(@{9, 8}))
 })
 
+let count = xs => Array.length(toArray(xs))
+
+test("a name after a List pattern binds the whole List", () => {
+  let first = xs => switch xs { | @{h, ..._} as l => h + count(l) | _ => 0 } in
+    assertEq([6, 0], [first(@{4, 5}), first(@{})]);
+  let none = xs => switch xs { | @{} as e => count(e) | _ => 3 } in
+    assertEq([0, 3], [none(@{}), none(@{7})]);
+  let parts = xs => switch xs {
+    | @{h, ...t} as l => [h, count(t), count(l), count(t)]
+    | @{} => []
+  } in
+    assertEq([[2, 2, 3, 2], []], [parts(@{2, 3, 4}), parts(@{})]);
+  let all = xs => switch xs {
+    | @{0} => []
+    | @{...a} as l => [count(a), count(l)]
+  } in
+    assertEq([2, 2], all(@{1, 2}));
+  let only = xs => switch xs { | @{...a} as l => [count(a), count(l)] } in
+    assertEq([2, 2], only(@{1, 2}))
+})
+
+test("a tail gives the same elements each time", () => {
+  let tail = xs => switch xs {
+    | @{_, ...t} => [count(t), count(t)]
+    | _ => []
+  } in
+    assertEq([2, 2], tail(@{1, 2, 3}));
+  let whole = xs => switch xs { | @{0} => [] | l => [count(l), count(l)] } in
+    assertEq([3, 3], whole(@{1, 2, 3}))
+})
+
+test("a name on an endless List pulls only what the arm needs", () =>
+  let f = xs => switch xs {
+    | @{h, ...t} as l => [h, ...toArray(take(2, t)), ...toArray(take(3, l))]
+    | _ => []
+  } in
+    assertEq([5, 6, 7, 5, 6, 7], f(iterate(x => x + 1, 5))))
+
 test("a head that is an array with an aliased element binds every name", () =>
   let f = (l: List<[number]>) => switch l {
     | @{} => 0

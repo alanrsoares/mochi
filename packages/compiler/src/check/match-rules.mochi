@@ -74,7 +74,11 @@ export let isWildcard = p => switch p {
   | _ => false
 }
 
-let isPList = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+let isPList = p => switch p {
+  | Ast.PAs(pat, _, _, _) => isPList(pat)
+  | Ast.PList(_, _, _) => true
+  | _ => false
+}
 let isPCtor = p => switch p { | Ast.PCtor(_, _, _, _) => true | _ => false }
 let ctorNameOf = p => switch p { | Ast.PCtor(name, _, _, _) => name | _ => "" }
 let patCtorKey = (ctor, ns) => switch ns {
@@ -85,6 +89,7 @@ let patCtorKey = (ctor, ns) => switch ns {
 // eager `[...]` and lazy `@{...}` share one exhaustiveness rule; both carry
 // (elems, rest).
 let seqElemsRest = p => switch p {
+  | Ast.PAs(pat, _, _, _) => seqElemsRest(pat)
   | Ast.PArr(elems, rest, _) => Some((elems, rest))
   | Ast.PList(elems, rest, _) => Some((elems, rest))
   | _ => None
@@ -278,10 +283,7 @@ let guardErrs = (arms: [Ast.MatchArm], listSwitch) =>
     arms
   )
 
-let isListArm = p => switch p {
-  | Ast.PAs(pat, _, _, _) => isListArm(pat)
-  | _ => isPList(p) || isWildcard(p)
-}
+let isListArm = p => isPList(p) || isWildcard(p)
 
 // Matching a lazy List reads its value as a sequence before it tests an arm.
 let besideListErrs = leaves =>

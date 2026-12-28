@@ -34,6 +34,13 @@ export let paramBinds = p => switch p {
   | Ast.LPSpanned(inner, _) => paramBinds(inner)
 }
 
+/// A pattern without its `as` names, and those names.
+export let splitAs = p => switch p {
+  | Ast.PAs(pat, name, nameSpan, _) => let (inner, names) = splitAs(pat) in
+      (inner, [{ name, nameSpan }, ...names])
+  | _ => (p, [])
+}
+
 /// `let (a, b) = v in body` and `let { a, b } = v in body`: the parser writes them as a
 /// call of a lambda with one parameter. `(parameter, value, body)`.
 export let patternLet = e => switch e {

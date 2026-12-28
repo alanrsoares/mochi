@@ -1260,12 +1260,17 @@ export const matchesAll: _Curry<[ctx: GCtx, p: Pattern], boolean> = _curry(2, ma
  * A narrowing `@{}` / `@{h, ...t}` arm (a lone `@{...all}` is a catch-all).
  */
 export const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PList": {
-      return !isCatchAll(p);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PList") {
+        return !isCatchAll(p);
+      }
       return false;
     }
   }

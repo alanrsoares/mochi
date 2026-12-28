@@ -209,12 +209,17 @@ export const isWildcard: (p: Pattern) => boolean = (p: Pattern) => {
   }
 };
 const isPList: (p: Pattern) => boolean = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PList": {
-      return true;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PList") {
+        return true;
+      }
       return false;
     }
   }
@@ -258,17 +263,22 @@ const patCtorKey = (ctor: string, ns: Option<string>): string => {
   }
 };
 const seqElemsRest: (p: Pattern) => Option<[Pattern[], Option<Pattern>]> = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PArr": {
-      const { elems, rest } = $match;
-      return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
-    }
-    case "PList": {
-      const { elems, rest } = $match;
-      return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
+      }
       return None as Option<[Pattern[], Option<Pattern>]>;
     }
   }
@@ -716,19 +726,7 @@ const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
       }
     }
   }, arms);
-const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "PAs") {
-        const { pat } = $loopMatch;
-        p = pat;
-        continue;
-      }
-      return isPList(p) || isWildcard(p);
-    }
-  }
-};
+const isListArm: (p: Pattern) => boolean = (p: Pattern) => isPList(p) || isWildcard(p);
 const besideListErrs: <A>(leaves: ({ pattern: Pattern } & A)[]) => Option<PErr> = <A>(
   leaves: ({ pattern: Pattern } & A)[],
 ) =>

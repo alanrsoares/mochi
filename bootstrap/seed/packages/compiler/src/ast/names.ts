@@ -118,6 +118,24 @@ export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
   }
 };
 /**
+ * A pattern without its `as` names, and those names.
+ */
+export const splitAs: (p: Pattern) => [Pattern, { name: string; nameSpan: Span }[]] = (
+  p: Pattern,
+) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PAs": {
+      const { pat, name, nameSpan } = $match;
+      const [inner, names] = splitAs(pat);
+      return _tuple(inner, [{ name: name, nameSpan: nameSpan }, ...names]);
+    }
+    default: {
+      return _tuple(p, [] as { name: string; nameSpan: Span }[]);
+    }
+  }
+};
+/**
  * `let (a, b) = v in body` and `let { a, b } = v in body`: the parser writes them as a
  * call of a lambda with one parameter. `(parameter, value, body)`.
  */

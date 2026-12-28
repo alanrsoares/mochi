@@ -642,6 +642,7 @@ export let matchesAll = (ctx: Gen.GCtx, p) =>
 
 /// A narrowing `@{}` / `@{h, ...t}` arm (a lone `@{...all}` is a catch-all).
 export let isListArm = p => switch p {
+  | Ast.PAs(pat, _, _, _) => isListArm(pat)
   | Ast.PList(_, _, _) => !isCatchAll(p)
   | _ => false
 }

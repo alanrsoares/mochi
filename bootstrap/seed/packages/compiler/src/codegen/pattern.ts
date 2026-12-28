@@ -306,100 +306,116 @@ const readsSlot = (first: string, reads: string[]): string =>
   );
 const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
   const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat, name } = $match;
-      return readsSlot(name, patReads$(ctorKeys, pat));
+  if ($match._tag === "PAs") {
+    const { pat, name } = $match;
+    return readsSlot(name, patReads$(ctorKeys, pat));
+  }
+  if ($match._tag === "PBind") {
+    const { name } = $match;
+    return name;
+  }
+  if ($match._tag === "PWild") {
+    return "";
+  }
+  if ($match._tag === "PUnit") {
+    return "";
+  }
+  if ($match._tag === "PLit") {
+    return "";
+  }
+  if ($match._tag === "PBool") {
+    return "";
+  }
+  if ($match._tag === "PStr") {
+    return "";
+  }
+  if (
+    $match._tag === "PList" &&
+    $match.elems.length === 0 &&
+    $match.rest._tag === "Some" &&
+    $match.rest.value._tag === "PBind"
+  ) {
+    const {
+      rest: {
+        value: { name },
+      },
+    } = $match as Extract<Pattern, { _tag: "PList" }> & {
+      rest: Extract<Extract<Pattern, { _tag: "PList" }>["rest"], { _tag: "Some" }> & {
+        value: Extract<
+          Extract<Extract<Pattern, { _tag: "PList" }>["rest"], { _tag: "Some" }>["value"],
+          { _tag: "PBind" }
+        >;
+      };
+    };
+    return name;
+  }
+  if ($match._tag === "PList") {
+    return "";
+  }
+  if ($match._tag === "PCtor") {
+    const { ctor, args, ns } = $match;
+    const entries: string[] = pctorEntries(ctorKeys, ctorKeyOf(ctor, ns), args, 0);
+    return length(entries) === 0 ? "" : `{ ${_Str_join(", ", entries)} }`;
+  }
+  if ($match._tag === "PRecord") {
+    const { fields } = $match;
+    const entries: string[] = precordEntries(ctorKeys, fields, 0);
+    return length(entries) === 0 ? "" : `{ ${_Str_join(", ", entries)} }`;
+  }
+  if ($match._tag === "PTuple") {
+    const { elems } = $match;
+    return elemsSlot(ctorKeys, elems);
+  }
+  if ($match._tag === "PArr") {
+    const { elems, rest } = $match;
+    const $match$ = _tuple(rest, restReads(ctorKeys, p));
+    if ($match$[1]._tag === "Some") {
+      const [, { value: reads }] = $match$ as [
+        [Option<Pattern>, Option<string[]>][0],
+        Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
+      ];
+      return readsSlot(arrTemp(ctorKeys), reads);
     }
-    case "PBind": {
-      const { name } = $match;
-      return name;
+    if (
+      $match$[0]._tag === "Some" &&
+      $match$[0].value._tag === "PBind" &&
+      $match$[1]._tag === "None"
+    ) {
+      const [
+        {
+          value: { name },
+        },
+      ] = $match$ as [
+        Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }> & {
+          value: Extract<
+            Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }>["value"],
+            { _tag: "PBind" }
+          >;
+        },
+        Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "None" }>,
+      ];
+      const slots: string[] = map((el: Pattern) => elemSlot(ctorKeys, el), elems);
+      return `[${_Str_join(", ", _Array_append(`...${name}`, slots))}]`;
     }
-    case "PWild": {
-      return "";
-    }
-    case "PUnit": {
-      return "";
-    }
-    case "PLit": {
-      return "";
-    }
-    case "PBool": {
-      return "";
-    }
-    case "PStr": {
-      return "";
-    }
-    case "PList": {
-      return "";
-    }
-    case "PCtor": {
-      const { ctor, args, ns } = $match;
-      const entries: string[] = pctorEntries(ctorKeys, ctorKeyOf(ctor, ns), args, 0);
-      return length(entries) === 0 ? "" : `{ ${_Str_join(", ", entries)} }`;
-    }
-    case "PRecord": {
-      const { fields } = $match;
-      const entries: string[] = precordEntries(ctorKeys, fields, 0);
-      return length(entries) === 0 ? "" : `{ ${_Str_join(", ", entries)} }`;
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return elemsSlot(ctorKeys, elems);
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      const $match$ = _tuple(rest, restReads(ctorKeys, p));
-      if ($match$[1]._tag === "Some") {
-        const [, { value: reads }] = $match$ as [
-          [Option<Pattern>, Option<string[]>][0],
-          Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
-        ];
-        return readsSlot(arrTemp(ctorKeys), reads);
+    return elemsSlot(ctorKeys, elems);
+  }
+  if ($match._tag === "POr") {
+    const { alts } = $match;
+    const $match$ = _Array_head(alts);
+    switch ($match$._tag) {
+      case "Some": {
+        const { value: first } = $match$;
+        return patSlot$(ctorKeys, first);
       }
-      if (
-        $match$[0]._tag === "Some" &&
-        $match$[0].value._tag === "PBind" &&
-        $match$[1]._tag === "None"
-      ) {
-        const [
-          {
-            value: { name },
-          },
-        ] = $match$ as [
-          Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }> & {
-            value: Extract<
-              Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }>["value"],
-              { _tag: "PBind" }
-            >;
-          },
-          Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "None" }>,
-        ];
-        const slots: string[] = map((el: Pattern) => elemSlot(ctorKeys, el), elems);
-        return `[${_Str_join(", ", _Array_append(`...${name}`, slots))}]`;
+      case "None": {
+        return "";
       }
-      return elemsSlot(ctorKeys, elems);
-    }
-    case "POr": {
-      const { alts } = $match;
-      const $match$ = _Array_head(alts);
-      switch ($match$._tag) {
-        case "Some": {
-          const { value: first } = $match$;
-          return patSlot$(ctorKeys, first);
-        }
-        case "None": {
-          return "";
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
+      default: {
+        throw new Error("non-exhaustive match");
       }
-    }
-    default: {
-      throw new Error("non-exhaustive match");
     }
   }
+  throw new Error("non-exhaustive match");
 };
 export const patSlot: _Curry<[ctorKeys: Map<string, string[]>, p: Pattern], string> = _curry(
   2,
