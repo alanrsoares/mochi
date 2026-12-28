@@ -2,6 +2,7 @@ import type { Ctor, Expr, Stmt } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { TSt } from "../infer/scc";
 import type { CtorFactoryTs, EqField, GenOpts, ParamAnnots } from "./gen-opts";
+import type { Declared } from "./ts-hooks";
 
 /**
  * Everything threaded through the generators: the `GenOpts` knobs, flattened,
