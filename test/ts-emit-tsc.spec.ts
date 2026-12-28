@@ -179,7 +179,9 @@ export let items = (x: Option<[V | (number, number)]>) => switch x { | Some([(1,
 type K = | A({ n: number }) | B
 export let kind = (x: K | { n: number }) => switch x { | { n: 1 } => 5 | A({ n }) => n | _ => 9 }
 export let options = (x: Option<number> | Option<string>) => switch x { | Some(_) => 1 | None => 0 }
-export let results = (x: Result<number, string> | Result<string, number>) => switch x { | Ok(_) => 1 | Err(_) => 0 }`,
+export let results = (x: Result<number, string> | Result<string, number>) => switch x { | Ok(_) => 1 | Err(_) => 0 }
+export let guarded = (x: (string, string) | string) => switch x { | (a, b) when a == "b" => b | _ => "other" }
+export let guardedField = (x: { k: number } | string) => switch x { | { k } when k != 1 => k | _ => 9 }`,
   // The type of a parameter, a field, a payload or a local function is `(a, b) => c`, and
   // Mochi permits a call of it in steps.
   callsInSteps: `

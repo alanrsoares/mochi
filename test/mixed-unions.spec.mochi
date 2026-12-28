@@ -259,3 +259,40 @@ test("a record beside a variant with its own tag, or with a label `_tag` (ADR 03
   } in
     assertEq([1, 9], [tagged({ _tag: "q" }), tagged(Dot)])
 })
+
+// A guard needs the test of the member too: the names of the pattern read the value.
+let guardPair = (x: (string, string) | string) => switch x {
+  | (a, b) when a == "b" => b
+  | _ => "other"
+}
+let guardAll = (x: [number] | string, ok: bool) => switch x {
+  | [...all] when ok => Array.length(all)
+  | _ => 9
+}
+let guardRecord = (x: { k: number } | string) => switch x {
+  | { k } when k != 1 => "record"
+  | _ => "other"
+}
+let guardUnit = (x: () | number, ok: bool) => switch x {
+  | () when ok => 1
+  | _ => 9
+}
+
+test("a pattern with a guard takes only its own member of a union", () => {
+  assertEq(
+    ["c", "other", "other"],
+    [guardPair(("b", "c")), guardPair("bc"), guardPair(("a", "c"))]
+  );
+  assertEq(
+    [2, 9, 9],
+    [guardAll([1, 2], true), guardAll("ab", true), guardAll([1], false)]
+  );
+  assertEq(
+    ["record", "other", "other"],
+    [guardRecord({ k: 2 }), guardRecord({ k: 1 }), guardRecord("s")]
+  );
+  assertEq(
+    [1, 9, 9],
+    [guardUnit((), true), guardUnit(3, true), guardUnit((), false)]
+  )
+})
