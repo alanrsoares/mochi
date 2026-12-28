@@ -152,7 +152,8 @@ export const _host = (n: number, f: any): any => {
         };
   // The host reads a property that `f` gets later through the prototype.
   if (n === 1) Object.setPrototypeOf(g, f);
-  if (Object.isExtensible(f)) f[key] = g;
+  // `Object.assign` copies a property that it can list to another function.
+  if (Object.isExtensible(f)) Object.defineProperty(f, key, { value: g });
   else _hosts.set(f, { ..._hosts.get(f), [key]: g });
   return g;
 };

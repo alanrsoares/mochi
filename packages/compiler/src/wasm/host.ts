@@ -286,7 +286,13 @@ export const wasmImports = (
         (f: AnyFn, x: unknown): AnyFn =>
         (...rest) =>
           f(x, ...rest),
-      hostFn: (f: AnyFn, n: number): AnyFn => _host(n, f),
+      hostFn: (f: AnyFn, n: number): AnyFn => {
+        const clo = cloOf.get(f);
+        const made = _host(n, f);
+        // The host can give `made` back, and wasm then calls the closure itself.
+        if (n === 1 && clo) cloOf.set(made, clo);
+        return made;
+      },
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.
