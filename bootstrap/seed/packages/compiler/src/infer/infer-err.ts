@@ -98,6 +98,13 @@ export const typeErrClosest: _Curry<
   [msg: string, sp: SpanAt, name: string, names: string[]],
   IErr
 > = _curry(4, typeErrClosest$);
+/**
+ * `err` with its help, and with no edit to apply.
+ */
+export const withoutEdits: (err: IErr) => IErr = (err: IErr) => ({
+  ...err,
+  suggestions: noSuggestions,
+});
 const lastSeg: (name: string) => string = (name: string) => {
   const parts: string[] = _Str_split(".", name);
   return _Option_unwrapOr(name, _Array_get(length(parts) - 1, parts));

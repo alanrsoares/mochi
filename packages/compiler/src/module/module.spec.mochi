@@ -123,6 +123,22 @@ test("every missing export of every module is an error", () =>
       ]
     ))
 
+test("a missing export suggests the closest value or type", () =>
+  errorsOf(
+    [
+      (
+        "dep",
+        "export type Shape = { n: number }\nexport type Tone = | Shade(number)"
+      ),
+      ("main", "import { Shape2 } from \"./dep\"")
+    ]
+  )
+    |> assertEq(
+      [
+        "module '/v/main.mochi': './dep' has no export 'Shape2': did you mean 'Shape'?"
+      ]
+    ))
+
 test("a missing export does not hide the errors of its module", () =>
   errorsOf(
     [

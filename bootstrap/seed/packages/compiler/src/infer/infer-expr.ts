@@ -100,7 +100,14 @@ import {
   withLets,
 } from "./infer-ctx";
 import * as Errors from "./infer-err";
-import { noErrs, typeErr, typeErrClosest, typeErrHelp, typeErrSuggest } from "./infer-err";
+import {
+  noErrs,
+  typeErr,
+  typeErrClosest,
+  typeErrHelp,
+  typeErrSuggest,
+  withoutEdits,
+} from "./infer-err";
 import {
   arrowChain,
   bindLabels,
@@ -2341,6 +2348,14 @@ const fieldNames: (row: Row) => string[] = (row: Row) => {
     }
   }
 };
+/**
+ * The field of a pattern has no target before it. It is also the name that the code
+ * below uses, so an edit of the field alone is no fix.
+ */
+const missingFieldErr = (name: string, sp: SpanAt, names: string[]): IErr => {
+  const err: IErr = typeErrClosest(`record missing field '${name}'`, sp, name, names);
+  return sp.end - sp.start === _Str_length(name) ? withoutEdits(err) : err;
+};
 const rowEndsEmpty: (row: Row) => boolean = (row: Row) => {
   while (true) {
     {
@@ -2399,9 +2414,7 @@ const inferFieldAccess = (
                 }
                 case "None": {
                   return rowEndsEmpty(row)
-                    ? (Err(
-                        typeErrClosest(`record missing field '${name}'`, sp, name, fieldNames(row)),
-                      ) as Result<[Ty, St], IErr>)
+                    ? (Err(missingFieldErr(name, sp, fieldNames(row))) as Result<[Ty, St], IErr>)
                     : inferDuckField(ctx, targetT, name, sp, st1);
                 }
                 default: {
@@ -2463,6 +2476,11 @@ const inferNsField = (
   }
   throw new Error("non-exhaustive match");
 };
+/**
+ * Is `name` a misspelled namespace? Only the target of a field can be one.
+ */
+const isNearNamespace = (ctx: Ctx, name: string): boolean =>
+  !ctx.open && !_Map_has(name, ctx.env) && _Option_isSome(closestName(name, _Map_keys(ctx.ns)));
 const isStringLit: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   if ($match._tag === "TySingleton" && $match.base === "string") {
@@ -3241,7 +3259,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
             return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
           }
         } else {
-          const $match$$ = closestName(name, concat(_Map_keys(ctx.env), _Map_keys(ctx.ns)));
+          const $match$$ = closestName(name, _Map_keys(ctx.env));
           switch ($match$$._tag) {
             case "Some": {
               const { value: hint } = $match$$;
@@ -3338,10 +3356,19 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
       const $match$ = target;
       switch ($match$._tag) {
         case "ERef": {
-          const { name: tname } = $match$;
+          const { name: tname, span: tsp } = $match$;
           return _Map_has(tname, ctx.ns) && !_Map_has(tname, ctx.env)
             ? inferNsField(ctx, tname, name, sp, st)
-            : inferFieldAccess(ctx, e, target, name, sp, st);
+            : isNearNamespace(ctx, tname)
+              ? (Err(
+                  typeErrClosest(
+                    `unbound variable '${tname}'`,
+                    tsp,
+                    tname,
+                    concat(_Map_keys(ctx.env), _Map_keys(ctx.ns)),
+                  ),
+                ) as Result<[Ty, St], IErr>)
+              : inferFieldAccess(ctx, e, target, name, sp, st);
         }
         default: {
           return inferFieldAccess(ctx, e, target, name, sp, st);

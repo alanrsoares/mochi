@@ -270,6 +270,32 @@ testEach("a misspelled member or field suggests the closest one", [
     }
 })
 
+// The help stays, but no edit of one place is a fix.
+testEach("a misspelled field of a pattern or a tag with children gets no edit", [
+  ("let r = { total: 1 }\nlet { totl } = r", "did you mean 'total'?"),
+  (
+    "let r = { Comp: p => <div /> }\nlet n = <r.Cmp>hi</r.Cmp>",
+    "did you mean 'Comp'?"
+  )
+], ((src, help)) => switch lex(src) |> Result.flatMap(parse) {
+  | Err(_) => false |> ok
+  | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false, noImports, None) {
+      | Err([e, ..._]) => assertEq(
+          (Some(help), 0),
+          (e.help, Array.length(e.suggestions))
+        )
+      | _ => false |> ok
+    }
+})
+
+test("a namespace is no suggestion for a value", () => switch lex("let results = 1\ntype C = | Optionals(number)\nlet n = Optionl(1)") |> Result.flatMap(parse) {
+  | Err(_) => false |> ok
+  | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false, noImports, None) {
+      | Err([e, ..._]) => assertEq(Some("did you mean 'Optionals'?"), e.help)
+      | _ => false |> ok
+    }
+})
+
 let inferOpen = src =>
   lex(src)
     |> Result.flatMap(parse)

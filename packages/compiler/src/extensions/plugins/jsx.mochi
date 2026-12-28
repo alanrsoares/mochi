@@ -686,6 +686,9 @@ let noteComponentProps = (propsExpr, expectedRow, st) => switch propsExpr {
 
 let inferJsxCall = (tagExpr, propsExpr, restArgs, st, api) =>
   api.inferExpr(tagExpr, st)
+    // An edit of the opening tag alone does not fix a tag that closes after its children.
+    |> Result.mapErr(e =>
+      Array.length(restArgs) == 0 ? e : { ...e, suggestions: noJxSuggestions })
     |> Result.flatMap(((tagT, st1)) =>
       api.inferExpr(propsExpr, st1)
         |> Result.flatMap(((propsT, st2)) =>

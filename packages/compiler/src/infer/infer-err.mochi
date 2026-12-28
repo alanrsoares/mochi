@@ -75,6 +75,10 @@ export let typeErrClosest = (msg, sp: Ast.Span, name, names) => switch closestNa
   | None => typeErr(msg, sp)
 }
 
+/// `err` with its help, and with no edit to apply.
+export let withoutEdits : IErr -> IErr = err =>
+  { ...err, suggestions: noSuggestions }
+
 // Record aliases expand to rows before unify, so a mismatch prints the row.
 // Where that row is exactly a nullary alias in scope, put the alias name
 // back into the message (`Point`, not `{ x: number, y: number }`).

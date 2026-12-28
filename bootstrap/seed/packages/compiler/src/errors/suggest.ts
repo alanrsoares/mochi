@@ -169,10 +169,13 @@ const closestFrom = (
 };
 const closestName$ = (want: string, names: string[]): Option<string> => {
   const budget: number = max(1, floor(_Str_length(want) / 3));
-  return closestFrom(want, names, 0, budget, None as Option<string>, _Str_length(want) + 2);
+  return _Str_length(want) < 3
+    ? (None as Option<string>)
+    : closestFrom(want, names, 0, budget, None as Option<string>, _Str_length(want) + 2);
 };
 /**
- * Closest candidate within the edit-distance budget, or None.
+ * Closest candidate within the edit-distance budget, or None. Each name of one or two
+ * letters is near each other one, so such a name gets no suggestion.
  */
 export const closestName: _Curry<[want: string, names: string[]], Option<string>> = _curry(
   2,

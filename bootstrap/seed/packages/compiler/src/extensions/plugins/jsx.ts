@@ -51,6 +51,7 @@ import {
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
+  _Result_mapErr,
   _Str_chars,
   _Str_codeAt,
   _Str_contains,
@@ -1426,7 +1427,10 @@ const inferJsxCall: <A>(
             ),
           api.inferExpr(propsExpr, st1),
         ),
-      api.inferExpr(tagExpr, st),
+      _Result_mapErr(
+        (e: BoundErr) => (length(restArgs) === 0 ? e : { ...e, suggestions: noJxSuggestions }),
+        api.inferExpr(tagExpr, st),
+      ),
     ),
 );
 /**

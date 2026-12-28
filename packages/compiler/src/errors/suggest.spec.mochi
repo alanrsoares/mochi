@@ -1,4 +1,4 @@
-import { ok, test } from "@mochi-lang/test"
+import { assertEq, ok, test } from "@mochi-lang/test"
 import { closestName } from "./suggest.mochi"
 
 test("picks the nearest same-case name", () => switch closestName("coun", ["color", "count"]) {
@@ -15,3 +15,9 @@ test("skips synthetic temps", () => switch closestName("coun", ["$count", "_coun
   | None => true |> ok
   | _ => false |> ok
 })
+
+test("a name of one or two letters gets no suggestion", () =>
+  assertEq(
+    (None, None),
+    (closestName("z", ["x", "y"]), closestName("xz", ["x", "y"]))
+  ))

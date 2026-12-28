@@ -232,10 +232,10 @@ export const tokName: (t: Tok) => string = (t: Tok) => {
       return `'${show(value)}'`;
     }
     case "TStr": {
-      return "a string";
+      return "string";
     }
     case "TTmplStart": {
-      return "a string";
+      return "template string";
     }
     case "TTmplMid": {
       return "'}'";

@@ -151,7 +151,7 @@ let importName = (name, span: Ast.Span, from, dep: Option<Published>, local: Set
             ? withError("duplicate type '${name}'", span, typed)
             : typed
         | None => withError(
-            "'${from}' has no export '${name}'${closestName(name, Map.keys(d.values)) |> Option.mapOr("", hint => ": did you mean '${hint}'?")}",
+            "'${from}' has no export '${name}'${closestName(name, Map.keys(d.values) ++ Set.toArray(d.quals.types)) |> Option.mapOr("", hint => ": did you mean '${hint}'?")}",
             span,
             withValue(name, placeholder, res)
           )
