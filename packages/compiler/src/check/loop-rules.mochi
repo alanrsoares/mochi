@@ -2,7 +2,16 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
-import { children, paramDefaults, stmtExprs } from "../ast/walk.mochi"
+import { paramBinds, paramPattern, patternLet } from "../ast/names.mochi"
+import { exprSpan } from "../ast/spans.mochi"
+import {
+  children,
+  hasRecur,
+  mapChildren,
+  mapStmtExprs,
+  paramDefaults,
+  stmtExprs
+} from "../ast/walk.mochi"
 
 // `recur` belongs to the nearest loop and is only sound in a tail position:
 // codegen lowers it to a mutable rebind plus `continue`. Lambda and let-bind
@@ -118,8 +127,42 @@ let exprLoopErrs = (e, frame: Option<LoopFrame>, tail) => switch e {
       ...exprLoopErrs(body, None, false)
     ]
   | Ast.EDo(exprs, _) => doErrs(exprs, frame, tail)
-  | _ => allErrs(children(e), frame)
+  | _ => switch patternLet(e) {
+      | Some((p, value, body)) => [
+          ...paramBinds(p)
+            |> Array.flatMap(name => shadowErrs(name, exprSpan(e), frame)),
+          ...exprLoopErrs(value, frame, false),
+          ...exprLoopErrs(body, frame, tail)
+        ]
+      | None => allErrs(children(e), frame)
+    }
 }
 
 /// Every misplaced `recur` and invalid `loop` in a program.
 export let loopErrs = stmts => allErrs(stmtExprs(stmts), None)
+
+// The body of a destructuring `let` is the body of a lambda, which a `recur` cannot leave.
+// The arm of a `switch` is part of the loop.
+let unwrapLet = e =>
+  let inner = mapChildren(e, unwrapLet) in
+    switch patternLet(inner) {
+      | Some((p, value, body)) when hasRecur(body) => let sp = exprSpan(
+          inner
+        ) in
+          paramPattern(p, { start: sp.start, end: sp.start })
+            |> Option.mapOr(inner, pattern =>
+              Ast.EMatch(value, [{ pattern, guard: None, body }], sp))
+      | _ => inner
+    }
+
+let hasLoopLet = e => switch patternLet(e) {
+  | Some((_, _, body)) when hasRecur(body) => true
+  | _ => Array.some(hasLoopLet, children(e))
+}
+
+/// Each destructuring `let` before a `recur` as a `switch` with one arm. Every pass after
+/// this one reads the `recur` as a part of its loop.
+export let openLoopLets = stmts =>
+  Array.some(hasLoopLet, stmtExprs(stmts))
+    ? mapStmtExprs(unwrapLet, stmts)
+    : stmts

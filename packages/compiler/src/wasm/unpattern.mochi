@@ -6,7 +6,7 @@
 // that join the two are in this file only.
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey, synSpan } from "../ast/spans.mochi"
-import { splitParams, tempMark } from "../ast/names.mochi"
+import { paramPattern, splitParams, tempMark } from "../ast/names.mochi"
 import { children, labelOf, mapChildren } from "../ast/walk.mochi"
 import { isPipeAtom, isPipeHole } from "../ast/pipe.mochi"
 import * as Types from "../infer/types.mochi"
@@ -15,37 +15,6 @@ import { indexed } from "./code.mochi"
 // The empty span at the start of `sp`, which the span table has no type at.
 let startOf = (sp: Ast.Span) => { start: sp.start, end: sp.start }
 
-// A record or tuple parameter as a pattern, each name bound at its span.
-let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
-  let bind = (i, n) =>
-    Ast.PBind(n, Array.get(i, spans) |> Option.unwrapOr(at)) in
-    switch p {
-      | Ast.LPRecord(fields, _) => Some(
-          Ast.PRecord(
-            indexed(fields)
-              |> map(inm =>
-                let (i, n) = inm in
-                  {
-                    label: n,
-                    labelSpan: Array.get(i, spans) |> Option.unwrapOr(at),
-                    pat: bind(i, n)
-                  }),
-            at
-          )
-        )
-      | Ast.LPTuple(names, _) => Some(
-          Ast.PTuple(
-            indexed(names) |> map(inm => let (i, n) = inm in bind(i, n)),
-            at
-          )
-        )
-      | _ => None
-    }
-let spannedPat = (p, at: Ast.Span) => switch p {
-  | Ast.LPSpanned(inner, spans) => paramPat(inner, spans, at)
-  | _ => paramPat(p, [], at)
-}
-
 // A `let?` binder as a pattern.
 let bindPat = (p, psp: Ast.Span) => switch p {
   | Ast.LPSpanned(Ast.LPName(n, _), spans) => Ast.PBind(
@@ -53,7 +22,7 @@ let bindPat = (p, psp: Ast.Span) => switch p {
       Array.head(spans) |> Option.unwrapOr(psp)
     )
   | Ast.LPName(n, _) => Ast.PBind(n, psp)
-  | other => spannedPat(other, psp) |> Option.unwrapOr(Ast.PWild(psp))
+  | other => paramPattern(other, psp) |> Option.unwrapOr(Ast.PWild(psp))
 }
 
 // `let? p = v in b` as `switch v { | Some(p) => b | None => None }` or
@@ -147,7 +116,7 @@ let plainLambda = (params, body, sp: Ast.Span) =>
   let parts = indexed(params)
     |> map(ip =>
       let (i, p) = ip in
-        switch spannedPat(p, at) {
+        switch paramPattern(p, at) {
           | Some(pat) => let n = "${tempMark}p${show(sp.start)}_${show(i)}" in
               (Ast.LPName(n, None), Some((n, pat)))
           | None => (p, None)

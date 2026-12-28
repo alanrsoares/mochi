@@ -427,7 +427,8 @@ Tail recursion as an expression that emits an idiomatic JS `while` loop
 (ADR 0056). `loop (name = init, …) { body }` binds its params for the body;
 `recur(e, …)` in **tail position** rebinds them and continues; any other tail
 value is the loop's result. No mutation surfaces — rebinding is confined to
-the emitted code.
+the emitted code. The body of a `let` is in tail position too, also when it takes a
+tuple or a record apart.
 
 ```mochi
 let sum = (xs) =>

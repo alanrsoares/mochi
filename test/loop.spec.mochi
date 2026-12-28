@@ -705,3 +705,43 @@ testEach("a loop copies a Map or Set that other code may hold", [
   lacks(".add(", js(c.src));
   lacks(".set(", js(c.src))
 })
+
+// ---- a destructuring `let` before `recur` -----------------------------------
+
+let pairSums = n =>
+  loop (i = n, acc = 0) {
+    i == 0
+      ? acc
+      : let (a, _) = (i, 1) in
+      let { b, c } = { b: a, c: 10 } in recur(i - 1, acc + b * c)
+  }
+let best = xs =>
+  loop (i = 0, acc = 0) {
+    switch Array.get(i, xs) {
+      | None => acc
+      | Some(p) => let (a, b) = p in
+          a > b
+            ? recur(i + 1, acc + a)
+            : let (_, _) = p in recur(i + 1, acc + b)
+    }
+  }
+
+test("recur goes on after a let that takes a tuple or a record apart", () => {
+  assertEq(100, pairSums(4));
+  assertEq(12, best([(1, 2), (5, 3), (5, 5)]))
+})
+
+testEach("a destructuring let in a loop keeps the rules", [
+  {
+    src: "let f = loop (i = 0) { let (a, _) = (recur(1), 1) in a }",
+    want: "tail position"
+  },
+  {
+    src: "let f = loop (i = 0) { let (a, i) = (1, 2) in recur(a) }",
+    want: "shadows"
+  },
+  {
+    src: "let f = loop (i = 0) { let (a, _) = (1, 2) in recur(a, 2) }",
+    want: "takes 1 argument"
+  }
+], c => has(c.want, errorOf(c.src)))

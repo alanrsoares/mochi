@@ -33,14 +33,16 @@ import { withShaders } from "./shaders.mochi"
 /// exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
 /// `variants` holds every payload it saw, also of a variant it imported, so `==`
 /// finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name. `code` is what
-/// a shader of another module can use.
+/// a shader of another module can use. `failed` says that the module did not type, so a name
+/// that it does not have is no error.
 export type Published = {
   values: Map<string, Schemes.Scheme>,
   reg: Ctors.Registry,
   variants: Map<string, Types.VariantInfo>,
   keys: Map<string, [string]>,
   quals: TypeScope.QualScope,
-  code: Shaders.ShaderCode
+  code: Shaders.ShaderCode,
+  failed: bool
 }
 
 // A name that an import does not find. `typeModule` tags it with the module.
@@ -147,8 +149,8 @@ let exportHint = (name, dep: Published, taken) =>
     |> closestName(name)
     |> Option.mapOr("", hint => ": did you mean '${hint}'?")
 
-// A dependency that did not type published nothing. Its own errors say why, so
-// the names taken from it are not missing exports.
+// A dependency that did not type has errors of its own, so the names taken from it are
+// not missing exports.
 let importName = (name, span: Ast.Span, from, dep: Option<Published>, taken: [string], local: Set<string>, res: Resolved) => switch dep {
   | None => withValue(name, placeholder, res)
   | Some(d) => let isType = Set.has(name, d.quals.types) in
@@ -157,6 +159,7 @@ let importName = (name, span: Ast.Span, from, dep: Option<Published>, taken: [st
         | None when isType == true => Set.has(name, local)
             ? withError("duplicate type '${name}'", span, typed)
             : typed
+        | None when d.failed => withValue(name, placeholder, res)
         | None => withError(
             "'${from}' has no export '${name}'${exportHint(name, d, taken)}",
             span,
@@ -316,13 +319,43 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
                             res.mod.quals,
                             res.mod.named
                           ),
-                          code
+                          code,
+                          failed: false
                         }
                       }
                     )
                   }
             }
       }
+
+/// What a module that did not type still gives its importers: its types and constructors,
+/// and a placeholder for each value. So its importers have no error about those names, and
+/// their own errors show. `None`: the declarations do not type either.
+export let declaredBy = (scope: Map<string, Published>, parsed: Load.Loaded, opts: Compile.Opts) =>
+  let stmts = parsed.stmts
+    |> filter(s => switch s {
+      | Ast.SLet(_, _, _, _, _, _, _) => false
+      | Ast.SExpr(_, _) => false
+      | _ => true
+    }) in
+    typeModule(scope, { ...parsed, stmts }, false, opts).typed
+      |> Option.map(m =>
+        {
+          ...m.published,
+          failed: true,
+          values: parsed.stmts
+            |> Array.reduce(
+              (acc, s) => switch s {
+                | Ast.SLet(name, _, _, _, true, _, _) => Map.set(
+                    name,
+                    placeholder,
+                    acc
+                  )
+                | _ => acc
+              },
+              m.published.values
+            )
+        })
 
 /// `typeModule` under the module's own `"use open"`, as its typed form or its
 /// first error.

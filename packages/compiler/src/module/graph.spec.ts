@@ -303,3 +303,27 @@ test("bootstrap graph recovery does not blame the names of a module that failed"
   );
   expect(errors.map(({ path }) => path)).toEqual(["/virtual/dep.mochi"]);
 });
+
+test("a module with an error still gives its importers its types and names", async () => {
+  const read = async (path: string): Promise<string> => {
+    if (path === "/virtual/lib.mochi")
+      return "export type V = | Int(number) | Txt(string)\nexport let double = x => x * lenght(2)";
+    throw new Error(`unexpected read: ${path}`);
+  };
+  const messages = async (src: string): Promise<readonly string[]> =>
+    (await checkGraphRecovering("/virtual/app.mochi", src, read)).map((e) => e.message);
+  const own = "unbound variable 'lenght'";
+  const imports = 'import { Int, Txt, double } from "./lib"\n';
+  expect(
+    await messages(`${imports}let f = x => switch x { | Int(n) => double(n) | Txt(_) => 0 }`),
+  ).toEqual([own]);
+  expect(await messages(`${imports}let f = x => switch x { | Int(n) => n }`)).toEqual([
+    own,
+    expect.stringContaining("missing Txt"),
+  ]);
+  expect(
+    await messages(
+      'import * as L from "./lib"\nlet f = x => switch x { | L.Int(n) => L.double(n) | L.Txt(_) => 0 }',
+    ),
+  ).toEqual([own]);
+});
