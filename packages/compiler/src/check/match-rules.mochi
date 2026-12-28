@@ -285,7 +285,7 @@ let isListArm = p => switch p {
 
 // Matching a lazy List reads its value as a sequence before it tests an arm.
 let besideListErrs = leaves =>
-  someOf(a => isPList(a.pattern), leaves)
+  someOf(a => isListArm(a.pattern) && !isWildcard(a.pattern), leaves)
     ? firstSome(
       a =>
         isListArm(a.pattern)

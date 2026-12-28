@@ -42,8 +42,8 @@ let h = (x: { k: number } | number) => switch x { | { k } => k | _ => 9 }
 - These errors are `type` errors and show when the module has no other type error.
 - WebAssembly has no code for these patterns on a union. It gives a diagnostic, as before.
 - A destructuring parameter or `let` on a union is a type error, as before.
-- Two types of a union can have one runtime tag, from `@as`. A `switch` with a constructor pattern on
-  such a union is an error, because no test can tell the two types apart.
+- Two types of a union can have one runtime tag, from `@as`. A pattern for such a constructor is an
+  error, because its test matches the values of both types.
 - A `switch` with `@{…}` patterns has no arm for another type, because it reads its value as a sequence
   before it tests an arm.
 
@@ -53,6 +53,8 @@ let h = (x: { k: number } | number) => switch x { | { k } => k | _ => 9 }
   `Set` (ADR 0333).
 - `C(_)` and then `C(0)` is accepted, although the second arm cannot match. `tsc` refuses its
   output.
+- The check for equal tags does not see a constructor that comes from `import * as`.
+- `@{h, ..._}` and then `_` on a union with a type that is not a sequence fails when it runs.
 
 ## Rejected
 

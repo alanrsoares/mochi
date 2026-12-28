@@ -8,6 +8,7 @@ import type { HookErr } from "../extensions/plugin";
 import type { Ctx } from "./infer-ctx";
 
 export type Switch = { scrutinee: Expr; arms: MatchArm[]; span: SpanAt };
+export type CtorPat = { key: string; span: SpanAt };
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -18,12 +19,12 @@ import {
   _Array_concat,
   _Array_contains,
   _Array_every,
+  _Array_find,
   _Array_flatMap,
   _Array_some,
   _Map_fromEntries,
   _Map_get,
   _Map_getOr,
-  _Map_set,
   _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
@@ -44,7 +45,7 @@ import {
 import * as Ast from "../ast/ast";
 import { moduleRegistry } from "../ast/ctors";
 import * as Ctors from "../ast/ctors";
-import { exprSpan, spanKey } from "../ast/spans";
+import { exprSpan, placeSpan, spanKey } from "../ast/spans";
 import { children, stmtExprs } from "../ast/walk";
 import { isCatchAll, isWildcard, unreachableErr } from "../check/match-rules";
 import {
@@ -133,26 +134,12 @@ const isTotal: (a: MatchArm) => boolean = (a: MatchArm) =>
 const isShape: (a: MatchArm) => boolean = (a: MatchArm) =>
   isCatchAll(a.pattern) && _Option_isNone(a.guard);
 const canHide: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) => _Array_some(isShape, arms);
-const namesCtor: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) =>
-  _Array_some(
-    (p: Pattern) => {
-      const $match = p;
-      if ($match._tag === "PCtor") {
-        return true;
-      }
-      if ($match._tag === "PAs" && $match.pat._tag === "PCtor") {
-        return true;
-      }
-      return false;
-    },
-    _Array_flatMap((a: MatchArm) => explodePat(a.pattern), arms),
-  );
 const typedSwitches: (e: Expr) => Switch[] = (e: Expr) => {
   const inner: Switch[] = _Array_flatMap(typedSwitches, children(e));
   const $match = e;
   if ($match._tag === "EMatch") {
     const { scrutinee, arms, span } = $match;
-    if (!_Array_some(isTotal, arms) || canHide(arms) || namesCtor(arms)) {
+    if (!_Array_some(isTotal, arms) || canHide(arms)) {
       return _Array_append({ scrutinee: scrutinee, arms: arms, span: span }, inner);
     }
   }
@@ -531,73 +518,125 @@ const hiddenErrs = (ctx: Ctx, arms: MatchArm[], above: MP[], t: Ty, st: St): IEr
   }
   throw new Error("non-exhaustive match");
 };
-const tagClash = (t: Option<Ty>, reg: Registry): Option<string> => {
-  const $match = t;
-  if ($match._tag === "Some" && $match.value._tag === "TyOneOf") {
-    const {
-      value: { members },
-    } = $match as Extract<Option<Ty>, { _tag: "Some" }> & {
-      value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyOneOf" }>;
-    };
-    return clashIn(
-      new Map<string, [string, CtorInfo]>(),
-      _Array_flatMap(
-        (name: string) => {
-          const $match$ = _Map_get(name, reg.ctors);
-          switch ($match$._tag) {
-            case "Some": {
-              const { value: info } = $match$;
-              return [_tuple(name, info)];
-            }
-            case "None": {
-              return [] as [string, CtorInfo][];
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        },
+
+const ctorPats: (p: Pattern) => CtorPat[] = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PCtor") {
+        const { ctor: name, args, ns, span } = $loopMatch;
+        return [
+          {
+            key: _Option_match(
+              ns,
+              () => name,
+              (alias) => `${alias}.${name}`,
+            ),
+            span: span,
+          },
+          ..._Array_flatMap(ctorPats, args),
+        ];
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return _Array_flatMap(ctorPats, alts);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return _Array_flatMap(ctorPats, elems);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems } = $loopMatch;
+        return _Array_flatMap(ctorPats, elems);
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems } = $loopMatch;
+        return _Array_flatMap(ctorPats, elems);
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields } = $loopMatch;
+        return _Array_flatMap((f: PatField) => ctorPats(f.pat), fields);
+      }
+      return [] as CtorPat[];
+    }
+  }
+};
+const allCtorPats: (e: Expr) => CtorPat[] = (e: Expr) => {
+  const inner: CtorPat[] = _Array_flatMap(allCtorPats, children(e));
+  const $match = e;
+  switch ($match._tag) {
+    case "EMatch": {
+      const { arms } = $match;
+      return _Array_concat(
+        inner,
+        _Array_flatMap((a: MatchArm) => ctorPats(a.pattern), arms),
+      );
+    }
+    default: {
+      return inner;
+    }
+  }
+};
+const tagTwin = (key: string, t: Ty, reg: Registry): Option<string> => {
+  const $match = _tuple(_Map_get(key, reg.ctors), t);
+  if ($match[0]._tag === "Some" && $match[1]._tag === "TyOneOf") {
+    const [{ value: own }, { members }] = $match as [
+      Extract<[Option<CtorInfo>, Ty][0], { _tag: "Some" }>,
+      Extract<[Option<CtorInfo>, Ty][1], { _tag: "TyOneOf" }>,
+    ];
+    return _Option_map(
+      ([name, owner]: [string, string]) =>
+        `\`${key}\` of \`${own.owner}\` and \`${name}\` of \`${owner}\` have the same tag, so this pattern matches both`,
+      _Array_find(
+        ([name, ,]: [string, string]) =>
+          _Option_mapOr(false, (c: CtorInfo) => c.tag === own.tag, _Map_get(name, reg.ctors)),
         _Array_flatMap((m: Ty) => {
           const $match$ = m;
-          switch ($match$._tag) {
-            case "TyCon": {
-              const { name: owner } = $match$;
-              return _Map_getOr([] as string[], owner, reg.types);
-            }
-            default: {
-              return [] as string[];
+          if ($match$._tag === "TyCon") {
+            const { name: owner } = $match$;
+            if (owner !== own.owner) {
+              return map(
+                (name: string) => _tuple(name, owner),
+                _Map_getOr([] as string[], owner, reg.types),
+              );
             }
           }
+          return [] as [string, string][];
         }, members),
       ),
     );
   }
   return None as Option<string>;
 };
-const clashIn = (
-  seen: Map<string, [string, CtorInfo]>,
-  ctors: [string, CtorInfo][],
-): Option<string> => {
-  const $match = ctors;
+const twinErrs = (stmts: Stmt[], reg: Registry, st: St): IErr[] => {
+  const $match = _Array_flatMap(allCtorPats, stmtExprs(stmts));
   if ($match.length === 0) {
-    return None as Option<string>;
+    return noErrs;
   }
-  if ($match.length >= 1) {
-    const [[name, info], ...rest] = $match;
-    const $match$ = _Map_get(info.tag, seen);
-    if ($match$._tag === "Some") {
-      const {
-        value: [other, first],
-      } = $match$ as Extract<Option<[string, CtorInfo]>, { _tag: "Some" }>;
-      if (first.owner !== info.owner) {
-        return Some(
-          `\`${other}\` of \`${first.owner}\` and \`${name}\` of \`${info.owner}\` have the same tag, so a \`switch\` cannot tell them apart`,
-        ) as Option<string>;
-      }
-    }
-    return clashIn(_Map_set(info.tag, _tuple(name, info), seen), rest);
+  {
+    const pats = $match;
+    const types: Map<number, Ty> = typesAt(
+      _Set_fromArray(map((p: CtorPat) => spanKey(placeSpan(p.span)), pats)),
+      st,
+    );
+    return _Array_flatMap(
+      (p: CtorPat) =>
+        _Option_mapOr(
+          noErrs,
+          (message: string) => [typeErr(message, p.span)],
+          _Option_flatMap(
+            (t: Ty) => tagTwin(p.key, zonk(t, st), reg),
+            _Map_get(spanKey(placeSpan(p.span)), types),
+          ),
+        ),
+      pats,
+    );
   }
-  throw new Error("non-exhaustive match");
 };
 const typesAt = (spans: Set<number>, st: St): Map<number, Ty> =>
   _Map_fromEntries(
@@ -641,10 +680,31 @@ const armErrs = (
     return errs;
   }
 };
+const coverErrs = (ctx: Ctx, found: Switch[], hasUnion: boolean, reg: Registry, st: St): IErr[] => {
+  const types: Map<number, Ty> = typesAt(
+    _Set_fromArray(map((s: Switch) => spanKey(exprSpan(s.scrutinee)), found)),
+    st,
+  );
+  return _Array_flatMap(
+    (s: Switch) =>
+      armErrs(
+        ctx,
+        s,
+        _Option_map((ty: Ty) => zonk(ty, st), _Map_get(spanKey(exprSpan(s.scrutinee)), types)),
+        hasUnion,
+        reg,
+        st,
+      ),
+    found,
+  );
+};
 const switchErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[] => {
+  const hasUnion: boolean = readsUnions(st);
   const $match = _Array_flatMap(typedSwitches, stmtExprs(stmts));
   if ($match.length === 0) {
-    return noErrs;
+    if (!hasUnion) {
+      return noErrs;
+    }
   }
   {
     const found = $match;
@@ -655,30 +715,14 @@ const switchErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[
       }
       case "Ok": {
         const { value: reg } = $match$;
-        const types: Map<number, Ty> = typesAt(
-          _Set_fromArray(map((s: Switch) => spanKey(exprSpan(s.scrutinee)), found)),
-          st,
-        );
-        const hasUnion: boolean = readsUnions(st);
-        return _Array_flatMap((s: Switch) => {
-          const t: Option<Ty> = _Option_map(
-            (ty: Ty) => zonk(ty, st),
-            _Map_get(spanKey(exprSpan(s.scrutinee)), types),
-          );
-          const $match$$ = namesCtor(s.arms) ? tagClash(t, reg) : (None as Option<string>);
-          switch ($match$$._tag) {
-            case "Some": {
-              const { value: message } = $match$$;
-              return [typeErr(message, s.span)];
-            }
-            case "None": {
-              return armErrs(ctx, s, t, hasUnion, reg, st);
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        }, found);
+        const $match$$ = hasUnion ? twinErrs(stmts, reg, st) : noErrs;
+        if ($match$$.length === 0) {
+          return coverErrs(ctx, found, hasUnion, reg, st);
+        }
+        {
+          const errs = $match$$;
+          return errs;
+        }
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -688,7 +732,8 @@ const switchErrs$ = (ctx: Ctx, stmts: Stmt[], imported: Registry, st: St): IErr[
 };
 /**
  * An error for each `switch` that leaves a string or a member of a union out, or that has
- * an arm after a pattern that matches every value. `st` is the state after the whole
+ * an arm after a pattern that matches every value, and for each constructor pattern that
+ * matches two types of its union. `st` is the state after the whole
  * module typed.
  */
 export const switchErrs: _Curry<[ctx: Ctx, stmts: Stmt[], imported: Registry, st: St], IErr[]> =

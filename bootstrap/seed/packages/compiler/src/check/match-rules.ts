@@ -732,7 +732,7 @@ const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
 const besideListErrs: <A>(leaves: ({ pattern: Pattern } & A)[]) => Option<PErr> = <A>(
   leaves: ({ pattern: Pattern } & A)[],
 ) =>
-  someOf((a: { pattern: Pattern } & A) => isPList(a.pattern), leaves)
+  someOf((a: { pattern: Pattern } & A) => isListArm(a.pattern) && !isWildcard(a.pattern), leaves)
     ? firstSome(
         (a: { pattern: Pattern } & A) =>
           isListArm(a.pattern)
