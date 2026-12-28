@@ -221,6 +221,13 @@ let askedSpans = e => switch e {
 let askedSpansIn = e =>
   askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
 
+/// Is `e` one of the names in `scope`, or a call of one? Its value is `any` then.
+let isUntyped = (e, scope: Set<string>) => switch e {
+  | Ast.ERef(name, _) => Set.has(name, scope)
+  | Ast.ECall(fn, _, _, _) => isUntyped(fn, scope)
+  | _ => false
+}
+
 /// The references in `e` to a local function that prints with no type, by span. `_curry(…)`
 /// makes such a function `any`, so a call with some of its arguments needs no cast.
 /// `scope`: the names of these functions outside `e`.
@@ -239,6 +246,12 @@ let untypedRefs = (e, scope: Set<string>, typeOf) => switch e {
     ) in
       Array.flatMap(g => untypedRefs(groupLambda(g), inner, typeOf), group)
         ++ untypedRefs(rest, inner, typeOf)
+  | Ast.ELetIn(name, _, _, value, body, _) when isUntyped(value, scope) && Option.isNone(typeOf(exprSpan(value))) => untypedRefs(
+      value,
+      scope,
+      typeOf
+    )
+      ++ untypedRefs(body, Set.add(name, scope), typeOf)
   | _ => scopedChildren(e)
       |> Array.flatMap(c =>
         untypedRefs(

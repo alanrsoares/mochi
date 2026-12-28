@@ -444,6 +444,29 @@ const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
 const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
   concat(askedSpans(e), _Array_flatMap(askedSpansIn, children(e)));
 /**
+ * Is `e` one of the names in `scope`, or a call of one? Its value is `any` then.
+ */
+const isUntyped = (e: Expr, scope: Set<string>): boolean => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERef") {
+        const { name } = $loopMatch;
+        return _Set_has(name, scope);
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn } = $loopMatch;
+        const $recur0 = fn;
+        const $recur1 = scope;
+        e = $recur0;
+        scope = $recur1;
+        continue;
+      }
+      return false;
+    }
+  }
+};
+/**
  * The references in `e` to a local function that prints with no type, by span. `_curry(…)`
  * makes such a function `any`, so a call with some of its arguments needs no cast.
  * `scope`: the names of these functions outside `e`.
@@ -488,6 +511,15 @@ const untypedRefs: <A>(e: Expr, scope: Set<string>, typeOf: (a: SpanAt) => Optio
         ),
         untypedRefs(rest, inner, typeOf),
       );
+    }
+    if ($match._tag === "ELetIn") {
+      const { name, value, body } = $match;
+      if (isUntyped(value, scope) && _Option_isNone(typeOf(exprSpan(value)))) {
+        return concat(
+          untypedRefs(value, scope, typeOf),
+          untypedRefs(body, _Set_add(name, scope), typeOf),
+        );
+      }
     }
     return _Array_flatMap(
       (c: { expr: Expr; names: string[] }) =>
