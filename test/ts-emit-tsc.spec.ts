@@ -232,6 +232,14 @@ export let named = [1] |> map(x => { let k = x; y => k })
 export let nested = [1] |> map(x => Array.map(y => (x, y)))
 let app = (f: a -> b, x: a) => f(x)
 export let whole : number = app(x => { let k = x; y => k }, 1)("s")`,
+  // A local function without a type is `any`, and a cast for a call in steps would name
+  // letters that `tsc` cannot resolve.
+  localPartials: `
+let given = (u: number) => { let f = (a, b, c) => (a, b, c); f(u) }
+let later = (u: number) => { let f = (a, b) => (u, a, b); z => f(z) }
+let each = (u: number) => { let f = (a, b, c, d) => (a, b, c, d); ["x"] |> map(f(u)) }
+let typed = (u: number) => { let f = (a: number, b: string, c: bool) => (a, b, c); f(u) }
+export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"

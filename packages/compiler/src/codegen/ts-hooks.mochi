@@ -9,7 +9,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { isInner, localBinderNames } from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
-import { children } from "../ast/walk.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
 import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
@@ -215,6 +215,19 @@ let askedSpans = e => switch e {
 let askedSpansIn = e =>
   askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
 
+/// The names of the local functions in `e` that print with no type. `_curry(…)` makes such
+/// a function `any`, so a call with some of its arguments needs no cast.
+let untypedFns = (e, typeOf) =>
+  let own = switch e {
+    | Ast.ELetIn(name, _, _, Ast.ELambda(_, _, sp), _, _) => Option.isNone(
+        typeOf(sp)
+      )
+        ? [name]
+        : []
+    | _ => []
+  } in
+    own ++ (children(e) |> Array.flatMap(c => untypedFns(c, typeOf)))
+
 /// The type that a call to a generic function wants for each lambda it gets, by the
 /// span of the lambda. The lambda can give a narrower type, which leaves an optional
 /// field out (ADR 0323), and `tsc` would take that one for the function's variable.
@@ -282,6 +295,13 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     | Ast.EField(target, _, _, _) => isImported(target)
     | _ => false
   } in
+  // A polymorphic value that is used at one concrete type (ADR 0035).
+  let letTypeAt = sp =>
+    Map.get(spanKey(sp), letParamAt)
+      |> Option.flatMap(t => nameable(t, concrete)) in
+  let untyped = stmtExprs(stmts)
+    |> Array.flatMap(e => untypedFns(e, letTypeAt))
+    |> Set.fromArray in
   // How many arguments `fn` takes, if its type prints with all of them in one call:
   // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
   let flatArity = fn =>
@@ -293,6 +313,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             "${alias}.${name}",
             nsArity
           )
+        | Ast.ERef(name, _) when Set.has(name, untyped) => 0
         | Ast.ERef(name, _) when !isImported(fn) && (Set.has(name, locals) || Set.has(name, plain)) => typed()
         | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
             name,
@@ -325,10 +346,6 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
   let typeTextAt = e => spanTextAt(exprSpan(e)) in
-  // A polymorphic value that is used at one concrete type (ADR 0035).
-  let letTypeAt = sp =>
-    Map.get(spanKey(sp), letParamAt)
-      |> Option.flatMap(t => nameable(t, concrete)) in
     {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),

@@ -28,6 +28,7 @@ import {
   _Map_size,
   _Option_exists,
   _Option_flatMap,
+  _Option_isNone,
   _Option_map,
   _Option_mapOr,
   _Option_match,
@@ -50,7 +51,7 @@ import {
 import * as Ast from "../ast/ast";
 import { isInner, localBinderNames } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
-import { children } from "../ast/walk";
+import { children, stmtExprs } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
 import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types";
 import * as Schemes from "../infer/schemes";
@@ -441,6 +442,28 @@ const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
 const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
   concat(askedSpans(e), _Array_flatMap(askedSpansIn, children(e)));
 /**
+ * The names of the local functions in `e` that print with no type. `_curry(…)` makes such
+ * a function `any`, so a call with some of its arguments needs no cast.
+ */
+const untypedFns: <A>(e: Expr, typeOf: (a: SpanAt) => Option<A>) => string[] = _curry(
+  2,
+  <A>(e: Expr, typeOf: (a: SpanAt) => Option<A>) => {
+    const own: string[] = ((_v) =>
+      _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+        ? (({ name, value: { span: sp } }) =>
+            _Option_isNone(typeOf(sp)) ? [name] : ([] as string[]))(
+            _v as Extract<Expr, { _tag: "ELetIn" }> & {
+              value: Extract<Extract<Expr, { _tag: "ELetIn" }>["value"], { _tag: "ELambda" }>;
+            },
+          )
+        : ([] as string[]))(e);
+    return concat(
+      own,
+      _Array_flatMap((c: Expr) => untypedFns(c, typeOf), children(e)),
+    );
+  },
+);
+/**
  * The type that a call to a generic function wants for each lambda it gets, by the
  * span of the lambda. The lambda can give a narrower type, which leaves an optional
  * field out (ADR 0323), and `tsc` would take that one for the function's variable.
@@ -615,6 +638,11 @@ export const tsGenOpts: <A, B, C>(
         }
       }
     };
+    const letTypeAt: (a: SpanAt) => Option<string> = (sp: SpanAt) =>
+      _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
+    const untyped: Set<string> = _Set_fromArray(
+      _Array_flatMap((e: Expr) => untypedFns(e, letTypeAt), stmtExprs(stmts)),
+    );
     const flatArity: (a: Expr) => number = (fn: Expr) => {
       const typed: () => number = () =>
         _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
@@ -628,6 +656,12 @@ export const tsGenOpts: <A, B, C>(
         };
         if (isUpperStart(alias) && !_Set_has(alias, locals)) {
           return _Map_getOr(0, `${alias}.${name}`, nsArity);
+        }
+      }
+      if ($match._tag === "ERef") {
+        const { name } = $match;
+        if (_Set_has(name, untyped)) {
+          return 0;
         }
       }
       if ($match._tag === "ERef") {
@@ -687,8 +721,6 @@ export const tsGenOpts: <A, B, C>(
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
     };
     const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => spanTextAt(exprSpan(e));
-    const letTypeAt: (a: SpanAt) => Option<string> = (sp: SpanAt) =>
-      _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
     return {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),
