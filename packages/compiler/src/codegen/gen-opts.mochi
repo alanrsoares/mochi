@@ -26,11 +26,13 @@ export type CtorFactoryTs = {
 }
 
 /// A lambda's generic head, one annotation per collapsed param (`None` =
-/// leave it bare, i.e. generic or JS mode), and its result, if it needs one.
+/// leave it bare, i.e. generic or JS mode), and its result, if it needs one. `hidden` is
+/// the result that it needs where `tsc` does not see the type that the code expects.
 export type ParamAnnots = {
   generics: string,
   params: [Option<string>],
-  result: Option<string>
+  result: Option<string>,
+  hidden: Option<string>
 }
 
 // Each hook mirrors the same-named field on TS's `GenCtx`:
@@ -249,7 +251,7 @@ let nativeKeysAt = types =>
 /// span as a function whose result is a function? Such a lambda with one JS
 /// parameter is wrapped in `_curry(1, …)`, so a call with more arguments
 /// applies the result to the rest.
-let fnResultAt = types =>
+export let fnResultAt = types =>
   let keys = types
     |> Array.filter(r => switch r.ty {
       | TyFn(_, TyFn(_, _)) => true

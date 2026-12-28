@@ -45,9 +45,10 @@ written down. The oracle is only a reference when JS follows
    `k(1)(2)`. A nullary function takes one argument, the unit. A lambda
    with one JS parameter (or none) whose inferred type returns a function
    is wrapped in `_curry(1, …)`, so a call through an unknown callee works
-   too. The `fnResult` hook reads this from the types; only the JS backend
-   sets it. A nullary lambda is a call level of its own: codegen does not
-   merge `() => x => e` into one arrow.
+   too. The `fnResult` hook reads this from the types. (At first only the JS
+   backend set it. The TypeScript backend does too since 2026-12-28, because an
+   imported function is an unknown callee there.) A nullary lambda is a call
+   level of its own: codegen does not merge `() => x => e` into one arrow.
 2. **Loop inits read the outer scope.** When an init names a loop
    parameter, the loop becomes an arrow whose parameters are the loop
    state, called with the inits: `return ((n) => { while (true) … })(n + 1);`.
@@ -83,9 +84,8 @@ written down. The oracle is only a reference when JS follows
   fractional index, and the copies. `test/examples.spec.ts` has the first
   three. `test/wasm-emit.spec.ts` checks the later-function diagnostic,
   also through a function and a generic function.
-- The TypeScript backend does not set `fnResult`, so an over-application
-  through an unknown callee is still wrong there. A call to a known
-  top-level function splits on both backends.
+- A call to a known top-level function splits on the JS and the TypeScript
+  backend.
 - An alias over a destructure inside an array pattern with a rest binds the
   alias only. An object pattern cannot hold an array rest.
 - A program whose value holds a lambda that names a later function, and

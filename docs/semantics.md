@@ -137,8 +137,7 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   to the rest. This holds when the result is a function that the body makes,
   and through a callee whose arity the call does not know ("over-application
   applies the result" in the oracle,
-  [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)). The TypeScript
-  backend applies the rest only when the call knows the callee's arity.
+  [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
   An effect in the body before it returns a function can run before or
   after the extra arguments: do not depend on that order.
 - A lambda captures the locals it uses by value, when it is evaluated. Since

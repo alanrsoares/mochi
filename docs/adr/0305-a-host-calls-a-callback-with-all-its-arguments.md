@@ -30,6 +30,21 @@ A JS host leaves out arguments often, and TypeScript permits it.
 - A callback of one parameter goes to the host as it is. If it is a partial call, such as `add(1)`,
   `_curry` drops each argument after the last parameter, when the result is not a function
   (2026-12-26). Before that, `items->map(add(1))` through an extern stopped with a `TypeError`.
+- A callback of one parameter whose result can be a function goes through `_host(1, f)`
+  (2026-12-28). The result is an arrow, a type variable, a `Task`, or a type name that is not a
+  built-in data type; a union counts if one member does. A function that returns a function
+  passes the arguments that are left to its result (ADR 0200), so the index of `items->map(f)`
+  went there.
+- `_host(1, f)` gives a class, a `function`, an object or a function with properties to
+  the host as it is (2026-12-28). It can be a component: React tests for a class or a `memo`
+  component, and reads its properties. Only an arrow that `_curry` made reads the number of
+  its arguments.
+- `_host` keeps the function that it made on `f`, or in a table if `f` is frozen. A property that
+  `f` gets after the first call does not change which function the host gets, but the host can
+  read it there (2026-12-28).
+- On WebAssembly, `_host` decides too. A function that a module makes for JavaScript has its
+  function of one argument as `_host1`, so a second module or the JavaScript backend finds it. A
+  function that JavaScript gave to the module goes to a host as it is.
 - A `()` in the callback's type ends its first call, as in ADR 0267.
 - A `curried` extern keeps the curried form of its callbacks too.
 
@@ -46,8 +61,12 @@ A JS host leaves out arguments often, and TypeScript permits it.
 - **A function inside a record or an array** stays curried, and so does a parameter whose type
   is a type variable or a type name. The arity of an extern comes from the written arrows, and
   so does this.
-- **A callback that the host gives back** is the plain function, so a part of its arguments is
-  not enough.
+- **A callback that the host gives back** is the plain function that the host got, so it needs the
+  arguments that its extern writes in one call: `f(1, 2)` for `number -> number -> number`. With
+  `type Adder = (number -> number)`, the callback `number -> Adder` takes one argument, so it is
+  `f(1)(2)`. On wasm it is the closure again, so each grouping works.
+- **A frozen callback that two modules give to a host** gets a wrapper in each module, because the
+  function cannot keep one.
 
 ## Alternatives rejected
 

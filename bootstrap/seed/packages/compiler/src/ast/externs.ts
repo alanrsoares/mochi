@@ -8,6 +8,7 @@ import {
   _Array_contains,
   _Array_find,
   _Array_get,
+  _Array_some,
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
@@ -25,6 +26,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "./ast";
+import { primTypeNames } from "./ctors";
 const words: string[] = [
   "global",
   "send",
@@ -150,20 +152,71 @@ const callArity: (te: TypeExpr) => number = (te: TypeExpr) => {
     }
   }
 };
+/**
+ * Types with arguments that are never a function. A `Task` is one in JavaScript.
+ */
+const dataTypes: string[] = ["Array", "List", "Set", "Map", "Dict", "Option", "Result"];
+/**
+ * Can a value of this type be a function? A type variable or the name of a type can
+ * stand for one.
+ */
+const maybeFunction: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      return true;
+    }
+    case "TyName": {
+      const { name } = $match;
+      return !_Array_contains(name, primTypeNames);
+    }
+    case "TyApp": {
+      const { ctor: name } = $match;
+      return !_Array_contains(name, dataTypes);
+    }
+    case "TyQual": {
+      return true;
+    }
+    case "TyUnion": {
+      const { members } = $match;
+      return _Array_some(maybeFunction, members);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * Can the result of a callback with one parameter be a function?
+ */
+const givesFunction: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      const { to } = $match;
+      return maybeFunction(to);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const callbackArities$ = (te: TypeExpr, n: number): number[] => {
   const $match = te;
   if ($match._tag === "TyArrow") {
     const { from, to } = $match;
     if (n > 0) {
       const given: number = callArity(from);
-      return [given >= 2 ? given : 0, ...callbackArities$(to, n - 1)];
+      return [given >= 2 || givesFunction(from) ? given : 0, ...callbackArities$(to, n - 1)];
     }
   }
   return [] as number[];
 };
 /**
  * The arguments that a host gives to each callback of a signature, for the first `n`
- * parameters: 2 or more for a callback that Mochi would curry, else 0 (ADR 0305).
+ * parameters: 0 for a callback that is a plain function already (ADR 0305). A
+ * function that returns a function passes the arguments that are left to its result
+ * (ADR 0200), and a host can give too many.
  */
 export const callbackArities: _Curry<[te: TypeExpr, n: number], number[]> = _curry(
   2,
