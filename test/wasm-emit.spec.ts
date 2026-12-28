@@ -4232,6 +4232,26 @@ export let sets = (seed: number, n: number, d: number) =>
 });
 
 // JS compares a listener by identity, so each use of a name must give the same function.
+test("a host gets a function of JavaScript as it is (ADR 0305)", () => {
+  const mod = wasmModule(
+    bytesOf(`type Node = { n: number }
+extern build : (number -> Node) -> Node = "app:host" "build"
+export let out = (f: number -> Node) => build(f).n`),
+  );
+  const seen: unknown[] = [];
+  const build = (F: AnyFn): unknown => {
+    seen.push(F);
+    return Reflect.construct(F, [4]);
+  };
+  const imports = wasmImports(mod, { "app:host": { build } as WebAssembly.ModuleImports });
+  const out = new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
+  class Four {
+    constructor(readonly n: number) {}
+  }
+  expect(out(Four as unknown as AnyFn)).toBe(4);
+  expect(seen).toEqual([Four]);
+});
+
 test("a host calls a callback with all its arguments (ADR 0305)", () => {
   const src = `extern reg : (string -> number -> ()) -> () = "app:host" "reg"
 extern cur : (string -> number -> ()) -> () = curried "app:host" "cur"

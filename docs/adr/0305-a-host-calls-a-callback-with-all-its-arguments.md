@@ -39,6 +39,11 @@ A JS host leaves out arguments often, and TypeScript permits it.
   the host as it is (2026-12-28). It can be a component: React tests for a class or a `memo`
   component, and reads its properties. Only an arrow that `_curry` made reads the number of
   its arguments.
+- `_host` keeps the function that it made on `f`, or in a table if `f` is frozen. A property that
+  `f` gets after the first call does not change which function the host gets, but the host can
+  read it there (2026-12-28).
+- On WebAssembly, a function that JavaScript gave to the module goes to a host as `_host` says.
+  Only a function that the module made gets the wrapper of `hostFn`.
 - A `()` in the callback's type ends its first call, as in ADR 0267.
 - A `curried` extern keeps the curried form of its callbacks too.
 

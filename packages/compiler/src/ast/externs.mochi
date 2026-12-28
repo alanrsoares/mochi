@@ -100,6 +100,7 @@ let maybeFunction = te => switch te {
   | Ast.TyArrow(_, _, _) => true
   | Ast.TyName(name, _) => !Array.contains(name, primTypeNames)
   | Ast.TyApp(name, _, _) => !Array.contains(name, dataTypes)
+  | Ast.TyQual(_, _, _, _, _) => true
   | Ast.TyUnion(members, _) => Array.some(maybeFunction, members)
   | _ => false
 }
