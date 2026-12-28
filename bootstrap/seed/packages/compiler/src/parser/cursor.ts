@@ -22,6 +22,7 @@ import {
   _tuple,
   eq,
   lt,
+  show,
 } from "@mochi-lang/compiler/runtime";
 
 import {
@@ -82,172 +83,175 @@ import {
 } from "../lexer/lexer";
 
 /**
- * The TS `t` tag of a token — error messages must match the TS parser's.
+ * A token as an error message names it: its text in the source, or its kind.
  */
 export const tokName: (t: Tok) => string = (t: Tok) => {
   const $match = t;
   switch ($match._tag) {
     case "TLet": {
-      return "let";
+      return "'let'";
     }
     case "TType": {
-      return "type";
+      return "'type'";
     }
     case "TExtern": {
-      return "extern";
+      return "'extern'";
     }
     case "TSwitch": {
-      return "switch";
+      return "'switch'";
     }
     case "TLoop": {
-      return "loop";
+      return "'loop'";
     }
     case "TRecur": {
-      return "recur";
+      return "'recur'";
     }
     case "TDo": {
-      return "do";
+      return "'do'";
     }
     case "TImport": {
-      return "import";
+      return "'import'";
     }
     case "TExport": {
-      return "export";
+      return "'export'";
     }
     case "TEq": {
-      return "eq";
+      return "'='";
     }
     case "TArrow": {
-      return "arrow";
+      return "'=>'";
     }
     case "TTarrow": {
-      return "tarrow";
+      return "'->'";
     }
     case "TPipe": {
-      return "pipe";
+      return "'|>'";
     }
     case "TConcat": {
-      return "concat";
+      return "'++'";
     }
     case "TBar": {
-      return "bar";
+      return "'|'";
     }
     case "TLparen": {
-      return "lparen";
+      return "'('";
     }
     case "TRparen": {
-      return "rparen";
+      return "')'";
     }
     case "TLbrace": {
-      return "lbrace";
+      return "'{'";
     }
     case "TRbrace": {
-      return "rbrace";
+      return "'}'";
     }
     case "TLbracket": {
-      return "lbracket";
+      return "'['";
     }
     case "TRbracket": {
-      return "rbracket";
+      return "']'";
     }
     case "TSpread": {
-      return "spread";
+      return "'...'";
     }
     case "TPlus": {
-      return "plus";
+      return "'+'";
     }
     case "TMinus": {
-      return "minus";
+      return "'-'";
     }
     case "TStar": {
-      return "star";
+      return "'*'";
     }
     case "TSlash": {
-      return "slash";
+      return "'/'";
     }
     case "TPercent": {
-      return "percent";
+      return "'%'";
     }
     case "TAt": {
-      return "at";
+      return "'@'";
     }
     case "THash": {
-      return "hash";
+      return "'#'";
     }
     case "TTilde": {
-      return "tilde";
+      return "'~'";
     }
     case "TDot": {
-      return "dot";
+      return "'.'";
     }
     case "TColon": {
-      return "colon";
+      return "':'";
     }
     case "TQuestion": {
-      return "question";
+      return "'?'";
     }
     case "TEqeq": {
-      return "eqeq";
+      return "'=='";
     }
     case "TNeq": {
-      return "neq";
+      return "'!='";
     }
     case "TLte": {
-      return "lte";
+      return "'<='";
     }
     case "TGte": {
-      return "gte";
+      return "'>='";
     }
     case "TLt": {
-      return "lt";
+      return "'<'";
     }
     case "TGt": {
-      return "gt";
+      return "'>'";
     }
     case "TAndand": {
-      return "andand";
+      return "'&&'";
     }
     case "TOror": {
-      return "oror";
+      return "'||'";
     }
     case "TBang": {
-      return "bang";
+      return "'!'";
     }
     case "TBacktick": {
-      return "backtick";
+      return "'`'";
     }
     case "TComma": {
-      return "comma";
+      return "','";
     }
     case "TSemi": {
-      return "semi";
+      return "';'";
     }
     case "TNum": {
-      return "num";
+      const { raw } = $match;
+      return `'${raw}'`;
     }
     case "TBool": {
-      return "bool";
+      const { value } = $match;
+      return `'${show(value)}'`;
     }
     case "TStr": {
-      return "str";
+      return "string";
     }
     case "TTmplStart": {
-      return "tmplstart";
+      return "template string";
     }
     case "TTmplMid": {
-      return "tmplmid";
+      return "'}'";
     }
     case "TTmplEnd": {
-      return "tmplend";
+      return "'}'";
     }
     case "TId": {
-      return "id";
+      const { value: name } = $match;
+      return `'${name}'`;
     }
     case "TJsxText": {
-      return "jsxtext";
+      return "text";
     }
     case "TEof": {
-      return "eof";
+      return "end of file";
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -317,7 +321,7 @@ const expectId$ = (toks: LocTok[], pos: number): Result<[Name, number], PErr> =>
     }
     default: {
       const t = $match;
-      return errAt(`expected id, got ${tokName(t)}`, lt) as Result<[Name, number], PErr>;
+      return errAt(`expected a name, got ${tokName(t)}`, lt) as Result<[Name, number], PErr>;
     }
   }
 };
@@ -402,7 +406,7 @@ const expectStr$ = (toks: LocTok[], pos: number): Result<[string, number], PErr>
     }
     default: {
       const t = $match;
-      return errAt(`expected str, got ${tokName(t)}`, lt) as Result<[string, number], PErr>;
+      return errAt(`expected a string, got ${tokName(t)}`, lt) as Result<[string, number], PErr>;
     }
   }
 };

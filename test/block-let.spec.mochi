@@ -95,7 +95,7 @@ testEach("errors", [
   ("do { let a = 1; }", "parse: do block cannot end with a semicolon"),
   ("do { let a = 1 a }", "parse: expected 'in' after let binding, got 'a'"),
   ("do { a; let a = 1; a }", "type: unbound variable 'a'"),
-  ("let a = 1; a", "parse: expected id, got semi")
+  ("let a = 1; a", "parse: expected a name, got ';'")
 ], ((src, want)) => has(want, errorOf("let x = ${src}")))
 
 testEach(

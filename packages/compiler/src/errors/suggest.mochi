@@ -63,7 +63,13 @@ let closestFrom = (want, names, i, budget, best, bestDist) => switch Array.get(i
       closestFrom(want, names, i + 1, budget, next, dist)
 }
 
-/// Closest candidate within the edit-distance budget, or None.
+/// Closest candidate within the edit-distance budget, or None. Each name of one or two
+/// letters is near each other one, so for such a name only the case of a letter can differ.
 export let closestName = (want, names) =>
   let budget = max(1, floor(Str.length(want) / 3)) in
-    closestFrom(want, names, 0, budget, None, Str.length(want) + 2)
+    Str.length(want) < 3
+      ? Array.find(
+        n => !skipName(want, n) && Str.toLower(n) == Str.toLower(want),
+        names
+      )
+      : closestFrom(want, names, 0, budget, None, Str.length(want) + 2)

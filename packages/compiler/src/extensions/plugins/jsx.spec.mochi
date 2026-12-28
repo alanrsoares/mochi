@@ -37,19 +37,19 @@ testEach("JSX parse boundaries", [
     label: "plugin opt-out",
     src: "let el = <div />",
     parse: parseWithoutJsx,
-    want: "unexpected token lt"
+    want: "unexpected '<'"
   },
   {
     label: "a hole that another bracket closes",
     src: "let el = <div id={x) />",
     parse: parseSrc,
-    want: "expected rbrace, got rparen"
+    want: "expected '}', got ')'"
   },
   {
     label: "an error inside a hole is the one reported",
     src: "let el = <div id={x + } />",
     parse: parseSrc,
-    want: "unexpected token rbrace"
+    want: "unexpected '}'"
   },
   {
     label: "a bare name after `=`",

@@ -844,7 +844,7 @@ let parseAtom = (toks, pos, hooks) =>
                 | TStr(value) => Ok((Ast.EStr(value, sp), pos + 1))
                 | TId(name) => Ok((Ast.ERef(name, sp), pos + 1))
                 | TLparen => toks->parseParen(pos, hooks)
-                | t => errAt("unexpected token ${tokName(t)}", lt)
+                | t => errAt("unexpected ${tokName(t)}", lt)
               }
           }
     }
@@ -871,7 +871,7 @@ let parseInterpLoop = (toks, pos, start, acc, hooks) =>
           ),
           p + 1
         ))
-      | t => errAt("expected \${...} to close, got ${tokName(t)}", lt)
+      | t => errAt("expected '}', got ${tokName(t)}", lt)
     }
 
 let parseInterp = (toks, pos, hooks) =>
@@ -883,7 +883,7 @@ let parseInterp = (toks, pos, hooks) =>
           [Ast.IPLit(value)],
           hooks
         )
-      | t => errAt("expected tmplstart, got ${tokName(t)}", lt)
+      | t => errAt("expected a string, got ${tokName(t)}", lt)
     }
 
 let parseField = (toks, pos, hooks) =>
