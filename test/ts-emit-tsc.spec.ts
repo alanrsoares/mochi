@@ -17,6 +17,15 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // A local with the name of a top-level function is in another scope.
+  sameNameLocal: `
+let ap = (f, x) => f(x)
+let id = x => x
+let mk = (a: number) => let k = a in (b: number) => k + b
+export let param = (ap: number) => ap + 1
+export let steps = (ap: number -> number -> number) => ap(1)(2)
+export let out = id(ap)(mk, 1)(2)
+`,
   // A test of a bool must not narrow it: an arm can test the same bool again.
   boolTestedTwice: `
 type R = { on: bool, x: number }
