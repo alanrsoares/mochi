@@ -7,9 +7,15 @@
 // own body (ADR 0042). Elsewhere only a concrete type is written.
 
 import * as Ast from "../ast/ast.mochi"
-import { isInner, localBinderNames } from "../ast/names.mochi"
+import {
+  groupLambda,
+  isInner,
+  localBinderNames,
+  localGroup,
+  scopedChildren
+} from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
-import { children } from "../ast/walk.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
 import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
@@ -216,6 +222,46 @@ let askedSpans = e => switch e {
 let askedSpansIn = e =>
   askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
 
+/// Is `e` one of the names in `scope`, or a call of one? Its value is `any` then.
+let isUntyped = (e, scope: Set<string>) => switch e {
+  | Ast.ERef(name, _) => Set.has(name, scope)
+  | Ast.ECall(fn, _, _, _) => isUntyped(fn, scope)
+  | _ => false
+}
+
+/// The references in `e` to a local function that prints with no type, by span. `_curry(…)`
+/// makes such a function `any`, so a call with some of its arguments needs no cast.
+/// `scope`: the names of these functions outside `e`.
+let untypedRefs = (e, scope: Set<string>, typeOf) => switch e {
+  | Ast.ERef(name, sp) => Set.has(name, scope) ? [spanKey(sp)] : []
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+      e
+    ) in
+    let inner = Array.reduce(
+      (names, g) =>
+        Option.isNone(typeOf(g.fn.sp))
+          ? Set.add(g.name, names)
+          : Set.delete(g.name, names),
+      scope,
+      group
+    ) in
+      Array.flatMap(g => untypedRefs(groupLambda(g), inner, typeOf), group)
+        ++ untypedRefs(rest, inner, typeOf)
+  | Ast.ELetIn(name, _, _, value, body, _) when isUntyped(value, scope) && Option.isNone(typeOf(exprSpan(value))) => untypedRefs(
+      value,
+      scope,
+      typeOf
+    )
+      ++ untypedRefs(body, Set.add(name, scope), typeOf)
+  | _ => scopedChildren(e)
+      |> Array.flatMap(c =>
+        untypedRefs(
+          c.expr,
+          Array.reduce((names, n) => Set.delete(n, names), scope, c.names),
+          typeOf
+        ))
+}
+
 /// The type that a call to a generic function wants for each lambda it gets, by the
 /// span of the lambda. The lambda can give a narrower type, which leaves an optional
 /// field out (ADR 0323), and `tsc` would take that one for the function's variable.
@@ -283,6 +329,13 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     | Ast.EField(target, _, _, _) => isImported(target)
     | _ => false
   } in
+  // A polymorphic value that is used at one concrete type (ADR 0035).
+  let letTypeAt = sp =>
+    Map.get(spanKey(sp), letParamAt)
+      |> Option.flatMap(t => nameable(t, concrete)) in
+  let untyped = stmtExprs(stmts)
+    |> Array.flatMap(e => untypedRefs(e, Set.empty, letTypeAt))
+    |> Set.fromArray in
   // How many arguments `fn` takes, if its type prints with all of them in one call:
   // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
   let flatArity = fn =>
@@ -294,6 +347,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             "${alias}.${name}",
             nsArity
           )
+        | Ast.ERef(_, sp) when Set.has(spanKey(sp), untyped) => 0
         | Ast.ERef(name, _) when !isImported(fn) && (Set.has(name, locals) || Set.has(name, plain)) => typed()
         | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
             name,
@@ -326,10 +380,6 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
   let typeTextAt = e => spanTextAt(exprSpan(e)) in
-  // A polymorphic value that is used at one concrete type (ADR 0035).
-  let letTypeAt = sp =>
-    Map.get(spanKey(sp), letParamAt)
-      |> Option.flatMap(t => nameable(t, concrete)) in
     {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),

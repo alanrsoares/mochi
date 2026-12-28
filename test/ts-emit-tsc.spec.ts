@@ -247,6 +247,28 @@ let go = (_, n, _) => n > 3 ? n : go(0, n + 1, "x")
 export let out = go(0, 0, "")
 let shown = (~size = 1, ~name?) => switch name { | Some(n) => n ++ show(size + 1) | None => "" }
 export let text = shown(~name = "a")`,
+  // The lambda in an argument gives a function, and only the call knows the type of `y`.
+  functionResults: `
+let made = [1] |> map(x => x > 0 ? y => x : y => 0)
+export let numbers : [number] = made |> map(g => g("q"))
+export let named = [1] |> map(x => { let k = x; y => k })
+export let nested = [1] |> map(x => Array.map(y => (x, y)))
+let app = (f: a -> b, x: a) => f(x)
+export let whole : number = app(x => { let k = x; y => k }, 1)("s")`,
+  // A local function without a type is `any`, and a cast for a call in steps would name
+  // letters that `tsc` cannot resolve.
+  localPartials: `
+let given = (u: number) => { let f = (a, b, c) => (a, b, c); f(u) }
+let later = (u: number) => { let f = (a, b) => (u, a, b); z => f(z) }
+let each = (u: number) => { let f = (a, b, c, d) => (a, b, c, d); ["x"] |> map(f(u)) }
+let typed = (u: number) => { let f = (a: number, b: string, c: bool) => (a, b, c); f(u) }
+let again = (u: number) => { let f = (a, b, c, d) => (a, b, c, d); let h = f(u) in h(1) }
+let hidden = (u: number) => {
+  let f = (a, b, c) => (a, b, c);
+  let g = (f: number -> string -> bool -> number) => f(u)("x", true);
+  (f(u)("x", 1), g((a, b, c) => a))
+}
+export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true), again(1)(2, "x"), hidden(1))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"

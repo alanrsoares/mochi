@@ -123,6 +123,8 @@ export const _curry: {
     };
   return c;
 };
+/** What `_host` made for a function that takes no new property. */
+export const _hosts = new WeakMap<object, Record<string, unknown>>();
 /**
  * `f` as the function of `n` arguments that a JS host calls: an argument that the host
  * leaves out is `undefined`, and one too many is dropped (ADR 0305). The same `f` gives
@@ -134,8 +136,9 @@ export const _curry: {
 export const _host = (n: number, f: any): any => {
   if (typeof f !== "function" || f.length === n) return f;
   const key = `_host${n}`;
-  if (f[key]) return f[key];
-  if (n === 1 && Object.getOwnPropertyNames(f).some((k) => !/^(name|length|_host\d+)$/.test(k)))
+  const made = f[key] ?? _hosts.get(f)?.[key];
+  if (made) return made;
+  if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\d+)$/.test(String(k))))
     return f;
   const g =
     n === 2
@@ -144,7 +147,10 @@ export const _host = (n: number, f: any): any => {
           while (a.length < n) a.push(undefined);
           return f(...a.slice(0, n));
         };
+  // The host reads a property that `f` gets later through the prototype.
+  if (n === 1) Object.setPrototypeOf(g, f);
   if (Object.isExtensible(f)) f[key] = g;
+  else _hosts.set(f, { ..._hosts.get(f), [key]: g });
   return g;
 };
 export const _tuple = <T extends unknown[]>(...xs: T): T => xs;

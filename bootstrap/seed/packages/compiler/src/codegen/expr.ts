@@ -35,6 +35,7 @@ import {
   _Map_get,
   _Map_has,
   _Option_contains,
+  _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
   _Option_map,
@@ -642,6 +643,28 @@ export const genArrow: _Curry<
   [string, number]
 > = _curry(5, genArrow$);
 /**
+ * The context for code where `tsc` cannot find the type of a parameter: one that has no
+ * name for its type gets `any`, because it is an error without a type (TS7006).
+ */
+const withAnyParams: (ctx: GCtx) => GCtx = (ctx: GCtx) => ({
+  ...ctx,
+  annotateParams: _Option_map(
+    _curry(3, (hook: (a: SpanAt, b: number) => ParamAnnots, sp: SpanAt, n: number) => {
+      const found: ParamAnnots = hook(sp, n);
+      const named: (a: number) => Option<string> = (i: number) =>
+        _Option_flatMap((t: Option<string>) => t, _Array_get(i, found.params));
+      return {
+        ...found,
+        params: map(
+          (i: number) => Some(_Option_unwrapOr("any", named(i))) as Option<string>,
+          _Array_range(0, n),
+        ),
+      };
+    }),
+    ctx.annotateParams,
+  ),
+});
+/**
  * The arguments one call level of a function takes: a nullary function takes
  * the unit argument.
  */
@@ -768,7 +791,9 @@ const genExpr$ = (ctx: GCtx, e: Expr): string => {
   }
   if ($match._tag === "ELambda") {
     const { params, body, span: sp } = $match;
-    const [arrow, arity] = genArrow$(ctx, params, body, sp, "");
+    const [own, , ,] = collapseLambda(params, body);
+    const hidden: boolean = length(own) <= 1 && curries(ctx, 1, sp);
+    const [arrow, arity] = genArrow$(hidden ? withAnyParams(ctx) : ctx, params, body, sp, "");
     return curries(ctx, arity, sp) ? `_curry(${show(callLevel(arity))}, ${arrow})` : arrow;
   }
   if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {

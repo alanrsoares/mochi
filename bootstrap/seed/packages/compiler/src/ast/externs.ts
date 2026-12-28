@@ -174,6 +174,9 @@ const maybeFunction: (te: TypeExpr) => boolean = (te: TypeExpr) => {
       const { ctor: name } = $match;
       return !_Array_contains(name, dataTypes);
     }
+    case "TyQual": {
+      return true;
+    }
     case "TyUnion": {
       const { members } = $match;
       return _Array_some(maybeFunction, members);

@@ -44,13 +44,16 @@ testEach("a callback whose result can be a function takes one argument", [
   "(string -> a)",
   "(string -> Handler)",
   "(string -> Handler<number>)",
+  "(string -> M.Handler)",
   "(string -> Task<number, string>)",
   "(string -> string | (() -> ()))",
   "(() -> string -> ())"
 ], callback =>
   has(
     "$reg(_host(1, $a0))",
-    js("extern reg : ${callback} -> () = \"./m\" \"reg\"\nlet r = reg")
+    js(
+      "import * as M from \"./n\"\nextern reg : ${callback} -> () = \"./m\" \"reg\"\nlet r = reg"
+    )
   ))
 
 testEach("each convention passes a plain function", [
@@ -153,6 +156,21 @@ extern tagOf : (number -> Adder<number>) -> string = get "tag"
 test("a function keeps its properties", () => {
   let adder = (k: number, a: number, b: number) => k + a + b;
   assertEq("A", tagOf(named(adder(1), { tag: "A" })))
+})
+
+test("a host reads a property that a function gets after the first call", () => {
+  let adder = (a: number) => let twice = a * 2 in (b: number) => twice + b;
+  assertEq(1, [5]->addersOf(adder) |> Array.length);
+  assertEq("B", tagOf(named(adder, { tag: "B" })))
+})
+
+extern same : (number -> Adder<number>) -> (number -> Adder<number>) -> bool = global "Object" "is"
+extern frozen<A> : A -> A = global "Object" "freeze"
+
+test("a host gets one function for a frozen one", () => {
+  let adder = frozen((a: number) =>
+    let twice = a * 2 in (b: number) => twice + b);
+  assertEq(true, same(adder, adder))
 })
 
 extern functionOf : string -> string -> string -> string -> Maker = global "Function"

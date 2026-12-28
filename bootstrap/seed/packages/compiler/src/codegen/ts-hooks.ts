@@ -1,4 +1,4 @@
-import type { Ctor, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
+import type { Ctor, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { AliasInfo, Scheme, VarSets } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
@@ -28,9 +28,12 @@ import {
   _Map_size,
   _Option_exists,
   _Option_flatMap,
+  _Option_isNone,
   _Option_map,
   _Option_mapOr,
   _Option_match,
+  _Set_add,
+  _Set_delete,
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
@@ -48,9 +51,9 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { isInner, localBinderNames } from "../ast/names";
+import { groupLambda, isInner, localBinderNames, localGroup, scopedChildren } from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
-import { children } from "../ast/walk";
+import { children, stmtExprs } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
 import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types";
 import * as Schemes from "../infer/schemes";
@@ -442,6 +445,98 @@ const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
 const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
   concat(askedSpans(e), _Array_flatMap(askedSpansIn, children(e)));
 /**
+ * Is `e` one of the names in `scope`, or a call of one? Its value is `any` then.
+ */
+const isUntyped = (e: Expr, scope: Set<string>): boolean => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERef") {
+        const { name } = $loopMatch;
+        return _Set_has(name, scope);
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn } = $loopMatch;
+        const $recur0 = fn;
+        const $recur1 = scope;
+        e = $recur0;
+        scope = $recur1;
+        continue;
+      }
+      return false;
+    }
+  }
+};
+/**
+ * The references in `e` to a local function that prints with no type, by span. `_curry(…)`
+ * makes such a function `any`, so a call with some of its arguments needs no cast.
+ * `scope`: the names of these functions outside `e`.
+ */
+const untypedRefs: <A>(e: Expr, scope: Set<string>, typeOf: (a: SpanAt) => Option<A>) => number[] =
+  _curry(3, <A>(e: Expr, scope: Set<string>, typeOf: (a: SpanAt) => Option<A>) => {
+    const $match = e;
+    if ($match._tag === "ERef") {
+      const { name, span: sp } = $match;
+      return _Set_has(name, scope) ? [spanKey(sp)] : ([] as number[]);
+    }
+    if ($match._tag === "ELetIn" && $match.value._tag === "ELambda") {
+      const [group, rest] = localGroup(e);
+      const inner: Set<string> = reduce(
+        _curry(
+          2,
+          (
+            names: Set<string>,
+            g: {
+              fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            },
+          ) =>
+            _Option_isNone(typeOf(g.fn.sp)) ? _Set_add(g.name, names) : _Set_delete(g.name, names),
+        ),
+        scope,
+        group,
+      );
+      return concat(
+        _Array_flatMap(
+          (g: {
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => untypedRefs(groupLambda(g), inner, typeOf),
+          group,
+        ),
+        untypedRefs(rest, inner, typeOf),
+      );
+    }
+    if ($match._tag === "ELetIn") {
+      const { name, value, body } = $match;
+      if (isUntyped(value, scope) && _Option_isNone(typeOf(exprSpan(value)))) {
+        return concat(
+          untypedRefs(value, scope, typeOf),
+          untypedRefs(body, _Set_add(name, scope), typeOf),
+        );
+      }
+    }
+    return _Array_flatMap(
+      (c: { expr: Expr; names: string[] }) =>
+        untypedRefs(
+          c.expr,
+          reduce(
+            _curry(2, (names: Set<string>, n: string) => _Set_delete(n, names)),
+            scope,
+            c.names,
+          ),
+          typeOf,
+        ),
+      scopedChildren(e),
+    );
+  });
+/**
  * The type that a call to a generic function wants for each lambda it gets, by the
  * span of the lambda. The lambda can give a narrower type, which leaves an optional
  * field out (ADR 0323), and `tsc` would take that one for the function's variable.
@@ -616,6 +711,11 @@ export const tsGenOpts: <A, B, C>(
         }
       }
     };
+    const letTypeAt: (a: SpanAt) => Option<string> = (sp: SpanAt) =>
+      _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
+    const untyped: Set<number> = _Set_fromArray(
+      _Array_flatMap((e: Expr) => untypedRefs(e, new Set<string>(), letTypeAt), stmtExprs(stmts)),
+    );
     const flatArity: (a: Expr) => number = (fn: Expr) => {
       const typed: () => number = () =>
         _Option_mapOr(0, arrows, _Map_get(spanKey(exprSpan(fn)), typeAt));
@@ -629,6 +729,12 @@ export const tsGenOpts: <A, B, C>(
         };
         if (isUpperStart(alias) && !_Set_has(alias, locals)) {
           return _Map_getOr(0, `${alias}.${name}`, nsArity);
+        }
+      }
+      if ($match._tag === "ERef") {
+        const { span: sp } = $match;
+        if (_Set_has(spanKey(sp), untyped)) {
+          return 0;
         }
       }
       if ($match._tag === "ERef") {
@@ -688,8 +794,6 @@ export const tsGenOpts: <A, B, C>(
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
     };
     const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => spanTextAt(exprSpan(e));
-    const letTypeAt: (a: SpanAt) => Option<string> = (sp: SpanAt) =>
-      _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
     return {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),
