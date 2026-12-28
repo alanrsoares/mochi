@@ -268,6 +268,10 @@ let hidden = (u: number) => {
   let g = (f: number -> string -> bool -> number) => f(u)("x", true);
   (f(u)("x", 1), g((a, b, c) => a))
 }
+let held = { f: (a, b, c) => (a, b, c) }
+export let field = (u: number) => held.f(u)
+export let picked = (u: number) => { let f = (a, b, c) => (a, b, c); let g = u > 0 ? f : f; g(u) }
+export let param = (f: number -> a -> b -> a) => f(1)
 export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true), again(1)(2, "x"), hidden(1))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `

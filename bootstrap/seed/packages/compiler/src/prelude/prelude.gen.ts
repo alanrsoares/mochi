@@ -1475,7 +1475,7 @@ export const preludeJsDefs = new Map([
   ["_hosts", "const _hosts = new WeakMap;"],
   [
     "_host",
-    'const _host = (n, f) => {\n  if (typeof f !== "function" || f.length === n)\n    return f;\n  const key = `_host${n}`;\n  const made = f[key] ?? _hosts.get(f)?.[key];\n  if (made)\n    return made;\n  if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\\d+)$/.test(String(k))))\n    return f;\n  const g = n === 2 ? (x, y) => f(x, y) : (...a) => {\n    while (a.length < n)\n      a.push(undefined);\n    return f(...a.slice(0, n));\n  };\n  if (n === 1)\n    Object.setPrototypeOf(g, f);\n  if (Object.isExtensible(f))\n    f[key] = g;\n  else\n    _hosts.set(f, { ..._hosts.get(f), [key]: g });\n  return g;\n};',
+    'const _host = (n, f) => {\n  if (typeof f !== "function")\n    return f;\n  const key = `_host${n}`;\n  if (f[key])\n    return f[key];\n  if (f.length === n)\n    return f;\n  const made = _hosts.get(f)?.[key];\n  if (made)\n    return made;\n  if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\\d+)$/.test(String(k))))\n    return f;\n  const g = n === 2 ? (x, y) => f(x, y) : (...a) => {\n    while (a.length < n)\n      a.push(undefined);\n    return f(...a.slice(0, n));\n  };\n  if (n === 1)\n    Object.setPrototypeOf(g, f);\n  if (Object.isExtensible(f))\n    f[key] = g;\n  else\n    _hosts.set(f, { ..._hosts.get(f), [key]: g });\n  return g;\n};',
   ],
   ["_tuple", "const _tuple = (...xs) => xs;"],
   ["_recur", 'const _recur = (...args) => ({\n  _tag: "recur",\n  args\n});'],

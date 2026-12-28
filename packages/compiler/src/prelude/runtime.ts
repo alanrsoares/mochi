@@ -60,6 +60,21 @@ export type _Curry<A extends unknown[], R> = [A] extends [[]]
     : <T extends _CurryPre<A>>(
         ...args: T
       ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
+/**
+ * `_Curry` of parameters whose types have type variables. `tsc` cannot compute the result
+ * of `_Curry` then, so it does not assign it to `(a: A, b: B) => R`: the plain form is for
+ * that. The plain form is first, because `tsc` infers from the last one, and `map(f(1))`
+ * needs the form with some arguments. `_Curry` has one form, because `tsc` infers less from
+ * a function that has two.
+ */
+export type _Steps<A extends unknown[], R> = [A] extends [[]]
+  ? R
+  : A extends [unknown]
+    ? (...args: A) => R
+    : ((...args: A) => R) &
+        (<T extends _CurryPre<A>>(
+          ...args: T
+        ) => [_CurryDrop<A, T>] extends [[]] ? R : _Steps<_CurryDrop<A, T>, R>);
 
 export const _list = <T>(g: () => Iterator<T>): Iterable<T> => ({ [Symbol.iterator]: g });
 export const _curry: {
@@ -134,9 +149,12 @@ export const _hosts = new WeakMap<object, Record<string, unknown>>();
  * arguments.
  */
 export const _host = (n: number, f: any): any => {
-  if (typeof f !== "function" || f.length === n) return f;
+  if (typeof f !== "function") return f;
   const key = `_host${n}`;
-  const made = f[key] ?? _hosts.get(f)?.[key];
+  // A function of a wasm module has this for `n` = 1, though its length is 1.
+  if (f[key]) return f[key];
+  if (f.length === n) return f;
+  const made = _hosts.get(f)?.[key];
   if (made) return made;
   if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\d+)$/.test(String(k))))
     return f;

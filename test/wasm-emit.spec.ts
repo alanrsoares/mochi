@@ -4252,6 +4252,24 @@ export let out = (f: number -> Node) => build(f).n`),
   expect(seen).toEqual([Four]);
 });
 
+test("a host of a second module gives a wasm function one argument (ADR 0305)", () => {
+  const load = (src: string, host: WebAssembly.ModuleImports = {}): AnyFn => {
+    const mod = wasmModule(bytesOf(src));
+    const imports = wasmImports(mod, { "app:host": host });
+    return new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
+  };
+  const adder = load(
+    "export let out = (k: number) => { let j = k; (a: number) => { let t = a * 2; (b: number) => t + b + j } }",
+  )(0);
+  const each = (f: AnyFn): unknown => ([5].map(f as never)[0] as unknown as AnyFn)(1);
+  const user = `type Adder = (number -> number)
+extern each : (number -> Adder) -> number = "app:host" "each"
+export let out = (f: number -> Adder) => each(f)`;
+  expect(load(user, { each } as unknown as WebAssembly.ModuleImports)(adder)).toBe(11);
+  const onJs = compileAndEval(user.replace("export let", "let"), "out", { $each: each }) as AnyFn;
+  expect(onJs(adder)).toBe(11);
+});
+
 test("a host calls a callback with all its arguments (ADR 0305)", () => {
   const src = `extern reg : (string -> number -> ()) -> () = "app:host" "reg"
 extern cur : (string -> number -> ()) -> () = curried "app:host" "cur"

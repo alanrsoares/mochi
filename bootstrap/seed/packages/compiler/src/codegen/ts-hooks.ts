@@ -11,7 +11,7 @@ import type { TsEnv } from "../dts/ts-types";
  */
 export type GenericFn = { value: Expr; ty: Ty; head: string; env: TsEnv };
 
-import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
+import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -51,11 +51,18 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { groupLambda, isInner, localBinderNames, localGroup, scopedChildren } from "../ast/names";
+import {
+  freeRefs,
+  groupLambda,
+  isInner,
+  localBinderNames,
+  localGroup,
+  scopedChildren,
+} from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children, stmtExprs } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
-import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types";
+import { isLetter, qualifyTy, recsEnv, tsOf } from "../dts/ts-types";
 import * as Schemes from "../infer/schemes";
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes";
 import * as Types from "../infer/types";
@@ -180,6 +187,14 @@ const arrows: (t: Ty) => number = (t: Ty) => {
   }
 };
 /**
+ * Does `t` print a type variable? Some variables of `env` print as a concrete type.
+ */
+const hasLetters = (t: Ty, env: TsEnv): boolean =>
+  _Array_some(
+    (id: number) => _Option_exists(isLetter, _Map_get(id, env.vars)),
+    _Set_toArray(collect(t, emptyVarSets).tv),
+  );
+/**
  * The type of a function that gets `given` of its `arity` arguments. A variable of the
  * other ones can be free, and then the result of the call is generic. `externType` prints
  * 2^(n-1) overloads for `n` arguments, so more than four get only the call with all of them.
@@ -210,7 +225,7 @@ const partialType = (
       Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
       Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
     ];
-    return Some(`_Curry<[${ps}], ${r}>`) as Option<string>;
+    return Some(`${hasLetters(t, env) ? "_Steps" : "_Curry"}<[${ps}], ${r}>`) as Option<string>;
   }
   return _Map_size(env.vars) === 0
     ? _Option_map((_: string) => {
@@ -752,7 +767,12 @@ export const tsGenOpts: <A, B, C>(
       if ($match._tag === "ERef") {
         return 0;
       }
-      return isImported(fn) ? 0 : typed();
+      return _Array_some(
+        ([name, ,]: [string, SpanAt]) => _Set_has(name, imported),
+        freeRefs(fn, new Set<string>()),
+      )
+        ? 0
+        : typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
