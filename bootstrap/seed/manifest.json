@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "28ec4bc6efdc911ab4435e92714fe61fa6bde43c",
+  "sourceRevision": "78356a32e10d9615ec572ee1351074d8615ebf8c",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -75,7 +75,7 @@
     "packages/compiler/src/infer/infer.ts": "0a795b2b7e6a3a5a6eca4172fcff5c8fdcc9df4dd5f89bc47c97685aa5d1d788",
     "packages/compiler/src/infer/initial-env.ts": "e8938bda4ec20ed7a98936ec3ccf629f9e0217472fc144d5305c3576fb4474b2",
     "packages/compiler/src/infer/let-groups.ts": "344d6fe7555f2e462a9114de096ef4b608951b6b5d31651c4e67d686ebaca869",
-    "packages/compiler/src/infer/literal-switches.ts": "e22bf8c2d716303a2106e3304047784a088f89ed5b510fd77c382345e8e8e328",
+    "packages/compiler/src/infer/literal-switches.ts": "143f452329b26245b1a0152c525aef5932093f1057e0bb5978748122c9a9271e",
     "packages/compiler/src/infer/marks.ts": "25bd79127bbbd06c1d38eb1dbf534a1296b06a8cc48f894a2f9dbee0c442f936",
     "packages/compiler/src/infer/scc.ts": "a1247e403a28a102f7a10dcebd1982f02888b82e538350920b2ed3fd500bf371",
     "packages/compiler/src/infer/schemes.ts": "b6dec9c4c3062d5a34313c183de1bb90719a0af7315fef8c516e27e5d5539ef2",
@@ -213,7 +213,7 @@
     "packages/compiler/src/infer/infer.ts": "16ce1840832349988ae0e1778aa8059d155e34ab95f2d1970a4b2a00d49b8321",
     "packages/compiler/src/infer/initial-env.ts": "f9670665c4c5d66e8b4acfb9a1b1b50d4e61b1a3383e856f0eb86e074a208fd3",
     "packages/compiler/src/infer/let-groups.ts": "211a69d09e535a0b57770a44167e56a714f12cd246c96c43a557203f169cefc8",
-    "packages/compiler/src/infer/literal-switches.ts": "0497eae6509ef9ba2e40a43635c555331b9ccedf51896310b556c966ec9ed3cf",
+    "packages/compiler/src/infer/literal-switches.ts": "612af09aa61aecd0cb7173b5888c8dff6a52e5bdb5a35477be959b55270ab077",
     "packages/compiler/src/infer/marks.ts": "68e57645eaa6aab52e6c240a0ab3d96619eef9e078d5cfa0ab064d2cc9aefb93",
     "packages/compiler/src/infer/scc.ts": "774894298392ccc755fd9ee1df656553de5965a1eeac2f4cad9e44093e8bd1bd",
     "packages/compiler/src/infer/schemes.ts": "054f10ded9a61bda982739745d456d6899c9f5f52f9f8a23a26a930446419396",

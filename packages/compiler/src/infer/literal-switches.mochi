@@ -100,6 +100,9 @@ let slotsOf = members =>
   let others = members |> filter(m => !isStringLit(m)) in
     Array.length(strs) == 0 ? others : [...others, TyOneOf(strs)]
 
+// Only `_` can match all the values of an open member.
+let slotName = t => switch t { | TyVar(_) => "_" | _ => showType(t) }
+
 // The payload types of a constructor whose value has type `t`. `None`: `t` is another type.
 let payloadTypes = (ctx: Env.Ctx, name, ns, arity, t, st: Types.St) =>
   let scheme = switch ns {
@@ -131,7 +134,7 @@ let rowOf = (ctx: Env.Ctx, p, t, st: Types.St) => switch p {
             ? ctx->memberRow(p, t, st)
             : switch ctx->hitsOf(p, slots, 0, st) {
               | [] => None
-              | hits => Some(MUnion(hits, slots |> map(showType)))
+              | hits => Some(MUnion(hits, slots |> map(slotName)))
             }
       | _ => ctx->memberRow(p, t, st)
     }
@@ -193,6 +196,8 @@ let memberRow = (ctx: Env.Ctx, p, t, st: Types.St) => switch (p, t) {
         Some([])
       )
       |> Option.map(pats => MRecord(fields |> map(f => f.label), pats))
+  // A constructor fits an open member too, but does not cover it.
+  | (Ast.PCtor(_, _, _, _), TyVar(_)) => None
   | (Ast.PCtor(name, args, ns, _), _) => ctx->payloadTypes(
       name,
       ns,

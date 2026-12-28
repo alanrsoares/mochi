@@ -155,6 +155,17 @@ const slotsOf: (members: Ty[]) => Ty[] = (members: Ty[]) => {
   const others: Ty[] = filter((m: Ty) => !isStringLit(m), members);
   return length(strs) === 0 ? others : [...others, TyOneOf(strs)];
 };
+const slotName: (t: Ty) => string = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      return "_";
+    }
+    default: {
+      return showType(t);
+    }
+  }
+};
 const payloadTypes = (
   ctx: Ctx,
   name: string,
@@ -228,7 +239,7 @@ const rowOf = (ctx: Ctx, p: Pattern, t: Ty, st: St): Option<MP> => {
             }
             {
               const hits = $match$$;
-              return Some(MUnion(hits, map(showType, slots))) as Option<MP>;
+              return Some(MUnion(hits, map(slotName, slots))) as Option<MP>;
             }
           }
         }
@@ -402,6 +413,9 @@ const memberRow = (ctx: Ctx, p: Pattern, t: Ty, st: St): Option<MP> => {
         fields,
       ),
     );
+  }
+  if ($match[0]._tag === "PCtor" && $match[1]._tag === "TyVar") {
+    return None as Option<MP>;
   }
   if ($match[0]._tag === "PCtor") {
     const [{ ctor: name, args, ns }] = $match as [

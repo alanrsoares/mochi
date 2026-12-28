@@ -330,6 +330,21 @@ let coverSrc = (t, arms) =>
 
 testEach("a switch on a union covers each member", [
   {
+    t: "Shade | a",
+    arms: "| Dark(n) => n | Pale => 7",
+    want: "'_' is not matched"
+  },
+  {
+    t: "Option<number> | a",
+    arms: "| Some(n) => n | None => 7",
+    want: "'_' is not matched"
+  },
+  {
+    t: "(a, Shade | b)",
+    arms: "| (_, Dark(_)) => 1 | (_, Pale) => 2",
+    want: "'(_, _)' is not matched"
+  },
+  {
     t: "{ k: number } | number",
     arms: "| { k } => k",
     want: "'number' is not matched"
