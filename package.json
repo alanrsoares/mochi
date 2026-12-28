@@ -35,7 +35,7 @@
     "bootstrap:self-tsc": "bun scripts/bootstrap-self-tsc.ts",
     "bootstrap:conformance": "bun scripts/bootstrap-conformance.ts",
     "bootstrap:conformance:freeze": "bun scripts/bootstrap-conformance.ts --freeze",
-    "seed:freeze": "bun scripts/freeze-seed.ts",
+    "seed:freeze": "bun scripts/freeze-seed.ts && bun run seed:bundle",
     "seed:refresh": "bun scripts/refresh-seed.ts",
     "seed:check": "bun scripts/freeze-seed.ts --check",
     "seed:bundle": "bun scripts/build-seed-bundles.ts",

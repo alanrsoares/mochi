@@ -5,7 +5,7 @@ export {
   type PathTransformResult,
   type ProjectOptions,
   type ProjectReport,
-  printProjectErrors,
+  projectErrors,
   transformPath,
   transformProject,
 } from "./project.ts";

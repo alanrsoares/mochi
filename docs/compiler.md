@@ -32,7 +32,7 @@ output. `load.mochi` parses the graph in dependency order and finds import cycle
 and the namespace tables; its `runtime.ts` is the runtime itself — TypeScript source
 both backends share, with `js-defs.gen.ts` the type-stripped view the JS backend
 inlines from ([ADR 0075](adr/0075-runtime-source-of-truth.md)). `packages/compiler/src/compile/compile.mochi` is the single-file
-railway; `@mochi-lang/cli` is the host CLI; `@mochi-lang/lsp` is a thin adapter over `@mochi-lang/dx`
+railway; `@mochi-lang/cli` is the command, in Mochi ([ADR 0336](adr/0336-the-cli-is-mochi-in-a-bundle.md)); `@mochi-lang/lsp` is a thin adapter over `@mochi-lang/dx`
 surfaces ([ADR 0048](adr/0048-core-dx-package-boundary.md)).
 
 ## The plugin seam

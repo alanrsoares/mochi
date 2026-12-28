@@ -367,6 +367,7 @@ What else was on the table and why not.
 | [0333](0333-a-pattern-tests-the-member-of-a-union.md) | A pattern tests the member of a union | Accepted |
 | [0334](0334-a-switch-covers-each-member-of-a-union.md) | A switch covers each member of a union | Accepted |
 | [0335](0335-each-command-reads-the-project-of-its-file.md) | Each command reads the project of its file | Accepted |
+| [0336](0336-the-cli-is-mochi-in-a-bundle.md) | The CLI is Mochi, compiled into a bundle | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

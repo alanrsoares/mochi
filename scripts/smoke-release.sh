@@ -46,7 +46,9 @@ console.log(instance.exports.total(3));
 J
 expect "wasm output runs" 0 "15" node run-wasm.js
 
-"$mochi" ts main.mochi > /dev/null 2>&1 && { echo "FAIL ts accepts an unresolved import" >&2; exit 1; }
+echo 'import { x } from "./nope.mochi"
+export let y = x' > lost.mochi
+"$mochi" ts lost.mochi > /dev/null 2>&1 && { echo "FAIL ts accepts an unresolved import" >&2; exit 1; }
 # The CLI formats with Biome when it is on PATH, which drops the parentheses.
 ts_output() { "$mochi" ts lib.mochi | tr -d '\r' | sed -e '/^$/d' -e 's/=> (\(.*\));$/=> \1;/'; }
 expect "TS output" 0 "export const double: (x: number) => number = (x: number) => x * 2;" ts_output
@@ -73,6 +75,6 @@ expect "mochi:gpu wasm output runs" 0 "10" node run-wasm.js
 
 echo 'let x: number = "s"' > bad.mochi
 type_error() { "$mochi" bad.mochi 2>&1; }
-expect "type error" 1 'bad.mochi:1:8: cannot unify "s" with number
+expect "type error" 1 'bad.mochi:1:17: cannot unify "s" with number
 1 | let x: number = "s"
-  |        ^^^^^^' type_error
+  |                 ^^^' type_error

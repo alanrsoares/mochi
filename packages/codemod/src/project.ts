@@ -87,11 +87,11 @@ export const formatDiagnostic = (path: string, src: string, d: CompilerDiagnosti
   return `${path}:${line}:${col}: ${d.message}`;
 };
 
-export const printProjectErrors = (report: ProjectReport): void => {
-  for (const { path, diagnostics } of report.errors) {
-    const src = readFileSync(path, "utf8");
-    for (const d of diagnostics) {
-      console.error(formatDiagnostic(path, src, d));
-    }
-  }
-};
+/** The errors of a report, one for each line, or an empty text. */
+export const projectErrors = (report: ProjectReport): string =>
+  report.errors
+    .flatMap(({ path, diagnostics }) => {
+      const src = readFileSync(path, "utf8");
+      return diagnostics.map((d) => formatDiagnostic(path, src, d));
+    })
+    .join("\n");

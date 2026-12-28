@@ -6,7 +6,7 @@ mirror repository source paths beneath the seed directory. Host bundle and type
 contract entry points remain at the seed root.
 
 Author compiler behavior in `packages/compiler/src/<component>/*.mochi`, with
-specs beside those modules. The self-hosted CLI is
+specs beside those modules. The entry of the fixpoint is
 `packages/cli/src/driver.mochi`; TypeScript host façades live with their owners.
 See [ADR 0143](../docs/adr/0143-compiler-module-layout.md).
 

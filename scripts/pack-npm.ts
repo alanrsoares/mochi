@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { $ } from "bun";
 import { REPO_ROOT } from "./lib";
+import { buildCliBundle, CLI_BUNDLE } from "./lib/cli-bundle";
 
 const PUBLIC = [
   "bun",
@@ -122,6 +123,7 @@ const stageRuntime = (dir: string): void => {
   );
 };
 
+await buildCliBundle();
 const outdir = resolve(process.argv[2] ?? join(REPO_ROOT, "out/npm"));
 mkdirSync(outdir, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), "mochi-pack-"));
@@ -133,6 +135,7 @@ try {
       if (name === "runtime") stageRuntime(dir);
       else await stage(name, dir);
       if (name === "compiler") await addSeed(dir);
+      if (name === "cli") copy(CLI_BUNDLE, join(dir, "src/cli.bundle.mjs"));
       await $`bun pm pack --destination ${outdir} --quiet`.cwd(dir).quiet();
     }),
   );

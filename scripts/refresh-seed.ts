@@ -9,9 +9,11 @@ import { REPO_ROOT } from "./lib/repo";
 const steps: readonly (readonly string[])[] = [
   ["git", "checkout", "HEAD", "--", "bootstrap"],
   // Git ignores the bundles, and a failed freeze leaves none to compile with.
+  ["bun", "scripts/build-seed-bundles.ts", "--seed-only"],
+  ["bun", "scripts/freeze-seed.ts"],
+  ["bun", "scripts/freeze-seed.ts"],
+  // The CLI can use what the new compiler adds, so it comes after the last freeze (ADR 0336).
   ["bun", "scripts/build-seed-bundles.ts"],
-  ["bun", "scripts/freeze-seed.ts"],
-  ["bun", "scripts/freeze-seed.ts"],
   ["bun", "scripts/freeze-seed.ts", "--check"],
 ];
 

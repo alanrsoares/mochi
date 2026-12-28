@@ -101,3 +101,7 @@ test/conformance/.candidate/
 
 # Example apps, built into the docs site by apps/docs/manual/examples.ts.
 /apps/docs/public/examples/
+
+# The CLI, compiled from its Mochi sources by `bun run seed:bundle` (ADR 0336).
+/packages/cli/src/cli.bundle.mjs
+/packages/cli/src/.cli.bundle.sha

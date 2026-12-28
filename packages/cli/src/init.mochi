@@ -1,0 +1,122 @@
+/// `mochi init <folder>`: a project with a program, a test and the settings of Bun (ADR 0313).
+
+import { join, resolve } from "./host.mochi"
+
+extern basename : string -> string = "node:path" "basename"
+extern exists : string -> bool = "node:fs" "existsSync"
+extern list : string -> Result<[string], HostError> = try "node:fs" "readdirSync"
+extern makeFolder : string -> { recursive: bool } -> Result<Unused, HostError> = try "node:fs" "mkdirSync"
+extern write : string -> string -> Result<(), HostError> = try "node:fs" "writeFileSync"
+extern type Unused
+
+let lines = texts => Str.join("\n", [...texts, ""])
+
+let manifest = (name, version) =>
+  lines(
+    [
+      "{",
+      "  \"name\": \"${name}\",",
+      "  \"private\": true,",
+      "  \"type\": \"module\",",
+      "  \"scripts\": {",
+      "    \"start\": \"bun main.mochi\",",
+      "    \"test\": \"bun test\"",
+      "  },",
+      "  \"dependencies\": {",
+      "    \"@mochi-lang/bun\": \"^${version}\"",
+      "  },",
+      "  \"devDependencies\": {",
+      "    \"@mochi-lang/cli\": \"^${version}\",",
+      "    \"@mochi-lang/test\": \"^${version}\"",
+      "  }",
+      "}"
+    ]
+  )
+
+let files = [
+  (".gitignore", lines(["node_modules"])),
+  (
+    "bunfig.toml",
+    lines(
+      [
+        "# Bun loads .mochi files, and finds the tests in .spec.mochi files.",
+        "preload = [\"@mochi-lang/bun/preload\"]",
+        "",
+        "[loader]",
+        "\".mochi\" = \"js\"",
+        "",
+        "[test]",
+        "preload = [\"@mochi-lang/test/preload\"]"
+      ]
+    )
+  ),
+  (
+    "greeting.mochi",
+    lines(
+      [
+        "/// A greeting for each name.",
+        "export let greetings : [string] -> [string] = names =>",
+        "  names |> Array.map(name => \"Hello, $" ++ "{name}!\")"
+      ]
+    )
+  ),
+  (
+    "greeting.spec.mochi",
+    lines(
+      [
+        "import { assertEq, test } from \"@mochi-lang/test\"",
+        "import { greetings } from \"./greeting.mochi\"",
+        "",
+        "test(\"one greeting for each name\", () =>",
+        "  assertEq([\"Hello, Ada!\", \"Hello, Alan!\"], greetings([\"Ada\", \"Alan\"])))"
+      ]
+    )
+  ),
+  (
+    "main.mochi",
+    lines(
+      [
+        "import { log } from \"@mochi-lang/bun/cli\"",
+        "import { greetings } from \"./greeting.mochi\"",
+        "",
+        "let _ = log(Str.join(\"\\n\", greetings([\"Ada\", \"Alan\"])))"
+      ]
+    )
+  )
+]
+
+let inName = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+/// A name that npm accepts, from the name of a folder.
+export let packageName = folder =>
+  let words = Str.toLower(folder)
+    |> Str.chars
+    |> map(c => Str.contains(c, inName) ? c : " ")
+    |> Str.join("")
+    |> Str.split(" ")
+    |> filter(word => word != "") in
+    Array.length(words) == 0 ? "app" : Str.join("-", words)
+
+let writeAll = (dir, all) => switch all {
+  | [] => Ok(())
+  | [(name, text), ...rest] => let? _ = write(join(dir, name), text) in
+      writeAll(dir, rest)
+}
+
+/// Writes the project, and gives the names of its files. It never writes into a folder with files.
+export let init : string -> string -> Result<[string], string> = (folder, version) =>
+  let dir = resolve(folder) in
+  let made = let? found = exists(dir) ? list(dir) : Ok([]) in
+    Array.some(file => file != ".git", found)
+      ? Ok([])
+      : let all = [
+        ("package.json", manifest(packageName(basename(dir)), version)),
+        ...files
+      ] in
+      let? _ = makeFolder(dir, { recursive: true }) in
+      let? _ = writeAll(dir, all) in Ok(all |> map(((name, _)) => name)) in
+    switch made {
+      | Ok([]) => Err("${folder} is not empty")
+      | Ok(names) => Ok(names)
+      | Err(e) => Err("${folder}: ${e.message}")
+    }
