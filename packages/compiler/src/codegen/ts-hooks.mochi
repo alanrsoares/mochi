@@ -413,10 +413,16 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
   let own = ownNames(stmts) in
   let locals = localBinderNames(stmts) in
+  // The references to a top-level name. A local with the same name can be in another scope.
+  let topRefs = stmtExprs(stmts)
+    |> Array.flatMap(e => freeRefs(e, Set.empty))
+    |> map(((_, sp)) => spanKey(sp))
+    |> Set.fromArray in
+  let isLocal = (name, sp) =>
+    Set.has(name, locals) && !Set.has(spanKey(sp), topRefs) in
   let imported = importedNames(stmts) in
   let plain = plainLets(stmts) in
-  // Does `fn` start at an imported name? A local with the same name counts too: `locals`
-  // has no scopes.
+  // Does `fn` start at an imported name? A local with the same name counts too.
   let isImported = fn => switch fn {
     | Ast.ECall(first, _, _, _) => isImported(first)
     | Ast.ERef(name, _) => Set.has(name, imported)
@@ -441,11 +447,11 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
         | _ => []
       })
   ) in
-  let genericTy = name =>
+  let genericTy = (name, sp) =>
     Set.has(
       name,
       own
-    ) && !Set.has(name, locals) && !Set.has(name, single) && isGeneric(name)
+    ) && !isLocal(name, sp) && !Set.has(name, single) && isGeneric(name)
       ? Map.get(name, env) |> Option.map(sc => sc.ty)
       : None in
   let exprs = stmtExprs(stmts) in
@@ -477,7 +483,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
         ) in
   let typeIn = (known, name, sp) => switch letAt(name, sp) {
     | Some(key) => Map.get(key, known)
-    | None => genericTy(name)
+    | None => genericTy(name, sp)
   } in
   // A value reads only the `let`s before it, so each one is computed once.
   let localTypes = localLets
@@ -504,7 +510,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             nsArity
           )
         | Ast.ERef(_, sp) when Set.has(spanKey(sp), untyped) => 0
-        | Ast.ERef(name, _) when !isImported(fn) && (Set.has(name, locals) || Set.has(name, plain)) => typed()
+        | Ast.ERef(name, sp) when !isImported(fn) && (isLocal(name, sp) || Set.has(name, plain)) => typed()
         | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
             name,
             env

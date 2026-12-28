@@ -914,6 +914,14 @@ export const tsGenOpts: <A, B, C>(
       _Option_exists((sc: Scheme) => length(sc.vars) > 0, _Map_get(name, env));
     const own: Set<string> = ownNames(stmts);
     const locals: Set<string> = localBinderNames(stmts);
+    const topRefs: Set<number> = _Set_fromArray(
+      map(
+        ([, sp]: [string, SpanAt]) => spanKey(sp),
+        _Array_flatMap((e: Expr) => freeRefs(e, new Set<string>()), stmtExprs(stmts)),
+      ),
+    );
+    const isLocal: (a: string, b: SpanAt) => boolean = (name: string, sp: SpanAt) =>
+      _Set_has(name, locals) && !_Set_has(spanKey(sp), topRefs);
     const imported: Set<string> = importedNames(stmts);
     const plain: Set<string> = plainLets(stmts);
     const isImported: (a: Expr) => boolean = (fn: Expr) => {
@@ -958,8 +966,8 @@ export const tsGenOpts: <A, B, C>(
         return [] as string[];
       }, stmts),
     );
-    const genericTy: (a: string) => Option<Ty> = (name: string) =>
-      _Set_has(name, own) && !_Set_has(name, locals) && !_Set_has(name, single) && isGeneric(name)
+    const genericTy: (a: string, b: SpanAt) => Option<Ty> = (name: string, sp: SpanAt) =>
+      _Set_has(name, own) && !isLocal(name, sp) && !_Set_has(name, single) && isGeneric(name)
         ? _Option_map((sc: Scheme) => sc.ty, _Map_get(name, env))
         : (None as Option<Ty>);
     const exprs: Expr[] = stmtExprs(stmts);
@@ -1001,7 +1009,7 @@ export const tsGenOpts: <A, B, C>(
           return _Map_get(key, known);
         }
         case "None": {
-          return genericTy(name);
+          return genericTy(name, sp);
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -1060,8 +1068,8 @@ export const tsGenOpts: <A, B, C>(
         }
       }
       if ($match._tag === "ERef") {
-        const { name } = $match;
-        if (!isImported(fn) && (_Set_has(name, locals) || _Set_has(name, plain))) {
+        const { name, span: sp } = $match;
+        if (!isImported(fn) && (isLocal(name, sp) || _Set_has(name, plain))) {
           return typed();
         }
       }
