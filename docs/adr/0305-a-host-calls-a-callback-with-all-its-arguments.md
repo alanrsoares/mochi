@@ -62,9 +62,11 @@ A JS host leaves out arguments often, and TypeScript permits it.
   is a type variable or a type name. The arity of an extern comes from the written arrows, and
   so does this.
 - **A callback that the host gives back** is the plain function that the host got, so it needs the
-  number of arguments that its extern writes in one call: `f(1)(2)` for `number -> (number ->
-  number)`, and `f(1, 2)` for `number -> number -> number`. On wasm it is the closure again, so
-  each grouping works.
+  arguments that its extern writes in one call: `f(1, 2)` for `number -> number -> number`. With
+  `type Adder = (number -> number)`, the callback `number -> Adder` takes one argument, so it is
+  `f(1)(2)`. On wasm it is the closure again, so each grouping works.
+- **A frozen callback that two modules give to a host** gets a wrapper in each module, because the
+  function cannot keep one.
 
 ## Alternatives rejected
 
