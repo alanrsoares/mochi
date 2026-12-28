@@ -15,7 +15,7 @@ A command that finds an error prints it with its position, and exits with a code
 
 ## `check`
 
-Run `mochi check` after an edit. It finds the errors of each file and its imports, and prints nothing if there are none. To check less, give it files or folders: `mochi check src main.mochi`.
+Run `mochi check` after an edit. It finds the errors of each file and its imports, and prints nothing if there are none. It skips `node_modules` and hidden folders. To check less, give it files or folders: `mochi check src main.mochi`.
 
 ## `build`
 

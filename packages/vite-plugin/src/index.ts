@@ -256,7 +256,8 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
           shaderFiles.set(id, files);
         }
         const graph = buildModulesWith(id, opts);
-        if (graph._tag === "Err") throw compileFailure(id, graph.error, code);
+        // The graph reads `id` from disk, and an earlier plugin can have changed `code`.
+        if (graph._tag === "Err") throw compileFailure(id, graph.error);
         const output = graph.value.find((module) => resolve(module.path) === resolve(id));
         if (!output) throw new SyntaxError(`Mochi compilation omitted ${id}`);
         transformedCode = output.js;

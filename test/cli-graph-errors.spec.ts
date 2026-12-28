@@ -168,6 +168,21 @@ test("mochi check reads a file that only a comment names", () => {
   expect(stderrOf("check", "comment")).toContain("comment/dead.mochi:1:16: unbound variable");
 });
 
+test("mochi check checks a module again under the plugins of its own folder", () => {
+  const nested = join(dir, "outer", "nested");
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(
+    join(nested, "mochi.plugins.ts"),
+    'export default [{ name: "no", inferCall: () => ({ _tag: "Err", error: { message: "from the nested plugin", start: 0, end: 1 } }) }];\n',
+  );
+  writeFileSync(join(nested, "lib.mochi"), "let f = x => x\nexport let a = f(1)\n");
+  writeFileSync(
+    join(dir, "outer", "main.mochi"),
+    'import { a } from "./nested/lib.mochi"\nexport let b = a\n',
+  );
+  expect(stderrOf("check", "outer")).toContain("from the nested plugin");
+});
+
 test("one text from the shell compiles, and mochi check refuses it", () => {
   const stdin = (...args: readonly string[]) =>
     Bun.spawnSync(["sh", "-c", 'exec "$0" "$@" < one.mochi', process.execPath, CLI, ...args], {

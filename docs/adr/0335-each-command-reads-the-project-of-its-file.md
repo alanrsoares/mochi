@@ -18,7 +18,8 @@ place, below the source of the loader.
 - `mochi FILE` and `mochi ts FILE` compile the graph of the file, and print only that file. A
   pipe has no folder, so it still compiles as one text.
 - `mochi check [file|dir …]` compiles the graph of each file, writes nothing, and prints each error
-  once. With no argument it takes the current folder. It skips `node_modules`. It is silent on
+  once. With no argument it takes the current folder. It skips `node_modules` and
+  hidden folders, which often hold copies of the program. It is silent on
   success.
 - `mochi FILE`, `ts`, `dts`, `build` and `check` take the plugins from the nearest
   `mochi.plugins.ts` above the file, as the editor and the Bun loader do.

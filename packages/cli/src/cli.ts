@@ -122,9 +122,12 @@ function printCompiler(
   console.error(reportErrors(entry, errors, entrySrc));
 }
 
+/** The nearest plugin manifest above `file`. */
+const manifestOf = (file: string): string | null => findPluginsFile(dirname(resolve(file)));
+
 /** The compile options for `file`: the flags, and the plugins of its project. */
 async function optionsFor(file: string, flags: readonly string[]): Promise<CompilerOptions> {
-  const manifest = findPluginsFile(dirname(resolve(file)));
+  const manifest = manifestOf(file);
   const load = manifest === null ? Promise.resolve(undefined) : loadManifest(manifest);
   const plugins = await load.catch((e: unknown) => {
     const message = e instanceof Error ? e.message : String(e);
@@ -388,7 +391,10 @@ await match(cmd)
           const { path = file, start, message } = decodeModulePath(e);
           reports.set(`${resolve(path)}:${start}:${message}`, reportErrors(file, [e]));
         }
-      else for (const { path } of result.value) checked.add(resolve(path));
+      // Under another manifest, the module can have other errors.
+      else
+        for (const { path } of result.value)
+          if (manifestOf(path) === manifestOf(file)) checked.add(resolve(path));
     }
     if (reports.size === 0) return;
     console.error([...reports.values()].join("\n"));
