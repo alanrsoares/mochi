@@ -152,10 +152,6 @@ export const wasmImports = (
   // Each closure that crossed, with its one JS function, and the reverse.
   const fnOf = new WeakMap<object, AnyFn>();
   const cloOf = new WeakMap<AnyFn, object>();
-  // The function of one argument that a host gets for a closure.
-  const oneOf = new WeakMap<object, AnyFn>();
-  // The functions that `callback` made: `cloOf` has those of a host too.
-  const ours = new WeakSet<AnyFn>();
   const linkClosure = (clo: object, f: AnyFn): void => {
     fnOf.set(clo, f);
     cloOf.set(f, clo);
@@ -278,7 +274,9 @@ export const wasmImports = (
         const f: AnyFn = (x, ...rest) =>
           rest.reduce((g, y) => (cloOf.has(g as AnyFn) ? (g as AnyFn)(y) : g), code(clo, x));
         linkClosure(clo, f);
-        ours.add(f);
+        // `f` gives each argument after the first one to its result, and a host can give
+        // too many. `_host` reads this, also in another module.
+        Object.defineProperty(f, "_host1", { value: (y: unknown) => f(y) });
         return f;
       },
       closureOf: (f: AnyFn) => cloOf.get(f) ?? null,
@@ -290,12 +288,9 @@ export const wasmImports = (
           f(x, ...rest),
       hostFn: (f: AnyFn, n: number): AnyFn => {
         const clo = cloOf.get(f);
-        if (n !== 1 || !clo || !ours.has(f)) return _host(n, f);
-        // `callback` gives each argument after the first one to the result.
-        const one = oneOf.get(clo) ?? ((x: unknown) => f(x));
-        oneOf.set(clo, one);
-        cloOf.set(one, clo);
-        return one;
+        const made = _host(n, f);
+        if (n === 1 && clo) cloOf.set(made, clo);
+        return made;
       },
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the

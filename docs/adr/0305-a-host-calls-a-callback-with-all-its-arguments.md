@@ -42,8 +42,9 @@ A JS host leaves out arguments often, and TypeScript permits it.
 - `_host` keeps the function that it made on `f`, or in a table if `f` is frozen. A property that
   `f` gets after the first call does not change which function the host gets, but the host can
   read it there (2026-12-28).
-- On WebAssembly, a function that JavaScript gave to the module goes to a host as `_host` says.
-  Only a function that the module made gets the wrapper of `hostFn`.
+- On WebAssembly, `_host` decides too. A function that a module makes for JavaScript has its
+  function of one argument as `_host1`, so a second module or the JavaScript backend finds it. A
+  function that JavaScript gave to the module goes to a host as it is.
 - A `()` in the callback's type ends its first call, as in ADR 0267.
 - A `curried` extern keeps the curried form of its callbacks too.
 
