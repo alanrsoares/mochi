@@ -137,9 +137,12 @@ export const _hosts = new WeakMap<object, Record<string, unknown>>();
  * arguments.
  */
 export const _host = (n: number, f: any): any => {
-  if (typeof f !== "function" || f.length === n) return f;
+  if (typeof f !== "function") return f;
   const key = `_host${n}`;
-  const made = f[key] ?? _hosts.get(f)?.[key];
+  // A function of a wasm module has this for `n` = 1, though its length is 1.
+  if (f[key]) return f[key];
+  if (f.length === n) return f;
+  const made = _hosts.get(f)?.[key];
   if (made) return made;
   if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\d+)$/.test(String(k))))
     return f;
