@@ -14,15 +14,11 @@
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, relative, resolve } from "node:path";
 import type { CompilerPlugin } from "@mochi-lang/compiler/extensions";
-import {
-  assertProjectPlugins,
-  findPluginsFile,
-  type ManifestModule,
-} from "@mochi-lang/compiler/extensions/manifest";
-import { buildModulesWith, compilerSeedId } from "@mochi-lang/compiler/module";
+import { findPluginsFile, loadManifest } from "@mochi-lang/compiler/extensions/manifest";
+import type { CompilerDiagnostic } from "@mochi-lang/compiler/graph";
+import { buildModulesWith, compilerSeedId, reportErrors } from "@mochi-lang/compiler/module";
 import { isErr } from "@onrails/result";
 import type { BunPlugin } from "bun";
 
@@ -58,11 +54,6 @@ const cacheFile = (dir: string, abs: string, manifest: string | null): string =>
   seedId ??= compilerSeedId();
   const plugins = manifest === null ? "" : `${manifest}\0${readSource(manifest) ?? ""}`;
   return join(dir, `${sha256(`${CACHE_VERSION}\0${seedId}\0${abs}\0${plugins}`)}.json`);
-};
-
-const loadPlugins = async (manifest: string): Promise<readonly CompilerPlugin[]> => {
-  const mod = (await import(pathToFileURL(manifest).href)) as ManifestModule;
-  return assertProjectPlugins(mod, manifest).plugins;
 };
 
 const readSource = (path: string): string | null => {
@@ -136,9 +127,20 @@ export const compileMochiGraph = async (entry: string): Promise<MochiJsByPath> =
   const file = dir === null ? null : cacheFile(dir, abs, manifest);
   const cached = file === null ? null : readCached(file);
   if (cached !== null) return cached;
-  const graph = compileGraph(abs, manifest === null ? undefined : await loadPlugins(manifest));
+  const graph = compileGraph(abs, manifest === null ? undefined : await loadManifest(manifest));
   if (dir !== null && file !== null) writeCached(dir, file, graph);
   return graph;
+};
+
+/** The error of a failed compile. It has no stack, or Bun prints the source of this file above it. */
+const compileFailure = (abs: string, errors: readonly CompilerDiagnostic[]): SyntaxError => {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 0;
+  const failure = new SyntaxError(
+    `Mochi compilation failed for ${abs}:\n${reportErrors(relative(process.cwd(), abs), errors)}`,
+  );
+  Error.stackTraceLimit = limit;
+  return failure;
 };
 
 const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJsByPath => {
@@ -151,8 +153,7 @@ const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJs
     strictEntry: false,
     ...(plugins && { plugins }),
   });
-  if (isErr(result))
-    throw new SyntaxError(formatCompileFailure(abs, result.error.map((e) => e.message).join("\n")));
+  if (isErr(result)) throw compileFailure(abs, result.error);
   const graph: MochiJsByPath = new Map();
   for (const out of result.value) graph.set(out.path, out.js);
   return graph;
@@ -184,5 +185,3 @@ export const mochiPlugin: BunPlugin = {
     });
   },
 };
-const formatCompileFailure = (path: string, message: string): string =>
-  `Mochi compilation failed for ${path}:\n${message}`;

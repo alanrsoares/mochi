@@ -26,6 +26,8 @@ import type {
 } from "./graph.ts";
 import { readFile, relSpec } from "./host.mjs";
 
+export { reportErrors } from "./report.ts";
+
 export type { CompilerOptions };
 export { defaultOptions, editorOptions, relSpec };
 

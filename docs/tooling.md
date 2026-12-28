@@ -18,7 +18,8 @@ WebAssembly ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)). In dev, a p
 stdout; the subcommands select another output:
 
 ```bash
-bun run mochi <file.mochi>          # compile to JavaScript (stdout)
+bun run mochi <file.mochi>          # compile to JavaScript (stdout); reads its imports (ADR 0335)
+bun run mochi check [file|dir …]    # check each file and its imports, write nothing
 bun run mochi --open <file.mochi>   # allow intentional host globals
 bun run mochi ts [--open] <file.mochi> # emit typed, strict-clean TypeScript
 bun run mochi fmt  <file.mochi>     # pretty-print (add --write to edit in place)

@@ -7,7 +7,7 @@
  * fallback.
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   expandMochiGlobs,
@@ -17,7 +17,12 @@ import {
 } from "@mochi-lang/codemod";
 import { compileSyncWith, compileTsSyncWith } from "@mochi-lang/compiler/compile/sync";
 import { type Diagnostic, formatError } from "@mochi-lang/compiler/errors";
-import { type CompilerDiagnostic, decodeModulePath } from "@mochi-lang/compiler/graph";
+import { findPluginsFile, loadManifest } from "@mochi-lang/compiler/extensions/manifest";
+import {
+  type CompilerDiagnostic,
+  type CompilerModuleOutput,
+  decodeModulePath,
+} from "@mochi-lang/compiler/graph";
 import {
   buildModulesTsWith,
   buildModulesWith,
@@ -27,6 +32,7 @@ import {
   emptyWasmCache,
   graphFiles,
   relSpec,
+  reportErrors,
   resolveImport,
   type WasmBuildCache,
 } from "@mochi-lang/compiler/module";
@@ -38,13 +44,14 @@ import {
 } from "@mochi-lang/compiler/wasm/portable";
 import { format } from "@mochi-lang/dx/format";
 import { match } from "@onrails/pattern";
-import { isErr, trySync, unwrapOr } from "@onrails/result";
+import { isErr, type Result } from "@onrails/result";
 import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 import { init } from "./init";
 
 const USAGE = `usage: mochi [--open] [--no-docs] <file.mochi>
        mochi init <folder>
+       mochi check [--open] [file.mochi|dir …]
        mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>
        mochi build --emit=wasm [--watch] [--portable] <entry.mochi>
        mochi ts [--open] [--no-docs] <file.mochi>
@@ -106,44 +113,58 @@ function die(es: Diagnostic | Diagnostic[], src?: string): never {
   process.exit(1);
 }
 
-/** The source line of an error with a mark under the span, which can go past the line. */
-function excerpt(src: string, line: number, col: number, length: number): string {
-  const text = (src.split("\n")[line - 1] ?? "").trimEnd();
-  const gutter = " ".repeat(String(line).length);
-  // Tabs stay tabs, so that the mark is under the same column in each terminal.
-  const indent = text.slice(0, col - 1).replace(/[^\t]/g, " ");
-  const mark = "^".repeat(Math.max(1, Math.min(length, text.length - col + 1)));
-  return `${line} | ${text}\n${gutter} | ${indent}${mark}`;
-}
-
-/**
- * Print each error at its place in the file that has it: `entry`, or a module it
- * imports. The first line stays `path:line:col: message`, which editors read. A caller that has read `entry` passes `entrySrc`, since a pipe reads once.
- */
+/** Print each error at its place in the file that has it. */
 function printCompiler(
   entry: string,
   errors: readonly CompilerDiagnostic[],
   entrySrc?: string,
 ): void {
-  for (const error of errors.map(decodeModulePath)) {
-    const { path = entry, message, start, end, help, suggestions = [] } = error;
-    const src =
-      path === entry && entrySrc !== undefined
-        ? entrySrc
-        : // The error can be that this path is missing or is a directory.
-          unwrapOr(
-            trySync(() => readFileSync(path, "utf8")),
-            "",
-          );
-    const before = src.slice(0, start);
-    const line = before.split("\n").length;
-    const col = start - before.lastIndexOf("\n");
-    console.error(`${path === resolve(entry) ? entry : path}:${line}:${col}: ${message}`);
-    if (src !== "") console.error(excerpt(src, line, col, end - start));
-    // A suggestion repeats its help, so it prints only where there is none.
-    if (help?._tag === "Some") console.error(`help: ${help.value}`);
-    else for (const { title } of suggestions) console.error(`help: ${title}`);
+  console.error(reportErrors(entry, errors, entrySrc));
+}
+
+/** The nearest plugin manifest above `file`. */
+const manifestOf = (file: string): string | null => findPluginsFile(dirname(resolve(file)));
+
+/** The compile options for `file`: the flags, and the plugins of its project. */
+async function optionsFor(file: string, flags: readonly string[]): Promise<CompilerOptions> {
+  const manifest = manifestOf(file);
+  const load = manifest === null ? Promise.resolve(undefined) : loadManifest(manifest);
+  const plugins = await load.catch((e: unknown) => {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error(message.includes(`${manifest}`) ? message : `${manifest}: ${message}`);
+    process.exit(1);
+  });
+  return {
+    open: flags.includes("--open"),
+    runtime: true,
+    docs: !flags.includes("--no-docs"),
+    moduleExt: ".js",
+    strictEntry: false,
+    ...(plugins && { plugins }),
+  };
+}
+
+/** Is this TypeScript output TSX? Type imports can stand above its pragma. */
+const hasJsx = (ts: string): boolean => /^\/\*\* @jsx h \*\/$/m.test(ts);
+
+/** Can `file` be read only once? A shell gives `/dev/stdin` the type of the file behind it. */
+const isPipe = (file: string): boolean => file.startsWith("/dev/") || statSync(file).isFIFO();
+
+/** The output of `file` alone, typed with the modules it imports. */
+function outputOf(
+  file: string,
+  src: string,
+  build: () => Result<CompilerModuleOutput[], CompilerDiagnostic[]>,
+  single: () => Result<string, CompilerDiagnostic[]>,
+): string {
+  // A pipe has no folder, so it cannot have imports.
+  if (isPipe(file)) {
+    const result = single();
+    return isErr(result) ? dieCompiler(file, result.error, src) : result.value;
   }
+  const result = build();
+  if (isErr(result)) return dieCompiler(file, result.error, src);
+  return result.value.find((module) => resolve(module.path) === resolve(file))?.js ?? "";
 }
 
 function dieCompiler(
@@ -251,11 +272,11 @@ async function watchWasm(entry: string, portable: boolean, opts: CompilerOptions
  */
 const sidecarPath = (file: string): string => `${file.slice(0, -".mochi".length)}.d.mochi.ts`;
 
-/** The modules `dts --write` covers: the file itself, or every non-spec `.mochi` under a directory. */
-const dtsTargets = (path: string): readonly string[] =>
+/** The file itself, or every `.mochi` under a directory. */
+const modulesUnder = (path: string): readonly string[] =>
   statSync(path).isDirectory()
     ? [...new Bun.Glob("**/*.mochi").scanSync({ cwd: path })]
-        .filter((f) => !f.endsWith(".spec.mochi") && !f.includes("node_modules/"))
+        .filter((f) => !f.includes("node_modules/"))
         .map((f) => join(path, f))
         .toSorted()
     : [path];
@@ -300,54 +321,84 @@ await match(cmd)
     else process.stdout.write(r.value);
   })
   .with("dts", async () => {
-    const open = rest.includes("--open");
-    const docs = !rest.includes("--no-docs");
     const write = rest.includes("--write") || rest.includes("-w");
     const path = requireArg(
       rest.find((a) => !a.startsWith("-")),
       `usage: mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>\n${USAGE}`,
     );
     // Type imports name `.mochi` siblings, so stdout and sidecars share one emit.
-    const emit = (file: string): string => {
-      const result = emitDtsForFileWith(file, "@mochi-lang/runtime", {
-        open,
-        runtime: true,
-        docs,
-        moduleExt: ".js",
-        strictEntry: false,
-      });
+    const emit = async (file: string): Promise<string> => {
+      const opts = await optionsFor(file, rest);
+      const result = emitDtsForFileWith(file, "@mochi-lang/runtime", opts);
       if (result._tag === "Err") dieCompiler(file, [result.error]);
       return formatted(result.value, "ts");
     };
     if (!write) {
-      process.stdout.write(emit(path));
+      process.stdout.write(await emit(path));
       return;
     }
-    const outputs = dtsTargets(path).map((file) => ({ file, code: emit(file) }));
+    const outputs = await Promise.all(
+      modulesUnder(path)
+        .filter((file) => file === path || !file.endsWith(".spec.mochi"))
+        .map(async (file) => ({ file, code: await emit(file) })),
+    );
     for (const { file, code } of outputs) {
       await Bun.write(sidecarPath(file), code);
       console.error(`  ${sidecarPath(file)}`);
     }
   })
   .with("ts", async () => {
-    const open = rest.includes("--open");
-    const docs = !rest.includes("--no-docs");
     const path = requireArg(
       rest.find((a) => !a.startsWith("-")),
       `usage: mochi ts [--open] [--no-docs] <file.mochi>\n${USAGE}`,
     );
     const src = await readSource(path);
-    const result = compileTsSyncWith(src, "@mochi-lang/runtime", {
-      open,
-      runtime: true,
-      docs,
-      moduleExt: ".js",
-      strictEntry: false,
-    });
-    if (result._tag === "Err") dieCompiler(path, result.error, src);
-    process.stdout.write(
-      formatted(result.value, result.value.startsWith("/** @jsx h */") ? "tsx" : "ts"),
+    const opts = await optionsFor(path, rest);
+    const ts = outputOf(
+      path,
+      src,
+      () => buildModulesTsWith(path, "@mochi-lang/runtime", opts),
+      () => compileTsSyncWith(src, "@mochi-lang/runtime", opts),
     );
+    process.stdout.write(formatted(ts, hasJsx(ts) ? "tsx" : "ts"));
+  })
+  .with("check", async () => {
+    const paths = rest.filter((a) => a !== "--open");
+    const flag = paths.find((path) => path.startsWith("-"));
+    if (flag !== undefined) {
+      console.error(`mochi check has no option '${flag}'\n${USAGE}`);
+      process.exit(1);
+    }
+    const missing = paths.find((path) => !existsSync(path));
+    if (missing !== undefined) await readSource(missing);
+    const pipe = paths.find(isPipe);
+    if (pipe !== undefined) {
+      console.error(`${pipe}: mochi check reads files and folders, not a pipe`);
+      process.exit(1);
+    }
+    const graphs = (paths.length === 0 ? ["."] : paths)
+      .flatMap((path) => modulesUnder(path))
+      .map((file) => ({ file, size: graphFiles(file).length }))
+      .toSorted((a, b) => b.size - a.size);
+    // The widest graphs come first, so a module that one of them has needs no check of its own.
+    const checked = new Set<string>();
+    const reports = new Map<string, string>();
+    for (const { file } of graphs) {
+      if (checked.has(resolve(file))) continue;
+      const result = buildModulesWith(file, await optionsFor(file, rest));
+      if (isErr(result))
+        for (const e of result.error) {
+          const { path = file, start, message } = decodeModulePath(e);
+          reports.set(`${resolve(path)}:${start}:${message}`, reportErrors(file, [e]));
+        }
+      // Under another manifest, the module can have other errors.
+      else
+        for (const { path } of result.value)
+          if (manifestOf(path) === manifestOf(file)) checked.add(resolve(path));
+    }
+    if (reports.size === 0) return;
+    console.error([...reports.values()].join("\n"));
+    process.exit(1);
   })
   .with("init", async () => {
     const folder = requireArg(rest[0], `usage: mochi init <folder>\n${USAGE}`);
@@ -362,13 +413,11 @@ await match(cmd)
   })
   .with("build", async () => {
     const emitTs = rest.includes("--emit=ts");
-    const open = rest.includes("--open");
-    const docs = !rest.includes("--no-docs");
     const entry = requireArg(
       rest.find((a) => !a.startsWith("-")),
       `usage: mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>\n${USAGE}`,
     );
-    const opts = { open, runtime: true, docs, moduleExt: ".js", strictEntry: false };
+    const opts = await optionsFor(entry, rest);
     const watch = rest.includes("--watch");
     const portable = rest.includes("--portable");
     if (rest.includes("--emit=wasm")) {
@@ -397,7 +446,7 @@ await match(cmd)
     }));
     const ext = emitTs ? ".ts" : ".js";
     const formattedOutputs = outputs.map(({ path, js }) => {
-      const typedExt = js.startsWith("/** @jsx h */") ? ".tsx" : ext;
+      const typedExt = hasJsx(js) ? ".tsx" : ext;
       const out = path.endsWith(".ts") ? path : path.replace(/\.mochi$/, typedExt);
       return { out, code: formatted(js, typedExt === ".tsx" ? "tsx" : emitTs ? "ts" : "js") };
     });
@@ -407,8 +456,6 @@ await match(cmd)
     }
   })
   .otherwise(async (path) => {
-    const open = rest.includes("--open") || path === "--open";
-    const docs = !rest.includes("--no-docs") && path !== "--no-docs";
     const file = requireArg(
       path?.startsWith("-") ? rest.find((a) => !a.startsWith("-")) : path,
       USAGE,
@@ -419,13 +466,12 @@ await match(cmd)
       process.exit(1);
     }
     const src = await readSource(file);
-    const result = compileSyncWith(src, {
-      open,
-      runtime: true,
-      docs,
-      moduleExt: ".js",
-      strictEntry: false,
-    });
-    if (result._tag === "Err") dieCompiler(file, result.error, src);
-    process.stdout.write(formatted(result.value, "js"));
+    const opts = await optionsFor(file, process.argv.slice(2));
+    const js = outputOf(
+      file,
+      src,
+      () => buildModulesWith(file, opts),
+      () => compileSyncWith(src, opts),
+    );
+    process.stdout.write(formatted(js, "js"));
   });

@@ -27,6 +27,21 @@ test("graph compile fails on unbound names", async () => {
   );
 });
 
+test("a compile error shows its place in the source, and no source of the loader", () => {
+  const cwd = new URL("..", import.meta.url).pathname;
+  const run = Bun.spawnSync(
+    [process.execPath, "--preload", "@mochi-lang/bun/preload", "src/fixtures/unbound.mochi"],
+    { cwd },
+  );
+  const err = run.stderr.toString();
+  expect(run.exitCode).not.toBe(0);
+  expect(err).toMatch(
+    /^src\/fixtures\/unbound\.mochi:\d+:\d+: unbound variable 'notAName'\n\d+ \| /m,
+  );
+  expect(err).toContain("help: ");
+  expect(err).not.toContain("plugin.ts");
+});
+
 test("a plain bun process preloading @mochi-lang/bun/preload runs JS that imports .mochi", () => {
   // Outside `bun test`: the path `bun run example:life` takes (ADR 0108).
   const run = Bun.spawnSync(
