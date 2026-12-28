@@ -89,5 +89,3 @@ A shader has numbers, vectors, records, `Option`, `switch`, and `loop`. It has n
 ```text
 the shader 'glow' cannot use 'Str.length'
 ```
-
-The commands that compile one file, `mochi file.mochi` and `mochi ts file.mochi`, cannot read the other files. Use `mochi build` or [Vite](typescript#with-vite).

@@ -1,9 +1,10 @@
 /**
  * The plugin manifest of a project, `mochi.plugins.ts`: how a host finds it and checks it.
- * The language server and the Bun loader read it (ADR 0110, ADR 0317).
+ * The language server, the Bun loader and the CLI read it (ADR 0110, ADR 0317, ADR 0335).
  */
 import { accessSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { CompilerPlugin } from "./options.ts";
 
 /**
@@ -92,3 +93,9 @@ export type ManifestModule = { default?: unknown; plugins?: unknown };
 export const assertProjectPlugins = (mod: ManifestModule, file: string): ProjectPlugins => ({
   plugins: assertPlugins(mod.default ?? mod.plugins, file),
 });
+
+/** The plugins of the manifest at `file`. It runs the module, and throws if that fails. */
+export const loadManifest = async (file: string): Promise<readonly CompilerPlugin[]> => {
+  const mod = (await import(pathToFileURL(file).href)) as ManifestModule;
+  return assertProjectPlugins(mod, file).plugins;
+};

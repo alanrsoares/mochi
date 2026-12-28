@@ -108,6 +108,7 @@ bun test                     # run the .spec.mochi files
 Save the source above as `app.mochi` in the project, and compile it:
 
 ```bash
+bunx mochi check              # check every file, write nothing
 bunx mochi app.mochi          # compile to JS on stdout
 bunx mochi ts app.mochi       # compile to strict-clean TypeScript
 bunx mochi build app.mochi    # compile a whole module graph

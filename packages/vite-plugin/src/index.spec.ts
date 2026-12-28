@@ -148,7 +148,9 @@ let x = useState`;
   it("throws SyntaxError with diagnostic message when Mochi compilation fails", () => {
     const plugin = testPlugin();
     const badCode = "let invalid = ";
-    expect(() => plugin.transform(badCode, "src/bad.mochi")).toThrow(/Mochi compilation failed/);
+    expect(() => plugin.transform(badCode, "src/bad.mochi")).toThrow(
+      /Mochi compilation failed for src\/bad\.mochi:\nsrc\/bad\.mochi:1:\d+: .*\n1 \| let invalid =/,
+    );
   });
 
   it("activates runtime plugins before transforming Mochi modules", async () => {

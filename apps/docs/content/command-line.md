@@ -3,6 +3,7 @@ In a project that has `@mochi-lang/cli`, run the commands with `bunx mochi`. Wit
 | Command | What it does |
 |---|---|
 | `mochi init my-app` | makes a project with a program and a test |
+| `mochi check` | checks every file of the folder, and writes nothing |
 | `mochi app.mochi` | prints JavaScript |
 | `mochi ts app.mochi` | prints TypeScript |
 | `mochi dts app.mochi` | prints the type declarations |
@@ -11,6 +12,10 @@ In a project that has `@mochi-lang/cli`, run the commands with `bunx mochi`. Wit
 | `mochi codemod edit.ts --write "src/**/*.mochi"` | changes source files with a script |
 
 A command that finds an error prints it with its position, and exits with a code that is not zero.
+
+## `check`
+
+Run `mochi check` after an edit. It finds the errors of each file and its imports, and prints nothing if there are none. To check less, give it files or folders: `mochi check src main.mochi`.
 
 ## `build`
 

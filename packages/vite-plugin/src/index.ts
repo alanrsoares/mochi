@@ -15,6 +15,7 @@ import {
   buildWasmCached,
   emptyWasmCache,
   graphFiles,
+  reportErrors,
   resolveImport,
 } from "@mochi-lang/compiler/module";
 import {
@@ -81,10 +82,12 @@ export type MochiPluginOptions = {
   runtimePlugins?: RuntimePluginSource;
 };
 
-const compileFailure = (id: string, errors: readonly CompilerDiagnostic[]): SyntaxError =>
-  new SyntaxError(
-    `Mochi compilation failed for ${id}:\n${errors.map((error) => `[${error.kind ?? "type"}] ${error.message}`).join("\n")}`,
-  );
+const compileFailure = (
+  id: string,
+  errors: readonly CompilerDiagnostic[],
+  src?: string,
+): SyntaxError =>
+  new SyntaxError(`Mochi compilation failed for ${id}:\n${reportErrors(id, errors, src)}`);
 
 /** `import init from "./game.mochi?wasm"` imports the module graph as WebAssembly (ADR 0277). */
 const WASM_QUERY = "?wasm";
@@ -253,13 +256,13 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
           shaderFiles.set(id, files);
         }
         const graph = buildModulesWith(id, opts);
-        if (graph._tag === "Err") throw compileFailure(id, graph.error);
+        if (graph._tag === "Err") throw compileFailure(id, graph.error, code);
         const output = graph.value.find((module) => resolve(module.path) === resolve(id));
         if (!output) throw new SyntaxError(`Mochi compilation omitted ${id}`);
         transformedCode = output.js;
       } else {
         const res = compileSyncWith(code, opts);
-        if (res._tag === "Err") throw compileFailure(id, res.error);
+        if (res._tag === "Err") throw compileFailure(id, res.error, code);
         transformedCode = res.value;
       }
 

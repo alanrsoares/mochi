@@ -1,7 +1,7 @@
 // The CLI reports an error in an imported module at that module's own file,
 // line and column, on every backend.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoPath } from "@mochi-lang/test-support";
@@ -40,6 +40,9 @@ const COMMANDS: readonly (readonly string[])[] = [
   ["build", "--emit=ts"],
   ["build", "--emit=wasm"],
   ["dts"],
+  ["ts"],
+  ["check"],
+  [],
 ];
 
 test.each(COMMANDS.map((c) => [c.join(" "), c] as const))(
@@ -98,4 +101,92 @@ test("an error at the end of the file still has a mark", () => {
 
 test("a word that is no file and no command prints the usage", () => {
   expect(stderrOf("biuld", "own.mochi")).toStartWith("unknown command 'biuld'\nusage: mochi");
+});
+
+const run = (...args: readonly string[]) =>
+  Bun.spawnSync([process.execPath, CLI, ...args], { cwd: dir });
+
+test("the commands for one file read its imports", () => {
+  writeFileSync(join(dir, "shape.mochi"), "export type Shape = | Dot | Box(number)\n");
+  writeFileSync(
+    join(dir, "area.mochi"),
+    'import { Box, Dot } from "./shape"\nexport let area = s => switch s { | Dot => 0 | Box(n) => n }\n',
+  );
+  for (const command of [[], ["ts"]]) {
+    const { exitCode, stdout, stderr } = run(...command, "area.mochi");
+    expect([exitCode, stderr.toString()]).toEqual([0, ""]);
+    expect(stdout.toString()).toContain("export const area");
+    expect(stdout.toString()).not.toContain("const Box =");
+  }
+});
+
+test("mochi check reports each error once and writes no file", () => {
+  const app = join(dir, "app");
+  mkdirSync(join(app, "node_modules"), { recursive: true });
+  const write = (name: string, src: string) => writeFileSync(join(app, name), src);
+  write("node_modules/skipped.mochi", "let x = nope\n");
+  write("lib.mochi", "export let twice = x => x * 2\n");
+  write("one.mochi", 'import { twice } from "./lib"\nexport let two = twice(1)\n');
+  write("one.spec.mochi", 'import { two } from "./one"\nlet ok = two == 2\n');
+  const before = readdirSync(app);
+  const clean = run("check", "app");
+  expect([clean.exitCode, clean.stdout.toString(), clean.stderr.toString()]).toEqual([0, "", ""]);
+  write("lib.mochi", "export let twice = x => x * tow\n");
+  write("other.mochi", "let y = nope\n");
+  const err = stderrOf("check", "app");
+  expect(err.match(/unbound variable 'tow'/g)).toHaveLength(1);
+  expect(err).toContain("app/lib.mochi:1:29: ");
+  expect(err).toContain("app/other.mochi:1:9: unbound variable 'nope'");
+  expect(readdirSync(app).toSorted()).toEqual([...before, "other.mochi"].toSorted());
+  expect(stderrOf("check", "./app/lib.mochi", "app").match(/unbound variable 'tow'/g)).toHaveLength(
+    1,
+  );
+  expect(stderrOf("check", "nope.mochi")).toBe("nope.mochi: cannot read file (ENOENT)");
+});
+
+test("the commands use the plugins of the project", () => {
+  const app = join(dir, "plugged");
+  mkdirSync(app);
+  writeFileSync(
+    join(app, "mochi.plugins.ts"),
+    'export default [{ name: "answer", inferCall: () => ({ _tag: "Err", error: { message: "from the plugin", start: 0, end: 1 } }) }];\n',
+  );
+  writeFileSync(join(app, "a.mochi"), "let f = x => x\nlet a = f(1)\n");
+  for (const command of [["check"], ["build"], ["ts"], []])
+    expect(stderrOf(...command, "plugged/a.mochi")).toContain("from the plugin");
+  writeFileSync(join(app, "mochi.plugins.ts"), "export default 1;\n");
+  expect(stderrOf("check", "plugged/a.mochi")).toEndWith(
+    "must export default or named `plugins` array",
+  );
+});
+
+test("mochi check reads a file that only a comment names", () => {
+  const app = join(dir, "comment");
+  mkdirSync(app);
+  writeFileSync(join(app, "a.mochi"), '// import { b } from "./dead.mochi"\nexport let ok = 1\n');
+  writeFileSync(join(app, "dead.mochi"), "export let b = nope\n");
+  expect(stderrOf("check", "comment")).toContain("comment/dead.mochi:1:16: unbound variable");
+});
+
+test("one text from the shell compiles, and mochi check refuses it", () => {
+  const stdin = (...args: readonly string[]) =>
+    Bun.spawnSync(["sh", "-c", 'exec "$0" "$@" < one.mochi', process.execPath, CLI, ...args], {
+      cwd: dir,
+    });
+  writeFileSync(join(dir, "one.mochi"), "export let ok = 1\n");
+  expect(stdin("/dev/stdin").stdout.toString()).toContain("export const ok = 1");
+  expect(stdin("ts", "/dev/stdin").stdout.toString()).toContain("export const ok = 1");
+  expect(stdin("check", "/dev/stdin").stderr.toString()).toContain("not a pipe");
+  expect(run("check", "--opne").exitCode).not.toBe(0);
+});
+
+test("mochi ts prints TSX below its type imports", () => {
+  writeFileSync(join(dir, "props.mochi"), "export type Props = { t: string }\n");
+  writeFileSync(
+    join(dir, "view.mochi"),
+    'import { Props } from "./props.mochi"\nexport let View = (p: Props) => <b id="k">hi</b>\n',
+  );
+  const { exitCode, stdout } = run("ts", "view.mochi");
+  expect(exitCode).toBe(0);
+  expect(stdout.toString()).toContain("=> <b id=");
 });
