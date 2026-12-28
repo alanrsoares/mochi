@@ -57,9 +57,12 @@ export type _Curry<A extends unknown[], R> = [A] extends [[]]
   ? R
   : A extends [unknown]
     ? (...args: A) => R
-    : <T extends _CurryPre<A>>(
-        ...args: T
-      ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
+    : // The plain form lets `tsc` assign the type to `(a: A, b: B) => R`. It is first, because
+      // `tsc` infers from the last one, and `map(f(1))` needs the form with some arguments.
+      ((...args: A) => R) &
+        (<T extends _CurryPre<A>>(
+          ...args: T
+        ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>);
 
 export const _list = <T>(g: () => Iterator<T>): Iterable<T> => ({ [Symbol.iterator]: g });
 export const _curry: {

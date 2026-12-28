@@ -8,6 +8,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import {
+  freeRefs,
   groupLambda,
   isInner,
   localBinderNames,
@@ -355,7 +356,10 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             |> Option.mapOr(0, sc => arrows(sc.ty))
         | Ast.ERef(_, _) => 0
         // A type of another module can have the name of a type here.
-        | _ => isImported(fn) ? 0 : typed()
+        | _ => freeRefs(fn, Set.empty)
+            |> Array.some(((name, _)) => Set.has(name, imported))
+            ? 0
+            : typed()
       } in
   let wantedAt = Map.fromEntries(
     stmts

@@ -51,7 +51,14 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { groupLambda, isInner, localBinderNames, localGroup, scopedChildren } from "../ast/names";
+import {
+  freeRefs,
+  groupLambda,
+  isInner,
+  localBinderNames,
+  localGroup,
+  scopedChildren,
+} from "../ast/names";
 import { exprSpan, spanKey } from "../ast/spans";
 import { children, stmtExprs } from "../ast/walk";
 import * as TsTypes from "../dts/ts-types";
@@ -751,7 +758,12 @@ export const tsGenOpts: <A, B, C>(
       if ($match._tag === "ERef") {
         return 0;
       }
-      return isImported(fn) ? 0 : typed();
+      return _Array_some(
+        ([name, ,]: [string, SpanAt]) => _Set_has(name, imported),
+        freeRefs(fn, new Set<string>()),
+      )
+        ? 0
+        : typed();
     };
     const wantedAt: Map<number, Ty> = _Map_fromEntries(
       _Array_flatMap((s: Stmt) => {
