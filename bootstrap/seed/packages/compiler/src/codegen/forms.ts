@@ -397,6 +397,8 @@ const infixOps: Map<string, string> = new Map([
   ["gt", ">"],
   ["gte", ">="],
 ]);
+const hasTag = (ctx: GCtx, e: Expr): boolean =>
+  !_Option_exists((f: (a: Expr) => boolean) => f(e), ctx.unionOperand);
 /**
  * Structural `eq` as a JavaScript comparison, where the two agree exactly
  * (ADR 0115). `op` is `===` or `!==`.
@@ -405,13 +407,13 @@ const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm
   const $match = _tuple(left, right);
   if ($match[1]._tag === "ERef") {
     const [, { name: c }] = $match as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>];
-    if (isFreeNullaryCtor(ctx, c)) {
+    if (isFreeNullaryCtor(ctx, c) && hasTag(ctx, left)) {
       return Some(CfTagTest(op, left, c)) as Option<CallForm>;
     }
   }
   if ($match[0]._tag === "ERef") {
     const [{ name: c }] = $match as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]];
-    if (isFreeNullaryCtor(ctx, c)) {
+    if (isFreeNullaryCtor(ctx, c) && hasTag(ctx, right)) {
       return Some(CfTagTest(op, right, c)) as Option<CallForm>;
     }
   }

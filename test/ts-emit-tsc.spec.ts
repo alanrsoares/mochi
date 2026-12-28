@@ -228,6 +228,11 @@ let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b"
 type Row = { b: number, text: string }
 export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
 export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
+  unionEqualsCtor: `
+type Light = | Off | On(level: number)
+export let isNone = (x: Option<number> | ()) => x == None
+export let isOff = (x: Light | string) => x == Off
+export let isLit = (x: Light | ()) => Off != x`,
   effectLoop: `
 extern note : number -> () = global "console" "log"
 let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
