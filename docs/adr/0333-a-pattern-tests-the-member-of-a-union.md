@@ -46,5 +46,9 @@ that does not have it.
 - An array of two numbers and a tuple of two numbers are the same value on JavaScript. A pattern
   cannot tell them apart.
 - A host object with a label of a record beside it matches the pattern of that record.
+- A host object with an extra key does not match a record pattern, if the key is the tag key of a type
+  in scope.
+- A host function with properties does not match a record pattern, and a typed array such as
+  `Float32Array` does not match an array pattern.
 - On wasm these patterns are still an error at compile time.
 - A list pattern (`@{a, ..._}`) has no test, so it still matches a string beside a `List`.

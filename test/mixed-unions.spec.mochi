@@ -257,7 +257,14 @@ test("a record beside a variant with its own tag, or with a label `_tag` (ADR 03
     | { _tag: "q" } => 1
     | _ => 9
   } in
-    assertEq([1, 9], [tagged({ _tag: "q" }), tagged(Dot)])
+    assertEq([1, 9], [tagged({ _tag: "q" }), tagged(Dot)]);
+  let other : { l: number, kind?: string } = { l: 1, kind: "z" };
+  let bare : { l: number, kind?: string } = { l: 1 };
+  let optional = (x: Shape | { l: number, kind?: string }) => switch x {
+    | { l: 1 } => 1
+    | _ => 9
+  } in
+    assertEq([1, 1, 9], [optional(other), optional(bare), optional(Dot)])
 })
 
 // A guard needs the test of the member too: the names of the pattern read the value.

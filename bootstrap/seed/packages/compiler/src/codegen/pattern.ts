@@ -450,12 +450,13 @@ const tagKeys: (ctorKeys: Map<string, string[]>) => string[] = (ctorKeys: Map<st
       ),
     ),
   );
+const hasLabel = (kind: string, label: string): boolean =>
+  _Str_contains(` ${label} `, kind) || _Str_contains(` ${label}? `, kind);
 const noTagTests = (ctorKeys: Map<string, string[]>, kinds: string[], path: string): string[] =>
   map(
     (key: string) => `!(${jsStringLit(key)} in ${path})`,
     filter(
-      (key: string) =>
-        !_Array_some((k: string) => isRecordKind(k) && _Str_contains(` ${key} `, k), kinds),
+      (key: string) => !_Array_some((k: string) => isRecordKind(k) && hasLabel(k, key), kinds),
       tagKeys(ctorKeys),
     ),
   );
@@ -1066,6 +1067,7 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
     case "PArr": {
       const { elems, rest: restOpt } = $match;
       const at: string = memberOf(ctorKeys, p, base);
+      const rest: string = at === base ? at : `(${at})[number][]`;
       const elemBase: string = `(${at})[number]`;
       if (!arrRefines(ctorKeys, elems, elemBase, 0)) {
         return at;
@@ -1074,7 +1076,7 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
         const $match$ = restOpt;
         switch ($match$._tag) {
           case "Some": {
-            return `[${heads}, ...${at}]`;
+            return `[${heads}, ...${rest}]`;
           }
           case "None": {
             return `[${heads}]`;

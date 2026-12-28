@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "19c7da4776dba80f44100da7d6573966bd2232e1",
+  "sourceRevision": "e6ee468889f9c52755b95b59d964b269bcb84b91",
   "emitted": {
     "compile-host-types.d.ts": "2ec120ef1d1106f2879a085cdfc22a998fb9540879ed768d74d6c0fdbad2953b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -33,7 +33,7 @@
     "packages/compiler/src/codegen/lam-params.ts": "8cfcaa98ca5d01a05b64378ee6a60e70e8365200734681728833b4a16bd836e3",
     "packages/compiler/src/codegen/literals.ts": "600426e92ceec8c406b6e5716ff1dbb603417407c892c6225d07ba8b0fa5dbd1",
     "packages/compiler/src/codegen/loops.ts": "20aa968c724c1b6e102cd44a47f7b0dce18ca03200209843593bca440a296a0e",
-    "packages/compiler/src/codegen/pattern.ts": "968703a3f66f54d741220b4010ae2c1da6c001602994ce11257ccfd5eac654cb",
+    "packages/compiler/src/codegen/pattern.ts": "e65ad0199516ae0ef1ebcacca5adf5967910dfe8d5ff6294986f6ae7a2b0b81d",
     "packages/compiler/src/codegen/refs.ts": "9556aab67dcbe879ab2062ba8de9af04f89d82acc43216e5ea028174af4eaba0",
     "packages/compiler/src/codegen/ts-aliases.ts": "a14b131b5fe69b2b7d7362d964601df52157b9106f2769c208c1bf1ae450c1de",
     "packages/compiler/src/codegen/ts-bindings.ts": "137f3966400749fc2147f9156d2dd1d2cff0e371686d3c91be8dbaf46f95351e",
@@ -171,7 +171,7 @@
     "packages/compiler/src/codegen/lam-params.ts": "1a1301c311c66a160d7c96c8c5d45b53709ac379516752cceac5265e9259d047",
     "packages/compiler/src/codegen/literals.ts": "16cd0c25f6aa7853af7fa506d2ce38a9d099eb3de13b64418b9952806bf48223",
     "packages/compiler/src/codegen/loops.ts": "757e3dca55700ab679188fda9a1daab3614d47bf5d043636cc861d2bc2d3b6c9",
-    "packages/compiler/src/codegen/pattern.ts": "57170cc3e147c65f2c905e76045c1d9bb84e3dd2818c448efbbfab32d2b86a16",
+    "packages/compiler/src/codegen/pattern.ts": "c1727cad08758a6ee652aa9fc77e64d0f9e241e4646aac253e16e3ce5df4a417",
     "packages/compiler/src/codegen/refs.ts": "7d38bb76935ab3c5f39c8d840a58533c9b10ffcf2a596da7a048bb025911074c",
     "packages/compiler/src/codegen/ts-aliases.ts": "fb11e12401b7d1d5ec724d455e885f9109309b6ff15e6b42345baf92f920a2dc",
     "packages/compiler/src/codegen/ts-bindings.ts": "fa2443eda949d8380d8b228415623d019ea2f9a966b8c0c1739e4f1f2ccaeae7",

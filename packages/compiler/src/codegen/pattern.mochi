@@ -209,12 +209,14 @@ let tagKeys = (ctorKeys: Map<string, [string]>) =>
     |> Set.fromArray
     |> Set.toArray
 
+let hasLabel = (kind, label) =>
+  Str.contains(" ${label} ", kind) || Str.contains(" ${label}? ", kind)
+
 // Each member with a tag that no record member has as a label is not a record.
 let noTagTests = (ctorKeys: Map<string, [string]>, kinds, path) =>
   tagKeys(ctorKeys)
     |> filter(key =>
-      !(kinds
-        |> Array.some(k => isRecordKind(k) && Str.contains(" ${key} ", k))))
+      !(kinds |> Array.some(k => isRecordKind(k) && hasLabel(k, key))))
     |> map(key => "!(${jsStringLit(key)} in ${path})")
 
 // The labels that a value of another record member does not have.
@@ -495,6 +497,8 @@ export let patTarget = (ctorKeys: Map<string, [string]>, p, base) => switch p {
         ? at
         : "[${Str.join(", ", ctorKeys->tupleTargets(elems, at, 0))}]"
   | Ast.PArr(elems, restOpt, _) => let at = ctorKeys->memberOf(p, base) in
+    // `tsc` does not accept a spread of a union of arrays as one array.
+    let rest = at == base ? at : "(${at})[number][]" in
     let elemBase = "(${at})[number]" in
       !(ctorKeys->arrRefines(elems, elemBase, 0))
         ? at
@@ -503,7 +507,7 @@ export let patTarget = (ctorKeys: Map<string, [string]>, p, base) => switch p {
           ctorKeys->arrTargets(elems, elemBase, 0)
         ) in
           switch restOpt {
-            | Some(_) => "[${heads}, ...${at}]"
+            | Some(_) => "[${heads}, ...${rest}]"
             | None => "[${heads}]"
           }
   | _ => base

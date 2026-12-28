@@ -175,6 +175,7 @@ export let field = (x: { v: V } | string) => switch x { | { v: C(n) } => n | _ =
 export let fields = (x: { v: V, k: number } | { k: number }) => switch x { | { v: C(n), k } => n + k | _ => 9 }
 export let pair = (x: Option<string | (string, number)>) => switch x { | Some(("p", b)) => b | _ => 9 }
 export let items = (x: Option<[V | (number, number)]>) => switch x { | Some([(1, a), C(b)]) => a + b | _ => 9 }
+export let rest = (x: [{ k: number }] | [{ k: string }]) => switch x { | [{ k: 1 }, ...r] => length(r) | _ => 9 }
 @tag("kind")
 type K = | A({ n: number }) | B
 export let kind = (x: K | { n: number }) => switch x { | { n: 1 } => 5 | A({ n }) => n | _ => 9 }
