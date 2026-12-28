@@ -244,11 +244,6 @@ testEach("each checker rule has its own message", [
     want: "unknown constructor 'Missing'"
   },
   {
-    label: "one switch matches one type",
-    src: "type T = | A | B\ntype U = | D\nlet f = x => switch x { | A => 1 | D => 2 }",
-    want: "mixes variants of 'T' and 'U'"
-  },
-  {
     label: "a list switch covers both shapes",
     src: "let f = xs => switch xs { | [] => 0 }",
     want: "'[_]' is not matched"

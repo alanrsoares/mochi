@@ -637,78 +637,77 @@ const parrConds = (
 };
 const partConds = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] => {
   const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat } = $match;
-      return patConds$(ctorKeys, pat, path);
-    }
-    case "PWild": {
-      return [] as string[];
-    }
-    case "PUnit": {
-      return [] as string[];
-    }
-    case "PBind": {
-      return [] as string[];
-    }
-    case "PList": {
-      return [] as string[];
-    }
-    case "PLit": {
-      return [`${path} === ${litValue(p)}`];
-    }
-    case "PBool": {
-      return [`${path} === ${litValue(p)}`];
-    }
-    case "PStr": {
-      return [`${path} === ${litValue(p)}`];
-    }
-    case "PCtor": {
-      const { ctor, args, ns } = $match;
-      const ck: string = ctorKeyOf(ctor, ns);
-      const [key, lit] = tagOf(ctorKeys, ck);
-      return _Array_prepend(
-        `${path}.${key} === ${jsStringLit(lit)}`,
-        pctorConds(ctorKeys, ck, args, 0, path),
-      );
-    }
-    case "PRecord": {
-      const { fields } = $match;
-      return precordConds(ctorKeys, fields, 0, path);
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return ptupleConds(ctorKeys, elems, 0, path);
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      return _Array_prepend(
-        `${path}.length ${_Option_isSome(rest) ? ">=" : "==="} ${show(length(elems))}`,
-        parrConds(ctorKeys, elems, 0, path),
-      );
-    }
-    case "POr": {
-      const { alts } = $match;
-      const altCond: (a: Pattern) => string = (alt: Pattern) => {
-        const conds: string[] = patConds$(ctorKeys, alt, path);
-        return length(conds) === 0
-          ? "true"
-          : _Str_join(
-              " && ",
-              map((c: string) => `(${c})`, conds),
-            );
-      };
-      return [
-        `(${_Str_join(
-          " || ",
-          map((alt: Pattern) => `(${altCond(alt)})`, alts),
-        )})`,
-      ];
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
+  if ($match._tag === "PAs") {
+    const { pat } = $match;
+    return patConds$(ctorKeys, pat, path);
   }
+  if ($match._tag === "PWild") {
+    return [] as string[];
+  }
+  if ($match._tag === "PUnit") {
+    return [] as string[];
+  }
+  if ($match._tag === "PBind") {
+    return [] as string[];
+  }
+  if ($match._tag === "PList") {
+    return [] as string[];
+  }
+  if ($match._tag === "PLit") {
+    return [`${path} === ${litValue(p)}`];
+  }
+  if ($match._tag === "PBool") {
+    return [`${path} === ${litValue(p)}`];
+  }
+  if ($match._tag === "PStr") {
+    return [`${path} === ${litValue(p)}`];
+  }
+  if ($match._tag === "PCtor") {
+    const { ctor, args, ns } = $match;
+    const ck: string = ctorKeyOf(ctor, ns);
+    const [key, lit] = tagOf(ctorKeys, ck);
+    return _Array_prepend(
+      `${path}.${key} === ${jsStringLit(lit)}`,
+      pctorConds(ctorKeys, ck, args, 0, path),
+    );
+  }
+  if ($match._tag === "PRecord") {
+    const { fields } = $match;
+    return precordConds(ctorKeys, fields, 0, path);
+  }
+  if ($match._tag === "PTuple") {
+    const { elems } = $match;
+    return ptupleConds(ctorKeys, elems, 0, path);
+  }
+  if ($match._tag === "PArr" && $match.elems.length === 0 && $match.rest._tag === "Some") {
+    return [] as string[];
+  }
+  if ($match._tag === "PArr") {
+    const { elems, rest } = $match;
+    return _Array_prepend(
+      `${path}.length ${_Option_isSome(rest) ? ">=" : "==="} ${show(length(elems))}`,
+      parrConds(ctorKeys, elems, 0, path),
+    );
+  }
+  if ($match._tag === "POr") {
+    const { alts } = $match;
+    const altCond: (a: Pattern) => string = (alt: Pattern) => {
+      const conds: string[] = patConds$(ctorKeys, alt, path);
+      return length(conds) === 0
+        ? "true"
+        : _Str_join(
+            " && ",
+            map((c: string) => `(${c})`, conds),
+          );
+    };
+    return [
+      `(${_Str_join(
+        " || ",
+        map((alt: Pattern) => `(${altCond(alt)})`, alts),
+      )})`,
+    ];
+  }
+  throw new Error("non-exhaustive match");
 };
 const orNeedsSplit = (ctorKeys: Map<string, string[]>, p: Pattern): boolean => {
   const $match = p;

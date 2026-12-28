@@ -20,6 +20,7 @@ import { foldsNative } from "./loops.mochi"
 import {
   allOf,
   patSlot,
+  patConds,
   readsUnion,
   someOf,
   splitOrArms
@@ -616,7 +617,7 @@ export let mapHelper = (ctx: Gen.GCtx, entries) =>
 
 // A pattern always matches (-> `.otherwise`) when it binds without narrowing:
 // wildcard, plain name, or a record whose every field just binds.
-export let isCatchAll = p => switch p {
+let isCatchAll = p => switch p {
   | Ast.PAs(pat, _, _, _) => isCatchAll(pat)
   | Ast.PWild(_) => true
   | Ast.PUnit(_) =>
@@ -633,6 +634,11 @@ export let isCatchAll = p => switch p {
   | Ast.PList(elems, rest, _) => Array.length(elems) == 0 && Option.isSome(rest)
   | _ => false
 }
+
+/// Does `p` match every value of its place? A pattern on a union can need a test of the
+/// member (ADR 0333).
+export let matchesAll = (ctx: Gen.GCtx, p) =>
+  isCatchAll(p) && ctx.keys->patConds(p, "_v") == []
 
 /// A narrowing `@{}` / `@{h, ...t}` arm (a lone `@{...all}` is a catch-all).
 export let isListArm = p => switch p {

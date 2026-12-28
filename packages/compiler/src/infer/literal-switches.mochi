@@ -1,171 +1,385 @@
-// A `switch` with string patterns and no catch-all. Only the type of the matched
-// value says if the arms name every string, so these switches are checked after
-// inference (ADR 0269). The checker has found every other gap.
+// The rules of a `switch` that need the type of the matched value: the arms name every
+// string of a string union (ADR 0269) and every member of a union (ADR 0334). The checker
+// has found every gap that needs no type.
 
 import * as Ast from "../ast/ast.mochi"
 import { moduleRegistry } from "../ast/ctors.mochi"
-import { exprSpan, spanKey } from "../ast/spans.mochi"
+import * as Ctors from "../ast/ctors.mochi"
+import { exprSpan, placeSpan, spanKey } from "../ast/spans.mochi"
 import { children, stmtExprs } from "../ast/walk.mochi"
 import {
-  checkExhaustiveM,
+  isCatchAll,
+  isWildcard,
+  unreachableErr
+} from "../check/match-rules.mochi"
+import {
+  checkRows,
   ExFuel,
   ExOk,
   ExWitness,
+  explodePat,
+  hides,
+  MArr,
+  MBool,
+  MCtor,
+  MRecord,
+  MStr,
+  MTuple,
+  MUnion,
+  MWild,
   notMatched,
   StrMembers,
-  tooComplex
+  tooComplex,
+  toMP
 } from "../check/usefulness.mochi"
 import * as Env from "./infer-ctx.mochi"
 import { noErrs, typeErr } from "./infer-err.mochi"
 import { lookupField } from "./infer-expr.mochi"
 import { instantiate } from "./schemes.mochi"
 import {
+  isLoose,
   recordedTypes,
+  showType,
   takeArrows,
+  TUPLE,
   TyCon,
   TyOneOf,
   TyRecord,
   TySingleton,
+  TyVar,
   unify,
+  UNIT,
   zonk
 } from "./types.mochi"
 import * as Types from "./types.mochi"
 
-let lastItem = xs => Array.get(Array.length(xs) - 1, xs)
-
-let hasString = p => switch p {
+let hasLiteral = p => switch p {
   | Ast.PStr(_, _) => true
-  | Ast.PAs(pat, _, _, _) => hasString(pat)
-  | Ast.PTuple(elems, _) => anyString(elems)
-  | Ast.PRecord(fields, _) => anyString(fields |> map(f => f.pat))
-  | Ast.PCtor(_, args, _, _) => anyString(args)
-  | Ast.PArr(elems, _, _) => anyString(elems)
-  | Ast.POr(alts, _) => anyString(alts)
+  | Ast.PBool(_, _) => true
+  | Ast.PAs(pat, _, _, _) => hasLiteral(pat)
+  | Ast.PTuple(elems, _) => anyLiteral(elems)
+  | Ast.PRecord(fields, _) => anyLiteral(fields |> map(f => f.pat))
+  | Ast.PCtor(_, args, _, _) => anyLiteral(args)
+  | Ast.PArr(elems, _, _) => anyLiteral(elems)
+  | Ast.POr(alts, _) => anyLiteral(alts)
   | _ => false
 }
-let anyString = (pats: [Ast.Pattern]) => Array.some(hasString, pats)
+let anyLiteral = (pats: [Ast.Pattern]) => Array.some(hasLiteral, pats)
 
-// A catch-all is always the last arm: the checker rejects an arm after it.
-let hasCatchAllArm = (arms: [Ast.MatchArm]) => switch lastItem(arms) {
-  | Some({ pattern: Ast.PWild(_), guard: None }) => true
-  | Some({ pattern: Ast.PBind(_, _), guard: None }) => true
-  | _ => false
-}
+type Switch = { scrutinee: Ast.Expr, arms: [Ast.MatchArm], span: Ast.Span }
 
-let literalSwitches = e =>
-  let inner = Array.flatMap(literalSwitches, children(e)) in
+let isTotal = (a: Ast.MatchArm) =>
+  isWildcard(a.pattern) && Option.isNone(a.guard)
+
+// A record, a tuple, `()` or `[...all]` that has no guard.
+let isShape = (a: Ast.MatchArm) =>
+  isCatchAll(a.pattern) && Option.isNone(a.guard)
+
+// Such an arm hides each later arm for the same values.
+let canHide = (arms: [Ast.MatchArm]) => Array.some(isShape, arms)
+
+// The switches that a type can prove wrong.
+let typedSwitches = e =>
+  let inner = Array.flatMap(typedSwitches, children(e)) in
     switch e {
-      | Ast.EMatch(scrutinee, arms, span) when !hasCatchAllArm(arms) && anyString(arms |> map(a => a.pattern)) => Array.append(
+      | Ast.EMatch(scrutinee, arms, span) when !Array.some(isTotal, arms) || canHide(arms) => Array.append(
           { scrutinee, arms, span },
           inner
         )
       | _ => inner
     }
 
-// The strings of a union that holds only strings.
-let stringsOf = members =>
-  let strs = members
-    |> Array.flatMap(m => switch m { | TySingleton(_, s) => [s] | _ => [] }) in
-    Array.length(strs) == Array.length(members) ? strs : []
+let isStringLit = t => switch t {
+  | TySingleton("string", _) => true
+  | _ => false
+}
 
-// The payload types of a constructor whose value has type `t`.
+// The members of a union. All its string literals together are one member.
+let slotsOf = members =>
+  let strs = members |> filter(isStringLit) in
+  let others = members |> filter(m => !isStringLit(m)) in
+    Array.length(strs) == 0 ? others : [...others, TyOneOf(strs)]
+
+// Only `_` can match all the values of an open member.
+let slotName = t => switch t { | TyVar(_) => "_" | _ => showType(t) }
+
+// The payload types of a constructor whose value has type `t`. `None`: `t` is another type.
 let payloadTypes = (ctx: Env.Ctx, name, ns, arity, t, st: Types.St) =>
   let scheme = switch ns {
     | Some(alias) => Map.get(name, Map.getOr(#{}, alias, ctx.ns))
     | None => Map.get(name, ctx.env)
   } in
     switch scheme {
-      | None => []
+      | None => None
       | Some(sc) => let (ctorT, st1) = instantiate(sc, st) in
         let (args, ret) = takeArrows(ctorT, arity) in
           switch unify(ret, t, st1) {
-            | Ok(st2) => args |> map(a => zonk(a, st2))
-            | Err(_) => []
+            | Ok(st2) => Some(args |> map(a => zonk(a, st2)))
+            | Err(_) => None
           }
     }
 
-// `acc` with the members of each string pattern's union, by the pattern's span.
-// `t` is the type of what `p` matches, with every variable resolved.
-let unionsIn = (ctx: Env.Ctx, p, t, st: Types.St, acc: Map<number, [string]>) => switch (p, t) {
-  | (Ast.PStr(_, sp), TyOneOf(members)) => Map.set(
-      spanKey(sp),
-      stringsOf(members),
-      acc
+let anyString : Map<number, [string]> = #{}
+
+// What `p` says about a value of type `t`, which has no open variable that inference
+// closed. `None`: `p` matches no value of that type.
+let rowOf = (ctx: Env.Ctx, p, t, st: Types.St) => switch p {
+  | Ast.PAs(pat, _, _, _) => ctx->rowOf(pat, t, st)
+  | Ast.PWild(_) => Some(MWild)
+  | Ast.PBind(_, _) => Some(MWild)
+  | _ => switch t {
+      | TyVar(_) => Some(toMP(p, StrMembers(anyString)))
+      | TyOneOf(members) => let slots = slotsOf(members) in
+          Array.length(slots) == 1
+            ? ctx->memberRow(p, t, st)
+            : switch ctx->hitsOf(p, slots, 0, st) {
+              | [] => None
+              | hits => Some(MUnion(hits, slots |> map(slotName)))
+            }
+      | _ => ctx->memberRow(p, t, st)
+    }
+}
+
+let hitsOf = (ctx: Env.Ctx, p, slots, slot, st: Types.St) => switch slots {
+  | [] => []
+  | [t, ...rest] => let more = ctx->hitsOf(p, rest, slot + 1, st) in
+      switch ctx->memberRow(p, t, st) {
+        | Some(pat) => [{ slot, pat }, ...more]
+        | None => more
+      }
+}
+
+let memberRow = (ctx: Env.Ctx, p, t, st: Types.St) => switch (p, t) {
+  | (Ast.PUnit(_), TyCon(name, _)) when name == UNIT => Some(MWild)
+  | (Ast.PLit(_, _, _), TyCon("number", _)) => Some(
+      toMP(p, StrMembers(anyString))
     )
-  | (Ast.PAs(pat, _, _, _), _) => ctx->unionsIn(pat, t, st, acc)
-  | (Ast.POr(alts, _), _) => alts
-      |> Array.reduce((found, alt) => ctx->unionsIn(alt, t, st, found), acc)
-  | (Ast.PTuple(elems, _), TyCon(_, args)) => ctx->unionsInAll(
+  | (Ast.PLit(_, _, _), TySingleton("number", _)) => Some(
+      toMP(p, StrMembers(anyString))
+    )
+  | (Ast.PBool(v, _), TyCon("bool", _)) => Some(MBool(v))
+  | (Ast.PStr(v, _), TyCon("string", _)) => Some(MStr(v, []))
+  | (Ast.PStr(v, _), TySingleton("string", only)) => v == only
+      ? Some(MStr(v, [only]))
+      : None
+  | (Ast.PStr(v, _), TyOneOf(members)) => let strs = members
+      |> Array.flatMap(m => switch m {
+        | TySingleton("string", s) => [s]
+        | _ => []
+      }) in
+      Array.contains(v, strs) ? Some(MStr(v, strs)) : None
+  | (Ast.PTuple(elems, _), TyCon(name, args)) when name == TUPLE && Array.length(elems) == Array.length(args) => ctx->rowsOf(
       elems,
       args,
-      st,
-      acc
+      st
     )
-  | (Ast.PArr(elems, _, _), TyCon(_, [elem])) => elems
-      |> Array.reduce((found, el) => ctx->unionsIn(el, elem, st, found), acc)
+      |> Option.map(pats => MTuple(pats))
+  | (Ast.PArr(elems, rest, _), TyCon("Array", [elem])) => ctx->seqRow(
+      elems,
+      rest,
+      elem,
+      st
+    )
+  | (Ast.PList(elems, rest, _), TyCon("List", [elem])) => ctx->seqRow(
+      elems,
+      rest,
+      elem,
+      st
+    )
   | (Ast.PRecord(fields, _), TyRecord(row)) => fields
       |> Array.reduce(
-        (found, f) => switch lookupField(row, f.label) {
-          | Some((fieldT, _)) => ctx->unionsIn(f.pat, fieldT, st, found)
-          | None => found
+        (found, f) => switch (found, lookupField(row, f.label)) {
+          | (Some(pats), Some((fieldT, _))) => ctx->rowOf(f.pat, fieldT, st)
+              |> Option.map(pat => Array.append(pat, pats))
+          | _ => None
         },
-        acc
+        Some([])
       )
-  | (Ast.PCtor(name, args, ns, _), _) => ctx->unionsInAll(
-      args,
-      ctx->payloadTypes(name, ns, Array.length(args), t, st),
-      st,
-      acc
+      |> Option.map(pats => MRecord(fields |> map(f => f.label), pats))
+  // A constructor fits an open member too, but does not cover it.
+  | (Ast.PCtor(_, _, _, _), TyVar(_)) => None
+  | (Ast.PCtor(name, args, ns, _), _) => ctx->payloadTypes(
+      name,
+      ns,
+      Array.length(args),
+      t,
+      st
     )
-  | _ => acc
+      |> Option.flatMap(types => ctx->rowsOf(args, types, st))
+      |> Option.map(pats =>
+        MCtor(
+          switch ns { | Some(alias) => "${alias}.${name}" | None => name },
+          pats
+        ))
+  | _ => None
 }
 
-let unionsInAll = (ctx: Env.Ctx, pats, types, st: Types.St, acc: Map<number, [string]>) => switch (pats, types) {
-  | ([p, ...ps], [t, ...ts]) => ctx->unionsInAll(
-      ps,
-      ts,
-      st,
-      ctx->unionsIn(p, t, st, acc)
-    )
-  | _ => acc
+let rowsOf = (ctx: Env.Ctx, pats, types, st: Types.St) => switch (pats, types) {
+  | ([p, ...ps], [t, ...ts]) => switch (ctx->rowOf(p, t, st), ctx->rowsOf(ps, ts, st)) {
+      | (Some(row), Some(rows)) => Some([row, ...rows])
+      | _ => None
+    }
+  | _ => Some([])
 }
 
-// The type that inference recorded at a span. The last record wins.
-let typeAt = (span: Ast.Span, st: Types.St) =>
-  recordedTypes(st)
-    |> filter(r => r.span.start == span.start && r.span.end == span.end)
-    |> lastItem
-    |> Option.map(r => zonk(r.ty, st))
+let seqRow = (ctx: Env.Ctx, elems, rest, elem, st: Types.St) =>
+  ctx->rowsOf(elems, elems |> map(_ => elem), st)
+    |> Option.map(pats => MArr(pats, Option.isSome(rest)))
 
-let gapOf = (ctx: Env.Ctx, scrutinee, arms: [Ast.MatchArm], reg, st: Types.St) =>
-  let noUnions : Map<number, [string]> = #{} in
-  let unions = switch typeAt(exprSpan(scrutinee), st) {
-    | Some(t) => arms
-        |> Array.reduce(
-          (found, a: Ast.MatchArm) => ctx->unionsIn(a.pattern, t, st, found),
-          noUnions
-        )
-    | None => noUnions
-  } in
-  let proven = arms
-    |> filter(a => Option.isNone(a.guard))
-    |> map(a => a.pattern) in
-    switch checkExhaustiveM(proven, StrMembers(unions), reg) {
+let rowsFor = (ctx: Env.Ctx, p, t, st: Types.St) =>
+  explodePat(p)
+    |> Array.flatMap(alt =>
+      ctx->rowOf(alt, t, st) |> Option.mapOr([], row => [row]))
+
+let gapOf = (ctx: Env.Ctx, s: Switch, t, reg: Ctors.Registry, st: Types.St) =>
+  let proven = s.arms
+    |> filter((a: Ast.MatchArm) => Option.isNone(a.guard))
+    |> map((a: Ast.MatchArm) => a.pattern) in
+    switch checkRows(proven |> Array.flatMap(p => ctx->rowsFor(p, t, st)), reg) {
       | ExOk => None
       | ExFuel => Some(tooComplex)
       | ExWitness(w) => Some(notMatched(w))
     }
 
-/// An error for each `switch` whose string patterns leave a string out. `st` is
-/// the state after the whole module typed.
-export let literalErrs = (ctx: Env.Ctx, stmts, imported, st: Types.St) => switch Array.flatMap(literalSwitches, stmtExprs(stmts)) {
+let hiddenErrs = (ctx: Env.Ctx, arms, above, t, st: Types.St) => switch arms {
   | [] => noErrs
-  | found => switch moduleRegistry(stmts, imported) {
-      | Err(_) => noErrs
-      | Ok(reg) => found
-          |> Array.flatMap(s => switch ctx->gapOf(s.scrutinee, s.arms, reg, st) {
-            | Some(message) => [typeErr(message, s.span)]
-            | None => []
-          })
-    }
+  | [a, ...rest] => let rows = ctx->rowsFor(a.pattern, t, st) in
+      Array.length(
+        rows
+      ) > 0 && Array.every(
+        row => Array.some(shape => hides(shape, row), above),
+        rows
+      )
+        ? let e = unreachableErr(a) in
+          [typeErr(e.message, { start: e.start, end: e.end })]
+        : ctx->hiddenErrs(
+          rest,
+          isShape(a) ? Array.concat(above, rows) : above,
+          t,
+          st
+        )
 }
+
+type CtorPat = { key: string, span: Ast.Span }
+
+let ctorPats = p => switch p {
+  | Ast.PCtor(name, args, ns, span) => [
+      {
+        key: switch ns { | Some(alias) => "${alias}.${name}" | None => name },
+        span
+      },
+      ...Array.flatMap(ctorPats, args)
+    ]
+  | Ast.PAs(pat, _, _, _) => ctorPats(pat)
+  | Ast.POr(alts, _) => Array.flatMap(ctorPats, alts)
+  | Ast.PTuple(elems, _) => Array.flatMap(ctorPats, elems)
+  | Ast.PArr(elems, _, _) => Array.flatMap(ctorPats, elems)
+  | Ast.PList(elems, _, _) => Array.flatMap(ctorPats, elems)
+  | Ast.PRecord(fields, _) => fields |> Array.flatMap(f => ctorPats(f.pat))
+  | _ => []
+}
+
+let allCtorPats = e =>
+  let inner = Array.flatMap(allCtorPats, children(e)) in
+    switch e {
+      | Ast.EMatch(_, arms, _) => arms
+          |> Array.flatMap((a: Ast.MatchArm) => ctorPats(a.pattern))
+          |> Array.concat(inner)
+      | _ => inner
+    }
+
+// Another type of the union that has the runtime tag of the constructor `key`. A test of
+// that constructor matches its values too.
+let tagTwin = (key, t, reg: Ctors.Registry) => switch (Map.get(key, reg.ctors), t) {
+  | (Some(own), TyOneOf(members)) => members
+      |> Array.flatMap(m => switch m {
+        | TyCon(owner, _) when owner != own.owner => Map.getOr(
+            [],
+            owner,
+            reg.types
+          )
+            |> map(name => (name, owner))
+        | _ => []
+      })
+      |> Array.find(((name, _)) =>
+        Map.get(name, reg.ctors)
+          |> Option.mapOr(false, (c: Ctors.CtorInfo) => c.tag == own.tag))
+      |> Option.map(((name, owner)) =>
+        "`${key}` of `${own.owner}` and `${name}` of `${owner}` have the same tag, so this pattern matches both")
+  | _ => None
+}
+
+let twinErrs = (stmts, reg: Ctors.Registry, st: Types.St) => switch Array.flatMap(allCtorPats, stmtExprs(stmts)) {
+  | [] => noErrs
+  | pats => let types = typesAt(
+      pats |> map((p: CtorPat) => spanKey(placeSpan(p.span))) |> Set.fromArray,
+      st
+    ) in
+      pats
+        |> Array.flatMap((p: CtorPat) =>
+          Map.get(spanKey(placeSpan(p.span)), types)
+            |> Option.flatMap(t => tagTwin(p.key, zonk(t, st), reg))
+            |> Option.mapOr(noErrs, message => [typeErr(message, p.span)]))
+}
+
+// The type that inference recorded at each of the `spans`. The last record wins.
+let typesAt = (spans: Set<number>, st: Types.St) =>
+  recordedTypes(st)
+    |> Array.flatMap(r =>
+      let key = spanKey(r.span) in Set.has(key, spans) ? [(key, r.ty)] : [])
+    |> Map.fromEntries
+
+// Does a pattern read a union? Its place has a span that ends before 0 (ADR 0333).
+let readsUnions = (st: Types.St) =>
+  recordedTypes(st)
+    |> Array.some(r => r.span.end < 0 && isLoose(zonk(r.ty, st)))
+
+// The arms that never match, or else the values that no arm matches.
+let armErrs = (ctx: Env.Ctx, s: Switch, t: Option<Types.Ty>, hasUnion, reg: Ctors.Registry, st: Types.St) => switch canHide(s.arms) ? ctx->hiddenErrs(s.arms, [], t |> Option.unwrapOr(TyVar(-1)), st) : noErrs {
+  | [] => switch t {
+      | Some(ty) when !Array.some(isTotal, s.arms) && (hasUnion || isLoose(ty) || anyLiteral(s.arms |> map((a: Ast.MatchArm) => a.pattern))) => ctx->gapOf(
+          s,
+          ty,
+          reg,
+          st
+        )
+          |> Option.mapOr(noErrs, message => [typeErr(message, s.span)])
+      | _ => noErrs
+    }
+  | errs => errs
+}
+
+let coverErrs = (ctx: Env.Ctx, found: [Switch], hasUnion, reg: Ctors.Registry, st: Types.St) =>
+  let types = typesAt(
+    found
+      |> map((s: Switch) => spanKey(exprSpan(s.scrutinee)))
+      |> Set.fromArray,
+    st
+  ) in
+    found
+      |> Array.flatMap((s: Switch) =>
+        ctx->armErrs(
+          s,
+          Map.get(spanKey(exprSpan(s.scrutinee)), types)
+            |> Option.map(ty => zonk(ty, st)),
+          hasUnion,
+          reg,
+          st
+        ))
+
+/// An error for each `switch` that leaves a string or a member of a union out, or that has
+/// an arm after a pattern that matches every value, and for each constructor pattern that
+/// matches two types of its union. `st` is the state after the whole
+/// module typed.
+export let switchErrs = (ctx: Env.Ctx, stmts, imported, st: Types.St) =>
+  let hasUnion = readsUnions(st) in
+    switch Array.flatMap(typedSwitches, stmtExprs(stmts)) {
+      | [] when !hasUnion => noErrs
+      | found => switch moduleRegistry(stmts, imported) {
+          | Err(_) => noErrs
+          | Ok(reg) => switch hasUnion ? twinErrs(stmts, reg, st) : noErrs {
+              | [] => ctx->coverErrs(found, hasUnion, reg, st)
+              | errs => errs
+            }
+        }
+    }

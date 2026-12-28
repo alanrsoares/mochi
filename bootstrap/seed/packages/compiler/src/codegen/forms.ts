@@ -156,7 +156,7 @@ import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { foldsNative } from "./loops";
-import { allOf, patSlot, readsUnion, someOf, splitOrArms } from "./pattern";
+import { allOf, patSlot, patConds, readsUnion, someOf, splitOrArms } from "./pattern";
 import { hook1 } from "./gen-ctx";
 /**
  * A 0-field ctor reference (`None`), per this program's ctor-key table.
@@ -1211,7 +1211,7 @@ export const mapHelper: <A>(ctx: GCtx, entries: ({ key: Expr } & A)[]) => Option
       ? (None as Option<[string, string]>)
       : (Some(helperUse(ctx, "_Map_fromEntries")) as Option<[string, string]>),
   );
-export const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
+const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
@@ -1249,6 +1249,13 @@ export const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
     }
   }
 };
+const matchesAll$ = (ctx: GCtx, p: Pattern): boolean =>
+  isCatchAll(p) && eq(patConds(ctx.keys, p, "_v"), [] as string[]);
+/**
+ * Does `p` match every value of its place? A pattern on a union can need a test of the
+ * member (ADR 0333).
+ */
+export const matchesAll: _Curry<[ctx: GCtx, p: Pattern], boolean> = _curry(2, matchesAll$);
 /**
  * A narrowing `@{}` / `@{h, ...t}` arm (a lone `@{...all}` is a catch-all).
  */

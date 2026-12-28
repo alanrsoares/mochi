@@ -68,12 +68,12 @@ import {
   FfRuntime,
   fieldForm,
   fusedMatch,
-  isCatchAll,
   isFlatSub,
   isListArm,
   isNullaryCtor,
   isShallowArm,
   mapHelper,
+  matchesAll,
   matchForm,
   MfBuiltin,
   MfChain,
@@ -670,7 +670,7 @@ let genArms = (ctx: Gen.GCtx, arms, i, root, base, leave: Ast.MatchArm -> string
       | None => tail
     } in
     let body = "{ ${bind}${run} }" in
-      isCatchAll(a.pattern) && Option.isNone(a.guard)
+      ctx->matchesAll(a.pattern) && Option.isNone(a.guard)
         ? bind == "" && !declares(a.body) ? tail : body
         : let conds = ctx.keys->patConds(a.pattern, root) in
         let test = conds == [] ? "" : "if (${Str.join(" && ", conds)}) " in
@@ -1211,7 +1211,7 @@ let genIfs = (ctx: Gen.GCtx, scrutinee, arms) =>
 /// A match at the end of a block, as a constructor `switch`.
 let genSwitch = (ctx: Gen.GCtx, scrutinee, arms) =>
   let (root, nested) = ctx->withTemp("$match") in
-  let fallback = someOf(a => isCatchAll(a.pattern), arms)
+  let fallback = someOf(a => ctx->matchesAll(a.pattern), arms)
     ? ""
     : "default: { ${ctx->throwError("non-exhaustive match")} }" in
     "const ${root} = ${ctx->genExpr(scrutinee)}; switch (${root}.${ctx->switchKey(arms)}) { ${nested->genFunctionCases(arms, root)} ${fallback} }"
@@ -1298,7 +1298,7 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
   | Some(a) => isListArm(a.pattern)
       ? let (restLines, fallback) = ctx->listMatchLoop(arms, i + 1) in
         (Array.prepend(ctx->genListArm(a.pattern, a.body), restLines), fallback)
-      : isCatchAll(a.pattern)
+      : ctx->matchesAll(a.pattern)
       ? let restName = switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(name, _)), _) => Some(name)
         | Ast.PBind(name, _) =>
@@ -1336,7 +1336,7 @@ let matchArmsLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
   | Some(a) => let (restLines, restCatch) = ctx->matchArmsLoop(arms, i + 1) in
       // A guarded arm narrows regardless of its pattern (the guard can be
       // false), so it always takes guard form, even `_ when g`.
-      Option.isNone(a.guard) && isCatchAll(a.pattern)
+      Option.isNone(a.guard) && ctx->matchesAll(a.pattern)
         ? (restLines, Some((a.pattern, a.body)))
         : (
           Array.prepend(
@@ -1396,7 +1396,7 @@ let ternArmTest = (ctx: Gen.GCtx, p, guardOpt, base) =>
 let ternArms = (ctx: Gen.GCtx, arms, i, base) => switch Array.get(i, arms) {
   | None => "(() => { ${ctx->throwError("non-exhaustive match")} })()"
   | Some(a) => let body = "(${ctx->genLambdaBody(a.body)})" in
-      Option.isNone(a.guard) && isCatchAll(a.pattern)
+      Option.isNone(a.guard) && ctx->matchesAll(a.pattern)
         ? switch ctx->catchAllParam(a.pattern) {
           | "()" => body
           | param => "(${param} => ${body})(${ctx->tempName("_v")})"

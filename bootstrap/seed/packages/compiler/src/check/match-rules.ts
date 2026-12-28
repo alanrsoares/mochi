@@ -147,7 +147,7 @@ const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
   <A>(f: (a: A) => boolean, xs: A[]) => someOfFrom(f, xs, 0),
 );
-const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
+export const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
@@ -180,6 +180,29 @@ const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
       if ($loopMatch._tag === "PList") {
         const { elems, rest } = $loopMatch;
         return length(elems) === 0 && _Option_isSome(rest);
+      }
+      return false;
+    }
+  }
+};
+/**
+ * Does `p` match every value of every type? Another catch-all matches one member of a
+ * union only, and only inference knows the type (ADR 0334).
+ */
+export const isWildcard: (p: Pattern) => boolean = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PWild") {
+        return true;
+      }
+      if ($loopMatch._tag === "PBind") {
+        return true;
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
       }
       return false;
     }
@@ -693,6 +716,36 @@ const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
       }
     }
   }, arms);
+const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      return isPList(p) || isWildcard(p);
+    }
+  }
+};
+const besideListErrs: <A>(leaves: ({ pattern: Pattern } & A)[]) => Option<PErr> = <A>(
+  leaves: ({ pattern: Pattern } & A)[],
+) =>
+  someOf((a: { pattern: Pattern } & A) => isListArm(a.pattern) && !isWildcard(a.pattern), leaves)
+    ? firstSome(
+        (a: { pattern: Pattern } & A) =>
+          isListArm(a.pattern)
+            ? (None as Option<PErr>)
+            : (Some(
+                checkErr(
+                  "a `switch` with `@{…}` patterns reads its value as a List, so it cannot have an arm for another type",
+                  patSpan(a.pattern),
+                ),
+              ) as Option<PErr>),
+        leaves,
+      )
+    : (None as Option<PErr>);
 const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
   let i: number = i0;
   while (true) {
@@ -701,7 +754,7 @@ const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
         const $loopMatch = arms[i];
         {
           const a = $loopMatch;
-          if (armUnguardedCatchAll(a)) {
+          if (isWildcard(a.pattern) && _Option_isNone(a.guard)) {
             return Some(i) as Option<number>;
           } else {
             i = i + 1;
@@ -714,6 +767,11 @@ const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
     }
   }
 };
+/**
+ * The error for the arm after a catch-all.
+ */
+export const unreachableErr: (a: MatchArm) => PErr = (a: MatchArm) =>
+  checkErr("unreachable arm: a catch-all arm above it matches first", patSpan(a.pattern));
 const unreachableAfterCatch: (arms: MatchArm[]) => Option<PErr> = (arms: MatchArm[]) => {
   const $match = firstCatchIdx(arms, 0);
   switch ($match._tag) {
@@ -729,9 +787,7 @@ const unreachableAfterCatch: (arms: MatchArm[]) => Option<PErr> = (arms: MatchAr
         }
         case "Some": {
           const { value: a } = $match$;
-          return Some(
-            checkErr("unreachable arm: a catch-all arm above it matches first", patSpan(a.pattern)),
-          ) as Option<PErr>;
+          return Some(unreachableErr(a)) as Option<PErr>;
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -793,19 +849,19 @@ const checkSeqExhaustive: <A>(
         );
   }
 });
-const ctorLoop: <A, B, C, D>(
-  arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
+const ctorLoop: <A, B, C, D, E>(
+  arms: ({ pattern: Pattern; guard: Option<A> } & C)[],
   i: number,
-  reg: { ctors: Map<string, { arity: number; owner: string } & C> } & D,
-  owner: Option<string>,
+  reg: { ctors: Map<string, { arity: number; owner: B } & D> } & E,
+  owner: Option<B>,
   covered: Set<string>,
-) => Result<[Option<string>, Set<string>], PErr> = _curry(
+) => Result<[Option<B>, Set<string>], PErr> = _curry(
   5,
-  <A, B, C, D>(
-    arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
+  <A, B, C, D, E>(
+    arms: ({ pattern: Pattern; guard: Option<A> } & C)[],
     i: number,
-    reg: { ctors: Map<string, { arity: number; owner: string } & C> } & D,
-    owner: Option<string>,
+    reg: { ctors: Map<string, { arity: number; owner: B } & D> } & E,
+    owner: Option<B>,
     covered: Set<string>,
   ) => {
     while (true) {
@@ -824,7 +880,7 @@ const ctorLoop: <A, B, C, D>(
                     const $loopMatch = _Map_get(key, reg.ctors);
                     if ($loopMatch._tag === "None") {
                       return Err(checkErr(`unknown constructor '${key}'`, sp)) as Result<
-                        [Option<string>, Set<string>],
+                        [Option<B>, Set<string>],
                         PErr
                       >;
                     }
@@ -836,40 +892,24 @@ const ctorLoop: <A, B, C, D>(
                             `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
                             sp,
                           ),
-                        ) as Result<[Option<string>, Set<string>], PErr>;
+                        ) as Result<[Option<B>, Set<string>], PErr>;
                       } else {
                         {
-                          const $loopMatch = owner;
-                          if ($loopMatch._tag === "Some") {
-                            const { value: own } = $loopMatch;
-                            if (own !== info.owner) {
-                              return Err(
-                                checkErr(
-                                  `switch mixes variants of '${own}' and '${info.owner}'`,
-                                  sp,
-                                ),
-                              ) as Result<[Option<string>, Set<string>], PErr>;
-                            }
-                          }
-                          {
-                            {
-                              const covered2: Set<string> =
-                                allOf(isCatchAll, args) && _Option_isNone(a.guard)
-                                  ? _Set_add(ctor, covered)
-                                  : covered;
-                              const $recur0 = arms;
-                              const $recur1 = i + 1;
-                              const $recur2 = reg;
-                              const $recur3 = Some(info.owner) as Option<string>;
-                              const $recur4 = covered2;
-                              arms = $recur0;
-                              i = $recur1;
-                              reg = $recur2;
-                              owner = $recur3;
-                              covered = $recur4;
-                              continue;
-                            }
-                          }
+                          const covered2: Set<string> =
+                            allOf(isCatchAll, args) && _Option_isNone(a.guard)
+                              ? _Set_add(ctor, covered)
+                              : covered;
+                          const $recur0 = arms;
+                          const $recur1 = i + 1;
+                          const $recur2 = reg;
+                          const $recur3 = _Option_orElse(Some(info.owner) as Option<B>, owner);
+                          const $recur4 = covered2;
+                          arms = $recur0;
+                          i = $recur1;
+                          reg = $recur2;
+                          owner = $recur3;
+                          covered = $recur4;
+                          continue;
                         }
                       }
                     }
@@ -892,7 +932,7 @@ const ctorLoop: <A, B, C, D>(
           }
         }
       } else {
-        return Ok(_tuple(owner, covered)) as Result<[Option<string>, Set<string>], PErr>;
+        return Ok(_tuple(owner, covered)) as Result<[Option<B>, Set<string>], PErr>;
       }
     }
   },
@@ -1019,7 +1059,10 @@ const checkMatch: <A>(
           (a: MatchArm) => isPList(a.pattern) && !isCatchAll(a.pattern),
           arms,
         );
-        const $match$ = guardErrs(arms, listSwitch);
+        const $match$ = _Option_orElse(
+          besideListErrs(_Array_flatMap(leavesOfArm, arms)),
+          guardErrs(arms, listSwitch),
+        );
         switch ($match$._tag) {
           case "Some": {
             const { value: e } = $match$;

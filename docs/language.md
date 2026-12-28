@@ -320,7 +320,9 @@ really returns nothing should say `-> ()`, and then its calls need no `ignore` a
 ## Pattern matching
 
 `switch` is exhaustive — a missing case is a compile error, including for imported
-variants and for a string union ([ADR 0269](adr/0269-a-switch-over-a-string-union-is-exhaustive.md)). Arms match constructors, literals, wildcards, a binding catch-all, records
+variants, for a string union ([ADR 0269](adr/0269-a-switch-over-a-string-union-is-exhaustive.md))
+and for each member of a union: on `{ k: number } | number`, `{ k }` alone is not enough
+([ADR 0334](adr/0334-a-switch-covers-each-member-of-a-union.md)). Arms match constructors, literals, wildcards, a binding catch-all, records
 (including nested patterns and literal-field narrowing), tuples, and lists:
 
 ```mochi

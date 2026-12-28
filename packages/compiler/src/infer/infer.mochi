@@ -9,7 +9,7 @@ import * as Errors from "./infer-err.mochi"
 import { inferGroups, inferTop } from "./infer-expr.mochi"
 import { initialCtx } from "./initial-env.mochi"
 import * as Start from "./initial-env.mochi"
-import { literalErrs } from "./literal-switches.mochi"
+import { switchErrs } from "./literal-switches.mochi"
 import { closeScope, letGroups, openPlaceErrs } from "./let-groups.mochi"
 import { applyMarks } from "./marks.mochi"
 import { freeInType } from "./schemes.mochi"
@@ -114,7 +114,7 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
   let (st1a, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
   let st2 = settleLits(st1a) in
   let errs2 = Array.length(errs1) == 0
-    ? after->literalErrs(stmts, imports.reg, st2)
+    ? after->switchErrs(stmts, imports.reg, st2)
       ++ openPlaceErrs(stmts, after.env, st2)
     : errs1 in
     switch errs2 {
