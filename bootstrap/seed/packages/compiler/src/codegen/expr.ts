@@ -1185,13 +1185,11 @@ const genArms = (
         (g) => `if (${genExpr$(ctx, g)}) { ${tail} }`,
       );
       const body: string = `{ ${bind}${run} }`;
-      const catches: boolean = isCatchAll(a.pattern);
-      if (catches && _Option_isNone(a.guard)) {
+      if (isCatchAll(a.pattern) && _Option_isNone(a.guard)) {
         return bind === "" && !declares(a.body) ? tail : body;
       } else {
-        const test: string = catches
-          ? ""
-          : `if (${_Str_join(" && ", patConds(ctx.keys, a.pattern, root))}) `;
+        const conds: string[] = patConds(ctx.keys, a.pattern, root);
+        const test: string = eq(conds, [] as string[]) ? "" : `if (${_Str_join(" && ", conds)}) `;
         return `${test}${body} ${genArms(ctx, arms, i + 1, root, base, leave, end)}`;
       }
     }

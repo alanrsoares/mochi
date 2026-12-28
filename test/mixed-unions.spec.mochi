@@ -71,6 +71,14 @@ test("an untyped parameter gets the union from its use", () =>
     typeOf("f", "let t = (x: string | number) => \"\${x}\"\nlet f = x => t(x)")
   ))
 
+type Shape =
+  | Side(number)
+  | Dot
+
+type Held =
+  | Held({ value: Shape | () })
+  | Empty
+
 type Pair<a> =
   | Pair(a, a)
 
@@ -81,7 +89,8 @@ testEach("a name beside a literal has the type of the value (ADR 0332)", [
   "let f = (xs: List<bool | string>) => switch xs { | @{true, b, ..._} => !b | _ => false }",
   "let f = (o: Option<[bool | string]>) => switch o { | Some([true, b]) => !b | _ => false }",
   "let f = (o: { a: ([bool | string], number) }) => switch o { | { a: ([true, b], 1) } => !b | _ => false }",
-  "type P a = | P(a, a)\nlet f = (x: P<bool | string>) => switch x { | P(true, b) => !b | _ => false }"
+  "type P a = | P(a, a)\nlet f = (x: P<bool | string>) => switch x { | P(true, b) => !b | _ => false }",
+  "type T = | N([bool | string]) | L\nlet f = (x: T) => switch x { | N([true, b]) => !b | _ => false }"
 ], src => has("cannot unify bool | string with bool", errorOf(src)))
 
 test("a switch on a name beside a literal tests the value (ADR 0332)", () => {
@@ -122,6 +131,176 @@ test("an or-pattern has literals of different types (ADR 0332)", () => {
   has(
     "cannot unify number with bool",
     errorOf("let f = (x: number) => switch x { | 0 | false => 1 | _ => 2 }")
+  )
+})
+
+test("an array pattern does not match a string (ADR 0333)", () => {
+  let first = (x: string | [string]) => switch x {
+    | [a, _] => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [first(["p", "q"]), first("bc")]);
+  let head = (x: { length: number } | [number]) => switch x {
+    | { length: 2 } => 0
+    | [a, ..._] => a
+    | _ => 9
+  } in
+    assertEq([0, 5, 9], [head({ length: 2 }), head([5, 6]), head([])])
+})
+
+test("a constructor pattern does not read a value without a tag (ADR 0333)", () => {
+  let side = (x: Shape | ()) => switch x {
+    | Side(n) => n
+    | Dot => 0
+    | _ => 9
+  } in
+    assertEq([5, 0, 9], [side(Side(5)), side(Dot), side(())]);
+  let sum = (xs: [Shape | string]) => switch xs {
+    | [Side(a), Side(b)] => a + b
+    | ["a", Side(b)] => b
+    | _ => 9
+  } in
+    assertEq(
+      [3, 2, 9],
+      [sum([Side(1), Side(2)]), sum(["a", Side(2)]), sum(["a", "b"])]
+    );
+  let held = h => switch h { | Held({ value: Side(n) }) => n | _ => 9 } in
+    assertEq(
+      [3, 9, 9],
+      [held(Held({ value: Side(3) })), held(Held({ value: () })), held(Empty)]
+    )
+})
+
+test("a record or a tuple pattern tests the member (ADR 0333)", () => {
+  let label = (x: { k: number, j: string } | { k: number } | ()) => switch x {
+    | { k: 1, j } => j
+    | { k: 1 } => "one"
+    | _ => "other"
+  } in
+    assertEq(
+      ["yes", "one", "other"],
+      [label({ k: 1, j: "yes" }), label({ k: 1 }), label(())]
+    );
+  let boxed = (x: Option<number> | { value: number }) => switch x {
+    | { value: 1 } => "record"
+    | Some(_) => "some"
+    | _ => "other"
+  } in
+    assertEq(
+      ["some", "record", "other"],
+      [boxed(Some(1)), boxed({ value: 1 }), boxed(None)]
+    );
+  let second = (x: [number] | (number, number)) => switch x {
+    | (1, b) => b
+    | _ => 9
+  } in
+    assertEq([9, 2], [second([1]), second((1, 2))]);
+  let inner = (x: Option<number | ()>) => switch x {
+    | Some(()) => "unit"
+    | Some(_) => "number"
+    | None => "none"
+  } in
+    assertEq(
+      ["unit", "number", "none"],
+      [inner(Some(())), inner(Some(4)), inner(None)]
+    )
+})
+
+extern type Handle
+extern handleOf : string -> Handle = global "String"
+@tag("kind")
+type Kinded =
+  | Kinded({ n: number })
+  | Plain
+
+test("a host value of an `extern type` can be a string (ADR 0333)", () => {
+  let side = (x: Handle | Shape) => switch x { | Side(n) => n | _ => 9 } in
+    assertEq([1, 9, 9], [side(Side(1)), side(Dot), side(handleOf("a"))]);
+  let key = (x: Handle | { k: number }) => switch x {
+    | { k: 1 } => 1
+    | _ => 9
+  } in
+    assertEq([1, 9], [key({ k: 1 }), key(handleOf("a"))])
+})
+
+test("two members with one shape and other parts (ADR 0333)", () => {
+  let field = (x: { v: [string] } | { v: string }) => switch x {
+    | { v: [a, _] } => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [field({ v: ["p", "q"] }), field({ v: "pq" })]);
+  let some = (x: Option<string> | Option<[string]>) => switch x {
+    | Some([a, _]) => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [some(Some(["p", "q"])), some(Some("pq"))]);
+  let item = (x: [string] | [[string]]) => switch x {
+    | [[a, _]] => a
+    | _ => "other"
+  } in
+    assertEq(["p", "other"], [item([["p", "q"]]), item(["pq"])]);
+  let pair = (x: (Shape, number) | ((), string)) => switch x {
+    | (Side(n), _) => n
+    | _ => 9
+  } in
+    assertEq([3, 9], [pair((Side(3), 1)), pair(((), "a"))])
+})
+
+test("a record beside a variant with its own tag, or with a label `_tag` (ADR 0333)", () => {
+  let kind = (x: Kinded | { n: number }) => switch x {
+    | { n: 1 } => 5
+    | Kinded({ n }) => n
+    | _ => 9
+  } in
+    assertEq([5, 1, 9], [kind({ n: 1 }), kind(Kinded({ n: 1 })), kind(Plain)]);
+  let tagged = (x: { _tag: string } | Shape) => switch x {
+    | { _tag: "q" } => 1
+    | _ => 9
+  } in
+    assertEq([1, 9], [tagged({ _tag: "q" }), tagged(Dot)]);
+  let other : { l: number, kind?: string } = { l: 1, kind: "z" };
+  let bare : { l: number, kind?: string } = { l: 1 };
+  let optional = (x: Shape | { l: number, kind?: string }) => switch x {
+    | { l: 1 } => 1
+    | _ => 9
+  } in
+    assertEq([1, 1, 9], [optional(other), optional(bare), optional(Dot)])
+})
+
+// A guard needs the test of the member too: the names of the pattern read the value.
+let guardPair = (x: (string, string) | string) => switch x {
+  | (a, b) when a == "b" => b
+  | _ => "other"
+}
+let guardAll = (x: [number] | string, ok: bool) => switch x {
+  | [...all] when ok => Array.length(all)
+  | _ => 9
+}
+let guardRecord = (x: { k: number } | string) => switch x {
+  | { k } when k != 1 => "record"
+  | _ => "other"
+}
+let guardUnit = (x: () | number, ok: bool) => switch x {
+  | () when ok => 1
+  | _ => 9
+}
+
+test("a pattern with a guard takes only its own member of a union", () => {
+  assertEq(
+    ["c", "other", "other"],
+    [guardPair(("b", "c")), guardPair("bc"), guardPair(("a", "c"))]
+  );
+  assertEq(
+    [2, 9, 9],
+    [guardAll([1, 2], true), guardAll("ab", true), guardAll([1], false)]
+  );
+  assertEq(
+    ["record", "other", "other"],
+    [guardRecord({ k: 2 }), guardRecord({ k: 1 }), guardRecord("s")]
+  );
+  assertEq(
+    [1, 9, 9],
+    [guardUnit((), true), guardUnit(3, true), guardUnit((), false)]
   )
 })
 

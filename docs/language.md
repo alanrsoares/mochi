@@ -282,8 +282,10 @@ let wider : Two -> Level = t => t
 
 A union can also have members that are not strings, such as `"auto" | number`. A member fits its
 union, and the union does not fit a member: a function on `number` does not take an `"auto" | number`
-([ADR 0316](adr/0316-a-member-fits-its-union.md)). A pattern can test for a value, but the checker
-does not narrow the type in the other arms. If a program must get a `number` back, use a variant:
+([ADR 0316](adr/0316-a-member-fits-its-union.md)). A pattern can test for a value, or for the shape
+of a member: `[a, b]` does not match a string
+([ADR 0333](adr/0333-a-pattern-tests-the-member-of-a-union.md)). The checker does not narrow the
+type in the other arms. If a program must get a `number` back, use a variant:
 
 ```mochi
 type Size = "auto" | number

@@ -1,4 +1,5 @@
 import type { PatField, Pattern } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
 
 import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -7,18 +8,29 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_every,
+  _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_prepend,
+  _Array_some,
   _Map_get,
+  _Map_getOr,
+  _Map_has,
+  _Map_keys,
   _Option_flatMap,
   _Option_isSome,
   _Option_mapOr,
   _Option_unwrapOr,
+  _Set_fromArray,
+  _Set_toArray,
+  _Str_contains,
   _Str_join,
+  _Str_startsWith,
   _curry,
   _tuple,
   concat,
+  eq,
   filter,
   length,
   map,
@@ -29,7 +41,9 @@ import {
 
 import * as Ast from "../ast/ast";
 import { jsStringLit, litValue } from "./literals";
-import { tagOf, ctorKeyOf } from "../ast/ctors";
+import { ctorKeyOf, isTagEntry, tagOf } from "../ast/ctors";
+import { patBinds } from "../ast/names";
+import { patSpan, spanKey } from "../ast/spans";
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
   <A>(f: (a: A) => boolean, xs: A[], i: number) => {
@@ -391,6 +405,143 @@ export const patSlot: _Curry<[ctorKeys: Map<string, string[]>, p: Pattern], stri
   2,
   patSlot$,
 );
+/**
+ * The key of the members of the union that a pattern at `sp` reads. Codegen puts them in
+ * the map of the constructor keys, and no constructor can spell this name.
+ */
+export const placeKey: (sp: SpanAt) => string = (sp: SpanAt) => ` place ${show(spanKey(sp))}`;
+const readsUnion$ = (ctorKeys: Map<string, string[]>, p: Pattern): boolean =>
+  _Map_has(placeKey(patSpan(p)), ctorKeys);
+/**
+ * Does `p` read a union, so that it needs a test of the member?
+ */
+export const readsUnion: _Curry<[ctorKeys: Map<string, string[]>, p: Pattern], boolean> = _curry(
+  2,
+  readsUnion$,
+);
+const isObjectKind: (k: string) => boolean = (k: string) =>
+  k === "object" || k === "array" || isTupleKind(k) || isRecordKind(k);
+const objectCount: (kinds: string[]) => number = (kinds: string[]) =>
+  length(filter((k: string) => k === "object", kinds));
+const isTupleKind: (k: string) => boolean = (k: string) => _Str_startsWith("tuple ", k);
+const isRecordKind: (k: string) => boolean = (k: string) => _Str_startsWith("record ", k);
+const seqTests: <A>(kinds: A[], own: A, path: string) => string[] = _curry(
+  3,
+  <A>(kinds: A[], own: A, path: string) =>
+    _Array_every((k: A) => eq(k, own), kinds) ? ([] as string[]) : [`Array.isArray(${path})`],
+);
+const objectTests = (kinds: string[], others: number, path: string): string[] =>
+  _Array_every(isObjectKind, kinds) && others <= 0
+    ? ([] as string[])
+    : [`typeof ${path} === "object"`];
+const tagKeys: (ctorKeys: Map<string, string[]>) => string[] = (ctorKeys: Map<string, string[]>) =>
+  _Set_toArray(
+    _Set_fromArray(
+      _Array_prepend(
+        "_tag",
+        _Array_flatMap(
+          (k: string) =>
+            _Option_mapOr(
+              [] as string[],
+              (key: string) => [key],
+              _Array_head(_Map_getOr([] as string[], k, ctorKeys)),
+            ),
+          filter(isTagEntry, _Map_keys(ctorKeys)),
+        ),
+      ),
+    ),
+  );
+const hasLabel = (kind: string, label: string): boolean =>
+  _Str_contains(` ${label} `, kind) || _Str_contains(` ${label}? `, kind);
+const noTagTests = (ctorKeys: Map<string, string[]>, kinds: string[], path: string): string[] =>
+  map(
+    (key: string) => `!(${jsStringLit(key)} in ${path})`,
+    filter(
+      (key: string) => !_Array_some((k: string) => isRecordKind(k) && hasLabel(k, key), kinds),
+      tagKeys(ctorKeys),
+    ),
+  );
+const labelTests = (kinds: string[], fields: PatField[], path: string): string[] => {
+  const records: string[] = filter(isRecordKind, kinds);
+  return map(
+    (l: string) => `${jsStringLit(l)} in ${path}`,
+    filter(
+      (l: string) =>
+        !_Array_every((r: string) => _Str_contains(` ${l} `, r), records) &&
+        !_Array_some((r: string) => _Str_contains(` ${l}? `, r), records),
+      map((f: PatField) => f.label, fields),
+    ),
+  );
+};
+const memberTests = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] => {
+  const kindsAt: (a: SpanAt) => string[] = (sp: SpanAt) =>
+    _Map_getOr([] as string[], placeKey(sp), ctorKeys);
+  const $match = p;
+  switch ($match._tag) {
+    case "PUnit": {
+      const { span: sp } = $match;
+      return _Array_every((k: string) => k === "unit", kindsAt(sp))
+        ? ([] as string[])
+        : [`${path} === undefined`];
+    }
+    case "PArr": {
+      const { span: sp } = $match;
+      return seqTests(kindsAt(sp), "array", path);
+    }
+    case "PTuple": {
+      const { elems, span: sp } = $match;
+      const own: string = `tuple ${show(length(elems))}`;
+      const kinds: string[] = kindsAt(sp);
+      const isOtherSeq: (a: string) => boolean = (k: string) =>
+        (k === "array" || isTupleKind(k)) && k !== own;
+      return concat(
+        seqTests(kinds, own, path),
+        _Array_some(isOtherSeq, kinds)
+          ? [`${path}.length === ${show(length(elems))}`]
+          : ([] as string[]),
+      );
+    }
+    case "PCtor": {
+      const { ctor, ns, span: sp } = $match;
+      const kinds: string[] = kindsAt(sp);
+      const [key, ,] = tagOf(ctorKeys, ctorKeyOf(ctor, ns));
+      return concat(
+        objectTests(kinds, objectCount(kinds) - 1, path),
+        length(filter(isObjectKind, kinds)) > 1
+          ? [`${jsStringLit(key)} in ${path}`]
+          : ([] as string[]),
+      );
+    }
+    case "PRecord": {
+      const { fields, span: sp } = $match;
+      const kinds: string[] = kindsAt(sp);
+      return concat(
+        concat(
+          concat(
+            objectTests(kinds, objectCount(kinds), path),
+            _Array_some((k: string) => k === "array" || isTupleKind(k), kinds)
+              ? [`!Array.isArray(${path})`]
+              : ([] as string[]),
+          ),
+          objectCount(kinds) > 0 ? noTagTests(ctorKeys, kinds, path) : ([] as string[]),
+        ),
+        labelTests(kinds, fields, path),
+      );
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
+const patConds$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] =>
+  concat(memberTests(ctorKeys, p, path), partConds(ctorKeys, p, path));
+/**
+ * The tests of `p` on the value at `path`.
+ */
+export const patConds: _Curry<
+  [ctorKeys: Map<string, string[]>, p: Pattern, path: string],
+  string[]
+> = _curry(3, patConds$);
 const pctorConds = (
   ctorKeys: Map<string, string[]>,
   ctor: string,
@@ -484,7 +635,7 @@ const parrConds = (
     }
   }
 };
-const patConds$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] => {
+const partConds = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] => {
   const $match = p;
   switch ($match._tag) {
     case "PAs": {
@@ -559,10 +710,6 @@ const patConds$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): s
     }
   }
 };
-export const patConds: _Curry<
-  [ctorKeys: Map<string, string[]>, p: Pattern, path: string],
-  string[]
-> = _curry(3, patConds$);
 const orNeedsSplit = (ctorKeys: Map<string, string[]>, p: Pattern): boolean => {
   const $match = p;
   switch ($match._tag) {
@@ -666,6 +813,23 @@ const fieldRefine = (
     case "PArr": {
       const t: string = patTarget$(ctorKeys, p, fieldBase);
       return t === fieldBase ? (None as Option<string>) : (Some(t) as Option<string>);
+    }
+    case "PAs": {
+      const { pat } = $match;
+      const $match$ = pat;
+      switch ($match$._tag) {
+        case "PLit": {
+          return Some("number") as Option<string>;
+        }
+        case "PBool": {
+          return Some("boolean") as Option<string>;
+        }
+        default: {
+          return readsUnion$(ctorKeys, pat) || length(patBinds(pat)) > 0
+            ? fieldRefine(ctorKeys, pat, fieldBase)
+            : (None as Option<string>);
+        }
+      }
     }
     default: {
       return None as Option<string>;
@@ -843,6 +1007,37 @@ const arrRefines = (
     }
   }
 };
+const memberOf = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
+  const $match = p;
+  {
+    if (!readsUnion$(ctorKeys, p)) {
+      return base;
+    }
+  }
+  if ($match._tag === "PRecord") {
+    const { fields, span: sp } = $match;
+    const kinds: string[] = _Map_getOr([] as string[], placeKey(sp), ctorKeys);
+    const labels: string[] = map((f: PatField) => {
+      const isOptional: boolean = _Array_some(
+        (k: string) => _Str_contains(` ${f.label}? `, k),
+        kinds,
+      );
+      return `${jsStringLit(f.label)}${isOptional ? "?" : ""}: unknown`;
+    }, fields);
+    return `Extract<${base}, { ${_Str_join("; ", labels)} }>`;
+  }
+  if ($match._tag === "PTuple") {
+    const { elems } = $match;
+    return `Extract<${base}, [${_Str_join(
+      ", ",
+      map((_: Pattern) => "unknown", elems),
+    )}]>`;
+  }
+  if ($match._tag === "PArr") {
+    return `Extract<${base}, unknown[]>`;
+  }
+  return base;
+};
 const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
   const $match = p;
   switch ($match._tag) {
@@ -861,26 +1056,30 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
     }
     case "PRecord": {
       const { fields } = $match;
-      const refines: string[] = recordRefines(ctorKeys, fields, base, 0);
-      return length(refines) === 0 ? base : `${base} & { ${_Str_join("; ", refines)} }`;
+      const at: string = memberOf(ctorKeys, p, base);
+      const refines: string[] = recordRefines(ctorKeys, fields, at, 0);
+      return length(refines) === 0 ? at : `${at} & { ${_Str_join("; ", refines)} }`;
     }
     case "PTuple": {
       const { elems } = $match;
-      return !tupleRefines(ctorKeys, elems, base, 0)
-        ? base
-        : `[${_Str_join(", ", tupleTargets(ctorKeys, elems, base, 0))}]`;
+      const at: string = memberOf(ctorKeys, p, base);
+      return !tupleRefines(ctorKeys, elems, at, 0)
+        ? at
+        : `[${_Str_join(", ", tupleTargets(ctorKeys, elems, at, 0))}]`;
     }
     case "PArr": {
       const { elems, rest: restOpt } = $match;
-      const elemBase: string = `(${base})[number]`;
+      const at: string = memberOf(ctorKeys, p, base);
+      const rest: string = at === base ? at : `(${at})[number][]`;
+      const elemBase: string = `(${at})[number]`;
       if (!arrRefines(ctorKeys, elems, elemBase, 0)) {
-        return base;
+        return at;
       } else {
         const heads: string = _Str_join(", ", arrTargets(ctorKeys, elems, elemBase, 0));
         const $match$ = restOpt;
         switch ($match$._tag) {
           case "Some": {
-            return `[${heads}, ...${base}]`;
+            return `[${heads}, ...${rest}]`;
           }
           case "None": {
             return `[${heads}]`;

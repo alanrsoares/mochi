@@ -246,6 +246,7 @@ export let exportedRegistry = stmts => stmts->exportedRegLoop(0, emptyRegistry)
 // A custom discriminant (ADR 0156) rides in the key registry as `[key, lit]` under
 // `@tag:<ctor>` (`@` cannot start an identifier); defaults add no entry.
 export let tagEntryOf = name => "@tag:${name}"
+export let isTagEntry = key => Str.startsWith(tagEntryOf(""), key)
 
 let withTag = (m: Map<string, [string]>, name: string, tagKey: string, tagLit: string) =>
   tagKey == "_tag" && tagLit == name

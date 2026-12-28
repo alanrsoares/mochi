@@ -63,6 +63,7 @@ export type GenOpts = {
   boolOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
   nativeKeys: Option<(a: Expr) => Option<string>>;
+  places: [string, string[]][];
   fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   docs: boolean;
@@ -74,6 +75,7 @@ import {
   None,
   Some,
   _Array_every,
+  _Array_flatMap,
   _Array_prepend,
   _Map_fromEntries,
   _Map_get,
@@ -83,16 +85,20 @@ import {
   _Option_map,
   _Set_fromArray,
   _Set_has,
+  _Str_join,
   _curry,
   _tuple,
   filter,
   length,
   map,
+  show,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";
+import { placeKey } from "./pattern";
 import {
+  isUnit,
   RowEmpty,
   RowExtend,
   RowVar,
@@ -132,6 +138,7 @@ export const jsGenOpts: GenOpts = {
   recordOperand: None as Option<(a: Expr) => Option<EqField[]>>,
   nativeKeys: None as Option<(a: Expr) => Option<string>>,
   fnResult: None as Option<(a: SpanAt) => boolean>,
+  places: [] as [string, string[]][],
   moduleExt: ".js",
   docs: true,
 };
@@ -428,6 +435,61 @@ export const fnResultAt: <A>(
   );
   return Some((sp: SpanAt) => _Set_has(spanKey(sp), keys)) as Option<(a: SpanAt) => boolean>;
 };
+const rowLabels: (row: Row) => string[] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label: name, optional, rest } = $match;
+      return [`${name}${optional ? "?" : ""}`, ...rowLabels(rest)];
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
+const kindOf: (t: Ty) => string = (t: Ty) => {
+  const $match = t;
+  {
+    if (isUnit(t)) {
+      return "unit";
+    }
+  }
+  if ($match._tag === "TyCon" && $match.name === "Array") {
+    return "array";
+  }
+  if ($match._tag === "TyCon" && $match.name === "tuple") {
+    const { args: elems } = $match;
+    return `tuple ${show(length(elems))}`;
+  }
+  if ($match._tag === "TyRecord") {
+    const { row } = $match;
+    return `record ${_Str_join(" ", rowLabels(row))} `;
+  }
+  if ($match._tag === "TyCon") {
+    return isPrimTy(t) ? "value" : "object";
+  }
+  return "value";
+};
+/**
+ * The members of the union that each pattern reads (ADR 0333), by `placeKey`.
+ */
+export const placesOf: <A, B>(
+  types: ({ ty: Ty; span: { end: number; start: number } & A } & B)[],
+) => [string, string[]][] = <A, B>(
+  types: ({ ty: Ty; span: { end: number; start: number } & A } & B)[],
+) =>
+  _Array_flatMap((r: { ty: Ty; span: { end: number; start: number } & A } & B) => {
+    const $match = r.ty;
+    if ($match._tag === "TyOneOf") {
+      const { members } = $match;
+      if (r.span.end < 0) {
+        return [
+          _tuple(placeKey({ start: r.span.start, end: -1 - r.span.end }), map(kindOf, members)),
+        ];
+      }
+    }
+    return [] as [string, string[]][];
+  }, types);
 /**
  * The JS backend's options, with `==` on proven strings, numbers, bools and
  * closed records lowered from the module's inferred `types` (ADR 0171, 0252).
@@ -442,4 +504,5 @@ export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Gen
   recordOperand: recordOperandAt(isPrimTy, types),
   nativeKeys: nativeKeysAt(types),
   fnResult: fnResultAt(types),
+  places: placesOf(types),
 });

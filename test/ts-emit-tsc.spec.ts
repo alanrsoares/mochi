@@ -168,6 +168,32 @@ let named = (s: string, n: number) => ()
 export let a = () => { each((s, n) => ()); each(named); [each] |> map(f => f(named)) }
 export let b = (bus: { id: number }) => bus->on((s, n) => ())
 export let c = pick((x, y) => x - y, [2, 1])`,
+  // ADR 0333: a pattern tests the member of a union, and `tsc` narrows with that test.
+  unionMembers: `
+type V = | C(number) | D
+export let unit = (x: V | ()) => switch x { | C(n) => n | D => 0 | _ => 9 }
+export let value = (x: V | number) => switch x { | C(1) => 1 | 0 => 2 | _ => 9 }
+export let list = (x: V | [number]) => switch x { | C(n) => n | [a, b] => a + b | _ => 9 }
+export let record = (x: V | { k: number }) => switch x { | C(n) => n | { k: 1 } => 3 | _ => 9 }
+export let tuple = (x: string | (number, number)) => switch x { | (1, b) => b | _ => 9 }
+export let nested = (x: Option<V | number>) => switch x { | Some(C(n)) => n | Some(0) => 7 | _ => 9 }
+export let named = (x: Option<number | string>) => switch x { | Some(1 as a) => a + 1 | _ => 0 }
+export let variant = (x: Option<V>) => switch x { | Some(C(n) as v) => (n, v) | _ => (0, D) }
+export let alias = (x: Option<Option<number>>) => switch x { | Some(Some(_) as o) => (switch o { | Some(n) => n | None => 0 }) | _ => 5 }
+export let same = (x: Option<[V]>) => switch x { | Some([D as h, ..._]) => h == C(1) ? 1 : 2 | _ => 3 }
+export let looped = (xs: [V | ()]) => xs |> Array.reduce((acc, x) => switch x { | C(n) => acc + n | _ => acc }, 0)
+export let field = (x: { v: V } | string) => switch x { | { v: C(n) } => n | _ => 9 }
+export let fields = (x: { v: V, k: number } | { k: number }) => switch x { | { v: C(n), k } => n + k | _ => 9 }
+export let pair = (x: Option<string | (string, number)>) => switch x { | Some(("p", b)) => b | _ => 9 }
+export let items = (x: Option<[V | (number, number)]>) => switch x { | Some([(1, a), C(b)]) => a + b | _ => 9 }
+export let rest = (x: [{ k: number }] | [{ k: string }]) => switch x { | [{ k: 1 }, ...r] => length(r) | _ => 9 }
+@tag("kind")
+type K = | A({ n: number }) | B
+export let kind = (x: K | { n: number }) => switch x { | { n: 1 } => 5 | A({ n }) => n | _ => 9 }
+export let options = (x: Option<number> | Option<string>) => switch x { | Some(_) => 1 | None => 0 }
+export let results = (x: Result<number, string> | Result<string, number>) => switch x { | Ok(_) => 1 | Err(_) => 0 }
+export let guarded = (x: (string, string) | string) => switch x { | (a, b) when a == "b" => b | _ => "other" }
+export let guardedField = (x: { k: number } | string) => switch x { | { k } when k != 1 => k | _ => 9 }`,
   // The type of a parameter, a field, a payload or a local function is `(a, b) => c`, and
   // Mochi permits a call of it in steps.
   callsInSteps: `

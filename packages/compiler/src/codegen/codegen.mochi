@@ -260,7 +260,7 @@ let emitted = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
     { ns, prim: opts.primOperand, bool: opts.boolOperand },
     lowerStmtVectors(stmts0)
   ) in
-  let named = moduleCtx(
+  let bare = moduleCtx(
     stmts,
     imported,
     ns,
@@ -269,9 +269,17 @@ let emitted = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
     opts,
     !useRuntime && !opts.preserveInfix
   ) in
+  // The imports read the form of each `switch`, so they need the places too.
+  let named = {
+    ...bare,
+    keys: Array.reduce(
+      (m, (key, kinds)) => Map.set(key, kinds, m),
+      Map.set(arrTempKey, [bare->tempName("$arr")], bare.keys),
+      opts.places
+    )
+  } in
   let ctx1 = {
     ...named,
-    keys: Map.set(arrTempKey, [named->tempName("$arr")], named.keys),
     helperDefs: useRuntime && !opts.preserveInfix ? jsDefs : #{}
   }->withRawTwins(named.localBinders, stmts, 0) in
   let publicRefs = ctx1->sourceRefs(stmts) in

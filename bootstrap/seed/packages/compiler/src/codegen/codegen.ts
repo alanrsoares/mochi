@@ -415,7 +415,7 @@ const emitted = (
     { ns: ns, prim: opts.primOperand, bool: opts.boolOperand },
     lowerStmtVectors(stmts0),
   );
-  const named: GCtx = moduleCtx(
+  const bare: GCtx = moduleCtx(
     stmts,
     imported,
     ns,
@@ -424,10 +424,19 @@ const emitted = (
     opts,
     !useRuntime && !opts.preserveInfix,
   );
+  const named: GCtx = {
+    ...bare,
+    keys: reduce(
+      _curry(2, (m: Map<string, string[]>, [key, kinds]: [string, string[]]) =>
+        _Map_set(key, kinds, m),
+      ),
+      _Map_set(arrTempKey, [tempName(bare, "$arr")], bare.keys),
+      opts.places,
+    ),
+  };
   const ctx1: GCtx = withRawTwins(
     {
       ...named,
-      keys: _Map_set(arrTempKey, [tempName(named, "$arr")], named.keys),
       helperDefs: useRuntime && !opts.preserveInfix ? jsDefs : new Map<string, string>(),
     },
     named.localBinders,

@@ -670,12 +670,10 @@ let genArms = (ctx: Gen.GCtx, arms, i, root, base, leave: Ast.MatchArm -> string
       | None => tail
     } in
     let body = "{ ${bind}${run} }" in
-    let catches = isCatchAll(a.pattern) in
-      catches && Option.isNone(a.guard)
+      isCatchAll(a.pattern) && Option.isNone(a.guard)
         ? bind == "" && !declares(a.body) ? tail : body
-        : let test = catches
-          ? ""
-          : "if (${Str.join(" && ", ctx.keys->patConds(a.pattern, root))}) " in
+        : let conds = ctx.keys->patConds(a.pattern, root) in
+        let test = conds == [] ? "" : "if (${Str.join(" && ", conds)}) " in
           "${test}${body} ${ctx->genArms(arms, i + 1, root, base, leave, end)}"
 }
 

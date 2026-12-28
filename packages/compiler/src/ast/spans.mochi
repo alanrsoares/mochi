@@ -89,3 +89,7 @@ export let spanKey = (sp: { start: number, end: number }) =>
 /// span that holds `sp` holds it.
 export let synSpan = (sp: Ast.Span, k) =>
   { start: sp.start, end: sp.start - 1 - k }
+
+/// The span under which inference keeps the type of the place that a pattern reads. The
+/// pattern itself has the type of what it matches. No source node has this span.
+export let placeSpan = (sp: Ast.Span) => { start: sp.start, end: -1 - sp.end }

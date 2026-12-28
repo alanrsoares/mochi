@@ -17,7 +17,13 @@ import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { foldsNative } from "./loops.mochi"
-import { allOf, patSlot, someOf, splitOrArms } from "./pattern.mochi"
+import {
+  allOf,
+  patSlot,
+  readsUnion,
+  someOf,
+  splitOrArms
+} from "./pattern.mochi"
 import { hook1 } from "./gen-ctx.mochi"
 
 /// A 0-field ctor reference (`None`), per this program's ctor-key table.
@@ -743,8 +749,13 @@ let builtinPayload = (pattern, ctor, arity) => switch pattern {
   | _ => None
 }
 
+// A union has no one `Option<A>` or `Result<A, E>` that the helper can take in TypeScript.
 let builtinPair = (ctx: Gen.GCtx, left, right, helper, leftCtor, rightCtor, leftArity) =>
-  Option.isSome(
+  ctx.keys->readsUnion(
+    left.pattern
+  ) || ctx.keys->readsUnion(
+    right.pattern
+  ) || Option.isSome(
     left.guard
   ) || Option.isSome(
     right.guard
@@ -862,7 +873,10 @@ export let tailForm = (ctx: Gen.GCtx, scrutinee, arms) =>
     | Ast.EField(_, _, opt, _) => opt
     | _ => false
   } in
-    !optional && functionMatchArms(arms, Set.fromArray([]))
+    !optional && !someOf(
+      a => ctx.keys->readsUnion(a.pattern),
+      arms
+    ) && functionMatchArms(arms, Set.fromArray([]))
       ? Some(TfSwitch(arms))
       : switch ctx->matchForm(scrutinee, arms) {
         | MfFused(fused) => Some(TfOptional(fused))

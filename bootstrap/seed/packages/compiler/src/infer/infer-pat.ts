@@ -16,12 +16,13 @@ import {
   _Array_get,
   _Array_head,
   _Array_prepend,
+  _Array_range,
   _Map_get,
   _Map_getOr,
   _Map_keys,
   _Map_set,
-  _Option_flatMap,
   _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
@@ -35,7 +36,7 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patSpan } from "../ast/spans";
+import { patSpan, placeSpan } from "../ast/spans";
 import * as Env from "./infer-ctx";
 import { fitsPatternAt, unifyAt } from "./infer-ctx";
 import { typeErr } from "./infer-err";
@@ -60,6 +61,7 @@ import {
   TyOneOf,
   TyRecord,
   TyVar,
+  tUnion,
   zonk,
 } from "./types";
 import * as Types from "./types";
@@ -88,27 +90,58 @@ const wantShapes = (want: Option<Ty>, st: St): Ty[] => {
     }
   }
 };
-const onlyOne: <A>(found: A[]) => Option<A> = <A>(found: A[]) =>
-  length(found) === 1 ? _Array_head(found) : None;
-const wantArgs = (name: string, want: Option<Ty>, st: St): Ty[] =>
-  _Option_unwrapOr(
-    [] as Ty[],
-    onlyOne(
-      _Array_flatMap(
-        (t: Ty) => {
-          const $match = t;
-          if ($match._tag === "TyCon") {
-            const { name: con, args } = $match;
-            if (con === name) {
-              return [args];
-            }
-          }
-          return [] as Ty[][];
-        },
-        wantShapes(want, st),
-      ),
-    ),
+const joined: (found: Ty[]) => Option<Ty> = (found: Ty[]) => {
+  const $match = found;
+  if ($match.length === 0) {
+    return None as Option<Ty>;
+  }
+  if ($match.length === 1) {
+    const [only] = $match;
+    return Some(only) as Option<Ty>;
+  }
+  return Some(tUnion(found)) as Option<Ty>;
+};
+const memberArgs = (name: string, arity: number, want: Option<Ty>, st: St): Ty[][] =>
+  _Array_flatMap(
+    (t: Ty) => {
+      const $match = t;
+      if ($match._tag === "TyCon") {
+        const { name: con, args } = $match;
+        if (con === name && length(args) === arity) {
+          return [args];
+        }
+      }
+      return [] as Ty[][];
+    },
+    wantShapes(want, st),
   );
+const wantArgs = (name: string, arity: number, want: Option<Ty>, st: St): Ty[] => {
+  const found: Ty[][] = memberArgs(name, arity, want, st);
+  return eq(found, [] as Ty[][])
+    ? ([] as Ty[])
+    : _Array_flatMap(
+        (i: number) =>
+          _Option_mapOr(
+            [] as Ty[],
+            (t: Ty) => [t],
+            joined(
+              _Array_flatMap(
+                (args: Ty[]) => _Option_mapOr([] as Ty[], (t: Ty) => [t], _Array_get(i, args)),
+                found,
+              ),
+            ),
+          ),
+        _Array_range(0, arity),
+      );
+};
+const onlyArgs = (name: string, arity: number, want: Option<Ty>, st: St): Ty[] => {
+  const $match = memberArgs(name, arity, want, st);
+  if ($match.length === 1) {
+    const [args] = $match;
+    return args;
+  }
+  return [] as Ty[];
+};
 const rowField = (label: string, row: Row, st: St): Option<Ty> => {
   while (true) {
     {
@@ -132,7 +165,7 @@ const rowField = (label: string, row: Row, st: St): Option<Ty> => {
   }
 };
 const wantField = (label: string, want: Option<Ty>, st: St): Option<Ty> =>
-  onlyOne(
+  joined(
     _Array_flatMap(
       (t: Ty) => {
         const $match = t;
@@ -249,7 +282,7 @@ const ctorInPlace = (ctx: Ctx, curT: Ty, want: Option<Ty>, st: St, sp: SpanAt): 
       Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
       Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
     ];
-    const given: Ty[] = wantArgs(name, want, st);
+    const given: Ty[] = onlyArgs(name, length(args), want, st);
     const isLone: boolean = ((_v) =>
       _v[0]._tag === "TyVar" && _v[1]._tag === "TyCon" ? true : false)(
       _tuple(resolve(from, st), resolve(to, st)),
@@ -282,7 +315,7 @@ const wantOfArg = (curT: Ty, want: Option<Ty>, st: St): Option<Ty> => {
     switch ($match$._tag) {
       case "TyVar": {
         const { id } = $match$;
-        return argOf(id, args, wantArgs(name, want, st), st);
+        return argOf(id, args, wantArgs(name, length(args), want, st), st);
       }
       default: {
         const place = $match$;
@@ -344,7 +377,11 @@ const inferPatCtorArgs = (
     switch ($match$._tag) {
       case "TyFn": {
         const { from: fromT, to: toT } = $match$;
-        const part: Option<Ty> = _Option_flatMap((_: Ty) => wantOfArg(curT, want, st), want);
+        const part: Option<Ty> = _Option_match(
+          want,
+          () => (isLoose(zonk(fromT, st)) ? (Some(fromT) as Option<Ty>) : (None as Option<Ty>)),
+          () => wantOfArg(curT, want, st),
+        );
         return _Result_flatMap(
           ([subT, subBindings, st1]) =>
             _Result_flatMap(
@@ -412,11 +449,12 @@ const inferPatTuple = (
   _Result_flatMap(
     ([elemTs, bindings, st1]) =>
       Ok(_tuple(tTuple(elemTs), bindings, st1)) as Result<[Ty, Map<string, Ty>, St], IErr>,
-    inferPatTupleFrom(ctx, elems, wantArgs("tuple", want, st), st),
+    inferPatTupleFrom(ctx, elems, wantArgs("tuple", length(elems), want, st), st),
   );
 const inferSeqPatElems = (
   ctx: Ctx,
   elem: Ty,
+  place: Ty,
   elems: Pattern[],
   st: St,
 ): Result<[Map<string, Ty>, St], IErr> => {
@@ -436,11 +474,11 @@ const inferSeqPatElems = (
                   [Map<string, Ty>, St],
                   IErr
                 >,
-              inferSeqPatElems(ctx, elem, rest, st2),
+              inferSeqPatElems(ctx, elem, place, rest, st2),
             ),
           inPlaceAt(ctx, elem, subT, st1, patSpan(ep)),
         ),
-      inferPat$(ctx, ep, Some(elem) as Option<Ty>, st),
+      inferPat$(ctx, ep, Some(place) as Option<Ty>, st),
     );
   }
   throw new Error("non-exhaustive match");
@@ -456,9 +494,10 @@ const inferSeqPat = (
   const [elem, st1] = _Option_mapOr(
     freshVar(st),
     (given: Ty) => _tuple(given, st),
-    _Array_head(wantArgs(con, want, st)),
+    _Array_head(onlyArgs(con, 1, want, st)),
   );
   const seqT: Ty = tCon(con, [elem]);
+  const place: Ty = _Option_unwrapOr(elem, _Array_head(wantArgs(con, 1, want, st)));
   return _Result_flatMap(
     ([bindings, st2]) => {
       const $match = restPat;
@@ -486,8 +525,48 @@ const inferSeqPat = (
         }
       }
     },
-    inferSeqPatElems(ctx, elem, elems, st1),
+    inferSeqPatElems(ctx, elem, place, elems, st1),
   );
+};
+const recordPlace = (p: Pattern, want: Option<Ty>, st: St): St => {
+  const $match = want;
+  switch ($match._tag) {
+    case "None": {
+      return st;
+    }
+    case "Some": {
+      const { value: place } = $match;
+      const $match$ = p;
+      switch ($match$._tag) {
+        case "PCtor": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PRecord": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PTuple": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PArr": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        case "PUnit": {
+          const { span: sp } = $match$;
+          return recordAt(placeSpan(sp), place, st);
+        }
+        default: {
+          return st;
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const inferPat$ = (
   ctx: Ctx,
@@ -505,7 +584,7 @@ const inferPat$ = (
             _v._tag === "PBind"
               ? (({ name, span: sp }) =>
                   recordBinder(sp, t, "parameter", name, None as Option<string>, st1))(_v)
-              : recordAt(patSpan(p), t, st1))(p),
+              : recordAt(patSpan(p), t, recordPlace(p, want, st1)))(p),
         ),
       ) as Result<[Ty, Map<string, Ty>, St], IErr>,
     inferPatRaw(ctx, p, want, st),

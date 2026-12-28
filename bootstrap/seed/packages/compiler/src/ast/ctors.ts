@@ -21,6 +21,7 @@ import {
   _Result_flatMap,
   _Result_map,
   _Str_split,
+  _Str_startsWith,
   _curry,
   _tuple,
   filter,
@@ -472,6 +473,8 @@ const exportedRegLoop = (stmts: Stmt[], i0: number, reg0: Registry): Registry =>
 export const exportedRegistry: (stmts: Stmt[]) => Registry = (stmts: Stmt[]) =>
   exportedRegLoop(stmts, 0, emptyRegistry);
 export const tagEntryOf: (name: string) => string = (name: string) => `@tag:${name}`;
+export const isTagEntry: (key: string) => boolean = (key: string) =>
+  _Str_startsWith(tagEntryOf(""), key);
 const withTag = (
   m: Map<string, string[]>,
   name: string,
