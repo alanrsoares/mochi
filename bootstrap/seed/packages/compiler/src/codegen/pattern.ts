@@ -42,6 +42,7 @@ import {
 import * as Ast from "../ast/ast";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, isTagEntry, tagOf } from "../ast/ctors";
+import { patBinds } from "../ast/names";
 import { patSpan, spanKey } from "../ast/spans";
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
@@ -824,7 +825,9 @@ const fieldRefine = (
           return Some("boolean") as Option<string>;
         }
         default: {
-          return fieldRefine(ctorKeys, pat, fieldBase);
+          return readsUnion$(ctorKeys, pat) || length(patBinds(pat)) > 0
+            ? fieldRefine(ctorKeys, pat, fieldBase)
+            : (None as Option<string>);
         }
       }
     }

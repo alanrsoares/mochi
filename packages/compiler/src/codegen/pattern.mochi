@@ -5,6 +5,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { ctorKeyOf, isTagEntry, tagOf } from "../ast/ctors.mochi"
+import { patBinds } from "../ast/names.mochi"
 import { patSpan, spanKey } from "../ast/spans.mochi"
 
 let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
@@ -399,7 +400,10 @@ let fieldRefine = (ctorKeys: Map<string, [string]>, p, fieldBase) => switch p {
   | Ast.PAs(pat, _, _, _) => switch pat {
       | Ast.PLit(_, _, _) => Some("number")
       | Ast.PBool(_, _) => Some("boolean")
-      | _ => ctorKeys->fieldRefine(pat, fieldBase)
+      // The alias keeps its declared type, if no other name needs the narrow one.
+      | _ => ctorKeys->readsUnion(pat) || Array.length(patBinds(pat)) > 0
+          ? ctorKeys->fieldRefine(pat, fieldBase)
+          : None
     }
   | _ => None
 }

@@ -170,6 +170,8 @@ export let tuple = (x: string | (number, number)) => switch x { | (1, b) => b | 
 export let nested = (x: Option<V | number>) => switch x { | Some(C(n)) => n | Some(0) => 7 | _ => 9 }
 export let named = (x: Option<number | string>) => switch x { | Some(1 as a) => a + 1 | _ => 0 }
 export let variant = (x: Option<V>) => switch x { | Some(C(n) as v) => (n, v) | _ => (0, D) }
+export let alias = (x: Option<Option<number>>) => switch x { | Some(Some(_) as o) => (switch o { | Some(n) => n | None => 0 }) | _ => 5 }
+export let same = (x: Option<[V]>) => switch x { | Some([D as h, ..._]) => h == C(1) ? 1 : 2 | _ => 3 }
 export let looped = (xs: [V | ()]) => xs |> Array.reduce((acc, x) => switch x { | C(n) => acc + n | _ => acc }, 0)
 export let field = (x: { v: V } | string) => switch x { | { v: C(n) } => n | _ => 9 }
 export let fields = (x: { v: V, k: number } | { k: number }) => switch x { | { v: C(n), k } => n + k | _ => 9 }

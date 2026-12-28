@@ -42,7 +42,8 @@ that does not have it.
 
 ## Consequences
 
-- A pattern on a value that is not a union prints as before.
+- The JavaScript of a pattern on a value that is not a union prints as before. In TypeScript, the names
+  below a nested alias, as in `Some(C(n) as v)`, now have the type of the constructor.
 - An array of two numbers and a tuple of two numbers are the same value on JavaScript. A pattern
   cannot tell them apart.
 - A host object with a label of a record beside it matches the pattern of that record.
