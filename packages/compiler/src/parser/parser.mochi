@@ -115,7 +115,7 @@ let stmtsLoop = (toks, pos0, tmp0, acc0, diags0, hooks) =>
                     Array.append(r.node, acc),
                     Array.append(
                       {
-                        message: "unexpected token ${tokName(failedAt.tok)}",
+                        message: "unexpected ${tokName(failedAt.tok)}",
                         start: failedAt.start,
                         end: failedAt.end
                       },

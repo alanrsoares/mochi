@@ -4232,15 +4232,68 @@ export let sets = (seed: number, n: number, d: number) =>
 });
 
 // JS compares a listener by identity, so each use of a name must give the same function.
+test("a host gets a function of JavaScript as it is (ADR 0305)", () => {
+  const mod = wasmModule(
+    bytesOf(`type Node = { n: number }
+extern build : (number -> Node) -> Node = "app:host" "build"
+export let out = (f: number -> Node) => build(f).n`),
+  );
+  const seen: unknown[] = [];
+  const build = (F: AnyFn): unknown => {
+    seen.push(F);
+    return Reflect.construct(F, [4]);
+  };
+  const imports = wasmImports(mod, { "app:host": { build } as WebAssembly.ModuleImports });
+  const out = new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
+  class Four {
+    constructor(readonly n: number) {}
+  }
+  expect(out(Four as unknown as AnyFn)).toBe(4);
+  expect(seen).toEqual([Four]);
+});
+
+test("a callback that the host gives back takes its arguments in steps (ADR 0305)", () => {
+  const src = `type Adder = (number -> number)
+extern keep : (number -> Adder) -> [number -> Adder] = "app:host" "keep"
+let add0 = (a: number, b: number) => a + b
+let add = (a: number, b: number) => a * 2 + b
+let block = (a: number) => { let t = a * 2; (b: number) => t + b }
+export let out = (k: number) => (keep(add) ++ keep(block)) |> map(f => f(5)(k)) |> Array.reduce(add0, 0)`;
+  const keep = (f: AnyFn): AnyFn[] => [f];
+  const imports = wasmImports(wasmModule(bytesOf(src)), { "app:host": { keep } });
+  const wasm = new WebAssembly.Instance(wasmModule(bytesOf(src)), imports).exports.out as AnyFn;
+  const onJs = compileAndEval(src.replace("export let", "let"), "out", { $keep: keep }) as AnyFn;
+  expect([wasm(1), onJs(1)]).toEqual([22, 22]);
+});
+
+test("a host of a second module gives a wasm function one argument (ADR 0305)", () => {
+  const load = (src: string, host: WebAssembly.ModuleImports = {}): AnyFn => {
+    const mod = wasmModule(bytesOf(src));
+    const imports = wasmImports(mod, { "app:host": host });
+    return new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
+  };
+  const adder = load(
+    "export let out = (k: number) => { let j = k; (a: number) => { let t = a * 2; (b: number) => t + b + j } }",
+  )(0);
+  const each = (f: AnyFn): unknown => ([5].map(f as never)[0] as unknown as AnyFn)(1);
+  const user = `type Adder = (number -> number)
+extern each : (number -> Adder) -> number = "app:host" "each"
+export let out = (f: number -> Adder) => each(f)`;
+  expect(load(user, { each } as unknown as WebAssembly.ModuleImports)(adder)).toBe(11);
+  const onJs = compileAndEval(user.replace("export let", "let"), "out", { $each: each }) as AnyFn;
+  expect(onJs(adder)).toBe(11);
+});
+
 test("a host calls a callback with all its arguments (ADR 0305)", () => {
   const src = `extern reg : (string -> number -> ()) -> () = "app:host" "reg"
 extern cur : (string -> number -> ()) -> () = curried "app:host" "cur"
 extern sum : (number -> number -> number -> number) -> number = "app:host" "sum"
+extern later : (number -> () -> number) -> number = "app:host" "later"
 extern note : string -> () = "app:host" "note"
 let named = (s: string, n: number) => note(s)
 export let out = (k: number) => {
   reg((s, n) => note(s)); reg(named); reg(named);
-  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k)
+  cur((s, n) => note("\${s} \${show(n)}")); sum((a, b, c) => a * 100 + b * 10 + c + k) + later(a => let n = a * 2 in () => n)
 }`;
   const run = (start: (host: Record<string, AnyFn>) => AnyFn): unknown => {
     const log: unknown[] = [];
@@ -4255,22 +4308,25 @@ export let out = (k: number) => {
       },
       cur: (f: AnyFn) => (f("c") as AnyFn)(9),
       sum: (f: AnyFn) => f(1, 2, 3, 4),
+      // The result gets no argument, so the second one must not go there.
+      later: (f: AnyFn) => (f(5, 6) as AnyFn)(),
       note: (s: unknown) => log.push(s),
     } as unknown as Record<string, AnyFn>);
     return [out(1000), log, seen.size];
   };
   const heard = [2, "one", "two", "three"];
   // The two calls with `named` give the host one function.
-  const want = [1123, [...heard, ...heard, ...heard, "c 9"], 2];
+  const want = [1133, [...heard, ...heard, ...heard, "c 9"], 2];
   const mod = wasmModule(bytesOf(src));
   const onWasm = run((host) => {
     const imports = wasmImports(mod, { "app:host": host as WebAssembly.ModuleImports });
     return new WebAssembly.Instance(mod, imports).exports.out as AnyFn;
   });
   const onJs = run(
-    ({ reg, cur, sum, note }) =>
+    ({ reg, cur, sum, later, note }) =>
       compileAndEval(src.replace("export let", "let"), "out", {
         $reg: reg,
+        $later: later,
         cur,
         $sum: sum,
         note,

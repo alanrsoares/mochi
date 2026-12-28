@@ -30,7 +30,14 @@ import {
   withLets
 } from "./infer-ctx.mochi"
 import * as Errors from "./infer-err.mochi"
-import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err.mochi"
+import {
+  noErrs,
+  typeErr,
+  typeErrClosest,
+  typeErrHelp,
+  typeErrSuggest,
+  withoutEdits
+} from "./infer-err.mochi"
 import {
   arrowChain,
   bindLabels,
@@ -1313,6 +1320,17 @@ export let lookupField = (row, name) => switch row {
   | _ => None
 }
 
+let fieldNames = row => switch row {
+  | RowExtend(label, _, _, rest) => [label, ...fieldNames(rest)]
+  | _ => []
+}
+
+/// The field of a pattern has no target before it. It is also the name that the code
+/// below uses, so an edit of the field alone is no fix.
+let missingFieldErr = (name, sp: Ast.Span, names) =>
+  let err = typeErrClosest("record missing field '${name}'", sp, name, names) in
+    sp.end - sp.start == Str.length(name) ? withoutEdits(err) : err
+
 let rowEndsEmpty = row => switch row {
   | RowEmpty => true
   | RowExtend(_, _, _, rest) => rowEndsEmpty(rest)
@@ -1330,7 +1348,7 @@ let inferFieldAccess = (ctx: Env.Ctx, field, target, name, sp, st: Types.St) =>
           | None => switch vectorFields(zonked) |> Option.flatMap(fields => swizzleTy(fields, name)) {
               | Some(t) => Ok((t, mark(field, "swizzle", st1)))
               | None => rowEndsEmpty(row)
-                  ? Err(typeErr("record missing field '${name}'", sp))
+                  ? Err(missingFieldErr(name, sp, fieldNames(row)))
                   : ctx->inferDuckField(targetT, name, sp, st1)
             }
         }
@@ -1351,8 +1369,26 @@ let inferDuckField = (ctx: Env.Ctx, targetT, name, sp, st: Types.St) =>
 let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.get(name, Map.getOr(#{}, tname, ctx.ns)) {
   | Some(sc) when isShader(name, sc) => Err(shaderNameErr(name, sp))
   | Some(sc) => let (t, st1) = instantiate(sc, st) in Ok((t, st1))
-  | None => Err(typeErr("'${tname}' has no member '${name}'", sp))
+  | None => Err(
+      typeErrClosest(
+        "'${tname}' has no member '${name}'",
+        sp,
+        name,
+        Map.keys(Map.getOr(#{}, tname, ctx.ns))
+      )
+    )
 }
+
+/// The namespaces with the member `field` that `name` can be a misspelling of.
+let nearNamespaces = (ctx: Env.Ctx, name, field) =>
+  ctx.open || Map.has(name, ctx.env)
+    ? []
+    : Map.keys(ctx.ns)
+      |> Array.filter(ns =>
+        Map.has(
+          field,
+          Map.getOr(#{}, ns, ctx.ns)
+        ) && Option.isSome(closestName(name, [ns])))
 
 let isStringLit = t => switch t {
   | TySingleton("string", _) => true
@@ -1818,9 +1854,22 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
           : ctx->inferUpdate(base, fields, sp, st)
     }
   | Ast.EField(target, name, _, sp) => switch target {
-      | Ast.ERef(tname, _) => Map.has(tname, ctx.ns) && !Map.has(tname, ctx.env)
+      | Ast.ERef(tname, tsp) => Map.has(
+          tname,
+          ctx.ns
+        ) && !Map.has(tname, ctx.env)
           ? ctx->inferNsField(tname, name, sp, st)
-          : ctx->inferFieldAccess(e, target, name, sp, st)
+          : switch ctx->nearNamespaces(tname, name) {
+            | [] => ctx->inferFieldAccess(e, target, name, sp, st)
+            | near => Err(
+                typeErrClosest(
+                  "unbound variable '${tname}'",
+                  tsp,
+                  tname,
+                  Map.keys(ctx.env) ++ near
+                )
+              )
+          }
       | _ => ctx->inferFieldAccess(e, target, name, sp, st)
     }
   | Ast.ETuple(elements, _) => let? (elems, st1) = ctx->inferTupleElems(

@@ -62,7 +62,11 @@ export type _Curry<A extends unknown[], R> = [A] extends [[]]
       ) => [_CurryDrop<A, T>] extends [[]] ? R : _Curry<_CurryDrop<A, T>, R>;
 
 export const _list = <T>(g: () => Iterator<T>): Iterable<T> => ({ [Symbol.iterator]: g });
-export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[]) => any) => {
+export const _curry: {
+  // The type of a function with one parameter stays, so `tsc` types a lambda inside it.
+  <F extends (a: any) => any>(n: 1, f: F): F;
+  (n: number, f: (...args: any[]) => any): (...args: any[]) => any;
+} = (n: number, f: (...args: any[]) => any): any => {
   // `f` applied to `a`, spelled out for the common arities: a spread call is
   // several times slower.
   const apply = (a: any[]): any => {
@@ -83,7 +87,8 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
         return f(...a);
     }
   };
-  function c(...a: any[]): any {
+  // An arrow, as each function that `_curry` gives: `_host` knows them by this.
+  const c = (...a: any[]): any => {
     if (a.length === n) return apply(a);
     // A call with no argument passes the unit argument (ADR 0200), here and to a
     // partial below: it is never a partial.
@@ -93,7 +98,7 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
     return a
       .slice(n)
       .reduce((g: any, x: any) => (typeof g === "function" ? g(x) : g), apply(a.slice(0, n)));
-  }
+  };
   // Arity 1 wraps a function whose result is a function (ADR 0200).
   if (n === 1) return (...a: any[]): any => (a.length <= 1 ? f(a[0]) : c(...a));
   // Saturated calls and one-short partials are the common cases for the two
@@ -118,22 +123,39 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
     };
   return c;
 };
+/** What `_host` made for a function that takes no new property. */
+export const _hosts = new WeakMap<object, Record<string, unknown>>();
 /**
  * `f` as the function of `n` arguments that a JS host calls: an argument that the host
  * leaves out is `undefined`, and one too many is dropped (ADR 0305). The same `f` gives
- * the same function, which `removeEventListener` needs.
+ * the same function, which `removeEventListener` needs. For `n` = 1,
+ * the host gets a class, a `function`, an object or a function with properties as it is,
+ * because it can be a component. Only an arrow that `_curry` made reads the number of its
+ * arguments.
  */
 export const _host = (n: number, f: any): any => {
-  if (f.length === n) return f;
+  if (typeof f !== "function") return f;
   const key = `_host${n}`;
-  f[key] ??=
+  // A function of a wasm module has this for `n` = 1, though its length is 1.
+  if (f[key]) return f[key];
+  if (f.length === n) return f;
+  const made = _hosts.get(f)?.[key];
+  if (made) return made;
+  if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\d+)$/.test(String(k))))
+    return f;
+  const g =
     n === 2
       ? (x: any, y: any) => f(x, y)
       : (...a: any[]) => {
           while (a.length < n) a.push(undefined);
           return f(...a.slice(0, n));
         };
-  return f[key];
+  // The host reads a property that `f` gets later through the prototype.
+  if (n === 1) Object.setPrototypeOf(g, f);
+  // `Object.assign` copies a property that it can list to another function.
+  if (Object.isExtensible(f)) Object.defineProperty(f, key, { value: g });
+  else _hosts.set(f, { ..._hosts.get(f), [key]: g });
+  return g;
 };
 export const _tuple = <T extends unknown[]>(...xs: T): T => xs;
 export const _recur = <A extends unknown[]>(...args: A): { _tag: "recur"; args: A } => ({

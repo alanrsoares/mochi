@@ -205,6 +205,14 @@ let go = (_, n, _) => n > 3 ? n : go(0, n + 1, "x")
 export let out = go(0, 0, "")
 let shown = (~size = 1, ~name?) => switch name { | Some(n) => n ++ show(size + 1) | None => "" }
 export let text = shown(~name = "a")`,
+  // The lambda in an argument gives a function, and only the call knows the type of `y`.
+  functionResults: `
+let made = [1] |> map(x => x > 0 ? y => x : y => 0)
+export let numbers : [number] = made |> map(g => g("q"))
+export let named = [1] |> map(x => { let k = x; y => k })
+export let nested = [1] |> map(x => Array.map(y => (x, y)))
+let app = (f: a -> b, x: a) => f(x)
+export let whole : number = app(x => { let k = x; y => k }, 1)("s")`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"
@@ -233,6 +241,16 @@ type Light = | Off | On(level: number)
 export let isNone = (x: Option<number> | ()) => x == None
 export let isOff = (x: Light | string) => x == Off
 export let isLit = (x: Light | ()) => Off != x`,
+  // A lambda whose result is a function: `tsc` does not see the type that the call expects.
+  literalInResult: `
+type Move = { kind: "up" | "down" }
+let ap = (f, x) => f(x)
+let use = (xs: [number -> Move]) => length(xs)
+export let block : [number -> Move] = [1] |> map(a => { let k = a; b => { kind: "up" } })
+export let once : number -> Move = ap(a => { let k = a; b => { kind: "up" } }, 1)
+export let used = [1] |> map(a => { let k = a; b => { kind: "up" } }) |> use
+export let either : [number -> Move] = [1] |> map(a => a > 1 ? (b => { kind: "up" }) : (b => { kind: "down" }))
+export let inArray : [number -> ["up" | "down"]] = [1] |> map(a => { let k = a; b => ["up"] })`,
   effectLoop: `
 extern note : number -> () = global "console" "log"
 let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
@@ -807,6 +825,7 @@ export extern find : Canvas -> string -> Option<Canvas> = nullable send "find"
 export extern read : string -> Result<Option<string>, HostError> = try nullable global "read"
 export extern load : Task<string -> number, HostError> = lazy "./host" "load"
 export extern stop : Canvas -> () -> () = send "stop"
+export extern label : Canvas -> number -> string = get "label"
 export extern each<A, B> : (A -> B) -> [A] -> [B] = "./host" "each"
 `,
         { runtimeImport: RUNTIME_IMPORT },

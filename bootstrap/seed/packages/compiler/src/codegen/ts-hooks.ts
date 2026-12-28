@@ -1,5 +1,5 @@
 import type { Ctor, Expr, Name, Stmt, TypeExpr } from "../ast/ast";
-import type { SpanAt, Ty } from "../infer/types";
+import type { Row, SpanAt, Ty } from "../infer/types";
 import type { AliasInfo, Scheme, VarSets } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
 import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./gen-opts";
@@ -59,6 +59,7 @@ import * as Types from "../infer/types";
 import { takeArrows, TyCon, TyFn } from "../infer/types";
 import {
   isTsPrimTy,
+  fnResultAt,
   jsGenOpts,
   primOperandAt,
   unionOperandAt,
@@ -297,6 +298,45 @@ const resultOf = (t: Ty, arity: number): Option<Ty> => {
     }
     default: {
       return None as Option<Ty>;
+    }
+  }
+};
+/**
+ * Does a value of type `t` have a string that `tsc` takes for a `string`, if it does not
+ * see `t`? A function keeps its own annotations.
+ */
+const hasLiteral: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TySingleton": {
+      return true;
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return _Array_some(hasLiteral, members);
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_some(hasLiteral, args);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowHasLiteral(row);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const rowHasLiteral: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return hasLiteral(t) || rowHasLiteral(rest);
+    }
+    default: {
+      return false;
     }
   }
 };
@@ -619,6 +659,7 @@ export const tsGenOpts: <A, B, C>(
       _Option_flatMap((t: Ty) => nameable(t, concrete), _Map_get(spanKey(sp), letParamAt));
     return {
       ...jsGenOpts,
+      fnResult: fnResultAt(typed.types),
       annotateLet: Some(
         _curry(2, (name: string, value: Expr) => {
           if (isInner(name)) {
@@ -690,6 +731,7 @@ export const tsGenOpts: <A, B, C>(
                 generics: g.head,
                 params: paramTypes(g.ty, arity, (t: Ty) => Some(tsOf(t, g.env)) as Option<string>),
                 result: None as Option<string>,
+                hidden: None as Option<string>,
               };
             }
             case "None": {
@@ -701,6 +743,11 @@ export const tsGenOpts: <A, B, C>(
                   (t) => paramTypes(t, arity, (p: Ty) => nameable(p, envAt(key))),
                 ),
                 result: resultAt(key, arity),
+                hidden: _Option_flatMap(
+                  (ret: Ty) =>
+                    hasLiteral(ret) ? nameable(ret, envAt(key)) : (None as Option<string>),
+                  _Option_flatMap((t: Ty) => resultOf(t, arity), _Map_get(key, typeAt)),
+                ),
               };
             }
             default: {

@@ -521,7 +521,7 @@ export type PipeForm =
   /// with a hole.
   | PfCall(Ast.Expr)
   /// `a |> f(x)` as `f(x, a)`: tsc infers the type arguments once, and in JS a
-  /// function of that arity needs no `_curry`.
+  /// function of that arity needs no `_curry`. Not `a |> f()`: that is `f()(a)`.
   | PfFlat(Ast.Expr, [Ast.Expr])
   /// `a |> f` as `f(a)`.
   | PfApply
@@ -539,7 +539,7 @@ export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
       | Ast.ECall(fn, args, origin, _) => let all = Array.append(left, args) in
           Option.isSome(ctx->nativeForm(fn, all))
             ? PfCall(Ast.ECall(fn, all, origin, sp))
-            : ctx.flattenPipe || (origin == None && (Option.isSome(
+            : args != [] && ctx.flattenPipe || (origin == None && (Option.isSome(
               ctx->twinName(fn, Array.length(all))
             ) || ctx->isBareCallee(fn)))
             ? PfFlat(fn, all)

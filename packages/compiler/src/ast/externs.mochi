@@ -3,6 +3,7 @@
 // the module field as `mochi:<word>:<target>`. Only this module knows that text.
 
 import * as Ast from "./ast.mochi"
+import { primTypeNames } from "./ctors.mochi"
 
 let words = [
   "global",
@@ -90,11 +91,36 @@ let callArity = te => switch te {
   | _ => 0
 }
 
+/// Types with arguments that are never a function. A `Task` is one in JavaScript.
+let dataTypes = ["Array", "List", "Set", "Map", "Dict", "Option", "Result"]
+
+/// Can a value of this type be a function? A type variable or the name of a type can
+/// stand for one.
+let maybeFunction = te => switch te {
+  | Ast.TyArrow(_, _, _) => true
+  | Ast.TyName(name, _) => !Array.contains(name, primTypeNames)
+  | Ast.TyApp(name, _, _) => !Array.contains(name, dataTypes)
+  | Ast.TyQual(_, _, _, _, _) => true
+  | Ast.TyUnion(members, _) => Array.some(maybeFunction, members)
+  | _ => false
+}
+
+/// Can the result of a callback with one parameter be a function?
+let givesFunction = te => switch te {
+  | Ast.TyArrow(_, to, _) => maybeFunction(to)
+  | _ => false
+}
+
 /// The arguments that a host gives to each callback of a signature, for the first `n`
-/// parameters: 2 or more for a callback that Mochi would curry, else 0 (ADR 0305).
+/// parameters: 0 for a callback that is a plain function already (ADR 0305). A
+/// function that returns a function passes the arguments that are left to its result
+/// (ADR 0200), and a host can give too many.
 export let callbackArities = (te, n) => switch te {
   | Ast.TyArrow(from, to, _) when n > 0 => let given = callArity(from) in
-      [given >= 2 ? given : 0, ...callbackArities(to, n - 1)]
+      [
+        given >= 2 || givesFunction(from) ? given : 0,
+        ...callbackArities(to, n - 1)
+      ]
   | _ => []
 }
 

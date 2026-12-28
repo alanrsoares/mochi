@@ -274,6 +274,9 @@ export const wasmImports = (
         const f: AnyFn = (x, ...rest) =>
           rest.reduce((g, y) => (cloOf.has(g as AnyFn) ? (g as AnyFn)(y) : g), code(clo, x));
         linkClosure(clo, f);
+        // `f` gives each argument after the first one to its result, and a host can give
+        // too many. `_host` reads this, also in another module.
+        Object.defineProperty(f, "_host1", { value: (y: unknown) => f(y) });
         return f;
       },
       closureOf: (f: AnyFn) => cloOf.get(f) ?? null,
@@ -283,7 +286,13 @@ export const wasmImports = (
         (f: AnyFn, x: unknown): AnyFn =>
         (...rest) =>
           f(x, ...rest),
-      hostFn: (f: AnyFn, n: number): AnyFn => _host(n, f),
+      hostFn: (f: AnyFn, n: number): AnyFn => {
+        const clo = cloOf.get(f);
+        const made = _host(n, f);
+        // The host can give `made` back, and wasm then calls the closure itself.
+        if (n === 1 && clo) cloOf.set(made, clo);
+        return made;
+      },
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.

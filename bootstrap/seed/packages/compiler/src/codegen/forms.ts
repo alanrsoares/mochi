@@ -1102,7 +1102,7 @@ const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt
         const all: Expr[] = _Array_append(left, args);
         return _Option_isSome(nativeForm(ctx, fn, all))
           ? PfCall(Ast.ECall(fn, all, origin, sp))
-          : ctx.flattenPipe ||
+          : (!eq(args, [] as Expr[]) && ctx.flattenPipe) ||
               (origin._tag === "None" &&
                 (_Option_isSome(twinName$(ctx, fn, length(all))) || isBareCallee(ctx, fn)))
             ? PfFlat(fn, all)
