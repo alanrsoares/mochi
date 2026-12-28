@@ -1470,11 +1470,12 @@ export const preludeJsDefs = new Map([
   ["_list", "const _list = (g) => ({ [Symbol.iterator]: g });"],
   [
     "_curry",
-    'const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length === 0)\n      return c(undefined);\n    if (a.length < n)\n      return (...b) => c(...a, ...b.length === 0 ? [undefined] : b);\n    return a.slice(n).reduce((g, x) => typeof g === "function" ? g(x) : g, apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length < 2 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length < 2 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};',
+    'const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  const c = (...a) => {\n    if (a.length === n)\n      return apply(a);\n    if (a.length === 0)\n      return c(undefined);\n    if (a.length < n)\n      return (...b) => c(...a, ...b.length === 0 ? [undefined] : b);\n    return a.slice(n).reduce((g, x) => typeof g === "function" ? g(x) : g, apply(a.slice(0, n)));\n  };\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length < 2 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length < 2 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};',
   ],
+  ["_hosts", "const _hosts = new WeakMap;"],
   [
     "_host",
-    "const _host = (n, f) => {\n  if (f.length === n)\n    return f;\n  const key = `_host${n}`;\n  f[key] ??= n === 2 ? (x, y) => f(x, y) : (...a) => {\n    while (a.length < n)\n      a.push(undefined);\n    return f(...a.slice(0, n));\n  };\n  return f[key];\n};",
+    'const _host = (n, f) => {\n  if (typeof f !== "function")\n    return f;\n  const key = `_host${n}`;\n  if (f[key])\n    return f[key];\n  if (f.length === n)\n    return f;\n  const made = _hosts.get(f)?.[key];\n  if (made)\n    return made;\n  if (n === 1 && Reflect.ownKeys(f).some((k) => !/^(name|length|_host\\d+)$/.test(String(k))))\n    return f;\n  const g = n === 2 ? (x, y) => f(x, y) : (...a) => {\n    while (a.length < n)\n      a.push(undefined);\n    return f(...a.slice(0, n));\n  };\n  if (n === 1)\n    Object.setPrototypeOf(g, f);\n  if (Object.isExtensible(f))\n    Object.defineProperty(f, key, { value: g });\n  else\n    _hosts.set(f, { ..._hosts.get(f), [key]: g });\n  return g;\n};',
   ],
   ["_tuple", "const _tuple = (...xs) => xs;"],
   ["_recur", 'const _recur = (...args) => ({\n  _tag: "recur",\n  args\n});'],
@@ -2238,6 +2239,8 @@ export const runtimeDeps = new Map([
   ["_Result_match", ["Error"]],
   ["_Option_match", ["Error"]],
   ["_list", ["Symbol"]],
+  ["_hosts", ["WeakMap"]],
+  ["_host", ["_hosts", "length", "Object", "Reflect", "String"]],
   ["_hostError", ["String"]],
   ["_try", ["_hostError", "Ok", "Err"]],
   ["add", ["_curry", "add$"]],

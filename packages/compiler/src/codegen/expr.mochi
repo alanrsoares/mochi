@@ -130,7 +130,8 @@ let suffixOr = (name, ann) => switch ann {
 let bareParamAnnots : Hooks.ParamAnnots = {
   generics: "",
   params: [],
-  result: None
+  result: None,
+  hidden: None
 }
 
 let paramAnnotsFor = (h, sp, arity) => switch h {
@@ -368,6 +369,25 @@ export let genArrow = (ctx: Gen.GCtx, params, body, sp, ret) =>
       Array.length(cparams)
     )
 
+/// The context for code where `tsc` does not see the type that a call expects. A parameter
+/// that has no name for its type gets `any`, because it is an error without a type (TS7006).
+let withHiddenTypes = (ctx: Gen.GCtx) =>
+  {
+    ...ctx,
+    annotateParams: ctx.annotateParams
+      |> Option.map(hook =>
+        (sp: Ast.Span, n: number) =>
+          let found = hook(sp, n) in
+          let named = i =>
+            Array.get(i, found.params) |> Option.flatMap(t => t) in
+            {
+              ...found,
+              result: Option.orElse(found.hidden, found.result),
+              params: Array.range(0, n)
+                |> map(i => Some(named(i) |> Option.unwrapOr("any")))
+            })
+  }
+
 /// The arguments one call level of a function takes: a nullary function takes
 /// the unit argument.
 let callLevel = arity => arity < 1 ? 1 : arity
@@ -433,7 +453,12 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
       | Some(jsx) => jsx
       | None => ctx->genCall(e, fn, args, origin)
     }
-  | Ast.ELambda(params, body, sp) => let (arrow, arity) = ctx->genArrow(
+  | Ast.ELambda(params, body, sp) =>
+    // `_curry(1, …)` hides the type that a call expects from the lambdas in the body.
+    let (own, _, _) = collapseLambda(params, body) in
+    let hidden = Array.length(own) <= 1 && ctx->curries(1, sp) in
+    let (arrow, arity) = genArrow(
+      hidden ? withHiddenTypes(ctx) : ctx,
       params,
       body,
       sp,

@@ -148,7 +148,7 @@ testEach("the emitted host in TypeScript", [
   ),
   (
     "extern a : string -> Option<E> = nullable \"./x\" \"b\"",
-    "const a: (a: string) => Option<E> = _curry(1, ($a0: any) => _opt($a($a0)));"
+    "const a: (a: string) => Option<E> = _curry(1 as number, ($a0: any) => _opt($a($a0)));"
   )
 ], ((src, out)) => has(out, ts(src)))
 

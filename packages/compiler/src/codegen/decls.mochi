@@ -111,8 +111,13 @@ let externApplied = n =>
 /// `fn`, a host of `arity`, for a signature with `total` parameters. A host that
 /// returns a function gets the wrapper at arity 1 too, so that a call with more
 /// arguments passes the rest to the result (ADR 0200, 0267).
-let curriedHost = (arity, total, fn) =>
-  arity >= 2 || total > arity ? "_curry(${show(arity)}, ${fn})" : fn
+let curriedHost = (arity, total, fn, h: HostText) =>
+  arity >= 2 || total > arity ? "_curry(${arityText(arity, h)}, ${fn})" : fn
+
+/// `arity` for `_curry`. At 1, `_curry` keeps the type of the host, which can differ from
+/// the type that the extern declares. `as number` takes the other overload.
+let arityText = (arity, h: HostText) =>
+  arity == 1 && h.typed != "" ? "1 as number" : show(arity)
 
 /// `call`, the text that reaches the host, with what the words say about its
 /// result (ADR 0278).
@@ -124,7 +129,7 @@ let wrapped = (words, call) =>
 /// that have all the arguments. If it is `name`, there are no other calls, and the
 /// curried form is not there (ADR 0294).
 let bindCurried = (name, twin, arity, fn, h: HostText) => switch twin {
-  | None => "const ${name}${h.typed} = _curry(${show(arity)}, ${fn});"
+  | None => "const ${name}${h.typed} = _curry(${arityText(arity, h)}, ${fn});"
   | Some(raw) => raw == name
       ? "const ${name} = ${fn};"
       : "const ${raw} = ${fn};\nconst ${name} = _curry(${show(arity)}, ${raw});"
@@ -134,7 +139,7 @@ let bindCurried = (name, twin, arity, fn, h: HostText) => switch twin {
 let bindHost = (name, twin, arity, total, fn, h: HostText) =>
   arity >= 2
     ? bindCurried(name, twin, arity, fn, h)
-    : "const ${name}${h.typed} = ${curriedHost(arity, total, fn)};"
+    : "const ${name}${h.typed} = ${curriedHost(arity, total, fn, h)};"
 
 /// `name` as a host whose result the words change. `callOf` gives the call from the
 /// text of its arguments.
@@ -178,7 +183,7 @@ let lazyHost = (key, imported, typeExpr, h: HostText) =>
   let member = "$m[${jsStringLit(imported)}]" in
   let picked = imported == ""
     ? ""
-    : ".then(($m${h.param}) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member)})" in
+    : ".then(($m${h.param}) => ${curriedHost(hostArity("", loaded), arrowArity(loaded), member, h)})" in
     "_Task_fromPromise(() => ${h.cast("import(${key})")}${picked})"
 
 /// An extern that names a JS convention: an inline function or value. A method
@@ -208,7 +213,7 @@ let genConvention = (name, twin, words, word, target, imported, arity, typeExpr,
             : bindHost(name, twin, arity, total, fn, h)
       | "meta" => "const ${name}${h.typed} = ${wrapped(words, "${h.cast("import.meta")}${metaMember(target)}${imported == "" ? "" : metaMember(imported)}")};"
       | "lazy" => "const ${name}${h.typed} = ${lazyHost(key, imported, typeExpr, h)};"
-      | "get" => "const ${name}${h.typed} = ${curriedHost(1, total, "($receiver${h.param}) => ${wrapped(words, "$receiver[${key}]")}")};"
+      | "get" => "const ${name}${h.typed} = ${curriedHost(1, total, "($receiver${h.param}) => ${wrapped(words, "$receiver[${key}]")}", h)};"
       | "set" => bindCurried(
           name,
           twin,
