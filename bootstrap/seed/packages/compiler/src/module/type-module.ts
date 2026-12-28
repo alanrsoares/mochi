@@ -39,6 +39,7 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_contains,
   _Array_flatMap,
   _Map_get,
   _Map_has,
@@ -230,11 +231,27 @@ const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): 
   }
   throw new Error("non-exhaustive match");
 };
+/**
+ * The hint for an export that is not there. The import already has the names in `taken`.
+ */
+const exportHint = (name: string, dep: Published, taken: string[]): string =>
+  _Option_mapOr(
+    "",
+    (hint: string) => `: did you mean '${hint}'?`,
+    closestName(
+      name,
+      filter(
+        (n: string) => !_Array_contains(n, taken),
+        concat(_Map_keys(dep.values), _Set_toArray(dep.quals.types)),
+      ),
+    ),
+  );
 const importName = (
   name: string,
   span: SpanAt,
   from: string,
   dep: Option<Published>,
+  taken: string[],
   local: Set<string>,
   res: Resolved,
 ): Resolved => {
@@ -255,7 +272,7 @@ const importName = (
       }
       if ($match$._tag === "None") {
         return withError(
-          `'${from}' has no export '${name}'${_Option_mapOr("", (hint: string) => `: did you mean '${hint}'?`, closestName(name, concat(_Map_keys(d.values), _Set_toArray(d.quals.types))))}`,
+          `'${from}' has no export '${name}'${exportHint(name, d, taken)}`,
           span,
           withValue(name, placeholder, res),
         );
@@ -391,9 +408,10 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
         case "SImport": {
           const { names, from } = $match;
           const dep: Option<Published> = publishedBy(scope, loaded.path, from);
+          const taken: string[] = map((n: Name) => n.name, names);
           return reduce(
             _curry(2, (acc: Resolved, n: Name) =>
-              importName(n.name, n.span, from, dep, local, acc),
+              importName(n.name, n.span, from, dep, taken, local, acc),
             ),
             withVariants(dep, res),
             names,

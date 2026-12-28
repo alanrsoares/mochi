@@ -140,9 +140,16 @@ let importCtor = (name, span: Ast.Span, dep: Published, res: Resolved) => switch
   | (Some(info), _) => withCtor(name, info, dep, res)
 }
 
+/// The hint for an export that is not there. The import already has the names in `taken`.
+let exportHint = (name, dep: Published, taken) =>
+  Map.keys(dep.values) ++ Set.toArray(dep.quals.types)
+    |> Array.filter(n => !Array.contains(n, taken))
+    |> closestName(name)
+    |> Option.mapOr("", hint => ": did you mean '${hint}'?")
+
 // A dependency that did not type published nothing. Its own errors say why, so
 // the names taken from it are not missing exports.
-let importName = (name, span: Ast.Span, from, dep: Option<Published>, local: Set<string>, res: Resolved) => switch dep {
+let importName = (name, span: Ast.Span, from, dep: Option<Published>, taken: [string], local: Set<string>, res: Resolved) => switch dep {
   | None => withValue(name, placeholder, res)
   | Some(d) => let isType = Set.has(name, d.quals.types) in
     let typed = withTypes(from, d.quals, res) in
@@ -151,7 +158,7 @@ let importName = (name, span: Ast.Span, from, dep: Option<Published>, local: Set
             ? withError("duplicate type '${name}'", span, typed)
             : typed
         | None => withError(
-            "'${from}' has no export '${name}'${closestName(name, Map.keys(d.values) ++ Set.toArray(d.quals.types)) |> Option.mapOr("", hint => ": did you mean '${hint}'?")}",
+            "'${from}' has no export '${name}'${exportHint(name, d, taken)}",
             span,
             withValue(name, placeholder, res)
           )
@@ -230,9 +237,11 @@ let resolveImports = (scope: Map<string, Published>, loaded: Load.Loaded) =>
               loaded.path,
               from
             ) in
+            let taken = names |> map(n => n.name) in
               names
                 |> Array.reduce(
-                  (acc, n) => importName(n.name, n.span, from, dep, local, acc),
+                  (acc, n) =>
+                    importName(n.name, n.span, from, dep, taken, local, acc),
                   withVariants(dep, res)
                 )
           | Ast.SImportNs(alias, from, _) => let dep = publishedBy(

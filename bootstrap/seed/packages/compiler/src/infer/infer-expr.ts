@@ -2477,10 +2477,17 @@ const inferNsField = (
   throw new Error("non-exhaustive match");
 };
 /**
- * Is `name` a misspelled namespace? Only the target of a field can be one.
+ * The namespaces with the member `field` that `name` can be a misspelling of.
  */
-const isNearNamespace = (ctx: Ctx, name: string): boolean =>
-  !ctx.open && !_Map_has(name, ctx.env) && _Option_isSome(closestName(name, _Map_keys(ctx.ns)));
+const nearNamespaces = (ctx: Ctx, name: string, field: string): string[] =>
+  ctx.open || _Map_has(name, ctx.env)
+    ? ([] as string[])
+    : filter(
+        (ns: string) =>
+          _Map_has(field, _Map_getOr(new Map<string, Scheme>(), ns, ctx.ns)) &&
+          _Option_isSome(closestName(name, [ns])),
+        _Map_keys(ctx.ns),
+      );
 const isStringLit: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   if ($match._tag === "TySingleton" && $match.base === "string") {
@@ -3357,18 +3364,25 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
       switch ($match$._tag) {
         case "ERef": {
           const { name: tname, span: tsp } = $match$;
-          return _Map_has(tname, ctx.ns) && !_Map_has(tname, ctx.env)
-            ? inferNsField(ctx, tname, name, sp, st)
-            : isNearNamespace(ctx, tname)
-              ? (Err(
-                  typeErrClosest(
-                    `unbound variable '${tname}'`,
-                    tsp,
-                    tname,
-                    concat(_Map_keys(ctx.env), _Map_keys(ctx.ns)),
-                  ),
-                ) as Result<[Ty, St], IErr>)
-              : inferFieldAccess(ctx, e, target, name, sp, st);
+          if (_Map_has(tname, ctx.ns) && !_Map_has(tname, ctx.env)) {
+            return inferNsField(ctx, tname, name, sp, st);
+          } else {
+            const $match$$ = nearNamespaces(ctx, tname, name);
+            if ($match$$.length === 0) {
+              return inferFieldAccess(ctx, e, target, name, sp, st);
+            }
+            {
+              const near = $match$$;
+              return Err(
+                typeErrClosest(
+                  `unbound variable '${tname}'`,
+                  tsp,
+                  tname,
+                  concat(_Map_keys(ctx.env), near),
+                ),
+              ) as Result<[Ty, St], IErr>;
+            }
+          }
         }
         default: {
           return inferFieldAccess(ctx, e, target, name, sp, st);

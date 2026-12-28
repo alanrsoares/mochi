@@ -1379,12 +1379,16 @@ let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.g
     )
 }
 
-/// Is `name` a misspelled namespace? Only the target of a field can be one.
-let isNearNamespace = (ctx: Env.Ctx, name) =>
-  !ctx.open && !Map.has(
-    name,
-    ctx.env
-  ) && Option.isSome(closestName(name, Map.keys(ctx.ns)))
+/// The namespaces with the member `field` that `name` can be a misspelling of.
+let nearNamespaces = (ctx: Env.Ctx, name, field) =>
+  ctx.open || Map.has(name, ctx.env)
+    ? []
+    : Map.keys(ctx.ns)
+      |> Array.filter(ns =>
+        Map.has(
+          field,
+          Map.getOr(#{}, ns, ctx.ns)
+        ) && Option.isSome(closestName(name, [ns])))
 
 let isStringLit = t => switch t {
   | TySingleton("string", _) => true
@@ -1855,16 +1859,17 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
           ctx.ns
         ) && !Map.has(tname, ctx.env)
           ? ctx->inferNsField(tname, name, sp, st)
-          : ctx->isNearNamespace(tname)
-          ? Err(
-            typeErrClosest(
-              "unbound variable '${tname}'",
-              tsp,
-              tname,
-              Map.keys(ctx.env) ++ Map.keys(ctx.ns)
-            )
-          )
-          : ctx->inferFieldAccess(e, target, name, sp, st)
+          : switch ctx->nearNamespaces(tname, name) {
+            | [] => ctx->inferFieldAccess(e, target, name, sp, st)
+            | near => Err(
+                typeErrClosest(
+                  "unbound variable '${tname}'",
+                  tsp,
+                  tname,
+                  Map.keys(ctx.env) ++ near
+                )
+              )
+          }
       | _ => ctx->inferFieldAccess(e, target, name, sp, st)
     }
   | Ast.ETuple(elements, _) => let? (elems, st1) = ctx->inferTupleElems(

@@ -16,8 +16,12 @@ test("skips synthetic temps", () => switch closestName("coun", ["$count", "_coun
   | _ => false |> ok
 })
 
-test("a name of one or two letters gets no suggestion", () =>
+test("in a name of one or two letters only the case can differ", () =>
   assertEq(
-    (None, None),
-    (closestName("z", ["x", "y"]), closestName("xz", ["x", "y"]))
+    (None, None, Some("Ok")),
+    (
+      closestName("z", ["x", "y"]),
+      closestName("xz", ["x", "y"]),
+      closestName("OK", ["Or", "Ok"])
+    )
   ))

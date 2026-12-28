@@ -197,7 +197,11 @@ const makeJsxCall: <B>(
     const fullSpan: SpanAt = toEnd(spanOf(startTok), toks, endPos);
     const pragmaRef: Expr = Ast.ERef("h", spanOf(startTok));
     const propsRecord: Expr = Ast.ERecord(fields, spreadOpt, fullSpan);
-    const childrenArr: Expr = Ast.EArr(children, fullSpan);
+    const childrenSpan: SpanAt =
+      tokAt(toks, endPos - 2).tok._tag === "TSlash"
+        ? { start: fullSpan.end, end: fullSpan.end }
+        : fullSpan;
+    const childrenArr: Expr = Ast.EArr(children, childrenSpan);
     return Ast.ECall(
       pragmaRef,
       [tagExpr, propsRecord, childrenArr],
@@ -1342,6 +1346,14 @@ const noteComponentProps = (propsExpr: Expr, expectedRow: Row, st: St): St => {
     }
   }
 };
+const isSelfClosing: (restArgs: Expr[]) => boolean = (restArgs: Expr[]) => {
+  const $match = restArgs;
+  if ($match.length === 1 && $match[0]._tag === "EArr" && $match[0].elements.length === 0) {
+    const [{ span: sp }] = $match as [Extract<Expr[][number], { _tag: "EArr" }>];
+    return sp.start === sp.end;
+  }
+  return false;
+};
 const inferJsxCall: <A>(
   tagExpr: Expr,
   propsExpr: Expr,
@@ -1428,7 +1440,7 @@ const inferJsxCall: <A>(
           api.inferExpr(propsExpr, st1),
         ),
       _Result_mapErr(
-        (e: BoundErr) => (length(restArgs) === 0 ? e : { ...e, suggestions: noJxSuggestions }),
+        (e: BoundErr) => (isSelfClosing(restArgs) ? e : { ...e, suggestions: noJxSuggestions }),
         api.inferExpr(tagExpr, st),
       ),
     ),

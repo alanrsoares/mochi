@@ -258,7 +258,10 @@ test("unbound name suggests a close binding", () => switch lex("let count = 1\nl
 testEach("a misspelled member or field suggests the closest one", [
   ("let n = Array.lenght([1])", "length", 14),
   ("let r = { total: 1 }\nlet n = r.totl", "total", 31),
-  ("let n = Aray.length([1])", "Array", 8)
+  ("let n = Aray.length([1])", "Array", 8),
+  // `Set` is as near, and has no `length`.
+  ("let n = Stt.length(\"a\")", "Str", 8),
+  ("let r = { Comp: p => <div /> }\nlet n = <r.Cmp />", "Comp", 42)
 ], ((src, want, start)) => switch lex(src) |> Result.flatMap(parse) {
   | Err(_) => false |> ok
   | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false, noImports, None) {
@@ -275,6 +278,10 @@ testEach("a misspelled field of a pattern or a tag with children gets no edit", 
   ("let r = { total: 1 }\nlet { totl } = r", "did you mean 'total'?"),
   (
     "let r = { Comp: p => <div /> }\nlet n = <r.Cmp>hi</r.Cmp>",
+    "did you mean 'Comp'?"
+  ),
+  (
+    "let r = { Comp: p => <div /> }\nlet n = <r.Cmp></r.Cmp>",
     "did you mean 'Comp'?"
   )
 ], ((src, help)) => switch lex(src) |> Result.flatMap(parse) {

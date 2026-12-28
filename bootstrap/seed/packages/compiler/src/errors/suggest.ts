@@ -4,11 +4,13 @@ import {
   None,
   Some,
   _Array_append,
+  _Array_find,
   _Array_get,
   _Str_codeAt,
   _Str_get,
   _Str_length,
   _Str_startsWith,
+  _Str_toLower,
   _curry,
   _tuple,
   eq,
@@ -170,12 +172,15 @@ const closestFrom = (
 const closestName$ = (want: string, names: string[]): Option<string> => {
   const budget: number = max(1, floor(_Str_length(want) / 3));
   return _Str_length(want) < 3
-    ? (None as Option<string>)
+    ? _Array_find(
+        (n: string) => !skipName(want, n) && _Str_toLower(n) === _Str_toLower(want),
+        names,
+      )
     : closestFrom(want, names, 0, budget, None as Option<string>, _Str_length(want) + 2);
 };
 /**
  * Closest candidate within the edit-distance budget, or None. Each name of one or two
- * letters is near each other one, so such a name gets no suggestion.
+ * letters is near each other one, so for such a name only the case of a letter can differ.
  */
 export const closestName: _Curry<[want: string, names: string[]], Option<string>> = _curry(
   2,

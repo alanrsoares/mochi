@@ -139,6 +139,15 @@ test("a missing export suggests the closest value or type", () =>
       ]
     ))
 
+test("a missing export does not suggest a name that the import has", () =>
+  errorsOf(
+    [
+      ("dep", "export let shape = 1"),
+      ("main", "import { shape, shapes } from \"./dep\"")
+    ]
+  )
+    |> assertEq(["module '/v/main.mochi': './dep' has no export 'shapes'"]))
+
 test("a missing export does not hide the errors of its module", () =>
   errorsOf(
     [
