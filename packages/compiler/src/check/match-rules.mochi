@@ -51,7 +51,7 @@ let someOf = (f, xs) => someOfFrom(f, xs, 0)
 
 // A pattern is a catch-all when it always matches. A record pattern does so
 // only when every field just binds; a bare rest matches any list.
-let isCatchAll = p => switch p {
+export let isCatchAll = p => switch p {
   | Ast.PWild(_) => true
   | Ast.PUnit(_) =>
     // `()` is irrefutable: `unit` has exactly one inhabitant, so the type decides.
@@ -62,6 +62,15 @@ let isCatchAll = p => switch p {
   | Ast.PTuple(elems, _) => allOf(isCatchAll, elems)
   | Ast.PArr(elems, rest, _) => Array.length(elems) == 0 && Option.isSome(rest)
   | Ast.PList(elems, rest, _) => Array.length(elems) == 0 && Option.isSome(rest)
+  | _ => false
+}
+
+/// Does `p` match every value of every type? Another catch-all matches one member of a
+/// union only, and only inference knows the type (ADR 0334).
+export let isWildcard = p => switch p {
+  | Ast.PWild(_) => true
+  | Ast.PBind(_, _) => true
+  | Ast.PAs(pat, _, _, _) => isWildcard(pat)
   | _ => false
 }
 
@@ -275,19 +284,24 @@ let firstCatchIdx = (arms: [Ast.MatchArm], i0) =>
   loop (i = i0) {
     switch Array.get(i, arms) {
       | None => None
-      | Some(a) => armUnguardedCatchAll(a) ? Some(i) : recur(i + 1)
+      | Some(a) => isWildcard(a.pattern) && Option.isNone(a.guard)
+          ? Some(i)
+          : recur(i + 1)
     }
   }
+
+/// The error for the arm after a catch-all.
+export let unreachableErr = (a: Ast.MatchArm) =>
+  checkErr(
+    "unreachable arm: a catch-all arm above it matches first",
+    patSpan(a.pattern)
+  )
+
 let unreachableAfterCatch = arms => switch firstCatchIdx(arms, 0) {
   | None => None
   | Some(i) => switch Array.get(i + 1, arms) {
       | None => None
-      | Some(a) => Some(
-          checkErr(
-            "unreachable arm: a catch-all arm above it matches first",
-            patSpan(a.pattern)
-          )
-        )
+      | Some(a) => Some(unreachableErr(a))
     }
 }
 
@@ -349,21 +363,21 @@ let ctorLoop = (arms, i, reg, owner, covered) => switch Array.get(i, arms) {
                     sp
                   )
                 )
-                : switch owner {
-                  | Some(own) when own != info.owner => Err(
-                      checkErr(
-                        "switch mixes variants of '${own}' and '${info.owner}'",
-                        sp
-                      )
+                :
+                  // Only a union has constructors of two types, and inference knows it.
+                  let covered2 = allOf(
+                    isCatchAll,
+                    args
+                  ) && Option.isNone(a.guard)
+                    ? Set.add(ctor, covered)
+                    : covered in
+                    ctorLoop(
+                      arms,
+                      i + 1,
+                      reg,
+                      owner |> Option.orElse(Some(info.owner)),
+                      covered2
                     )
-                  | _ => let covered2 = allOf(
-                      isCatchAll,
-                      args
-                    ) && Option.isNone(a.guard)
-                      ? Set.add(ctor, covered)
-                      : covered in
-                      ctorLoop(arms, i + 1, reg, Some(info.owner), covered2)
-                }
           }
       | _ => ctorLoop(arms, i + 1, reg, owner, covered)
     }

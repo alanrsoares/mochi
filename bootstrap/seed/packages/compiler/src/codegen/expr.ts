@@ -111,12 +111,12 @@ import {
   FfRuntime,
   fieldForm,
   fusedMatch,
-  isCatchAll,
   isFlatSub,
   isListArm,
   isNullaryCtor,
   isShallowArm,
   mapHelper,
+  matchesAll,
   matchForm,
   MfBuiltin,
   MfChain,
@@ -1185,7 +1185,7 @@ const genArms = (
         (g) => `if (${genExpr$(ctx, g)}) { ${tail} }`,
       );
       const body: string = `{ ${bind}${run} }`;
-      if (isCatchAll(a.pattern) && _Option_isNone(a.guard)) {
+      if (matchesAll(ctx, a.pattern) && _Option_isNone(a.guard)) {
         return bind === "" && !declares(a.body) ? tail : body;
       } else {
         const conds: string[] = patConds(ctx.keys, a.pattern, root);
@@ -2130,7 +2130,7 @@ const genIfs = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
  */
 const genSwitch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
   const [root, nested] = withTemp(ctx, "$match");
-  const fallback: string = someOf((a: MatchArm) => isCatchAll(a.pattern), arms)
+  const fallback: string = someOf((a: MatchArm) => matchesAll(ctx, a.pattern), arms)
     ? ""
     : `default: { ${throwError(ctx, "non-exhaustive match")} }`;
   return `const ${root} = ${genExpr$(ctx, scrutinee)}; switch (${root}.${switchKey(ctx, arms)}) { ${genFunctionCases(nested, arms, root)} ${fallback} }`;
@@ -2273,7 +2273,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
         const [restLines, fallback] = listMatchLoop(ctx, arms, i + 1);
         return _tuple(_Array_prepend(genListArm(ctx, a.pattern, a.body), restLines), fallback);
       } else {
-        if (isCatchAll(a.pattern)) {
+        if (matchesAll(ctx, a.pattern)) {
           const restName: Option<string> = ((_v) =>
             _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
               ? (({
@@ -2355,7 +2355,7 @@ const matchArmsLoop = (
     case "Some": {
       const { value: a } = $match;
       const [restLines, restCatch] = matchArmsLoop(ctx, arms, i + 1);
-      return _Option_isNone(a.guard) && isCatchAll(a.pattern)
+      return _Option_isNone(a.guard) && matchesAll(ctx, a.pattern)
         ? _tuple(restLines, Some(_tuple(a.pattern, a.body)) as Option<[Pattern, Expr]>)
         : _tuple(
             _Array_prepend(
@@ -2451,7 +2451,7 @@ const ternArms = (ctx: GCtx, arms: MatchArm[], i: number, base: Option<string>):
     case "Some": {
       const { value: a } = $match;
       const body: string = `(${genLambdaBody(ctx, a.body)})`;
-      if (_Option_isNone(a.guard) && isCatchAll(a.pattern)) {
+      if (_Option_isNone(a.guard) && matchesAll(ctx, a.pattern)) {
         const $match$ = catchAllParam(ctx, a.pattern);
         if ($match$ === "()") {
           return body;

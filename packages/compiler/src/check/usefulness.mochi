@@ -19,7 +19,7 @@ import { spanKey } from "../ast/spans.mochi"
 
 // A pattern, stripped of spans: a witness is a shape that occurs in no source
 // location, so it has nothing to carry.
-type MP =
+export type MP =
   | MWild
   | MCtor(name: string, args: [MP])
   | MBool(value: bool)
@@ -31,8 +31,16 @@ type MP =
   | MRecord(labels: [string], pats: [MP])
   // `rest` true → matches every length ≥ `Array.length(elems)`.
   | MArr(elems: [MP], rest: bool)
+  /// A pattern on a union: what it says about each member that it can match. `names` has
+  /// the type of every member (ADR 0334).
+  | MUnion(hits: [Hit], names: [string])
+  // A member of a union that no arm names. It is only in a witness.
+  | MType(name: string)
   // Lazy-List, and anything else the matrix declines to reason about.
   | MOpaque
+
+/// `slot` is the place of the member in its union.
+export type Hit = { slot: number, pat: MP }
 
 // A column's head constructor. Records and tuples are single-constructor
 // products; arrays are indexed by length.
@@ -44,6 +52,7 @@ type MHead =
   | HTuple(arity: number)
   | HRecord
   | HArr(len: number)
+  | HMember(slot: number)
 
 // Usefulness with fuel threaded through: the remaining budget rides along so
 // sibling branches cannot each spend the full amount.
@@ -72,7 +81,7 @@ let isWildMP = mp => switch mp { | MWild => true | _ => false }
 // --- AST → matrix patterns ---
 
 /// Split top-level or-patterns into separate rows — each alt is its own row.
-let explodePat = p => switch p {
+export let explodePat = p => switch p {
   | Ast.PAs(pat, _, _, _) => explodePat(pat)
   | Ast.POr(alts, _) => alts |> Array.flatMap(explodePat)
   | _ => [p]
@@ -83,7 +92,7 @@ let membersOf = (domain, value, sp) => switch domain {
   | StrMembers(known) => Map.getOr([], spanKey(sp), known)
 }
 
-let toMP = (p, domain) => switch p {
+export let toMP = (p, domain) => switch p {
   | Ast.PAs(pat, _, _, _) => toMP(pat, domain)
   | Ast.PWild(_) =>
     // `_` and a binding always match; `()` does too — `unit` has one inhabitant,
@@ -127,6 +136,8 @@ let headOf = mp => switch mp {
   | MTuple(elems) => Some(HTuple(Array.length(elems)))
   | MRecord(_, _) => Some(HRecord)
   | MArr(elems, _) => Some(HArr(Array.length(elems)))
+  | MUnion(_, _) => Some(HMember(0))
+  | MType(_) => None
 }
 
 let colOf = m =>
@@ -258,6 +269,12 @@ let specializeRow = (h, mp, labels) => switch h {
             : None
       | _ => None
     }
+  | HMember(slot) => switch mp {
+      | MUnion(hits, _) => hits
+          |> Array.find((h: Hit) => h.slot == slot)
+          |> Option.map((h: Hit) => [h.pat])
+      | _ => None
+    }
 }
 
 let specializeOne = (h, arity, labels, row) => switch Array.head(row) {
@@ -291,6 +308,11 @@ let rebuild = (h, args, labels) => switch h {
   | HBool(v) => MBool(v)
   | HNum(v) => MNum(v)
   | HStr(v) => MStr(v, [])
+  | HMember(slot) => switch args {
+      | [MWild] => MType(Array.get(slot, labels) |> Option.unwrapOr("_"))
+      | [part] => part
+      | _ => MWild
+    }
 }
 
 // --- witnesses for infinite signatures ---
@@ -418,6 +440,7 @@ let usefulHead = (m, col, heads, h0, width, reg: Ctors.Registry, fuel) => switch
   | HCtor(_) => usefulCtor(m, heads, width, reg, fuel)
   | HBool(_) => usefulBool(m, heads, width, reg, fuel)
   | HArr(_) => usefulArr(m, col, width, reg, fuel)
+  | HMember(_) => usefulUnion(m, col, width, reg, fuel)
   | HNum(_) =>
     // Infinite signatures are never complete — only a wildcard row covers them.
     // The witness enumerates from a seed until it finds a value nobody matched:
@@ -530,6 +553,36 @@ let usefulArr = (m, col, width, reg: Ctors.Registry, fuel) =>
         useful(defaultM(m), width - 1, reg, fuel)
       )
 
+// A union is complete when the rows have a pattern for each member.
+let usefulUnion = (m, col, width, reg: Ctors.Registry, fuel) =>
+  let hit = col
+    |> Array.flatMap(mp => switch mp {
+      | MUnion(hits, _) => hits |> map((h: Hit) => h.slot)
+      | _ => []
+    })
+    |> Set.fromArray in
+  let names = col
+    |> Array.flatMap(mp => switch mp { | MUnion(_, ns) => [ns] | _ => [] })
+    |> Array.head
+    |> Option.unwrapOr([]) in
+  let slots = Array.range(0, Array.length(names)) in
+    switch slots |> Array.find(slot => !Set.has(slot, hit)) {
+      | None => tryHeads(
+          m,
+          slots |> map(slot => HMember(slot)),
+          slots |> map(_ => 1),
+          names,
+          width,
+          reg,
+          fuel,
+          0
+        )
+      | Some(slot) => prependWitness(
+          MType(Array.get(slot, names) |> Option.unwrapOr("_")),
+          useful(defaultM(m), width - 1, reg, fuel)
+        )
+    }
+
 // --- rendering ---
 
 let showFields = (labels, pats, i) => switch Array.get(i, labels) {
@@ -552,6 +605,8 @@ export let showWitness = mp => switch mp {
       : "${n}(${Str.join(", ", args |> map(showWitness))})"
   | MTuple(elems) => "(${Str.join(", ", elems |> map(showWitness))})"
   | MRecord(labels, pats) => "{ ${Str.join(", ", showFields(labels, pats, 0))} }"
+  | MUnion(_, _) => "_"
+  | MType(name) => name
   | MArr(elems, rest) => "[${Str.join(", ", Array.concat(elems |> map(showWitness), rest ? ["..."] : []))}]"
 }
 
@@ -576,10 +631,48 @@ export let notMatched = w =>
 /// passed — a guard can be false, so such an arm proves nothing.
 /// `domain` says what a string pattern leaves open.
 export let checkExhaustiveM = (patterns, domain, reg: Ctors.Registry) =>
-  let rows = patterns
-    |> Array.flatMap(p => explodePat(p) |> map(alt => [toMP(alt, domain)])) in
-    switch useful(rows, 1, reg, 20000) {
-      | UFuel => ExFuel
-      | UNone(_) => ExOk
-      | USome(row, _) => ExWitness(Option.unwrapOr(MWild, Array.head(row)))
-    }
+  checkRows(
+    patterns
+      |> Array.flatMap(p => explodePat(p) |> map(alt => toMP(alt, domain))),
+    reg
+  )
+
+/// Does `shape` match every value that `mp` matches? `shape` is the row of a pattern with no
+/// literal and no constructor.
+export let hides = (shape: MP, mp: MP) => switch (shape, mp) {
+  | (MWild, _) => true
+  | (MTuple(subs), MTuple(pats)) => hidesAll(subs, pats)
+  | (MTuple(subs), MWild) => hidesAll(subs, mWilds(Array.length(subs)))
+  | (MRecord(labels, subs), MRecord(own, pats)) => hidesAll(
+      subs,
+      labels |> map(l => fieldOf(l, own, pats))
+    )
+  | (MRecord(_, subs), MWild) => hidesAll(subs, mWilds(Array.length(subs)))
+  | (MArr([], true), MArr(_, _)) => true
+  | (MArr([], true), MWild) => true
+  | (MUnion(hits, _), MUnion(own, _)) => Array.every(
+      (h: Hit) => hidesHit(hits, h),
+      own
+    )
+  | (MUnion(hits, names), MWild) => Array.length(
+      hits
+    ) == Array.length(
+      names
+    ) && Array.every((h: Hit) => hides(h.pat, MWild), hits)
+  | _ => false
+}
+
+let hidesAll = (shapes: [MP], pats: [MP]) => switch (shapes, pats) {
+  | ([s, ...ss], [p, ...ps]) => hides(s, p) && hidesAll(ss, ps)
+  | _ => true
+}
+
+let hidesHit = (hits: [Hit], own: Hit) =>
+  Array.some((h: Hit) => h.slot == own.slot && hides(h.pat, own.pat), hits)
+
+/// The same for patterns that are rows already.
+export let checkRows = (rows: [MP], reg: Ctors.Registry) => switch useful(rows |> map(mp => [mp]), 1, reg, 20000) {
+  | UFuel => ExFuel
+  | UNone(_) => ExOk
+  | USome(row, _) => ExWitness(Option.unwrapOr(MWild, Array.head(row)))
+}

@@ -11,7 +11,13 @@ export type MP =
   | { _tag: "MTuple"; elems: MP[] }
   | { _tag: "MRecord"; labels: string[]; pats: MP[] }
   | { _tag: "MArr"; elems: MP[]; rest: boolean }
+  | { _tag: "MUnion"; hits: Hit[]; names: string[] }
+  | { _tag: "MType"; name: string }
   | { _tag: "MOpaque" };
+/**
+ * `slot` is the place of the member in its union.
+ */
+export type Hit = { slot: number; pat: MP };
 export type MHead =
   | { _tag: "HCtor"; name: string }
   | { _tag: "HBool"; value: boolean }
@@ -19,7 +25,8 @@ export type MHead =
   | { _tag: "HStr"; value: string }
   | { _tag: "HTuple"; arity: number }
   | { _tag: "HRecord" }
-  | { _tag: "HArr"; len: number };
+  | { _tag: "HArr"; len: number }
+  | { _tag: "HMember"; slot: number };
 export type URes =
   | { _tag: "UNone"; fuel: number }
   | { _tag: "USome"; row: MP[]; fuel: number }
@@ -44,17 +51,21 @@ import {
   _Array_contains,
   _Array_dedupe,
   _Array_drop,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_prepend,
+  _Array_range,
+  _Array_some,
   _Array_tail,
   _Array_take,
   _Map_get,
   _Map_getOr,
   _Map_keys,
   _Option_isSome,
+  _Option_map,
   _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
@@ -64,6 +75,7 @@ import {
   _Str_join,
   _Str_split,
   _curry,
+  _tuple,
   eq,
   filter,
   length,
@@ -76,27 +88,33 @@ import {
 import * as Ast from "../ast/ast";
 import * as Ctors from "../ast/ctors";
 import { spanKey } from "../ast/spans";
-const MWild: MP = { _tag: "MWild" };
-const MCtor = _curry(2, (name, args) => ({ _tag: "MCtor", name, args })) as (
+export const MWild: MP = { _tag: "MWild" };
+export const MCtor = _curry(2, (name, args) => ({ _tag: "MCtor", name, args })) as (
   name: string,
   args: MP[],
 ) => MP;
-const MBool = (value: boolean): MP => ({ _tag: "MBool", value });
-const MNum = (value: number): MP => ({ _tag: "MNum", value });
-const MStr = _curry(2, (value, members) => ({ _tag: "MStr", value, members })) as (
+export const MBool = (value: boolean): MP => ({ _tag: "MBool", value });
+export const MNum = (value: number): MP => ({ _tag: "MNum", value });
+export const MStr = _curry(2, (value, members) => ({ _tag: "MStr", value, members })) as (
   value: string,
   members: string[],
 ) => MP;
-const MTuple = (elems: MP[]): MP => ({ _tag: "MTuple", elems });
-const MRecord = _curry(2, (labels, pats) => ({ _tag: "MRecord", labels, pats })) as (
+export const MTuple = (elems: MP[]): MP => ({ _tag: "MTuple", elems });
+export const MRecord = _curry(2, (labels, pats) => ({ _tag: "MRecord", labels, pats })) as (
   labels: string[],
   pats: MP[],
 ) => MP;
-const MArr = _curry(2, (elems, rest) => ({ _tag: "MArr", elems, rest })) as (
+export const MArr = _curry(2, (elems, rest) => ({ _tag: "MArr", elems, rest })) as (
   elems: MP[],
   rest: boolean,
 ) => MP;
-const MOpaque: MP = { _tag: "MOpaque" };
+export const MUnion = _curry(2, (hits, names) => ({ _tag: "MUnion", hits, names })) as (
+  hits: Hit[],
+  names: string[],
+) => MP;
+export const MType = (name: string): MP => ({ _tag: "MType", name });
+export const MOpaque: MP = { _tag: "MOpaque" };
+
 const HCtor = (name: string): MHead => ({ _tag: "HCtor", name });
 const HBool = (value: boolean): MHead => ({ _tag: "HBool", value });
 const HNum = (value: number): MHead => ({ _tag: "HNum", value });
@@ -104,6 +122,7 @@ const HStr = (value: string): MHead => ({ _tag: "HStr", value });
 const HTuple = (arity: number): MHead => ({ _tag: "HTuple", arity });
 const HRecord: MHead = { _tag: "HRecord" };
 const HArr = (len: number): MHead => ({ _tag: "HArr", len });
+const HMember = (slot: number): MHead => ({ _tag: "HMember", slot });
 const UNone = (fuel: number): URes => ({ _tag: "UNone", fuel });
 const USome = _curry(2, (row, fuel) => ({ _tag: "USome", row, fuel })) as (
   row: MP[],
@@ -131,7 +150,7 @@ const isWildMP: (mp: MP) => boolean = (mp: MP) => {
 /**
  * Split top-level or-patterns into separate rows — each alt is its own row.
  */
-const explodePat: (p: Pattern) => Pattern[] = (p: Pattern) => {
+export const explodePat: (p: Pattern) => Pattern[] = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;
@@ -163,7 +182,7 @@ const membersOf = (domain: StrDomain, value: string, sp: SpanAt): string[] => {
     }
   }
 };
-const toMP = (p: Pattern, domain: StrDomain): MP => {
+const toMP$ = (p: Pattern, domain: StrDomain): MP => {
   let $p = p;
   let $domain = domain;
   while (true) {
@@ -202,7 +221,7 @@ const toMP = (p: Pattern, domain: StrDomain): MP => {
       }
       if ($loopMatch._tag === "PTuple") {
         const { elems } = $loopMatch;
-        return MTuple(map((el: Pattern) => toMP(el, domain), elems));
+        return MTuple(map((el: Pattern) => toMP$(el, domain), elems));
       }
       if ($loopMatch._tag === "PCtor") {
         const { ctor: name, args, ns } = $loopMatch;
@@ -212,20 +231,20 @@ const toMP = (p: Pattern, domain: StrDomain): MP => {
             () => name,
             (alias) => `${alias}.${name}`,
           ),
-          map((a: Pattern) => toMP(a, domain), args),
+          map((a: Pattern) => toMP$(a, domain), args),
         );
       }
       if ($loopMatch._tag === "PRecord") {
         const { fields } = $loopMatch;
         return MRecord(
           map((f: PatField) => f.label, fields),
-          map((f: PatField) => toMP(f.pat, domain), fields),
+          map((f: PatField) => toMP$(f.pat, domain), fields),
         );
       }
       if ($loopMatch._tag === "PArr") {
         const { elems, rest } = $loopMatch;
         return MArr(
-          map((el: Pattern) => toMP(el, domain), elems),
+          map((el: Pattern) => toMP$(el, domain), elems),
           _Option_isSome(rest),
         );
       }
@@ -239,6 +258,7 @@ const toMP = (p: Pattern, domain: StrDomain): MP => {
     }
   }
 };
+export const toMP: _Curry<[p: Pattern, domain: StrDomain], MP> = _curry(2, toMP$);
 const headOf: (mp: MP) => Option<MHead> = (mp: MP) => {
   const $match = mp;
   switch ($match._tag) {
@@ -274,6 +294,12 @@ const headOf: (mp: MP) => Option<MHead> = (mp: MP) => {
     case "MArr": {
       const { elems } = $match;
       return Some(HArr(length(elems))) as Option<MHead>;
+    }
+    case "MUnion": {
+      return Some(HMember(0)) as Option<MHead>;
+    }
+    case "MType": {
+      return None as Option<MHead>;
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -553,6 +579,22 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
         }
       }
     }
+    case "HMember": {
+      const { slot } = $match;
+      const $match$ = mp;
+      switch ($match$._tag) {
+        case "MUnion": {
+          const { hits } = $match$;
+          return _Option_map(
+            (h: Hit) => [h.pat],
+            _Array_find((h: Hit) => h.slot === slot, hits),
+          );
+        }
+        default: {
+          return None as Option<MP[]>;
+        }
+      }
+    }
     default: {
       throw new Error("non-exhaustive match");
     }
@@ -635,6 +677,18 @@ const rebuild = (h: MHead, args: MP[], labels: string[]): MP => {
     case "HStr": {
       const { value: v } = $match;
       return MStr(v, [] as string[]);
+    }
+    case "HMember": {
+      const { slot } = $match;
+      const $match$ = args;
+      if ($match$.length === 1 && $match$[0]._tag === "MWild") {
+        return MType(_Option_unwrapOr("_", _Array_get(slot, labels)));
+      }
+      if ($match$.length === 1) {
+        const [part] = $match$;
+        return part;
+      }
+      return MWild as MP;
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -937,6 +991,9 @@ const usefulHead = (
     case "HArr": {
       return usefulArr(m, col, width, reg, fuel);
     }
+    case "HMember": {
+      return usefulUnion(m, col, width, reg, fuel);
+    }
     case "HNum": {
       return prependWitness(
         MNum(freshNum(takenNums(heads), 0)),
@@ -1080,6 +1137,65 @@ const usefulArr = (m: MP[][], col: MP[], width: number, reg: Registry, fuel: num
     );
   }
 };
+const usefulUnion = (m: MP[][], col: MP[], width: number, reg: Registry, fuel: number): URes => {
+  const hit: Set<number> = _Set_fromArray(
+    _Array_flatMap((mp: MP) => {
+      const $match = mp;
+      switch ($match._tag) {
+        case "MUnion": {
+          const { hits } = $match;
+          return map((h: Hit) => h.slot, hits);
+        }
+        default: {
+          return [] as number[];
+        }
+      }
+    }, col),
+  );
+  const names: string[] = _Option_unwrapOr(
+    [] as string[],
+    _Array_head(
+      _Array_flatMap((mp: MP) => {
+        const $match = mp;
+        switch ($match._tag) {
+          case "MUnion": {
+            const { names: ns } = $match;
+            return [ns];
+          }
+          default: {
+            return [] as string[][];
+          }
+        }
+      }, col),
+    ),
+  );
+  const slots: number[] = _Array_range(0, length(names));
+  const $match = _Array_find((slot: number) => !_Set_has(slot, hit), slots);
+  switch ($match._tag) {
+    case "None": {
+      return tryHeads(
+        m,
+        map((slot: number) => HMember(slot), slots),
+        map((_: number) => 1, slots),
+        names,
+        width,
+        reg,
+        fuel,
+        0,
+      );
+    }
+    case "Some": {
+      const { value: slot } = $match;
+      return prependWitness(
+        MType(_Option_unwrapOr("_", _Array_get(slot, names))),
+        useful(defaultM(m), width - 1, reg, fuel),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const showFields = (labels: string[], pats: MP[], i: number): string[] => {
   const $match = _Array_get(i, labels);
   switch ($match._tag) {
@@ -1134,6 +1250,13 @@ export const showWitness: (mp: MP) => string = (mp: MP) => {
       const { labels, pats } = $match;
       return `{ ${_Str_join(", ", showFields(labels, pats, 0))} }`;
     }
+    case "MUnion": {
+      return "_";
+    }
+    case "MType": {
+      const { name } = $match;
+      return name;
+    }
     case "MArr": {
       const { elems, rest } = $match;
       return `[${_Str_join(", ", _Array_concat(map(showWitness, elems), rest ? ["..."] : ([] as string[])))}]`;
@@ -1173,16 +1296,115 @@ export const isWideWitnessM: (mp: MP) => boolean = (mp: MP) => {
 export const tooComplex = "switch too complex to prove exhaustive — add a `_` catch-all arm";
 export const notMatched: (w: MP) => string = (w: MP) =>
   `non-exhaustive switch: '${showWitness(w)}' is not matched`;
-const checkExhaustiveM$ = (
-  patterns: Pattern[],
-  domain: StrDomain,
-  reg: Registry,
-): ExhaustVerdict => {
-  const rows: MP[][] = _Array_flatMap(
-    (p: Pattern) => map((alt: Pattern) => [toMP(alt, domain)], explodePat(p)),
-    patterns,
+const checkExhaustiveM$ = (patterns: Pattern[], domain: StrDomain, reg: Registry): ExhaustVerdict =>
+  checkRows$(
+    _Array_flatMap(
+      (p: Pattern) => map((alt: Pattern) => toMP$(alt, domain), explodePat(p)),
+      patterns,
+    ),
+    reg,
   );
-  const $match = useful(rows, 1, reg, 20000);
+/**
+ * Is this set of (unguarded) arm patterns total? Guarded arms must not be
+ * passed — a guard can be false, so such an arm proves nothing.
+ * `domain` says what a string pattern leaves open.
+ */
+export const checkExhaustiveM: _Curry<
+  [patterns: Pattern[], domain: StrDomain, reg: Registry],
+  ExhaustVerdict
+> = _curry(3, checkExhaustiveM$);
+const hides$ = (shape: MP, mp: MP): boolean => {
+  const $match = _tuple(shape, mp);
+  if ($match[0]._tag === "MWild") {
+    return true;
+  }
+  if ($match[0]._tag === "MTuple" && $match[1]._tag === "MTuple") {
+    const [{ elems: subs }, { elems: pats }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MTuple" }>,
+      Extract<[MP, MP][1], { _tag: "MTuple" }>,
+    ];
+    return hidesAll(subs, pats);
+  }
+  if ($match[0]._tag === "MTuple" && $match[1]._tag === "MWild") {
+    const [{ elems: subs }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MTuple" }>,
+      Extract<[MP, MP][1], { _tag: "MWild" }>,
+    ];
+    return hidesAll(subs, mWilds(length(subs)));
+  }
+  if ($match[0]._tag === "MRecord" && $match[1]._tag === "MRecord") {
+    const [{ labels, pats: subs }, { labels: own, pats }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MRecord" }>,
+      Extract<[MP, MP][1], { _tag: "MRecord" }>,
+    ];
+    return hidesAll(
+      subs,
+      map((l: string) => fieldOf(l, own, pats), labels),
+    );
+  }
+  if ($match[0]._tag === "MRecord" && $match[1]._tag === "MWild") {
+    const [{ pats: subs }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MRecord" }>,
+      Extract<[MP, MP][1], { _tag: "MWild" }>,
+    ];
+    return hidesAll(subs, mWilds(length(subs)));
+  }
+  if (
+    $match[0]._tag === "MArr" &&
+    $match[0].elems.length === 0 &&
+    $match[0].rest === true &&
+    $match[1]._tag === "MArr"
+  ) {
+    return true;
+  }
+  if (
+    $match[0]._tag === "MArr" &&
+    $match[0].elems.length === 0 &&
+    $match[0].rest === true &&
+    $match[1]._tag === "MWild"
+  ) {
+    return true;
+  }
+  if ($match[0]._tag === "MUnion" && $match[1]._tag === "MUnion") {
+    const [{ hits }, { hits: own }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MUnion" }>,
+      Extract<[MP, MP][1], { _tag: "MUnion" }>,
+    ];
+    return _Array_every((h: Hit) => hidesHit(hits, h), own);
+  }
+  if ($match[0]._tag === "MUnion" && $match[1]._tag === "MWild") {
+    const [{ hits, names }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MUnion" }>,
+      Extract<[MP, MP][1], { _tag: "MWild" }>,
+    ];
+    return (
+      length(hits) === length(names) && _Array_every((h: Hit) => hides$(h.pat, MWild as MP), hits)
+    );
+  }
+  return false;
+};
+/**
+ * Does `shape` match every value that `mp` matches? `shape` is the row of a pattern with no
+ * literal and no constructor.
+ */
+export const hides: _Curry<[shape: MP, mp: MP], boolean> = _curry(2, hides$);
+const hidesAll = (shapes: MP[], pats: MP[]): boolean => {
+  const $match = _tuple(shapes, pats);
+  if ($match[0].length >= 1 && $match[1].length >= 1) {
+    const [[s, ...ss], [p, ...ps]] = $match;
+    return hides$(s, p) && hidesAll(ss, ps);
+  }
+  return true;
+};
+const hidesHit = (hits: Hit[], own: Hit): boolean =>
+  _Array_some((h: Hit) => h.slot === own.slot && hides$(h.pat, own.pat), hits);
+const checkRows$ = (rows: MP[], reg: Registry): ExhaustVerdict => {
+  const $match = useful(
+    map((mp: MP) => [mp], rows),
+    1,
+    reg,
+    20000,
+  );
   switch ($match._tag) {
     case "UFuel": {
       return ExFuel as ExhaustVerdict;
@@ -1200,11 +1422,6 @@ const checkExhaustiveM$ = (
   }
 };
 /**
- * Is this set of (unguarded) arm patterns total? Guarded arms must not be
- * passed — a guard can be false, so such an arm proves nothing.
- * `domain` says what a string pattern leaves open.
+ * The same for patterns that are rows already.
  */
-export const checkExhaustiveM: _Curry<
-  [patterns: Pattern[], domain: StrDomain, reg: Registry],
-  ExhaustVerdict
-> = _curry(3, checkExhaustiveM$);
+export const checkRows: _Curry<[rows: MP[], reg: Registry], ExhaustVerdict> = _curry(2, checkRows$);

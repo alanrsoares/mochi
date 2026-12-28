@@ -320,6 +320,7 @@ let partConds = (ctorKeys: Map<string, [string]>, p, path) => switch p {
   | Ast.PTuple(elems, _) =>
     // No length guard — tuple arity is guaranteed by the type.
     ctorKeys->ptupleConds(elems, 0, path)
+  | Ast.PArr([], Some(_), _) => []
   | Ast.PArr(elems, rest, _) => Array.prepend(
       "${path}.length ${Option.isSome(rest) ? ">=" : "==="} ${show(Array.length(elems))}",
       ctorKeys->parrConds(elems, 0, path)
