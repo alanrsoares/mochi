@@ -81,7 +81,11 @@ test("namespace imports keep their alias and source", () => switch parseSrc("imp
 })
 
 testEach("parse rejects malformed declarations", [
-  { label: "missing let value", src: "let x =", want: "unexpected token eof" },
+  {
+    label: "missing let value",
+    src: "let x =",
+    want: "unexpected end of file"
+  },
   {
     label: "invalid export target",
     src: "export import { x } from \"./x.mochi\"",
@@ -127,7 +131,7 @@ testEach("recovery resumes at declaration boundaries", [
   {
     label: "offending token starts the next declaration",
     src: "let x let y = 2",
-    message: "expected eq, got let",
+    message: "expected '=', got 'let'",
     start: 6,
     end: 9,
     next: "y"
@@ -135,7 +139,7 @@ testEach("recovery resumes at declaration boundaries", [
   {
     label: "nested sync token is skipped",
     src: "let a = f(1 * * , g(let y = 1 in y))\nlet b = 2",
-    message: "unexpected token star",
+    message: "unexpected '*'",
     start: 14,
     end: 15,
     next: "b"
@@ -143,7 +147,7 @@ testEach("recovery resumes at declaration boundaries", [
   {
     label: "trailing bad declaration reaches eof",
     src: "let a = 1\nlet b = ",
-    message: "unexpected token eof",
+    message: "unexpected end of file",
     start: 18,
     end: 18,
     next: "<error>"

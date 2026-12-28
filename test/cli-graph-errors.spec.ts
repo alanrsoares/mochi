@@ -53,7 +53,7 @@ test.each(COMMANDS.map((c) => [c.join(" "), c] as const))(
       ].join("\n"),
     );
     expect(stderrOf(...command, "parse-entry.mochi")).toContain(
-      "parse.mochi:3:20: expected rparen, got colon\n3 | export let bad = (x: number => x\n",
+      "parse.mochi:3:20: expected ')', got ':'\n3 | export let bad = (x: number => x\n",
     );
     expect(stderrOf(...command, "own.mochi")).toStartWith(
       'own.mochi:2:20: cannot unify "s" with number\n2 | export let b = a + "s"\n',

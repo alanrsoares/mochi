@@ -100,7 +100,14 @@ import {
   withLets,
 } from "./infer-ctx";
 import * as Errors from "./infer-err";
-import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err";
+import {
+  noErrs,
+  typeErr,
+  typeErrClosest,
+  typeErrHelp,
+  typeErrSuggest,
+  withoutEdits,
+} from "./infer-err";
 import {
   arrowChain,
   bindLabels,
@@ -2329,6 +2336,26 @@ export const lookupField: _Curry<[row: Row, name: string], Option<[Ty, boolean]>
   2,
   lookupField$,
 );
+const fieldNames: (row: Row) => string[] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label, rest } = $match;
+      return [label, ...fieldNames(rest)];
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
+/**
+ * The field of a pattern has no target before it. It is also the name that the code
+ * below uses, so an edit of the field alone is no fix.
+ */
+const missingFieldErr = (name: string, sp: SpanAt, names: string[]): IErr => {
+  const err: IErr = typeErrClosest(`record missing field '${name}'`, sp, name, names);
+  return sp.end - sp.start === _Str_length(name) ? withoutEdits(err) : err;
+};
 const rowEndsEmpty: (row: Row) => boolean = (row: Row) => {
   while (true) {
     {
@@ -2387,7 +2414,7 @@ const inferFieldAccess = (
                 }
                 case "None": {
                   return rowEndsEmpty(row)
-                    ? (Err(typeErr(`record missing field '${name}'`, sp)) as Result<[Ty, St], IErr>)
+                    ? (Err(missingFieldErr(name, sp, fieldNames(row))) as Result<[Ty, St], IErr>)
                     : inferDuckField(ctx, targetT, name, sp, st1);
                 }
                 default: {
@@ -2438,10 +2465,29 @@ const inferNsField = (
     return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
   }
   if ($match._tag === "None") {
-    return Err(typeErr(`'${tname}' has no member '${name}'`, sp)) as Result<[Ty, St], IErr>;
+    return Err(
+      typeErrClosest(
+        `'${tname}' has no member '${name}'`,
+        sp,
+        name,
+        _Map_keys(_Map_getOr(new Map<string, Scheme>(), tname, ctx.ns)),
+      ),
+    ) as Result<[Ty, St], IErr>;
   }
   throw new Error("non-exhaustive match");
 };
+/**
+ * The namespaces with the member `field` that `name` can be a misspelling of.
+ */
+const nearNamespaces = (ctx: Ctx, name: string, field: string): string[] =>
+  ctx.open || _Map_has(name, ctx.env)
+    ? ([] as string[])
+    : filter(
+        (ns: string) =>
+          _Map_has(field, _Map_getOr(new Map<string, Scheme>(), ns, ctx.ns)) &&
+          _Option_isSome(closestName(name, [ns])),
+        _Map_keys(ctx.ns),
+      );
 const isStringLit: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   if ($match._tag === "TySingleton" && $match.base === "string") {
@@ -3317,10 +3363,26 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
       const $match$ = target;
       switch ($match$._tag) {
         case "ERef": {
-          const { name: tname } = $match$;
-          return _Map_has(tname, ctx.ns) && !_Map_has(tname, ctx.env)
-            ? inferNsField(ctx, tname, name, sp, st)
-            : inferFieldAccess(ctx, e, target, name, sp, st);
+          const { name: tname, span: tsp } = $match$;
+          if (_Map_has(tname, ctx.ns) && !_Map_has(tname, ctx.env)) {
+            return inferNsField(ctx, tname, name, sp, st);
+          } else {
+            const $match$$ = nearNamespaces(ctx, tname, name);
+            if ($match$$.length === 0) {
+              return inferFieldAccess(ctx, e, target, name, sp, st);
+            }
+            {
+              const near = $match$$;
+              return Err(
+                typeErrClosest(
+                  `unbound variable '${tname}'`,
+                  tsp,
+                  tname,
+                  concat(_Map_keys(ctx.env), near),
+                ),
+              ) as Result<[Ty, St], IErr>;
+            }
+          }
         }
         default: {
           return inferFieldAccess(ctx, e, target, name, sp, st);

@@ -64,7 +64,7 @@ test("plugins: [] reports JSX as an unexpected core token", async () => {
   });
   expect(diags).toEqual([
     {
-      message: "parse: unexpected token lt",
+      message: "parse: unexpected '<'",
       range: {
         start: { line: 0, character: 9 },
         end: { line: 0, character: 10 },

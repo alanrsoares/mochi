@@ -65,7 +65,7 @@ testEach("a wrong record is an error", [
     "check: duplicate field 'x'",
     "let f : [{ x: number, x: string }] -> number = p => 1"
   ),
-  ("parse: expected id, got rbrace", "let f : { x: } = 1")
+  ("parse: expected a name, got '}'", "let f : { x: } = 1")
 ], ((message, src)) => assertEq(message, errorOf(src)))
 
 test("the error of a field that occurs twice is at the second one", () =>

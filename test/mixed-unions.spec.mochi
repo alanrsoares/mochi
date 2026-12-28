@@ -124,3 +124,17 @@ test("an or-pattern has literals of different types (ADR 0332)", () => {
     errorOf("let f = (x: number) => switch x { | 0 | false => 1 | _ => 2 }")
   )
 })
+
+type Light =
+  | Off
+  | On(level: number)
+
+// Only a constructor has a tag. `()` has no fields at all.
+test("a union equals a constructor with no arguments", () => {
+  let isNone = (x: Option<number> | ()) => x == None;
+  let isLit = (x: Light | ()) => Off != x;
+  let isOff = (r: { light: Light | string }) => r.light == Off;
+  assertEq((true, false, false), (isNone(None), isNone(()), isNone(Some(1))));
+  assertEq((true, false, true), (isLit(()), isLit(Off), isLit(On(1))));
+  assertEq((true, false), (isOff({ light: Off }), isOff({ light: "Off" })))
+})

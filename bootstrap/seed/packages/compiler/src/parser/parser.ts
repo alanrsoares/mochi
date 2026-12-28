@@ -171,7 +171,7 @@ const stmtsLoop = (
                         _Array_append(r.node, acc),
                         _Array_append(
                           {
-                            message: `unexpected token ${tokName(failedAt.tok)}`,
+                            message: `unexpected ${tokName(failedAt.tok)}`,
                             start: failedAt.start,
                             end: failedAt.end,
                           },

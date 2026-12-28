@@ -122,7 +122,7 @@ test("the parser goes on after a wrong size", () =>
   assertEq(
     [
       "parse: the size of an array must be a whole number from 1, as in '[Vec3; 10]'",
-      "parse: unexpected token rparen"
+      "parse: unexpected ')'"
     ],
     errorsOf("type U = { a: [number; 0] }\nlet b = 1\nlet c = )")
   ))
