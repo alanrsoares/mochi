@@ -968,3 +968,10 @@ test("emitted .ts type-checks under tsc --strict", () => {
   expect(out).toBe("");
   expect(proc.exitCode).toBe(0);
 });
+
+test("a chain of generic locals compiles in linear time", () => {
+  const chain = Array.from({ length: 60 }, (_, i) => `let x${i + 1} = u > 1 ? id(x${i}) : x${i};`);
+  const code = `let id = x => x
+export let t = (p: a, q: b, u: number, g: a -> b -> a) => { let x0 = g; ${chain.join(" ")} x60(p)(q) }`;
+  expect(unwrapOk(codegenTs(code))).toContain("x60");
+});

@@ -10,14 +10,6 @@ import type { TsEnv } from "../dts/ts-types";
  * `head`, and `env` has the letters for its body (ADR 0032, 0034).
  */
 export type GenericFn = { value: Expr; ty: Ty; head: string; env: TsEnv };
-/**
- * What a name stands for in the TypeScript output: the type of a generic value, or the value
- * of a local `let`, which prints with no type.
- */
-export type Declared = {
-  typeOf: (a: string) => Option<Ty>;
-  valueOf: (a: string, b: SpanAt) => Option<Expr>;
-};
 export type LocalValue = { name: string; value: Expr; scope: SpanAt };
 
 import type { Option, Result } from "@mochi-lang/compiler/runtime";
@@ -35,6 +27,7 @@ import {
   _Map_get,
   _Map_getOr,
   _Map_has,
+  _Map_set,
   _Map_size,
   _Option_exists,
   _Option_flatMap,
@@ -44,7 +37,6 @@ import {
   _Option_mapOr,
   _Option_match,
   _Option_orElse,
-  _Option_unwrapOr,
   _Set_add,
   _Set_delete,
   _Set_fromArray,
@@ -573,115 +565,90 @@ const fieldTy = (row: Row, name: string): Option<Ty> => {
     }
   }
 };
-
-const valueAt = (e: Expr, decl: Declared): Expr => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name, span: sp } = $match;
-      return _Option_unwrapOr(
-        e,
-        _Option_map((v: Expr) => valueAt(v, decl), decl.valueOf(name, sp)),
-      );
-    }
-    default: {
-      return e;
-    }
-  }
-};
 /**
  * The type of `fn` as its names declare it, if a generic value starts it. A call of `fn` has
  * a type with more arrows, when a type variable of the result is a function there. The
- * result `a` of `id: a -> a` is the declared type of the argument.
+ * result `a` of `id: a -> a` is the declared type of the argument. A record has only the
+ * fields that have such a type.
  */
-const declaredTy = (fn: Expr, decl: Declared): Option<Ty> => {
-  let $fn = fn;
-  let $decl = decl;
-  while (true) {
-    const fn = $fn,
-      decl = $decl;
-    {
-      const $loopMatch = fn;
-      if ($loopMatch._tag === "ERef") {
-        const { name, span: sp } = $loopMatch;
-        {
-          const $loopMatch = decl.valueOf(name, sp);
-          if ($loopMatch._tag === "Some") {
-            const { value } = $loopMatch;
-            const $recur0 = value;
-            const $recur1 = decl;
-            $fn = $recur0;
-            $decl = $recur1;
-            continue;
-          }
-          if ($loopMatch._tag === "None") {
-            return decl.typeOf(name);
-          }
-          throw new Error("non-exhaustive match");
-        }
+const declaredTy = (fn: Expr, typeOf: (a: string, b: SpanAt) => Option<Ty>): Option<Ty> => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name, span: sp } = $match;
+      return typeOf(name, sp);
+    }
+    case "ERecord": {
+      const { fields } = $match;
+      return Some(
+        Types.TyRecord(
+          reduce(
+            _curry(2, (row: Row, f: Field) => {
+              const $match$ = declaredTy(f.value, typeOf);
+              switch ($match$._tag) {
+                case "Some": {
+                  const { value: t } = $match$;
+                  return Types.rExtend(f.name, t, row);
+                }
+                case "None": {
+                  return row;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }),
+            Types.RowEmpty,
+            fields,
+          ),
+        ),
+      );
+    }
+    case "EField": {
+      const { target, name } = $match;
+      const $match$ = declaredTy(target, typeOf);
+      if ($match$._tag === "Some" && $match$.value._tag === "TyRecord") {
+        const {
+          value: { row },
+        } = $match$ as Extract<Option<Ty>, { _tag: "Some" }> & {
+          value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyRecord" }>;
+        };
+        return fieldTy(row, name);
       }
-      if ($loopMatch._tag === "EField") {
-        const { target, name } = $loopMatch;
-        {
-          const $match = valueAt(target, decl);
-          switch ($match._tag) {
-            case "ERecord": {
-              const { fields } = $match;
+      return None as Option<Ty>;
+    }
+    case "ECall": {
+      const { fn: callee, args } = $match;
+      return _Option_flatMap(
+        (t: Ty) => {
+          const [params, ret] = takeArrows(t, length(args));
+          const $match$ = ret;
+          switch ($match$._tag) {
+            case "TyVar": {
               return _Option_flatMap(
-                (f: Field) => declaredTy(f.value, decl),
-                _Array_find((f: Field) => f.name === name, fields),
+                (a: Expr) => declaredTy(a, typeOf),
+                _Option_flatMap(
+                  (i: number) => _Array_get(i, args),
+                  _Array_find(
+                    (i: number) => eq(_Array_get(i, params), Some(ret) as Option<Ty>),
+                    _Array_range(0, length(params)),
+                  ),
+                ),
               );
             }
             default: {
-              const from = $match;
-              const $match$ = declaredTy(from, decl);
-              if ($match$._tag === "Some" && $match$.value._tag === "TyRecord") {
-                const {
-                  value: { row },
-                } = $match$ as Extract<Option<Ty>, { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                    { _tag: "TyRecord" }
-                  >;
-                };
-                return fieldTy(row, name);
-              }
-              return None as Option<Ty>;
+              return Some(ret) as Option<Ty>;
             }
           }
-        }
-      }
-      if ($loopMatch._tag === "ECall") {
-        const { fn: callee, args } = $loopMatch;
-        return _Option_flatMap(
-          (t: Ty) => {
-            const [params, ret] = takeArrows(t, length(args));
-            const $match = ret;
-            switch ($match._tag) {
-              case "TyVar": {
-                return _Option_flatMap(
-                  (a: Expr) => declaredTy(a, decl),
-                  _Option_flatMap(
-                    (i: number) => _Array_get(i, args),
-                    _Array_find(
-                      (i: number) => eq(_Array_get(i, params), Some(ret) as Option<Ty>),
-                      _Array_range(0, length(params)),
-                    ),
-                  ),
-                );
-              }
-              default: {
-                return Some(ret) as Option<Ty>;
-              }
-            }
-          },
-          declaredTy(callee, decl),
-        );
-      }
-      if ($loopMatch._tag === "ETernary") {
-        const { thenE, elseE } = $loopMatch;
-        return _Option_orElse(declaredTy(elseE, decl), declaredTy(thenE, decl));
-      }
+        },
+        declaredTy(callee, typeOf),
+      );
+    }
+    case "ETernary": {
+      const { thenE, elseE } = $match;
+      return _Option_orElse(declaredTy(elseE, typeOf), declaredTy(thenE, typeOf));
+    }
+    default: {
       return None as Option<Ty>;
     }
   }
@@ -1000,36 +967,79 @@ export const tsGenOpts: <A, B, C>(
       (l: LocalValue) => _Option_isNone(letTypeAt(exprSpan(l.value))),
       _Array_flatMap(localValues, exprs),
     );
-    const count: (a: string, b: string[]) => number = (n, names) =>
-      length(filter((x) => eq(x, n), names));
-    const bound: string[] = _Array_flatMap(binders, exprs);
-    const letNames: string[] = map((l: LocalValue) => l.name, localLets);
-    const onlyLets: Set<string> = _Set_fromArray(
-      filter((n: string) => count(n, bound) === count(n, letNames), letNames),
-    );
-    const declared: Declared = {
-      typeOf: genericTy,
-      valueOf: _curry(2, (name: string, sp: SpanAt) =>
-        !_Set_has(name, onlyLets)
-          ? (None as Option<Expr>)
-          : reduce(
-              _curry(2, (found: Option<Expr>, l: LocalValue) =>
-                l.name === name && l.scope.start <= sp.start && sp.end <= l.scope.end
-                  ? (Some(l.value) as Option<Expr>)
-                  : found,
-              ),
-              None as Option<Expr>,
-              localLets,
+    const countIn: (a: string[]) => Map<string, number> = (names) =>
+      reduce(
+        _curry(2, (counts, n) => _Map_set(n, _Map_getOr(0, n, counts) + 1, counts)),
+        new Map(),
+        names,
+      );
+    const bound: Map<string, number> = countIn(_Array_flatMap(binders, exprs));
+    const lets: Map<string, number> = countIn(map((l: LocalValue) => l.name, localLets));
+    const isOnlyLet: (a: string) => boolean = (name: string) =>
+      _Map_has(name, lets) && eq(_Map_get(name, lets), _Map_get(name, bound));
+    const letAt: (a: string, b: SpanAt) => Option<number> = (name: string, sp: SpanAt) =>
+      !isOnlyLet(name)
+        ? (None as Option<number>)
+        : reduce(
+            _curry(2, (found: Option<number>, l: LocalValue) =>
+              l.name === name && l.scope.start <= sp.start && sp.end <= l.scope.end
+                ? (Some(spanKey(exprSpan(l.value))) as Option<number>)
+                : found,
             ),
-      ),
+            None as Option<number>,
+            localLets,
+          );
+    const typeIn: (a: Map<number, Ty>, b: string, c: SpanAt) => Option<Ty> = (
+      known: Map<number, Ty>,
+      name: string,
+      sp: SpanAt,
+    ) => {
+      const $match = letAt(name, sp);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: key } = $match;
+          return _Map_get(key, known);
+        }
+        case "None": {
+          return genericTy(name);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     };
+    const localTypes: Map<number, Ty> = reduce(
+      _curry(2, (known: Map<number, Ty>, l: LocalValue) => {
+        const $match = declaredTy(
+          l.value,
+          _curry(2, (name: string, sp: SpanAt) => typeIn(known, name, sp)),
+        );
+        switch ($match._tag) {
+          case "Some": {
+            const { value: t } = $match;
+            return _Map_set(spanKey(exprSpan(l.value)), t, known);
+          }
+          case "None": {
+            return known;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }),
+      new Map<number, Ty>(),
+      localLets,
+    );
+    const declaredAt: (a: string, b: SpanAt) => Option<Ty> = _curry(2, (name: string, sp: SpanAt) =>
+      typeIn(localTypes, name, sp),
+    );
     const returned: Set<number> = _Set_fromArray(_Array_flatMap(resultCallsIn, exprs));
     const flatArity: (a: Expr) => number = (fn: Expr) => {
       const typed: () => number = () =>
         _Option_mapOr(
           0,
           arrows,
-          _Option_orElse(_Map_get(spanKey(exprSpan(fn)), typeAt), declaredTy(fn, declared)),
+          _Option_orElse(_Map_get(spanKey(exprSpan(fn)), typeAt), declaredTy(fn, declaredAt)),
         );
       const $match = fn;
       if ($match._tag === "EField" && $match.target._tag === "ERef") {

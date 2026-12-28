@@ -268,49 +268,38 @@ let fieldTy = (row, name) => switch row {
   | _ => None
 }
 
-/// What a name stands for in the TypeScript output: the type of a generic value, or the value
-/// of a local `let`, which prints with no type.
-type Declared = {
-  typeOf: string -> Option<Types.Ty>,
-  valueOf: string -> Ast.Span -> Option<Ast.Expr>
-}
-
-let valueAt = (e, decl: Declared) => switch e {
-  | Ast.ERef(name, sp) => decl.valueOf(name, sp)
-      |> Option.map(v => valueAt(v, decl))
-      |> Option.unwrapOr(e)
-  | _ => e
-}
-
 /// The type of `fn` as its names declare it, if a generic value starts it. A call of `fn` has
 /// a type with more arrows, when a type variable of the result is a function there. The
-/// result `a` of `id: a -> a` is the declared type of the argument.
-let declaredTy = (fn, decl: Declared) => switch fn {
-  | Ast.ERef(name, sp) => switch decl.valueOf(name, sp) {
-      | Some(value) => declaredTy(value, decl)
-      | None => decl.typeOf(name)
+/// result `a` of `id: a -> a` is the declared type of the argument. A record has only the
+/// fields that have such a type.
+let declaredTy = (fn, typeOf: string -> Ast.Span -> Option<Types.Ty>) => switch fn {
+  | Ast.ERef(name, sp) => typeOf(name, sp)
+  | Ast.ERecord(fields, _, _) => fields
+      |> Array.reduce(
+        (row, f: Ast.Field) => switch declaredTy(f.value, typeOf) {
+          | Some(t) => Types.rExtend(f.name, t, row)
+          | None => row
+        },
+        Types.RowEmpty
+      )
+      |> Types.TyRecord
+      |> Some
+  | Ast.EField(target, name, _, _) => switch declaredTy(target, typeOf) {
+      | Some(Types.TyRecord(row)) => fieldTy(row, name)
+      | _ => None
     }
-  | Ast.EField(target, name, _, _) => switch valueAt(target, decl) {
-      | Ast.ERecord(fields, _, _) => fields
-          |> Array.find((f: Ast.Field) => f.name == name)
-          |> Option.flatMap((f: Ast.Field) => declaredTy(f.value, decl))
-      | from => switch declaredTy(from, decl) {
-          | Some(Types.TyRecord(row)) => fieldTy(row, name)
-          | _ => None
-        }
-    }
-  | Ast.ECall(callee, args, _, _) => declaredTy(callee, decl)
+  | Ast.ECall(callee, args, _, _) => declaredTy(callee, typeOf)
       |> Option.flatMap(t =>
         let (params, ret) = takeArrows(t, Array.length(args)) in
           switch ret {
             | Types.TyVar(_) => Array.range(0, Array.length(params))
                 |> Array.find(i => Array.get(i, params) == Some(ret))
                 |> Option.flatMap(i => Array.get(i, args))
-                |> Option.flatMap(a => declaredTy(a, decl))
+                |> Option.flatMap(a => declaredTy(a, typeOf))
             | _ => Some(ret)
           })
-  | Ast.ETernary(_, thenE, elseE, _) => declaredTy(thenE, decl)
-      |> Option.orElse(declaredTy(elseE, decl))
+  | Ast.ETernary(_, thenE, elseE, _) => declaredTy(thenE, typeOf)
+      |> Option.orElse(declaredTy(elseE, typeOf))
   | _ => None
 }
 
@@ -463,34 +452,49 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
   let localLets = exprs
     |> Array.flatMap(localValues)
     |> filter((l: LocalValue) => Option.isNone(letTypeAt(exprSpan(l.value)))) in
-  let count = (n, names) => Array.length(names |> filter(x => x == n)) in
-  let bound = exprs |> Array.flatMap(binders) in
-  let letNames = localLets |> map((l: LocalValue) => l.name) in
-  // The names that only these `let`s bind.
-  let onlyLets = letNames
-    |> filter(n => count(n, bound) == count(n, letNames))
-    |> Set.fromArray in
-  let declared = {
-    typeOf: genericTy,
-    // The innermost `let` whose body has the name. Its value is not in its body.
-    valueOf: (name, sp: Ast.Span) =>
-      !Set.has(name, onlyLets)
-        ? None
-        : localLets
-          |> Array.reduce(
-            (found, l: LocalValue) =>
-              l.name == name && l.scope.start <= sp.start && sp.end <= l.scope.end
-                ? Some(l.value)
-                : found,
-            None
-          )
+  let countIn = names =>
+    names
+      |> Array.reduce(
+        (counts, n) => Map.set(n, Map.getOr(0, n, counts) + 1, counts),
+        Map.empty
+      ) in
+  let bound = exprs |> Array.flatMap(binders) |> countIn in
+  let lets = localLets |> map((l: LocalValue) => l.name) |> countIn in
+  // Do only these `let`s bind the name?
+  let isOnlyLet = name =>
+    Map.has(name, lets) && Map.get(name, lets) == Map.get(name, bound) in
+  // The innermost `let` whose body has the name. Its value is not in its body.
+  let letAt = (name, sp: Ast.Span) =>
+    !isOnlyLet(name)
+      ? None
+      : localLets
+        |> Array.reduce(
+          (found, l: LocalValue) =>
+            l.name == name && l.scope.start <= sp.start && sp.end <= l.scope.end
+              ? Some(spanKey(exprSpan(l.value)))
+              : found,
+          None
+        ) in
+  let typeIn = (known, name, sp) => switch letAt(name, sp) {
+    | Some(key) => Map.get(key, known)
+    | None => genericTy(name)
   } in
+  // A value reads only the `let`s before it, so each one is computed once.
+  let localTypes = localLets
+    |> Array.reduce(
+      (known, l: LocalValue) => switch declaredTy(l.value, (name, sp) => typeIn(known, name, sp)) {
+        | Some(t) => Map.set(spanKey(exprSpan(l.value)), t, known)
+        | None => known
+      },
+      Map.empty
+    ) in
+  let declaredAt = (name, sp) => typeIn(localTypes, name, sp) in
   let returned = exprs |> Array.flatMap(resultCallsIn) |> Set.fromArray in
   // How many arguments `fn` takes, if its type prints with all of them in one call:
   // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
   let flatArity = fn =>
     let typed = () =>
-      declaredTy(fn, declared)
+      declaredTy(fn, declaredAt)
         |> Option.orElse(Map.get(spanKey(exprSpan(fn)), typeAt))
         |> Option.mapOr(0, arrows) in
       switch fn {
