@@ -35,6 +35,7 @@ export type GCtx = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  unionOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
   nativeKeys: Option<(a: Expr) => Option<string>>;
   fnResult: Option<(a: SpanAt) => boolean>;

@@ -167,13 +167,16 @@ let infixOps = #{
   "gte": ">="
 }
 
+let hasTag = (ctx: Gen.GCtx, e) =>
+  !(ctx.unionOperand |> Option.exists(f => f(e)))
+
 /// Structural `eq` as a JavaScript comparison, where the two agree exactly
 /// (ADR 0115). `op` is `===` or `!==`.
 let eqForm = (ctx: Gen.GCtx, left, right, op) => switch (left, right) {
-  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => Some(
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) && ctx->hasTag(left) => Some(
       CfTagTest(op, left, c)
     )
-  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => Some(
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) && ctx->hasTag(right) => Some(
       CfTagTest(op, right, c)
     )
   | _ => ctx->primOperands(left, right)

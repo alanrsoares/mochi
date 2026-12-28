@@ -59,6 +59,7 @@ export type GenOpts = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  unionOperand: Option<(a: Expr) => boolean>;
   boolOperand: Option<(a: Expr) => boolean>;
   recordOperand: Option<(a: Expr) => Option<EqField[]>>;
   nativeKeys: Option<(a: Expr) => Option<string>>;
@@ -126,6 +127,7 @@ export const jsGenOpts: GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
+  unionOperand: None as Option<(a: Expr) => boolean>,
   boolOperand: None as Option<(a: Expr) => boolean>,
   recordOperand: None as Option<(a: Expr) => Option<EqField[]>>,
   nativeKeys: None as Option<(a: Expr) => Option<string>>,
@@ -228,6 +230,31 @@ export const primOperandAt: <A, B>(
     }) as Option<(a: Expr) => boolean>;
   },
 );
+/**
+ * The `unionOperand` hook: can the node at this expression's span have no tag? A union
+ * can have a member such as `()` or `number`, so `==` with a constructor calls `eq`.
+ */
+export const unionOperandAt: <A>(
+  types: ({ ty: Ty; span: SpanAt } & A)[],
+) => Option<(a: Expr) => boolean> = <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => {
+  const keys: Set<number> = _Set_fromArray(
+    map(
+      (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
+      filter((r: { ty: Ty; span: SpanAt } & A) => {
+        const $match = r.ty;
+        switch ($match._tag) {
+          case "TyOneOf": {
+            return true;
+          }
+          default: {
+            return false;
+          }
+        }
+      }, types),
+    ),
+  );
+  return Some((e: Expr) => _Set_has(spanKey(exprSpan(e)), keys)) as Option<(a: Expr) => boolean>;
+};
 /**
  * The fields of a closed row. `None`: the row is open, or has an optional
  * field, which may be absent or `undefined` and only `eq` tells them apart.
@@ -410,6 +437,7 @@ export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Gen
 ) => ({
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
+  unionOperand: unionOperandAt(types),
   boolOperand: primOperandAt(isBoolTy, types),
   recordOperand: recordOperandAt(isPrimTy, types),
   nativeKeys: nativeKeysAt(types),
