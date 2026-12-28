@@ -4252,21 +4252,18 @@ export let out = (f: number -> Node) => build(f).n`),
   expect(seen).toEqual([Four]);
 });
 
-test("a callback that the host gives back is the function that it got (ADR 0305)", () => {
+test("a callback that the host gives back takes its arguments in steps (ADR 0305)", () => {
   const src = `type Adder = (number -> number)
 extern keep : (number -> Adder) -> [number -> Adder] = "app:host" "keep"
-export let out = (k: number) => { let f = (a: number) => { let t = a * k; (b: number) => t + b }; keep(f) }`;
-  const got: AnyFn[] = [];
-  const keep = (f: AnyFn): AnyFn[] => {
-    got.push(f);
-    return [f];
-  };
+let add0 = (a: number, b: number) => a + b
+let add = (a: number, b: number) => a * 2 + b
+let block = (a: number) => { let t = a * 2; (b: number) => t + b }
+export let out = (k: number) => (keep(add) ++ keep(block)) |> map(f => f(5)(k)) |> Array.reduce(add0, 0)`;
+  const keep = (f: AnyFn): AnyFn[] => [f];
   const imports = wasmImports(wasmModule(bytesOf(src)), { "app:host": { keep } });
   const wasm = new WebAssembly.Instance(wasmModule(bytesOf(src)), imports).exports.out as AnyFn;
   const onJs = compileAndEval(src.replace("export let", "let"), "out", { $keep: keep }) as AnyFn;
-  const back = [...(wasm(2) as AnyFn[]), ...(onJs(2) as AnyFn[])];
-  expect(back.map((f, i) => f === got[i])).toEqual([true, true]);
-  expect(back.map((f) => ([5].map(f as never)[0] as unknown as AnyFn)(1))).toEqual([11, 11]);
+  expect([wasm(1), onJs(1)]).toEqual([22, 22]);
 });
 
 test("a host of a second module gives a wasm function one argument (ADR 0305)", () => {

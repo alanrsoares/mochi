@@ -263,7 +263,9 @@ let viaId = id(ap)(mk, 1)(2)
 let either = (1 > 2 ? ap : ap)(mk, 1)(2)
 let steps = id(last)(1)(2, 3)
 let local = (n: number) => { let r = { id: id, ap: ap }; r.id(mk)(n)(2) + r.ap(mk, n)(2) }
-export let out = (indexed(1), both("x"), viaId, either, steps, local(1))`,
+let shadowed = xs => { let map = map; map(x => (x, x), xs) }
+let field = xs => { let r = { filter: filter }; let filter = r.filter; filter(x => x == x, xs) }
+export let out = (indexed(1), both("x"), viaId, either, steps, local(1), shadowed([1]), field([1]))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"

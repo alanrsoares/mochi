@@ -271,11 +271,11 @@ let fieldTy = (row, name) => switch row {
 /// of a local `let`, which prints with no type.
 type Declared = {
   typeOf: string -> Option<Types.Ty>,
-  valueOf: string -> Option<Ast.Expr>
+  valueOf: string -> Ast.Span -> Option<Ast.Expr>
 }
 
 let valueAt = (e, decl: Declared) => switch e {
-  | Ast.ERef(name, _) => decl.valueOf(name)
+  | Ast.ERef(name, sp) => decl.valueOf(name, sp)
       |> Option.map(v => valueAt(v, decl))
       |> Option.unwrapOr(e)
   | _ => e
@@ -285,7 +285,7 @@ let valueAt = (e, decl: Declared) => switch e {
 /// a type with more arrows, when a type variable of the result is a function there. The
 /// result `a` of `id: a -> a` is the declared type of the argument.
 let declaredTy = (fn, decl: Declared) => switch fn {
-  | Ast.ERef(name, _) => switch decl.valueOf(name) {
+  | Ast.ERef(name, sp) => switch decl.valueOf(name, sp) {
       | Some(value) => declaredTy(value, decl)
       | None => decl.typeOf(name)
     }
@@ -313,11 +313,15 @@ let declaredTy = (fn, decl: Declared) => switch fn {
   | _ => None
 }
 
-/// The local `let`s in `e` that have no lambda and no annotation.
+type LocalValue = { name: string, value: Ast.Expr, scope: Ast.Span }
+
+/// The local `let`s in `e` that have no lambda and no annotation, each one before those in it.
 let localValues = e =>
   switch e {
     | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => []
-    | Ast.ELetIn(name, _, None, value, _, _) => [(name, value)]
+    | Ast.ELetIn(name, _, None, value, body, _) => [
+        { name, value, scope: exprSpan(body) }
+      ]
     | _ => []
   }
     ++ (children(e) |> Array.flatMap(localValues))
@@ -455,26 +459,30 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
       ? Map.get(name, env) |> Option.map(sc => sc.ty)
       : None in
   let exprs = stmtExprs(stmts) in
-  // A name with one local binder means one value.
-  let bound = exprs
-    |> Array.flatMap(binders)
-    |> Array.reduce(
-      (counts, n) => Map.set(n, Map.getOr(0, n, counts) + 1, counts),
-      Map.empty
-    ) in
-  let localValueAt = exprs
+  let localLets = exprs
     |> Array.flatMap(localValues)
-    |> filter(((name, value)) =>
-      Map.get(
-        name,
-        bound
-      ) == Some(
-        1
-      ) && !Set.has(name, own) && Option.isNone(letTypeAt(exprSpan(value))))
-    |> Map.fromEntries in
+    |> filter((l: LocalValue) => Option.isNone(letTypeAt(exprSpan(l.value)))) in
+  let count = (n, names) => Array.length(names |> filter(x => x == n)) in
+  let bound = exprs |> Array.flatMap(binders) in
+  let letNames = localLets |> map((l: LocalValue) => l.name) in
+  // The names that only these `let`s bind.
+  let onlyLets = letNames
+    |> filter(n => count(n, bound) == count(n, letNames))
+    |> Set.fromArray in
   let declared = {
     typeOf: genericTy,
-    valueOf: name => Map.get(name, localValueAt)
+    // The innermost `let` whose body has the name. Its value is not in its body.
+    valueOf: (name, sp: Ast.Span) =>
+      !Set.has(name, onlyLets)
+        ? None
+        : localLets
+          |> Array.reduce(
+            (found, l: LocalValue) =>
+              l.name == name && l.scope.start <= sp.start && sp.end <= l.scope.end
+                ? Some(l.value)
+                : found,
+            None
+          )
   } in
   let returned = exprs |> Array.flatMap(resultCallsIn) |> Set.fromArray in
   // How many arguments `fn` takes, if its type prints with all of them in one call:

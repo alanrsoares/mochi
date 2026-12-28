@@ -14,7 +14,11 @@ export type GenericFn = { value: Expr; ty: Ty; head: string; env: TsEnv };
  * What a name stands for in the TypeScript output: the type of a generic value, or the value
  * of a local `let`, which prints with no type.
  */
-export type Declared = { typeOf: (a: string) => Option<Ty>; valueOf: (a: string) => Option<Expr> };
+export type Declared = {
+  typeOf: (a: string) => Option<Ty>;
+  valueOf: (a: string, b: SpanAt) => Option<Expr>;
+};
+export type LocalValue = { name: string; value: Expr; scope: SpanAt };
 
 import type { Option, Result } from "@mochi-lang/compiler/runtime";
 
@@ -48,7 +52,6 @@ import {
   _Set_toArray,
   _Set_union,
   _Str_join,
-  _built,
   _curry,
   _tuple,
   concat,
@@ -574,10 +577,10 @@ const valueAt = (e: Expr, decl: Declared): Expr => {
   const $match = e;
   switch ($match._tag) {
     case "ERef": {
-      const { name } = $match;
+      const { name, span: sp } = $match;
       return _Option_unwrapOr(
         e,
-        _Option_map((v: Expr) => valueAt(v, decl), decl.valueOf(name)),
+        _Option_map((v: Expr) => valueAt(v, decl), decl.valueOf(name, sp)),
       );
     }
     default: {
@@ -599,9 +602,9 @@ const declaredTy = (fn: Expr, decl: Declared): Option<Ty> => {
     {
       const $loopMatch = fn;
       if ($loopMatch._tag === "ERef") {
-        const { name } = $loopMatch;
+        const { name, span: sp } = $loopMatch;
         {
-          const $loopMatch = decl.valueOf(name);
+          const $loopMatch = decl.valueOf(name, sp);
           if ($loopMatch._tag === "Some") {
             const { value } = $loopMatch;
             const $recur0 = value;
@@ -682,21 +685,22 @@ const declaredTy = (fn: Expr, decl: Declared): Option<Ty> => {
     }
   }
 };
+
 /**
- * The local `let`s in `e` that have no lambda and no annotation.
+ * The local `let`s in `e` that have no lambda and no annotation, each one before those in it.
  */
-const localValues: (e: Expr) => [string, Expr][] = (e: Expr) =>
+const localValues: (e: Expr) => LocalValue[] = (e: Expr) =>
   concat(
     ((_v) =>
       _v._tag === "ELetIn" && _v.value._tag === "ELambda"
-        ? ([] as [string, Expr][])
+        ? ([] as LocalValue[])
         : _v._tag === "ELetIn" && _v.annot._tag === "None"
-          ? (({ name, value }) => [_tuple(name, value)])(
+          ? (({ name, value, body }) => [{ name: name, value: value, scope: exprSpan(body) }])(
               _v as Extract<Expr, { _tag: "ELetIn" }> & {
                 annot: Extract<Extract<Expr, { _tag: "ELetIn" }>["annot"], { _tag: "None" }>;
               },
             )
-          : ([] as [string, Expr][]))(e),
+          : ([] as LocalValue[]))(e),
     _Array_flatMap(localValues, children(e)),
   );
 /**
@@ -991,24 +995,32 @@ export const tsGenOpts: <A, B, C>(
         ? _Option_map((sc: Scheme) => sc.ty, _Map_get(name, env))
         : (None as Option<Ty>);
     const exprs: Expr[] = stmtExprs(stmts);
-    const bound: Map<string, number> = _built(
-      _Array_flatMap(binders, exprs).reduce(
-        (counts: Map<string, number>, n: string) => counts.set(n, _Map_getOr(0, n, counts) + 1),
-        new Map<string, number>(),
-      ),
+    const localLets: LocalValue[] = filter(
+      (l: LocalValue) => _Option_isNone(letTypeAt(exprSpan(l.value))),
+      _Array_flatMap(localValues, exprs),
     );
-    const localValueAt: Map<string, Expr> = _Map_fromEntries(
-      filter(
-        ([name, value]: [string, Expr]) =>
-          eq(_Map_get(name, bound), Some(1) as Option<number>) &&
-          !_Set_has(name, own) &&
-          _Option_isNone(letTypeAt(exprSpan(value))),
-        _Array_flatMap(localValues, exprs),
-      ),
+    const count: (a: string, b: string[]) => number = (n, names) =>
+      length(filter((x) => eq(x, n), names));
+    const bound: string[] = _Array_flatMap(binders, exprs);
+    const letNames: string[] = map((l: LocalValue) => l.name, localLets);
+    const onlyLets: Set<string> = _Set_fromArray(
+      filter((n: string) => count(n, bound) === count(n, letNames), letNames),
     );
     const declared: Declared = {
       typeOf: genericTy,
-      valueOf: (name: string) => _Map_get(name, localValueAt),
+      valueOf: _curry(2, (name: string, sp: SpanAt) =>
+        !_Set_has(name, onlyLets)
+          ? (None as Option<Expr>)
+          : reduce(
+              _curry(2, (found: Option<Expr>, l: LocalValue) =>
+                l.name === name && l.scope.start <= sp.start && sp.end <= l.scope.end
+                  ? (Some(l.value) as Option<Expr>)
+                  : found,
+              ),
+              None as Option<Expr>,
+              localLets,
+            ),
+      ),
     };
     const returned: Set<number> = _Set_fromArray(_Array_flatMap(resultCallsIn, exprs));
     const flatArity: (a: Expr) => number = (fn: Expr) => {
