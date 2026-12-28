@@ -130,7 +130,8 @@ let suffixOr = (name, ann) => switch ann {
 let bareParamAnnots : Hooks.ParamAnnots = {
   generics: "",
   params: [],
-  result: None
+  result: None,
+  hidden: None
 }
 
 let paramAnnotsFor = (h, sp, arity) => switch h {
@@ -368,9 +369,9 @@ export let genArrow = (ctx: Gen.GCtx, params, body, sp, ret) =>
       Array.length(cparams)
     )
 
-/// The context for code where `tsc` cannot find the type of a parameter: one that has no
-/// name for its type gets `any`, because it is an error without a type (TS7006).
-let withAnyParams = (ctx: Gen.GCtx) =>
+/// The context for code where `tsc` does not see the type that a call expects. A parameter
+/// that has no name for its type gets `any`, because it is an error without a type (TS7006).
+let withHiddenTypes = (ctx: Gen.GCtx) =>
   {
     ...ctx,
     annotateParams: ctx.annotateParams
@@ -381,6 +382,7 @@ let withAnyParams = (ctx: Gen.GCtx) =>
             Array.get(i, found.params) |> Option.flatMap(t => t) in
             {
               ...found,
+              result: Option.orElse(found.hidden, found.result),
               params: Array.range(0, n)
                 |> map(i => Some(named(i) |> Option.unwrapOr("any")))
             })
@@ -456,7 +458,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     let (own, _, _) = collapseLambda(params, body) in
     let hidden = Array.length(own) <= 1 && ctx->curries(1, sp) in
     let (arrow, arity) = genArrow(
-      hidden ? withAnyParams(ctx) : ctx,
+      hidden ? withHiddenTypes(ctx) : ctx,
       params,
       body,
       sp,

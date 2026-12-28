@@ -1,5 +1,6 @@
 import type { AliasField, CtorField, Name, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, VariantArm } from "./types";
+import type { Declared } from "../codegen/ts-hooks";
 
 /**
  * A generalized binding type: the quantified type vars, the quantified ROW

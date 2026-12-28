@@ -289,6 +289,7 @@ export const wasmImports = (
       hostFn: (f: AnyFn, n: number): AnyFn => {
         const clo = cloOf.get(f);
         const made = _host(n, f);
+        // The host can give `made` back, and wasm then calls the closure itself.
         if (n === 1 && clo) cloOf.set(made, clo);
         return made;
       },

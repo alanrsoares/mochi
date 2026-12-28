@@ -1805,7 +1805,7 @@ const parseAtom = (
               }
               default: {
                 const t = $match$$;
-                return errAt(`unexpected token ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
+                return errAt(`unexpected ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
               }
             }
           }
@@ -1859,10 +1859,7 @@ const parseInterpLoop = (
             }
             default: {
               const t = $match;
-              return errAt(`expected \${...} to close, got ${tokName(t)}`, lt) as Result<
-                [Expr, number],
-                PErr
-              >;
+              return errAt(`expected '}', got ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
             }
           }
         })(tokAt(toks, p)))(_Array_append(Ast.IPExpr(holeExpr), acc)),
@@ -1886,7 +1883,7 @@ const parseInterp = (
     }
     default: {
       const t = $match;
-      return errAt(`expected tmplstart, got ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
+      return errAt(`expected a string, got ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
     }
   }
 };

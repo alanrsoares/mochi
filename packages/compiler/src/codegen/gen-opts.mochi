@@ -28,11 +28,13 @@ export type CtorFactoryTs = {
 }
 
 /// A lambda's generic head, one annotation per collapsed param (`None` =
-/// leave it bare, i.e. generic or JS mode), and its result, if it needs one.
+/// leave it bare, i.e. generic or JS mode), and its result, if it needs one. `hidden` is
+/// the result that it needs where `tsc` does not see the type that the code expects.
 export type ParamAnnots = {
   generics: string,
   params: [Option<string>],
-  result: Option<string>
+  result: Option<string>,
+  hidden: Option<string>
 }
 
 // Each hook mirrors the same-named field on TS's `GenCtx`:
@@ -97,6 +99,7 @@ export type GenOpts = {
   preserveInfix: bool,
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
+  unionOperand: Option<Ast.Expr -> bool>,
   boolOperand: Option<Ast.Expr -> bool>,
   recordOperand: Option<Ast.Expr -> Option<[EqField]>>,
   nativeKeys: Option<Ast.Expr -> Option<string>>,
@@ -128,6 +131,7 @@ export let jsGenOpts : GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None,
+  unionOperand: None,
   boolOperand: None,
   recordOperand: None,
   nativeKeys: None,
@@ -186,6 +190,15 @@ export let primOperandAt = (prim, types) =>
     Some(e =>
       let key = spanKey(exprSpan(e)) in
         Set.has(key, prims) && !Set.has(key, others))
+
+/// The `unionOperand` hook: can the node at this expression's span have no tag? A union
+/// can have a member such as `()` or `number`, so `==` with a constructor calls `eq`.
+export let unionOperandAt = types =>
+  let keys = types
+    |> Array.filter(r => switch r.ty { | TyOneOf(_) => true | _ => false })
+    |> Array.map(r => spanKey(r.span))
+    |> Set.fromArray in
+    Some(e => Set.has(spanKey(exprSpan(e)), keys))
 
 /// The fields of a closed row. `None`: the row is open, or has an optional
 /// field, which may be absent or `undefined` and only `eq` tells them apart.
@@ -300,6 +313,7 @@ export let typedJsGenOpts = types =>
   {
     ...jsGenOpts,
     primOperand: primOperandAt(isPrimTy, types),
+    unionOperand: unionOperandAt(types),
     boolOperand: primOperandAt(isBoolTy, types),
     recordOperand: recordOperandAt(isPrimTy, types),
     nativeKeys: nativeKeysAt(types),

@@ -100,7 +100,11 @@ let makeJsxCall = (tagExpr, fields, spreadOpt, children, startTok, toks, endPos)
   let fullSpan = toEnd(spanOf(startTok), toks, endPos) in
   let pragmaRef = Ast.ERef("h", spanOf(startTok)) in
   let propsRecord = Ast.ERecord(fields, spreadOpt, fullSpan) in
-  let childrenArr = Ast.EArr(children, fullSpan) in
+  // The children of `<Tag />` have an empty span, at the end of the tag.
+  let childrenSpan = tokAt(toks, endPos - 2).tok == TSlash
+    ? { start: fullSpan.end, end: fullSpan.end }
+    : fullSpan in
+  let childrenArr = Ast.EArr(children, childrenSpan) in
     Ast.ECall(
       pragmaRef,
       [tagExpr, propsRecord, childrenArr],
@@ -684,8 +688,16 @@ let noteComponentProps = (propsExpr, expectedRow, st) => switch propsExpr {
   | _ => st
 }
 
+let isSelfClosing = restArgs => switch restArgs {
+  | [Ast.EArr([], sp)] => sp.start == sp.end
+  | _ => false
+}
+
 let inferJsxCall = (tagExpr, propsExpr, restArgs, st, api) =>
   api.inferExpr(tagExpr, st)
+    // An edit of the opening tag alone does not fix a tag that has a closing tag.
+    |> Result.mapErr(e =>
+      isSelfClosing(restArgs) ? e : { ...e, suggestions: noJxSuggestions })
     |> Result.flatMap(((tagT, st1)) =>
       api.inferExpr(propsExpr, st1)
         |> Result.flatMap(((propsT, st2)) =>

@@ -155,10 +155,7 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
   }
   {
     const t = $match;
-    return errAt(`unexpected token in pattern: ${tokName(t)}`, lt) as Result<
-      [Pattern, number],
-      PErr
-    >;
+    return errAt(`unexpected ${tokName(t)} in a pattern`, lt) as Result<[Pattern, number], PErr>;
   }
 };
 const parsePattern$ = (toks: LocTok[], pos: number): Result<[Pattern, number], PErr> =>

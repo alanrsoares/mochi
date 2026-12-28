@@ -14,6 +14,7 @@ import {
   isPrimTy,
   jsGenOpts,
   primOperandAt,
+  unionOperandAt,
   recordOperandAt
 } from "./gen-opts.mochi"
 import { hook2, tempName, throwError } from "./gen-ctx.mochi"
@@ -198,6 +199,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     preserveInfix: opts.preserveInfix,
     preserveJsx: opts.preserveJsx,
     primOperand: opts.primOperand,
+    unionOperand: opts.unionOperand,
     recordOperand: opts.recordOperand,
     nativeKeys: opts.nativeKeys,
     fnResult: opts.fnResult,
@@ -323,6 +325,7 @@ export let callerOpCollisions = (stmts, ns, jsDefs, types) =>
   let ctx = {
     ...moduleCtx(stmts, #{}, ns, jsDefs, #{}, jsGenOpts, false),
     primOperand: primOperandAt(isPrimTy, types),
+    unionOperand: unionOperandAt(types),
     recordOperand: recordOperandAt(isPrimTy, types)
   } in
   let used = Set.fromArray(ctx->opUses(stmts)) in

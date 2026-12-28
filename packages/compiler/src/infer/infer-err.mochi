@@ -1,6 +1,7 @@
 // A type error at a span, and the text of its message.
 
 import * as Ast from "../ast/ast.mochi"
+import { closestName } from "../errors/suggest.mochi"
 import { mkSt, rField, showType, tRecord, RowEmpty } from "./types.mochi"
 import { typeExprToType } from "./schemes.mochi"
 
@@ -58,6 +59,25 @@ export let typeErrSuggest : string -> Ast.Span -> string -> string -> IErr = (ms
       }
     ]
   }
+
+/// An error at `sp`, which ends with the misspelled `name`: it suggests the closest of
+/// `names`.
+export let typeErrClosest = (msg, sp: Ast.Span, name, names) => switch closestName(name, names) {
+  | Some(hint) => {
+      ...typeErrSuggest(
+        msg,
+        { start: sp.end - Str.length(name), end: sp.end },
+        "did you mean '${hint}'?",
+        hint
+      ),
+      start: sp.start
+    }
+  | None => typeErr(msg, sp)
+}
+
+/// `err` with its help, and with no edit to apply.
+export let withoutEdits : IErr -> IErr = err =>
+  { ...err, suggestions: noSuggestions }
 
 // Record aliases expand to rows before unify, so a mismatch prints the row.
 // Where that row is exactly a nullary alias in scope, put the alias name

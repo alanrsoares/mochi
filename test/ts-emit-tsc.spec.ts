@@ -274,6 +274,22 @@ export let field = (u: number) => held.f(u)
 export let picked = (u: number) => { let f = (a, b, c) => (a, b, c); let g = u > 0 ? f : f; g(u) }
 export let param = (f: number -> a -> b -> a) => f(1)
 export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true), again(1)(2, "x"), hidden(1))`,
+  // A type variable of the result is a function in these calls, so they print as they are.
+  declaredResults: `
+let ap = (f, x) => f(x)
+let id = x => x
+let mk = (a: number) => { let k = a; (b: number) => k + b }
+let last = (a, b, c) => c
+let two = (h: number -> number -> r) => h(1, 2)
+let indexed = u => Array.mapIndexed(last(u), [1])
+let both = u => two(last(u))
+let viaId = id(ap)(mk, 1)(2)
+let either = (1 > 2 ? ap : ap)(mk, 1)(2)
+let steps = id(last)(1)(2, 3)
+let local = (n: number) => { let r = { id: id, ap: ap }; r.id(mk)(n)(2) + r.ap(mk, n)(2) }
+let shadowed = xs => { let map = map; map(x => (x, x), xs) }
+let field = xs => { let r = { filter: filter }; let filter = r.filter; filter(x => x == x, xs) }
+export let out = (indexed(1), both("x"), viaId, either, steps, local(1), shadowed([1]), field([1]))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"
@@ -297,6 +313,21 @@ let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b"
 type Row = { b: number, text: string }
 export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
 export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
+  unionEqualsCtor: `
+type Light = | Off | On(level: number)
+export let isNone = (x: Option<number> | ()) => x == None
+export let isOff = (x: Light | string) => x == Off
+export let isLit = (x: Light | ()) => Off != x`,
+  // A lambda whose result is a function: `tsc` does not see the type that the call expects.
+  literalInResult: `
+type Move = { kind: "up" | "down" }
+let ap = (f, x) => f(x)
+let use = (xs: [number -> Move]) => length(xs)
+export let block : [number -> Move] = [1] |> map(a => { let k = a; b => { kind: "up" } })
+export let once : number -> Move = ap(a => { let k = a; b => { kind: "up" } }, 1)
+export let used = [1] |> map(a => { let k = a; b => { kind: "up" } }) |> use
+export let either : [number -> Move] = [1] |> map(a => a > 1 ? (b => { kind: "up" }) : (b => { kind: "down" }))
+export let inArray : [number -> ["up" | "down"]] = [1] |> map(a => { let k = a; b => ["up"] })`,
   effectLoop: `
 extern note : number -> () = global "console" "log"
 let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }

@@ -92,7 +92,7 @@ let parsePatternAtom = (toks, pos) =>
           : isUpper(name)
           ? toks->parseCtorArgs(name, None, sp, pos + 1)
           : Ok((Ast.PBind(name, sp), pos + 1))
-      | t => errAt("unexpected token in pattern: ${tokName(t)}", lt)
+      | t => errAt("unexpected ${tokName(t)} in a pattern", lt)
     }
 
 export let parsePattern = (toks, pos) =>
