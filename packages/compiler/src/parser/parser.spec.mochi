@@ -81,7 +81,11 @@ test("namespace imports keep their alias and source", () => switch parseSrc("imp
 })
 
 testEach("parse rejects malformed declarations", [
-  { label: "missing let value", src: "let x =", want: "unexpected end of file" },
+  {
+    label: "missing let value",
+    src: "let x =",
+    want: "unexpected end of file"
+  },
   {
     label: "invalid export target",
     src: "export import { x } from \"./x.mochi\"",
