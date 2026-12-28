@@ -239,7 +239,12 @@ let given = (u: number) => { let f = (a, b, c) => (a, b, c); f(u) }
 let later = (u: number) => { let f = (a, b) => (u, a, b); z => f(z) }
 let each = (u: number) => { let f = (a, b, c, d) => (a, b, c, d); ["x"] |> map(f(u)) }
 let typed = (u: number) => { let f = (a: number, b: string, c: bool) => (a, b, c); f(u) }
-export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true))`,
+let hidden = (u: number) => {
+  let f = (a, b, c) => (a, b, c);
+  let g = (f: number -> string -> bool -> number) => f(u);
+  (f(u)("x", 1), g((a, b, c) => a)("x", true))
+}
+export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true), hidden(1))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"

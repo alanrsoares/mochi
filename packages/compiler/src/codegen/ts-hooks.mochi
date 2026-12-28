@@ -7,7 +7,13 @@
 // own body (ADR 0042). Elsewhere only a concrete type is written.
 
 import * as Ast from "../ast/ast.mochi"
-import { isInner, localBinderNames } from "../ast/names.mochi"
+import {
+  groupLambda,
+  isInner,
+  localBinderNames,
+  localGroup,
+  scopedChildren
+} from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { children, stmtExprs } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
@@ -215,18 +221,32 @@ let askedSpans = e => switch e {
 let askedSpansIn = e =>
   askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
 
-/// The names of the local functions in `e` that print with no type. `_curry(…)` makes such
-/// a function `any`, so a call with some of its arguments needs no cast.
-let untypedFns = (e, typeOf) =>
-  let own = switch e {
-    | Ast.ELetIn(name, _, _, Ast.ELambda(_, _, sp), _, _) => Option.isNone(
-        typeOf(sp)
-      )
-        ? [name]
-        : []
-    | _ => []
-  } in
-    own ++ (children(e) |> Array.flatMap(c => untypedFns(c, typeOf)))
+/// The references in `e` to a local function that prints with no type, by span. `_curry(…)`
+/// makes such a function `any`, so a call with some of its arguments needs no cast.
+/// `scope`: the names of these functions outside `e`.
+let untypedRefs = (e, scope: Set<string>, typeOf) => switch e {
+  | Ast.ERef(name, sp) => Set.has(name, scope) ? [spanKey(sp)] : []
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+      e
+    ) in
+    let inner = Array.reduce(
+      (names, g) =>
+        Option.isNone(typeOf(g.fn.sp))
+          ? Set.add(g.name, names)
+          : Set.delete(g.name, names),
+      scope,
+      group
+    ) in
+      Array.flatMap(g => untypedRefs(groupLambda(g), inner, typeOf), group)
+        ++ untypedRefs(rest, inner, typeOf)
+  | _ => scopedChildren(e)
+      |> Array.flatMap(c =>
+        untypedRefs(
+          c.expr,
+          Array.reduce((names, n) => Set.delete(n, names), scope, c.names),
+          typeOf
+        ))
+}
 
 /// The type that a call to a generic function wants for each lambda it gets, by the
 /// span of the lambda. The lambda can give a narrower type, which leaves an optional
@@ -300,7 +320,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     Map.get(spanKey(sp), letParamAt)
       |> Option.flatMap(t => nameable(t, concrete)) in
   let untyped = stmtExprs(stmts)
-    |> Array.flatMap(e => untypedFns(e, letTypeAt))
+    |> Array.flatMap(e => untypedRefs(e, Set.empty, letTypeAt))
     |> Set.fromArray in
   // How many arguments `fn` takes, if its type prints with all of them in one call:
   // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
@@ -313,7 +333,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             "${alias}.${name}",
             nsArity
           )
-        | Ast.ERef(name, _) when Set.has(name, untyped) => 0
+        | Ast.ERef(_, sp) when Set.has(spanKey(sp), untyped) => 0
         | Ast.ERef(name, _) when !isImported(fn) && (Set.has(name, locals) || Set.has(name, plain)) => typed()
         | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
             name,
