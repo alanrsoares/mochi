@@ -7,11 +7,19 @@
 // own body (ADR 0042). Elsewhere only a concrete type is written.
 
 import * as Ast from "../ast/ast.mochi"
-import { isInner } from "../ast/names.mochi"
+import {
+  binders,
+  freeRefs,
+  groupLambda,
+  isInner,
+  localBinderNames,
+  localGroup,
+  scopedChildren
+} from "../ast/names.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
-import { children } from "../ast/walk.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
 import * as TsTypes from "../dts/ts-types.mochi"
-import { qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
+import { isLetter, qualifyTy, recsEnv, tsOf } from "../dts/ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
@@ -83,10 +91,16 @@ let arrows = t => switch t {
   | _ => 0
 }
 
-/// The type of a function that gets `given` of its `arity` arguments. A variable of the
+/// Does `t` print a type variable? Some variables of `env` print as a concrete type.
+let hasLetters = (t, env: TsTypes.TsEnv) =>
+  Set.toArray(collect(t, emptyVarSets).tv)
+    |> Array.some(id => Map.get(id, env.vars) |> Option.exists(isLetter))
+
+/// The type of a function that gets `given` of its `arity` arguments. `returned`: a function
+/// gives it as its result, so it must fit a printed `(a: A, b: B) => R`. A variable of the
 /// other ones can be free, and then the result of the call is generic. `externType` prints
 /// 2^(n-1) overloads for `n` arguments, so more than four get only the call with all of them.
-let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
+let partialType = (t, given, arity, returned, env: TsTypes.TsEnv, recs) =>
   let texts = types =>
     let found = types
       |> Array.flatMap(p => nameable(p, env) |> Option.mapOr([], x => [x])) in
@@ -98,7 +112,9 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
   let left = arity - given in
   let restType = r => left > 4 ? flatHostType(r, left) : externType(r) in
     switch (texts(all), nameable(ret, env)) {
-      | (Some(ps), Some(r)) => Some("_Curry<[${ps}], ${r}>")
+      | (Some(ps), Some(r)) => Some(
+          "${returned && hasLetters(t, env) ? "_Steps" : "_Curry"}<[${ps}], ${r}>"
+        )
       | _ => Map.size(env.vars) == 0
           ? texts(first)
             |> Option.map(_ =>
@@ -110,6 +126,27 @@ let partialType = (t, given, arity, env: TsTypes.TsEnv, recs) =>
                 "((${Str.join(", ", named)}) => ${restType(qualifyTy(rest, recs))})")
           : None
     }
+
+let importedNames = stmts =>
+  Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SImport(names, _, _) => names |> map(n => n.name)
+        | Ast.SImportNs(alias, _, _) => [alias.name]
+        | _ => []
+      })
+  )
+
+/// The top-level names whose value is not a lambda. Their type prints as it is.
+let plainLets = stmts =>
+  Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, Ast.ELambda(_, _, _), _, _, _) => []
+        | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | _ => []
+      })
+  )
 
 /// The names that the module binds at its top or imports, so not those of the prelude.
 let ownNames = stmts =>
@@ -209,6 +246,116 @@ let askedSpans = e => switch e {
 let askedSpansIn = e =>
   askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
 
+/// The calls that a function gives as its result, in `e` as the body of the function.
+let resultCalls = e => switch e {
+  | Ast.ECall(_, _, _, sp) => [spanKey(sp)]
+  | Ast.ETernary(_, thenE, elseE, _) => resultCalls(thenE) ++ resultCalls(elseE)
+  | Ast.ELetIn(_, _, _, _, body, _) => resultCalls(body)
+  | Ast.EMatch(_, arms, _) => arms |> Array.flatMap(a => resultCalls(a.body))
+  | Ast.EDo(exprs, _) => Array.get(Array.length(exprs) - 1, exprs)
+      |> Option.mapOr([], resultCalls)
+  | _ => []
+}
+
+let resultCallsIn = e =>
+  switch e { | Ast.ELambda(_, body, _) => resultCalls(body) | _ => [] }
+    ++ (children(e) |> Array.flatMap(resultCallsIn))
+
+let fieldTy = (row, name) => switch row {
+  | Types.RowExtend(label, t, _, rest) => label == name
+      ? Some(t)
+      : fieldTy(rest, name)
+  | _ => None
+}
+
+/// The type of `fn` as its names declare it, if a generic value starts it. A call of `fn` has
+/// a type with more arrows, when a type variable of the result is a function there. The
+/// result `a` of `id: a -> a` is the declared type of the argument. A record has only the
+/// fields that have such a type.
+let declaredTy = (fn, typeOf: string -> Ast.Span -> Option<Types.Ty>) => switch fn {
+  | Ast.ERef(name, sp) => typeOf(name, sp)
+  | Ast.ERecord(fields, _, _) => fields
+      |> Array.reduce(
+        (row, f: Ast.Field) => switch declaredTy(f.value, typeOf) {
+          | Some(t) => Types.rExtend(f.name, t, row)
+          | None => row
+        },
+        Types.RowEmpty
+      )
+      |> Types.TyRecord
+      |> Some
+  | Ast.EField(target, name, _, _) => switch declaredTy(target, typeOf) {
+      | Some(Types.TyRecord(row)) => fieldTy(row, name)
+      | _ => None
+    }
+  | Ast.ECall(callee, args, _, _) => declaredTy(callee, typeOf)
+      |> Option.flatMap(t =>
+        let (params, ret) = takeArrows(t, Array.length(args)) in
+          switch ret {
+            | Types.TyVar(_) => Array.range(0, Array.length(params))
+                |> Array.find(i => Array.get(i, params) == Some(ret))
+                |> Option.flatMap(i => Array.get(i, args))
+                |> Option.flatMap(a => declaredTy(a, typeOf))
+            | _ => Some(ret)
+          })
+  | Ast.ETernary(_, thenE, elseE, _) => declaredTy(thenE, typeOf)
+      |> Option.orElse(declaredTy(elseE, typeOf))
+  | _ => None
+}
+
+type LocalValue = { name: string, value: Ast.Expr, scope: Ast.Span }
+
+/// The local `let`s in `e` that have no lambda and no annotation, each one before those in it.
+let localValues = e =>
+  switch e {
+    | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => []
+    | Ast.ELetIn(name, _, None, value, body, _) => [
+        { name, value, scope: exprSpan(body) }
+      ]
+    | _ => []
+  }
+    ++ (children(e) |> Array.flatMap(localValues))
+
+/// Is `e` one of the names in `scope`, or a call of one? Its value is `any` then.
+let isUntyped = (e, scope: Set<string>) => switch e {
+  | Ast.ERef(name, _) => Set.has(name, scope)
+  | Ast.ECall(fn, _, _, _) => isUntyped(fn, scope)
+  | _ => false
+}
+
+/// The references in `e` to a local function that prints with no type, by span. `_curry(…)`
+/// makes such a function `any`, so a call with some of its arguments needs no cast.
+/// `scope`: the names of these functions outside `e`.
+let untypedRefs = (e, scope: Set<string>, typeOf) => switch e {
+  | Ast.ERef(name, sp) => Set.has(name, scope) ? [spanKey(sp)] : []
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+      e
+    ) in
+    let inner = Array.reduce(
+      (names, g) =>
+        Option.isNone(typeOf(g.fn.sp))
+          ? Set.add(g.name, names)
+          : Set.delete(g.name, names),
+      scope,
+      group
+    ) in
+      Array.flatMap(g => untypedRefs(groupLambda(g), inner, typeOf), group)
+        ++ untypedRefs(rest, inner, typeOf)
+  | Ast.ELetIn(name, _, _, value, body, _) when isUntyped(value, scope) && Option.isNone(typeOf(exprSpan(value))) => untypedRefs(
+      value,
+      scope,
+      typeOf
+    )
+      ++ untypedRefs(body, Set.add(name, scope), typeOf)
+  | _ => scopedChildren(e)
+      |> Array.flatMap(c =>
+        untypedRefs(
+          c.expr,
+          Array.reduce((names, n) => Set.delete(n, names), scope, c.names),
+          typeOf
+        ))
+}
+
 /// The type that a call to a generic function wants for each lambda it gets, by the
 /// span of the lambda. The lambda can give a narrower type, which leaves an optional
 /// field out (ADR 0323), and `tsc` would take that one for the function's variable.
@@ -265,21 +412,117 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
   let isGeneric = name =>
     Map.get(name, env) |> Option.exists(sc => Array.length(sc.vars) > 0) in
   let own = ownNames(stmts) in
-  // How many arguments a generic function takes, and 0 for each other function. The
-  // prelude's have a curried type of their own.
-  let genericArity = fn => switch fn {
-    | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
-        name,
-        env
-      )
-        |> Option.mapOr(0, sc => arrows(sc.ty))
-    | Ast.EField(Ast.ERef(alias, _), name, _, _) when !Map.has(alias, env) => Map.getOr(
-        0,
-        "${alias}.${name}",
-        nsArity
-      )
-    | _ => 0
+  let locals = localBinderNames(stmts) in
+  // The references to a top-level name. A local with the same name can be in another scope.
+  let topRefs = stmtExprs(stmts)
+    |> Array.flatMap(e => freeRefs(e, Set.empty))
+    |> map(((_, sp)) => spanKey(sp))
+    |> Set.fromArray in
+  let isLocal = (name, sp) =>
+    Set.has(name, locals) && !Set.has(spanKey(sp), topRefs) in
+  let imported = importedNames(stmts) in
+  let plain = plainLets(stmts) in
+  // Does `fn` start at an imported name? A local with the same name counts too.
+  let isImported = fn => switch fn {
+    | Ast.ECall(first, _, _, _) => isImported(first)
+    | Ast.ERef(name, _) => Set.has(name, imported)
+    | Ast.EField(target, _, _, _) => isImported(target)
+    | _ => false
   } in
+  // A polymorphic value that is used at one concrete type (ADR 0035).
+  let letTypeAt = sp =>
+    Map.get(spanKey(sp), letParamAt)
+      |> Option.flatMap(t => nameable(t, concrete)) in
+  let untyped = stmtExprs(stmts)
+    |> Array.flatMap(e => untypedRefs(e, Set.empty, letTypeAt))
+    |> Set.fromArray in
+  // The top-level values that print with one concrete type. A lambda prints as it is.
+  let single = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, Ast.ELambda(_, _, _), _, _, _) => []
+        | Ast.SLet(name, _, _, value, _, _, _) when Option.isSome(letTypeAt(exprSpan(value))) => [
+            name
+          ]
+        | _ => []
+      })
+  ) in
+  let genericTy = (name, sp) =>
+    Set.has(
+      name,
+      own
+    ) && !isLocal(name, sp) && !Set.has(name, single) && isGeneric(name)
+      ? Map.get(name, env) |> Option.map(sc => sc.ty)
+      : None in
+  let exprs = stmtExprs(stmts) in
+  let localLets = exprs
+    |> Array.flatMap(localValues)
+    |> filter((l: LocalValue) => Option.isNone(letTypeAt(exprSpan(l.value)))) in
+  let countIn = names =>
+    names
+      |> Array.reduce(
+        (counts, n) => Map.set(n, Map.getOr(0, n, counts) + 1, counts),
+        Map.empty
+      ) in
+  let bound = exprs |> Array.flatMap(binders) |> countIn in
+  let lets = localLets |> map((l: LocalValue) => l.name) |> countIn in
+  // Do only these `let`s bind the name?
+  let isOnlyLet = name =>
+    Map.has(name, lets) && Map.get(name, lets) == Map.get(name, bound) in
+  // The innermost `let` whose body has the name. Its value is not in its body.
+  let letAt = (name, sp: Ast.Span) =>
+    !isOnlyLet(name)
+      ? None
+      : localLets
+        |> Array.reduce(
+          (found, l: LocalValue) =>
+            l.name == name && l.scope.start <= sp.start && sp.end <= l.scope.end
+              ? Some(spanKey(exprSpan(l.value)))
+              : found,
+          None
+        ) in
+  let typeIn = (known, name, sp) => switch letAt(name, sp) {
+    | Some(key) => Map.get(key, known)
+    | None => genericTy(name, sp)
+  } in
+  // A value reads only the `let`s before it, so each one is computed once.
+  let localTypes = localLets
+    |> Array.reduce(
+      (known, l: LocalValue) => switch declaredTy(l.value, (name, sp) => typeIn(known, name, sp)) {
+        | Some(t) => Map.set(spanKey(exprSpan(l.value)), t, known)
+        | None => known
+      },
+      Map.empty
+    ) in
+  let declaredAt = (name, sp) => typeIn(localTypes, name, sp) in
+  let returned = exprs |> Array.flatMap(resultCallsIn) |> Set.fromArray in
+  // How many arguments `fn` takes, if its type prints with all of them in one call:
+  // `(a, b) => c`. It is 0 for a function whose printed type has each grouping.
+  let flatArity = fn =>
+    let typed = () =>
+      declaredTy(fn, declaredAt)
+        |> Option.orElse(Map.get(spanKey(exprSpan(fn)), typeAt))
+        |> Option.mapOr(0, arrows) in
+      switch fn {
+        | Ast.EField(Ast.ERef(alias, _), name, _, _) when isUpperStart(alias) && !Set.has(alias, locals) => Map.getOr(
+            0,
+            "${alias}.${name}",
+            nsArity
+          )
+        | Ast.ERef(_, sp) when Set.has(spanKey(sp), untyped) => 0
+        | Ast.ERef(name, sp) when !isImported(fn) && (isLocal(name, sp) || Set.has(name, plain)) => typed()
+        | Ast.ERef(name, _) when Set.has(name, own) && isGeneric(name) => Map.get(
+            name,
+            env
+          )
+            |> Option.mapOr(0, sc => arrows(sc.ty))
+        | Ast.ERef(_, _) => 0
+        // A type of another module can have the name of a type here.
+        | _ => freeRefs(fn, Set.empty)
+            |> Array.some(((name, _)) => Set.has(name, imported))
+            ? 0
+            : typed()
+      } in
   let wantedAt = Map.fromEntries(
     stmts
       |> Array.flatMap(s => switch s {
@@ -302,10 +545,6 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
   let typeTextAt = e => spanTextAt(exprSpan(e)) in
-  // A polymorphic value that is used at one concrete type (ADR 0035).
-  let letTypeAt = sp =>
-    Map.get(spanKey(sp), letParamAt)
-      |> Option.flatMap(t => nameable(t, concrete)) in
     {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),
@@ -386,7 +625,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
         | _ => None
       }),
       annotatePartial: Some(e => switch e {
-        | Ast.ECall(fn, [_, ..._] as args, _, sp) => let arity = genericArity(
+        | Ast.ECall(fn, [_, ..._] as args, _, sp) => let arity = flatArity(
             fn
           ) in
             Array.length(args) < arity
@@ -396,6 +635,7 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
                     t,
                     Array.length(args),
                     arity,
+                    Set.has(spanKey(sp), returned),
                     envAt(spanKey(sp)),
                     recs
                   ))

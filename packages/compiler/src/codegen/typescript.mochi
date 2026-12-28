@@ -50,7 +50,7 @@ let importLine = (keyword, names, from) =>
 /// the constructors that it imports. `nsArity` has the number of parameters of each generic
 /// function `Alias.name` that a call can give only some of its arguments.
 ///
-/// The builtin variants and `_Curry` are types in the runtime, so they have their
+/// The builtin variants, `_Curry` and `_Steps` are types in the runtime, so they have their
 /// own `import type` line (ADR 0093).
 export let emitTsModule = (stmts, typed, recs, ctorKeys, nsArity: Map<string, number>, runtimeImport, docs, bindingHooks) =>
   let header = Str.join(
@@ -67,9 +67,9 @@ export let emitTsModule = (stmts, typed, recs, ctorKeys, nsArity: Map<string, nu
     opts
   ) in
   let body = emitted.text in
-  let curry = Str.contains("_Curry<", header) || Str.contains("_Curry<", body)
-    ? ["_Curry"]
-    : [] in
+  let curry = ["_Curry", "_Steps"]
+    |> filter(name =>
+      Str.contains("${name}<", header) || Str.contains("${name}<", body)) in
   let types = curry ++ builtinTypesUsed(stmts, typed.env, header, body) in
   let parts = [
     anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",

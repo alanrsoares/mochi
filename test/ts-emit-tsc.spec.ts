@@ -17,6 +17,15 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // A local with the name of a top-level function is in another scope.
+  sameNameLocal: `
+let ap = (f, x) => f(x)
+let id = x => x
+let mk = (a: number) => let k = a in (b: number) => k + b
+export let param = (ap: number) => ap + 1
+export let steps = (ap: number -> number -> number) => ap(1)(2)
+export let out = id(ap)(mk, 1)(2)
+`,
   // A test of a bool must not narrow it: an arm can test the same bool again.
   boolTestedTwice: `
 type R = { on: bool, x: number }
@@ -159,6 +168,25 @@ let named = (s: string, n: number) => ()
 export let a = () => { each((s, n) => ()); each(named); [each] |> map(f => f(named)) }
 export let b = (bus: { id: number }) => bus->on((s, n) => ())
 export let c = pick((x, y) => x - y, [2, 1])`,
+  // The type of a parameter, a field, a payload or a local function is `(a, b) => c`, and
+  // Mochi permits a call of it in steps.
+  callsInSteps: `
+type Op = { run: number -> string -> string }
+type Step = | Step(number -> number -> number)
+let id = (n: number, s: string) => s
+export let param = (g: number -> string -> string) => g(1)("s")
+export let half = (g: number -> string -> string) => ["x"] |> map(g(1))
+export let generic = (g: a -> b -> a, x: a, y: b) => g(x)(y)
+export let field = (r: { op: Op }) => (r.op.run(1)("s"), ["x"] |> map(r.op.run(1)))
+export let payload = (s: Step) => switch s { | Step(f) => f(1)(2) }
+export let item = [(a: number, b: number) => a + b] |> map(f => f(1)(1))
+export let four = (g: number -> number -> number -> number -> number) => [g(1)(2)(3)(4), g(1, 2)(3, 4)]
+export let local = (n: number) => let g = (a: number, b: number) => a + b + n in g(1)(2)
+let one = (n: number) => let k = n in (a: number, b: number) => a + b + k
+export let made = (one(1)(2)(3), [3] |> map(one(1)(2)))
+let picked = Array.length([1]) > 1 ? id : id
+export let value = picked(1)("s")
+export let hides = (map: number -> number -> number) => map(1)(2)`,
   // ADR 0301: the type of a pattern, and a record pattern in a local `let`.
   patternTypes: `
 type P = { x: number, y: number }
@@ -213,6 +241,40 @@ export let named = [1] |> map(x => { let k = x; y => k })
 export let nested = [1] |> map(x => Array.map(y => (x, y)))
 let app = (f: a -> b, x: a) => f(x)
 export let whole : number = app(x => { let k = x; y => k }, 1)("s")`,
+  // A local function without a type is `any`, and a cast for a call in steps would name
+  // letters that `tsc` cannot resolve.
+  localPartials: `
+let given = (u: number) => { let f = (a, b, c) => (a, b, c); f(u) }
+let later = (u: number) => { let f = (a, b) => (u, a, b); z => f(z) }
+let each = (u: number) => { let f = (a, b, c, d) => (a, b, c, d); ["x"] |> map(f(u)) }
+let typed = (u: number) => { let f = (a: number, b: string, c: bool) => (a, b, c); f(u) }
+let again = (u: number) => { let f = (a, b, c, d) => (a, b, c, d); let h = f(u) in h(1) }
+let hidden = (u: number) => {
+  let f = (a, b, c) => (a, b, c);
+  let g = (f: number -> string -> bool -> number) => f(u)("x", true);
+  (f(u)("x", 1), g((a, b, c) => a))
+}
+let held = { f: (a, b, c) => (a, b, c) }
+export let field = (u: number) => held.f(u)
+export let picked = (u: number) => { let f = (a, b, c) => (a, b, c); let g = u > 0 ? f : f; g(u) }
+export let param = (f: number -> a -> b -> a) => f(1)
+export let out = (given(1)("x", true), later(1)("x", 2), each(1) |> map(g => g(1, 2)), typed(1)("x", true), again(1)(2, "x"), hidden(1))`,
+  // A type variable of the result is a function in these calls, so they print as they are.
+  declaredResults: `
+let ap = (f, x) => f(x)
+let id = x => x
+let mk = (a: number) => { let k = a; (b: number) => k + b }
+let last = (a, b, c) => c
+let two = (h: number -> number -> r) => h(1, 2)
+let indexed = u => Array.mapIndexed(last(u), [1])
+let both = u => two(last(u))
+let viaId = id(ap)(mk, 1)(2)
+let either = (1 > 2 ? ap : ap)(mk, 1)(2)
+let steps = id(last)(1)(2, 3)
+let local = (n: number) => { let r = { id: id, ap: ap }; r.id(mk)(n)(2) + r.ap(mk, n)(2) }
+let shadowed = xs => { let map = map; map(x => (x, x), xs) }
+let field = xs => { let r = { filter: filter }; let filter = r.filter; filter(x => x == x, xs) }
+export let out = (indexed(1), both("x"), viaId, either, steps, local(1), shadowed([1]), field([1]))`,
   // ADR 0269: every member of a string union is an arm, so there is no catch-all.
   stringUnionSwitch: `
 type Size = "small" | "large"
@@ -914,4 +976,11 @@ test("emitted .ts type-checks under tsc --strict", () => {
   const out = `${proc.stdout.toString()}${proc.stderr.toString()}`.trim();
   expect(out).toBe("");
   expect(proc.exitCode).toBe(0);
+});
+
+test("a chain of generic locals compiles in linear time", () => {
+  const chain = Array.from({ length: 60 }, (_, i) => `let x${i + 1} = u > 1 ? id(x${i}) : x${i};`);
+  const code = `let id = x => x
+export let t = (p: a, q: b, u: number, g: a -> b -> a) => { let x0 = g; ${chain.join(" ")} x60(p)(q) }`;
+  expect(unwrapOk(codegenTs(code))).toContain("x60");
 });

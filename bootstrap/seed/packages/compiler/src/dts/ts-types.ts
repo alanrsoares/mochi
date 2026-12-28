@@ -27,6 +27,7 @@ import {
   _Map_keys,
   _Map_set,
   _Map_size,
+  _Option_exists,
   _Option_flatMap,
   _Option_map,
   _Option_unwrapOr,
@@ -95,6 +96,13 @@ const letters: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
  */
 export const letterAt: (i: number) => string = (i: number) =>
   _Option_unwrapOr(`T${show(i)}`, _Str_get(i, letters));
+/**
+ * Is `name` one of `letterAt`?
+ */
+export const isLetter: (name: string) => boolean = (name: string) =>
+  _Str_length(name) === 1 ||
+  (_Str_startsWith("T", name) &&
+    _Option_exists((c: number) => c >= 48 && c <= 57, _Str_codeAt(1, name)));
 /**
  * The name of a parameter that has none: `a`, `b`, … then `t26`, `t27`, ….
  */

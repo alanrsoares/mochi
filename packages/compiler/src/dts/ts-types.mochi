@@ -51,6 +51,15 @@ let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 /// `A`, `B`, … then `T26`, `T27`, … past the alphabet.
 export let letterAt = i => Option.unwrapOr("T${show(i)}", Str.get(i, letters))
 
+/// Is `name` one of `letterAt`?
+export let isLetter = name =>
+  Str.length(
+    name
+  ) == 1 || (Str.startsWith(
+    "T",
+    name
+  ) && (Str.codeAt(1, name) |> Option.exists(c => c >= 48 && c <= 57)))
+
 /// The name of a parameter that has none: `a`, `b`, … then `t26`, `t27`, ….
 export let paramLetter = i => Str.toLower(letterAt(i))
 

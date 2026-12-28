@@ -75,6 +75,8 @@ export type Pair<a> = { fst: a, snd: a }
 export type User = User(string, Point)`,
   // A generic type in TypeScript wants all the arguments at once, also through a namespace.
   "generic.mochi": `
+export let both = (a, b) => (a, b)
+export let three = (a, b, c) => (a, b, c)
 export type Two<a, b> = | Two(a, b)
 export type Named<a> = { name: string, value: a }
 export let pair = (a, b) => (a, b)
@@ -90,6 +92,7 @@ export let dot = Dot(1)
 export extern keep : a -> Spot -> a = "./generic-host.js" "keep"
 export let nested = a => (s: Spot) => (k: number) => (a, s)
 export let two = (a, b) => (s: Spot) => (a, b, s)
+export let ask = (a: number, s: Spot) => a
 export type Box = { value: string, id: number }
 export let mark = (s: Spot, v) => { value: v, id: 1 }
 export let boxed = (a: number, b: number, c: number, d: number, e: number, v) => { value: v, id: a }`,
@@ -121,6 +124,17 @@ export let hidden = let G = { six: (a: number) => [] } in Array.length(G.six(1))
 export let same = let G = { six: (a, b, c, d, e, f) => a } in Array.length([G.six(1)(2)])
 let first = (a, b) => a
 export let units = [()] |> Array.map(first("v"))`,
+  "shadowed.mochi": `
+import { ask, dot } from "./generic"
+type Spot = | Other(string)
+let next = (ask: number) => ask + 1
+export let asked = [ask(1)(dot), next(1)]`,
+  "generic-partials.mochi": `
+import { both, three } from "./generic"
+let withOne = both(1)
+export let pairs = (withOne("s"), ["x"] |> Array.map(both(1)), three(1)("x")(true))
+let next = (both: number) => both + 1
+export let more = next(1)`,
   "types.mochi": `
 import { Point, Mark, Pair, User } from "./models"
 import { Shape } from "./shapes"
@@ -128,6 +142,8 @@ import { unit } from "./ops"
 import "./main"
 import "./partials"
 import "./locals"
+import "./shadowed"
+import "./generic-partials"
 export type Scene = { mark: Mark, shape: Shape, users: [User] }
 export let shown = (s: Shape) => s
 export let x : Point -> number = p => p.x
