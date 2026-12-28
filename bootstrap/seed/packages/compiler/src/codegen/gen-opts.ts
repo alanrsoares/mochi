@@ -1,6 +1,5 @@
 import type { Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, SpanAt, Ty } from "../infer/types";
-import type { Declared } from "./ts-hooks";
 
 /**
  * What a typed ctor factory carries (TS's `CtorFactoryTs`).
