@@ -1236,8 +1236,10 @@ let listTemps = (ctx: Gen.GCtx) =>
 // The elements from index `from`. Each one goes through the buffer, because a program can
 // read a tail twice, or the whole list beside it, and the iterator gives an element once.
 let listTail = (ctx: Gen.GCtx, from) =>
-  let { buf, pull } = listTemps(ctx) in
-    "_list(function* () { for (let _i = ${show(from)}; ${pull}(_i + 1); _i++) yield ${buf}[_i]; })"
+  // Not `_pull`: a walk puts each tail in the one before it, and a call more for each
+  // level fills the stack sooner.
+  let { it, buf, ended } = listTemps(ctx) in
+    "_list(function* () { for (let _i = ${show(from)}; ; _i++) { if (_i === ${buf}.length) { if (${ended}) return; const _s = ${it}.next(); if (_s.done) { ${ended} = true; return; } ${buf}.push(_s.value); } yield ${buf}[_i]; } })"
 
 let listArmGuards = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
   | None => []

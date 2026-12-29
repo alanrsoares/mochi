@@ -119,8 +119,40 @@ testEach("these arms leave a List unmatched", [
   {
     label: "@{} and @{a, b}",
     src: "let f = xs => switch xs { | @{} => 0 | @{a, b} => 1 }"
+  },
+  {
+    label: "a literal head",
+    src: "let f = xs => switch xs { | @{1, ..._} => 3 | @{} => 0 }"
+  },
+  {
+    label: "a literal head with a name",
+    src: "let f = xs => switch xs { | @{1, ..._} as l => 3 | @{} as e => 0 }"
   }
 ], c => has("check: ", errorOf(c.src)))
+
+test("the error names a List that no arm matches", () =>
+  assertEq(
+    "check: non-exhaustive switch: '@{false}' is not matched",
+    errorOf("let f = xs => switch xs { | @{true, ..._} => 3 | @{} => 0 }")
+  ))
+
+test("a List of strings needs an arm for the other strings", () =>
+  has(
+    "'@{\"\"}' is not matched",
+    errorOf("let f = xs => switch xs { | @{\"a\", ..._} => 3 | @{} => 0 }")
+  ))
+
+test("two heads that cover a type cover every List with a head", () =>
+  assertEq(
+    "",
+    errorOf(
+      "let f = xs => switch xs { | @{true, ..._} => 3 | @{false, ..._} => 4 | @{} => 0 }"
+    )
+  ))
+
+// Each tail runs in the one before it, so one more call for each level fills the stack of a
+// walk of 12,000 elements.
+test("a tail pulls in its own frame", () => lacks("_pull(_i", js(sumSrc)))
 
 test("@{} and @{h, ...t} cover every List", () => assertEq("", errorOf(sumSrc)))
 

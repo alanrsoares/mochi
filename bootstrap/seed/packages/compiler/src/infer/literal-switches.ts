@@ -64,6 +64,7 @@ import {
   MUnion,
   MWild,
   notMatched,
+  notMatchedList,
   StrMembers,
   tooComplex,
   toMP,
@@ -116,6 +117,10 @@ const hasLiteral: (p: Pattern) => boolean = (p: Pattern) => {
         return anyLiteral(args);
       }
       if ($loopMatch._tag === "PArr") {
+        const { elems } = $loopMatch;
+        return anyLiteral(elems);
+      }
+      if ($loopMatch._tag === "PList") {
         const { elems } = $loopMatch;
         return anyLiteral(elems);
       }
@@ -491,7 +496,11 @@ const gapOf = (ctx: Ctx, s: Switch, t: Ty, reg: Registry, st: St): Option<string
     }
     case "ExWitness": {
       const { witness: w } = $match;
-      return Some(notMatched(w)) as Option<string>;
+      return Some(
+        ((_v) => (_v._tag === "TyCon" && _v.name === "List" ? notMatchedList(w) : notMatched(w)))(
+          t,
+        ),
+      ) as Option<string>;
     }
     default: {
       throw new Error("non-exhaustive match");

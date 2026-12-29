@@ -2154,8 +2154,8 @@ const listTemps: (ctx: GCtx) => { it: string; buf: string; ended: string; pull: 
   pull: tempName(ctx, "_pull"),
 });
 const listTail: <A>(ctx: GCtx, from: A) => string = _curry(2, <A>(ctx: GCtx, from: A) => {
-  const { buf, pull } = listTemps(ctx);
-  return `_list(function* () { for (let _i = ${show(from)}; ${pull}(_i + 1); _i++) yield ${buf}[_i]; })`;
+  const { it, buf, ended } = listTemps(ctx);
+  return `_list(function* () { for (let _i = ${show(from)}; ; _i++) { if (_i === ${buf}.length) { if (${ended}) return; const _s = ${it}.next(); if (_s.done) { ${ended} = true; return; } ${buf}.push(_s.value); } yield ${buf}[_i]; } })`;
 });
 const listArmGuards = (ctx: GCtx, elems: Pattern[], i: number): string[] => {
   const $match = _Array_get(i, elems);
