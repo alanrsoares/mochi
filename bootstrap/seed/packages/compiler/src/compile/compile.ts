@@ -7,6 +7,11 @@ import type { Origins, SymIndex, SymPrelude } from "../check/symbols";
 import type { MonoLib } from "../wasm/mono";
 
 /**
+ * Functions of the module `from` that must know where a program names them (ADR 0338).
+ * A graph prints `f` as `$placed(f, path, offset)`, with `$placed` from the module `placed`.
+ */
+export type Sites = { from: string; names: string[]; placed: string };
+/**
  * Caller-supplied knobs: `open` selects open-world inference (host globals
  * resolve to fresh vars), `runtime` inlines the prelude helpers a program
  * uses, `docs` keeps `///` comments in the emitted text, and `moduleExt` is
@@ -27,6 +32,7 @@ export type Opts = {
   strictEntry: boolean;
   plugins: Option<HostPlugin[]>;
   dtsTypeNames: Map<string, string>;
+  sites?: Sites;
 };
 export type StageErr = { message: string; start: number; end: number };
 export type Stamped = {

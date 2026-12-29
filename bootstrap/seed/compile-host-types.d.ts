@@ -62,6 +62,7 @@ export type Opts = {
   strictEntry: boolean;
   plugins: Option<HostPlugin[]>;
   dtsTypeNames: Map<string, string>;
+  sites?: Sites;
 };
 export type HostPlugin = {
   name: string;
@@ -264,6 +265,7 @@ export type Doc =
   | { _tag: "DMark"; mark: Mark };
 export type Mark = { kind: string; start: number; end: number };
 export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> };
+export type Sites = { from: string; names: string[]; placed: string };
 export type Origins = {
   values: Map<string, Loc>;
   types: Map<string, Loc>;
@@ -423,6 +425,7 @@ export type SeedCompile = {
         runtime: boolean;
         moduleExt: string;
         strictEntry: boolean;
+        sites?: Sites;
       },
     ],
     Result<{ js: string; ts: string; dts: string }, Stamped[]>
@@ -464,6 +467,7 @@ export type SeedCompile = {
         runtime: boolean;
         moduleExt: string;
         strictEntry: boolean;
+        sites?: Sites;
       },
     ],
     Result<string, Stamped[]>

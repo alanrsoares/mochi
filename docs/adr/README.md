@@ -369,6 +369,7 @@ What else was on the table and why not.
 | [0335](0335-each-command-reads-the-project-of-its-file.md) | Each command reads the project of its file | Accepted |
 | [0336](0336-the-cli-is-mochi-in-a-bundle.md) | The CLI is Mochi, compiled into a bundle | Accepted |
 | [0337](0337-a-type-variable-has-one-letter.md) | A type variable has one letter | Accepted |
+| [0338](0338-a-failed-assertion-shows-its-place.md) | A failed assertion shows its place | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

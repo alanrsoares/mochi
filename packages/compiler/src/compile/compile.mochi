@@ -71,6 +71,10 @@ export let runtimeAnnotation = (name, arity) =>
   } in
     ty |> Option.map(t => helperType(t, arity))
 
+/// Functions of the module `from` that must know where a program names them (ADR 0338).
+/// A graph prints `f` as `$placed(f, path, offset)`, with `$placed` from the module `placed`.
+export type Sites = { from: string, names: [string], placed: string }
+
 /// Caller-supplied knobs: `open` selects open-world inference (host globals
 /// resolve to fresh vars), `runtime` inlines the prelude helpers a program
 /// uses, `docs` keeps `///` comments in the emitted text, and `moduleExt` is
@@ -89,7 +93,8 @@ export type Opts = {
   moduleExt: string,
   strictEntry: bool,
   plugins: Option<[Plugins.HostPlugin]>,
-  dtsTypeNames: Map<string, string>
+  dtsTypeNames: Map<string, string>,
+  sites?: Sites
 }
 
 /// The default every arity-preserving entrypoint below passes: strict

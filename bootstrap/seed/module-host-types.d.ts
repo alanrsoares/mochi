@@ -9,6 +9,7 @@ export type Opts = {
   strictEntry: boolean;
   plugins: Option<HostPlugin[]>;
   dtsTypeNames: Map<string, string>;
+  sites?: Sites;
 };
 export type HostPlugin = {
   name: string;
@@ -245,6 +246,7 @@ export type Doc =
   | { _tag: "DMark"; mark: Mark };
 export type Mark = { kind: string; start: number; end: number };
 export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> };
+export type Sites = { from: string; names: string[]; placed: string };
 export type MErr = {
   kind: string;
   message: string;

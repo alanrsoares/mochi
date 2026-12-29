@@ -1,10 +1,10 @@
-import type { Stmt } from "../ast/ast";
+import type { Expr, Name, Stmt } from "../ast/ast";
 import type { SpanAt, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HostPlugin } from "../extensions/plugin";
 import type { ModuleImports } from "../infer/initial-env";
 import type { Occurrence, Origins, SymIndex, SymPrelude } from "../check/symbols";
-import type { Opts } from "../compile/compile";
+import type { Opts, Sites } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 import type { GlslStage } from "../glsl/glsl";
 import type { Published } from "./type-module";
@@ -16,16 +16,27 @@ import {
   Err,
   None,
   Ok,
+  _Array_contains,
+  _Array_flatMap,
   _Array_get,
   _Option_mapOr,
   _Result_flatMap,
   _Result_map,
+  _Set_fromArray,
+  _Set_has,
   _curry,
+  _opt,
+  eq,
+  filter,
   length,
   map,
   reduce,
+  show,
 } from "@mochi-lang/compiler/runtime";
 
+import * as Ast from "../ast/ast";
+import { freeRefs } from "../ast/names";
+import { mapChildren, mapStmtExprs } from "../ast/walk";
 import { index, indexWith, originsOf } from "../check/symbols";
 import { codegenWith } from "../codegen/codegen";
 import { typedJsGenOpts } from "../codegen/gen-opts";
@@ -95,29 +106,111 @@ const defaultOpts: Opts = {
   plugins: None as Option<HostPlugin[]>,
   dtsTypeNames: new Map<string, string>(),
 };
-const emitJs: <A, B, C, D, E, F, G>(
-  m: {
-    imports: { values: Map<string, A> } & C;
-    program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & D)[] } & E;
-    keys: Map<string, string[]>;
-    loaded: { src: string; stmts: Stmt[]; path: B } & F;
-  } & G,
-  opts: Opts,
-) => { path: B; js: string } = _curry(
+const placedAt$ = (starts: Set<number>, path: string): ((a: Expr) => Expr) => {
+  const call: (a: Expr, b: SpanAt) => Expr = (e: Expr, sp: SpanAt) =>
+    Ast.ECall(
+      Ast.ERef("$placed", sp),
+      [e, Ast.EStr(path, sp), Ast.ENum(sp.start, show(sp.start), sp)],
+      None as Option<string>,
+      sp,
+    );
+  return (e: Expr) => {
+    const $match = e;
+    if ($match._tag === "ERef") {
+      const { span: sp } = $match;
+      if (_Set_has(sp.start, starts)) {
+        return call(e, sp);
+      }
+    }
+    if ($match._tag === "EField" && $match.target._tag === "ERef") {
+      const { span: sp } = $match as Extract<Expr, { _tag: "EField" }> & {
+        target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+      };
+      if (_Set_has(sp.start, starts)) {
+        return call(e, sp);
+      }
+    }
+    return mapChildren(e, placedAt$(starts, path));
+  };
+};
+const placedAt: _Curry<[starts: Set<number>, path: string], (a: Expr) => Expr> = _curry(
   2,
-  <A, B, C, D, E, F, G>(
+  placedAt$,
+);
+/**
+ * The names in `sites` that the module imports, each use with its place (ADR 0338).
+ */
+const withPlaces = (stmts: Stmt[], path: string, sites: Option<Sites>): Stmt[] => {
+  const $match = sites;
+  if ($match._tag === "None") {
+    return stmts;
+  }
+  if ($match._tag === "Some") {
+    const {
+      value: { from, names, placed },
+    } = $match as Extract<Option<Sites>, { _tag: "Some" }>;
+    const used: string[] = _Array_flatMap((s: Stmt) => {
+      const $match$ = s;
+      if ($match$._tag === "SImport") {
+        const { names: found, from: spec } = $match$;
+        if (spec === from) {
+          return filter(
+            (name: string) => _Array_contains(name, names),
+            map((n: Name) => n.name, found),
+          );
+        }
+      }
+      if ($match$._tag === "SImportNs") {
+        const { alias, from: spec } = $match$;
+        if (spec === from) {
+          return map((name: string) => `${alias.name}.${name}`, names);
+        }
+      }
+      return [] as string[];
+    }, stmts);
+    const starts: (a: Expr) => Set<number> = (e: Expr) =>
+      _Set_fromArray(
+        map(
+          ([, sp]: [string, SpanAt]) => sp.start,
+          filter(
+            ([name, ,]: [string, SpanAt]) => _Array_contains(name, used),
+            freeRefs(e, new Set<string>()),
+          ),
+        ),
+      );
+    const span: SpanAt = { start: 0, end: 0 };
+    return eq(used, [] as string[])
+      ? stmts
+      : [
+          Ast.SImport([{ name: "$placed", span: span }], placed, span),
+          ...mapStmtExprs((e: Expr) => placedAt$(starts(e), path)(e), stmts),
+        ];
+  }
+  throw new Error("non-exhaustive match");
+};
+const emitJs: <A, B, C, D, E, F>(
+  m: {
+    imports: { values: Map<string, A> } & B;
+    program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & C)[] } & D;
+    loaded: { path: string; src: string; stmts: Stmt[] } & E;
+    keys: Map<string, string[]>;
+  } & F,
+  opts: Opts,
+) => { path: string; js: string } = _curry(
+  2,
+  <A, B, C, D, E, F>(
     m: {
-      imports: { values: Map<string, A> } & C;
-      program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & D)[] } & E;
+      imports: { values: Map<string, A> } & B;
+      program: { stmts: Stmt[]; types: ({ ty: Ty; span: SpanAt } & C)[] } & D;
+      loaded: { path: string; src: string; stmts: Stmt[] } & E;
       keys: Map<string, string[]>;
-      loaded: { src: string; stmts: Stmt[]; path: B } & F;
-    } & G,
+    } & F,
     opts: Opts,
   ) => ({
     path: m.loaded.path,
     js: Compile.withDirectives(
       codegenWith(
-        withoutTypeImports(m),
+        withPlaces(withoutTypeImports(m), m.loaded.path, _opt(opts.sites)),
         m.keys,
         opts.runtime,
         namespaceRuntime,
@@ -164,8 +257,8 @@ const compileGraphWith$ = (
               letParams: TypeAt[];
               variants: Map<string, VariantInfo>;
             };
-            keys: Map<string, string[]>;
             loaded: Loaded;
+            keys: Map<string, string[]>;
             published: Published;
           }) => emitJs(m, opts),
           checked.mods,

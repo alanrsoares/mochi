@@ -234,6 +234,8 @@ comments on pull requests. Two sets of cases feed one report:
 `assertEq` / `ok` / `throws` — ReScript's mocha helpers, with `assertEq` instead
 of `eq` so prelude `eq` / `==` stay intact). `assertEq` is expected-first,
 actual last, so `got |> assertEq(want)`.
+A failed assertion shows its line in the `.mochi` file
+([ADR 0338](adr/0338-a-failed-assertion-shows-its-place.md)).
 Table tests are `testEach(title, rows, fn)` — one test per row, row passed as a
 single argument (not bun `test.each`, which spreads; Mochi tuples are arrays).
 Property tests are `check(title, arb, fn)` over `fast-check` combinators

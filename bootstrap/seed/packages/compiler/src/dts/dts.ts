@@ -6,7 +6,7 @@ import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { IErr } from "../infer/infer-err";
 import type { InferApi, TsApi } from "../extensions/plugin";
-import type { StageErr, Stamped } from "../compile/compile";
+import type { Sites, StageErr, Stamped } from "../compile/compile";
 
 import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
@@ -1137,6 +1137,7 @@ const emitDtsTextWith$ = (
     runtime: boolean;
     moduleExt: string;
     strictEntry: boolean;
+    sites?: Sites;
   },
 ): Result<string, Stamped[]> =>
   _Result_map(
@@ -1205,6 +1206,7 @@ export const emitDtsTextWith: _Curry<
       runtime: boolean;
       moduleExt: string;
       strictEntry: boolean;
+      sites?: Sites;
     },
   ],
   Result<string, Stamped[]>
@@ -1251,6 +1253,7 @@ const compileTargetsWith$ = (
     runtime: boolean;
     moduleExt: string;
     strictEntry: boolean;
+    sites?: Sites;
   },
 ): Result<{ js: string; ts: string; dts: string }, Stamped[]> =>
   _Result_map(
@@ -1371,6 +1374,7 @@ export const compileTargetsWith: _Curry<
       runtime: boolean;
       moduleExt: string;
       strictEntry: boolean;
+      sites?: Sites;
     },
   ],
   Result<{ js: string; ts: string; dts: string }, Stamped[]>
