@@ -271,9 +271,12 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
       | CfAt(index, xs) => "${ctx->genMember(xs)}[${ctx->genExpr(index)}]"
       | CfNew(name, xs) => "${ctx->newOf(name)}(${ctx->genExpr(xs)})"
       | CfHelper(callee, _) => applied(callee)
-      | CfPlain => switch ctx->overApplied(fn, args, origin) {
-          | Some(split) => split
-          | None => applied(ctx->genCalleeFor(fn, Array.length(args)))
+      | CfPlain => switch (origin, ctx.jsxAlias) {
+          | (Some("jsx"), Some(alias)) => applied(alias)
+          | _ => switch ctx->overApplied(fn, args, origin) {
+              | Some(split) => split
+              | None => applied(ctx->genCalleeFor(fn, Array.length(args)))
+            }
         }
     }
 

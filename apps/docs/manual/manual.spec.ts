@@ -6,7 +6,7 @@ import { type Fence, fenceSlot, renderMarkdown } from "./markdown.mochi";
 import { allPages, neighbours, pagePath } from "./pages.mochi";
 import { nameProblems, preludeRows } from "./prelude.mochi";
 import { claimsOf, fileProblems, sampleOf } from "./samples.mochi";
-import { problemsIn } from "./site.mochi";
+import { exampleBlock, llmsTxt, problemsIn } from "./site.mochi";
 
 const mochi = (code: string, language = "mochi") => runTask(sampleOf("/", { language, code }));
 const problemsOf = (fences: Fence[]) => runTask(fileProblems(fences));
@@ -149,4 +149,25 @@ test("a link to no page or heading is a problem, after the problems of the text"
     'content/b.md: no page "#x"',
     'content/b.md: no page "c"',
   ]);
+});
+
+test("llmsTxt lists every manual page with its summary and URL", () => {
+  expect(llmsTxt).toContain("# Mochi");
+  expect(llmsTxt).toContain("skills/mochi/SKILL.md");
+  for (const page of allPages) {
+    expect(llmsTxt).toContain(
+      `- [${page.title}](https://alanrsoares.github.io/mochi/${pagePath(page.slug)}): ${page.summary}`,
+    );
+  }
+});
+
+test("Example renders a thumbnail and fallback link without an iframe", () => {
+  const { html, problems } = exampleBlock("flappy-mochi");
+  expect(problems).toEqual([]);
+  expect(html).not.toContain("<iframe");
+  expect(html).toContain('src="/mochi/thumbnails/flappy-mochi.svg"');
+  expect(html).toContain('aria-label="Play Flappy Mochi"');
+  expect(html).toContain('href="/mochi/examples/flappy-mochi/index.html"');
+  expect(html).toContain("Open on a full page");
+  expect(html).toContain("See the source");
 });

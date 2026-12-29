@@ -278,7 +278,7 @@ export function mochiPlugin(options: MochiPluginOptions = {}): Plugin {
       // Inspect the generated call rather than source punctuation: extern
       // generics (`extern id<T>`) also contain angle brackets, but they are
       // not JSX and must not pull Preact into a platform binding module.
-      if (/\bh\(/.test(transformedCode)) {
+      if (/\bh\(|\bconst _jsx\$* = h;/.test(transformedCode)) {
         const hasH =
           /^import\s*\{[^}]*\bh\b[^}]*\}\s*from/m.test(transformedCode) ||
           transformedCode.startsWith(jsxHeader.trim());

@@ -50,6 +50,7 @@ export type GCtx = {
   userNames: Set<string>;
   localBinders: Set<string>;
   opAliases: Map<string, string>;
+  jsxAlias: Option<string>;
   helperDefs: Map<string, string>;
   docs: boolean;
 };

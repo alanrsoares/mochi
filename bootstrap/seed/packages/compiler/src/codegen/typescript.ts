@@ -10,6 +10,7 @@ import {
   _Array_append,
   _Array_some,
   _Array_sort,
+  _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
   _Str_contains,
@@ -120,7 +121,7 @@ export const emitTsModule: <A, B, C>(
       typeDeclsTs(stmts, (te: TypeExpr) => te, docs, typed.aliases, recs),
     );
     const opts: GenOpts = tsGenOpts(stmts, typed, recs, nsArity, docs, bindingHooks);
-    const emitted: { text: string; helpers: string[] } = codegenImports(
+    const emitted: { text: string; helpers: string[]; jsxAlias: Option<string> } = codegenImports(
       stmts,
       ctorKeys,
       namespaceRuntime,
@@ -134,8 +135,9 @@ export const emitTsModule: <A, B, C>(
       ["_Curry", "_Steps"],
     );
     const types: string[] = concat(curry, builtinTypesUsed(stmts, typed.env, header, body));
+    const jsxPragma: string = _Option_unwrapOr("h", emitted.jsxAlias);
     const parts: string[] = [
-      anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
+      anyJsx(stmtExprs(stmts)) ? `/** @jsx ${jsxPragma} */` : "",
       header,
       importLine("import type", types, runtimeImport),
       importLine("import", helpersUsed(emitted.helpers, body), runtimeImport),

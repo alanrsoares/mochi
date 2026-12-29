@@ -36,6 +36,27 @@ let manifest = (name, version) =>
 let files = [
   (".gitignore", lines(["node_modules"])),
   (
+    "AGENTS.md",
+    lines(
+      [
+        "# Mochi project",
+        "",
+        "## Commands",
+        "",
+        "- Run: `bun start` (`bun main.mochi`)",
+        "- Test: `bun test`",
+        "- Typecheck: `bunx mochi check`",
+        "- Format: `bunx mochi fmt --write main.mochi`",
+        "",
+        "## Reference",
+        "",
+        "- Agent index: <https://alanrsoares.github.io/mochi/llms.txt>",
+        "- Writing Mochi skill: <https://github.com/alanrsoares/mochi/blob/main/skills/mochi/SKILL.md>",
+        "- Common mistakes: <https://alanrsoares.github.io/mochi/docs/mistakes/>"
+      ]
+    )
+  ),
+  (
     "bunfig.toml",
     lines(
       [

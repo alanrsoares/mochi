@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { compile } from "@mochi-lang/compiler";
 import { unwrapOk } from "@onrails/result";
-import { oneof } from "./runtime.ts";
+import { oneof, parseReplay } from "./runtime.ts";
 
 // These tests start a process, which is slow on a busy machine.
 setDefaultTimeout(30_000);
@@ -59,4 +59,48 @@ test("a failed assertion shows its line in the Mochi file, and no line of the ru
   expect(err).toContain("5 |   assertEq(1, 2);");
   expect(err).not.toContain("runtime.ts");
   expect(err).not.toContain("placed.ts");
+});
+
+test("parseReplay accepts seed or seed:path and rejects malformed values", () => {
+  expect(parseReplay(undefined)).toEqual({});
+  expect(parseReplay("  ")).toEqual({});
+  expect(parseReplay("-42")).toEqual({ seed: -42 });
+  expect(parseReplay("123:0:2:1")).toEqual({ seed: 123, path: "0:2:1", endOnFailure: true });
+  expect(() => parseReplay("abc")).toThrow(/MOCHI_CHECK_REPLAY/);
+  expect(() => parseReplay("-42:0::1")).toThrow(/invalid replay path/);
+  expect(() => parseReplay("-42:abc")).toThrow(/invalid replay path/);
+});
+
+test("check prints a MOCHI_CHECK_REPLAY token on failure and replays that exact case", async () => {
+  const script = `
+    import { check, int, ok } from "./runtime.ts";
+    check("below ten", int, (n) => ok(n < 10));
+  `;
+  const file = new URL("./.tmp-replay.spec.ts", import.meta.url);
+  await Bun.write(file, script);
+  try {
+    const first = Bun.spawn(["bun", "test", file.pathname], {
+      cwd: import.meta.dir,
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    const out1 =
+      (await new Response(first.stdout).text()) + (await new Response(first.stderr).text());
+    expect(await first.exited).toBe(1);
+    const match = /Replay: MOCHI_CHECK_REPLAY=(-?\d+(?::\d+)*)/.exec(out1);
+    expect(match).not.toBeNull();
+
+    const replay = Bun.spawn(["bun", "test", file.pathname], {
+      cwd: import.meta.dir,
+      env: { ...process.env, MOCHI_CHECK_REPLAY: match?.[1] ?? "" },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    const out2 =
+      (await new Response(replay.stdout).text()) + (await new Response(replay.stderr).text());
+    expect(await replay.exited).toBe(1);
+    expect(out2).toContain("Property failed after 1 tests");
+  } finally {
+    await Bun.file(file).delete();
+  }
 });

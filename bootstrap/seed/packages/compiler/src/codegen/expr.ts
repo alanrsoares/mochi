@@ -492,10 +492,18 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
     return applied(callee);
   }
   if ($match._tag === "CfPlain") {
-    const $match$ = overApplied(ctx, fn, args, origin);
-    switch ($match$._tag) {
+    const $match$ = _tuple(origin, ctx.jsxAlias);
+    if ($match$[0]._tag === "Some" && $match$[0].value === "jsx" && $match$[1]._tag === "Some") {
+      const [, { value: alias }] = $match$ as [
+        Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
+        Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
+      ];
+      return applied(alias);
+    }
+    const $match$$ = overApplied(ctx, fn, args, origin);
+    switch ($match$$._tag) {
       case "Some": {
-        const { value: split } = $match$;
+        const { value: split } = $match$$;
         return split;
       }
       case "None": {

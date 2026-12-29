@@ -135,6 +135,15 @@ let x = useState`;
     expect(result?.code).toContain('h("p"');
   });
 
+  it("prepends h when a local binder named h aliases the JSX pragma", () => {
+    const plugin = testPlugin();
+    const code = `export let bars = [18, 34] |> map(h => <rect height={h} />)`;
+    const result = plugin.transform(code, "src/Bars.mochi");
+    expect(result?.code).toMatch(/^import \{ h as _h, Fragment as _Fragment \} from "preact";/);
+    expect(result?.code).toContain("const _jsx = h;");
+    expect(result?.code).toContain('_jsx("rect", { height: h }, [])');
+  });
+
   it("does not re-export names already emitted by codegen (curried extern)", () => {
     const plugin = testPlugin();
     // Arity ≥ 2 extern lowers to `const f = _curry(…); export { f }` — a second

@@ -98,6 +98,7 @@ test/conformance/.candidate/
 # The manual, generated from content/ by apps/docs/manual/generate.ts.
 /apps/docs/docs/
 /apps/docs/index.html
+/apps/docs/public/llms.txt
 
 # Example apps, built into the docs site by apps/docs/manual/examples.ts.
 /apps/docs/public/examples/

@@ -56,3 +56,22 @@ test("a branch of a child can be a block with a let", () =>
       "${badge}let f = (on: bool) => <p>{on ? \"\" : do { let s = \"a\"; <ui.Badge label={s} /> }}</p>"
     )
   ))
+
+test("a local binding named h does not capture JSX calls", () => {
+  let out = js("let bars = [18, 34] |> map(h => <rect height={h} />)") in
+    do {
+      has("const _jsx = h;", out);
+      has("_jsx(\"rect\", { height: h }, [])", out)
+    };
+  let lateExtern = js(
+    "let a = <p />\nextern h : a = \"./html\" \"h\"\nlet bars = [18, 34] |> map(h => <rect height={h} />)"
+  ) in
+    has("const _jsx = h;\n\nconst a = _jsx(\"p\", {}, []);", lateExtern);
+  let tsOut = ts(
+    "extern h : a = \"./html\" \"h\"\nlet bars = [18, 34] |> map(h => <rect height={h} />)"
+  ) in
+    do {
+      has("/** @jsx _jsx */", tsOut);
+      has("const _jsx = h;", tsOut)
+    }
+})

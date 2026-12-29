@@ -24,6 +24,12 @@ test("the project has a name for npm and the version of the command", () => {
           [true, true],
           ["\"name\": \"my-game\"", "\"@mochi-lang/bun\": \"^1.2.3\""]
             |> map(part => Str.contains(part, text))
+        );
+      let agents = readSource(join(dir, "AGENTS.md")) |> Result.unwrapOr("") in
+        assertEq(
+          [true, true, true],
+          ["bun test", "mochi fmt", "llms.txt"]
+            |> map(part => Str.contains(part, agents))
         )
     }
 })

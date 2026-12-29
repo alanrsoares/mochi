@@ -19,6 +19,7 @@ extern exampleTitles : Dict<string> = "./examples" "exampleTitles"
 extern escapeHtml : string -> string = global "Bun" "escapeHTML"
 
 let BASE = "/mochi/"
+let SITE = "https://alanrsoares.github.io/mochi/"
 let REPO = "https://github.com/alanrsoares/mochi"
 
 /// `ids` are the ids in `html` that a link can go to.
@@ -46,7 +47,7 @@ let documentOf = (template, title, summary, body) =>
     |> Str.replace("{summary}", escapeHtml(summary))
     |> Str.replace("{body}", toHtml(body))
 
-let exampleBlock : string -> Block = name => switch Dict.get(name, exampleTitles) {
+export let exampleBlock : string -> Block = name => switch Dict.get(name, exampleTitles) {
   | None => { html: "", ids: [], problems: ["no example \"${name}\""] }
   | Some(title) => {
       html: toHtml(
@@ -54,6 +55,7 @@ let exampleBlock : string -> Block = name => switch Dict.get(name, exampleTitles
           {
             title,
             src: "${BASE}examples/${name}/index.html",
+            thumbnail: "${BASE}thumbnails/${name}.svg",
             sourceHref: "${REPO}/tree/main/examples/${name}"
           }
         )
@@ -250,6 +252,39 @@ export let problemsIn : [Built] -> [string] = pages =>
           |> Array.concat(page.problems)
           |> map(problem => "content/${page.name}.md: ${problem}"))
 
+/// The `llms.txt` index for coding agents, generated from `pages.mochi`.
+export let llmsTxt : string = let intro = [
+  "# Mochi",
+  "",
+  "> A small statically typed functional language that compiles to readable JavaScript, strict TypeScript, and WebAssembly.",
+  "",
+  "## Install and run",
+  "",
+  "- New project: `bunx @mochi-lang/cli init my-app && cd my-app && bun install`",
+  "- Run: `bun start` (`bun main.mochi`)",
+  "- Test: `bun test`",
+  "- Check: `bunx mochi check`",
+  "- Format: `bunx mochi fmt --write main.mochi`",
+  "",
+  "## Agent resources",
+  "",
+  "- [Writing Mochi skill](${REPO}/blob/main/skills/mochi/SKILL.md): commands, Write/Not table, and manual links.",
+  "- [Mochi bindings skill](${REPO}/blob/main/skills/mochi-bindings/SKILL.md): how to wrap JS libraries and host APIs with `extern`.",
+  "- [Examples](${REPO}/tree/main/examples): checked programs and games in Mochi."
+] in
+let section = group =>
+  [
+    "",
+    "## ${group.title}",
+    "",
+    ...map(
+      page =>
+        "- [${page.title}](${SITE}${pagePath(page.slug)}): ${page.summary}",
+      group.pages
+    )
+  ] in
+  Str.join("\n", [...intro, ...Array.flatMap(section, groups), ""])
+
 /// Writes the pages in `root`, the folder of the app, and returns their number. If a page has a
 /// problem, it writes none, and the error has all the problems.
 export let writeSite : string -> Task<number, HostError> = root =>
@@ -268,6 +303,7 @@ export let writeSite : string -> Task<number, HostError> = root =>
               (page: Built) => writeText("${root}/${page.path}", page.html),
               pages
             ))
+          |> Task.andThen(_ => writeText("${root}/public/llms.txt", llmsTxt))
           |> Task.map(_ => Array.length(pages))
       | problems => Task.fail(
           { name: "Error", message: Str.join("\n\n", problems) }
