@@ -1,6 +1,7 @@
 /** Runtime adapter: bun:test + fast-check behind ReScript-shaped bindings. */
 
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import fc from "fast-check";
 
 export { describe, test };
@@ -24,6 +25,40 @@ export const ok = (actual: boolean): void => {
 
 export const throws = (fn: () => unknown): void => {
   expect(fn).toThrow();
+};
+
+/** `cause` with one frame, `offset` of `path`, so Bun shows that line of the spec. */
+const failedAt = (cause: unknown, path: string, offset: number): Error => {
+  const failure = cause instanceof Error ? cause : new Error(String(cause));
+  const before = readFileSync(path, "utf8").slice(0, offset);
+  const line = before.split("\n").length;
+  const col = offset - before.lastIndexOf("\n");
+  failure.stack = `${failure.name}: ${failure.message}\n    at spec (${path}:${line}:${col})`;
+  return failure;
+};
+
+/** A generator throws with no frame of its own. After `throw`, Bun shows this file too. */
+const raise = (failure: Error): unknown =>
+  (function* () {
+    yield;
+  })().throw(failure);
+
+/**
+ * An assertion that a spec names at `offset` of `path`. The Bun loader puts this around it
+ * (ADR 0338), because a call in tail position has no frame in the stack.
+ */
+export const placed = <F>(assertion: F, path: string, offset: number): F => {
+  if (typeof assertion !== "function") return assertion;
+  const call = (...args: readonly unknown[]): unknown => {
+    let result: unknown;
+    try {
+      result = assertion(...args);
+    } catch (cause) {
+      return raise(failedAt(cause, path, offset));
+    }
+    return placed(result, path, offset);
+  };
+  return call as F;
 };
 
 type BunTimeout = { readonly timeout: number };

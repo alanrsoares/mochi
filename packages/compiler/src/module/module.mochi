@@ -2,6 +2,9 @@
 // typing and checking a graph are in `load`, `type-module` and `check-graph`. A
 // graph is typed once, and every output is a step over its typed modules.
 
+import * as Ast from "../ast/ast.mochi"
+import { freeRefs } from "../ast/names.mochi"
+import { mapChildren, mapStmtExprs } from "../ast/walk.mochi"
 import { index, indexWith, originsOf } from "../check/symbols.mochi"
 import { codegenWith } from "../codegen/codegen.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
@@ -72,11 +75,42 @@ let defaultOpts : Compile.Opts = {
   dtsTypeNames: #{}
 }
 
+let placedAt = (starts, path) =>
+  e => switch e {
+    | Ast.ERef(_, sp) when Set.has(sp.start, starts) => Ast.ECall(
+        Ast.ERef("$placed", sp),
+        [e, Ast.EStr(path, sp), Ast.ENum(sp.start, show(sp.start), sp)],
+        None,
+        sp
+      )
+    | _ => mapChildren(e, placedAt(starts, path))
+  }
+
+/// The names in `sites` that the module imports, each use with its place (ADR 0338).
+let withPlaces = (stmts, path, sites: Option<Compile.Sites>) => switch sites {
+  | None => stmts
+  | Some({ from, names }) => let used = stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SImport(found, spec, _) when spec == from => found
+            |> map(n => n.name)
+        | _ => []
+      })
+      |> filter(name => Array.contains(name, names)) in
+    let starts = e =>
+      freeRefs(e, Set.empty)
+        |> filter(((name, _)) => Array.contains(name, used))
+        |> map(((_, sp)) => sp.start)
+        |> Set.fromArray in
+      used == []
+        ? stmts
+        : mapStmtExprs(e => placedAt(starts(e), path, e), stmts)
+}
+
 let emitJs = (m, opts: Compile.Opts) =>
   {
     path: m.loaded.path,
     js: codegenWith(
-      withoutTypeImports(m),
+      withPlaces(withoutTypeImports(m), m.loaded.path, opts.sites),
       m.keys,
       opts.runtime,
       namespaceRuntime,

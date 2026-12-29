@@ -34,7 +34,7 @@ type GraphCacheEntry = {
 };
 
 /** Bump when the entry shape or the compile options below change. */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 const sha256 = (text: string | Buffer): string => createHash("sha256").update(text).digest("hex");
 
@@ -143,6 +143,9 @@ const compileFailure = (abs: string, errors: readonly CompilerDiagnostic[]): Syn
   return failure;
 };
 
+/** A failed assertion shows its place in the `.mochi` file (ADR 0338). */
+const PLACED = 'import { placed as $placed } from "@mochi-lang/test/runtime";\n';
+
 const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJsByPath => {
   const result = buildModulesWith(abs, {
     open: false,
@@ -151,11 +154,13 @@ const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJs
     // Relative imports stay `.mochi` so Bun re-enters this loader for siblings.
     moduleExt: ".mochi",
     strictEntry: false,
+    sites: { from: "@mochi-lang/test", names: ["assertEq", "ok", "throws"] },
     ...(plugins && { plugins }),
   });
   if (isErr(result)) throw compileFailure(abs, result.error);
   const graph: MochiJsByPath = new Map();
-  for (const out of result.value) graph.set(out.path, out.js);
+  for (const { path, js } of result.value)
+    graph.set(path, js.includes("$placed(") ? `${js}\n${PLACED}` : js);
   return graph;
 };
 

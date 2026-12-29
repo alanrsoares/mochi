@@ -25,6 +25,11 @@ export type CompilerOptions = {
   plugins?: readonly CompilerPlugin[];
   /** Host type spellings used only by declaration emit. Local type names win. */
   dtsTypeNames?: Readonly<Record<string, string>>;
+  /**
+   * Functions of the module `from` that must know where a program names them (ADR 0338).
+   * A graph prints `f` as `$placed(f, path, offset)`, and the caller supplies `$placed`.
+   */
+  sites?: { from: string; names: string[] };
 };
 
 export type CompilerOption<T> = { _tag: "Some"; value: T } | { _tag: "None" };

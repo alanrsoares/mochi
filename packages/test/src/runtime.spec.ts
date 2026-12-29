@@ -45,3 +45,19 @@ test("importing the runtime under CI=true does not throw", async () => {
   expect(await proc.exited).toBe(0);
   expect(stderr).not.toContain(".only is disabled");
 });
+
+test("a failed assertion shows its line in the Mochi file, and no line of the runtime", () => {
+  const run = Bun.spawnSync(
+    [process.execPath, "test", "./packages/test/src/fixtures/failing.mochi"],
+    { cwd: new URL("../../..", import.meta.url).pathname },
+  );
+  const err = run.stderr.toString();
+  expect(run.exitCode).toBe(1);
+  expect([...err.matchAll(/at spec \(.*failing\.mochi:(\d+:\d+)\)/g)].map((m) => m[1])).toEqual([
+    "4:3",
+    "8:44",
+    "11:54",
+  ]);
+  expect(err).toContain("4 |   assertEq(1, 2);");
+  expect(err).not.toContain("runtime.ts");
+});

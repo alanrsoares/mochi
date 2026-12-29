@@ -22,6 +22,7 @@ import {
   buildModulesTs,
   buildWasmWith,
   compileGraph,
+  compileGraphWith,
   emitDtsForFileWith
 } from "./module.mochi"
 import { emitTsGraph } from "./ts-graph.mochi"
@@ -392,3 +393,21 @@ test("buildWasmWith reports an entry it cannot read", () => switch buildWasmWith
   | Err([e]) => e.message |> Str.contains("cannot read module") |> ok
   | _ => false |> ok
 })
+
+test("a name in `sites` prints with its place, a local of that name does not (ADR 0338)", () =>
+  let files = [
+    ("t", "export let ok = (b: bool) => ()"),
+    (
+      "main",
+      "import { ok } from \"./t\"\nexport let a = () => ok(true)\nexport let b = (ok: number -> number) => ok(1)"
+    )
+  ] in
+    switch compileGraphWith(graphOf(files), { ...editor, sites: { from: "./t", names: ["ok"] } }) {
+      | Ok(mods) => mods
+          |> Array.flatMap(m => Str.split("\n", m.js))
+          |> filter(line => Str.contains("$placed", line))
+          |> assertEq(
+            ["export const a = () => $placed(ok, \"/v/main.mochi\", 46)(true);"]
+          )
+      | Err(es) => messages(es) |> assertEq([])
+    })
