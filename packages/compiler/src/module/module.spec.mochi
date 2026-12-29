@@ -400,14 +400,22 @@ test("a name in `sites` prints with its place, a local of that name does not (AD
     (
       "main",
       "import { ok } from \"./t\"\nexport let a = () => ok(true)\nexport let b = (ok: number -> number) => ok(1)"
-    )
+    ),
+    ("ns", "import * as T from \"./t\"\nexport let a = () => T.ok(true)"),
+    ("none", "export let a = \"$placed(\"")
   ] in
-    switch compileGraphWith(graphOf(files), { ...editor, sites: { from: "./t", names: ["ok"] } }) {
+    switch compileGraphWith(graphOf(files), { ...editor, sites: { from: "./t", names: ["ok"], placed: "p" } }) {
       | Ok(mods) => mods
           |> Array.flatMap(m => Str.split("\n", m.js))
           |> filter(line => Str.contains("$placed", line))
           |> assertEq(
-            ["export const a = () => $placed(ok, \"/v/main.mochi\", 46)(true);"]
+            [
+              "import { $placed } from \"p\";",
+              "export const a = () => $placed(ok, \"/v/main.mochi\", 46)(true);",
+              "import { $placed } from \"p\";",
+              "export const a = () => $placed(T.ok, \"/v/ns.mochi\", 46)(true);",
+              "export const a = \"$placed(\";"
+            ]
           )
       | Err(es) => messages(es) |> assertEq([])
     })

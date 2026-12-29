@@ -76,34 +76,46 @@ let defaultOpts : Compile.Opts = {
 }
 
 let placedAt = (starts, path) =>
-  e => switch e {
-    | Ast.ERef(_, sp) when Set.has(sp.start, starts) => Ast.ECall(
-        Ast.ERef("$placed", sp),
-        [e, Ast.EStr(path, sp), Ast.ENum(sp.start, show(sp.start), sp)],
-        None,
-        sp
-      )
-    | _ => mapChildren(e, placedAt(starts, path))
-  }
+  let call = (e, sp: Ast.Span) =>
+    Ast.ECall(
+      Ast.ERef("$placed", sp),
+      [e, Ast.EStr(path, sp), Ast.ENum(sp.start, show(sp.start), sp)],
+      None,
+      sp
+    ) in
+    e => switch e {
+      | Ast.ERef(_, sp) when Set.has(sp.start, starts) => call(e, sp)
+      | Ast.EField(Ast.ERef(_, _), _, _, sp) when Set.has(sp.start, starts) => call(
+          e,
+          sp
+        )
+      | _ => mapChildren(e, placedAt(starts, path))
+    }
 
 /// The names in `sites` that the module imports, each use with its place (ADR 0338).
 let withPlaces = (stmts, path, sites: Option<Compile.Sites>) => switch sites {
   | None => stmts
-  | Some({ from, names }) => let used = stmts
+  | Some({ from, names, placed }) => let used = stmts
       |> Array.flatMap(s => switch s {
         | Ast.SImport(found, spec, _) when spec == from => found
             |> map(n => n.name)
+            |> filter(name => Array.contains(name, names))
+        | Ast.SImportNs(alias, spec, _) when spec == from => names
+            |> map(name => "${alias.name}.${name}")
         | _ => []
-      })
-      |> filter(name => Array.contains(name, names)) in
+      }) in
     let starts = e =>
       freeRefs(e, Set.empty)
         |> filter(((name, _)) => Array.contains(name, used))
         |> map(((_, sp)) => sp.start)
         |> Set.fromArray in
+    let span = { start: 0, end: 0 } in
       used == []
         ? stmts
-        : mapStmtExprs(e => placedAt(starts(e), path, e), stmts)
+        : [
+          Ast.SImport([{ name: "$placed", span }], placed, span),
+          ...mapStmtExprs(e => placedAt(starts(e), path, e), stmts)
+        ]
 }
 
 let emitJs = (m, opts: Compile.Opts) =>

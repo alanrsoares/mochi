@@ -54,10 +54,12 @@ test("a failed assertion shows its line in the Mochi file, and no line of the ru
   const err = run.stderr.toString();
   expect(run.exitCode).toBe(1);
   expect([...err.matchAll(/at spec \(.*failing\.mochi:(\d+:\d+)\)/g)].map((m) => m[1])).toEqual([
-    "4:3",
-    "8:44",
-    "11:54",
+    "5:3",
+    "9:44",
+    "12:54",
+    "14:34",
   ]);
-  expect(err).toContain("4 |   assertEq(1, 2);");
+  expect(err).toContain("5 |   assertEq(1, 2);");
   expect(err).not.toContain("runtime.ts");
+  expect(err).not.toContain("placed.ts");
 });

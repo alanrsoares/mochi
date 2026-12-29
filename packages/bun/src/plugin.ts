@@ -53,7 +53,10 @@ let seedId: string | undefined;
 const cacheFile = (dir: string, abs: string, manifest: string | null): string => {
   seedId ??= compilerSeedId();
   const plugins = manifest === null ? "" : `${manifest}\0${readSource(manifest) ?? ""}`;
-  return join(dir, `${sha256(`${CACHE_VERSION}\0${seedId}\0${abs}\0${plugins}`)}.json`);
+  return join(
+    dir,
+    `${sha256(`${CACHE_VERSION}\0${seedId}\0${ASSERTIONS.placed}\0${abs}\0${plugins}`)}.json`,
+  );
 };
 
 const readSource = (path: string): string | null => {
@@ -144,7 +147,11 @@ const compileFailure = (abs: string, errors: readonly CompilerDiagnostic[]): Syn
 };
 
 /** A failed assertion shows its place in the `.mochi` file (ADR 0338). */
-const PLACED = 'import { placed as $placed } from "@mochi-lang/test/runtime";\n';
+const ASSERTIONS = {
+  from: "@mochi-lang/test",
+  names: ["assertEq", "ok", "throws"],
+  placed: join(import.meta.dir, "placed.ts"),
+};
 
 const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJsByPath => {
   const result = buildModulesWith(abs, {
@@ -154,13 +161,12 @@ const compileGraph = (abs: string, plugins?: readonly CompilerPlugin[]): MochiJs
     // Relative imports stay `.mochi` so Bun re-enters this loader for siblings.
     moduleExt: ".mochi",
     strictEntry: false,
-    sites: { from: "@mochi-lang/test", names: ["assertEq", "ok", "throws"] },
+    sites: ASSERTIONS,
     ...(plugins && { plugins }),
   });
   if (isErr(result)) throw compileFailure(abs, result.error);
   const graph: MochiJsByPath = new Map();
-  for (const { path, js } of result.value)
-    graph.set(path, js.includes("$placed(") ? `${js}\n${PLACED}` : js);
+  for (const out of result.value) graph.set(out.path, out.js);
   return graph;
 };
 

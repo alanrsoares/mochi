@@ -1,4 +1,5 @@
 import { assertEq, ok, test } from "@mochi-lang/test"
+import * as T from "@mochi-lang/test"
 
 test("in the middle", () => {
   assertEq(1, 2);
@@ -9,3 +10,5 @@ test("in a pipe, at the end", () => [1] |> assertEq([2]))
 
 test("a local with the same name", () =>
   let twice = (ok: number -> number) => ok(ok(1)) in ok(twice(n => n + 1) == 4))
+
+test("through the module", () => T.assertEq(1, 2))
