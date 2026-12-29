@@ -16,7 +16,7 @@
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "typecheck": "bun check",
-    "test": "bun test --parallel --timings .cache/test-timings.json --update-timings --path-ignore-patterns 'test/bootstrap-fixpoint-binary.spec.ts' --path-ignore-patterns 'test/bootstrap-seed-alias.spec.ts' --path-ignore-patterns 'test/bootstrap-self-tsc.spec.ts' --path-ignore-patterns 'test/bootstrap-wasm.spec.ts'",
+    "test": "NO_COLOR=1 FORCE_COLOR=0 CLICOLOR_FORCE=0 bun test --parallel --timings .cache/test-timings.json --update-timings --path-ignore-patterns 'test/bootstrap-fixpoint-binary.spec.ts' --path-ignore-patterns 'test/bootstrap-seed-alias.spec.ts' --path-ignore-patterns 'test/bootstrap-self-tsc.spec.ts' --path-ignore-patterns 'test/bootstrap-wasm.spec.ts'",
     "test:full": "bun run test && bun run test:north-star",
     "test:north-star": "bun test --bail test/bootstrap-fixpoint-binary.spec.ts test/bootstrap-seed-alias.spec.ts test/bootstrap-self-tsc.spec.ts test/bootstrap-wasm.spec.ts",
     "test:mochi:coverage": "bun scripts/mochi-coverage.ts",

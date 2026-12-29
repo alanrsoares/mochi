@@ -22,7 +22,7 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
 | Doc | What's in it |
 |---|---|
 | [The manual](https://alanrsoares.github.io/mochi/docs/) | For people who write Mochi. The source is [`apps/docs/content`](../apps/docs/content). |
-| [`language.md`](language.md) | The surface language: types, variants, records, patterns, collections, `Task`, bindings — with examples. |
+| [`language.md`](language.md) | Contributor & ADR rule index, plus the one-owner map for every language doc. |
 | [`compiler.md`](compiler.md) | The pipeline, the three backends, and how self-hosting works. |
 | [`semantics.md`](semantics.md) | What a program computes, backend-independent; each rule backed by a differential test. |
 | [`wasm.md`](wasm.md) | The WasmGC backend: how to build and run a module, host requirements and known limits. |

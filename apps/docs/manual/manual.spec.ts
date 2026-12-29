@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { runTask } from "../src/lib/task";
 import { casesOf } from "./cases.mochi";
 import { h, raw, toHtml } from "./html";
@@ -170,4 +172,10 @@ test("Example renders a thumbnail and fallback link without an iframe", () => {
   expect(html).toContain('href="/mochi/examples/flappy-mochi/index.html"');
   expect(html).toContain("Open on a full page");
   expect(html).toContain("See the source");
+});
+
+test("docs/language.md delegates runnable mochi samples to the checked manual", () => {
+  const languageDoc = readFileSync(join(import.meta.dirname, "../../../docs/language.md"), "utf8");
+  expect(languageDoc).not.toMatch(/```mochi\b/);
+  expect(languageDoc).toContain("## Owners");
 });
