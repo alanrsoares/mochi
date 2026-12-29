@@ -65,7 +65,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { exprSpan } from "../ast/spans";
-import { annotOf, paramDefaults, unblocked } from "../ast/walk";
+import { annotOf, hasRecur, paramDefaults, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
@@ -80,7 +80,6 @@ import {
   GrowPush,
   GrowWrite,
   growOf,
-  hasRecur,
   isRawRead,
   loopFitsBlock,
   loopState,

@@ -2,10 +2,11 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
-import { paramBinds, paramPattern, patternLet } from "../ast/names.mochi"
+import { paramPattern, patternLet } from "../ast/names.mochi"
 import { exprSpan } from "../ast/spans.mochi"
 import {
   children,
+  annotOf,
   hasRecur,
   mapChildren,
   mapStmtExprs,
@@ -128,9 +129,7 @@ let exprLoopErrs = (e, frame: Option<LoopFrame>, tail) => switch e {
     ]
   | Ast.EDo(exprs, _) => doErrs(exprs, frame, tail)
   | _ => switch patternLet(e) {
-      | Some((p, value, body)) => [
-          ...paramBinds(p)
-            |> Array.flatMap(name => shadowErrs(name, exprSpan(e), frame)),
+      | Some((_, value, body)) => [
           ...exprLoopErrs(value, frame, false),
           ...exprLoopErrs(body, frame, tail)
         ]
@@ -149,9 +148,26 @@ let unwrapLet = e =>
       | Some((p, value, body)) when hasRecur(body) => let sp = exprSpan(
           inner
         ) in
-          paramPattern(p, { start: sp.start, end: sp.start })
+        let at = exprSpan(value) in
+          paramPattern(p, at)
             |> Option.mapOr(inner, pattern =>
-              Ast.EMatch(value, [{ pattern, guard: None, body }], sp))
+              let matched = from =>
+                Ast.EMatch(from, [{ pattern, guard: None, body }], sp) in
+                switch annotOf(p) {
+                  | None => matched(value)
+                  | annot =>
+                    // Only a name can hold the type that the program writes.
+                    let name = "$let${show(sp.start)}" in
+                    let nameSpan = { start: at.start, end: at.start } in
+                      Ast.ELetIn(
+                        name,
+                        nameSpan,
+                        annot,
+                        value,
+                        matched(Ast.ERef(name, at)),
+                        sp
+                      )
+                })
       | _ => inner
     }
 

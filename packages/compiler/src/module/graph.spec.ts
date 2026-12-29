@@ -327,3 +327,13 @@ test("a module with an error still gives its importers its types and names", asy
     ),
   ).toEqual([own]);
 });
+
+test("a declaration with an error leaves the other types of its module", async () => {
+  const errors = await checkGraphRecovering(
+    "/virtual/app.mochi",
+    'import { Int, Txt } from "./lib"\nlet f = x => switch x { | Int(n) => n | Txt(_) => 0 }',
+    async () => "export type V = | Int(number) | Txt(string)\ntype W = | A | A\n",
+  );
+  expect(errors.length).toBeGreaterThan(0);
+  expect(errors.map(({ path }) => path)).not.toContain("/virtual/app.mochi");
+});

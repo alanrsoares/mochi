@@ -726,6 +726,30 @@ let best = xs =>
     }
   }
 
+let swapped = n =>
+  loop (a = n, b = 1, reads = []) {
+    a == 0
+      ? reads |> map(f => f())
+      : let (b, a) = (a - 1, b) in recur(b, a + 1, [...reads, () => a * 10 + b])
+  }
+let typedPair = n =>
+  loop (i = n, acc = "") {
+    i == 0
+      ? acc
+      : let (a, s) : (number, string) = (i - 1, show(i)) in
+      let (b, t) : (number, string) = (a, s) in recur(b, acc ++ t)
+  }
+let ended = n =>
+  loop (i = n) { i > 3 ? let (a, i) = (1, 2) in a + i : recur(i + 1) }
+
+test("a let in a loop can use the name of a loop parameter", () => {
+  assertEq([12, 21, 30], swapped(3));
+  assertEq(3, ended(0))
+})
+
+test("a let before recur keeps its type annotation", () =>
+  assertEq("321", typedPair(3)))
+
 test("recur goes on after a let that takes a tuple or a record apart", () => {
   assertEq(100, pairSums(4));
   assertEq(12, best([(1, 2), (5, 3), (5, 5)]))
@@ -737,8 +761,12 @@ testEach("a destructuring let in a loop keeps the rules", [
     want: "tail position"
   },
   {
-    src: "let f = loop (i = 0) { let (a, i) = (1, 2) in recur(a) }",
-    want: "shadows"
+    src: "let f = n => loop (i = n) { i == 0 ? 0 : let (a, _) : (number, string) = (i, 2) in recur(a) }",
+    want: "cannot unify"
+  },
+  {
+    src: "type P = { x: number, y: string }\nlet f = n => loop (i = n) { i == 0 ? 0 : let { x, y } : P = { x: i, y: 2 } in recur(x) }",
+    want: "cannot unify"
   },
   {
     src: "let f = loop (i = 0) { let (a, _) = (1, 2) in recur(a, 2) }",

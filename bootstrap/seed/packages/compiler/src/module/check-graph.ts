@@ -16,9 +16,11 @@ import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
+  Some,
   _Array_dedupe,
   _Map_set,
   _Option_mapOr,
+  _Option_match,
   _curry,
   _pushAll,
   concat,
@@ -31,7 +33,7 @@ import { openMode } from "../compile/compile";
 import * as Load from "./load";
 import { atPath } from "./load";
 import * as TypeModule from "./type-module";
-import { mergeMap, onlyAt, typeModule } from "./type-module";
+import { declaredBy, mergeMap, onlyAt, typeModule } from "./type-module";
 
 const openFor = (loaded: Loaded, isEntry: boolean, opts: Opts): boolean =>
   isEntry && opts.strictEntry ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
@@ -116,25 +118,26 @@ const checkModule = (
 };
 const publish: <A>(
   typed: Option<{ published: Published } & A>,
-  path: string,
+  loaded: Loaded,
   scope: Map<string, Published>,
+  opts: Opts,
 ) => Map<string, Published> = _curry(
-  3,
-  <A>(typed: Option<{ published: Published } & A>, path: string, scope: Map<string, Published>) => {
-    const $match = typed;
-    switch ($match._tag) {
-      case "Some": {
-        const { value: m } = $match;
-        return _Map_set(path, m.published, scope);
-      }
-      case "None": {
-        return scope;
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
-    }
-  },
+  4,
+  <A>(
+    typed: Option<{ published: Published } & A>,
+    loaded: Loaded,
+    scope: Map<string, Published>,
+    opts: Opts,
+  ) =>
+    _Option_mapOr(
+      scope,
+      (published: Published) => _Map_set(loaded.path, published, scope),
+      _Option_match(
+        typed,
+        () => declaredBy(scope, loaded, opts),
+        (m) => Some(m.published) as Option<Published>,
+      ),
+    ),
 );
 const checkGraph$ = (
   graph: Loaded[],
@@ -218,7 +221,7 @@ const checkGraph$ = (
       } = checkModule(st.scope, loaded, st.i === entry, opts);
       return {
         i: st.i + 1,
-        scope: publish(r.typed, loaded.path, st.scope),
+        scope: publish(r.typed, loaded, st.scope, opts),
         errors: concat(st.errors, r.errors),
         mods: _pushAll(
           st.mods,
@@ -331,7 +334,7 @@ const recoverModuleWith$ = (
     }>;
   } = checkModule(state.scope, loaded, isEntry, opts);
   return {
-    scope: publish(r.typed, loaded.path, state.scope),
+    scope: publish(r.typed, loaded, state.scope, opts),
     errors: concat(state.errors, r.errors),
   };
 };

@@ -25,6 +25,7 @@ import {
   _Array_get,
   _Array_head,
   _Array_range,
+  _Array_some,
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
@@ -339,6 +340,30 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
     }
     default: {
       throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * Does `e` have a `recur` of the loop around it? A loop, a lambda and a `let?` body own
+ * theirs.
+ */
+export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERecur": {
+      return true;
+    }
+    case "ELoop": {
+      return false;
+    }
+    case "ELambda": {
+      return false;
+    }
+    case "ELetBind": {
+      return false;
+    }
+    default: {
+      return _Array_some(hasRecur, children(e));
     }
   }
 };

@@ -10,6 +10,7 @@ import {
   tagEntryOf
 } from "../ast/ctors.mochi"
 import { gpuModule } from "../ast/externs.mochi"
+import { stmtSpan } from "../ast/ast.mochi"
 import { declaredTypeNames } from "../ast/names.mochi"
 import { checkAllWith } from "../check/check.mochi"
 import * as Compile from "../compile/compile.mochi"
@@ -300,7 +301,8 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
                   aliases: r.aliases
                 } in
                 let shaders = code->withShaders(path =>
-                  Map.get(path, scope) |> Option.map(d => d.code)) in
+                  Map.get(path, scope)
+                    |> Option.flatMap(d => d.failed ? None : Some(d.code))) in
                   {
                     errors: missing ++ shaders.errors,
                     typed: Some(
@@ -328,6 +330,21 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
             }
       }
 
+let hasErr = (s, errors: [Load.MErr]) => switch s {
+  | Ast.SImport(_, _, _) => false
+  | Ast.SImportNs(_, _, _) => false
+  | _ => let sp = stmtSpan(s) in
+      errors |> Array.some(e => sp.start <= e.start && e.start < sp.end)
+}
+
+// The typed form of a module without the declarations that have an error.
+let typedPart = (scope: Map<string, Published>, parsed: Load.Loaded, opts: Compile.Opts) =>
+  let r = typeModule(scope, parsed, false, opts) in
+  let good = parsed.stmts |> filter(s => !hasErr(s, r.errors)) in
+    Option.isSome(r.typed) || Array.length(good) == Array.length(parsed.stmts)
+      ? r.typed
+      : typedPart(scope, { ...parsed, stmts: good }, opts)
+
 /// What a module that did not type still gives its importers: its types and constructors,
 /// and a placeholder for each value. So its importers have no error about those names, and
 /// their own errors show. `None`: the declarations do not type either.
@@ -338,7 +355,7 @@ export let declaredBy = (scope: Map<string, Published>, parsed: Load.Loaded, opt
       | Ast.SExpr(_, _) => false
       | _ => true
     }) in
-    typeModule(scope, { ...parsed, stmts }, false, opts).typed
+    typedPart(scope, { ...parsed, stmts }, opts)
       |> Option.map(m =>
         {
           ...m.published,

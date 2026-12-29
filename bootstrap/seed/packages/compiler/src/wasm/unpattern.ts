@@ -8,7 +8,6 @@ import {
   Some,
   _Array_find,
   _Array_flatMap,
-  _Array_get,
   _Array_head,
   _Array_reverse,
   _Array_some,
@@ -30,62 +29,12 @@ import {
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey, synSpan } from "../ast/spans";
-import { splitParams, tempMark } from "../ast/names";
+import { paramPattern, splitParams, tempMark } from "../ast/names";
 import { children, labelOf, mapChildren } from "../ast/walk";
 import { isPipeAtom, isPipeHole } from "../ast/pipe";
 import * as Types from "../infer/types";
 import { indexed } from "./code";
 const startOf: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.start, end: sp.start });
-const paramPat = (p: LamParam, spans: SpanAt[], at: SpanAt): Option<Pattern> => {
-  const bind: (a: number, b: string) => Pattern = (i: number, n: string) =>
-    Ast.PBind(n, _Option_unwrapOr(at, _Array_get(i, spans)));
-  const $match = p;
-  switch ($match._tag) {
-    case "LPRecord": {
-      const { fields } = $match;
-      return Some(
-        Ast.PRecord(
-          map((inm: [number, string]) => {
-            const [i, n] = inm;
-            return {
-              label: n,
-              labelSpan: _Option_unwrapOr(at, _Array_get(i, spans)),
-              pat: bind(i, n),
-            };
-          }, indexed(fields)),
-          at,
-        ),
-      ) as Option<Pattern>;
-    }
-    case "LPTuple": {
-      const { names } = $match;
-      return Some(
-        Ast.PTuple(
-          map((inm: [number, string]) => {
-            const [i, n] = inm;
-            return bind(i, n);
-          }, indexed(names)),
-          at,
-        ),
-      ) as Option<Pattern>;
-    }
-    default: {
-      return None as Option<Pattern>;
-    }
-  }
-};
-const spannedPat = (p: LamParam, at: SpanAt): Option<Pattern> => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPSpanned": {
-      const { param: inner, nameSpans: spans } = $match;
-      return paramPat(inner, spans, at);
-    }
-    default: {
-      return paramPat(p, [] as SpanAt[], at);
-    }
-  }
-};
 const bindPat = (p: LamParam, psp: SpanAt): Pattern => {
   const $match = p;
   if ($match._tag === "LPSpanned" && $match.param._tag === "LPName") {
@@ -103,7 +52,7 @@ const bindPat = (p: LamParam, psp: SpanAt): Pattern => {
   }
   {
     const other = $match;
-    return _Option_unwrapOr(Ast.PWild(psp), spannedPat(other, psp));
+    return _Option_unwrapOr(Ast.PWild(psp), paramPattern(other, psp));
   }
 };
 const bindSwitch = (
@@ -212,7 +161,7 @@ const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
   const parts: [LamParam, Option<[string, Pattern]>][] = map((ip: [number, LamParam]) => {
     const [i, p] = ip;
-    const $match = spannedPat(p, at);
+    const $match = paramPattern(p, at);
     switch ($match._tag) {
       case "Some": {
         const { value: pat } = $match;
