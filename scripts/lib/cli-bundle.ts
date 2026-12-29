@@ -27,6 +27,8 @@ const inputsHash = (): string =>
       join(CLI, "package.json"),
       join(REPO_ROOT, "packages/bun/cli.mochi"),
       join(REPO_ROOT, "packages/bun/src/runtime.ts"),
+      join(REPO_ROOT, "packages/bun/src/plugin.ts"),
+      join(REPO_ROOT, "packages/compiler/src/prelude/runtime.ts"),
       join(BOOTSTRAP_SEED, "manifest.json"),
       import.meta.path,
     ]
@@ -40,6 +42,8 @@ export const cliBundleFresh = (): boolean =>
 
 export const buildCliBundle = async (force = false): Promise<void> => {
   if (!force && cliBundleFresh()) return;
+  // Read before the build, so an edit during the build leaves the bundle stale.
+  const stamp = inputsHash();
   // Not a static import: the loader needs the seed bundles.
   const { mochiPlugin } = await import("@mochi-lang/bun/plugin");
   const built = await Bun.build({
@@ -49,5 +53,5 @@ export const buildCliBundle = async (force = false): Promise<void> => {
     plugins: [mochiPlugin],
   });
   writeFileSync(CLI_BUNDLE, await built.outputs[0]!.text());
-  writeFileSync(STAMP, inputsHash());
+  writeFileSync(STAMP, stamp);
 };

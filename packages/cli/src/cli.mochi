@@ -70,8 +70,8 @@ let writes = args => has("--write", args) || has("-w", args)
 let firstPath = args => args |> Array.find(arg => !isFlag(arg))
 
 let needed = (path, how) => switch path {
-  | Some(found) => Ok(found)
-  | None => Err("usage: ${how}\n${usage}")
+  | Some(found) when found != "" => Ok(found)
+  | _ => Err("usage: ${how}\n${usage}")
 }
 
 let failWhen = (wrong, message) => wrong ? Err(message) : Ok(())

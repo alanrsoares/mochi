@@ -48,9 +48,16 @@ export extern type Bytes
 let stat = path =>
   statOf(path, { throwIfNoEntry: false }) |> Result.unwrapOr(None)
 
+// An editor on Windows can put a byte order mark (U+FEFF) before the text.
+let withoutMark = text =>
+  Str.codeAt(0, text) == Some(65279)
+    ? Str.slice(1, Str.length(text), text)
+    : text
+
 /// The text of a source file.
 export let readSource = path =>
   read(path, "utf8")
+    |> Result.map(withoutMark)
     |> Result.mapErr(e =>
       let code = Str.split(":", e.message) |> Array.head in
         "${path}: cannot read file (${code |> Option.unwrapOr(e.message)})")

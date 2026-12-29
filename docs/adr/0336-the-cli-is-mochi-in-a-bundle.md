@@ -31,7 +31,9 @@ of the user. The TypeScript command started in 70 ms.
 
 ## Consequences
 
-- The command starts as fast as before, and its messages and files are the same. One text is
-  different: an error in the module of a codemod is one line, and not the stack of Bun.
+- The command starts as fast as before, and its messages and files are the same, but for four
+  texts. An error in the module of a codemod starts with the name of the file. `mochi ""` also
+  says `unknown command`. A WebAssembly file that cannot be written gives its own name and not
+  the entry. `mochi init` makes one hyphen from several in the name of the package.
 - After an edit to the CLI, run `bun run seed:bundle` before you start the command.
 - An error in the CLI's sources also stops `bun install` in the repository.

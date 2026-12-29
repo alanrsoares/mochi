@@ -66,11 +66,8 @@ export let formatter = () =>
         write(join(folder, "biome.json"), settings)
           |> Result.map(_ => (biome, folder))) in
     (text, language: Language) => switch ready {
-      | Some(Ok((biome, folder))) when Str.trim(text) != "" => biome->runWith(
-          folder,
-          text,
-          language
-        )
+      | _ when Str.trim(text) == "" => Ok(text)
+      | Some(Ok((biome, folder))) => biome->runWith(folder, text, language)
       | Some(Err(e)) => Err(e.message)
       | _ => Ok(text)
     }
