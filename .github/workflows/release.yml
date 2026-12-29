@@ -2,7 +2,7 @@ name: Release
 
 # Builds the `mochi` and `mochi-lsp` binaries on every platform (ADR 0237).
 #
-#   git tag v0.1.0 && git push origin v0.1.0
+#   git tag v<version> && git push origin v<version>
 #
 # A `v*` tag also publishes them on that tag's GitHub release. A pull request
 # that changes the release files builds and tests them, and publishes nothing.
