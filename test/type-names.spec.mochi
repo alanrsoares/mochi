@@ -25,6 +25,10 @@ testEach("a long lower-case name is an error: %s", [
     "'shape': did you mean 'Shape'?"
   ),
   ("type R<item> = { x: itme }", "'itme': did you mean 'item'?"),
+  (
+    "type R<interval> = { x: intreval }",
+    "'intreval': did you mean 'interval'?"
+  ),
   ("extern f<obj> : ojb -> obj = \"m\" \"f\"", "'ojb': did you mean 'obj'?"),
   (
     "let f : a -> any = x => x",
@@ -69,6 +73,23 @@ test("an alias of a generic type stays an alias in the output", () => {
     formatted("type Maybe<a> = Option<a>")
   )
 })
+
+let page = "extern render : VNode -> () = \"./r.js\" \"render\"\nlet Card = p => <b>{\"x\"}</b>\n\n"
+let dep = "import * as D from \"./dep.mochi\"\n\n"
+
+testEach("the statement after a type is not a part of it", [
+  { before: "${page}type Msg = | Reset\n\n", next: "<Card /> |> render" },
+  { before: "${page}type Msg = Reset\n\n", next: "<Card /> |> render" },
+  { before: "${dep}type K = D.Kind\n\n", next: "<Card /> |> render" },
+  { before: "${dep}type K = D.Kind\n\n", next: "log(\"hi\")" },
+  { before: "${dep}type K = \"a\" | D.Kind\n\n", next: "log(\"hi\")" }
+], c => has("\n\n${c.next}\n", formatted("${c.before}${c.next}\n")))
+
+test("a type starts with a capital letter", () =>
+  assertEq(
+    ["check: the name of a type starts with a capital letter: 'point'"],
+    errorsOf("type point = { x: number }\nlet p : point = { x: 1 }")
+  ))
 
 test("a name without arguments still declares a constructor", () =>
   assertEq("", errorOf("type X = Only\nlet x : X = Only")))

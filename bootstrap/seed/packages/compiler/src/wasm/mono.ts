@@ -800,7 +800,7 @@ const mapKey = (m: string, t: Option<Ty>): Option<Ty> => {
   const arity: number =
     m === "getOr" || m === "set"
       ? 3
-      : _Array_contains(m, ["size", "keys", "values", "fromEntries"])
+      : _Array_contains(m, ["size", "keys", "values", "entries", "fromEntries"])
         ? 1
         : 2;
   return _Option_flatMap(

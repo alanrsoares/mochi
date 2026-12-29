@@ -214,32 +214,43 @@ const legacyTypeArgsLoop = (
 /**
  * The arguments after `head`, whose span is `sp`. `build` makes the applied
  * type from them and its whole span; without arguments the type is `head`.
+ * `last`: a type that ends its statement, so the next token can start another one. Only a
+ * `<` that touches the name is then a part of the type.
  */
 const applied = (
   toks: LocTok[],
   pos: number,
+  last: boolean,
   head: TypeExpr,
   sp: SpanAt,
   build: (a: TypeExpr[], b: SpanAt) => TypeExpr,
 ): Result<[TypeExpr, number], PErr> =>
-  tokAt(toks, pos).tok._tag === "TLt"
-    ? _Result_flatMap(
-        ([args, p]) =>
-          Ok(_tuple(build(args, toEnd(sp, toks, p)), p)) as Result<[TypeExpr, number], PErr>,
-        listTo(TGt as Tok, parseTypeExpr, toks, pos + 1),
-      )
-    : _Result_flatMap(
-        ([args, lastSp, p]) =>
-          Ok(
-            _Option_match(
-              lastSp,
-              () => _tuple(head, p),
-              (ls) => _tuple(build(args, spanning(sp, ls)), p),
-            ),
-          ) as Result<[TypeExpr, number], PErr>,
-        legacyTypeArgsLoop(toks, pos, [] as TypeExpr[], None as Option<SpanAt>),
-      );
+  last && (tokAt(toks, pos).tok._tag !== "TLt" || tokAt(toks, pos).start > sp.end)
+    ? (Ok(_tuple(head, pos)) as Result<[TypeExpr, number], PErr>)
+    : tokAt(toks, pos).tok._tag === "TLt"
+      ? _Result_flatMap(
+          ([args, p]) =>
+            Ok(_tuple(build(args, toEnd(sp, toks, p)), p)) as Result<[TypeExpr, number], PErr>,
+          listTo(TGt as Tok, parseTypeExpr, toks, pos + 1),
+        )
+      : _Result_flatMap(
+          ([args, lastSp, p]) =>
+            Ok(
+              _Option_match(
+                lastSp,
+                () => _tuple(head, p),
+                (ls) => _tuple(build(args, spanning(sp, ls)), p),
+              ),
+            ) as Result<[TypeExpr, number], PErr>,
+          legacyTypeArgsLoop(toks, pos, [] as TypeExpr[], None as Option<SpanAt>),
+        );
 const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
+  typeApp(toks, pos, false);
+export const parseTypeApp: _Curry<
+  [toks: LocTok[], pos: number],
+  Result<[TypeExpr, number], PErr>
+> = _curry(2, parseTypeApp$);
+const typeApp = (toks: LocTok[], pos: number, last: boolean): Result<[TypeExpr, number], PErr> =>
   _Result_flatMap(
     ([head, p]) => {
       const $match = head;
@@ -249,6 +260,7 @@ const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
           return applied(
             toks,
             p,
+            last,
             head,
             sp,
             _curry(2, (args: TypeExpr[], whole: SpanAt) => Ast.TyApp(name, args, whole)),
@@ -260,6 +272,7 @@ const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
         return applied(
           toks,
           p,
+          last,
           head,
           sp,
           _curry(2, (args: TypeExpr[], whole: SpanAt) =>
@@ -271,23 +284,24 @@ const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
     },
     parseTypeAtom(toks, pos),
   );
-export const parseTypeApp: _Curry<
-  [toks: LocTok[], pos: number],
-  Result<[TypeExpr, number], PErr>
-> = _curry(2, parseTypeApp$);
 const parseTypeUnionRest = (
   toks: LocTok[],
   pos: number,
+  last: boolean,
   acc: TypeExpr[],
   lastSp: SpanAt,
 ): Result<[TypeExpr[], SpanAt, number], PErr> =>
   tokAt(toks, pos).tok._tag === "TBar"
     ? _Result_flatMap(
-        ([m, p]) => parseTypeUnionRest(toks, p, _Array_append(m, acc), typeSpan(m)),
-        parseTypeApp$(toks, pos + 1),
+        ([m, p]) => parseTypeUnionRest(toks, p, last, _Array_append(m, acc), typeSpan(m)),
+        typeApp(toks, pos + 1, last),
       )
     : (Ok(_tuple(acc, lastSp, pos)) as Result<[TypeExpr[], SpanAt, number], PErr>);
-const parseTypeUnion = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
+const parseTypeUnion = (
+  toks: LocTok[],
+  pos: number,
+  last: boolean,
+): Result<[TypeExpr, number], PErr> =>
   _Result_flatMap(
     ([first, p]) =>
       tokAt(toks, p).tok._tag === "TBar"
@@ -297,12 +311,12 @@ const parseTypeUnion = (toks: LocTok[], pos: number): Result<[TypeExpr, number],
                 [TypeExpr, number],
                 PErr
               >,
-            parseTypeUnionRest(toks, p, [first], typeSpan(first)),
+            parseTypeUnionRest(toks, p, last, [first], typeSpan(first)),
           )
         : (Ok(_tuple(first, p)) as Result<[TypeExpr, number], PErr>),
-    parseTypeApp$(toks, pos),
+    typeApp(toks, pos, last),
   );
-const parseTypeExpr$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
+const typeExpr = (toks: LocTok[], pos: number, last: boolean): Result<[TypeExpr, number], PErr> =>
   _Result_flatMap(
     ([from, p]) =>
       tokAt(toks, p).tok._tag === "TTarrow"
@@ -311,15 +325,26 @@ const parseTypeExpr$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number],
               Ok(
                 _tuple(Ast.TyArrow(from, to, spanning(typeSpan(from), typeSpan(to))), p2),
               ) as Result<[TypeExpr, number], PErr>,
-            parseTypeExpr$(toks, p + 1),
+            typeExpr(toks, p + 1, last),
           )
         : (Ok(_tuple(from, p)) as Result<[TypeExpr, number], PErr>),
-    parseTypeUnion(toks, pos),
+    parseTypeUnion(toks, pos, last),
   );
+const parseTypeExpr$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
+  typeExpr(toks, pos, false);
 export const parseTypeExpr: _Curry<
   [toks: LocTok[], pos: number],
   Result<[TypeExpr, number], PErr>
 > = _curry(2, parseTypeExpr$);
+const parseLastType$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
+  typeExpr(toks, pos, true);
+/**
+ * The type after the `=` of a declaration. The next statement follows it.
+ */
+export const parseLastType: _Curry<
+  [toks: LocTok[], pos: number],
+  Result<[TypeExpr, number], PErr>
+> = _curry(2, parseLastType$);
 const parseAliasField$ = (toks: LocTok[], pos: number): Result<[AliasField, number], PErr> =>
   tokAt(toks, pos).tok._tag === "TSpread"
     ? _Result_flatMap(

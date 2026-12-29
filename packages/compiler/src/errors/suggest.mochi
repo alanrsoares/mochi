@@ -47,7 +47,8 @@ let lev = (a, b) =>
   let n = Str.length(b) in m == 0 ? n : n == 0 ? m : levFrom(a, b, m, n)
 
 /// `^[A-Z]` — identifier heads are ASCII. Empty and non-letters are lower.
-let upperStart = s => switch Str.codeAt(0, s) {
+/// Does a name start with a capital letter?
+export let upperStart = s => switch Str.codeAt(0, s) {
   | Some(n) => n >= 65 && n <= 90
   | None => false
 }
@@ -91,8 +92,6 @@ export let closestType = (want, names, declared) =>
     ) > 2 && (Str.startsWith(n, want) || Str.startsWith(want, n)) in
     switch Array.find(n => Str.toLower(n) == want, declared) {
       | Some(n) => Some(n)
-      | None => switch Array.find(near, names) {
-          | Some(n) => Some(n)
-          | None => closestName(want, names)
-        }
+      | None => closestName(want, names)
+          |> Option.orElse(Array.find(near, names))
     }

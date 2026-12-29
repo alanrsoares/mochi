@@ -1377,7 +1377,7 @@ let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.g
       members
     ) in
       Err(
-        err.help == None
+        err.help == None && Array.length(members) > 0
           ? {
             ...err,
             help: Some("it has: ${Str.join(", ", Array.sort(members))}")

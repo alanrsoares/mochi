@@ -22,6 +22,10 @@ same type in parentheses did work.
   type of the module that has the same letters (`shape` and `Shape`).
 - `type Name = Generic<A, B>` and `type Name = Module.Type` are aliases, because no constructor can
   have that form. `type X = Name` still declares a constructor.
+- Such an alias ends its statement, so only a `<` that touches the name starts its arguments, and the
+  old form `Generic a` is not read there. The next line can start with `<Card />` or `(`.
+- The name of a type starts with a capital letter. A lower-case one was read as a variable, so no
+  program could use the type.
 - A swap of two letters is one mistake for each suggestion, so `Array.mpa` suggests `map`. A member
   that is not near any other one gets the list of the members.
 - `Map.entries` gives the pairs, as `Dict.entries` does.

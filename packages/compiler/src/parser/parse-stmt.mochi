@@ -24,7 +24,12 @@ import {
   isUpper
 } from "./cursor.mochi"
 import { parseExpr } from "./parse-expr.mochi"
-import { parseAliasField, parseTypeExpr, parseAnnot } from "./parse-type.mochi"
+import {
+  parseAliasField,
+  parseAnnot,
+  parseLastType,
+  parseTypeExpr
+} from "./parse-type.mochi"
 import {
   TLet,
   TType,
@@ -142,8 +147,13 @@ type DeclHead = { start: Ast.Span, exported: bool, doc: Option<string> }
 // type with arguments or of another module, which no constructor can be (ADR 0337);
 // anything else is a variant (ADR 0081).
 let startsTypeSynonym = (toks, pos) => switch tokAt(toks, pos).tok {
-  | TId(name) => let next = tokAt(toks, pos + 1).tok in
-      isUpper(name) && (next == TLt || next == TDot)
+  | TId(name) => let next = tokAt(toks, pos + 1) in
+      isUpper(
+        name
+      ) && (next.tok == TDot || next.tok == TLt && next.start == tokAt(
+        toks,
+        pos
+      ).end)
   | TStr(_) => true
   | TLparen => true
   | TLbracket => true
@@ -176,7 +186,7 @@ let parseType = (toks, pos, head: DeclHead) =>
       ? listTo(TRbrace, parseAliasField, toks, p3 + 1)
         |> Result.map(((fields, p4)) => decl([], Some(fields), None, p4))
       : startsTypeSynonym(toks, afterBar)
-      ? parseTypeExpr(toks, afterBar)
+      ? parseLastType(toks, afterBar)
         |> Result.map(((te, p4)) => decl([], None, Some(te), p4))
       : toks->ctorsLoop(afterBar, [])
         |> Result.map(((ctors, p4)) => decl(ctors, None, None, p4))

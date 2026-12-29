@@ -253,3 +253,13 @@ export let y = vb`,
     expect(dtsOf(dir, "both")).not.toContain("import type { Shape }");
   });
 });
+
+test("an alias of a type in another module keeps the module's name", () => {
+  const graph = {
+    dep: "export type Kind = | One | Two",
+    main: 'import * as D from "./dep.mochi"\nexport type K = D.Kind',
+  };
+  withGraph(graph, (dir) => {
+    expect(dtsOf(dir, "main")).toContain("export type K = D.Kind;");
+  });
+});

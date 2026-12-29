@@ -1,8 +1,8 @@
-import type { AliasField, Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, CtorField, Expr, LamParam, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
 
-import type { Option, Result } from "@mochi-lang/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 
 import {
   None,
@@ -11,8 +11,8 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_get,
-  _Array_head,
   _Map_get,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _Set_add,
@@ -26,6 +26,7 @@ import {
   _Str_toUpper,
   _curry,
   _tuple,
+  concat,
   eq,
   filter,
   length,
@@ -34,16 +35,19 @@ import {
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls, checkErr, primTypeNames, keysOf } from "../ast/ctors";
-import { children, strayTypeVars, typeChildren } from "../ast/walk";
+import { annotOf, children, stmtExprs, strayTypeVars, typeChildren } from "../ast/walk";
+import { closestType, upperStart } from "../errors/suggest";
+const isLetter: <A>(stray: { name: string } & A) => boolean = <A>(stray: { name: string } & A) =>
+  _Str_length(stray.name) === 1;
 const fieldVarErrs = (name: string, params: string[], ctor: Ctor): PErr[] =>
   _Array_flatMap((f: CtorField) => {
-    const $match = _Array_head(strayTypeVars(params, f.fieldType));
+    const $match = _Array_find(isLetter, strayTypeVars(params, f.fieldType));
     switch ($match._tag) {
       case "Some": {
         const { value: stray } = $match;
         return [
           checkErr(
-            `unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name} ${_Str_join(" ", _Array_append(stray.name, params))} = ...`,
+            `unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name}<${_Str_join(", ", _Array_append(stray.name, params))}> = ...`,
             stray.sp,
           ),
         ];
@@ -368,19 +372,94 @@ const qualifiedNameErrs: <A>(
     _Array_flatMap(qualRefs, writtenTypeExprs(stmts)),
   );
 });
+const paramAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
+  ..._Array_flatMap(
+    (p: LamParam) => _Option_mapOr([] as TypeExpr[], (te: TypeExpr) => [te], annotOf(p)),
+    ((_v) =>
+      _v._tag === "ELambda"
+        ? (({ params }) => params)(_v)
+        : _v._tag === "ELetBind"
+          ? (({ param }) => [param])(_v)
+          : ([] as LamParam[]))(e),
+  ),
+  ..._Array_flatMap(paramAnnots, children(e)),
+];
+const unknownTypes$ = (params: string[], declared: string[], te: TypeExpr): PErr[] =>
+  map(
+    (stray: { name: string; sp: SpanAt }) =>
+      checkErr(
+        _Option_match(
+          closestType(stray.name, [...primTypeNames, ...params], declared),
+          () =>
+            `unknown type '${stray.name}': a type variable has one letter, or the declaration names it`,
+          (hint) => `unknown type '${stray.name}': did you mean '${hint}'?`,
+        ),
+        stray.sp,
+      ),
+    filter(
+      (stray: { name: string; sp: SpanAt }) =>
+        !isLetter(stray) && !_Array_contains(stray.name, declared),
+      strayTypeVars(params, te),
+    ),
+  );
+const unknownTypes: _Curry<[params: string[], declared: string[], te: TypeExpr], PErr[]> = _curry(
+  3,
+  unknownTypes$,
+);
+const unknownTypeErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
+  const declared: string[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { name } = $match;
+        return [name];
+      }
+      case "SImport": {
+        const { names } = $match;
+        return map((n: Name) => n.name, names);
+      }
+      default: {
+        return [] as string[];
+      }
+    }
+  }, stmts);
+  return _Array_flatMap((s: Stmt) => {
+    const params: string[] = ((_v) =>
+      _v._tag === "SType"
+        ? (({ params: names }) => names)(_v)
+        : _v._tag === "SExtern"
+          ? (({ params: names }) => names)(_v)
+          : ([] as string[]))(s);
+    return _Array_flatMap(unknownTypes(params, declared), [
+      ...writtenTypeExprs([s]),
+      ..._Array_flatMap(paramAnnots, stmtExprs([s])),
+    ]);
+  }, stmts);
+};
+const lowerNameErrs: <C>(name: string, sp: { end: number; start: number } & C) => PErr[] = _curry(
+  2,
+  <C>(name: string, sp: { end: number; start: number } & C) =>
+    upperStart(name)
+      ? ([] as PErr[])
+      : [checkErr(`the name of a type starts with a capital letter: '${name}'`, sp)],
+);
 /**
- * Every invalid type declaration and unresolved qualified type name.
+ * Every invalid type declaration and name of no type.
  */
 export const typeErrs: <A>(
   stmts: Stmt[],
   quals: Map<string, { types: Set<string> } & A>,
 ) => PErr[] = _curry(2, <A>(stmts: Stmt[], quals: Map<string, { types: Set<string> } & A>) => [
+  ...unknownTypeErrs(stmts),
   ..._Array_flatMap((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {
       case "SType": {
-        const { name, params, ctors } = $match;
-        return _Array_flatMap((c: Ctor) => fieldVarErrs(name, params, c), ctors);
+        const { name, nameSpan: sp, params, ctors } = $match;
+        return concat(
+          lowerNameErrs(name, sp),
+          _Array_flatMap((c: Ctor) => fieldVarErrs(name, params, c), ctors),
+        );
       }
       default: {
         return [] as PErr[];

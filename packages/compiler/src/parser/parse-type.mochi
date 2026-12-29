@@ -132,8 +132,12 @@ let legacyTypeArgsLoop = (toks, pos, acc, lastSp) =>
 
 /// The arguments after `head`, whose span is `sp`. `build` makes the applied
 /// type from them and its whole span; without arguments the type is `head`.
-let applied = (toks, pos, head, sp, build) =>
-  tokAt(toks, pos).tok == TLt
+/// `last`: a type that ends its statement, so the next token can start another one. Only a
+/// `<` that touches the name is then a part of the type.
+let applied = (toks, pos, last, head, sp, build) =>
+  last && (tokAt(toks, pos).tok != TLt || tokAt(toks, pos).start > sp.end)
+    ? Ok((head, pos))
+    : tokAt(toks, pos).tok == TLt
     ? let? (args, p) = listTo(TGt, parseTypeExpr, toks, pos + 1) in
       Ok((build(args, toEnd(sp, toks, p)), p))
     : let? (args, lastSp, p) = toks->legacyTypeArgsLoop(pos, [], None) in
@@ -144,29 +148,32 @@ let applied = (toks, pos, head, sp, build) =>
         }
       )
 
-export let parseTypeApp = (toks, pos) =>
+export let parseTypeApp = (toks, pos) => typeApp(toks, pos, false)
+
+let typeApp = (toks, pos, last) =>
   let? (head, p) = toks->parseTypeAtom(pos) in
     switch head {
-      | Ast.TyName(name, sp) when isUpper(name) => applied(toks, p, head, sp, (args, whole) =>
+      | Ast.TyName(name, sp) when isUpper(name) => applied(toks, p, last, head, sp, (args, whole) =>
           Ast.TyApp(name, args, whole))
-      | Ast.TyQual(alias, nm, nameSpan, _, sp) => applied(toks, p, head, sp, (args, whole) =>
+      | Ast.TyQual(alias, nm, nameSpan, _, sp) => applied(toks, p, last, head, sp, (args, whole) =>
           Ast.TyQual(alias, nm, nameSpan, args, whole))
       | _ => Ok((head, p))
     }
 
 // Union binds tighter than arrow: `"a" | "b" -> T` is `("a" | "b") -> T`,
 // and `a -> b | c` is `a -> (b | c)` (ADR 0081).
-let parseTypeUnionRest = (toks, pos, acc, lastSp) =>
+let parseTypeUnionRest = (toks, pos, last, acc, lastSp) =>
   tokAt(toks, pos).tok == TBar
-    ? let? (m, p) = toks->parseTypeApp(pos + 1) in
-      toks->parseTypeUnionRest(p, Array.append(m, acc), typeSpan(m))
+    ? let? (m, p) = typeApp(toks, pos + 1, last) in
+      toks->parseTypeUnionRest(p, last, Array.append(m, acc), typeSpan(m))
     : Ok((acc, lastSp, pos))
 
-let parseTypeUnion = (toks, pos) =>
-  let? (first, p) = toks->parseTypeApp(pos) in
+let parseTypeUnion = (toks, pos, last) =>
+  let? (first, p) = typeApp(toks, pos, last) in
     tokAt(toks, p).tok == TBar
       ? let? (members, lastSp, p2) = toks->parseTypeUnionRest(
         p,
+        last,
         [first],
         typeSpan(first)
       ) in
@@ -174,12 +181,17 @@ let parseTypeUnion = (toks, pos) =>
       : Ok((first, p))
 
 // Arrows are right-associative.
-export let parseTypeExpr = (toks, pos) =>
-  let? (from, p) = toks->parseTypeUnion(pos) in
+let typeExpr = (toks, pos, last) =>
+  let? (from, p) = toks->parseTypeUnion(pos, last) in
     tokAt(toks, p).tok == TTarrow
-      ? let? (to, p2) = toks->parseTypeExpr(p + 1) in
+      ? let? (to, p2) = typeExpr(toks, p + 1, last) in
         Ok((Ast.TyArrow(from, to, spanning(typeSpan(from), typeSpan(to))), p2))
       : Ok((from, p))
+
+export let parseTypeExpr = (toks, pos) => typeExpr(toks, pos, false)
+
+/// The type after the `=` of a declaration. The next statement follows it.
+export let parseLastType = (toks, pos) => typeExpr(toks, pos, true)
 
 // `expectLabel`: a record type must be able to describe a host shape whose field
 // is spelled like a mochi keyword — `{ type: string }` (ADR 0077).

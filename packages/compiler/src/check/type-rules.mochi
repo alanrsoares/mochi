@@ -15,7 +15,7 @@ import {
   strayTypeVars,
   typeChildren
 } from "../ast/walk.mochi"
-import { closestType } from "../errors/suggest.mochi"
+import { closestType, upperStart } from "../errors/suggest.mochi"
 
 let isLetter = stray => Str.length(stray.name) == 1
 
@@ -247,7 +247,8 @@ let paramAnnots = e =>
 let unknownTypes = (params, declared) =>
   te =>
     strayTypeVars(params, te)
-      |> filter(stray => !isLetter(stray))
+      |> filter(stray =>
+        !isLetter(stray) && !Array.contains(stray.name, declared))
       |> map(stray =>
         checkErr(
           switch closestType(stray.name, [...primTypeNames, ...params], declared) {
@@ -261,6 +262,7 @@ let unknownTypeErrs = stmts =>
   let declared = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
+      | Ast.SImport(names, _, _) => names |> map(n => n.name)
       | _ => []
     }) in
     stmts
@@ -276,16 +278,25 @@ let unknownTypeErrs = stmts =>
           ]
             |> Array.flatMap(unknownTypes(params, declared)))
 
+// A lower-case name in a type is a primitive or a variable, so no program can use this one.
+let lowerNameErrs = (name, sp) =>
+  upperStart(name)
+    ? []
+    : [
+      checkErr("the name of a type starts with a capital letter: '${name}'", sp)
+    ]
+
 /// Every invalid type declaration and name of no type.
 export let typeErrs = (stmts, quals) =>
   [
     ...unknownTypeErrs(stmts),
     ...Array.flatMap(
       s => switch s {
-        | Ast.SType(name, _, params, ctors, _, _, _, _, _) => Array.flatMap(
-            c => fieldVarErrs(name, params, c),
-            ctors
+        | Ast.SType(name, sp, params, ctors, _, _, _, _, _) => lowerNameErrs(
+            name,
+            sp
           )
+            ++ Array.flatMap(c => fieldVarErrs(name, params, c), ctors)
         | _ => []
       },
       stmts

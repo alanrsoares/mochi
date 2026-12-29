@@ -47,9 +47,10 @@ import {
   expectStr,
   expectWord,
   listTo,
+  isUpper,
 } from "./cursor";
 import { parseExpr } from "./parse-expr";
-import { parseAliasField, parseTypeExpr, parseAnnot } from "./parse-type";
+import { parseAliasField, parseAnnot, parseLastType, parseTypeExpr } from "./parse-type";
 import {
   TLet,
   TType,
@@ -66,6 +67,7 @@ import {
   TStar,
   TAt,
   TColon,
+  TDot,
   TLt,
   TGt,
   TSemi,
@@ -227,9 +229,18 @@ const parseTypeParams = (toks: LocTok[], pos: number): Result<[string[], number]
     ? angleParams(toks, pos)
     : (typeParamsLoop(toks, pos, [] as string[]) as Result<[string[], number], PErr>);
 
-const startsTypeSynonym: (t: Tok) => boolean = (t: Tok) => {
-  const $match = t;
+const startsTypeSynonym = (toks: LocTok[], pos: number): boolean => {
+  const $match = tokAt(toks, pos).tok;
   switch ($match._tag) {
+    case "TId": {
+      const { value: name } = $match;
+      const next = tokAt(toks, pos + 1);
+      return (
+        isUpper(name) &&
+        (next.tok._tag === "TDot" || next.tok._tag === "TLt") &&
+        next.start === tokAt(toks, pos).end
+      );
+    }
     case "TStr": {
       return true;
     }
@@ -273,7 +284,7 @@ const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, n
                               ),
                             listTo(TRbrace as Tok, parseAliasField, toks, p3 + 1),
                           )
-                        : startsTypeSynonym(tokAt(toks, afterBar).tok)
+                        : startsTypeSynonym(toks, afterBar)
                           ? _Result_map(
                               ([te, p4]: [TypeExpr, number]) =>
                                 decl(
@@ -282,7 +293,7 @@ const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, n
                                   Some(te) as Option<TypeExpr>,
                                   p4,
                                 ),
-                              parseTypeExpr(toks, afterBar),
+                              parseLastType(toks, afterBar),
                             )
                           : _Result_map(
                               ([ctors, p4]: [Ctor[], number]) =>

@@ -257,7 +257,11 @@ const writtenQualsFrom = (
  * The rename of `qualifyTy` on a written `TypeExpr` — ctor and alias field types print
  * from the AST, not from an inferred `Ty`.
  */
-const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
+const qualifyTe = (
+  te: TypeExpr,
+  qualify: Map<string, string>,
+  aliases: Map<string, AliasInfo>,
+): TypeExpr => {
   const $match = te;
   switch ($match._tag) {
     case "TyName": {
@@ -266,40 +270,38 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
     }
     case "TyArrow": {
       const { from, to, span } = $match;
-      return Ast.TyArrow(qualifyTe(from, qualify), qualifyTe(to, qualify), span);
+      return Ast.TyArrow(qualifyTe(from, qualify, aliases), qualifyTe(to, qualify, aliases), span);
     }
     case "TyApp": {
       const { ctor, args, span } = $match;
       return Ast.TyApp(
         _Map_getOr(ctor, ctor, qualify),
-        map((a: TypeExpr) => qualifyTe(a, qualify), args),
+        map((a: TypeExpr) => qualifyTe(a, qualify, aliases), args),
         span,
       );
     }
     case "TyTuple": {
       const { elems, span } = $match;
       return Ast.TyTuple(
-        map((e: TypeExpr) => qualifyTe(e, qualify), elems),
+        map((e: TypeExpr) => qualifyTe(e, qualify, aliases), elems),
         span,
       );
     }
     case "TyList": {
       const { elem, span } = $match;
-      return Ast.TyList(qualifyTe(elem, qualify), span);
+      return Ast.TyList(qualifyTe(elem, qualify, aliases), span);
     }
     case "TySized": {
       const { elem, size, sizeSpan, span } = $match;
-      return Ast.TySized(qualifyTe(elem, qualify), size, sizeSpan, span);
+      return Ast.TySized(qualifyTe(elem, qualify, aliases), size, sizeSpan, span);
     }
     case "TyQual": {
       const { alias, name, nameSpan, args, span } = $match;
-      return Ast.TyQual(
-        alias,
-        name,
-        nameSpan,
-        map((a: TypeExpr) => qualifyTe(a, qualify), args),
-        span,
-      );
+      const whole: string = `${alias}.${name}`;
+      const own: TypeExpr[] = map((a: TypeExpr) => qualifyTe(a, qualify, aliases), args);
+      return _Map_has(whole, aliases)
+        ? Ast.TyQual(alias, name, nameSpan, own, span)
+        : Ast.TyApp(whole, own, span);
     }
     case "TyLit": {
       const { value, span } = $match;
@@ -308,14 +310,17 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
     case "TyUnion": {
       const { members, span } = $match;
       return Ast.TyUnion(
-        map((m: TypeExpr) => qualifyTe(m, qualify), members),
+        map((m: TypeExpr) => qualifyTe(m, qualify, aliases), members),
         span,
       );
     }
     case "TyFields": {
       const { fields, span } = $match;
       return Ast.TyFields(
-        map((f: AliasField) => ({ ...f, fieldType: qualifyTe(f.fieldType, qualify) }), fields),
+        map(
+          (f: AliasField) => ({ ...f, fieldType: qualifyTe(f.fieldType, qualify, aliases) }),
+          fields,
+        ),
         span,
       );
     }
@@ -860,7 +865,7 @@ const emitDtsFromTypedWith$ = (
   );
   const types: string[] = typeDeclsTs(
     stmts,
-    (te: TypeExpr) => qualifyTe(te, quals),
+    (te: TypeExpr) => qualifyTe(te, quals, aliases),
     docs,
     aliases,
     recs,

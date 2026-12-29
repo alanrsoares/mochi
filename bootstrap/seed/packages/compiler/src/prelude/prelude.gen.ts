@@ -638,6 +638,13 @@ export const namespaces = new Map([
         ),
       ],
       [
+        "entries",
+        Types.TyFn(
+          Types.TyCon("Map", [Types.TyVar(0), Types.TyVar(1)]),
+          Types.TyCon("Array", [Types.TyCon("tuple", [Types.TyVar(0), Types.TyVar(1)])]),
+        ),
+      ],
+      [
         "get",
         Types.TyFn(
           Types.TyVar(0),
@@ -1354,6 +1361,7 @@ export const namespaceRuntime = new Map([
       ["size", "_Map_size"],
       ["keys", "_Map_keys"],
       ["values", "_Map_values"],
+      ["entries", "_Map_entries"],
       ["get", "_Map_get"],
       ["fromEntries", "_Map_fromEntries"],
     ]),
@@ -1812,6 +1820,7 @@ export const preludeJsDefs = new Map([
   ["_Map_size", "const _Map_size = (m) => m.size;"],
   ["_Map_keys", "const _Map_keys = (m) => [...m.keys()];"],
   ["_Map_values", "const _Map_values = (m) => [...m.values()];"],
+  ["_Map_entries", "const _Map_entries = (m) => [...m.entries()];"],
   [
     "_Map_get$",
     "const _Map_get$ = (k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? Some(v) : None;\n};",
