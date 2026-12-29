@@ -176,6 +176,8 @@ test("Example renders a thumbnail and fallback link without an iframe", () => {
 
 test("docs/language.md delegates runnable mochi samples to the checked manual", () => {
   const languageDoc = readFileSync(join(import.meta.dirname, "../../../docs/language.md"), "utf8");
-  expect(languageDoc).not.toMatch(/```mochi\b/);
-  expect(languageDoc).toContain("## Owners");
+  const parsed = renderMarkdown(languageDoc, (link: string) => link);
+  expect(parsed.headings).toContainEqual({ id: "owners", text: "Owners", level: 2 });
+  expect(parsed.fences.filter((f) => /^mochi\b/.test(f.language.trim()))).toEqual([]);
+  expect(languageDoc).not.toMatch(/(?:^|\n)[ \t]*(?:`{3,}|~{3,})[ \t]*mochi\b/);
 });
