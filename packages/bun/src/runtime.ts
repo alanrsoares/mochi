@@ -31,11 +31,12 @@ const asTask =
 
 export const args = (): string[] => Bun.argv.slice(2);
 export const stdin = (): string => readFileSync(0, "utf8");
+/** `console` writes before it returns. A stream keeps text in memory, which `exit` drops. */
 export const log = (message: string): void => {
-  process.stdout.write(`${message}\n`);
+  console.log(message);
 };
 export const error = (message: string): void => {
-  process.stderr.write(`${message}\n`);
+  console.error(message);
 };
 export const exit = (status: number): void => process.exit(status);
 

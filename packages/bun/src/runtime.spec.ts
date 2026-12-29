@@ -43,3 +43,17 @@ test("a program reads its arguments and standard input, and sets the exit status
   expect(find(["milk"], "green tea\n")).toEqual([1, "", ""]);
   expect(find([], "")).toEqual([2, "", "Give one word: bun find.mochi WORD < FILE\n"]);
 });
+
+test("an exit keeps the text that the program wrote", () => {
+  const run = Bun.spawnSync(
+    [
+      "sh",
+      "-c",
+      '("$0" --preload @mochi-lang/bun/preload src/fixtures/long.mochi; echo $?) 2>&1 | (sleep 0.3; cat)',
+      process.execPath,
+    ],
+    { cwd: new URL("..", import.meta.url).pathname },
+  );
+  const line = "x".repeat(1_000_000);
+  expect(run.stdout.toString() === `${line}\n${line}\n3\n`).toBe(true);
+});

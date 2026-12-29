@@ -52,7 +52,9 @@ A program that comes to its end has the status 0, so it needs no `exit`.
 
 ## Read and write files
 
-There is no module for files. Declare the functions of Node that you need as [externs](externs). `try` turns an exception into a `Result`:
+`@mochi-lang/node/files` reads and writes files as a [Task](task): `readText(path)`, `writeText(path, text)` and `removeFolder(path)`.
+
+A short program can also read a file directly, with an [extern](externs). `try` turns an exception into a `Result`:
 
 ```mochi:size.mochi
 import { args, error, exit, log } from "@mochi-lang/bun/cli"

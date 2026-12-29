@@ -109,7 +109,7 @@
       ]
     },
     {
-      "includes": ["scripts/**"],
+      "includes": ["scripts/**", "packages/bun/src/runtime.ts"],
       "linter": {
         "rules": {
           "suspicious": {

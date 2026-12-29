@@ -74,7 +74,7 @@ check("two reversals change nothing", array(int), items =>
 
 When it finds a value that fails, it looks for a smaller one, and shows that as the counterexample.
 
-`int`, `nat`, `float`, `bool` and `text` make simple values. `array`, `option`, `result`, `pair` and `triple` put values together. `constant` and `oneof` choose from a list, and `mapArb` and `filterArb` change what comes out. `checkRuns(400, title, values, fn)` sets the number of runs.
+`int`, `nat`, `float`, `bool` and `text` make simple values. `array`, `option`, `result`, `pair` and `triple` put values together. `constant(1)` always gives `1`. `oneof` chooses between generators, so `oneof([constant(1), constant(2)])` gives `1` or `2`. `mapArb` and `filterArb` change what comes out. `checkRuns(400, title, values, fn)` sets the number of runs.
 
 ## Test a task
 

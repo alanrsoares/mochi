@@ -1,0 +1,9 @@
+import { error, exit, log } from "@mochi-lang/bun/cli"
+
+let long = Array.range(0, 1000000) |> map(_ => "x") |> Str.join("")
+
+let _ = do {
+  log(long);
+  error(long);
+  exit(3)
+}
