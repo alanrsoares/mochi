@@ -1,0 +1,18 @@
+// A function takes its services as a record, and the checker finds which ones it needs. The
+// manual teaches this on the page about tests.
+
+import { assertEq, test } from "@mochi-lang/test"
+import { errorsOf } from "./support.mochi"
+
+let pageSize = env => env.readText("page_size.txt") |> Option.unwrapOr("25")
+let page = env => { size: pageSize(env), at: env.now() }
+
+test("a test passes its own services", () =>
+  page({ readText: _ => None, now: () => 0 })
+    |> assertEq({ size: "25", at: 0 }))
+
+test("a missing service is a type error", () =>
+  errorsOf(
+    "let page = env => env.readText(\"a\") ++ env.now()\nlet a = page({ readText: _ => \"b\" })"
+  )
+    |> assertEq(["type: record missing field 'now'"]))

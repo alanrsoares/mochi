@@ -1,5 +1,9 @@
-/// Bun process arguments and console output.
+/// The arguments, the streams and the exit status of a Bun process.
 
 export extern args : () -> [string] = "@mochi-lang/bun/runtime" "args"
+/// All the text of the standard input. It waits until the input ends.
+export extern stdin : () -> string = "@mochi-lang/bun/runtime" "stdin"
 export extern log : string -> () = "@mochi-lang/bun/runtime" "log"
 export extern error : string -> () = "@mochi-lang/bun/runtime" "error"
+/// Stops the program now, with this status.
+export extern exit : number -> () = "@mochi-lang/bun/runtime" "exit"
