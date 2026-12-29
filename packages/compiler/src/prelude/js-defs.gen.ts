@@ -174,6 +174,7 @@ export const preludeJsDefs: Record<string, string> = {
   _Map_size: "const _Map_size = (m) => m.size;",
   _Map_keys: "const _Map_keys = (m) => [...m.keys()];",
   _Map_values: "const _Map_values = (m) => [...m.values()];",
+  _Map_entries: "const _Map_entries = (m) => [...m.entries()];",
   _Map_get$: "const _Map_get$ = (k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? Some(v) : None;\n};",
   _Map_get: "const _Map_get = _curry(2, _Map_get$);",
   _dictFrom: "const _dictFrom = (entries) => {\n  const d = Object.create(null);\n  for (const [k, v] of entries)\n    d[k] = v;\n  return d;\n};",

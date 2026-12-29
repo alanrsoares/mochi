@@ -42,6 +42,7 @@ import {
   _Array_prepend,
   _Array_reverse,
   _Array_some,
+  _Array_sort,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -61,6 +62,7 @@ import {
   _Set_size,
   _Set_union,
   _Str_contains,
+  _Str_join,
   _Str_length,
   _Str_split,
   _curry,
@@ -2465,13 +2467,15 @@ const inferNsField = (
     return Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>;
   }
   if ($match._tag === "None") {
+    const members: string[] = _Map_keys(_Map_getOr(new Map<string, Scheme>(), tname, ctx.ns));
+    const err: IErr = typeErrClosest(`'${tname}' has no member '${name}'`, sp, name, members);
     return Err(
-      typeErrClosest(
-        `'${tname}' has no member '${name}'`,
-        sp,
-        name,
-        _Map_keys(_Map_getOr(new Map<string, Scheme>(), tname, ctx.ns)),
-      ),
+      err.help._tag === "None" && length(members) > 0
+        ? {
+            ...err,
+            help: Some(`it has: ${_Str_join(", ", _Array_sort(members))}`) as Option<string>,
+          }
+        : err,
     ) as Result<[Ty, St], IErr>;
   }
   throw new Error("non-exhaustive match");

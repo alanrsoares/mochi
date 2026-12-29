@@ -379,6 +379,7 @@ export let arraysSrc = Str.join(
     "let __wasm_Map_size = m => __wasm_mapCount(m)",
     "let __wasm_Map_keys = m => __wasm_map(e => __wasm_fst(e), __wasm_mapEntries(m))",
     "let __wasm_Map_values = m => __wasm_map(e => __wasm_snd(e), __wasm_mapEntries(m))",
+    "let __wasm_Map_entries = m => __wasm_map(e => e, __wasm_mapEntries(m))",
     "let __wasm_Map_empty = __wasm_mapOf(__wasm_new(0), 0, 0, WasmHE_, [WasmJR_(__wasm_new(0))])",
     "let __wasm_Map_fromEntries = es => __wasm_reduce((m, e) => __wasm_Map_set(__wasm_fst(e), __wasm_snd(e), m), __wasm_Map_empty, es)",
     "let __wasm_dictIndex = (s: string) =>",
@@ -616,6 +617,7 @@ export let mapMembers = [
   "size",
   "keys",
   "values",
+  "entries",
   "fromEntries"
 ]
 

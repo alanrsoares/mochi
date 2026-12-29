@@ -193,12 +193,11 @@ let linkPart = (notes, te) =>
 let hasNotedLink = (notes, te) =>
   chainOf(te) |> Array.some(t => hasNotes(notes, ITEM, typeSpan(t)))
 
-/// Whether the text of a type starts with a name or a `{`. After `type T =` that is a
-/// constructor or a record, so a union or a function type needs parentheses there.
+/// Whether the text of a type starts with a name alone or a `{`. After `type T =` that is a
+/// constructor or a record, so a union or a function type needs parentheses there. A name
+/// with arguments or of another module is a type (ADR 0337).
 export let startsBare = te => switch te {
   | Ast.TyName(name, _) => name != "unit"
-  | Ast.TyApp(_, _, _) => true
-  | Ast.TyQual(_, _, _, _, _) => true
   | Ast.TyFields(_, _) => true
   | Ast.TyArrow(from, _, _) => !isArrow(from) && startsBare(from)
   | Ast.TyUnion([first, ..._], _) => !isArrow(first) && startsBare(first)

@@ -1369,14 +1369,21 @@ let inferDuckField = (ctx: Env.Ctx, targetT, name, sp, st: Types.St) =>
 let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.get(name, Map.getOr(#{}, tname, ctx.ns)) {
   | Some(sc) when isShader(name, sc) => Err(shaderNameErr(name, sp))
   | Some(sc) => let (t, st1) = instantiate(sc, st) in Ok((t, st1))
-  | None => Err(
-      typeErrClosest(
-        "'${tname}' has no member '${name}'",
-        sp,
-        name,
-        Map.keys(Map.getOr(#{}, tname, ctx.ns))
+  | None => let members = Map.keys(Map.getOr(#{}, tname, ctx.ns)) in
+    let err = typeErrClosest(
+      "'${tname}' has no member '${name}'",
+      sp,
+      name,
+      members
+    ) in
+      Err(
+        err.help == None && Array.length(members) > 0
+          ? {
+            ...err,
+            help: Some("it has: ${Str.join(", ", Array.sort(members))}")
+          }
+          : err
       )
-    )
 }
 
 /// The namespaces with the member `field` that `name` can be a misspelling of.

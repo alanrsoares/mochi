@@ -335,20 +335,15 @@ const linkPart = (notes: FmtNotes, te: TypeExpr): ListPart => {
 const hasNotedLink = (notes: FmtNotes, te: TypeExpr): boolean =>
   _Array_some((t: TypeExpr) => hasNotes(notes, ITEM, typeSpan(t)), chainOf(te));
 /**
- * Whether the text of a type starts with a name or a `{`. After `type T =` that is a
- * constructor or a record, so a union or a function type needs parentheses there.
+ * Whether the text of a type starts with a name alone or a `{`. After `type T =` that is a
+ * constructor or a record, so a union or a function type needs parentheses there. A name
+ * with arguments or of another module is a type (ADR 0337).
  */
 export const startsBare: (te: TypeExpr) => boolean = (te: TypeExpr) => {
   const $match = te;
   if ($match._tag === "TyName") {
     const { name } = $match;
     return name !== "unit";
-  }
-  if ($match._tag === "TyApp") {
-    return true;
-  }
-  if ($match._tag === "TyQual") {
-    return true;
   }
   if ($match._tag === "TyFields") {
     return true;

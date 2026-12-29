@@ -227,7 +227,7 @@ let setSlot : Gl -> Slot -> Value -> () = (gl, slot, first) =>
     }
 
 /// Makes a program from the text of its two shaders. Both take the same record of uniforms.
-export let shaderProgram : Gl -> VertexShader<uniforms> -> Shader<uniforms> -> Result<ShaderProgram<uniforms>, string> = (gl, vertex, fragment) =>
+export let shaderProgram : Gl -> VertexShader<u> -> Shader<u> -> Result<ShaderProgram<u>, string> = (gl, vertex, fragment) =>
   let? program = compileProgram(gl, shaderText(vertex), shaderText(fragment)) in
   let all = slotsOf(gl, program.program) in
   let slots = Array.filter(slot => !slot.isTexture, all) in

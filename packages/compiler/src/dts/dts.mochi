@@ -121,43 +121,47 @@ let writtenQualsFrom = (stmts, local, acc, i) => switch Array.get(i, stmts) {
 
 /// The rename of `qualifyTy` on a written `TypeExpr` — ctor and alias field types print
 /// from the AST, not from an inferred `Ty`.
-let qualifyTe = (te, qualify) => switch te {
+let qualifyTe = (te, qualify, aliases: Map<string, Schemes.AliasInfo>) => switch te {
   | Ast.TyName(name, span) => Ast.TyName(Map.getOr(name, name, qualify), span)
   | Ast.TyArrow(from, to, span) => Ast.TyArrow(
-      qualifyTe(from, qualify),
-      qualifyTe(to, qualify),
+      qualifyTe(from, qualify, aliases),
+      qualifyTe(to, qualify, aliases),
       span
     )
   | Ast.TyApp(ctor, args, span) => Ast.TyApp(
       Map.getOr(ctor, ctor, qualify),
-      args |> map(a => qualifyTe(a, qualify)),
+      args |> map(a => qualifyTe(a, qualify, aliases)),
       span
     )
   | Ast.TyTuple(elems, span) => Ast.TyTuple(
-      elems |> map(e => qualifyTe(e, qualify)),
+      elems |> map(e => qualifyTe(e, qualify, aliases)),
       span
     )
-  | Ast.TyList(elem, span) => Ast.TyList(qualifyTe(elem, qualify), span)
+  | Ast.TyList(elem, span) => Ast.TyList(
+      qualifyTe(elem, qualify, aliases),
+      span
+    )
   | Ast.TySized(elem, size, sizeSpan, span) => Ast.TySized(
-      qualifyTe(elem, qualify),
+      qualifyTe(elem, qualify, aliases),
       size,
       sizeSpan,
       span
     )
-  | Ast.TyQual(alias, name, nameSpan, args, span) => Ast.TyQual(
-      alias,
-      name,
-      nameSpan,
-      args |> map(a => qualifyTe(a, qualify)),
-      span
-    )
+  | Ast.TyQual(alias, name, nameSpan, args, span) => let whole = "${alias}.${name}" in
+    let own = args |> map(a => qualifyTe(a, qualify, aliases)) in
+      // An alias prints as its fields.
+      Map.has(whole, aliases)
+        ? Ast.TyQual(alias, name, nameSpan, own, span)
+        : Ast.TyApp(whole, own, span)
   | Ast.TyLit(value, span) => Ast.TyLit(value, span)
   | Ast.TyUnion(members, span) => Ast.TyUnion(
-      members |> map(m => qualifyTe(m, qualify)),
+      members |> map(m => qualifyTe(m, qualify, aliases)),
       span
     )
   | Ast.TyFields(fields, span) => Ast.TyFields(
-      fields |> map(f => { ...f, fieldType: qualifyTe(f.fieldType, qualify) }),
+      fields
+        |> map(f =>
+          { ...f, fieldType: qualifyTe(f.fieldType, qualify, aliases) }),
       span
     )
 }
@@ -417,7 +421,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
   ) in
   let types = typeDeclsTs(
     stmts,
-    te => qualifyTe(te, quals),
+    te => qualifyTe(te, quals, aliases),
     docs,
     aliases,
     recs

@@ -1,5 +1,7 @@
 "use open"
 
+extern type Event
+
 // Result workspace: persistent example control, three views, then their content.
 export type PlaygroundRightProps = {
   tabs: VNode,
@@ -34,7 +36,7 @@ export let PlaygroundRight : PlaygroundRightProps -> VNode = props =>
 
 export type PlaygroundExamplesProps = {
   hasDraft: bool,
-  onPreset: any -> (),
+  onPreset: Event -> (),
   presetKey: string,
   presetOptions: [VNode]
 }

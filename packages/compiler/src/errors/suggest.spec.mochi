@@ -1,5 +1,5 @@
 import { assertEq, ok, test } from "@mochi-lang/test"
-import { closestName } from "./suggest.mochi"
+import { closestName, closestType } from "./suggest.mochi"
 
 test("picks the nearest same-case name", () => switch closestName("coun", ["color", "count"]) {
   | Some("count") => true |> ok
@@ -24,4 +24,17 @@ test("in a name of one or two letters only the case can differ", () =>
       closestName("xz", ["x", "y"]),
       closestName("OK", ["Or", "Ok"])
     )
+  ))
+
+test("two letters in the wrong order are one mistake", () =>
+  assertEq(
+    (Some("map"), None),
+    (closestName("mpa", ["max", "map"]), closestName("zzz", ["max", "map"]))
+  ))
+
+test("a type name of another language is longer or shorter", () =>
+  assertEq(
+    [Some("bool"), Some("number"), Some("Shape"), None],
+    ["boolean", "num", "shape", "any"]
+      |> map(name => closestType(name, ["number", "bool"], ["Shape"]))
   ))

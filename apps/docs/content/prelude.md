@@ -213,6 +213,7 @@ Map.delete A map that does not have the key.
 Map.size The number of entries.
 Map.keys The keys.
 Map.values The values.
+Map.entries The entries, as pairs.
 ```
 
 ## Dict

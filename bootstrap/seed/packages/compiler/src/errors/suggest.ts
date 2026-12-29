@@ -6,6 +6,7 @@ import {
   _Array_append,
   _Array_find,
   _Array_get,
+  _Option_orElse,
   _Str_codeAt,
   _Str_get,
   _Str_length,
@@ -68,13 +69,27 @@ const cellAt = (
   b: string,
   i: number,
   j: number,
+  older: number[],
   prev: number[],
   cur: number[],
 ): number => {
   const cost: number = charsEq(a, i - 1, b, j - 1) ? 0 : 1;
-  return min(min(at(cur, j - 1, 0) + 1, at(prev, j, 0) + 1), at(prev, j - 1, 0) + cost);
+  const single: number = min(
+    min(at(cur, j - 1, 0) + 1, at(prev, j, 0) + 1),
+    at(prev, j - 1, 0) + cost,
+  );
+  return i > 1 && j > 1 && charsEq(a, i - 1, b, j - 2) && charsEq(a, i - 2, b, j - 1)
+    ? min(single, at(older, j - 2, 0) + 1)
+    : single;
 };
-const fillRow = (a: string, b: string, i: number, prev: number[], n: number): number[] => {
+const fillRow = (
+  a: string,
+  b: string,
+  i: number,
+  older: number[],
+  prev: number[],
+  n: number,
+): number[] => {
   let j: number = 1;
   let cur: number[] = [i];
   while (true) {
@@ -82,7 +97,7 @@ const fillRow = (a: string, b: string, i: number, prev: number[], n: number): nu
       return cur;
     } else {
       const $recur0: number = j + 1;
-      const $recur1: number[] = _Array_append(cellAt(a, b, i, j, prev, cur), cur);
+      const $recur1: number[] = _Array_append(cellAt(a, b, i, j, older, prev, cur), cur);
       j = $recur0;
       cur = $recur1;
       continue;
@@ -91,15 +106,18 @@ const fillRow = (a: string, b: string, i: number, prev: number[], n: number): nu
 };
 const levFrom = (a: string, b: string, m: number, n: number): number => {
   let i: number = 1;
+  let older: number[] = initRow(n);
   let prev: number[] = initRow(n);
   while (true) {
     if (i > m) {
       return at(prev, n, n);
     } else {
       const $recur0: number = i + 1;
-      const $recur1: number[] = fillRow(a, b, i, prev, n);
+      const $recur1: number[] = prev;
+      const $recur2: number[] = fillRow(a, b, i, older, prev, n);
       i = $recur0;
-      prev = $recur1;
+      older = $recur1;
+      prev = $recur2;
       continue;
     }
   }
@@ -111,8 +129,9 @@ const lev = (a: string, b: string): number => {
 };
 /**
  * `^[A-Z]` — identifier heads are ASCII. Empty and non-letters are lower.
+ * Does a name start with a capital letter?
  */
-const upperStart: (s: string) => boolean = (s: string) => {
+export const upperStart: (s: string) => boolean = (s: string) => {
   const $match = _Str_codeAt(0, s);
   switch ($match._tag) {
     case "Some": {
@@ -186,3 +205,28 @@ export const closestName: _Curry<[want: string, names: string[]], Option<string>
   2,
   closestName$,
 );
+const closestType$ = (want: string, names: string[], declared: string[]): Option<string> => {
+  const near: (a: string) => boolean = (n: string) =>
+    _Str_length(want) > 2 && (_Str_startsWith(n, want) || _Str_startsWith(want, n));
+  const $match = _Array_find((n: string) => _Str_toLower(n) === want, declared);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: n } = $match;
+      return Some(n) as Option<string>;
+    }
+    case "None": {
+      return _Option_orElse(_Array_find(near, names), closestName$(want, names));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * The type that a lower-case `want` can mean. `names` are lower-case, and `declared` are the
+ * types of the module. A name from another language is often longer or shorter: `boolean`, `str`.
+ */
+export const closestType: _Curry<
+  [want: string, names: string[], declared: string[]],
+  Option<string>
+> = _curry(3, closestType$);

@@ -17,21 +17,29 @@ let charsEq = (a, i, b, j) => switch (Str.get(i, a), Str.get(j, b)) {
 let initRow = n =>
   loop (j = 0, row = []) { j > n ? row : recur(j + 1, Array.append(j, row)) }
 
-let cellAt = (a, b, i, j, prev, cur) =>
+let cellAt = (a, b, i, j, older, prev, cur) =>
   let cost = charsEq(a, i - 1, b, j - 1) ? 0 : 1 in
-    min(
-      min(at(cur, j - 1, 0) + 1, at(prev, j, 0) + 1),
-      at(prev, j - 1, 0) + cost
-    )
+  let single = min(
+    min(at(cur, j - 1, 0) + 1, at(prev, j, 0) + 1),
+    at(prev, j - 1, 0) + cost
+  ) in
+    // Two letters in the wrong order are one mistake: `mpa` for `map`.
+    i > 1 && j > 1 && charsEq(a, i - 1, b, j - 2) && charsEq(a, i - 2, b, j - 1)
+      ? min(single, at(older, j - 2, 0) + 1)
+      : single
 
-let fillRow = (a, b, i, prev, n) =>
+let fillRow = (a, b, i, older, prev, n) =>
   loop (j = 1, cur = [i]) {
-    j > n ? cur : recur(j + 1, Array.append(cellAt(a, b, i, j, prev, cur), cur))
+    j > n
+      ? cur
+      : recur(j + 1, Array.append(cellAt(a, b, i, j, older, prev, cur), cur))
   }
 
 let levFrom = (a, b, m, n) =>
-  loop (i = 1, prev = initRow(n)) {
-    i > m ? at(prev, n, n) : recur(i + 1, fillRow(a, b, i, prev, n))
+  loop (i = 1, older = initRow(n), prev = initRow(n)) {
+    i > m
+      ? at(prev, n, n)
+      : recur(i + 1, prev, fillRow(a, b, i, older, prev, n))
   }
 
 let lev = (a, b) =>
@@ -39,7 +47,8 @@ let lev = (a, b) =>
   let n = Str.length(b) in m == 0 ? n : n == 0 ? m : levFrom(a, b, m, n)
 
 /// `^[A-Z]` — identifier heads are ASCII. Empty and non-letters are lower.
-let upperStart = s => switch Str.codeAt(0, s) {
+/// Does a name start with a capital letter?
+export let upperStart = s => switch Str.codeAt(0, s) {
   | Some(n) => n >= 65 && n <= 90
   | None => false
 }
@@ -73,3 +82,16 @@ export let closestName = (want, names) =>
         names
       )
       : closestFrom(want, names, 0, budget, None, Str.length(want) + 2)
+
+/// The type that a lower-case `want` can mean. `names` are lower-case, and `declared` are the
+/// types of the module. A name from another language is often longer or shorter: `boolean`, `str`.
+export let closestType = (want, names, declared) =>
+  let near = n =>
+    Str.length(
+      want
+    ) > 2 && (Str.startsWith(n, want) || Str.startsWith(want, n)) in
+    switch Array.find(n => Str.toLower(n) == want, declared) {
+      | Some(n) => Some(n)
+      | None => closestName(want, names)
+          |> Option.orElse(Array.find(near, names))
+    }

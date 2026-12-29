@@ -8,14 +8,23 @@ import {
   primTypeNames,
   keysOf
 } from "../ast/ctors.mochi"
-import { children, strayTypeVars, typeChildren } from "../ast/walk.mochi"
+import {
+  annotOf,
+  children,
+  stmtExprs,
+  strayTypeVars,
+  typeChildren
+} from "../ast/walk.mochi"
+import { closestType, upperStart } from "../errors/suggest.mochi"
+
+let isLetter = stray => Str.length(stray.name) == 1
 
 let fieldVarErrs = (name, params, ctor: Ast.Ctor) =>
   Array.flatMap(
-    f => switch Array.head(strayTypeVars(params, f.fieldType)) {
+    f => switch Array.find(isLetter, strayTypeVars(params, f.fieldType)) {
       | Some(stray) => [
           checkErr(
-            "unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name} ${Str.join(" ", Array.append(stray.name, params))} = ...",
+            "unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name}<${Str.join(", ", Array.append(stray.name, params))}> = ...",
             stray.sp
           )
         ]
@@ -219,15 +228,75 @@ let qualifiedNameErrs = (stmts, quals) =>
       Array.flatMap(qualRefs, writtenTypeExprs(stmts))
     )
 
-/// Every invalid type declaration and unresolved qualified type name.
+// --- names of no type (ADR 0337) ---
+
+// The annotations of the parameters inside an expression.
+let paramAnnots = e =>
+  [
+    ...switch e {
+      | Ast.ELambda(params, _, _) => params
+      | Ast.ELetBind(param, _, _, _, _, _) => [param]
+      | _ => []
+    }
+      |> Array.flatMap(p => annotOf(p) |> Option.mapOr([], te => [te])),
+    ...Array.flatMap(paramAnnots, children(e))
+  ]
+
+// A type variable has one letter, or the declaration names it. A longer name is a mistake,
+// and as a variable it would accept each value.
+let unknownTypes = (params, declared) =>
+  te =>
+    strayTypeVars(params, te)
+      |> filter(stray =>
+        !isLetter(stray) && !Array.contains(stray.name, declared))
+      |> map(stray =>
+        checkErr(
+          switch closestType(stray.name, [...primTypeNames, ...params], declared) {
+            | Some(hint) => "unknown type '${stray.name}': did you mean '${hint}'?"
+            | None => "unknown type '${stray.name}': a type variable has one letter, or the declaration names it"
+          },
+          stray.sp
+        ))
+
+let unknownTypeErrs = stmts =>
+  let declared = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
+      | Ast.SImport(names, _, _) => names |> map(n => n.name)
+      | _ => []
+    }) in
+    stmts
+      |> Array.flatMap(s =>
+        let params = switch s {
+          | Ast.SType(_, _, names, _, _, _, _, _, _) => names
+          | Ast.SExtern(_, _, names, _, _, _, _, _, _, _) => names
+          | _ => []
+        } in
+          [
+            ...writtenTypeExprs([s]),
+            ...Array.flatMap(paramAnnots, stmtExprs([s]))
+          ]
+            |> Array.flatMap(unknownTypes(params, declared)))
+
+// A lower-case name in a type is a primitive or a variable, so no program can use this one.
+let lowerNameErrs = (name, sp) =>
+  upperStart(name)
+    ? []
+    : [
+      checkErr("the name of a type starts with a capital letter: '${name}'", sp)
+    ]
+
+/// Every invalid type declaration and name of no type.
 export let typeErrs = (stmts, quals) =>
   [
+    ...unknownTypeErrs(stmts),
     ...Array.flatMap(
       s => switch s {
-        | Ast.SType(name, _, params, ctors, _, _, _, _, _) => Array.flatMap(
-            c => fieldVarErrs(name, params, c),
-            ctors
+        | Ast.SType(name, sp, params, ctors, _, _, _, _, _) => lowerNameErrs(
+            name,
+            sp
           )
+            ++ Array.flatMap(c => fieldVarErrs(name, params, c), ctors)
         | _ => []
       },
       stmts
