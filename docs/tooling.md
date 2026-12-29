@@ -58,10 +58,10 @@ GitHub ([ADR 0237](adr/0237-tagged-binary-releases.md)). To release:
 
 1. Set the version in `packages/cli/package.json` and `packages/lsp/package.json`,
    and merge that to `main`.
-2. `git tag v0.1.0 && git push origin v0.1.0`
+2. `git tag v<version> && git push origin v<version>`
 
 The workflow stops if the tag and the version differ. To test the binaries locally:
-`bun scripts/build-release.ts --outdir=out && scripts/smoke-release.sh out 0.1.0`.
+`bun scripts/build-release.ts --outdir=out && scripts/smoke-release.sh out <version>`.
 
 JavaScript and wasm output from a binary needs nothing else from this repo.
 TypeScript output that uses the prelude imports the package `@mochi-lang/runtime`.
