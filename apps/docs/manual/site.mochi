@@ -55,7 +55,7 @@ export let exampleBlock : string -> Block = name => switch Dict.get(name, exampl
           {
             title,
             src: "${BASE}examples/${name}/index.html",
-            thumbnail: "${BASE}thumbnails/${name}.svg",
+            thumbnail: "${BASE}thumbnails/${name}.webp",
             sourceHref: "${REPO}/tree/main/examples/${name}"
           }
         )

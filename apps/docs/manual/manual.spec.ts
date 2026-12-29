@@ -165,7 +165,7 @@ test("Example renders a thumbnail and fallback link without an iframe", () => {
   const { html, problems } = exampleBlock("flappy-mochi");
   expect(problems).toEqual([]);
   expect(html).not.toContain("<iframe");
-  expect(html).toContain('src="/mochi/thumbnails/flappy-mochi.svg"');
+  expect(html).toContain('src="/mochi/thumbnails/flappy-mochi.webp"');
   expect(html).toContain('aria-label="Play Flappy Mochi"');
   expect(html).toContain('href="/mochi/examples/flappy-mochi/index.html"');
   expect(html).toContain("Open on a full page");
