@@ -1,6 +1,6 @@
 {
   "name": "@mochi-lang/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The mochi command: compile, build, format and start a project.",
   "private": true,
   "type": "module",
