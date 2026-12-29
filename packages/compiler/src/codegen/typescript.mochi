@@ -71,8 +71,9 @@ export let emitTsModule = (stmts, typed, recs, ctorKeys, nsArity: Map<string, nu
     |> filter(name =>
       Str.contains("${name}<", header) || Str.contains("${name}<", body)) in
   let types = curry ++ builtinTypesUsed(stmts, typed.env, header, body) in
+  let jsxPragma = emitted.jsxAlias |> Option.unwrapOr("h") in
   let parts = [
-    anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
+    anyJsx(stmtExprs(stmts)) ? "/** @jsx ${jsxPragma} */" : "",
     header,
     importLine("import type", types, runtimeImport),
     importLine("import", helpersUsed(emitted.helpers, body), runtimeImport),

@@ -12,23 +12,27 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
+  _Array_some,
   _Map_get,
   _Map_keys,
   _Map_set,
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
   _Set_add,
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
   _Set_union,
+  _Str_contains,
   _Str_join,
   _Str_split,
   _built,
   _curry,
   _tuple,
+  concat,
   filter,
   length,
   map,
@@ -38,6 +42,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { isInner, localBinderNames } from "../ast/names";
+import { children, stmtExprs } from "../ast/walk";
 import { lowerStmtVectors } from "../infer/vectors";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
@@ -187,70 +192,105 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
     }
   }
 };
-const genStmt = (ctx: GCtx, s: Stmt): string => {
-  const $match = s;
-  switch ($match._tag) {
-    case "SError": {
-      const { span: sp } = $match;
-      return throwError(ctx, `codegen invariant: error node reached codegen at ${show(sp.start)}`);
-    }
-    case "SImport": {
-      return genImport(s, ctx.moduleExt);
-    }
-    case "SImportNs": {
-      return genImport(s, ctx.moduleExt);
-    }
-    case "SType": {
-      const { exported } = $match;
-      const decls: string = genType(ctx, s);
-      return decls === ""
-        ? ""
-        : exported
-          ? _Str_join("\n", map(exportLine, _Str_split("\n", decls)))
-          : decls;
-    }
-    case "SExtern": {
-      const { name, exported, doc } = $match;
-      const docComment: string = ctx.docs ? jsDoc(doc) : "";
-      return exported
-        ? `${docComment}${externText(ctx, s)}
-export { ${name} };`
-        : `${docComment}${externText(ctx, s)}`;
-    }
-    case "SLet": {
-      const { name, nameSpan, value, exported, doc } = $match;
-      const doExport: boolean = exported && !isInner(name);
-      const docComment: string = ctx.docs && !isInner(name) ? jsDoc(doc) : "";
-      const annot: string = _Option_unwrapOr("", hook2(ctx.annotateLet, name, value));
-      const head: string = `${docComment}${doExport ? "export " : ""}const ${name}${annot} = `;
-      const $match$ = _tuple(_Map_get(name, ctx.rawNames), value);
-      if ($match$[0]._tag === "Some" && $match$[1]._tag === "ELambda") {
-        const [{ value: raw }, { params, body, span: sp }] = $match$ as [
-          Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
-          Extract<[Option<string>, Expr][1], { _tag: "ELambda" }>,
-        ];
-        const [arrow, arity] = genArrow(
-          ctx,
-          params,
-          body,
-          sp,
-          _Option_unwrapOr("", hook2(ctx.annotateRaw, name, value)),
-        );
-        return !exported && !_Set_has(name, ctx.publicRefs)
-          ? `${docComment}const ${raw} = ${arrow};`
-          : `const ${raw} = ${arrow};
-${head}_curry(${show(arity)}, ${raw});`;
-      }
-      return `${head}${genLetValue(ctx, nameSpan, value)};`;
-    }
-    case "SExpr": {
-      const { value } = $match;
-      return `${genExpr(ctx, value)};`;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
+const hasJsxExpr: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if ($match._tag === "ECall" && $match.origin._tag === "Some" && $match.origin.value === "jsx") {
+    return true;
   }
+  return _Array_some(hasJsxExpr, children(e));
+};
+const hasJsxStmt: (stmts: Stmt[]) => boolean = (stmts: Stmt[]) =>
+  _Array_some(hasJsxExpr, stmtExprs(stmts));
+const bindsHNonHoisted = (ctx: GCtx, s: Stmt): boolean => {
+  const $match = s;
+  if ($match._tag === "SLet" && $match.name === "h") {
+    return true;
+  }
+  if ($match._tag === "SExtern" && $match.name === "h") {
+    return _Str_contains("const h", externText(ctx, s));
+  }
+  return false;
+};
+const jsxAliasSuffix = (ctx: GCtx, s: Stmt): string => {
+  if (bindsHNonHoisted(ctx, s)) {
+    const $match = ctx.jsxAlias;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: alias } = $match;
+        return `
+const ${alias} = h;`;
+      }
+      case "None": {
+        return "";
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  } else {
+    return "";
+  }
+};
+const genStmt = (ctx: GCtx, s: Stmt): string => {
+  const base: string = ((_v) =>
+    _v._tag === "SError"
+      ? (({ span: sp }) =>
+          throwError(ctx, `codegen invariant: error node reached codegen at ${show(sp.start)}`))(_v)
+      : _v._tag === "SImport"
+        ? genImport(s, ctx.moduleExt)
+        : _v._tag === "SImportNs"
+          ? genImport(s, ctx.moduleExt)
+          : _v._tag === "SType"
+            ? (({ exported }) =>
+                ((decls: string) =>
+                  decls === ""
+                    ? ""
+                    : exported
+                      ? _Str_join("\n", map(exportLine, _Str_split("\n", decls)))
+                      : decls)(genType(ctx, s)))(_v)
+            : _v._tag === "SExtern"
+              ? (({ name, exported, doc }) =>
+                  ((docComment: string) =>
+                    exported
+                      ? `${docComment}${externText(ctx, s)}
+export { ${name} };`
+                      : `${docComment}${externText(ctx, s)}`)(ctx.docs ? jsDoc(doc) : ""))(_v)
+              : _v._tag === "SLet"
+                ? (({ name, nameSpan, value, exported, doc }) =>
+                    ((doExport: boolean) =>
+                      ((docComment: string) =>
+                        ((annot: string) =>
+                          ((head: string) => {
+                            const $match = _tuple(_Map_get(name, ctx.rawNames), value);
+                            if ($match[0]._tag === "Some" && $match[1]._tag === "ELambda") {
+                              const [{ value: raw }, { params, body, span: sp }] = $match as [
+                                Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
+                                Extract<[Option<string>, Expr][1], { _tag: "ELambda" }>,
+                              ];
+                              const [arrow, arity] = genArrow(
+                                ctx,
+                                params,
+                                body,
+                                sp,
+                                _Option_unwrapOr("", hook2(ctx.annotateRaw, name, value)),
+                              );
+                              return !exported && !_Set_has(name, ctx.publicRefs)
+                                ? `${docComment}const ${raw} = ${arrow};`
+                                : `const ${raw} = ${arrow};
+${head}_curry(${show(arity)}, ${raw});`;
+                            }
+                            return `${head}${genLetValue(ctx, nameSpan, value)};`;
+                          })(`${docComment}${doExport ? "export " : ""}const ${name}${annot} = `))(
+                          _Option_unwrapOr("", hook2(ctx.annotateLet, name, value)),
+                        ))(ctx.docs && !isInner(name) ? jsDoc(doc) : ""))(
+                      exported && !isInner(name),
+                    ))(_v)
+                : _v._tag === "SExpr"
+                  ? (({ value }) => `${genExpr(ctx, value)};`)(_v)
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(s);
+  return concat(base, jsxAliasSuffix(ctx, s));
 };
 const genStmtAllFrom = (ctx: GCtx, stmts: Stmt[], i: number): string[] => {
   const $match = _Array_get(i, stmts);
@@ -332,14 +372,21 @@ const moduleCtx: <A>(
       userNames: _Set_union(boundNames(_Set_fromArray([] as string[]), stmts), localBinders),
       localBinders: localBinders,
       opAliases: new Map<string, string>(),
+      jsxAlias: None as Option<string>,
       helperDefs: new Map<string, string>(),
     };
     const aliased: GCtx = withOpAliases(ctx, stmts, jsDefs, runtimeDeps, caller);
     const valueRefs: Set<string> = sourceRefs(aliased, stmts);
+    const userNames: Set<string> = _Set_union(boundNames(valueRefs, stmts), localBinders);
+    const base: GCtx = { ...aliased, valueRefs: valueRefs, userNames: userNames };
+    const jsxAlias: Option<string> =
+      _Set_has("h", localBinders) && hasJsxStmt(stmts)
+        ? (Some(tempName(base, "_jsx")) as Option<string>)
+        : (None as Option<string>);
     return {
-      ...aliased,
-      valueRefs: valueRefs,
-      userNames: _Set_union(boundNames(valueRefs, stmts), localBinders),
+      ...base,
+      jsxAlias: jsxAlias,
+      userNames: _Option_mapOr(userNames, (a: string) => _Set_add(a, userNames), jsxAlias),
     };
   },
 );
@@ -380,9 +427,9 @@ const codegenImports$ = (
   jsDefs: Map<string, string>,
   runtimeDeps: Map<string, string[]>,
   opts: GenOpts,
-): { text: string; helpers: string[] } => {
+): { text: string; helpers: string[]; jsxAlias: Option<string> } => {
   const { text, named, stmts } = emitted(stmts0, imported, false, ns, jsDefs, runtimeDeps, opts);
-  return { text: text, helpers: runtimeImports(named, stmts, jsDefs) };
+  return { text: text, helpers: runtimeImports(named, stmts, jsDefs), jsxAlias: named.jsxAlias };
 };
 /**
  * `codegenWith` for the TypeScript backend, with the runtime helpers that the text
@@ -397,7 +444,7 @@ export const codegenImports: _Curry<
     runtimeDeps: Map<string, string[]>,
     opts: GenOpts,
   ],
-  { text: string; helpers: string[] }
+  { text: string; helpers: string[]; jsxAlias: Option<string> }
 > = _curry(6, codegenImports$);
 /**
  * The text, with the context and the statements that it came from.
@@ -478,9 +525,18 @@ const emitted = (
 `
     : "";
   const helpers: string = preamble(ctx, stmts, useRuntime, jsDefs, runtimeDeps);
+  const jsxPreamble: string = _Array_some((s: Stmt) => bindsHNonHoisted(ctx, s), stmts)
+    ? ""
+    : _Option_match(
+        ctx.jsxAlias,
+        () => "",
+        (alias) => `const ${alias} = h;
+
+`,
+      );
   const body: string = _Str_join("\n", genStmtAllFrom(ctx, stmts, 0));
   return {
-    text: `${header}${helpers}${body}
+    text: `${header}${helpers}${jsxPreamble}${body}
 `,
     named: named,
     stmts: stmts,

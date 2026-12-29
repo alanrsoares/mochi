@@ -8,6 +8,7 @@ import {
   attribute,
   createElement,
   document,
+  focus,
   getElementById,
   onClick,
   selectAll,
@@ -21,6 +22,7 @@ import { initColorScheme } from "./lib/color-scheme"
 import { actionLink } from "./ui/links"
 
 extern render<E> : VNode -> E -> () = "preact" "render"
+extern replaceWith<E> : E -> E -> () = send "replaceWith"
 
 let showHeader = root => {
   let current = attribute(root, "data-current") |> Option.unwrapOr("");
@@ -47,6 +49,40 @@ let addCopyButton = sample => {
     |> Option.mapOr((), actions => append(actions, button))
 }
 
+let addPlayButton = box => {
+  let src = attribute(box, "data-example-src") |> Option.unwrapOr("");
+  let title = attribute(box, "data-example-title") |> Option.unwrapOr("");
+  let label = "Play " ++ title;
+  let button = createElement(document(), "button");
+  let pill = createElement(document(), "span");
+  setAttribute(button, "type", "button");
+  setAttribute(button, "aria-label", label);
+  setAttribute(
+    button,
+    "class",
+    "absolute inset-0 flex cursor-pointer items-center justify-center bg-ink/25 transition-colors hover:bg-ink/35 focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-[-4px]"
+  );
+  setAttribute(
+    pill,
+    "class",
+    "inline-flex items-center gap-2 rounded-full bg-fur px-6 py-3 font-bold text-base text-on-fur shadow-lg"
+  );
+  setTextContent(pill, label);
+  append(button, pill);
+  onClick(button, () => {
+    let frame = createElement(document(), "iframe");
+    setAttribute(frame, "src", src);
+    setAttribute(frame, "title", title);
+    setAttribute(frame, "class", "block h-full w-full rounded-panel bg-slab");
+    setTextContent(box, "");
+    append(box, frame);
+    focus(frame)
+  });
+  selectIn(box, "[data-example-play]")
+    |> Option.mapOr((), link => replaceWith(link, button))
+}
+
 initColorScheme()
 getElementById(document(), "site-header") |> Option.mapOr((), showHeader)
 selectAll(document(), ".manual-sample") |> Array.forEach(addCopyButton)
+selectAll(document(), ".manual-example") |> Array.forEach(addPlayButton)

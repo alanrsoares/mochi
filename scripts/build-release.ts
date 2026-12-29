@@ -103,7 +103,15 @@ const main = async (): Promise<void> => {
     const outfile = join(outDir, `${bin.name}${ext}`);
     const result = await Bun.build({
       entrypoints: [bin.entry],
-      compile: { outfile, ...(target ? { target } : {}), aot },
+      compile: {
+        outfile,
+        ...(target ? { target } : {}),
+        // Never read the user project's bunfig.toml (e.g. `@mochi-lang/bun/preload` in `--jit`, #491).
+        autoloadBunfig: false,
+        aot,
+        // `mochi` and `mochi-lsp` dynamically import `mochi.plugins.ts` from disk (#491).
+        ...(aot ? { aotAllowCodeFromDisk: true } : {}),
+      },
       plugins: [embedSeedPlugin, embedPortableHostPlugin],
       // `host.mjs` looks for `gpu.mochi` by its name, so the name has no hash.
       naming: { asset: "[name].[ext]" },

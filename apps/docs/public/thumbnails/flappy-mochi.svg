@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Flappy Mochi">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b1931" />
+      <stop offset="65%" stop-color="#3c2a54" />
+      <stop offset="100%" stop-color="#d46b4b" />
+    </linearGradient>
+    <linearGradient id="dango-pink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8b4c8" />
+      <stop offset="100%" stop-color="#e37fa0" />
+    </linearGradient>
+    <linearGradient id="dango-cream" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff4dc" />
+      <stop offset="100%" stop-color="#e9d2aa" />
+    </linearGradient>
+    <linearGradient id="dango-matcha" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#a8d58a" />
+      <stop offset="100%" stop-color="#6fa35b" />
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#sky)" />
+  <circle cx="760" cy="120" r="46" fill="#fde6b0" opacity="0.9" />
+  <g opacity="0.22" fill="#fff">
+    <circle cx="140" cy="84" r="2.5" />
+    <circle cx="290" cy="60" r="2" />
+    <circle cx="460" cy="96" r="2.5" />
+    <circle cx="620" cy="52" r="2" />
+    <circle cx="860" cy="78" r="2" />
+  </g>
+  <!-- Top dango skewer -->
+  <g transform="translate(520,0)">
+    <rect x="-4" y="0" width="8" height="175" fill="#b48a5a" />
+    <circle cx="0" cy="40" r="34" fill="url(#dango-pink)" />
+    <circle cx="0" cy="96" r="34" fill="url(#dango-cream)" />
+    <circle cx="0" cy="152" r="34" fill="url(#dango-matcha)" />
+  </g>
+  <!-- Bottom dango skewer -->
+  <g transform="translate(520,340)">
+    <rect x="-4" y="0" width="8" height="200" fill="#b48a5a" />
+    <circle cx="0" cy="44" r="34" fill="url(#dango-pink)" />
+    <circle cx="0" cy="100" r="34" fill="url(#dango-cream)" />
+    <circle cx="0" cy="156" r="34" fill="url(#dango-matcha)" />
+  </g>
+  <!-- Distant second skewer -->
+  <g transform="translate(790,0)" opacity="0.65">
+    <rect x="-3" y="0" width="6" height="215" fill="#9a744a" />
+    <circle cx="0" cy="75" r="28" fill="url(#dango-pink)" />
+    <circle cx="0" cy="125" r="28" fill="url(#dango-cream)" />
+    <circle cx="0" cy="175" r="28" fill="url(#dango-matcha)" />
+  </g>
+  <g transform="translate(790,375)" opacity="0.65">
+    <rect x="-3" y="0" width="6" height="165" fill="#9a744a" />
+    <circle cx="0" cy="36" r="28" fill="url(#dango-pink)" />
+    <circle cx="0" cy="86" r="28" fill="url(#dango-cream)" />
+    <circle cx="0" cy="136" r="28" fill="url(#dango-matcha)" />
+  </g>
+  <!-- Corgi with jetpack -->
+  <g transform="translate(270,255)">
+    <ellipse cx="-38" cy="24" rx="22" ry="11" fill="#ff9f43" opacity="0.85" />
+    <ellipse cx="-48" cy="26" rx="14" ry="7" fill="#ffe082" />
+    <rect x="-32" y="-12" width="18" height="30" rx="6" fill="#636e72" />
+    <ellipse cx="4" cy="4" rx="44" ry="26" fill="#e58e49" />
+    <ellipse cx="8" cy="12" rx="32" ry="15" fill="#fff5e6" />
+    <circle cx="42" cy="-10" r="22" fill="#e58e49" />
+    <polygon points="30,-28 24,-50 44,-34" fill="#e58e49" />
+    <polygon points="48,-28 60,-50 60,-22" fill="#e58e49" />
+    <ellipse cx="52" cy="-6" rx="12" ry="9" fill="#fff5e6" />
+    <circle cx="48" cy="-14" r="3.5" fill="#1b1931" />
+    <circle cx="62" cy="-9" r="3" fill="#1b1931" />
+  </g>
+  <rect y="496" width="960" height="44" fill="#231c2e" />
+</svg>

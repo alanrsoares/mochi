@@ -99,17 +99,40 @@ export let Sample : SampleProps -> VNode = props =>
     </div>
   </figure>
 
-export type ExampleProps = { title: string, src: string, sourceHref: string }
+export type ExampleProps = {
+  title: string,
+  src: string,
+  thumbnail: string,
+  sourceHref: string
+}
 
 /// An example app that runs in the page. `apps/docs/manual/examples.ts` builds it.
+/// Shows a static thumbnail and link until the reader presses Play (`manual-main.mochi`).
 export let Example : ExampleProps -> VNode = props =>
   <figure className="my-6">
-    <iframe
-      src={props.src}
-      title={props.title}
-      loading="lazy"
-      className="block h-[min(44rem,80svh)] w-full rounded-panel bg-slab"
-    />
+    <div
+      className="manual-example relative h-[min(44rem,80svh)] w-full overflow-hidden rounded-panel bg-slab"
+      data-example-src={props.src}
+      data-example-title={props.title}
+    >
+      <img
+        src={props.thumbnail}
+        alt={props.title}
+        className="h-full w-full object-cover"
+      />
+      <a
+        href={props.src}
+        ariaLabel={"Play " ++ props.title}
+        data-example-play=""
+        className="absolute inset-0 flex items-center justify-center bg-ink/25 transition-colors hover:bg-ink/35 focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-[-4px]"
+      >
+        <span
+          className="inline-flex items-center gap-2 rounded-full bg-fur px-6 py-3 font-bold text-base text-on-fur shadow-lg"
+        >
+          {"Play " ++ props.title}
+        </span>
+      </a>
+    </div>
     <figcaption className="mt-1 flex flex-wrap items-center gap-x-5 text-sm">
       <a href={props.src} className={actionLink}>{"Open on a full page"}</a>
       <a href={props.sourceHref} className={actionLink}>{"See the source"}</a>

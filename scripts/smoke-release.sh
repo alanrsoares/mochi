@@ -78,3 +78,8 @@ type_error() { "$mochi" bad.mochi 2>&1; }
 expect "type error" 1 'bad.mochi:1:17: cannot unify "s" with number
 1 | let x: number = "s"
   |                 ^^^' type_error
+
+# A project from `mochi init` has both `bunfig.toml` and can have `mochi.plugins.ts` (#491).
+"$mochi" init proj > /dev/null
+echo 'export default [];' > proj/mochi.plugins.ts
+expect "mochi check with mochi.plugins.ts and bunfig.toml" 0 "" bash -c 'cd proj && "$1" check greeting.mochi' _ "$mochi"

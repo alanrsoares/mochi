@@ -5,6 +5,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { isInner, localBinderNames } from "../ast/names.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
 import { lowerStmtVectors } from "../infer/vectors.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
@@ -114,57 +115,83 @@ let withRawTwins = (ctx: Gen.GCtx, locals, stmts, i) => switch Array.get(i, stmt
     }
 }
 
-let genStmt = (ctx: Gen.GCtx, s) => switch s {
-  | Ast.SError(sp) =>
-    // Unreachable by construction: the railway stops on parse diagnostics, so a
-    // Program reaching codegen has no error nodes (ADR 0045 decision 6). Codegen is
-    // pure here (no throw), so the invariant is emitted as a loud runtime throw
-    // rather than a placeholder — silently-wrong output is worse than a bug report.
-    ctx->throwError(
-      "codegen invariant: error node reached codegen at ${show(sp.start)}"
-    )
-  | Ast.SImport(_, _, _) => genImport(s, ctx.moduleExt)
-  | Ast.SImportNs(_, _, _) => genImport(s, ctx.moduleExt)
-  | Ast.SType(_, _, _, _, _, _, exported, _, _) => let decls = ctx->genType(
-      s
-    ) in
-      decls == ""
-        ? "" // record alias, or every ctor is pattern-only
-        : exported
-        ? Str.join("\n", Str.split("\n", decls) |> map(exportLine))
-        : decls
-  | Ast.SExtern(name, _, _, _, _, _, _, exported, doc, _) =>
-    // An extern is itself an import; re-export the local binding when exported.
-    let docComment = ctx.docs ? jsDoc(doc) : "" in
-      exported
-        ? "${docComment}${ctx->externText(s)}\nexport { ${name} };"
-        : "${docComment}${ctx->externText(s)}"
-  | Ast.SLet(name, nameSpan, _, value, exported, doc, _) => let doExport = exported && !isInner(
-      name
-    ) in // never export destructure temps
-    let docComment = ctx.docs && !isInner(name) ? jsDoc(doc) : "" in
-    // TS backend annotates; the JS backend leaves the binding bare.
-    let annot = Option.unwrapOr("", hook2(ctx.annotateLet, name, value)) in
-    let head = "${docComment}${doExport ? "export " : ""}const ${name}${annot} = " in
-      switch (Map.get(name, ctx.rawNames), value) {
-        | (Some(raw), Ast.ELambda(params, body, sp)) =>
-          // Raw twin (ADR 0149): the arrow lives under `raw`, the public binding
-          // is `_curry` over it, so saturated calls skip the curry dispatch.
-          let (arrow, arity) = ctx->genArrow(
-            params,
-            body,
-            sp,
-            Option.unwrapOr("", hook2(ctx.annotateRaw, name, value))
-          ) in
-            // A private function only ever called saturated has no use for the
-            // curried public binding.
-            !exported && !Set.has(name, ctx.publicRefs)
-              ? "${docComment}const ${raw} = ${arrow};"
-              : "const ${raw} = ${arrow};\n${head}_curry(${show(arity)}, ${raw});"
-        | _ => "${head}${ctx->genLetValue(nameSpan, value)};"
-      }
-  | Ast.SExpr(value, _) => "${ctx->genExpr(value)};"
+let hasJsxExpr = e => switch e {
+  | Ast.ECall(_, _, Some("jsx"), _) => true
+  | _ => children(e) |> Array.some(hasJsxExpr)
 }
+
+let hasJsxStmt = stmts => stmtExprs(stmts) |> Array.some(hasJsxExpr)
+
+let bindsHNonHoisted = (ctx: Gen.GCtx, s) => switch s {
+  | Ast.SLet("h", _, _, _, _, _, _) => true
+  | Ast.SExtern("h", _, _, _, _, _, _, _, _, _) => Str.contains(
+      "const h",
+      ctx->externText(s)
+    )
+  | _ => false
+}
+
+let jsxAliasSuffix = (ctx: Gen.GCtx, s) =>
+  ctx->bindsHNonHoisted(s)
+    ? switch ctx.jsxAlias {
+      | Some(alias) => "\nconst ${alias} = h;"
+      | None => ""
+    }
+    : ""
+
+let genStmt = (ctx: Gen.GCtx, s) =>
+  let base = switch s {
+    | Ast.SError(sp) =>
+      // Unreachable by construction: the railway stops on parse diagnostics, so a
+      // Program reaching codegen has no error nodes (ADR 0045 decision 6). Codegen is
+      // pure here (no throw), so the invariant is emitted as a loud runtime throw
+      // rather than a placeholder — silently-wrong output is worse than a bug report.
+      ctx->throwError(
+        "codegen invariant: error node reached codegen at ${show(sp.start)}"
+      )
+    | Ast.SImport(_, _, _) => genImport(s, ctx.moduleExt)
+    | Ast.SImportNs(_, _, _) => genImport(s, ctx.moduleExt)
+    | Ast.SType(_, _, _, _, _, _, exported, _, _) => let decls = ctx->genType(
+        s
+      ) in
+        decls == ""
+          ? "" // record alias, or every ctor is pattern-only
+          : exported
+          ? Str.join("\n", Str.split("\n", decls) |> map(exportLine))
+          : decls
+    | Ast.SExtern(name, _, _, _, _, _, _, exported, doc, _) =>
+      // An extern is itself an import; re-export the local binding when exported.
+      let docComment = ctx.docs ? jsDoc(doc) : "" in
+        exported
+          ? "${docComment}${ctx->externText(s)}\nexport { ${name} };"
+          : "${docComment}${ctx->externText(s)}"
+    | Ast.SLet(name, nameSpan, _, value, exported, doc, _) => let doExport = exported && !isInner(
+        name
+      ) in // never export destructure temps
+      let docComment = ctx.docs && !isInner(name) ? jsDoc(doc) : "" in
+      // TS backend annotates; the JS backend leaves the binding bare.
+      let annot = Option.unwrapOr("", hook2(ctx.annotateLet, name, value)) in
+      let head = "${docComment}${doExport ? "export " : ""}const ${name}${annot} = " in
+        switch (Map.get(name, ctx.rawNames), value) {
+          | (Some(raw), Ast.ELambda(params, body, sp)) =>
+            // Raw twin (ADR 0149): the arrow lives under `raw`, the public binding
+            // is `_curry` over it, so saturated calls skip the curry dispatch.
+            let (arrow, arity) = ctx->genArrow(
+              params,
+              body,
+              sp,
+              Option.unwrapOr("", hook2(ctx.annotateRaw, name, value))
+            ) in
+              // A private function only ever called saturated has no use for the
+              // curried public binding.
+              !exported && !Set.has(name, ctx.publicRefs)
+                ? "${docComment}const ${raw} = ${arrow};"
+                : "const ${raw} = ${arrow};\n${head}_curry(${show(arity)}, ${raw});"
+          | _ => "${head}${ctx->genLetValue(nameSpan, value)};"
+        }
+    | Ast.SExpr(value, _) => "${ctx->genExpr(value)};"
+  } in
+    base ++ ctx->jsxAliasSuffix(s)
 
 // ---- top-level entry --------------------------------------------------------
 
@@ -218,16 +245,23 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     userNames: Set.union(boundNames(Set.fromArray([]), stmts), localBinders),
     localBinders,
     opAliases: #{},
+    jsxAlias: None,
     helperDefs: #{}
   } in
   let aliased = ctx->withOpAliases(stmts, jsDefs, runtimeDeps, caller) in
   let valueRefs = aliased->sourceRefs(stmts) in
+  let userNames = Set.union(boundNames(valueRefs, stmts), localBinders) in
+  let base = { ...aliased, valueRefs, userNames } in
+  // A local binder named `h` would shadow the JSX pragma `h` in JS and TSX output (#489).
+  let jsxAlias = Set.has("h", localBinders) && hasJsxStmt(stmts)
+    ? Some(base->tempName("_jsx"))
+    : None in
     // An operator call on a name that the module binds at any scope is the
     // user's function, so `callForm` leaves it a call.
     {
-      ...aliased,
-      valueRefs,
-      userNames: Set.union(boundNames(valueRefs, stmts), localBinders)
+      ...base,
+      jsxAlias,
+      userNames: jsxAlias |> Option.mapOr(userNames, a => Set.add(a, userNames))
     }
 
 /// `useRuntime`: inline the prelude builtins the program uses, so the emitted
@@ -252,7 +286,11 @@ export let codegenImports = (stmts0, imported, ns, jsDefs, runtimeDeps, opts) =>
     runtimeDeps,
     opts
   ) in
-    { text, helpers: named->runtimeImports(stmts, jsDefs) }
+    {
+      text,
+      helpers: named->runtimeImports(stmts, jsDefs),
+      jsxAlias: named.jsxAlias
+    }
 
 /// The text, with the context and the statements that it came from.
 let emitted = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
@@ -310,8 +348,14 @@ let emitted = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
     ? "import { match } from \"${matchLib}\";\n\n"
     : "" in
   let helpers = ctx->preamble(stmts, useRuntime, jsDefs, runtimeDeps) in
+  let jsxPreamble = Array.some(s => ctx->bindsHNonHoisted(s), stmts)
+    ? ""
+    : switch ctx.jsxAlias {
+      | Some(alias) => "const ${alias} = h;\n\n"
+      | None => ""
+    } in
   let body = Str.join("\n", ctx->genStmtAllFrom(stmts, 0)) in
-    { text: "${header}${helpers}${body}\n", named, stmts }
+    { text: "${header}${helpers}${jsxPreamble}${body}\n", named, stmts }
 
 /// The JS backend with `runtime: false` reads each prelude helper by name from
 /// the caller's scope. A top-level binding of that name hides it, so an

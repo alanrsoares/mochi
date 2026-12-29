@@ -241,6 +241,9 @@ single argument (not bun `test.each`, which spreads; Mochi tuples are arrays).
 Property tests are `check(title, arb, fn)` over `fast-check` combinators
 (`int` / `pair` / `mapArb` / …) ([ADR 0088](adr/0088-table-and-pbt.md)). `check` runs
 100 cases; `checkRuns(400, title, arb, fn)` runs as many as you say.
+When a property fails, the output includes a `Replay: MOCHI_CHECK_REPLAY=<seed>:<path>` line;
+pass that environment variable back to `bun test <spec> -t "<title>"` to rerun the exact failing
+case without editing the spec (`MOCHI_CHECK_REPLAY=<seed>` reruns the full sequence for that seed).
 Async Task tests are `testTask(title, task)` — bun waits on the Task thunk;
 `Err` fails. Table form is `testEachTask`. Property form is `checkTask`.
 Timeouts take milliseconds first: `testTimeout` / `testTaskTimeout` / …

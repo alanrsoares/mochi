@@ -175,6 +175,43 @@ export const checkTimeout = <A>(
 
 type CheckOptions = { readonly timeout?: number; readonly numRuns?: number };
 
+type ReplayParams = {
+  readonly seed?: number;
+  readonly path?: string;
+  readonly endOnFailure?: boolean;
+};
+
+/**
+ * Parses `MOCHI_CHECK_REPLAY` (`<seed>` or `<seed>:<path>`) into fast-check parameters
+ * so a failed property can be replayed without editing the spec.
+ */
+export const parseReplay = (raw: string | undefined): ReplayParams => {
+  const trimmed = raw?.trim();
+  if (!trimmed) return {};
+  const colon = trimmed.indexOf(":");
+  const seedText = colon === -1 ? trimmed : trimmed.slice(0, colon);
+  const path = colon === -1 ? "" : trimmed.slice(colon + 1);
+  if (!/^-?\d+$/.test(seedText))
+    throw new Error(`invalid MOCHI_CHECK_REPLAY "${raw}": expected <seed> or <seed>:<path>`);
+  const seed = Number(seedText);
+  if (!Number.isSafeInteger(seed))
+    throw new Error(`invalid MOCHI_CHECK_REPLAY "${raw}": seed out of safe integer range`);
+  if (path !== "" && !/^\d+(?::\d+)*$/.test(path))
+    throw new Error(`invalid MOCHI_CHECK_REPLAY "${raw}": invalid replay path "${path}"`);
+  return path ? { seed, path, endOnFailure: true } : { seed };
+};
+
+const withReplayHint = (err: unknown): never => {
+  if (err instanceof Error) {
+    const m = /\{\s*seed:\s*(-?\d+),\s*path:\s*"([^"]*)"/.exec(err.message);
+    if (m) {
+      const token = m[2] ? `${m[1]}:${m[2]}` : m[1];
+      err.message = `${err.message}\nReplay: MOCHI_CHECK_REPLAY=${token}`;
+    }
+  }
+  throw err;
+};
+
 const runCheck = <A>(
   title: string,
   arb: fc.Arbitrary<A>,
@@ -184,10 +221,21 @@ const runCheck = <A>(
   registerTest(
     title,
     () => {
-      fc.assert(
-        fc.property(arb, (value) => fn(value)),
-        { numRuns },
-      );
+      const replay = parseReplay(process.env.MOCHI_CHECK_REPLAY);
+      let runs = 0;
+      try {
+        fc.assert(
+          fc.property(arb, (value) => {
+            runs += 1;
+            fn(value);
+          }),
+          { numRuns, ...replay },
+        );
+      } catch (err) {
+        withReplayHint(err);
+      }
+      if (replay.seed !== undefined && runs === 0)
+        throw new Error(`MOCHI_CHECK_REPLAY=${process.env.MOCHI_CHECK_REPLAY} executed 0 cases`);
     },
     timeout,
   );
@@ -282,7 +330,23 @@ const runCheckTask = <A, E>(
 ): void => {
   registerTest(
     title,
-    () => fc.assert(fc.asyncProperty(arb, (value) => runTask(fn(value)))),
+    async () => {
+      const replay = parseReplay(process.env.MOCHI_CHECK_REPLAY);
+      let runs = 0;
+      try {
+        await fc.assert(
+          fc.asyncProperty(arb, (value) => {
+            runs += 1;
+            return runTask(fn(value));
+          }),
+          replay,
+        );
+      } catch (err) {
+        withReplayHint(err);
+      }
+      if (replay.seed !== undefined && runs === 0)
+        throw new Error(`MOCHI_CHECK_REPLAY=${process.env.MOCHI_CHECK_REPLAY} executed 0 cases`);
+    },
     timeout,
   );
 };
