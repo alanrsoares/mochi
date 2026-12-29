@@ -360,6 +360,9 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
         if ($match$._tag === "PBind") {
           return isList;
         }
+        if ($match$._tag === "PAs") {
+          return isList;
+        }
         return false;
       }, arms);
       return reduce(

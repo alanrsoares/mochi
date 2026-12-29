@@ -7,7 +7,7 @@ import { annotOf, paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
-import { paramBinds, patBinds, patternLet } from "../ast/names.mochi"
+import { paramBinds, patBinds, patternLet, splitAs } from "../ast/names.mochi"
 import {
   allOf,
   patConds,
@@ -650,7 +650,6 @@ let bindTo = (slot, root) => slot == "" ? "" : "const ${slot} = ${root}; "
 let bindPattern = (ctx: Gen.GCtx, p, view) =>
   let reads = switch p {
     | Ast.PArr([], Some(Ast.PBind(name, _)), _) => [name]
-    | Ast.PList(_, Some(Ast.PBind(name, _)), _) => [name]
     | _ => ctx.keys->patReads(p)
   } in
     Str.join("", reads |> map(slot => bindTo(slot, view)))
@@ -1220,13 +1219,8 @@ let genSwitch = (ctx: Gen.GCtx, scrutinee, arms) =>
 // record's/tuple's binds, or ignore the value.
 let catchAllParam = (ctx: Gen.GCtx, p) => switch p {
   | Ast.PArr(_, rest, _) =>
-    // `[...all]` / `@{...all}` binds the whole collection to the rest name —
-    // NOT a destructure: `[...all]` would copy the array and force a lazy List.
+    // `[...all]` binds the whole array to the rest name, not a copy.
     switch rest { | Some(Ast.PBind(name, _)) => "(${name})" | _ => "()" }
-  | Ast.PList(_, rest, _) => switch rest {
-      | Some(Ast.PBind(name, _)) => "(${name})"
-      | _ => "()"
-    }
   | _ => let slot = ctx.keys->patSlot(p) in slot == "" ? "()" : "(${slot})"
 }
 
@@ -1239,11 +1233,13 @@ let listTemps = (ctx: Gen.GCtx) =>
     pull: ctx->tempName("_pull")
   }
 
-// A lazy tail/rest: replay the still-buffered elements from index `from`,
-// then drain whatever's left in the iterator. `_list` makes it re-iterable + lazy.
+// The elements from index `from`. Each one goes through the buffer, because a program can
+// read a tail twice, or the whole list beside it, and the iterator gives an element once.
 let listTail = (ctx: Gen.GCtx, from) =>
+  // Not `_pull`: a walk puts each tail in the one before it, and a call more for each
+  // level fills the stack sooner.
   let { it, buf, ended } = listTemps(ctx) in
-    "_list(function* () { for (let _i = ${show(from)}; _i < ${buf}.length; _i++) yield ${buf}[_i]; if (!${ended}) { let _s; while (!(_s = ${it}.next()).done) yield _s.value; } })"
+    "_list(function* () { for (let _i = ${show(from)}; ; _i++) { if (_i === ${buf}.length) { if (${ended}) return; const _s = ${it}.next(); if (_s.done) { ${ended} = true; return; } ${buf}.push(_s.value); } yield ${buf}[_i]; } })"
 
 let listArmGuards = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
   | None => []
@@ -1270,7 +1266,7 @@ let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
 // `@{h, ...t}` needs n pulls (length >= n) and binds its tail to a lazy List
 // over the rest. Element sub-patterns guard/bind via the general compiler
 // against the buffer (`_b[i]` is already pulled, nested tests force nothing extra).
-let genListArm = (ctx: Gen.GCtx, p, body) => switch p {
+let genListArm = (ctx: Gen.GCtx, p, names, body) => switch p {
   | Ast.PList(elems, rest, _) => let n = Array.length(elems) in
     let { buf, pull } = listTemps(ctx) in
     let guards = ctx->listArmGuards(elems, 0) in
@@ -1279,13 +1275,15 @@ let genListArm = (ctx: Gen.GCtx, p, body) => switch p {
       : "!${pull}(${show(n + 1)}) && ${buf}.length === ${show(n)}" in
     let cond = Str.join(" && ", Array.prepend(head, guards)) in
     let (params0, args0) = ctx->listArmBinds(elems, 0) in
-    let (params, args) = switch rest {
+    let (params1, args1) = switch rest {
       | Some(Ast.PBind(name, _)) => (
           Array.append(name, params0),
           Array.append(ctx->listTail(n), args0)
         )
       | _ => (params0, args0)
     } in
+    let params = params1 ++ names in
+    let args = args1 ++ (names |> map(_ => ctx->listTail(0))) in
       "  if (${cond}) return ((${Str.join(", ", params)}) => ${ctx->genLambdaBody(body)})(${Str.join(", ", args)});"
   | _ => ""
 }
@@ -1295,23 +1293,26 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
       [],
       "(() => { ${ctx->throwError("non-exhaustive lazy-list switch")} })()"
     )
-  | Some(a) => isListArm(a.pattern)
-      ? let (restLines, fallback) = ctx->listMatchLoop(arms, i + 1) in
-        (Array.prepend(ctx->genListArm(a.pattern, a.body), restLines), fallback)
-      : ctx->matchesAll(a.pattern)
-      ? let restName = switch a.pattern {
-        | Ast.PList(_, Some(Ast.PBind(name, _)), _) => Some(name)
-        | Ast.PBind(name, _) =>
-          // A name arm binds the whole list: the pulled elements, then the rest.
-          Some(name)
-        | _ => None
-      } in
-      let fallback = switch restName {
-        | Some(name) => "((${name}) => ${ctx->genLambdaBody(a.body)})(${ctx->listTail(0)})"
-        | None => ctx->genExpr(a.body)
-      } in
-        ([], fallback)
-      : ctx->listMatchLoop(arms, i + 1)
+  | Some(a) => let (pat, aliases) = splitAs(a.pattern) in
+    let names = aliases |> map(x => x.name) in
+      isListArm(pat)
+        ? let (restLines, fallback) = ctx->listMatchLoop(arms, i + 1) in
+          (
+            Array.prepend(ctx->genListArm(pat, names, a.body), restLines),
+            fallback
+          )
+        : ctx->matchesAll(pat)
+        ?
+          // Each name of this arm is the whole list.
+          let whole = ctx.keys->patReads(a.pattern) in
+          let args = whole |> map(_ => ctx->listTail(0)) in
+            (
+              [],
+              Array.length(whole) == 0
+                ? ctx->genExpr(a.body)
+                : "((${Str.join(", ", whole)}) => ${ctx->genLambdaBody(a.body)})(${Str.join(", ", args)})"
+            )
+        : ctx->listMatchLoop(arms, i + 1)
 }
 
 // A lazy-List switch -> an IIFE that pulls just enough elements to decide

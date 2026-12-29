@@ -201,6 +201,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       a => switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
         | Ast.PBind(_, _) => isList
+        | Ast.PAs(_, _, _, _) => isList
         | _ => false
       },
       arms

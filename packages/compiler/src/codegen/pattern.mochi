@@ -141,6 +141,7 @@ export let patSlot = (ctorKeys: Map<string, [string]>, p) => switch p {
   | Ast.PLit(_, _, _) => ""
   | Ast.PBool(_, _) => ""
   | Ast.PStr(_, _) => ""
+  | Ast.PList([], Some(Ast.PBind(name, _)), _) => name
   | Ast.PList(_, _, _) => ""
   | Ast.PCtor(ctor, args, ns, _) => let entries = ctorKeys->pctorEntries(
       ctorKeyOf(ctor, ns),

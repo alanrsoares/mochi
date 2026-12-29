@@ -335,6 +335,15 @@ let viaLet = let (${names}) = (10, 20, 30) in ${value}`,
     );
   }),
   inline(
+    "a name after a List pattern",
+    `let count = xs => Array.length(toArray(xs))
+let first = xs => switch xs { | @{h, ..._} as l => h + count(l) | _ as l => count(l) }
+let parts = xs => switch xs { | @{h, ...t} as l => [h, count(t), count(l), count(t)] | @{} as e => [count(e)] }
+let all = xs => switch xs { | @{0} => [] | @{...a} as l => [count(a), count(l)] }
+let result = [[first(@{4, 5}), first(@{})], parts(@{2, 3, 4}), parts(@{}), all(@{1, 2})]`,
+    ["result"],
+  ),
+  inline(
     "saturated calls and the curried path",
     `let fact = (n, acc) => n == 0 ? acc : fact(n - 1, acc * n)
 let sub3 = (a, b, c) => a - b - c

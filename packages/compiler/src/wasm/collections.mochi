@@ -5,7 +5,7 @@
 // node a numbered span and `collectionTys` types that span. Only this file
 // knows the numbers.
 import * as Ast from "../ast/ast.mochi"
-import { tempMark } from "../ast/names.mochi"
+import { splitAs, tempMark } from "../ast/names.mochi"
 import { exprSpan, spanKey, synSpan } from "../ast/spans.mochi"
 import { children, mapChildren, mapElems } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
@@ -46,15 +46,28 @@ let mapAt = (tyAt: Map<number, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKe
 let lowerableArm = arm =>
   Option.isNone(
     arm.guard
-  ) && switch arm.pattern {
-    | Ast.PList(_, None, _) => true
-    | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
-    | Ast.PList(_, Some(Ast.PWild(_)), _) => true
-    | Ast.PBind(_, _) => true
-    | Ast.PWild(_) => true
-    | _ => false
-  }
-let isListPat = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+  ) && (let (pat, _) = splitAs(arm.pattern) in
+    switch pat {
+      | Ast.PList(_, None, _) => true
+      | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
+      | Ast.PList(_, Some(Ast.PWild(_)), _) => true
+      | Ast.PBind(_, _) => true
+      | Ast.PWild(_) => true
+      | _ => false
+    })
+let isListPat = p => switch p {
+  | Ast.PAs(pat, _, _, _) => isListPat(pat)
+  | Ast.PList(_, _, _) => true
+  | _ => false
+}
+
+// `body` with each name of `names` as the value of `ref`.
+let withNames = (names, ref, body, sp: Ast.Span) =>
+  Array.reduce(
+    (acc, n) => Ast.ELetIn(n.name, n.nameSpan, None, ref, acc, sp),
+    body,
+    names
+  )
 let lazySwitch = arms =>
   Option.isSome(
     Array.find(a => isListPat(a.pattern), arms)
@@ -167,8 +180,8 @@ let lowerListLit = (elems, sp: Ast.Span) =>
 // `@{p, q, ...r}` matches `[p, q, ..._]` on `List.lpull(2, l)`, with `r` bound
 // to `drop(2, l)`. An arm without a rest pulls one more, so `@{p}` matches
 // only a list of one.
-let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
-  | Some({ pattern: Ast.PList(ps, rest, _), body }) => let k = Array.length(
+let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) |> Option.map(a => (splitAs(a.pattern), a.body)) {
+  | Some(((Ast.PList(ps, rest, _), names), inner)) => let k = Array.length(
       ps
     ) in
     let want = Option.isSome(rest) ? k : k + 1 in
@@ -183,6 +196,7 @@ let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
       None,
       synSpan(sp, b + 3)
     ) in
+    let body = withNames(names, ref, inner, sp) in
     let bound = switch rest {
       | Some(Ast.PBind(r, rsp)) => Ast.ELetIn(
           r,
@@ -234,15 +248,13 @@ let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
         ),
         sp
       )
-  | Some({ pattern: Ast.PBind(x, xsp), body }) => Ast.ELetIn(
-      x,
-      xsp,
-      None,
+  | Some(((Ast.PBind(name, nameSpan), names), body)) => withNames(
+      [{ name, nameSpan }, ...names],
       ref0,
       body,
       sp
     )
-  | Some({ body }) => body
+  | Some(((_, names), body)) => withNames(names, ref0, body, sp)
   | None => ref0
 }
 

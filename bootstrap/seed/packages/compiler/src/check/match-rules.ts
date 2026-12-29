@@ -50,6 +50,7 @@ import {
   checkExhaustiveM,
   isWideWitnessM,
   notMatched,
+  notMatchedList,
   tooComplex,
   ExOk,
   ExWitness,
@@ -209,12 +210,17 @@ export const isWildcard: (p: Pattern) => boolean = (p: Pattern) => {
   }
 };
 const isPList: (p: Pattern) => boolean = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PList": {
-      return true;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PList") {
+        return true;
+      }
       return false;
     }
   }
@@ -258,17 +264,22 @@ const patCtorKey = (ctor: string, ns: Option<string>): string => {
   }
 };
 const seqElemsRest: (p: Pattern) => Option<[Pattern[], Option<Pattern>]> = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PArr": {
-      const { elems, rest } = $match;
-      return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
-    }
-    case "PList": {
-      const { elems, rest } = $match;
-      return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
+      }
       return None as Option<[Pattern[], Option<Pattern>]>;
     }
   }
@@ -716,19 +727,7 @@ const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
       }
     }
   }, arms);
-const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "PAs") {
-        const { pat } = $loopMatch;
-        p = pat;
-        continue;
-      }
-      return isPList(p) || isWildcard(p);
-    }
-  }
-};
+const isListArm: (p: Pattern) => boolean = (p: Pattern) => isPList(p) || isWildcard(p);
 const besideListErrs: <A>(leaves: ({ pattern: Pattern } & A)[]) => Option<PErr> = <A>(
   leaves: ({ pattern: Pattern } & A)[],
 ) =>
@@ -937,12 +936,32 @@ const ctorLoop: <A, B, C, D, E>(
     }
   },
 );
-const seqVerdict: <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A) => Option<PErr> =
-  _curry(2, <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A) => {
+const seqVerdict: <A>(
+  arms: MatchArm[],
+  mSpan: { end: number; start: number } & A,
+  reg: Registry,
+) => Option<PErr> = _curry(
+  3,
+  <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A, reg: Registry) => {
     const $match = checkSeqExhaustive(arms, mSpan);
     switch ($match._tag) {
       case "SeqTotal": {
-        return None as Option<PErr>;
+        const $match$ = checkExhaustiveM(unguardedPatterns(arms), StrNamed as StrDomain, reg);
+        switch ($match$._tag) {
+          case "ExOk": {
+            return None as Option<PErr>;
+          }
+          case "ExFuel": {
+            return Some(checkErr(tooComplex, mSpan)) as Option<PErr>;
+          }
+          case "ExWitness": {
+            const { witness: w } = $match$;
+            return Some(checkErr(notMatchedList(w), mSpan)) as Option<PErr>;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
       }
       case "SeqFail": {
         const { e } = $match;
@@ -955,7 +974,8 @@ const seqVerdict: <A>(arms: MatchArm[], mSpan: { end: number; start: number } & 
         throw new Error("non-exhaustive match");
       }
     }
-  });
+  },
+);
 const unguardedPatterns: <A, B, C>(arms: ({ guard: Option<A>; pattern: B } & C)[]) => B[] = <
   A,
   B,
@@ -1086,7 +1106,7 @@ const checkMatch: <A>(
                   leaves,
                 );
                 if (someOf((a: MatchArm) => isPList(a.pattern), arms)) {
-                  return hasCatchAll ? (None as Option<PErr>) : seqVerdict(arms, mSpan);
+                  return hasCatchAll ? (None as Option<PErr>) : seqVerdict(arms, mSpan, reg);
                 } else {
                   const $match$$$ = ctorLoop(
                     ctorArms,

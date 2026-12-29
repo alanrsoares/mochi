@@ -116,11 +116,9 @@ export let toMP = (p, domain) => switch p {
       elems |> map(el => toMP(el, domain)),
       Option.isSome(rest)
     )
-  | Ast.PList(_, _, _) =>
-    // A lazy List pulls from its generator as it matches, so it cannot be
-    // reasoned about positionally; check.mochi routes those switches to the
-    // list rule before the matrix ever runs.
-    MOpaque
+  | Ast.PList(elems, rest, sp) =>
+    // Every arm of a List switch is a List pattern, so its elements have places too.
+    toMP(Ast.PArr(elems, rest, sp), domain)
   | Ast.POr(_, _) => MOpaque
 }
 
@@ -626,6 +624,11 @@ export let tooComplex = "switch too complex to prove exhaustive — add a `_` ca
 
 export let notMatched = w =>
   "non-exhaustive switch: '${showWitness(w)}' is not matched"
+
+/// `notMatched` for a List `switch`, whose witness is an array of the same elements.
+export let notMatchedList = w =>
+  let shown = showWitness(w) in
+    "non-exhaustive switch: '@{${Str.slice(1, Str.length(shown) - 1, shown)}}' is not matched"
 
 /// Is this set of (unguarded) arm patterns total? Guarded arms must not be
 /// passed — a guard can be false, so such an arm proves nothing.

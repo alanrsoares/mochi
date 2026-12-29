@@ -20,14 +20,16 @@ import {
   _Option_mapOr,
   _Option_match,
   _curry,
+  _tuple,
   concat,
   length,
   map,
+  reduce,
   show,
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { tempMark } from "../ast/names";
+import { splitAs, tempMark } from "../ast/names";
 import { exprSpan, spanKey, synSpan } from "../ast/spans";
 import { children, mapChildren, mapElems } from "../ast/walk";
 import * as Types from "../infer/types";
@@ -98,29 +100,65 @@ const lowerableArm: <A, B>(arm: { guard: Option<A>; pattern: Pattern } & B) => b
   arm: { guard: Option<A>; pattern: Pattern } & B,
 ) =>
   _Option_isNone(arm.guard) &&
-  ((_v) =>
-    _v._tag === "PList" && _v.rest._tag === "None"
-      ? true
-      : _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-        ? true
-        : _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PWild"
-          ? true
-          : _v._tag === "PBind"
-            ? true
-            : _v._tag === "PWild"
-              ? true
-              : false)(arm.pattern);
-const isListPat: (p: Pattern) => boolean = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PList": {
+  (([pat, ,]: [Pattern, { name: string; nameSpan: SpanAt }[]]) => {
+    const $match = pat;
+    if ($match._tag === "PList" && $match.rest._tag === "None") {
       return true;
     }
-    default: {
+    if (
+      $match._tag === "PList" &&
+      $match.rest._tag === "Some" &&
+      $match.rest.value._tag === "PBind"
+    ) {
+      return true;
+    }
+    if (
+      $match._tag === "PList" &&
+      $match.rest._tag === "Some" &&
+      $match.rest.value._tag === "PWild"
+    ) {
+      return true;
+    }
+    if ($match._tag === "PBind") {
+      return true;
+    }
+    if ($match._tag === "PWild") {
+      return true;
+    }
+    return false;
+  })(splitAs(arm.pattern));
+const isListPat: (p: Pattern) => boolean = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PList") {
+        return true;
+      }
       return false;
     }
   }
 };
+const withNames: <A>(
+  names: ({ name: string; nameSpan: SpanAt } & A)[],
+  ref: Expr,
+  body: Expr,
+  sp: SpanAt,
+) => Expr = _curry(
+  4,
+  <A>(names: ({ name: string; nameSpan: SpanAt } & A)[], ref: Expr, body: Expr, sp: SpanAt) =>
+    reduce(
+      _curry(2, (acc: Expr, n: { name: string; nameSpan: SpanAt } & A) =>
+        Ast.ELetIn(n.name, n.nameSpan, None as Option<TypeExpr>, ref, acc, sp),
+      ),
+      body,
+      names,
+    ),
+);
 const lazySwitch: <A, B>(arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) => boolean = <A, B>(
   arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
 ) =>
@@ -278,30 +316,43 @@ const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
   }
 };
 const lazyArm: <A>(
-  arms: ({ body: Expr; pattern: Pattern } & A)[],
+  arms: ({ pattern: Pattern; body: Expr } & A)[],
   i: number,
   ref0: Expr,
   sp: SpanAt,
 ) => Expr = _curry(
   4,
-  <A>(arms: ({ body: Expr; pattern: Pattern } & A)[], i: number, ref0: Expr, sp: SpanAt) => {
-    const $match = _Array_get(i, arms);
-    if ($match._tag === "Some" && $match.value.pattern._tag === "PList") {
+  <A>(arms: ({ pattern: Pattern; body: Expr } & A)[], i: number, ref0: Expr, sp: SpanAt) => {
+    const $match = _Option_map(
+      (a: { pattern: Pattern; body: Expr } & A) => _tuple(splitAs(a.pattern), a.body),
+      _Array_get(i, arms),
+    );
+    if ($match._tag === "Some" && $match.value[0][0]._tag === "PList") {
       const {
-        value: {
-          pattern: { elems: ps, rest },
-          body,
-        },
-      } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
-        value: Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>["value"] & {
-          pattern: Extract<
+        value: [[{ elems: ps, rest }, names], inner],
+      } = $match as Extract<
+        Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+        { _tag: "Some" }
+      > & {
+        value: [
+          [
             Extract<
-              Option<{ body: Expr; pattern: Pattern } & A>,
+              Extract<
+                Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+                { _tag: "Some" }
+              >["value"][0][0],
+              { _tag: "PList" }
+            >,
+            Extract<
+              Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
               { _tag: "Some" }
-            >["value"]["pattern"],
-            { _tag: "PList" }
-          >;
-        };
+            >["value"][0][1],
+          ],
+          Extract<
+            Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+            { _tag: "Some" }
+          >["value"][1],
+        ];
       };
       const k: number = length(ps);
       const want: number = _Option_isSome(rest) ? k : k + 1;
@@ -317,6 +368,7 @@ const lazyArm: <A>(
         None as Option<string>,
         synSpan(sp, b + 3),
       );
+      const body: Expr = withNames(names, ref, inner, sp);
       const bound: Expr = ((_v) =>
         _v._tag === "Some" && _v.value._tag === "PBind"
           ? (({ value: { name: r, span: rsp } }) =>
@@ -377,30 +429,43 @@ const lazyArm: <A>(
         sp,
       );
     }
-    if ($match._tag === "Some" && $match.value.pattern._tag === "PBind") {
+    if ($match._tag === "Some" && $match.value[0][0]._tag === "PBind") {
       const {
-        value: {
-          pattern: { name: x, span: xsp },
-          body,
-        },
-      } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
-        value: Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>["value"] & {
-          pattern: Extract<
+        value: [[{ name, span: nameSpan }, names], body],
+      } = $match as Extract<
+        Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+        { _tag: "Some" }
+      > & {
+        value: [
+          [
             Extract<
-              Option<{ body: Expr; pattern: Pattern } & A>,
+              Extract<
+                Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+                { _tag: "Some" }
+              >["value"][0][0],
+              { _tag: "PBind" }
+            >,
+            Extract<
+              Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
               { _tag: "Some" }
-            >["value"]["pattern"],
-            { _tag: "PBind" }
-          >;
-        };
+            >["value"][0][1],
+          ],
+          Extract<
+            Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+            { _tag: "Some" }
+          >["value"][1],
+        ];
       };
-      return Ast.ELetIn(x, xsp, None as Option<TypeExpr>, ref0, body, sp);
+      return withNames([{ name: name, nameSpan: nameSpan }, ...names], ref0, body, sp);
     }
     if ($match._tag === "Some") {
       const {
-        value: { body },
-      } = $match as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>;
-      return body;
+        value: [[, names], body],
+      } = $match as Extract<
+        Option<[[Pattern, { name: string; nameSpan: SpanAt }[]], Expr]>,
+        { _tag: "Some" }
+      >;
+      return withNames(names, ref0, body, sp);
     }
     if ($match._tag === "None") {
       return ref0;

@@ -69,7 +69,7 @@ import { annotOf, paramDefaults, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
-import { paramBinds, patBinds, patternLet } from "../ast/names";
+import { paramBinds, patBinds, patternLet, splitAs } from "../ast/names";
 import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
@@ -1135,22 +1135,7 @@ const bindPattern = (ctx: GCtx, p: Pattern, view: string): string => {
             };
           },
         )
-      : _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-        ? (({
-            rest: {
-              value: { name },
-            },
-          }) => [name])(
-            _v as Extract<Pattern, { _tag: "PList" }> & {
-              rest: Extract<Extract<Pattern, { _tag: "PList" }>["rest"], { _tag: "Some" }> & {
-                value: Extract<
-                  Extract<Extract<Pattern, { _tag: "PList" }>["rest"], { _tag: "Some" }>["value"],
-                  { _tag: "PBind" }
-                >;
-              };
-            },
-          )
-        : patReads(ctx.keys, p))(p);
+      : patReads(ctx.keys, p))(p);
   return _Str_join(
     "",
     map((slot: string) => bindTo(slot, view), reads),
@@ -2151,19 +2136,6 @@ const catchAllParam = (ctx: GCtx, p: Pattern): string => {
       }
       return "()";
     }
-    case "PList": {
-      const { rest } = $match;
-      const $match$ = rest;
-      if ($match$._tag === "Some" && $match$.value._tag === "PBind") {
-        const {
-          value: { name },
-        } = $match$ as Extract<Option<Pattern>, { _tag: "Some" }> & {
-          value: Extract<Extract<Option<Pattern>, { _tag: "Some" }>["value"], { _tag: "PBind" }>;
-        };
-        return `(${name})`;
-      }
-      return "()";
-    }
     default: {
       const slot: string = patSlot(ctx.keys, p);
       return slot === "" ? "()" : `(${slot})`;
@@ -2183,7 +2155,7 @@ const listTemps: (ctx: GCtx) => { it: string; buf: string; ended: string; pull: 
 });
 const listTail: <A>(ctx: GCtx, from: A) => string = _curry(2, <A>(ctx: GCtx, from: A) => {
   const { it, buf, ended } = listTemps(ctx);
-  return `_list(function* () { for (let _i = ${show(from)}; _i < ${buf}.length; _i++) yield ${buf}[_i]; if (!${ended}) { let _s; while (!(_s = ${it}.next()).done) yield _s.value; } })`;
+  return `_list(function* () { for (let _i = ${show(from)}; ; _i++) { if (_i === ${buf}.length) { if (${ended}) return; const _s = ${it}.next(); if (_s.done) { ${ended} = true; return; } ${buf}.push(_s.value); } yield ${buf}[_i]; } })`;
 });
 const listArmGuards = (ctx: GCtx, elems: Pattern[], i: number): string[] => {
   const $match = _Array_get(i, elems);
@@ -2226,7 +2198,7 @@ const listArmBinds = (ctx: GCtx, elems: Pattern[], i: number): [string[], string
     }
   }
 };
-const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
+const genListArm = (ctx: GCtx, p: Pattern, names: string[], body: Expr): string => {
   const $match = p;
   switch ($match._tag) {
     case "PList": {
@@ -2239,7 +2211,7 @@ const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
         : `!${pull}(${show(n + 1)}) && ${buf}.length === ${show(n)}`;
       const cond: string = _Str_join(" && ", _Array_prepend(head, guards));
       const [params0, args0] = listArmBinds(ctx, elems, 0);
-      const [params, args] = ((_v) =>
+      const [params1, args1] = ((_v) =>
         _v._tag === "Some" && _v.value._tag === "PBind"
           ? (({ value: { name } }) =>
               _tuple(_Array_append(name, params0), _Array_append(listTail(ctx, n), args0)))(
@@ -2251,6 +2223,11 @@ const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
               },
             )
           : _tuple(params0, args0))(rest);
+      const params: string[] = concat(params1, names);
+      const args: string[] = concat(
+        args1,
+        map((_: string) => listTail(ctx, 0), names),
+      );
       return `  if (${cond}) return ((${_Str_join(", ", params)}) => ${genLambdaBody(ctx, body)})(${_Str_join(", ", args)});`;
     }
     default: {
@@ -2269,39 +2246,21 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
     }
     case "Some": {
       const { value: a } = $match;
-      if (isListArm(a.pattern)) {
+      const [pat, aliases] = splitAs(a.pattern);
+      const names: string[] = map((x: { name: string; nameSpan: SpanAt }) => x.name, aliases);
+      if (isListArm(pat)) {
         const [restLines, fallback] = listMatchLoop(ctx, arms, i + 1);
-        return _tuple(_Array_prepend(genListArm(ctx, a.pattern, a.body), restLines), fallback);
+        return _tuple(_Array_prepend(genListArm(ctx, pat, names, a.body), restLines), fallback);
       } else {
-        if (matchesAll(ctx, a.pattern)) {
-          const restName: Option<string> = ((_v) =>
-            _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-              ? (({
-                  rest: {
-                    value: { name },
-                  },
-                }) => Some(name) as Option<string>)(
-                  _v as Extract<Pattern, { _tag: "PList" }> & {
-                    rest: Extract<Extract<Pattern, { _tag: "PList" }>["rest"], { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<
-                          Extract<Pattern, { _tag: "PList" }>["rest"],
-                          { _tag: "Some" }
-                        >["value"],
-                        { _tag: "PBind" }
-                      >;
-                    };
-                  },
-                )
-              : _v._tag === "PBind"
-                ? (({ name }) => Some(name) as Option<string>)(_v)
-                : (None as Option<string>))(a.pattern);
-          const fallback: string = _Option_match(
-            restName,
-            () => genExpr$(ctx, a.body),
-            (name) => `((${name}) => ${genLambdaBody(ctx, a.body)})(${listTail(ctx, 0)})`,
+        if (matchesAll(ctx, pat)) {
+          const whole: string[] = patReads(ctx.keys, a.pattern);
+          const args: string[] = map((_: string) => listTail(ctx, 0), whole);
+          return _tuple(
+            [] as string[],
+            length(whole) === 0
+              ? genExpr$(ctx, a.body)
+              : `((${_Str_join(", ", whole)}) => ${genLambdaBody(ctx, a.body)})(${_Str_join(", ", args)})`,
           );
-          return _tuple([] as string[], fallback);
         } else {
           return listMatchLoop(ctx, arms, i + 1);
         }

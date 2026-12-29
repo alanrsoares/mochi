@@ -73,6 +73,8 @@ import {
   _Str_concat,
   _Str_endsWith,
   _Str_join,
+  _Str_length,
+  _Str_slice,
   _Str_split,
   _curry,
   _tuple,
@@ -249,7 +251,12 @@ const toMP$ = (p: Pattern, domain: StrDomain): MP => {
         );
       }
       if ($loopMatch._tag === "PList") {
-        return MOpaque as MP;
+        const { elems, rest, span: sp } = $loopMatch;
+        const $recur0 = Ast.PArr(elems, rest, sp);
+        const $recur1 = domain;
+        $p = $recur0;
+        $domain = $recur1;
+        continue;
       }
       if ($loopMatch._tag === "POr") {
         return MOpaque as MP;
@@ -1296,6 +1303,13 @@ export const isWideWitnessM: (mp: MP) => boolean = (mp: MP) => {
 export const tooComplex = "switch too complex to prove exhaustive — add a `_` catch-all arm";
 export const notMatched: (w: MP) => string = (w: MP) =>
   `non-exhaustive switch: '${showWitness(w)}' is not matched`;
+/**
+ * `notMatched` for a List `switch`, whose witness is an array of the same elements.
+ */
+export const notMatchedList: (w: MP) => string = (w: MP) => {
+  const shown: string = showWitness(w);
+  return `non-exhaustive switch: '@{${_Str_slice(1, _Str_length(shown) - 1, shown)}}' is not matched`;
+};
 const checkExhaustiveM$ = (patterns: Pattern[], domain: StrDomain, reg: Registry): ExhaustVerdict =>
   checkRows$(
     _Array_flatMap(

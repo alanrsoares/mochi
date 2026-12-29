@@ -9,6 +9,7 @@ import {
   checkExhaustiveM,
   isWideWitnessM,
   notMatched,
+  notMatchedList,
   tooComplex,
   ExOk,
   ExWitness,
@@ -74,7 +75,11 @@ export let isWildcard = p => switch p {
   | _ => false
 }
 
-let isPList = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+let isPList = p => switch p {
+  | Ast.PAs(pat, _, _, _) => isPList(pat)
+  | Ast.PList(_, _, _) => true
+  | _ => false
+}
 let isPCtor = p => switch p { | Ast.PCtor(_, _, _, _) => true | _ => false }
 let ctorNameOf = p => switch p { | Ast.PCtor(name, _, _, _) => name | _ => "" }
 let patCtorKey = (ctor, ns) => switch ns {
@@ -85,6 +90,7 @@ let patCtorKey = (ctor, ns) => switch ns {
 // eager `[...]` and lazy `@{...}` share one exhaustiveness rule; both carry
 // (elems, rest).
 let seqElemsRest = p => switch p {
+  | Ast.PAs(pat, _, _, _) => seqElemsRest(pat)
   | Ast.PArr(elems, rest, _) => Some((elems, rest))
   | Ast.PList(elems, rest, _) => Some((elems, rest))
   | _ => None
@@ -278,10 +284,7 @@ let guardErrs = (arms: [Ast.MatchArm], listSwitch) =>
     arms
   )
 
-let isListArm = p => switch p {
-  | Ast.PAs(pat, _, _, _) => isListArm(pat)
-  | _ => isPList(p) || isWildcard(p)
-}
+let isListArm = p => isPList(p) || isWildcard(p)
 
 // Matching a lazy List reads its value as a sequence before it tests an arm.
 let besideListErrs = leaves =>
@@ -405,11 +408,14 @@ let ctorLoop = (arms, i, reg, owner, covered) => switch Array.get(i, arms) {
     }
 }
 
-// Lazy Lists keep their own depth-1 rule: matching one pulls from its
-// generator, so it cannot be reasoned about positionally and the matrix treats
-// the column as opaque.
-let seqVerdict = (arms: [Ast.MatchArm], mSpan) => switch checkSeqExhaustive(arms, mSpan) {
-  | SeqTotal => None
+// Lazy Lists keep their own depth-1 rule. The matrix then says whether the elements
+// of those arms cover every value: `@{1, ..._}` is not every List with a head.
+let seqVerdict = (arms: [Ast.MatchArm], mSpan, reg) => switch checkSeqExhaustive(arms, mSpan) {
+  | SeqTotal => switch checkExhaustiveM(unguardedPatterns(arms), StrNamed, reg) {
+      | ExOk => None
+      | ExFuel => Some(checkErr(tooComplex, mSpan))
+      | ExWitness(w) => Some(checkErr(notMatchedList(w), mSpan))
+    }
   | SeqFail(e) => Some(e)
   | SeqNotSeq => None
 }
@@ -479,7 +485,7 @@ let checkMatch = (arms: [Ast.MatchArm], mSpan, reg) => switch firstSome(a => che
                   ?
                     // An unguarded catch-all settles a list switch without
                     // consulting the list rule — `@{...all}` matches every value.
-                    hasCatchAll ? None : seqVerdict(arms, mSpan)
+                    hasCatchAll ? None : seqVerdict(arms, mSpan, reg)
                   : switch ctorLoop(ctorArms, 0, reg, None, Set.fromArray([])) {
                     | Err(e) => Some(e)
                     | Ok((ownerOpt, _)) => matrixVerdict(

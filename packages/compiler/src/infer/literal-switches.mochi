@@ -28,6 +28,7 @@ import {
   MUnion,
   MWild,
   notMatched,
+  notMatchedList,
   StrMembers,
   tooComplex,
   toMP
@@ -61,6 +62,7 @@ let hasLiteral = p => switch p {
   | Ast.PRecord(fields, _) => anyLiteral(fields |> map(f => f.pat))
   | Ast.PCtor(_, args, _, _) => anyLiteral(args)
   | Ast.PArr(elems, _, _) => anyLiteral(elems)
+  | Ast.PList(elems, _, _) => anyLiteral(elems)
   | Ast.POr(alts, _) => anyLiteral(alts)
   | _ => false
 }
@@ -238,7 +240,12 @@ let gapOf = (ctx: Env.Ctx, s: Switch, t, reg: Ctors.Registry, st: Types.St) =>
     switch checkRows(proven |> Array.flatMap(p => ctx->rowsFor(p, t, st)), reg) {
       | ExOk => None
       | ExFuel => Some(tooComplex)
-      | ExWitness(w) => Some(notMatched(w))
+      | ExWitness(w) => Some(
+          switch t {
+            | TyCon("List", _) => notMatchedList(w)
+            | _ => notMatched(w)
+          }
+        )
     }
 
 let hiddenErrs = (ctx: Env.Ctx, arms, above, t, st: Types.St) => switch arms {
