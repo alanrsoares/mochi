@@ -41,6 +41,40 @@ export let splitAs = p => switch p {
   | _ => (p, [])
 }
 
+let bindsAt = (names, spans: [Ast.Span], at: Ast.Span) => switch names {
+  | [] => []
+  | [name, ...rest] => [
+      name == "_"
+        ? Ast.PWild(at)
+        : Ast.PBind(name, Array.head(spans) |> Option.unwrapOr(at)),
+      ...bindsAt(rest, Array.drop(1, spans), at)
+    ]
+}
+
+let patternAt = (p, spans: [Ast.Span], at: Ast.Span) =>
+  // A name with no span of its own has an empty one: `at` is the span of the whole pattern.
+  let binds = names =>
+    bindsAt(names, spans, { start: at.start, end: at.start }) in
+    switch p {
+      | Ast.LPSpanned(inner, own) => patternAt(inner, own, at)
+      | Ast.LPTuple(names, _) => Some(Ast.PTuple(binds(names), at))
+      | Ast.LPRecord(names, _) => Some(
+          Ast.PRecord(
+            binds(names)
+              |> Array.flatMap(pat => switch pat {
+                | Ast.PBind(label, labelSpan) => [{ label, labelSpan, pat }]
+                | _ => []
+              }),
+            at
+          )
+        )
+      | _ => None
+    }
+
+/// A record or tuple parameter as a pattern, with each name at its span. `at` is the span of
+/// the pattern.
+export let paramPattern = (p, at: Ast.Span) => patternAt(p, [], at)
+
 /// `let (a, b) = v in body` and `let { a, b } = v in body`: the parser writes them as a
 /// call of a lambda with one parameter. `(parameter, value, body)`.
 export let patternLet = e => switch e {

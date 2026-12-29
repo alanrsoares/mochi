@@ -7,53 +7,15 @@ import * as Ast from "../ast/ast.mochi"
 import { binders, paramBinds } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import { exprSpan } from "../ast/spans.mochi"
-import { children, labelOf, mapChildren, slotExpr } from "../ast/walk.mochi"
+import {
+  children,
+  hasRecur,
+  labelOf,
+  mapChildren,
+  slotExpr
+} from "../ast/walk.mochi"
 import { distinctHoles } from "./lam-params.mochi"
 import { allOf, someOf } from "./pattern.mochi"
-
-// Does this subtree contain a recur belonging to the CURRENT loop? Nested
-// loops own their recurs; lambda/letbind bodies are hard boundaries.
-export let hasRecur = e => switch e {
-  | Ast.ERecur(_, _) => true
-  | Ast.ELoop(_, _, _) => false
-  | Ast.ELambda(_, _, _) => false
-  | Ast.ELetBind(_, _, _, _, _, _) => false
-  | Ast.EInterp(parts, _) => someOf(
-      p => switch p { | Ast.IPExpr(x) => hasRecur(x) | Ast.IPLit(_) => false },
-      parts
-    )
-  | Ast.ECall(fn, args, _, _) => hasRecur(fn) || someOf(hasRecur, args)
-  | Ast.ELetIn(_, _, _, value, body, _) => hasRecur(value) || hasRecur(body)
-  | Ast.EPipe(left, right, _, _) => hasRecur(left) || hasRecur(right)
-  | Ast.EDo(exprs, _) => someOf(hasRecur, exprs)
-  | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(
-      cond
-    ) || (hasRecur(thenE) || hasRecur(elseE))
-  | Ast.EMatch(scrutinee, arms, _) => hasRecur(
-      scrutinee
-    ) || someOf(
-      a =>
-        switch a.guard {
-          | Some(g) => hasRecur(g)
-          | None => false
-        } || hasRecur(a.body),
-      arms
-    )
-  | Ast.ERecord(fields, spread, _) => switch spread {
-      | Some(sp) => hasRecur(sp)
-      | None => false
-    } || someOf(f => hasRecur(f.value), fields)
-  | Ast.EField(target, _, _, _) => hasRecur(target)
-  | Ast.ETuple(elements, _) => someOf(hasRecur, elements)
-  | Ast.EArr(elements, _) => someOf(el => hasRecur(slotExpr(el)), elements)
-  | Ast.EList(elements, _) => someOf(el => hasRecur(slotExpr(el)), elements)
-  | Ast.ESet(elements, _) => someOf(el => hasRecur(slotExpr(el)), elements)
-  | Ast.EMap(entries, _) => someOf(
-      en => hasRecur(en.key) || hasRecur(en.value),
-      entries
-    )
-  | _ => false
-}
 
 // Will this loop body need the _recur/_done step protocol? Only when a switch
 // sits in tail position with a recur inside.

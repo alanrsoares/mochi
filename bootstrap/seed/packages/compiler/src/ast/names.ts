@@ -16,6 +16,7 @@ import type { Option, _Curry } from "@mochi-lang/compiler/runtime";
 import {
   None,
   Some,
+  _Array_drop,
   _Array_flatMap,
   _Array_head,
   _Array_some,
@@ -25,6 +26,7 @@ import {
   _Option_isNone,
   _Option_isSome,
   _Option_mapOr,
+  _Option_unwrapOr,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -135,6 +137,81 @@ export const splitAs: (p: Pattern) => [Pattern, { name: string; nameSpan: Span }
     }
   }
 };
+const bindsAt = (names: string[], spans: Span[], at: Span): Pattern[] => {
+  const $match = names;
+  if ($match.length === 0) {
+    return [] as Pattern[];
+  }
+  if ($match.length >= 1) {
+    const [name, ...rest] = $match;
+    return [
+      name === "_" ? Ast.PWild(at) : Ast.PBind(name, _Option_unwrapOr(at, _Array_head(spans))),
+      ...bindsAt(rest, _Array_drop(1, spans), at),
+    ];
+  }
+  throw new Error("non-exhaustive match");
+};
+const patternAt = (p: LamParam, spans: Span[], at: Span): Option<Pattern> => {
+  let $p = p;
+  let $spans = spans;
+  let $at = at;
+  while (true) {
+    const p = $p,
+      spans = $spans,
+      at = $at;
+    {
+      const binds: (a: string[]) => Pattern[] = (names: string[]) =>
+        bindsAt(names, spans, { start: at.start, end: at.start });
+      {
+        const $loopMatch = p;
+        if ($loopMatch._tag === "LPSpanned") {
+          const { param: inner, nameSpans: own } = $loopMatch;
+          const $recur0 = inner;
+          const $recur1 = own;
+          const $recur2 = at;
+          $p = $recur0;
+          $spans = $recur1;
+          $at = $recur2;
+          continue;
+        }
+        if ($loopMatch._tag === "LPTuple") {
+          const { names } = $loopMatch;
+          return Some(Ast.PTuple(binds(names), at)) as Option<Pattern>;
+        }
+        if ($loopMatch._tag === "LPRecord") {
+          const { fields: names } = $loopMatch;
+          return Some(
+            Ast.PRecord(
+              _Array_flatMap((pat: Pattern) => {
+                const $match = pat;
+                switch ($match._tag) {
+                  case "PBind": {
+                    const { name: label, span: labelSpan } = $match;
+                    return [{ label: label, labelSpan: labelSpan, pat: pat }];
+                  }
+                  default: {
+                    return [] as PatField[];
+                  }
+                }
+              }, binds(names)),
+              at,
+            ),
+          ) as Option<Pattern>;
+        }
+        return None as Option<Pattern>;
+      }
+    }
+  }
+};
+const paramPattern$ = (p: LamParam, at: Span): Option<Pattern> => patternAt(p, [] as Span[], at);
+/**
+ * A record or tuple parameter as a pattern, with each name at its span. `at` is the span of
+ * the pattern.
+ */
+export const paramPattern: _Curry<[p: LamParam, at: Span], Option<Pattern>> = _curry(
+  2,
+  paramPattern$,
+);
 /**
  * `let (a, b) = v in body` and `let { a, b } = v in body`: the parser writes them as a
  * call of a lambda with one parameter. `(parameter, value, body)`.

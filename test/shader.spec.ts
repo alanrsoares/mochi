@@ -214,3 +214,17 @@ test("JS output has no call of 'shader'", () => {
   if (built._tag === "Err") throw new Error(built.error[0]?.message);
   expect(built.value.at(-1)?.js).not.toMatch(/\bshader\(/);
 });
+
+test("a function of a module that did not type is no error of the shader", async () => {
+  const errors = await checkGraphRecovering(
+    `${FIXTURES}/app.mochi`,
+    'import { shader } from "mochi:gpu"\nimport * as Mid from "./mid.mochi"\nexport let a = shader(Mid.red)',
+    reader({
+      [`${FIXTURES}/mid.mochi`]:
+        'import { Vec2, v4 } from "mochi:gpu"\nimport { scale } from "./deep.mochi"\nexport let red = (u: { uTime: number }, _io: { vAt: Vec2 }) => Some(v4(scale(u.uTime), 0, 0, 1))',
+      [`${FIXTURES}/deep.mochi`]:
+        "export let scale = (n: number) => n * 2\nexport let bad = lenght(1)",
+    }),
+  );
+  expect(errors.map((e) => e.message)).toEqual(["unbound variable 'lenght'"]);
+});

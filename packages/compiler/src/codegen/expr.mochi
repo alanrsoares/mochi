@@ -3,7 +3,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan } from "../ast/spans.mochi"
-import { annotOf, paramDefaults, unblocked } from "../ast/walk.mochi"
+import { annotOf, hasRecur, paramDefaults, unblocked } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
@@ -37,7 +37,6 @@ import {
   GrowPush,
   GrowWrite,
   growOf,
-  hasRecur,
   isRawRead,
   loopFitsBlock,
   loopState,

@@ -37,11 +37,11 @@ import {
 } from "@mochi-lang/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { elemExprs, paramDefaults, unblocked } from "../ast/walk";
+import { elemExprs, hasRecur, paramDefaults, unblocked } from "../ast/walk";
 import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { collapseLambda } from "./lam-params";
-import { hasRecur, loopNeedsStep } from "./loops";
+import { loopNeedsStep } from "./loops";
 import {
   bindRuntime,
   bindTwin,

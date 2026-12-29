@@ -1,13 +1,13 @@
-// Check a graph past its first error. A module that does not type publishes
-// nothing, its importers get placeholders for its names, and the walk goes on, so
-// one pass finds the independent errors of every module.
+// Check a graph past its first error. A module that does not type publishes its types,
+// its constructors and a placeholder for each value, and the walk goes on, so one pass
+// finds the independent errors of every module.
 
 import * as Compile from "../compile/compile.mochi"
 import { openMode } from "../compile/compile.mochi"
 import * as Load from "./load.mochi"
 import { atPath } from "./load.mochi"
 import * as TypeModule from "./type-module.mochi"
-import { mergeMap, onlyAt, typeModule } from "./type-module.mochi"
+import { declaredBy, mergeMap, onlyAt, typeModule } from "./type-module.mochi"
 
 /// What the checked modules published and every error so far. A host keeps one
 /// per module, and builds the state below an entry from them (ADR 0111).
@@ -38,10 +38,12 @@ let checkModule = (scope: Map<string, TypeModule.Published>, loaded: Load.Loaded
         }
     }
 
-let publish = (typed, path, scope: Map<string, TypeModule.Published>) => switch typed {
-  | Some(m) => Map.set(path, m.published, scope)
-  | None => scope
-}
+let publish = (typed, loaded: Load.Loaded, scope: Map<string, TypeModule.Published>, opts: Compile.Opts) =>
+  switch typed {
+    | Some(m) => Some(m.published)
+    | None => declaredBy(scope, loaded, opts)
+  }
+    |> Option.mapOr(scope, published => Map.set(loaded.path, published, scope))
 
 /// checkGraph : [Loaded] -> Opts -> { errors, mods }
 /// Every error of a dependency-ordered graph, whose last module is the entry, and
@@ -55,7 +57,7 @@ export let checkGraph = (graph: [Load.Loaded], opts: Compile.Opts) =>
         let r = checkModule(st.scope, loaded, st.i == entry, opts) in
           {
             i: st.i + 1,
-            scope: publish(r.typed, loaded.path, st.scope),
+            scope: publish(r.typed, loaded, st.scope, opts),
             errors: st.errors ++ r.errors,
             mods: st.mods ++ Option.mapOr([], m => [m], r.typed)
           },
@@ -72,7 +74,7 @@ export let freshRecoveryGraphState : () -> RecoveryGraphState = () =>
 export let recoverModuleWith = (state: RecoveryGraphState, loaded: Load.Loaded, isEntry, opts: Compile.Opts) =>
   let r = checkModule(state.scope, loaded, isEntry, opts) in
     {
-      scope: publish(r.typed, loaded.path, state.scope),
+      scope: publish(r.typed, loaded, state.scope, opts),
       errors: state.errors ++ r.errors
     }
 

@@ -9,7 +9,7 @@ import type { Option, Result } from "@mochi-lang/compiler/runtime";
 import { Err, Ok, _Result_match, _curry, length } from "@mochi-lang/compiler/runtime";
 
 import { labelBuiltins, moduleRegistry } from "../ast/ctors";
-import { loopErrs } from "./loop-rules";
+import { loopErrs, openLoopLets } from "./loop-rules";
 import { matchErrs } from "./match-rules";
 import { nameErrs } from "./name-rules";
 import { typeErrs } from "./type-rules";
@@ -21,8 +21,8 @@ const emptyQuals: Map<string, QualScope> = new Map<string, QualScope>();
  * the module never names. `quals` maps each namespace alias to the types its
  * module exports. The registry stops at its first duplicate, and then the
  * `switch` rules, which read it, do not run. The program it returns has the
- * builtin's payload labels on a module's own `Option` or `Result` (ADR 0257), so
- * every later pass must read that one.
+ * builtin's payload labels on a module's own `Option` or `Result` (ADR 0257), and a
+ * `switch` for a destructuring `let` before a `recur`, so every later pass must read that one.
  */
 export const checkAllWith: <A>(
   stmts: Stmt[],
@@ -42,7 +42,7 @@ export const checkAllWith: <A>(
       ),
     ];
     return length(errors) === 0
-      ? (Ok(labelBuiltins(stmts)) as Result<Stmt[], PErr[]>)
+      ? (Ok(openLoopLets(labelBuiltins(stmts))) as Result<Stmt[], PErr[]>)
       : (Err(errors) as Result<Stmt[], PErr[]>);
   },
 );

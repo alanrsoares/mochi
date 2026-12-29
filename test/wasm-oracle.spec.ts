@@ -335,6 +335,13 @@ let viaLet = let (${names}) = (10, 20, 30) in ${value}`,
     );
   }),
   inline(
+    "a let that takes a value apart before recur",
+    `let swapped = n => loop (a = n, b = 1, acc = []) { a == 0 ? acc : let (b, a) = (a - 1, b) in recur(b, a + 1, [...acc, a * 10 + b]) }
+let typed = n => loop (i = n, acc = "") { i == 0 ? acc : let (a, s) : (number, string) = (i - 1, show(i)) in recur(a, acc ++ s) }
+let result = (swapped(3), typed(3))`,
+    ["result"],
+  ),
+  inline(
     "a name after a List pattern",
     `let count = xs => Array.length(toArray(xs))
 let first = xs => switch xs { | @{h, ..._} as l => h + count(l) | _ as l => count(l) }

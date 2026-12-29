@@ -13,7 +13,8 @@ import type { ShaderCode } from "./shaders";
  * exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
  * `variants` holds every payload it saw, also of a variant it imported, so `==`
  * finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name. `code` is what
- * a shader of another module can use.
+ * a shader of another module can use. `failed` says that the module did not type, so a name
+ * that it does not have is no error.
  */
 export type Published = {
   values: Map<string, Scheme>;
@@ -22,6 +23,7 @@ export type Published = {
   keys: Map<string, string[]>;
   quals: { types: Set<string>; aliases: Map<string, AliasInfo> };
   code: ShaderCode;
+  failed: boolean;
 };
 export type ImportErr = { message: string; start: number; end: number };
 export type Resolved = {
@@ -41,10 +43,13 @@ import {
   _Array_append,
   _Array_contains,
   _Array_flatMap,
+  _Array_some,
   _Map_get,
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_flatMap,
+  _Option_isSome,
   _Option_map,
   _Option_mapOr,
   _Option_match,
@@ -56,6 +61,7 @@ import {
   _tuple,
   concat,
   filter,
+  length,
   map,
   reduce,
 } from "@mochi-lang/compiler/runtime";
@@ -64,6 +70,7 @@ import * as Ast from "../ast/ast";
 import * as Ctors from "../ast/ctors";
 import { exportedCtorKeys, exportedRegistry, tagEntryOf } from "../ast/ctors";
 import { gpuModule } from "../ast/externs";
+import { stmtSpan } from "../ast/ast";
 import { declaredTypeNames } from "../ast/names";
 import { checkAllWith } from "../check/check";
 import * as Compile from "../compile/compile";
@@ -268,6 +275,11 @@ const importName = (
       if ($match$._tag === "None") {
         if ((isType as boolean) === true) {
           return _Set_has(name, local) ? withError(`duplicate type '${name}'`, span, typed) : typed;
+        }
+      }
+      if ($match$._tag === "None") {
+        if (d.failed) {
+          return withValue(name, placeholder, res);
         }
       }
       if ($match$._tag === "None") {
@@ -568,7 +580,12 @@ const typeModule$ = (
             };
             const shaders: { stmts: Stmt[]; errors: Stamped[] } = withShaders(
               code,
-              (path: string) => _Option_map((d: Published) => d.code, _Map_get(path, scope)),
+              (path: string) =>
+                _Option_flatMap(
+                  (d: Published) =>
+                    d.failed ? (None as Option<ShaderCode>) : (Some(d.code) as Option<ShaderCode>),
+                  _Map_get(path, scope),
+                ),
             );
             return {
               errors: concat(missing, shaders.errors),
@@ -584,6 +601,7 @@ const typeModule$ = (
                   keys: exportedCtorKeys(loaded.stmts),
                   quals: typeScope(loaded.stmts, res.mod.quals, res.mod.named),
                   code: code,
+                  failed: false,
                 },
               }) as Option<{
                 loaded: Loaded;
@@ -639,6 +657,136 @@ export const typeModule: _Curry<
     }>;
   }
 > = _curry(4, typeModule$);
+const hasErr = (s: Stmt, errors: Stamped[]): boolean => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SImport": {
+      return false;
+    }
+    case "SImportNs": {
+      return false;
+    }
+    default: {
+      const sp: SpanAt = stmtSpan(s);
+      return _Array_some((e: Stamped) => sp.start <= e.start && e.start < sp.end, errors);
+    }
+  }
+};
+const typedPart = (
+  scope: Map<string, Published>,
+  parsed: Loaded,
+  opts: Opts,
+): Option<{
+  loaded: Loaded;
+  imports: ModuleImports;
+  keys: Map<string, string[]>;
+  program: {
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+    stmts: Stmt[];
+    aliases: Map<string, AliasInfo>;
+    letParams: TypeAt[];
+    variants: Map<string, VariantInfo>;
+  };
+  published: Published;
+}> => {
+  while (true) {
+    {
+      const r: {
+        errors: Stamped[];
+        typed: Option<{
+          loaded: Loaded;
+          imports: ModuleImports;
+          keys: Map<string, string[]>;
+          program: {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          };
+          published: Published;
+        }>;
+      } = typeModule$(scope, parsed, false, opts);
+      {
+        const good: Stmt[] = filter((s: Stmt) => !hasErr(s, r.errors), parsed.stmts);
+        if (_Option_isSome(r.typed) || length(good) === length(parsed.stmts)) {
+          return r.typed;
+        } else {
+          const $recur0 = scope;
+          const $recur1 = { ...parsed, stmts: good };
+          const $recur2 = opts;
+          scope = $recur0;
+          parsed = $recur1;
+          opts = $recur2;
+          continue;
+        }
+      }
+    }
+  }
+};
+const declaredBy$ = (
+  scope: Map<string, Published>,
+  parsed: Loaded,
+  opts: Opts,
+): Option<Published> => {
+  const stmts: Stmt[] = filter((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        return false;
+      }
+      case "SExpr": {
+        return false;
+      }
+      default: {
+        return true;
+      }
+    }
+  }, parsed.stmts);
+  return _Option_map(
+    (m: {
+      published: Published;
+      loaded: Loaded;
+      imports: ModuleImports;
+      keys: Map<string, string[]>;
+      program: {
+        env: Map<string, Scheme>;
+        types: TypeAt[];
+        stmts: Stmt[];
+        aliases: Map<string, AliasInfo>;
+        letParams: TypeAt[];
+        variants: Map<string, VariantInfo>;
+      };
+    }) => ({
+      ...m.published,
+      failed: true,
+      values: reduce(
+        _curry(2, (acc: Map<string, Scheme>, s: Stmt) => {
+          const $match = s;
+          if ($match._tag === "SLet" && $match.exported === true) {
+            const { name } = $match;
+            return _Map_set(name, placeholder, acc);
+          }
+          return acc;
+        }),
+        m.published.values,
+        parsed.stmts,
+      ),
+    }),
+    typedPart(scope, { ...parsed, stmts: stmts }, opts),
+  );
+};
+/**
+ * What a module that did not type still gives its importers: its types and constructors,
+ * and a placeholder for each value. So its importers have no error about those names, and
+ * their own errors show. `None`: the declarations do not type either.
+ */
+export const declaredBy: _Curry<
+  [scope: Map<string, Published>, parsed: Loaded, opts: Opts],
+  Option<Published>
+> = _curry(3, declaredBy$);
 const typeStrict$ = (
   scope: Map<string, Published>,
   loaded: Loaded,
