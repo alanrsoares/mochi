@@ -96,3 +96,42 @@ test("formatter failure leaves existing build files intact", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("fmt removes a byte order mark", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mochi-mark-"));
+  try {
+    const input = join(dir, "mark.mochi");
+    writeFileSync(input, "\uFEFFexport let   a = 1\n");
+    const run = Bun.spawnSync([process.execPath, CLI, "fmt", "--write", input]);
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    expect(readFileSync(input, "utf8")).toBe("export let a = 1\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a reader that closes the pipe early is no error", () => {
+  const run = Bun.spawnSync([
+    "bash",
+    "-c",
+    '"$0" "$1" --help | true; echo "status ${PIPESTATUS[0]}"',
+    process.execPath,
+    CLI,
+  ]);
+  expect(run.stdout.toString()).toBe("status 0\n");
+  expect(run.stderr.toString()).toBe("");
+});
+
+test("an error in a codemod module has its file and position", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mochi-codemod-"));
+  try {
+    const transform = join(dir, "bad.ts");
+    writeFileSync(transform, "let x = = 1\n");
+    writeFileSync(join(dir, "a.mochi"), "let a = 1\n");
+    const run = Bun.spawnSync([process.execPath, CLI, "codemod", transform, join(dir, "a.mochi")]);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr.toString()).toContain("bad.ts:1:9");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

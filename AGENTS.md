@@ -63,7 +63,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/wasm/emit.mochi` | wasm backend, a stack of passes from `lower.mochi` to `binary.mochi` (`docs/compiler.md`): number/bool functions, module variants (generic ones per instance), closed records, tuples, closures, generic functions, arrays and strings → module bytes; `unpattern.mochi`, `collections.mochi` and `eta.mochi` write out surface syntax and type the nodes they make (ADR 0249); `mono.mochi` monomorphization; `lift.mochi` closure conversion; `link.mochi` links a module graph into one module; top-level values are globals; `runtime.mochi` helpers; `arrays.mochi` (arrays, `Set`, `Map`, `Dict`, `List`, `Option`, `Result`, `Task`) and `strings.mochi` helpers in Mochi; `portable-strings.mochi` the string imports as wasm, for a build without a JS host; `host.ts` string, `mochi:host` and extern convention imports (ADR 0163, 0166, 0167, 0168, 0169, 0170, 0172, 0173, 0175, 0176, 0177, 0178, 0179, 0180, 0181, 0182, 0183, 0184, 0185, 0186, 0187, 0188, 0189, 0190, 0191, 0192, 0193, 0194, 0195, 0196, 0197, 0198, 0199, 0200, 0201, 0206, 0207, 0208, 0209, 0210, 0211, 0212, 0213, 0215, 0216, 0217, 0218, 0219, 0238, 0239, 0241; `docs/semantics.md`; `test/wasm-oracle.spec.ts` is the differential oracle) |
 | `packages/compiler/src/glsl/glsl.mochi` | GLSL backend (ADR 0282, `docs/compiler.md`): one function of a graph as a fragment shader; `glsl-expr.mochi` walks the code and runs what it knows at build time, `glsl-state` holds what it made, `glsl-code` prints expressions, `glsl-names` picks names; it reads the vector marks before a pass writes them out |
 | `packages/compiler/src/compile/compile.mochi` · `packages/compiler/src/compile/` | single-file railway and host compile/emit façades |
-| `@mochi-lang/cli` | host CLI — composes compiler + `@mochi-lang/dx` (`fmt`) + `@mochi-lang/codemod` |
+| `@mochi-lang/cli` | the `mochi` command, in Mochi: `cli.mochi` has the commands and composes compiler + `@mochi-lang/dx` (`fmt`) + `@mochi-lang/codemod`; `cli.ts` starts its bundle, so run `bun run seed:bundle` after an edit (ADR 0336) |
 | `@mochi-lang/codemod` · `@mochi-lang/dx` · `@mochi-lang/lsp` · `@mochi-lang/vite-plugin` | codemods; format + IDE queries; LSP adapter; Vite (ADR 0048) |
 
 ## Conventions
@@ -72,7 +72,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   One host union `Diagnostic` (`kind: lex|parse|check|type`); Mochi passes use
   tagged diagnostics. Inference attaches spans to unification errors.
 - **No throws** in ordinary compiler control flow; codegen may emit an invariant failure.
-- **Core is authored only in Mochi.** Change `packages/compiler/src/**/*.mochi` (CLI: `packages/cli/src/driver.mochi`), extend seed-owned
+- **Core is authored only in Mochi.** Change `packages/compiler/src/**/*.mochi` (CLI: `packages/cli/src/*.mochi`), extend seed-owned
   specs or ADR 0105 conformance, then refresh the generated `bootstrap/seed/` with
   `bun run seed:freeze`. Never hand-edit the seed or port changes to a TS twin:
   the hand-authored core is gone (ADR 0131, superseding ADR 0078's dual-write rule).

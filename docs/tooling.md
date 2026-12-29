@@ -14,7 +14,8 @@ WebAssembly ([ADR 0277](adr/0277-vite-imports-a-module-as-wasm.md)). In dev, a p
 
 ## CLI
 
-`bun run mochi` is `bun packages/cli/src/cli.ts`. With no subcommand it compiles one file to JS on
+`bun run mochi` is `bun packages/cli/src/cli.ts`, which starts a bundle of `cli.mochi`. After an edit to
+the CLI, `bun run seed:bundle` makes the bundle again ([ADR 0336](adr/0336-the-cli-is-mochi-in-a-bundle.md)). With no subcommand it compiles one file to JS on
 stdout; the subcommands select another output:
 
 ```bash

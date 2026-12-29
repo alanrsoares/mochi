@@ -1,0 +1,73 @@
+/// The layout of the code that the command prints, from Biome.
+
+import { exists, join } from "./host.mochi"
+
+export type Language = "js" | "ts" | "tsx"
+
+/// Biome as a process: the program, and its arguments before those of one text.
+type Biome = { program: string, args: [string] }
+
+type Run = {
+  status?: number,
+  error?: HostError,
+  stdout: string,
+  stderr: string
+}
+
+extern here : string = meta "dir"
+extern bun : string = global "process" "execPath"
+extern resolveFrom : string -> string -> Result<string, HostError> = try global "Bun" "resolveSync"
+extern which : string -> Option<string> = nullable global "Bun" "which"
+extern temporary : () -> string = "node:os" "tmpdir"
+extern makeFolder : string -> Result<string, HostError> = try "node:fs" "mkdtempSync"
+extern write : string -> string -> Result<(), HostError> = try "node:fs" "writeFileSync"
+extern spawn : string -> [string] -> { input: string, encoding: string, maxBuffer: number } -> Run = "node:child_process" "spawnSync"
+
+let settings = "{\"formatter\":{\"indentStyle\":\"space\",\"indentWidth\":2,\"lineWidth\":88}}"
+
+// A standalone binary finds the package in its embedded `$bunfs` (`~BUN` on Windows), and
+// its own program is not Bun.
+let isEmbedded = path =>
+  Str.contains("$bunfs", path) || Str.contains("~BUN", path)
+
+let find = () => switch resolveFrom("@biomejs/biome/bin/biome", here) {
+  | Ok(path) when !isEmbedded(path) && exists(path) => Some(
+      { program: bun, args: [path] }
+    )
+  | _ => which("biome") |> Option.map(program => { program, args: [] })
+}
+
+let runWith = (biome: Biome, folder, text, language: Language) =>
+  let args = [
+    ...biome.args,
+    "format",
+    "--config-path=${folder}",
+    "--stdin-file-path=emit.${language}",
+    "--line-width=88"
+  ] in
+  let run = spawn(
+    biome.program,
+    args,
+    { input: text, encoding: "utf8", maxBuffer: 67108864 }
+  ) in
+    switch (run.error, run.status) {
+      | (Some(e), _) => Err(e.message)
+      | (None, Some(0)) => Ok(run.stdout)
+      | _ => Err("Biome output formatting failed: ${Str.trim(run.stderr)}")
+    }
+
+/// A function that formats code. The settings of the caller's own project do not change the
+/// result. Without Biome the code stays as it is.
+export let formatter = () =>
+  // Its settings are on the disk, because Biome cannot read a file inside a binary.
+  let ready = find()
+    |> Option.map(biome =>
+      let? folder = makeFolder(join(temporary(), "mochi-biome-")) in
+        write(join(folder, "biome.json"), settings)
+          |> Result.map(_ => (biome, folder))) in
+    (text, language: Language) => switch ready {
+      | _ when Str.trim(text) == "" => Ok(text)
+      | Some(Ok((biome, folder))) => biome->runWith(folder, text, language)
+      | Some(Err(e)) => Err(e.message)
+      | _ => Ok(text)
+    }

@@ -1,0 +1,164 @@
+/// What the command needs from Bun, the disk and the compiler.
+
+// ---- process ----------------------------------------------------------------
+
+extern type Stream
+extern type Process
+extern process : Process = global "process"
+extern stdout : Stream = global "process" "stdout"
+extern writeTo : Stream -> string -> bool = send "write"
+extern setExitCode : Process -> number -> () = set "exitCode"
+
+export extern version : string = "../package.json" "version"
+/// Milliseconds since the start of the process.
+export extern now : () -> number = global "performance" "now"
+/// Runs a function after some milliseconds.
+extern setTimer : (() -> ()) -> number -> Timer = global "setTimeout"
+extern type Timer
+
+export let after = (ms: number, work: () -> ()) => ignore(setTimer(work, ms))
+
+/// Writes text with no line break after it.
+export let print = text => ignore(writeTo(stdout, text))
+
+/// The exit code for the end of the process. The process does not stop here, because a stop can
+/// drop text that a full pipe has not taken yet.
+export let failLater = () => process->setExitCode(1)
+
+// ---- files ------------------------------------------------------------------
+
+extern type Stats
+extern isFolderStat : Stats -> bool = send "isDirectory"
+extern isFifoStat : Stats -> bool = send "isFIFO"
+extern modified : Stats -> number = get "mtimeMs"
+extern size : Stats -> number = get "size"
+extern statOf : string -> { throwIfNoEntry: bool } -> Result<Option<Stats>, HostError> = try nullable "node:fs" "statSync"
+extern read : string -> string -> Result<string, HostError> = try "node:fs" "readFileSync"
+extern write : string -> string -> Result<(), HostError> = try "node:fs" "writeFileSync"
+extern writeBinary : string -> Bytes -> Result<(), HostError> = try "node:fs" "writeFileSync"
+export extern exists : string -> bool = "node:fs" "existsSync"
+export extern dirname : string -> string = "node:path" "dirname"
+export extern join : string -> string -> string = "node:path" "join"
+/// The absolute path.
+export extern resolve : string -> string = "node:path" "resolve"
+
+/// The bytes of a WebAssembly module.
+export extern type Bytes
+
+let stat = path =>
+  statOf(path, { throwIfNoEntry: false }) |> Result.unwrapOr(None)
+
+// An editor on Windows can put a byte order mark (U+FEFF) before the text.
+let withoutMark = text =>
+  Str.codeAt(0, text) == Some(65279)
+    ? Str.slice(1, Str.length(text), text)
+    : text
+
+/// The text of a source file.
+export let readSource = path =>
+  read(path, "utf8")
+    |> Result.map(withoutMark)
+    |> Result.mapErr(e =>
+      let code = Str.split(":", e.message) |> Array.head in
+        "${path}: cannot read file (${code |> Option.unwrapOr(e.message)})")
+
+let cannotWrite = (path, e: HostError) =>
+  "${path}: cannot write the output: ${e.message}"
+
+export let writeText = (path, text) =>
+  write(path, text) |> Result.mapErr(e => cannotWrite(path, e))
+
+export let writeBytes = (path, bytes) =>
+  writeBinary(path, bytes) |> Result.mapErr(e => cannotWrite(path, e))
+
+/// Can the file be read only once? A shell gives `/dev/stdin` the type of the file behind it.
+export let isPipe = path =>
+  Str.startsWith("/dev/", path) || Option.exists(isFifoStat, stat(path))
+
+/// A text that changes with the files. A missing file has one too, so to make it is a change.
+export let stamps = files =>
+  files
+    |> map(file =>
+      stat(file)
+        |> Option.mapOr("missing", s =>
+          "${show(modified(s))}:${show(size(s))}"))
+    |> Str.join(",")
+
+extern type Glob
+extern glob : string -> Glob = new "bun" "Glob"
+extern scan : Glob -> { cwd: string } -> List<string> = send "scanSync"
+
+/// The file itself, or every `.mochi` file under a folder.
+export let modulesUnder = path =>
+  Option.exists(isFolderStat, stat(path))
+    ? glob("**/*.mochi")->scan({ cwd: path })
+      |> toArray
+      |> filter(file => !Str.contains("node_modules/", file))
+      |> map(file => join(path, file))
+      |> Array.sort
+    : [path]
+
+// ---- compiler ---------------------------------------------------------------
+
+export extern type Plugins
+/// An error of the compiler, with its place.
+export extern type Problem
+
+export type Options = {
+  open: bool,
+  runtime: bool,
+  docs: bool,
+  moduleExt: string,
+  strictEntry: bool,
+  plugins?: Plugins
+}
+export type Output = { path: string, js: string }
+
+extern findPlugins : string -> Option<string> = nullable "@mochi-lang/compiler/extensions/manifest" "findPluginsFile"
+extern loadPlugins : string -> Promise<Plugins> = "@mochi-lang/compiler/extensions/manifest" "loadManifest"
+
+export extern compileText : string -> Options -> Result<string, [Problem]> = "@mochi-lang/compiler/compile/sync" "compileSyncWith"
+extern compileTsWith : string -> string -> Options -> Result<string, [Problem]> = "@mochi-lang/compiler/compile/sync" "compileTsSyncWith"
+export extern buildJs : string -> Options -> Result<[Output], [Problem]> = "@mochi-lang/compiler/module" "buildModulesWith"
+extern buildTsWith : string -> string -> Options -> Result<[Output], [Problem]> = "@mochi-lang/compiler/module" "buildModulesTsWith"
+extern dtsWith : string -> string -> Options -> Result<string, Problem> = "@mochi-lang/compiler/module" "emitDtsForFileWith"
+/// Each file of the graph, also when a module has an error.
+export extern graphFiles : string -> [string] = "@mochi-lang/compiler/module" "graphFiles"
+/// The specifier of a file, as another file imports it.
+export extern relSpec : string -> string -> string = "@mochi-lang/compiler/module" "relSpec"
+export extern resolveImport : string -> string -> string = "@mochi-lang/compiler/module" "resolveImport"
+/// Each error at its place in the file that has it.
+export extern report : string -> [Problem] -> string = "@mochi-lang/compiler/module" "reportErrors"
+/// The same, for an entry that the caller has read. A pipe can be read only once.
+export extern reportRead : string -> [Problem] -> string -> string = "@mochi-lang/compiler/module" "reportErrors"
+/// The file of an error, when it is not the entry, and the error itself.
+export extern placeOf : Problem -> { path?: string, start: number, message: string } = "@mochi-lang/compiler/graph" "decodeModulePath"
+
+let runtime = "@mochi-lang/runtime"
+
+export let compileTsText = (src, options) =>
+  compileTsWith(src, runtime, options)
+export let buildTs = (entry, options) => buildTsWith(entry, runtime, options)
+export let buildDts = (entry, options) => dtsWith(entry, runtime, options)
+
+/// The nearest plugin manifest above a file.
+export let manifestOf = file => findPlugins(dirname(resolve(file)))
+
+/// The compile options for a file: the flags, and the plugins of its project.
+export let optionsFor : string -> [string] -> Task<Options, string> = (file, flags) =>
+  let options : Options = {
+    open: Array.contains("--open", flags),
+    runtime: true,
+    docs: !Array.contains("--no-docs", flags),
+    moduleExt: ".js",
+    strictEntry: false
+  } in
+    switch manifestOf(file) {
+      | None => Task.of(options)
+      | Some(manifest) => Task.fromPromise(() => loadPlugins(manifest))
+          |> Task.map(plugins => { ...options, plugins })
+          |> Task.mapErr(e =>
+            Str.contains(manifest, e.message)
+              ? e.message
+              : "${manifest}: ${e.message}")
+    }

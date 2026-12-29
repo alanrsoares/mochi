@@ -14,8 +14,9 @@
     "@biomejs/biome": "^2.5.15",
     "@mochi-lang/codemod": "workspace:*",
     "@mochi-lang/compiler": "workspace:*",
-    "@mochi-lang/dx": "workspace:*",
-    "@onrails/pattern": "^0.3.5",
-    "@onrails/result": "^0.4.2"
+    "@mochi-lang/dx": "workspace:*"
+  },
+  "devDependencies": {
+    "@mochi-lang/bun": "workspace:*"
   }
 }

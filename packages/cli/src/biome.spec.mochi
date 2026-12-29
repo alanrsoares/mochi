@@ -1,0 +1,44 @@
+import { assertEq, ok, test } from "@mochi-lang/test"
+import { formatter } from "./biome.mochi"
+import { join, writeText } from "./host.mochi"
+
+extern temporary : () -> string = "node:os" "tmpdir"
+extern makeFolder : string -> string = "node:fs" "mkdtempSync"
+extern here : () -> string = global "process" "cwd"
+extern goTo : string -> () = global "process" "chdir"
+
+test("the layout keeps the order of imports and the bindings with no use", () =>
+  assertEq(
+    Ok(
+      "import { z } from \"z\";\nimport { a } from \"a\";\nconst unused = () => {\n  return z(a);\n};\n"
+    ),
+    formatter()(
+      "import{z}from\"z\";import{a}from\"a\";const unused=()=>{return z(a)}",
+      "js"
+    )
+  ))
+
+test("code that does not parse is an error", () => switch formatter()("const broken = (", "ts") {
+  | Err(message) => ok(
+      Str.startsWith("Biome output formatting failed", message)
+    )
+  | Ok(_) => ok(false)
+})
+
+test("the settings of the caller's project do not change the layout", () =>
+  let before = here() in
+  let dir = makeFolder(join(temporary(), "mochi-caller-")) in
+    do {
+      ignore(
+        writeText(
+          join(dir, "biome.json"),
+          "{\"javascript\":{\"formatter\":{\"quoteStyle\":\"single\"}}}"
+        )
+      );
+      goTo(dir);
+      let result = formatter()("const a=\"x\"", "js") in
+        do {
+          goTo(before);
+          assertEq(Ok("const a = \"x\";\n"), result)
+        }
+    })

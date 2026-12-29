@@ -1,0 +1,116 @@
+/// `mochi build --emit=wasm`: the module, the modules that it needs without a JavaScript host
+/// (ADR 0224, 0225), and the watch mode.
+
+import { error } from "@mochi-lang/bun/cli"
+import {
+  after,
+  Bytes,
+  graphFiles,
+  now,
+  Options,
+  Problem,
+  report,
+  stamps,
+  writeBytes
+} from "./host.mochi"
+
+/// What a build keeps for the next one (ADR 0233).
+extern type Cache
+extern type Module
+
+type Built = { bytes: Bytes, cache: Cache, fresh: [string] }
+
+extern empty : Cache = "@mochi-lang/compiler/module" "emptyWasmCache"
+extern compile : Cache -> string -> Options -> Result<Built, [Problem]> = "@mochi-lang/compiler/module" "buildWasmCached"
+extern type Class
+// `new "Name"` takes a global with no dot in its name.
+extern moduleClass : Class = global "WebAssembly" "Module"
+extern construct : Class -> [Bytes] -> Module = global "Reflect" "construct"
+extern gapsOf : Module -> [string] = "@mochi-lang/compiler/wasm/portable" "portableGaps"
+extern hostModule : () -> Result<Bytes, [{ message: string }]> = "@mochi-lang/compiler/wasm/portable" "portableHost"
+extern strings : () -> Bytes = "@mochi-lang/compiler/wasm/portable" "portableStrings"
+extern literals : Module -> Module -> Bytes = "@mochi-lang/compiler/wasm/portable" "portableLiterals"
+extern round : number -> number = global "Math" "round"
+
+let moduleOf = bytes => construct(moduleClass, [bytes])
+
+/// The modules that give a `--portable` build its imports: the import, the part of the file
+/// name, and the bytes.
+let companions = (entry, bytes) =>
+  let module = moduleOf(bytes) in
+    switch gapsOf(module) {
+      | [] => hostModule()
+          |> Result.map(host =>
+            [
+              ("wasm:js-string", "strings", strings()),
+              ("'", "literals", literals(module, moduleOf(host))),
+              ("mochi:host", "host", host)
+            ])
+          |> Result.mapErr(errors =>
+            errors |> map(e => "${entry}: ${e.message}") |> Str.join("\n"))
+      | gaps => Err("${entry}: no portable version of: ${Str.join(", ", gaps)}")
+    }
+
+/// An argument as one word of a POSIX shell.
+let shellWord = arg => "'${Str.split("'", arg) |> Str.join("'\\''")}'"
+
+let writeAll = files => switch files {
+  | [] => Ok(())
+  | [(path, bytes), ...rest] => let? _ = writeBytes(path, bytes) in
+      do {
+        error("  ${path}");
+        writeAll(rest)
+      }
+}
+
+/// Writes the files of an entry, and gives the cache for the next build.
+let write = (cache, entry, portable, options) =>
+  let start = now() in
+  let? built = compile(cache, entry, options)
+    |> Result.mapErr(errors => report(entry, errors)) in
+  let? parts = portable ? companions(entry, built.bytes) : Ok([]) in
+  let stem = Str.endsWith(".mochi", entry)
+    ? Str.slice(0, Str.length(entry) - 6, entry)
+    : entry in
+  let fileOf = part => "${stem}.${part}.wasm" in
+  let? _ = writeAll(
+    parts |> map(((_, part, bytes)) => (fileOf(part), bytes))
+  ) in
+  let? _ = writeBytes("${stem}.wasm", built.bytes) in
+  let preloads = parts
+    |> map(((name, part, _)) =>
+      "--preload ${shellWord("${name}=${fileOf(part)}")}") in
+    do {
+      error(
+        "  ${stem}.wasm (modules inferred: ${show(Array.length(built.fresh))}, ${show(round(now() - start))} ms)"
+      );
+      portable
+        ? error(
+          "  wasmtime run ${Str.join(" ", preloads)} --invoke <export> ${shellWord("${stem}.wasm")} <args>"
+        )
+        : ();
+      Ok(built.cache)
+    }
+
+export let build = (entry, portable, options) =>
+  write(empty, entry, portable, options) |> Result.map(_ => ())
+
+/// Builds, then builds again after each change to a file of the graph, until the process stops.
+export let watch = (entry, portable, options) =>
+  let rebuild = cache =>
+    // From before the build, so an edit during the build starts another one.
+    let files = graphFiles(entry) in
+    let before = stamps(files) in
+    let next = switch write(cache, entry, portable, options) {
+      | Ok(kept) => kept
+      | Err(message) => do {
+          error(message);
+          cache
+        }
+    } in
+    // A timer, and not a `Task`: a chain of tasks that never ends keeps each step in memory.
+    let wait = () =>
+      stamps(files) == before ? after(150, wait) : rebuild(next) in
+      // An import that is new since `files` is not in it, so read the graph again.
+      stamps(graphFiles(entry)) == before ? wait() : rebuild(next) in
+    rebuild(empty)

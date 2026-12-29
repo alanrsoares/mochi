@@ -1,0 +1,370 @@
+/// The `mochi` command: the self-hosted compiler, the formatter and the codemods. A command gives
+/// `Ok` when it is done, or the text of its error, and only `main` ends the process with it.
+
+import { args, error } from "@mochi-lang/bun/cli"
+import { formatter } from "./biome.mochi"
+import {
+  buildDts,
+  buildJs,
+  buildTs,
+  compileText,
+  compileTsText,
+  dirname,
+  exists,
+  failLater,
+  graphFiles,
+  isPipe,
+  join,
+  manifestOf,
+  modulesUnder,
+  Options,
+  optionsFor,
+  Output,
+  placeOf,
+  print,
+  Problem,
+  readSource,
+  relSpec,
+  report,
+  reportRead,
+  resolve,
+  resolveImport,
+  version,
+  writeText
+} from "./host.mochi"
+import { init } from "./init.mochi"
+import * as Wasm from "./wasm.mochi"
+
+extern type Transform
+extern type Diagnostic
+type Changes = { changed: [string] }
+
+extern format : string -> Result<string, [Diagnostic]> = "@mochi-lang/dx/format" "format"
+extern formatError : Diagnostic -> string -> string = "@mochi-lang/compiler/errors" "formatError"
+extern loadTransform : string -> Promise<Transform> = "@mochi-lang/codemod" "loadTransform"
+extern expandGlobs : [string] -> [string] = "@mochi-lang/codemod" "expandMochiGlobs"
+extern transformAll : [string] -> Transform -> { write: bool, check: bool, strict: bool } -> Changes = "@mochi-lang/codemod" "transformProject"
+extern transformErrors : Changes -> string = "@mochi-lang/codemod" "projectErrors"
+
+let usage = Str.join(
+  "\n",
+  [
+    "usage: mochi [--open] [--no-docs] <file.mochi>",
+    "       mochi init <folder>",
+    "       mochi check [--open] [file.mochi|dir …]",
+    "       mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>",
+    "       mochi build --emit=wasm [--watch] [--portable] <entry.mochi>",
+    "       mochi ts [--open] [--no-docs] <file.mochi>",
+    "       mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>",
+    "       mochi fmt [--write] <file.mochi>",
+    "       mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>",
+    "       mochi --version | --help"
+  ]
+)
+
+// ---- arguments --------------------------------------------------------------
+
+let isFlag = arg => Str.startsWith("-", arg)
+let has = (flag, args) => Array.contains(flag, args)
+let writes = args => has("--write", args) || has("-w", args)
+let firstPath = args => args |> Array.find(arg => !isFlag(arg))
+
+let needed = (path, how) => switch path {
+  | Some(found) when found != "" => Ok(found)
+  | _ => Err("usage: ${how}\n${usage}")
+}
+
+let failWhen = (wrong, message) => wrong ? Err(message) : Ok(())
+
+// ---- output -----------------------------------------------------------------
+
+/// Is this TypeScript output TSX? Type imports can stand above its pragma.
+let hasJsx = code => Str.split("\n", code) |> Array.contains("/** @jsx h */")
+
+let without = (suffix, path) =>
+  Str.slice(0, Str.length(path) - Str.length(suffix), path)
+
+/// The output of a file alone, typed with the modules that it imports.
+let outputOf = (file, src, build: () -> Result<[Output], [Problem]>, single) =>
+  // A pipe has no folder, so it cannot have imports.
+  (isPipe(file)
+    ? single()
+    : build()
+      |> Result.map(outputs =>
+        outputs
+          |> Array.find(o => resolve(o.path) == resolve(file))
+          |> Option.mapOr("", o => o.js)))
+    |> Result.mapErr(errors => reportRead(file, errors, src))
+
+let writeAll = files => switch files {
+  | [] => Ok(())
+  | [(path, text), ...rest] => let? _ = writeText(path, text) in
+      do {
+        error("  ${path}");
+        writeAll(rest)
+      }
+}
+
+/// `f` for each item, up to the first error.
+let each = (f, items) =>
+  items
+    |> Array.reduce(
+      (done, item) =>
+        let? made = done in f(item) |> Result.map(one => [...made, one]),
+      Ok([])
+    )
+
+// ---- commands ---------------------------------------------------------------
+
+let compile = (file, flags) =>
+  let! src = Task.fromResult(readSource(file)) in
+  let! options = optionsFor(file, flags) in
+    Task.fromResult(
+      outputOf(file, src, () =>
+        buildJs(file, options), () => compileText(src, options))
+        |> Result.flatMap(js => formatter()(js, "js"))
+        |> Result.map(print)
+    )
+
+let typescript = rest =>
+  let! file = needed(
+    firstPath(rest),
+    "mochi ts [--open] [--no-docs] <file.mochi>"
+  )
+    |> Task.fromResult in
+  let! src = Task.fromResult(readSource(file)) in
+  let! options = optionsFor(file, rest) in
+    Task.fromResult(
+      outputOf(file, src, () =>
+        buildTs(file, options), () => compileTsText(src, options))
+        |> Result.flatMap(ts => formatter()(ts, hasJsx(ts) ? "tsx" : "ts"))
+        |> Result.map(print)
+    )
+
+let fmt = rest =>
+  let write = Array.head(rest) |> Option.exists(arg => writes([arg])) in
+  let? path = needed(
+    Array.get(write ? 1 : 0, rest),
+    "mochi fmt [--write] <file.mochi>"
+  ) in
+  let? src = readSource(path) in
+  let? text = format(src)
+    |> Result.mapErr(errors =>
+      errors |> map(e => formatError(e, src)) |> Str.join("\n\n")) in
+    write ? writeText(path, text) : Ok(print(text))
+
+let dts = rest =>
+  let! path = needed(
+    firstPath(rest),
+    "mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>"
+  )
+    |> Task.fromResult in
+  let layout = formatter() in
+  // Type imports name `.mochi` siblings, so the output and the sidecars are the same text.
+  let emit = file =>
+    let! options = optionsFor(file, rest) in
+      buildDts(file, options)
+        |> Result.mapErr(e => report(file, [e]))
+        |> Result.flatMap(text => layout(text, "ts"))
+        |> Task.fromResult in
+    writes(rest)
+      ? let! made = modulesUnder(path)
+        |> filter(file => file == path || !Str.endsWith(".spec.mochi", file))
+        |> Task.traverse(file =>
+          // The sidecar that TypeScript looks for beside `X.mochi` (ADR 0108).
+          emit(file)
+            |> Task.map(text =>
+              ("${without(".mochi", file)}.d.mochi.ts", text))) in
+        Task.fromResult(writeAll(made))
+      : emit(path) |> Task.map(print)
+
+type Checked = { done: Set<string>, reports: Map<string, string> }
+
+let checkFile = (seen: Checked, file, options) => switch buildJs(file, options) {
+  | Err(errors) => {
+      ...seen,
+      reports: errors
+        |> Array.reduce(
+          (reports, e) =>
+            let place = placeOf(e) in
+            let path = resolve(place.path |> Option.unwrapOr(file)) in
+              Map.set(
+                "${path}:${show(place.start)}:${place.message}",
+                report(file, [e]),
+                reports
+              ),
+          seen.reports
+        )
+    }
+  // Under another manifest, the module can have other errors.
+  | Ok(outputs) => {
+      ...seen,
+      done: outputs
+        |> filter(o => manifestOf(o.path) == manifestOf(file))
+        |> Array.reduce((done, o) => Set.add(resolve(o.path), done), seen.done)
+    }
+}
+
+let checkAll = (files, seen: Checked, flags) => switch files {
+  | [] => Task.of(seen)
+  | [file, ...rest] => Set.has(resolve(file), seen.done)
+      ? checkAll(rest, seen, flags)
+      : let! options = optionsFor(file, flags) in
+        checkAll(rest, checkFile(seen, file, options), flags)
+}
+
+let checkPaths = paths =>
+  let? _ = switch Array.find(isFlag, paths) {
+    | Some(flag) => Err("mochi check has no option '${flag}'\n${usage}")
+    | None => Ok(())
+  } in
+  let? _ = paths |> filter(path => !exists(path)) |> each(readSource) in
+    switch Array.find(isPipe, paths) {
+      | Some(pipe) => Err(
+          "${pipe}: mochi check reads files and folders, not a pipe"
+        )
+      | None => Ok(Array.length(paths) == 0 ? ["."] : paths)
+    }
+
+let check = rest =>
+  let! paths = checkPaths(rest |> filter(arg => arg != "--open"))
+    |> Task.fromResult in
+  // The widest graphs come first, so a module that one of them has needs no check of its own.
+  let files = paths
+    |> Array.flatMap(modulesUnder)
+    |> Array.sortBy(file => 0 - Array.length(graphFiles(file))) in
+  let! seen = checkAll(
+    files,
+    { done: Set.fromArray([]), reports: #{} },
+    rest
+  ) in
+    Task.fromResult(
+      failWhen(
+        Map.size(seen.reports) > 0,
+        Str.join("\n", Map.values(seen.reports))
+      )
+    )
+
+let gpuImport = "\"@mochi-lang/compiler/gpu\";"
+
+/// The files of a build. The compiler's own `mochi:gpu` goes beside the entry, so the output
+/// does not need the compiler's package (ADR 0283).
+let buildFiles = (entry, outputs: [Output], emitTs) =>
+  let gpuSource = resolveImport(entry, "mochi:gpu") in
+  let gpuCopy = join(dirname(resolve(entry)), "mochi-gpu.mochi") in
+  let layout = formatter() in
+  let importsCopy = (path, line) =>
+    Str.startsWith("import ", line) && Str.endsWith(gpuImport, line)
+      ? "${without(gpuImport, line)}\"${relSpec(path, gpuCopy)}${emitTs ? "" : ".js"}\";"
+      : line in
+    outputs
+      |> each(o =>
+        let js = Str.split("\n", o.js)
+          |> map(line => importsCopy(o.path, line))
+          |> Str.join("\n") in
+        let path = o.path == gpuSource ? gpuCopy : o.path in
+        let jsx = hasJsx(js) in
+        let ext = jsx ? ".tsx" : emitTs ? ".ts" : ".js" in
+        let out = Str.endsWith(".mochi", path)
+          ? "${without(".mochi", path)}${ext}"
+          : path in
+          layout(js, jsx ? "tsx" : emitTs ? "ts" : "js")
+            |> Result.map(code => (out, code)))
+
+let build = rest =>
+  let! entry = needed(
+    firstPath(rest),
+    "mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>"
+  )
+    |> Task.fromResult in
+  let! options = optionsFor(entry, rest) in
+  let watch = has("--watch", rest) in
+  let portable = has("--portable", rest) in
+  let emitTs = has("--emit=ts", rest) in
+    has("--emit=wasm", rest)
+      ? watch
+        ? Task.of(Wasm.watch(entry, portable, options))
+        : Task.fromResult(Wasm.build(entry, portable, options))
+      : (let? _ = failWhen(
+        watch || portable,
+        "--watch and --portable need --emit=wasm"
+      ) in
+      let? outputs = (emitTs
+        ? buildTs(entry, options)
+        : buildJs(entry, options))
+        |> Result.mapErr(errors => report(entry, errors)) in
+      let? files = buildFiles(entry, outputs, emitTs) in writeAll(files))
+        |> Task.fromResult
+
+let codemod = rest =>
+  let write = writes(rest) in
+  let check = has("--check", rest) in
+    switch rest |> filter(arg => !isFlag(arg)) {
+      | [file, glob, ...globs] => let! transform = Task.fromPromise(() =>
+          loadTransform(file))
+          |> Task.mapErr(e => e.message) in
+        let done = transformAll(
+          expandGlobs([glob, ...globs]),
+          transform,
+          { write, check, strict: has("--strict", rest) }
+        ) in
+        let errors = transformErrors(done) in
+        let list = Str.join("\n", done.changed |> map(path => "  ${path}")) in
+          Task.fromResult(
+            let? _ = failWhen(errors != "", errors) in
+            let? _ = failWhen(
+              check && list != "",
+              "codemod would change:\n${list}"
+            ) in
+              Ok(list == "" ? () : error(list))
+          )
+      | _ => Task.fail(
+          "usage: mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>\n${usage}"
+        )
+    }
+
+let start = rest =>
+  let? folder = needed(Array.head(rest), "mochi init <folder>") in
+  let? files = init(folder, version) in
+    Ok(
+      print(
+        "made ${Str.join(", ", files)}\n\n  cd ${folder}\n  bun install\n  bun start\n"
+      )
+    )
+
+let isWord = text =>
+  Str.chars(Str.toLower(text))
+    |> Array.every(c =>
+      Str.contains(c, "abcdefghijklmnopqrstuvwxyz0123456789_-"))
+
+let compileFirst = args => switch firstPath(args) {
+  | None => Task.fail(usage)
+  // A bare word that is no file is a wrong command, not a missing source.
+  | Some(file) when isWord(file) && !exists(file) => Task.fail(
+      "unknown command '${file}'\n${usage}"
+    )
+  | Some(file) => compile(file, args)
+}
+
+let run = args =>
+  let rest = Array.tail(args) in
+    switch Array.head(args) |> Option.unwrapOr("") {
+      | "--version" | "-V" => Task.of(print("mochi ${version}\n"))
+      | "--help" | "-h" => Task.of(print("${usage}\n"))
+      | "codemod" => codemod(rest)
+      | "fmt" => Task.fromResult(fmt(rest))
+      | "dts" => dts(rest)
+      | "ts" => typescript(rest)
+      | "check" => check(rest)
+      | "init" => Task.fromResult(start(rest))
+      | "build" => build(rest)
+      | _ => compileFirst(args)
+    }
+
+let _ = run(args())
+  |> Task.recover(message => {
+    error(message);
+    failLater();
+    Task.of(())
+  })
+  |> Task.run

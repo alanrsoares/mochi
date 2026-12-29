@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { BunPlugin } from "bun";
 import { REPO_ROOT } from "./lib";
+import { buildCliBundle } from "./lib/cli-bundle";
 
 type BinarySpec = {
   readonly name: string;
@@ -97,6 +98,7 @@ const main = async (): Promise<void> => {
     process.exit(1);
   }
 
+  await buildCliBundle();
   for (const bin of selected) {
     const outfile = join(outDir, `${bin.name}${ext}`);
     const result = await Bun.build({

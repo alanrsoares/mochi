@@ -1,0 +1,54 @@
+import { assertEq, test } from "@mochi-lang/test"
+import { join, readSource, writeText } from "./host.mochi"
+import { init, packageName } from "./init.mochi"
+
+extern temporary : () -> string = "node:os" "tmpdir"
+extern makeFolder : string -> string = "node:fs" "mkdtempSync"
+extern list : string -> [string] = "node:fs" "readdirSync"
+extern makeGit : string -> () = "node:fs" "mkdirSync"
+extern format : string -> Result<string, [{ message: string }]> = "@mochi-lang/dx/format" "format"
+
+let folder = () => makeFolder(join(temporary(), "mochi-init-"))
+
+// `scripts/smoke-npm.ts` installs the project and runs it.
+test("the project has a name for npm and the version of the command", () => {
+  assertEq(
+    ["my-game", "app", "a-b"],
+    ["My Game!", "!?", "-a--b-"] |> map(packageName)
+  );
+  let dir = join(folder(), "My Game!") in
+    do {
+      init(dir, "1.2.3");
+      let text = readSource(join(dir, "package.json")) |> Result.unwrapOr("") in
+        assertEq(
+          [true, true],
+          ["\"name\": \"my-game\"", "\"@mochi-lang/bun\": \"^1.2.3\""]
+            |> map(part => Str.contains(part, text))
+        )
+    }
+})
+
+test("the Mochi files have the layout of `mochi fmt`", () =>
+  let dir = folder() in
+  let files = init(dir, "1.0.0")
+    |> Result.unwrapOr([])
+    |> filter(file => Str.endsWith(".mochi", file)) in
+  let texts = files |> map(file => readSource(join(dir, file))) in
+    do {
+      assertEq(["greeting.mochi", "greeting.spec.mochi", "main.mochi"], files);
+      assertEq(
+        texts |> map(text => Result.unwrapOr("", text)),
+        texts
+          |> map(text =>
+            format(Result.unwrapOr("", text)) |> Result.unwrapOr("an error"))
+      )
+    })
+
+test("a folder with a file stays as it is", () =>
+  let dir = folder() in
+    do {
+      makeGit(join(dir, ".git"));
+      ignore(writeText(join(dir, "main.mochi"), "mine"));
+      assertEq(Err("${dir} is not empty"), init(dir, "1.0.0"));
+      assertEq([".git", "main.mochi"], Array.sort(list(dir)))
+    })
