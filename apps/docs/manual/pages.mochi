@@ -98,6 +98,11 @@ export let groups : [Group] = [
         summary: "Give a type to a package, a browser object or your own file, and call it."
       },
       {
+        slug: "programs",
+        title: "Command line programs",
+        summary: "Read arguments and standard input, and set the exit status."
+      },
+      {
         slug: "typescript",
         title: "Use Mochi from TypeScript",
         summary: "Import a Mochi module into a TypeScript project, with its types."
@@ -128,6 +133,11 @@ export let groups : [Group] = [
         summary: "Compile, build and format from the terminal."
       },
       {
+        slug: "tests",
+        title: "Tests",
+        summary: "Test a function with values, with many random inputs, and without its services."
+      },
+      {
         slug: "editor",
         title: "Editor",
         summary: "Errors, types and completion in VS Code."
@@ -147,6 +157,11 @@ export let groups : [Group] = [
   {
     title: "Reference",
     pages: [
+      {
+        slug: "mistakes",
+        title: "Mistakes and limits",
+        summary: "Common errors with their fixes, results that surprise, and what Mochi does not have."
+      },
       {
         slug: "cheatsheet",
         title: "Cheatsheet",
