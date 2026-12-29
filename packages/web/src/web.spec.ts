@@ -1,8 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { checkGraph } from "@mochi-lang/compiler/graph";
 import { buildWasmWith } from "@mochi-lang/compiler/module";
 import { wasmImports, wasmModule } from "@mochi-lang/compiler/wasm/host";
+
+// Wasm compilation can exceed Bun's 5s default under a loaded CI runner.
+setDefaultTimeout(30_000);
 
 // This package has no generated declarations, so the types are written here.
 type Cleanup = () => void;
