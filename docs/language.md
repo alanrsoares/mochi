@@ -262,6 +262,15 @@ let greeting = "hi"                          // string
 extern setTone : Tone -> () = "./ui.js" "setTone"
 ```
 
+A synonym can also name a type with arguments, or a type of another module: `type Outcome =
+Result<number, string>`, `type Maybe<a> = Option<a>`, `type Shape = Shapes.Shape`. A name alone, as in
+`type X = Only`, declares a constructor.
+
+A type name that starts with a lower-case letter is a primitive, a parameter that the declaration
+names, or a type variable. A type variable has one letter. Any other name is an error, so
+`{ ok: boolean }` gives `unknown type 'boolean': did you mean 'bool'?`
+([ADR 0337](adr/0337-a-type-variable-has-one-letter.md)).
+
 Union binds tighter than `->`, so `"a" | "b" -> T` is `("a" | "b") -> T`, and
 `a -> b | c` is `a -> (b | c)`. Parenthesize an arrow that is a union member:
 `(T -> T) | T`. A general `string` does not unify with a literal union. A `type` can start

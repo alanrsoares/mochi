@@ -13,7 +13,7 @@ let slowFrame = 24
 
 /// Makes a canvas ready for quads and gives its WebGL 2 to `build`, which compiles the shaders.
 /// The error says why the GPU cannot draw.
-export let openStage : CanvasElement -> (Gl -> Result<stage, string>) -> Result<stage, string> = (canvas, build) => switch Webgl.webgl2(canvas) {
+export let openStage : CanvasElement -> (Gl -> Result<s, string>) -> Result<s, string> = (canvas, build) => switch Webgl.webgl2(canvas) {
   | None => Err("no WebGL 2")
   | Some(gl) => do {
       // A phone can take the GPU away from a page that is in the background.

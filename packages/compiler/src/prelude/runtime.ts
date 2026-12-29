@@ -1179,6 +1179,7 @@ export const _Map_fromEntries: <A, B>(a: [A, B][]) => Map<A, B> = (es: any) => {
 export const _Map_size: <A, B>(a: Map<A, B>) => number = (m: any) => m.size;
 export const _Map_keys: <A, B>(a: Map<A, B>) => A[] = (m: any) => [...m.keys()];
 export const _Map_values: <A, B>(a: Map<A, B>) => B[] = (m: any) => [...m.values()];
+export const _Map_entries: <A, B>(a: Map<A, B>) => [A, B][] = (m: any) => [...m.entries()];
 export const _Map_get: {
   <A, B>(a: A): (b: Map<A, B>) => Option<B>;
   <A, B>(a: A, b: Map<A, B>): Option<B>;

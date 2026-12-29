@@ -1,0 +1,81 @@
+// The names that a program writes for types (ADR 0337).
+
+import { assertEq, test, testEach } from "@mochi-lang/test"
+import {
+  errorOf,
+  errorsOf,
+  errorSpan,
+  formatted,
+  has,
+  ts
+} from "./support.mochi"
+
+type Outcome = Result<number, string>
+type Maybe<a> = Option<a>
+type Input = Option<number> | string
+
+testEach("a long lower-case name is an error: %s", [
+  ("let v : strng = 5", "'strng': did you mean 'string'?"),
+  ("type V = { ok: boolean }", "'boolean': did you mean 'bool'?"),
+  ("type V = | N(number) | B(boolean)", "'boolean': did you mean 'bool'?"),
+  ("let f = (s: str) => s", "'str': did you mean 'string'?"),
+  ("let f = x => let g : flaot = x in g", "'flaot': did you mean 'float'?"),
+  (
+    "type Shape = A | B\nlet f = (s: shape) => s",
+    "'shape': did you mean 'Shape'?"
+  ),
+  ("type R<item> = { x: itme }", "'itme': did you mean 'item'?"),
+  ("extern f<obj> : ojb -> obj = \"m\" \"f\"", "'ojb': did you mean 'obj'?"),
+  (
+    "let f : a -> any = x => x",
+    "'any': a type variable has one letter, or the declaration names it"
+  )
+], ((source, message)) =>
+  assertEq(["check: unknown type ${message}"], errorsOf(source)))
+
+test("the error is at the name", () =>
+  assertEq(Some((15, 22)), errorSpan("type V = { ok: boolean }")))
+
+test("one letter is a variable, and a declared name can be longer", () => {
+  assertEq("", errorOf("export let f : a -> a = x => x"));
+  assertEq(
+    "",
+    errorOf(
+      "type R<item> = { x: item }\nextern f<obj> : obj -> obj = \"m\" \"f\""
+    )
+  )
+})
+
+test("an alias can name a generic type", () => {
+  let half = n => n > 1 ? Ok(n / 2) : Err("too small") in
+  let of : number -> Outcome = half in
+    assertEq([Ok(2), Err("too small")], [of(4), of(1)]);
+  let first : Maybe<number> = Some(1) in assertEq(1, Option.unwrapOr(0, first));
+  let size = (input: Input) => switch input {
+    | Some(n) => n
+    | None => 0
+    | _ => 9
+  } in
+    assertEq([3, 0, 9], [size(Some(3)), size(None), size("text")])
+})
+
+test("an alias of a generic type stays an alias in the output", () => {
+  has(
+    "type Outcome = Result<number, string>;",
+    ts("export type Outcome = Result<number, string>")
+  );
+  assertEq(
+    "type Maybe<a> = Option<a>\n",
+    formatted("type Maybe<a> = Option<a>")
+  )
+})
+
+test("a name without arguments still declares a constructor", () =>
+  assertEq("", errorOf("type X = Only\nlet x : X = Only")))
+
+test("Map.entries gives the pairs in the order of the keys", () =>
+  let stock = #{ "a": 1, "b": 2 } |> Map.set("a", 3) in
+    do {
+      assertEq([("a", 3), ("b", 2)], Map.entries(stock));
+      assertEq(stock, Map.fromEntries(Map.entries(stock)))
+    })

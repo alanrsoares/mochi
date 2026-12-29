@@ -235,6 +235,7 @@ export const preludeNamespaces: Record<string, Record<string, Type>> = {
     size: tArrow(mapT(a, b), tNumber), // Map k v -> number
     keys: tArrow(mapT(a, b), arr(a)), // Map k v -> [k]
     values: tArrow(mapT(a, b), arr(b)), // Map k v -> [v]
+    entries: tArrow(mapT(a, b), arr(pair(a, b))), // Map k v -> [(k, v)]
     get: tArrow(a, tArrow(mapT(a, b), opt(b))), // k -> Map k v -> Option v
     fromEntries: tArrow(arr(pair(a, b)), mapT(a, b)), // [(k, v)] -> Map k v, same result as folding `set`
     empty: mapT(a, b), // Map k v — same runtime as `#{}`
@@ -392,6 +393,7 @@ export const namespaceRuntime: Record<string, Record<string, string>> = {
     size: "_Map_size",
     keys: "_Map_keys",
     values: "_Map_values",
+    entries: "_Map_entries",
     get: "_Map_get",
     fromEntries: "_Map_fromEntries",
   },

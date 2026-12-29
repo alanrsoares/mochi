@@ -107,6 +107,15 @@ type Labelled<A> = { label: string, value: A }
 let count : Labelled<number> = { label: "Items", value: 3 }
 ```
 
+A name can also stand for a type with its arguments:
+
+```mochi
+type Outcome = Result<number, string>
+
+let half = (n: number) => n > 1 ? Ok(n / 2) : Err("too small")
+let a : Outcome = half(4) // => Ok(2)
+```
+
 ## A fixed set of strings
 
 A type can list the strings that it allows, as in TypeScript:

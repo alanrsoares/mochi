@@ -79,8 +79,6 @@ test("a transparent alias prints its target", () =>
 testEach("an alias that starts with a name or a `{` keeps its parentheses", [
   "(A)",
   "(A -> A)",
-  "(Option<number>)",
-  "(M.T)",
   "(A | string)",
   "(A | string -> A)",
   "({ a: A } | string)",
@@ -92,6 +90,10 @@ testEach("the parentheses go around the whole alias", [
   ("(A | string) | number", "(A | string | number)"),
   ("((A))", "(A)"),
   ("({ a: A })", "{ a: A }"),
+  ("(Option<number>)", "Option<number>"),
+  ("(M.T)", "M.T"),
+  ("(Option<number> | string)", "Option<number> | string"),
+  ("(M.T<A> -> A)", "M.T<A> -> A"),
   ("(() -> A)", "() -> A"),
   ("(())", "()")
 ], ((te, want)) => assertEq("type R = ${want}\n", fmt("type R = ${te}")))

@@ -590,6 +590,14 @@ let out = ${value}`,
     ),
   ),
   inline(
+    "Map.entries, and an alias of a generic type (ADR 0337)",
+    `type Entry<a> = Option<(string, a)>
+let stock = #{ "a": 1, "b": 2, "c": 3 } |> Map.delete("b") |> Map.set("a", 4)
+let first : Entry<number> = Array.head(Map.entries(stock))
+let grown = Map.entries(stock) |> Array.append(("d", 5))
+let out = (first, grown, Map.entries(stock), Map.fromEntries(grown) |> Map.size)`,
+  ),
+  inline(
     "a written type goes before the widest part (ADR 0331)",
     `type O = { a?: number, b: number }
 type D = { a?: number, c?: number, b: number }
