@@ -88,12 +88,37 @@ testEach("a boolean variant", [
   }
 ], row =>
   assertEq(
+    row.isOk,
     Result.isOk(
       typecheck(
         "extern tw : a = \"@styled-cva/react\" \"default\"\nlet Box = tw.div(\"base\", { variants: { ${row.variants} } })\nlet el = Box({ ${row.prop} })\n"
       )
-    ),
-    row.isOk
+    )
+  ))
+
+test("a local `concat` is not the short form", () =>
+  ok(
+    Result.isOk(
+      typecheck(
+        "extern tw : a = \"@styled-cva/react\" \"default\"\nlet concat = (a, b) => { rose: \"a\" }\nlet Box = tw.div(\"base\", { variants: { $tone: concat(1, 2) } })\nlet el = Box({ $tone: \"rose\" })\n"
+      )
+    )
+  ))
+
+testEach("a tw component needs its props argument", [
+  {
+    name: "with variants",
+    config: ", { variants: { $tone: { rose: \"a\" } } }"
+  },
+  { name: "without variants", config: "" }
+], row =>
+  assertEq(
+    false,
+    Result.isOk(
+      typecheck(
+        "extern tw : a = \"@styled-cva/react\" \"default\"\nlet Box = tw.div(\"base\"${row.config})\nlet el = Box()\n"
+      )
+    )
   ))
 
 test("tw rejects an unknown intrinsic tag", () => switch typecheck("extern tw : a = \"@styled-cva/react\" \"default\"\nlet Bad = tw.divv(\"base\")\n") {

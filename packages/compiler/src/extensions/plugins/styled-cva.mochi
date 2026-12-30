@@ -52,12 +52,13 @@ let inferArgs = (args, st, inferExpr) => switch args {
 }
 
 // styled-cva takes a boolean for the keys `true` and `false`. A string in place
-// of the keys is short for `{ true: "…", false: "" }`.
+// of the keys is short for `{ true: "…", false: "" }`. Only `++` makes an "op"
+// call (ADR 0161): a written `concat(…)` can be a local function.
 let isBoolKey = key => key == "true" || key == "false"
 let isBoolVariant = variant => switch variant.value {
   | Ast.EStr(_, _) => true
   | Ast.EInterp(_, _) => true
-  | Ast.ECall(Ast.ERef("concat", _), _, _, _) => true
+  | Ast.ECall(Ast.ERef("concat", _), _, Some("op"), _) => true
   | _ => Array.some(isBoolKey, keysOf(variant))
 }
 let namedKeysOf = variant => keysOf(variant) |> filter(key => !isBoolKey(key))

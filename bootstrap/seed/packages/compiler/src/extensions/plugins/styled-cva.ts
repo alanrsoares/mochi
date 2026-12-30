@@ -120,7 +120,13 @@ const isBoolVariant: <A>(variant: { value: Expr } & A) => boolean = <A>(
   if ($match._tag === "EInterp") {
     return true;
   }
-  if ($match._tag === "ECall" && $match.fn._tag === "ERef" && $match.fn.name === "concat") {
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "concat" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
     return true;
   }
   return _Array_some(isBoolKey, keysOf(variant));
