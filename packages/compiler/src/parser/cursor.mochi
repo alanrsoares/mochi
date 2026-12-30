@@ -152,8 +152,8 @@ export let expectId = (toks, pos) =>
     }
 
 /// The word a keyword token was written as, or `None` if `t` is not a keyword.
-/// Mirrors `lexer.ts`'s `keywordText` (ADR 0077). `TBool` stays out: it carries
-/// a value rather than a spelling, so `true`/`false` are not labels.
+/// Mirrors `lexer.ts`'s `keywordText` (ADR 0077). `true` and `false` are here
+/// too: a styled-cva variant has them as keys.
 export let keywordText = t => switch t {
   | TLet => Some("let")
   | TType => Some("type")
@@ -164,6 +164,7 @@ export let keywordText = t => switch t {
   | TDo => Some("do")
   | TImport => Some("import")
   | TExport => Some("export")
+  | TBool(value) => Some(value ? "true" : "false")
   | _ => None
 }
 

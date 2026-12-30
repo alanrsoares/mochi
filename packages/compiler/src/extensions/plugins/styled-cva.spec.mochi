@@ -26,6 +26,76 @@ test("tw variants constrain component props", () => switch typecheck("extern tw 
   | Ok(_) => false |> ok
 })
 
+test("a tw variant prop may be left out", () => switch typecheck("extern tw : a = \"@styled-cva/react\" \"default\"\nlet Badge = tw.div(\"base\", { variants: { $tone: { rose: \"a\", amber: \"b\" } }, defaultVariants: { $tone: \"rose\" } })\nlet good = Badge({})\n") {
+  | Err(_) => false |> ok
+  | Ok(_) => true |> ok
+})
+
+testEach("a boolean variant", [
+  {
+    name: "true and false take a bool",
+    variants: "$on: { true: \"a\", false: \"b\" }",
+    prop: "$on: 1 == 1",
+    isOk: true
+  },
+  {
+    name: "true alone takes a bool",
+    variants: "$on: { true: \"a\" }",
+    prop: "$on: false",
+    isOk: true
+  },
+  {
+    name: "a string is short for true",
+    variants: "$on: \"a\"",
+    prop: "$on: true",
+    isOk: true
+  },
+  {
+    name: "a joined string is short for true",
+    variants: "$on: \"a\" ++ \" b\"",
+    prop: "$on: true",
+    isOk: true
+  },
+  {
+    name: "a bool variant takes no string",
+    variants: "$on: { true: \"a\" }",
+    prop: "$on: \"true\"",
+    isOk: false
+  },
+  {
+    name: "the short form takes no string",
+    variants: "$on: \"a\"",
+    prop: "$on: \"a\"",
+    isOk: false
+  },
+  {
+    name: "a mixed variant takes a bool",
+    variants: "$on: { true: \"a\", mixed: \"b\" }",
+    prop: "$on: true",
+    isOk: true
+  },
+  {
+    name: "a mixed variant takes its name",
+    variants: "$on: { true: \"a\", mixed: \"b\" }",
+    prop: "$on: \"mixed\"",
+    isOk: true
+  },
+  {
+    name: "a mixed variant takes no other name",
+    variants: "$on: { true: \"a\", mixed: \"b\" }",
+    prop: "$on: \"other\"",
+    isOk: false
+  }
+], row =>
+  assertEq(
+    Result.isOk(
+      typecheck(
+        "extern tw : a = \"@styled-cva/react\" \"default\"\nlet Box = tw.div(\"base\", { variants: { ${row.variants} } })\nlet el = Box({ ${row.prop} })\n"
+      )
+    ),
+    row.isOk
+  ))
+
 test("tw rejects an unknown intrinsic tag", () => switch typecheck("extern tw : a = \"@styled-cva/react\" \"default\"\nlet Bad = tw.divv(\"base\")\n") {
   | Err(e) => Str.contains("unknown HTML element 'divv'", e.message) |> ok
   | Ok(_) => false |> ok
@@ -57,6 +127,16 @@ testEach("declarations list the variants a tw call spells out", [
     name: "literal keys",
     rhs: "tw.div(\"a\", { variants: { $tone: { rose: \"r\", sky: \"s\" } } })",
     want: props("$tone?: \"rose\" | \"sky\"; ")
+  },
+  {
+    name: "boolean keys",
+    rhs: "tw.div(\"a\", { variants: { $on: { true: \"r\", false: \"s\" } } })",
+    want: props("$on?: boolean; ")
+  },
+  {
+    name: "the boolean short form",
+    rhs: "tw.div(\"a\", { variants: { $on: \"r\" } })",
+    want: props("$on?: boolean; ")
   },
   {
     name: "spread keys are open",

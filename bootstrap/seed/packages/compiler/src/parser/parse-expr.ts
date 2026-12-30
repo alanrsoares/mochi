@@ -735,6 +735,9 @@ const startsRecord = (toks: LocTok[], pos: number): boolean => {
     case "TEof": {
       return true;
     }
+    case "TBool": {
+      return tokAt(toks, pos + 1).tok._tag === "TColon";
+    }
     default: {
       return (
         _Result_isOk(expectLabel(toks, pos)) &&

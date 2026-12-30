@@ -314,6 +314,8 @@ let startsRecord = (toks, pos) => switch tokAt(toks, pos).tok {
   | TSpread => true
   | TRbrace => true
   | TEof => true
+  // `{ true }` is a block, because `true` alone is a value.
+  | TBool(_) => tokAt(toks, pos + 1).tok == TColon
   | _ => Result.isOk(
       expectLabel(toks, pos)
     ) && switch tokAt(toks, pos + 1).tok {
