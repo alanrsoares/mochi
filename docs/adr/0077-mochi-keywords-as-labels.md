@@ -39,9 +39,10 @@ nor the emitted JS can spell `do` or `export` as an identifier. Those forms
 fail with a diagnostic naming the explicit spelling to use instead
 (`write 'type: <expr>'`).
 
-`true`/`false` are excluded. They lex to `bool`, which carries a value rather
-than a spelling, so a token cannot be mapped back to a word; they remain
-unusable as labels.
+`true` and `false` are labels too (amended). They lex to `bool`, whose value
+gives the word back. A styled-cva boolean variant has them as keys:
+`$active: { true: "…", false: "…" }`. `{ true }` in a body stays a block with
+the value `true`.
 
 ## Consequences
 

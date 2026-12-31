@@ -331,8 +331,8 @@ export const expectId: _Curry<[toks: LocTok[], pos: number], Result<[Name, numbe
 );
 /**
  * The word a keyword token was written as, or `None` if `t` is not a keyword.
- * Mirrors `lexer.ts`'s `keywordText` (ADR 0077). `TBool` stays out: it carries
- * a value rather than a spelling, so `true`/`false` are not labels.
+ * Mirrors `lexer.ts`'s `keywordText` (ADR 0077). `true` and `false` are here
+ * too: a styled-cva variant has them as keys.
  */
 export const keywordText: (t: Tok) => Option<string> = (t: Tok) => {
   const $match = t;
@@ -363,6 +363,10 @@ export const keywordText: (t: Tok) => Option<string> = (t: Tok) => {
     }
     case "TExport": {
       return Some("export") as Option<string>;
+    }
+    case "TBool": {
+      const { value } = $match;
+      return Some(value ? "true" : "false") as Option<string>;
     }
     default: {
       return None as Option<string>;

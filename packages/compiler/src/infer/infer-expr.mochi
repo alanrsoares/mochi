@@ -175,10 +175,12 @@ let takePart = (ctx: Env.Ctx, whole, part, st: Types.St, sp) =>
     : ctx->unifyAt(whole, part, st, sp)
 
 /// True when every known field is optional. This is what makes `f()` legal:
-/// the nullary call applies `{}`, which only `fits` an all-optional domain.
+/// the nullary call applies `{}`, which only `fits` an all-optional domain. An
+/// open row can have fields that are not known here, so it does not count.
 let rowAllOptional = row => switch row {
   | RowExtend(_, _, optional, rest) => optional && rowAllOptional(rest)
-  | _ => true
+  | RowEmpty => true
+  | _ => false
 }
 
 let domainIsOmittableRecord = (t, st: Types.St) => switch zonk(t, st) {

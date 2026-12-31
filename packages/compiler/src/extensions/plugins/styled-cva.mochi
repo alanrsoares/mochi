@@ -14,7 +14,7 @@ import {
   tLit,
   tRecord,
   tUnion,
-  rExtend,
+  rField,
   freshRowVar
 } from "../../infer/types.mochi"
 
@@ -51,10 +51,23 @@ let inferArgs = (args, st, inferExpr) => switch args {
       |> Result.flatMap(((_, st1)) => inferArgs(rest, st1, inferExpr))
 }
 
-let variantType = variant => switch keysOf(variant) {
-  | [] => tCon("string", [])
-  | keys => tUnion(keys |> map(k => tLit(k)))
+// styled-cva takes a boolean for the keys `true` and `false`. A string in place
+// of the keys is short for `{ true: "…", false: "" }`. Only `++` makes an "op"
+// call (ADR 0161): a written `concat(…)` can be a local function.
+let isBoolKey = key => key == "true" || key == "false"
+let isBoolVariant = variant => switch variant.value {
+  | Ast.EStr(_, _) => true
+  | Ast.EInterp(_, _) => true
+  | Ast.ECall(Ast.ERef("concat", _), _, Some("op"), _) => true
+  | _ => Array.some(isBoolKey, keysOf(variant))
 }
+let namedKeysOf = variant => keysOf(variant) |> filter(key => !isBoolKey(key))
+
+let variantType = variant =>
+  let named = namedKeysOf(variant) |> map(k => tLit(k)) in
+    isBoolVariant(variant)
+      ? tUnion([tCon("bool", []), ...named])
+      : tUnion(named)
 
 /// The `inferCall` hook: a `tw.tag` call is a component of its variants.
 export let inferStyledCvaCall = (fn, args, _origin, st, api) => switch twTag(fn) {
@@ -74,7 +87,7 @@ export let inferStyledCvaCall = (fn, args, _origin, st, api) => switch twTag(fn)
           let (open, st2) = freshRowVar(st1) in
           let row = variantsOf(args)
             |> Array.reduce(
-              (rest, v) => rExtend(v.name, variantType(v), rest),
+              (rest, v) => rField(v.name, variantType(v), rest, true),
               open
             ) in
             Some((tArrow(tRecord(row), tCon("VNode", [])), st2)))
@@ -83,10 +96,12 @@ export let inferStyledCvaCall = (fn, args, _origin, st, api) => switch twTag(fn)
 // --- declarations ------------------------------------------------------------
 
 // `variants: { $tone: { rose: "…" } }` as `$tone?: "rose"`.
-let variantProp = variant => switch keysOf(variant) {
-  | [] => []
-  | keys => ["${variant.name}?: ${Str.join(" | ", keys |> map(jsStringLit))}"]
-}
+let variantProp = variant =>
+  let named = namedKeysOf(variant) |> map(jsStringLit) in
+    switch isBoolVariant(variant) ? ["boolean", ...named] : named {
+      | [] => []
+      | types => ["${variant.name}?: ${Str.join(" | ", types)}"]
+    }
 
 /// The `.d.ts` type of a binding whose value is a `tw.tag` call. The rest stays
 /// open: Mochi does not model the DOM attributes of the host.

@@ -43,11 +43,18 @@ testEach("every keyword is a label", [
   "recur",
   "do",
   "import",
-  "export"
+  "export",
+  "true",
+  "false"
 ], kw => assertEq("", errorOf("let p = { " ++ kw ++ ": 1 }\nlet v = p." ++ kw)))
 
 testEach("a keyword cannot be bound", [
   { label: "field pun", src: "let p = { do }", want: "'do' is a keyword" },
+  {
+    label: "true pun",
+    src: "let p = { true, a: 1 }",
+    want: "'true' is a keyword"
+  },
   { label: "the hint", src: "let p = { type }", want: "write 'type: <expr>'" },
   {
     label: "pattern pun",

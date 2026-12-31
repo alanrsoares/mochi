@@ -9,6 +9,8 @@ What it teaches:
 
 - **infer:** `tw.tag(base)` / `tw.tag(base, { variants })` → `{ …variants } -> VNode`,
   so a `tw.div(...)` binding types as a component instead of `'t0`.
+- **boolean variants:** `$active: { true: "…", false: "…" }` takes a `bool`. So does
+  the short form `$active: "…"`, which needs `@styled-cva/react` 0.8 or later.
 - **dts:** `$tone?: "rose" | "amber"` literal unions read off the `variants`
   record AST, so `.d.mochi.ts` consumers get prop hints without modeling
   `VariantProps` in HM.

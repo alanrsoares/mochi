@@ -14,6 +14,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _Map_has,
   _Option_contains,
   _Option_isSome,
@@ -28,6 +29,7 @@ import {
   _tuple,
   concat,
   eq,
+  filter,
   map,
   reduce,
 } from "@mochi-lang/compiler/runtime";
@@ -35,7 +37,7 @@ import {
 import * as Ast from "../../ast/ast";
 import { exprSpan } from "../../ast/spans";
 import { jsStringLit } from "../../codegen/literals";
-import { tArrow, tCon, tLit, tRecord, tUnion, rExtend, freshRowVar } from "../../infer/types";
+import { tArrow, tCon, tLit, tRecord, tUnion, rField, freshRowVar } from "../../infer/types";
 import { intrinsicElements } from "./jsx-schema.gen";
 const twTag: (fn: Expr) => Option<[string, SpanAt]> = (fn: Expr) => {
   const $match = fn;
@@ -107,15 +109,34 @@ const inferArgs: <A, B, C, D>(
     throw new Error("non-exhaustive match");
   },
 );
+const isBoolKey: (key: string) => boolean = (key: string) => key === "true" || key === "false";
+const isBoolVariant: <A>(variant: { value: Expr } & A) => boolean = <A>(
+  variant: { value: Expr } & A,
+) => {
+  const $match = variant.value;
+  if ($match._tag === "EStr") {
+    return true;
+  }
+  if ($match._tag === "EInterp") {
+    return true;
+  }
+  if (
+    $match._tag === "ECall" &&
+    $match.fn._tag === "ERef" &&
+    $match.fn.name === "concat" &&
+    $match.origin._tag === "Some" &&
+    $match.origin.value === "op"
+  ) {
+    return true;
+  }
+  return _Array_some(isBoolKey, keysOf(variant));
+};
+const namedKeysOf: <A>(variant: { value: Expr } & A) => string[] = <A>(
+  variant: { value: Expr } & A,
+) => filter((key: string) => !isBoolKey(key), keysOf(variant));
 const variantType: <A>(variant: { value: Expr } & A) => Ty = <A>(variant: { value: Expr } & A) => {
-  const $match = keysOf(variant);
-  if ($match.length === 0) {
-    return tCon("string", [] as Ty[]);
-  }
-  {
-    const keys = $match;
-    return tUnion(map((k: string) => tLit(k), keys));
-  }
+  const named: Ty[] = map((k: string) => tLit(k), namedKeysOf(variant));
+  return isBoolVariant(variant) ? tUnion([tCon("bool", [] as Ty[]), ...named]) : tUnion(named);
 };
 /**
  * The `inferCall` hook: a `tw.tag` call is a component of its variants.
@@ -159,7 +180,7 @@ export const inferStyledCvaCall: <A, B, E, F>(
             (st1: { next: number } & E) => {
               const [open, st2] = freshRowVar(st1);
               const row: Row = reduce(
-                _curry(2, (rest: Row, v: Field) => rExtend(v.name, variantType(v), rest)),
+                _curry(2, (rest: Row, v: Field) => rField(v.name, variantType(v), rest, true)),
                 open,
                 variantsOf(args),
               );
@@ -176,13 +197,14 @@ export const inferStyledCvaCall: <A, B, E, F>(
 const variantProp: <A>(variant: { value: Expr; name: string } & A) => string[] = <A>(
   variant: { value: Expr; name: string } & A,
 ) => {
-  const $match = keysOf(variant);
+  const named: string[] = map(jsStringLit, namedKeysOf(variant));
+  const $match = isBoolVariant(variant) ? ["boolean", ...named] : named;
   if ($match.length === 0) {
     return [] as string[];
   }
   {
-    const keys = $match;
-    return [`${variant.name}?: ${_Str_join(" | ", map(jsStringLit, keys))}`];
+    const types = $match;
+    return [`${variant.name}?: ${_Str_join(" | ", types)}`];
   }
 };
 /**

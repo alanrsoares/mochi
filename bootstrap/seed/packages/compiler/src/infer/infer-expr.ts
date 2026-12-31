@@ -299,7 +299,8 @@ const takePart = (ctx: Ctx, whole: Ty, part: Ty, st: St, sp: SpanAt): Result<St,
     : unifyAt(ctx, whole, part, st, sp);
 /**
  * True when every known field is optional. This is what makes `f()` legal:
- * the nullary call applies `{}`, which only `fits` an all-optional domain.
+ * the nullary call applies `{}`, which only `fits` an all-optional domain. An
+ * open row can have fields that are not known here, so it does not count.
  */
 const rowAllOptional: (row: Row) => boolean = (row: Row) => {
   const $match = row;
@@ -308,8 +309,11 @@ const rowAllOptional: (row: Row) => boolean = (row: Row) => {
       const { optional, rest } = $match;
       return optional && rowAllOptional(rest);
     }
-    default: {
+    case "RowEmpty": {
       return true;
+    }
+    default: {
+      return false;
     }
   }
 };

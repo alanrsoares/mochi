@@ -29,7 +29,7 @@
     "@mochi-lang/web": "workspace:*",
     "@preact/signals": "^2.11.3",
     "@re-reduced/preact": "^0.2.5",
-    "@styled-cva/react": "^0.7.3",
+    "@styled-cva/react": "^0.8.0",
     "gsap": "^3.15.0",
     "lucide-preact": "^1.50.0",
     "preact": "^11.0.0",
