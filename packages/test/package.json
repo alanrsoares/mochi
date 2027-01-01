@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./test.mochi",
+    "./model": "./model.mochi",
     "./runtime": "./src/runtime.ts",
     "./plugin": "./src/plugin.ts",
     "./preload": "./src/preload.ts"

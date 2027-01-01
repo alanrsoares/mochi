@@ -1,0 +1,69 @@
+import { assertEq, ok, test } from "@mochi-lang/test"
+import {
+  Broken,
+  checkModel,
+  Holds,
+  Incomplete,
+  problemOf,
+  search
+} from "@mochi-lang/test/model"
+
+type Move =
+  | Add(number)
+  | Double
+
+let move = (n, by) => switch by { | Add(k) => n + k | Double => n * 2 }
+
+/// A counter on a ring of ten.
+let ring = {
+  start: 0,
+  actions: [Add(1), Double],
+  step: (n, by) => move(n, by) % 10,
+  invariant: n => n < 10
+}
+
+checkModel(10, "a limit of all the states is enough", ring)
+
+test("a search that ends counts each state once", () =>
+  assertEq(Holds(10), search(10, ring)))
+
+test("a search that reaches its limit is not a pass", () => {
+  let out = search(9, ring);
+  ok(switch out { | Incomplete(n) => n > 9 | _ => false });
+  ok(Option.isSome(problemOf(out)))
+})
+
+test("the list of actions is a shortest one", () =>
+  assertEq(
+    Broken([Add(1), Add(1), Double, Double], 8),
+    search(10, { ...ring, invariant: n => n != 8 })
+  ))
+
+test("a start that breaks the invariant needs no action", () =>
+  assertEq(Broken([], 0), search(10, { ...ring, invariant: n => n > 0 })))
+
+test("a broken state in the level of the limit is found", () =>
+  assertEq(Broken([Add(1)], 1), search(1, { ...ring, invariant: n => n != 1 })))
+
+test("states are equal by their contents", () =>
+  assertEq(
+    Holds(4),
+    search(
+      4,
+      {
+        start: { at: (0, 0), seen: [None] },
+        actions: [(1, 0), (0, 1)],
+        step: (s, (dx, dy)) =>
+          let (x, y) = s.at in { ...s, at: ((x + dx) % 2, (y + dy) % 2) },
+        invariant: _ => true
+      }
+    )
+  ))
+
+test("a failure names each action and the state", () =>
+  assertEq(
+    Some(
+      "the invariant fails. Actions from the start: 2\n  1. Add(1)\n  2. Double\nstate: 2"
+    ),
+    problemOf(Broken([Add(1), Double], 2))
+  ))

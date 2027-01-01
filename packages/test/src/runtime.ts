@@ -26,6 +26,11 @@ export const throws = (fn: () => unknown): void => {
   expect(fn).toThrow();
 };
 
+/** Fails the test with this message; `checkModel` reports with it. */
+export const fail = (message: string): void => {
+  throw new Error(message);
+};
+
 type BunTimeout = { readonly timeout: number };
 
 const bunTimeout = (timeout: number): BunTimeout => ({ timeout });

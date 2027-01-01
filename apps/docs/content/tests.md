@@ -76,6 +76,37 @@ When it finds a value that fails, it looks for a smaller one, and shows that as 
 
 `int`, `nat`, `float`, `bool` and `text` make simple values. `array`, `option`, `result`, `pair` and `triple` put values together. `constant(1)` always gives `1`. `oneof` chooses between generators, so `oneof([constant(1), constant(2)])` gives `1` or `2`. `mapArb` and `filterArb` change what comes out. `checkRuns(400, title, values, fn)` sets the number of runs.
 
+## Test every state
+
+Random values can miss a case. If a state changes only by a few actions, `checkModel` can try them all, in every order:
+
+```mochi:door.spec.mochi
+import { checkModel } from "@mochi-lang/test/model"
+
+type Door = Open | Closed | Locked
+type Action = Push | Pull | Turn
+
+let step = (door, action) => switch (door, action) {
+  | (Closed, Push) => Open
+  | (Open, Pull) => Closed
+  | (Closed, Turn) => Locked
+  | (Locked, Turn) => Closed
+  | _ => door
+}
+
+checkModel(100, "a locked door does not open", {
+  start: { door: Closed, wasLocked: false },
+  actions: [Push, Pull, Turn],
+  step: (s, action) =>
+    { door: step(s.door, action), wasLocked: s.door == Locked },
+  invariant: s => !(s.wasLocked && s.door == Open)
+})
+```
+
+`step` must be pure. The `invariant` says what is true in every state. When it is false, the test prints a shortest list of actions that leads there.
+
+The first argument is the highest number of states. A search that finds more of them fails, because it did not see them all.
+
 ## Test a task
 
 `testTask` runs a [Task](task), and an `Err` fails the test:
