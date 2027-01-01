@@ -30,6 +30,7 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
 | [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Mochi output versus handwritten JS, December 2026: repeated runs, raw samples, fixtures and limits. |
 | [`structural-compare-benchmark.md`](structural-compare-benchmark.md) | Record and variant ordering versus the previous JSON fallback, with timing limits and raw samples. |
 | [`function-tail-match-benchmark.md`](function-tail-match-benchmark.md) | Native custom-variant function-tail switches versus previous ternary output, with runtime and tooling measurements. |
+| [`games-benchmark.md`](games-benchmark.md) | Frame times of Flappy Mochi and Mochi Snake in Safari, Firefox and on a phone, January 2027. |
 | [`wasm-ast-benchmark.md`](wasm-ast-benchmark.md) | Wasm versus the JS and TS backends on an expression AST, with variants and span records: the first measure of a wasm-compiled compiler. |
 | [`dx-tracer-bullets.md`](dx-tracer-bullets.md) | Editor DX slices (rich diagnostics + navigation) — tracked as GitHub issues. |
 | [`adr/0053-path-to-wasm3.md`](adr/0053-path-to-wasm3.md) | The plan that led to the WasmGC backend: no Rust rewrite, prerequisites, gates. (`PATH_TO_WASM3.md` stubs here.) |
