@@ -1,5 +1,5 @@
 import { assertEq, ok, test } from "@mochi-lang/test"
-import { hash, noise } from "../shade.mochi"
+import { corner, noise } from "../shade.mochi"
 import { qualityFrom } from "../stage.mochi"
 import { v2 } from "mochi:gpu"
 
@@ -24,7 +24,16 @@ test("the quality stops below the least", () => {
 })
 
 test("noise has the value of its corner, and stays between 0 and 1", () => {
-  assertEq(noise(v2(3, 4)), hash(v2(3, 4)));
+  assertEq(noise(v2(3, 4)), corner(v2(3, 4)));
   let n = noise(v2(3.3, 4.7));
   ok(n >= 0 && n <= 1)
+})
+
+test("the corners of the noise are exact parts of 289, also below zero", () => {
+  let all = Array.range(-20, 20)
+    |> Array.flatMap(x =>
+      Array.range(-20, 20) |> Array.map(y => corner(v2(x, y))));
+  let isPart = n => abs(n * 289 - round(n * 289)) < 0.000001 && n >= 0 && n < 1;
+  ok(all |> Array.every(isPart));
+  ok(Array.length(Array.dedupe(all)) > 250)
 })

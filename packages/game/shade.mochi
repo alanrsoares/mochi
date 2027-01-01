@@ -1,5 +1,17 @@
 /// Colours and noise for the shaders of a game.
-import { dot, floor, fract, max, mix, pow, v2, v3, Vec2, Vec3 } from "mochi:gpu"
+import {
+  dot,
+  floor,
+  fract,
+  max,
+  mix,
+  mod,
+  pow,
+  v2,
+  v3,
+  Vec2,
+  Vec3
+} from "mochi:gpu"
 
 /// Colours are written as sRGB and mixed as light.
 export let rgb = (r: number, g: number, b: number) => pow(v3(r, g, b), 2.2)
@@ -11,13 +23,21 @@ export let hash = (p: Vec2) =>
   let q = fract(p * v2(123.34, 456.21)) in
   let r = q + dot(q, q + 45.32) in fract(r.x * r.y)
 
+let shuffled = (x: number) => mod((x * 34 + 1) * x, 289)
+
+/// A number from 0 to 1 for a corner of the noise, which repeats after 289 corners. Two squares
+/// reach one corner by different sums, and a phone can round those differently. Here each step is a
+/// small whole number, so the result is exact. `hash` is not, and it showed the edges of the squares.
+export let corner = (p: Vec2) =>
+  let q = mod(p, 289) in shuffled(shuffled(q.x) + q.y) / 289
+
 /// Soft noise from 0 to 1, with one value for each unit.
 export let noise = (p: Vec2) =>
   let i = floor(p) in
   let f = fract(p) in
   let s = f * f * (3 - 2 * f) in
     mix(
-      mix(hash(i), hash(i + v2(1, 0)), s.x),
-      mix(hash(i + v2(0, 1)), hash(i + v2(1, 1)), s.x),
+      mix(corner(i), corner(i + v2(1, 0)), s.x),
+      mix(corner(i + v2(0, 1)), corner(i + v2(1, 1)), s.x),
       s.y
     )
