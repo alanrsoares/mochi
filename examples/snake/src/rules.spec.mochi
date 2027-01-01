@@ -1,4 +1,5 @@
 import { assertEq, ok, test } from "@mochi-lang/test"
+import { checkModel } from "@mochi-lang/test/model"
 import * as Rules from "./rules.mochi"
 import { Down, GameOver, Left, Playing, Right, Up } from "./rules.mochi"
 import { isBelowTree, isStone, plot, stoneIn } from "./garden.mochi"
@@ -148,3 +149,34 @@ test("the eleventh dango brings a shrine that the corgi can go through", () => {
   );
   ok(gardens |> Array.every(isGood))
 })
+
+type Input =
+  | Turn(Rules.Direction)
+  | Go
+  | Pause
+  | Step
+
+/// A field with no dango in reach. The snake goes back to the same cell after each step, so the
+/// model has an end. Its garden has no stone there.
+let openField = {
+  start: { ...Rules.initGame(0, 0), food: (900, 900) },
+  actions: [Turn(Up), Turn(Down), Turn(Left), Turn(Right), Go, Pause, Step],
+  step: (state, input) => switch input {
+    | Turn(to) => Rules.changeDir(state, to)
+    | Go => Rules.startGame(state)
+    | Pause => Rules.togglePause(state)
+    | Step => let next = Rules.step(state, (900, 900)) in
+      let (x, y) = Array.head(next.snake) |> Option.unwrapOr((10, 10)) in
+        {
+          ...next,
+          snake: next.snake |> Array.map(((a, b)) => (a - x + 10, b - y + 10))
+        }
+  },
+  invariant: state => state.status != GameOver
+}
+
+checkModel(
+  5000,
+  "no input stops a snake of three cells on an open field",
+  openField
+)
