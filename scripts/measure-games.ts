@@ -107,7 +107,19 @@ const open = async (url: string): Promise<void> => {
     return;
   }
   await adb("reverse", `tcp:${server.port}`, `tcp:${server.port}`);
-  await adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url, args.android);
+  await adb(
+    "shell",
+    "am",
+    "start",
+    "-a",
+    "android.intent.action.VIEW",
+    "-d",
+    url,
+    "--es",
+    "com.android.browser.application_id",
+    args.android,
+    args.android,
+  );
   // A real touch in the warm-up, for the sound.
   await Bun.sleep(5000);
   const size = /(\d+)x(\d+)/.exec(await adb("shell", "wm", "size"));

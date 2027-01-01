@@ -17,6 +17,28 @@ test("a slow GPU draws fewer pixels, but not in the first second", () => {
   assertEq(after(60, 40), 0.8)
 })
 
+/// The quality after `count` frames at 60 Hz, when each frame with `isLate` comes one frame later.
+let afterLate = (count, isLate) =>
+  let quality = qualityFrom(0.5, 0) in
+    loop (i = 1, time = 0, last = 1) {
+      i > count
+        ? last
+        : let now = time + (isLate(i) ? 33.4 : 16.7) in
+          recur(i + 1, now, quality(now))
+    }
+
+test("many late frames cost pixels, and a few do not", () => {
+  ok(afterLate(600, i => i % 3 == 0) < 1);
+  assertEq(afterLate(600, i => i % 20 == 0), 1)
+})
+
+test("one long stop and a screen with 50 Hz keep all pixels", () => {
+  let quality = qualityFrom(0.5, 0);
+  Array.range(1, 200) |> Array.forEach(i => ignore(quality(i * 16.7)));
+  assertEq(quality(200 * 16.7 + 3000), 1);
+  assertEq(after(600, 20), 1)
+})
+
 test("the quality stops below the least", () => {
   let last = after(2000, 40);
   ok(last < 0.5);

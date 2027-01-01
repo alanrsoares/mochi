@@ -56,6 +56,13 @@
     sound.loudest = Math.max(sound.loudest, loud);
   }, 250);
 
+  // The same garden and the same dangos in each run, so that two runs compare.
+  let luck = 1;
+  Math.random = () => {
+    luck = (luck * 48271) % 2147483647;
+    return luck / 2147483647;
+  };
+
   const press = (key, code) =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true }));
   const slowly = (time, run) => {
@@ -154,12 +161,12 @@
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     return {
       agent: navigator.userAgent,
-      gpu: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
       canvas: [canvas.width, canvas.height],
       pixelRatio: devicePixelRatio,
       isolated: crossOriginIsolated,
       hides,
       errors,
+      gpu: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
       sound,
       game,
       frames,

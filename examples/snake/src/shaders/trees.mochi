@@ -116,6 +116,28 @@ let boughs = (p: Vec2, size: number, tree: number) =>
       q * 0.95 + bend * 1.1 + tree
     ) * 0.62 + noise(p.yx * 2.1 + bend + tree * 1.7) * 0.38 - r * r * 0.34
 
+/// Puts a leaf at `at` over `under`. `leaf` is the place of the pixel in it, and `d` the distance
+/// to its edge.
+let paintLeaf = (under: Paint, layer: Layer, leaf: Vec2, at: Vec2, other: number, bough: number, d: number, part: number) =>
+  // Each bough is a small dome on the large dome of the crown, and it is dark below its edge.
+  let slope = bough - boughs(at + sun.xy * 0.45, layer.size, layer.tree) in
+  let n = normalize(
+    v3(at.x / layer.size * 0.75, at.y / layer.size * 0.75, 0.75)
+  ) in
+  let light = lightOn(
+    n,
+    sun
+  ) * (layer.bright * clamp(1 + slope * 2.4, 0.35, 1.5)) in
+    over(
+      under,
+      leafColor(
+        layer.kind,
+        leaf,
+        other
+      ) * light * mix(1, 0.62, smoothstep(-0.30, 0, d)),
+      part
+    )
+
 /// The leaf of one square of the layer, if there is one.
 let leafAt = (under: Paint, layer: Layer, p: Vec2, square: Vec2) =>
   let gap = gapOf(layer.kind) in
@@ -123,13 +145,6 @@ let leafAt = (under: Paint, layer: Layer, p: Vec2, square: Vec2) =>
   let luck = hash(id) in
   let other = hash(id + 5.3) in
   let at = (square + 0.5 + (v2(luck, other) - 0.5) * 0.5) * gap in
-  let r = length(at) / layer.size in
-  let bough = boughs(at, layer.size, layer.tree) in
-  let isThere = layer.isFallen > 0.5
-    ? hash(id + 2.9) < 0.34 * (1 - smoothstep(0.25, 1.65, r))
-    : hash(
-      id + 2.9
-    ) < smoothstep(layer.high - 0.06, layer.high + 0.10, bough) in
   let wind = v2(
     sin(layer.time * 1.3 + at.x * 1.1 + at.y),
     cos(layer.time * 1.1 + at.y * 1.3)
@@ -146,26 +161,20 @@ let leafAt = (under: Paint, layer: Layer, p: Vec2, square: Vec2) =>
   let grown = gap * (0.62 + 0.30 * other) in
   let leaf = q / v2(grown, grown * (0.55 + 0.45 * hash(id + 7.7))) in
   let d = leafEdge(layer.kind, leaf) in
-  // Each bough is a small dome on the large dome of the crown, and it is dark below its edge.
-  let slope = bough - boughs(at + sun.xy * 0.45, layer.size, layer.tree) in
-  let n = normalize(
-    v3(at.x / layer.size * 0.75, at.y / layer.size * 0.75, 0.75)
-  ) in
-  let light = lightOn(
-    n,
-    sun
-  ) * (layer.bright * clamp(1 + slope * 2.4, 0.35, 1.5)) in
-    isThere
-      ? over(
-        under,
-        leafColor(
-          layer.kind,
-          leaf,
-          other
-        ) * light * mix(1, 0.62, smoothstep(-0.30, 0, d)),
-        cover(d, layer.soft / grown + 0.04)
-      )
-      : under
+  let part = cover(d, layer.soft / grown + 0.04) in
+    // Most pixels are outside of most leaves, and the noise of the boughs costs the most.
+    part <= 0
+      ? under
+      : let r = length(at) / layer.size in
+      let bough = boughs(at, layer.size, layer.tree) in
+      let isThere = layer.isFallen > 0.5
+        ? hash(id + 2.9) < 0.34 * (1 - smoothstep(0.25, 1.65, r))
+        : hash(
+          id + 2.9
+        ) < smoothstep(layer.high - 0.06, layer.high + 0.10, bough) in
+        isThere
+          ? paintLeaf(under, layer, leaf, at, other, bough, d, part)
+          : under
 
 let leaves = (under: Paint, layer: Layer, p: Vec2) =>
   let square = floor(p / gapOf(layer.kind) - 0.5) in
