@@ -1,0 +1,78 @@
+/// Every state that a small model can reach (ADR 0339). `check` samples random input; a search
+/// that ends shows that no reachable state breaks the invariant.
+import { test } from "./test.mochi"
+
+extern fail : string -> () = "@mochi-lang/test/runtime" "fail"
+
+/// `step` must be pure. States are compared by their contents, so a state has only data.
+export type Model<s, a> = {
+  start: s,
+  actions: [a],
+  step: s -> a -> s,
+  invariant: s -> bool
+}
+
+/// `Holds` and `Incomplete` have the number of states seen. `Broken` has a shortest list of actions
+/// from the start, and the state that they lead to.
+export type Outcome<s, a> =
+  | Holds(number)
+  | Broken([a], s)
+  | Incomplete(number)
+
+/// The actions that led to a state, the last one first.
+type Trail<a> =
+  | Start
+  | After(a, Trail<a>)
+
+let actionsOf = trail =>
+  loop (rest = trail, actions = []) {
+    switch rest {
+      | Start => Array.reverse(actions)
+      | After(action, before) => recur(before, Array.append(action, actions))
+    }
+  }
+
+/// Each state that one action makes from `node`.
+let after = (model: Model<s, a>, node) =>
+  model.actions
+    |> Array.map(action =>
+      {
+        state: model.step(node.state, action),
+        trail: After(action, node.trail)
+      })
+
+/// Breadth first, one level of actions at a time, so the first broken state has a shortest list.
+/// It stops after the level in which it has seen more than `limit` states.
+export let search = (limit: number, model: Model<s, a>) =>
+  loop (level = [{ state: model.start, trail: Start }], seen = #{model.start}) {
+    switch level |> Array.find(node => !model.invariant(node.state)) {
+      | Some(node) => Broken(actionsOf(node.trail), node.state)
+      | None when Array.length(level) == 0 => Holds(Set.size(seen))
+      | None when Set.size(seen) > limit => Incomplete(Set.size(seen))
+      | None => let next = level
+          |> Array.flatMap(node => after(model, node))
+          |> Array.filter(node => !Set.has(node.state, seen))
+          |> Array.dedupeBy(node => node.state) in
+        let states = next |> Array.map(node => node.state) in
+          recur(next, Set.union(seen, Set.fromArray(states)))
+    }
+  }
+
+/// What a failed test says, or None when the invariant holds.
+export let problemOf = outcome => switch outcome {
+  | Holds(_) => None
+  | Broken(actions, state) => let lines = actions
+      |> Array.mapIndexed((action, i) => "\n  ${show(i + 1)}. ${show(action)}")
+      |> Str.join("") in
+      Some(
+        "the invariant fails. Actions from the start: ${show(Array.length(actions))}${lines}\nstate: ${show(state)}"
+      )
+  | Incomplete(count) => Some(
+      "the search is incomplete: it stopped at ${show(count)} states. Make the model smaller, or the limit higher"
+    )
+}
+
+/// A test that fails when a reachable state breaks the invariant, and when there are more than
+/// `limit` states.
+export let checkModel = (limit: number, title: string, model: Model<s, a>) =>
+  test(title, () => problemOf(search(limit, model)) |> Option.mapOr((), fail))

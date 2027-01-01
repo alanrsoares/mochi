@@ -247,6 +247,9 @@ Property tests are `check(title, arb, fn)` over `fast-check` combinators
 When a property fails, the output includes a `Replay: MOCHI_CHECK_REPLAY=<seed>:<path>` line;
 pass that environment variable back to `bun test <spec> -t "<title>"` to rerun the exact failing
 case without editing the spec (`MOCHI_CHECK_REPLAY=<seed>` reruns the full sequence for that seed).
+`checkModel(limit, title, model)` from `@mochi-lang/test/model` visits every state that a small
+model can reach, and prints a shortest list of actions to a broken one. More than `limit` states is
+a failure ([ADR 0339](adr/0339-a-search-of-every-state-of-a-model.md)).
 Async Task tests are `testTask(title, task)` — bun waits on the Task thunk;
 `Err` fails. Table form is `testEachTask`. Property form is `checkTask`.
 Timeouts take milliseconds first: `testTimeout` / `testTaskTimeout` / …

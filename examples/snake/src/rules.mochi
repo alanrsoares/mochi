@@ -173,10 +173,10 @@ export let changeDir = (state, newDir) => switch state.status {
           isOpposite(lastDir, newDir) || lastDir == newDir
             ? state
             : { ...state, dirQueue: Array.append(newDir, state.dirQueue) }
-  | Ready => let lastDir = lastIntendedDir(state) in
-      isOpposite(lastDir, newDir)
-        ? state
-        : { ...state, dir: newDir, dirQueue: [newDir] }
+  // `dir` stays the direction of the body, so a second turn cannot go back into it.
+  | Ready => isOpposite(state.dir, newDir)
+      ? state
+      : { ...state, dirQueue: [newDir] }
   | _ => state
 }
 
