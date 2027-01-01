@@ -59,6 +59,9 @@ GitHub ([ADR 0237](adr/0237-tagged-binary-releases.md)). To release:
 1. Set the version in `packages/cli/package.json` and `packages/lsp/package.json`,
    and merge that to `main`.
 2. `git tag v<version> && git push origin v<version>`
+3. If the release breaks programs, put an upgrade section above the pull requests in its notes:
+   what changed and how to fix it, as in [v0.2.0](https://github.com/alanrsoares/mochi/releases/tag/v0.2.0).
+   Include changes that give another result with no error. The workflow writes only the list.
 
 The workflow stops if the tag and the version differ. To test the binaries locally:
 `bun scripts/build-release.ts --outdir=out && scripts/smoke-release.sh out <version>`.
