@@ -190,10 +190,13 @@ export let looseHolders = (types: [Types.Ty]) =>
   // A record alone fits without a converter (ADR 0194), so only a part counts here.
   let holds = t =>
     Array.tail(typesIn(t)) |> Array.some(i => isMixed(i) || hasOptional(i)) in
+  // A member of a mixed union has no other place where it gets the field that is left out.
+  let members = types |> Array.flatMap(mixedMembers) |> filter(hasOptional) in
   // An `extern type` is no mixed union here, so most programs stop at once.
   let holders = types
     |> Array.flatMap(typesIn)
     |> Array.filter(t => !isMixed(t) && holds(t))
+    |> Array.concat(members)
     |> distinctTys in
     Array.length(holders) == 0
       ? []

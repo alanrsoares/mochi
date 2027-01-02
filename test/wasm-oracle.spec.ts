@@ -531,6 +531,22 @@ let joined = (some ++ bs, bs ++ some, true ? some : bs, { ...{ b: 3 }, a: 1 }, x
 let out = (sum(bs), sum(full), sum(xs), one(Some({ b: 1 })), deep({ o: { b: 1 } }), nest, pair, bs |> map((o: O) => o.a), call(o => o.b))`,
     ["out", "more", "mixed", "joined"],
   ),
+  inline(
+    "a part inside a member of a union (ADR 0341)",
+    `type O = { v: number, o?: number }
+type Box<a> = | Box(a)
+let some = (x: Option<number | string> | bool) => x
+let many = (x: [number | string] | bool) => x
+let opt = (x: O | bool) => x
+let opts = (x: [O] | number) => x
+let box = (x: Box<number | string>) => switch x { | Box(1) => "one" | Box(v) => "\${v}" }
+let one = Some(1)
+let less = { v: 1 }
+let out = (some(one), some(Some("a")), some(None), some(true), many([1]), many([1, "a"]))
+let recs = (opt(less), opt({ v: 1, o: 2 }), opt(less) == opt({ v: 1 }), opts([less]), opts([{ v: 1 }, { v: 2, o: 3 }]))
+let boxes = (box(Box(1)), box(Box(2)), box(Box("a")))`,
+    ["out", "recs", "boxes"],
+  ),
   // No value here needs a converter, and with converters the branches had the right type.
   inline(
     "branches with and without an optional field (ADR 0323)",

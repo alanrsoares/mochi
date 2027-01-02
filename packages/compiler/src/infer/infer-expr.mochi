@@ -1983,13 +1983,45 @@ let inferBody = (ctx: Env.Ctx, body, want, st: Types.St) =>
 // own part of it (ADR 0325).
 let inferExprAs = (ctx: Env.Ctx, e, expected, st: Types.St) =>
   ctx.finding
-    ? let? (t, st1) = ctx->inferPartsAs(e, resolve(expected, st), st) in
+    ? let? (t, st1) = ctx->inferPartsAs(
+      e,
+      ctx->memberFor(e, expected, st),
+      st
+    ) in
       ctx->fitsValue(e, t, expected, st1, exprSpan(e))
         |> Result.map(st2 => (expected, st2))
     : isLoose(zonk(expected, st))
-    ? ctx->inferPartsAs(e, resolve(expected, st), st)
+    ? ctx->inferPartsAs(e, ctx->memberFor(e, expected, st), st)
       |> Result.map(((t, st1)) => (t, recordNode(e, t, st1)))
     : ctx->inferExpr(e, st)
+
+// The type `t` of the place of `e`, or its only member with the shape of the literal `e`.
+let memberFor = (ctx: Env.Ctx, e, t, st: Types.St) => switch resolve(t, st) {
+  | TyOneOf(members) as whole => switch members |> filter(m => ctx->hasShape(e, resolve(m, st), st)) {
+      | [only] => resolve(only, st)
+      | _ => whole
+    }
+  | shape => shape
+}
+
+let hasShape = (ctx: Env.Ctx, e, shape, st: Types.St) => switch (e, shape) {
+  | (Ast.EArr(_, _), TyCon("Array", _)) => true
+  | (Ast.EList(_, _), TyCon("List", _)) => true
+  | (Ast.ESet(_, _), TyCon("Set", _)) => true
+  | (Ast.EMap(_, _), TyCon("Map", _)) => true
+  | (Ast.ETuple(elements, _), TyCon("tuple", parts)) => Array.length(
+      elements
+    ) == Array.length(parts)
+  | (Ast.ERecord(_, _, _), TyRecord(_)) => true
+  | (Ast.ELambda(_, _, _), TyFn(_, _)) => true
+  | (Ast.ECall(fn, args, None, _), TyCon(name, _)) when isCtor(fn) => ctx->schemeOf(
+      fn
+    )
+      |> Option.exists((sc: Schemes.Scheme) =>
+        let (_, ret) = takeArrows(zonk(sc.ty, st), Array.length(args)) in
+          switch ret { | TyCon(own, _) => own == name | _ => false })
+  | _ => false
+}
 
 // Is `err` about a part of `e`? A part that uses a name with an open type can be correct: an
 // earlier part can have set that type.

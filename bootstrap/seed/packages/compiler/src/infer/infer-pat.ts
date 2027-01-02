@@ -43,6 +43,7 @@ import {
   _Result_map,
   _Result_mapErr,
   _Result_unwrapOr,
+  _Set_has,
   _curry,
   _tuple,
   filter,
@@ -57,6 +58,7 @@ import { fitsPatternAt, unifyAt } from "./infer-ctx";
 import { typeErr } from "./infer-err";
 import { instantiate, tBool, tNumber } from "./schemes";
 import {
+  READ_ONLY,
   freshRowVar,
   freshVar,
   isLoose,
@@ -667,7 +669,7 @@ const ctorInPlace = (ctx: Ctx, curT: Ty, want: Option<Want>, st: St, sp: SpanAt)
     ];
     const given: Ty[] = onlyArgs(name, length(args), want, st);
     const isLone: boolean = ((_v) =>
-      _v[0]._tag === "TyVar" && _v[1]._tag === "TyCon" ? true : false)(
+      _v[0]._tag === "TyVar" && _v[1]._tag === "TyCon" ? _Set_has(name, READ_ONLY) : false)(
       _tuple(resolve(from, st), resolve(to, st)),
     );
     return isLone || length(given) !== length(args)

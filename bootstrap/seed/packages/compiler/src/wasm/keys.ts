@@ -6,6 +6,7 @@ import type { Option, Result, _Curry } from "@mochi-lang/compiler/runtime";
 import {
   None,
   Some,
+  _Array_concat,
   _Array_dedupe,
   _Array_dedupeBy,
   _Array_every,
@@ -324,8 +325,12 @@ const fieldTy = (t: Ty, opt: boolean): Ty => {
 export const looseHolders: (types: Ty[]) => Ty[] = (types: Ty[]) => {
   const holds: (a: Ty) => boolean = (t: Ty) =>
     _Array_some((i: Ty) => isMixed(i) || hasOptional(i), _Array_tail(typesIn(t)));
+  const members: Ty[] = filter(hasOptional, _Array_flatMap(mixedMembers, types));
   const holders: Ty[] = distinctTys(
-    filter((t: Ty) => !isMixed(t) && holds(t), _Array_flatMap(typesIn, types)),
+    _Array_concat(
+      members,
+      filter((t: Ty) => !isMixed(t) && holds(t), _Array_flatMap(typesIn, types)),
+    ),
   );
   if (length(holders) === 0) {
     return [] as Ty[];

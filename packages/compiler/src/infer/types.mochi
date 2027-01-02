@@ -1043,7 +1043,7 @@ let bindRowVar = (id, row, st: St) => switch resolveRow(row, st) {
 }
 
 // Types whose values cannot change, so a value may hold less than the type says.
-let READ_ONLY = Set.fromArray(
+export let READ_ONLY = Set.fromArray(
   ["Array", "List", "Set", "Map", "Dict", "Option", "Result", "Task", TUPLE]
 )
 
@@ -1076,10 +1076,7 @@ export let fits = (actual, expected, st: St) =>
               | TyRecord(arow) => fitsRows(arow, erow, false, st)
               | _ => unify(actual, expected, st)
             }
-          | TyOneOf(emembers) => switch ra {
-              | TyOneOf(amembers) => unifyUnionMembersFrom(amembers, rb, 0, st)
-              | _ => unifyMemberAgainstUnionFrom(ra, emembers, 0, st)
-            }
+          | TyOneOf(emembers) => fitsUnion(ra, emembers, false, st)
           | TyFn(efrom, eto) => switch ra {
               | TyFn(afrom, ato) => (isLoose(
                   zonk(afrom, st)
@@ -1093,6 +1090,40 @@ export let fits = (actual, expected, st: St) =>
           | _ => unify(actual, expected, st)
         }
     }
+
+// `actual`, or each of its members, is used where one of `members` is expected. An equal
+// member goes first, so a type variable gets no wider type than it needs.
+let fitsUnion = (actual, members, exact, st: St) => switch actual {
+  | TyOneOf(own) => fitsEachFrom(own, members, 0, exact, st)
+  | _ => switch unifyMemberAgainstUnionFrom(actual, members, 0, st) {
+      | Ok(st1) => Ok(st1)
+      | Err(e) => fitsMemberFrom(actual, members, 0, exact, e, st)
+    }
+}
+
+let fitsEachFrom = (own, members, i, exact, st: St) => switch Array.get(i, own) {
+  | None => Ok(st)
+  | Some(m) => fitsUnion(m, members, exact, st)
+      |> Result.flatMap(s1 => fitsEachFrom(own, members, i + 1, exact, s1))
+}
+
+// `err` is the error when no member fits. A string fits by `unify` only.
+let fitsMemberFrom = (actual, members, i, exact, err, st: St) => switch (actual, Array.get(i, members)) {
+  | (TySingleton(_, _), _) => Err(err)
+  | (_, None) => Err(err)
+  | (_, Some(TySingleton(_, _))) => fitsMemberFrom(
+      actual,
+      members,
+      i + 1,
+      exact,
+      err,
+      st
+    )
+  | (_, Some(m)) => switch fitsPart(actual, m, exact, st) {
+      | Ok(st1) => Ok(st1)
+      | Err(_) => fitsMemberFrom(actual, members, i + 1, exact, err, st)
+    }
+}
 
 /// `fits` for a part of a type. A union of strings is exact there, as is each part that
 /// can change.
@@ -1123,7 +1154,8 @@ let fitsPart = (actual, expected, exact, st: St) =>
               ) == Array.length(bargs) && Set.has(aname, READ_ONLY)
                 ? fitsArgs(aargs, bargs, 0, exact, st)
                 : unify(ra, rb, st)
-            | (_, TyOneOf(_)) => fits(ra, rb, st)
+            | (TyVar(_), _) => unify(ra, rb, st)
+            | (_, TyOneOf(members)) => fitsUnion(ra, members, exact, st)
             | _ => unify(ra, rb, st)
           }
           : unify(ra, rb, st)
