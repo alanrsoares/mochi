@@ -51,6 +51,8 @@ Two related programs were refused also:
 - When two members have the shape of a literal, its parts get no type from the place. `Some(1)` for
   `Option<number | string> | Option<bool>` is correct, because the whole value fits, but `[1, "a"]` for
   `[number | string] | [bool]` is an error.
+- `tsc` refuses the output for a value that fits beside an open member: with `(x: Option<a> | Option<number | string>, d: a)`,
+  the call `f(Some(1), true)` is correct, but TypeScript takes `number` for `a`.
 
 ## Alternatives rejected
 
