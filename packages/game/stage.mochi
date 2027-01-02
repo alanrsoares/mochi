@@ -8,8 +8,12 @@ import * as Webgl from "@mochi-lang/web/webgl"
 extern type CanvasElement
 extern type Gl
 
-/// A frame that takes more milliseconds is slow.
-let slowFrame = 24
+/// The GPU is slow when its frames take more milliseconds on average. At 60 Hz that is about one
+/// late frame in four. A screen with 50 Hz takes 20, and that is not slow.
+let slowFrame = 20.5
+
+/// One long frame counts as this many milliseconds, so that a single stop does not cost pixels.
+let longFrame = 50
 
 /// Makes a canvas ready for quads and gives its WebGL 2 to `build`, which compiles the shaders.
 /// The error says why the GPU cannot draw.
@@ -33,7 +37,7 @@ export let qualityFrom : number -> number -> number -> number = (least, start) =
     let old = at.value;
     let average = old.average + (min(
       time - old.last,
-      100
+      longFrame
     ) - old.average) * 0.04;
     let next = { ...old, frame: old.frame + 1, last: time, average };
     write(

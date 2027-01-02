@@ -49,6 +49,21 @@ gave them 120.
 - **Sound:** Snake has sound on the phone, in Chrome and in Firefox, after a real touch. **On the
   Mac it is not checked**, because no page got a click while it showed. Flappy Mochi has no sound.
 
+## After the first changes for #500
+
+Measured on 2027-01-02 in Chrome on the same phone, one minute for each run. Since then the probe
+gives each run the same garden, so these rows do not compare with the table above.
+
+| Mochi Snake | Late frames | Frames per second | Canvas at the end |
+|---|---:|---:|---|
+| Before, one run | 60 | 59.2 | 822x1588 |
+| After, three runs | 20, 21, 1 | 59.8, 59.8, 60.1 | 822x1588, 822x1588, 658x1270 |
+
+- A pixel outside a leaf no longer computes the boughs. One draw call of the crowns went from 10.4
+  to 9.5 ms of GPU time, and one of the tree shadows from 5.9 to 4.9 ms.
+- The canvas gets fewer pixels when the frames take more than 20.5 ms on average. Before, it was 24.
+- The crowns, the shadows and the ground still take about 16 ms in that scene, and a frame has 16.7.
+
 ## Limits
 
 - The probe plays by itself, and its search for a way made at most 4 frames late in each row.
