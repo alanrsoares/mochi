@@ -2417,7 +2417,7 @@ const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> => {
     }
   }
 };
-const READ_ONLY: Set<string> = _Set_fromArray([
+export const READ_ONLY: Set<string> = _Set_fromArray([
   "Array",
   "List",
   "Set",
@@ -2468,6 +2468,57 @@ const rowIsLoose: (row: Row) => boolean = (row: Row) => {
     }
   }
 };
+/**
+ * Whether `t` has no type variable. One that is known counts too, unless `zonk` replaced it.
+ */
+export const isClosed: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      return false;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_every(isClosed, args);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return isClosed(from) && isClosed(to);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowIsClosed(row);
+    }
+    case "TySingleton": {
+      return true;
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return _Array_every(isClosed, members);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const rowIsClosed: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return isClosed(t) && rowIsClosed(rest);
+    }
+    case "RowVar": {
+      return false;
+    }
+    case "RowEmpty": {
+      return true;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
   const ra: Ty = resolve$(actual, st);
   const rb: Ty = resolve$(expected, st);
@@ -2499,16 +2550,7 @@ const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
         }
         case "TyOneOf": {
           const { members: emembers } = $match$;
-          const $match$$ = ra;
-          switch ($match$$._tag) {
-            case "TyOneOf": {
-              const { members: amembers } = $match$$;
-              return unifyUnionMembersFrom(amembers, rb, 0, st);
-            }
-            default: {
-              return unifyMemberAgainstUnionFrom(ra, emembers, 0, st);
-            }
-          }
+          return fitsUnion(ra, emembers, false, st);
         }
         case "TyFn": {
           const { from: efrom, to: eto } = $match$;
@@ -2548,6 +2590,96 @@ export const fits: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr
   3,
   fits$,
 );
+const fitsUnion = (actual: Ty, members: Ty[], exact: boolean, st: St): Result<St, TypeErr> => {
+  const $match = actual;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members: own } = $match;
+      return fitsEachFrom(own, members, 0, exact, st);
+    }
+    default: {
+      const $match$ = unifyMemberAgainstUnionFrom(actual, members, 0, st);
+      switch ($match$._tag) {
+        case "Ok": {
+          const { value: st1 } = $match$;
+          return Ok(st1) as Result<St, TypeErr>;
+        }
+        case "Err": {
+          const { error: e } = $match$;
+          return _Array_every(isClosed, members)
+            ? fitsMemberFrom(actual, members, 0, exact, e, st)
+            : (Err(e) as Result<St, TypeErr>);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+  }
+};
+const fitsEachFrom = (
+  own: Ty[],
+  members: Ty[],
+  i: number,
+  exact: boolean,
+  st: St,
+): Result<St, TypeErr> => {
+  const $match = _Array_get(i, own);
+  switch ($match._tag) {
+    case "None": {
+      return Ok(st) as Result<St, TypeErr>;
+    }
+    case "Some": {
+      const { value: m } = $match;
+      return _Result_flatMap(
+        (s1: St) => fitsEachFrom(own, members, i + 1, exact, s1),
+        fitsUnion(m, members, exact, st),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const fitsMemberFrom = (
+  actual: Ty,
+  members: Ty[],
+  i: number,
+  exact: boolean,
+  err: TypeErr,
+  st: St,
+): Result<St, TypeErr> => {
+  const $match = _tuple(actual, _Array_get(i, members));
+  if ($match[0]._tag === "TySingleton") {
+    return Err(err) as Result<St, TypeErr>;
+  }
+  if ($match[1]._tag === "None") {
+    return Err(err) as Result<St, TypeErr>;
+  }
+  if ($match[1]._tag === "Some" && $match[1].value._tag === "TySingleton") {
+    return fitsMemberFrom(actual, members, i + 1, exact, err, st);
+  }
+  if ($match[1]._tag === "Some") {
+    const [, { value: m }] = $match as [
+      [Ty, Option<Ty>][0],
+      Extract<[Ty, Option<Ty>][1], { _tag: "Some" }>,
+    ];
+    const $match$ = fitsPart(actual, m, exact, st);
+    switch ($match$._tag) {
+      case "Ok": {
+        const { value: st1 } = $match$;
+        return Ok(st1) as Result<St, TypeErr>;
+      }
+      case "Err": {
+        return fitsMemberFrom(actual, members, i + 1, exact, err, st);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }
+  throw new Error("non-exhaustive match");
+};
 const fitsInside$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> =>
   fitsPart(actual, expected, false, st);
 /**
@@ -2593,8 +2725,12 @@ const fitsPart = (actual: Ty, expected: Ty, exact: boolean, st: St): Result<St, 
         ? fitsArgs(aargs, bargs, 0, exact, st)
         : unify$(ra, rb, st);
     }
+    if ($match$[0]._tag === "TyVar") {
+      return unify$(ra, rb, st);
+    }
     if ($match$[1]._tag === "TyOneOf") {
-      return fits$(ra, rb, st);
+      const [, { members }] = $match$ as [[Ty, Ty][0], Extract<[Ty, Ty][1], { _tag: "TyOneOf" }>];
+      return fitsUnion(ra, members, exact, st);
     }
     return unify$(ra, rb, st);
   } else {

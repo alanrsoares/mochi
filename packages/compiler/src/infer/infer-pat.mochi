@@ -8,6 +8,7 @@ import { fitsPatternAt, unifyAt } from "./infer-ctx.mochi"
 import { typeErr } from "./infer-err.mochi"
 import { instantiate, tBool, tNumber } from "./schemes.mochi"
 import {
+  READ_ONLY,
   freshRowVar,
   freshVar,
   isLoose,
@@ -277,7 +278,7 @@ let resultOf = (t, st: Types.St) => switch resolve(t, st) {
 }
 
 // The parts of a constructor can share a type parameter, so it takes its type from the
-// value. A lone part of that type needs no more than its own.
+// value. A lone part needs no more than its own, when its narrower type fits the value.
 let ctorInPlace = (ctx: Env.Ctx, curT, want: Option<Want>, st: Types.St, sp) => switch (resolve(curT, st), resultOf(curT, st)) {
   | (TyFn(from, to), TyCon(name, args)) => let given = onlyArgs(
       name,
@@ -286,7 +287,7 @@ let ctorInPlace = (ctx: Env.Ctx, curT, want: Option<Want>, st: Types.St, sp) => 
       st
     ) in
     let isLone = switch (resolve(from, st), resolve(to, st)) {
-      | (TyVar(_), TyCon(_, _)) => true
+      | (TyVar(_), TyCon(_, _)) => Set.has(name, READ_ONLY)
       | _ => false
     } in
       isLone || Array.length(given) != Array.length(args)

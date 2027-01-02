@@ -610,3 +610,119 @@ test("a pattern on two members leaves a type variable open (ADR 0340)", () => {
   assertEq(["s", "t"], [orElse(None, "s"), orElse(Some(1), "t")]);
   assertEq([2, 3], [secondOf((1, 2)), secondOf(("s", 3))])
 })
+
+type Crate<a> =
+  | Crate(a)
+
+type Maybe = Option<number | string> | bool
+
+type Opt = { v: number, o?: number }
+
+let ofMaybe = (x: Maybe) => switch x {
+  | Some(1) => "one"
+  | Some(v) => "${v}"
+  | None => "none"
+  | _ => "bool"
+}
+
+let asMaybe = (x: Maybe) => x
+
+let asOpt = (x: Opt | bool) => x
+
+let asMany = (x: [number | string] | bool) => x
+
+let ofCrate = (x: Crate<number | string>) => switch x {
+  | Crate(1) => "one"
+  | Crate(v) => "${v}"
+}
+
+let ofLooseCrate = (x: Crate<number | string> | bool) => switch x {
+  | Crate(v) => "${v}"
+  | _ => "bool"
+}
+
+test("a part of a value fits inside a member of a union (ADR 0341)", () => {
+  let one = Some(1) in
+  let fewer : Option<number> | bool = one in
+    assertEq(
+      ["one", "2", "a", "none", "bool", "one"],
+      [
+        ofMaybe(one),
+        ofMaybe(Some(2)),
+        ofMaybe(Some("a")),
+        ofMaybe(None),
+        ofMaybe(true),
+        ofMaybe(asMaybe(fewer))
+      ]
+    );
+  let less = { v: 1 } in
+    assertEq(
+      [true, false],
+      [asOpt(less) == asOpt({ v: 1 }), asOpt(less) == asOpt({ v: 1, o: 2 })]
+    )
+})
+
+test("a literal takes the type of the only member with its shape (ADR 0341)", () => {
+  assertEq(
+    [true, false],
+    [asMany([1, "a"]) == asMany([1, "a"]), asMany([1]) == asMany(["a"])]
+  );
+  assertEq(
+    ["1", "q", "bool"],
+    [ofLooseCrate(Crate(1)), ofLooseCrate(Crate("q")), ofLooseCrate(true)]
+  )
+})
+
+test("a pattern of a declared type takes the type of its value (ADR 0341)", () =>
+  assertEq(
+    ["one", "2", "a"],
+    [ofCrate(Crate(1)), ofCrate(Crate(2)), ofCrate(Crate("a"))]
+  ))
+
+testEach("no wider value goes inside a member of a union (ADR 0341)", [
+  {
+    src: "let f = (x: Option<number> | bool) => x\nlet w : Option<number | string> = Some(1)\nlet r = f(w)",
+    want: "Option<number | string> with Option<number> | bool"
+  },
+  {
+    src: "let f = (x: Option<number> | bool) => x\nlet w : Option<number> | bool | string = true\nlet r = f(w)",
+    want: "string with Option<number> | bool"
+  },
+  {
+    src: "let f = (x: Option<number | string> | number) => x\nlet r = f(Some(true))",
+    want: "bool with number | string"
+  },
+  {
+    src: "let f = (x: (number | string -> number) | bool) => x\nlet inc = (n: number) => n + 1\nlet r = f(inc)",
+    want: "number -> number with"
+  },
+  {
+    src: "type Crate<a> = | Crate(a)\nlet f = (x: Crate<number | string> | bool) => x\nlet c = Crate(1)\nlet r = f(c)",
+    want: "Crate<number> with"
+  },
+  {
+    src: "let f = (x: { v: number, o?: number } | bool) => switch x { | { v: 1, o: 2 } => 1 | _ => 0 }",
+    want: "o?: number } | bool"
+  }
+], c => has(c.want, errorOf(c.src)))
+
+type Cfg = { size?: number, name: string }
+
+let pick = (_cfgs: [Cfg], _x: a | [number], d: a) => d
+
+let wides = (xs: [b] | Option<b>, _ks: [number | string]) => xs
+
+test("a literal beside a type variable keeps its own type (ADR 0341)", () => {
+  let x : number | string = 2 in
+    assertEq(
+      [1, x],
+      switch wides([1, x], [1, "a"]) { | [...xs] => xs | _ => [] }
+    );
+  assertEq(["y"], pick([{ name: "a" }, { size: 1, name: "b" }], ["x"], ["y"]));
+  has(
+    "cannot unify bool with number",
+    errorOf(
+      "let f = (x: Option<a> | Option<number | string>, d: a) => d\nlet r = f(Some(1), true)"
+    )
+  )
+})

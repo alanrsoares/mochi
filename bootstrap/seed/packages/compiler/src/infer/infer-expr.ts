@@ -151,6 +151,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
+  isClosed,
   isLoose,
   isStrVar,
   shownIn,
@@ -3570,14 +3571,92 @@ const inferExprAs = (ctx: Ctx, e: Expr, expected: Ty, st: St): Result<[Ty, St], 
             (st2: St) => _tuple(expected, st2),
             fitsValue(ctx, e, t, expected, st1, exprSpan(e)),
           ),
-        inferPartsAs(ctx, e, resolve(expected, st), st),
+        inferPartsAs(ctx, e, memberFor(ctx, e, expected, st), st),
       )
     : isLoose(zonk(expected, st))
       ? _Result_map(
           ([t, st1]: [Ty, St]) => _tuple(t, recordNode(e, t, st1)),
-          inferPartsAs(ctx, e, resolve(expected, st), st),
+          inferPartsAs(ctx, e, memberFor(ctx, e, expected, st), st),
         )
       : inferExpr$(ctx, e, st);
+const memberFor = (ctx: Ctx, e: Expr, t: Ty, st: St): Ty => {
+  const $match = resolve(t, st);
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    const whole = $match;
+    if (isClosed(whole)) {
+      const $match$ = filter((m: Ty) => hasShape(ctx, e, resolve(m, st), st), members);
+      if ($match$.length === 1) {
+        const [only] = $match$;
+        return resolve(only, st);
+      }
+      return whole;
+    }
+  }
+  {
+    const shape = $match;
+    return shape;
+  }
+};
+const hasShape = (ctx: Ctx, e: Expr, shape: Ty, st: St): boolean => {
+  const $match = _tuple(e, shape);
+  if ($match[0]._tag === "EArr" && $match[1]._tag === "TyCon" && $match[1].name === "Array") {
+    return true;
+  }
+  if ($match[0]._tag === "EList" && $match[1]._tag === "TyCon" && $match[1].name === "List") {
+    return true;
+  }
+  if ($match[0]._tag === "ESet" && $match[1]._tag === "TyCon" && $match[1].name === "Set") {
+    return true;
+  }
+  if ($match[0]._tag === "EMap" && $match[1]._tag === "TyCon" && $match[1].name === "Map") {
+    return true;
+  }
+  if ($match[0]._tag === "ETuple" && $match[1]._tag === "TyCon" && $match[1].name === "tuple") {
+    const [{ elements }, { args: parts }] = $match as [
+      Extract<[Expr, Ty][0], { _tag: "ETuple" }>,
+      Extract<[Expr, Ty][1], { _tag: "TyCon" }>,
+    ];
+    return length(elements) === length(parts);
+  }
+  if ($match[0]._tag === "ERecord" && $match[1]._tag === "TyRecord") {
+    return true;
+  }
+  if ($match[0]._tag === "ELambda" && $match[1]._tag === "TyFn") {
+    return true;
+  }
+  if (
+    $match[0]._tag === "ECall" &&
+    $match[0].origin._tag === "None" &&
+    $match[1]._tag === "TyCon"
+  ) {
+    const [{ fn, args }, { name }] = $match as [
+      Extract<[Expr, Ty][0], { _tag: "ECall" }> & {
+        origin: Extract<Extract<[Expr, Ty][0], { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+      },
+      Extract<[Expr, Ty][1], { _tag: "TyCon" }>,
+    ];
+    if (isCtor(fn)) {
+      return _Option_exists(
+        (sc: Scheme) => {
+          const [, ret] = takeArrows(zonk(sc.ty, st), length(args));
+          const $match$ = ret;
+          switch ($match$._tag) {
+            case "TyCon": {
+              const { name: own } = $match$;
+              return own === name;
+            }
+            default: {
+              return false;
+            }
+          }
+        },
+        schemeOf(ctx, fn),
+      );
+    }
+  }
+  return false;
+};
 const isAtPart = (ctx: Ctx, err: IErr, e: Expr, st: St): boolean => {
   const isWrong: boolean = isAt(err, e) && !usesOpen(ctx, e, st);
   return isWrong || _Array_some((part: Expr) => isAtPart(ctx, err, part, st), partsOf(e));
