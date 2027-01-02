@@ -674,7 +674,11 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             : None),
       guardBaseType: Some(taggedTextAt),
       hiddenTags: Some(e =>
-        let plain = typeTextAt(e) in plain == taggedTextAt(e) ? None : plain),
+        let key = spanKey(exprSpan(e)) in
+        let env = envAt(key) in
+          Map.get(key, typeAt)
+            |> Option.exists(t =>
+              TsTypes.hidesTags(t, env) || TsTypes.hidesTags(itemsOf(t), env))),
       listBuffer: Some(e =>
         let key = spanKey(exprSpan(e)) in
           Map.get(key, typeAt)

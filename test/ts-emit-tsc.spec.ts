@@ -41,6 +41,10 @@ export let inUnion = (xs: List<Option<Option<number>>> | string) => switch xs { 
 export let named = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(n)) as a, Some(Some(m))} => (a, n + m) | _ => (None, 0) }
 export let fields = (xs: List<{ v: Option<number> }>) => switch xs { | @{{ v: Some(n) }, ..._} => n | _ => 0 }
 export let pairs = (xs: List<(Option<number>, string)>) => switch xs { | @{(Some(n), s), ..._} => n + Str.length(s) | _ => 0 }
+export let aliasAgain = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(1)) as a, ..._} => switch a { | Some(None) => 0 | _ => 1 } | _ => 2 }
+export let aliasEqual = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(_)) as a, ..._} => a == Some(None) ? 0 : 1 | _ => 2 }
+export let aliasRecord = (xs: List<{ v: Option<number> }>) => switch xs { | @{{ v: Some(_) } as a, ..._} => switch a { | { v: None } => 0 | _ => 1 } | _ => 2 }
+export let aliasTuple = (xs: List<(Option<number>, number)>) => switch xs { | @{(Some(_), _) as a, ..._} => switch a { | (None, n) => n | _ => 1 } | _ => 2 }
 export let generic = xs => switch xs { | @{Some(Some(x)), ..._} => Some(x) | _ => None }
 `,
   // A tag keeps its escapes, and two aliases that differ only in nested tags keep their names.
@@ -65,6 +69,8 @@ export let inRecord = (x: Box) => switch x { | { u: { t: "a", v } } => v | { u: 
 export let inArray = (xs: [A | B]) => switch xs { | [{ t: "a", v }, ..._] => v | [{ t: "b", v }, ..._] => Str.length(v) | [] => 0 }
 export let inList = (xs: List<A | B>) => switch xs { | @{{ t: "a", v }, ..._} => v | @{{ t: "b", v }, ..._} => Str.length(v) | _ => 0 }
 export let whole = (x: A | B) => switch x { | { t: "a", v } as a when v > 0 => f(a) | other => f(other) }
+export let twoLists = (xs: List<A> | List<B>) => switch xs { | @{h, ..._} => Some(h) | _ => None }
+export let tagInLists = (xs: List<A> | List<B>) => switch xs { | @{{ t: "a", v }, ..._} => v | @{{ t: "b", v }, ..._} => Str.length(v) | _ => 0 }
 let one = { t: "a", v: 1 }
 export let out = (f(mk(1)), f(one), g({ t: "c", v: 2 }), inRecord({ u: mk(3) }))
 `,

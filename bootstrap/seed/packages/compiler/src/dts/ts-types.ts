@@ -448,6 +448,12 @@ const showTags$ = (t: Ty, env: TsEnv): TsEnv => {
  * such a record prints the tag as `string`, because a `string` fits it (ADR 0340).
  */
 export const showTags: _Curry<[t: Ty, env: TsEnv], TsEnv> = _curry(2, showTags$);
+const hidesTags$ = (t: Ty, env: TsEnv): boolean =>
+  _Map_size(showTags$(t, env).recs) < _Map_size(env.recs);
+/**
+ * Does a name in `env` hide a literal tag in `t`?
+ */
+export const hidesTags: _Curry<[t: Ty, env: TsEnv], boolean> = _curry(2, hidesTags$);
 const tagRows: (t: Ty) => Row[] = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {

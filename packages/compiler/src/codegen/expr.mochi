@@ -716,11 +716,13 @@ let genMatched = (ctx: Gen.GCtx, scrutinee, arms) =>
 /// it from another member of a union, so a cast shows that literal to `tsc`.
 let genScrutinee = (ctx: Gen.GCtx, scrutinee) =>
   let value = ctx->genExpr(scrutinee) in
-    switch hook1(ctx.hiddenTags, scrutinee) {
-      | Some(_) => ctx->baseType(scrutinee)
-          |> Option.mapOr(value, t => "((${value}) as ${t})")
-      | None => value
-    }
+    ctx->hidesTags(scrutinee)
+      ? ctx->baseType(scrutinee)
+        |> Option.mapOr(value, t => "((${value}) as ${t})")
+      : value
+
+let hidesTags = (ctx: Gen.GCtx, e) =>
+  ctx.hiddenTags |> Option.exists(isHidden => isHidden(e))
 
 let testsLiteral = p => switch p {
   | Ast.PLit(_, _, _) => true
@@ -1272,10 +1274,16 @@ let listArmBinds = (ctx: Gen.GCtx, elems, i, base) => switch Array.get(i, elems)
       base
     ) in
     // An element that needs more than one read (an alias) takes one
-    // argument per read.
-    let reads = ctx.keys->patReads(el) in
-    let view = ctx->armView(el, "${listTemps(ctx).buf}[${show(i)}]", base) in
-      (reads ++ restParams, (reads |> map(_ => view)) ++ restArgs)
+    // argument per read. An alias keeps the type of the element: a test of it in the
+    // body can be for a value that the pattern excludes, and `tsc` refuses that.
+    let (pat, aliases) = splitAs(el) in
+    let slot = "${listTemps(ctx).buf}[${show(i)}]" in
+    let reads = ctx.keys->patReads(pat) in
+    let view = ctx->armView(pat, slot, base) in
+      (
+        reads ++ (aliases |> map(a => a.name)) ++ restParams,
+        (reads |> map(_ => view)) ++ (aliases |> map(_ => slot)) ++ restArgs
+      )
 }
 
 // One narrowing lazy-List arm -> an `if (cond) return call;`. A fixed arm
@@ -1371,7 +1379,11 @@ let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
   ) in
   let (items, count) = bufferType
     |> Option.mapOr(("", ""), ts => (": ${ts}", ": number")) in
-  let value = ctx->genScrutinee(scrutinee) in
+  let item = switch base {
+    | Some(t) when ctx->hidesTags(scrutinee) => "_s.value as ${t}"
+    | _ => "_s.value"
+  } in
+  let value = ctx->genExpr(scrutinee) in
   // A union can hold a value that is no List, and then only the last arm matches.
   let (param, start, arg) = switch test {
     | None => (it, "", "${value}[Symbol.iterator]()")
@@ -1383,7 +1395,7 @@ let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
   } in
     "((${param}) => { ${start}const ${buf}${items} = []; let ${ended} = false; "
       ++ "const ${pull} = (_n${count}) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); "
-      ++ "if (_s.done) ${ended} = true; else ${buf}.push(_s.value); } return ${buf}.length >= _n; };\n"
+      ++ "if (_s.done) ${ended} = true; else ${buf}.push(${item}); } return ${buf}.length >= _n; };\n"
       ++ Str.join("\n", armLines)
       ++ "\n  return "
       ++ fallback

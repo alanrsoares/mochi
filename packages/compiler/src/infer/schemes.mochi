@@ -361,7 +361,34 @@ let areTagged = (a, b) => switch (a, b) {
 /// for `{ t: "a", v: number } | { t: "b", v: string }`. A value with the type
 /// `{ t: string }` fits a member (ADR 0081), and `tsc` refuses it if the literal stays.
 export let hasTags = members =>
-  Array.some(a => Array.some(b => areTagged(a, b), members), members)
+  hasTwoTypes(
+    members,
+    0,
+    #{}
+  ) && Array.some(a => Array.some(b => areTagged(a, b), members), members)
+
+// Does a field have two types in these members? `seen` has the first type of each field.
+// Without one there are no tags, and the test of each pair is slow for a large union.
+let hasTwoTypes = (members, i, seen) => switch Array.get(i, members) {
+  | None => false
+  | Some(TyRecord(row)) => let parts = rowParts(row)
+      |> map(((label, t)) => (label, widenLits(t))) in
+      (parts
+        |> Array.some(((label, t)) => switch Map.get(label, seen) {
+          | Some(first) => first != t
+          | None => false
+        })) || hasTwoTypes(
+        members,
+        i + 1,
+        parts
+          |> Array.reduce(
+            (acc, (label, t)) =>
+              Map.has(label, acc) ? acc : Map.set(label, t, acc),
+            seen
+          )
+      )
+  | Some(_) => hasTwoTypes(members, i + 1, seen)
+}
 
 // A member with its own literals, and the rest of it widened.
 let widenedMember = t => switch t {

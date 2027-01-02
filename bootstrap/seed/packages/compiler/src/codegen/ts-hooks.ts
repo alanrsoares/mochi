@@ -1341,9 +1341,13 @@ export const tsGenOpts: <A, B, C>(
       }) as Option<(a: Expr) => Option<string>>,
       guardBaseType: Some(taggedTextAt) as Option<(a: Expr) => Option<string>>,
       hiddenTags: Some((e: Expr) => {
-        const plain: Option<string> = typeTextAt(e);
-        return eq(plain, taggedTextAt(e)) ? (None as Option<string>) : plain;
-      }) as Option<(a: Expr) => Option<string>>,
+        const key: number = spanKey(exprSpan(e));
+        const env: TsEnv = envAt(key);
+        return _Option_exists(
+          (t: Ty) => TsTypes.hidesTags(t, env) || TsTypes.hidesTags(itemsOf(t), env),
+          _Map_get(key, typeAt),
+        );
+      }) as Option<(a: Expr) => boolean>,
       listBuffer: Some((e: Expr) => {
         const key: number = spanKey(exprSpan(e));
         return _Option_flatMap(

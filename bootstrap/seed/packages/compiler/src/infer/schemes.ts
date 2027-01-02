@@ -835,7 +835,62 @@ const areTagged = (a: Ty, b: Ty): boolean => {
  * `{ t: string }` fits a member (ADR 0081), and `tsc` refuses it if the literal stays.
  */
 export const hasTags: (members: Ty[]) => boolean = (members: Ty[]) =>
+  hasTwoTypes(members, 0, new Map<string, Ty>()) &&
   _Array_some((a: Ty) => _Array_some((b: Ty) => areTagged(a, b), members), members);
+const hasTwoTypes = (members: Ty[], i: number, seen: Map<string, Ty>): boolean => {
+  let $members = members;
+  let $i = i;
+  let $seen = seen;
+  while (true) {
+    const members = $members,
+      i = $i,
+      seen = $seen;
+    if (Number.isInteger(i) && i >= 0 && i < members.length) {
+      {
+        const $loopMatch = members[i];
+        if ($loopMatch._tag === "TyRecord") {
+          const { row } = $loopMatch;
+          return ((parts: [string, Ty][]) =>
+            _Array_some(([label, t]: [string, Ty]) => {
+              const $match = _Map_get(label, seen);
+              switch ($match._tag) {
+                case "Some": {
+                  const { value: first } = $match;
+                  return !eq(first, t);
+                }
+                case "None": {
+                  return false;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }, parts) ||
+            hasTwoTypes(
+              members,
+              i + 1,
+              reduce(
+                _curry(2, (acc: Map<string, Ty>, [label, t]: [string, Ty]) =>
+                  _Map_has(label, acc) ? acc : _Map_set(label, t, acc),
+                ),
+                seen,
+                parts,
+              ),
+            ))(map(([label, t]: [string, Ty]) => _tuple(label, widenLits(t)), rowParts(row)));
+        }
+        const $recur0 = members;
+        const $recur1 = i + 1;
+        const $recur2 = seen;
+        $members = $recur0;
+        $i = $recur1;
+        $seen = $recur2;
+        continue;
+      }
+    } else {
+      return false;
+    }
+  }
+};
 const widenedMember: (t: Ty) => Ty = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {

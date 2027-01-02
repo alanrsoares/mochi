@@ -233,6 +233,10 @@ export let showTags = (t, env: TsEnv) =>
           keys |> Array.reduce((recs, key) => Map.delete(key, recs), env.recs)
         )
 
+/// Does a name in `env` hide a literal tag in `t`?
+export let hidesTags = (t, env: TsEnv) =>
+  Map.size(showTags(t, env).recs) < Map.size(env.recs)
+
 // The records in `t` that are a member of a union with tags, or that hold such a union.
 let tagRows = t => switch t {
   | TyOneOf(members) => let inner = members |> Array.flatMap(tagRows) in

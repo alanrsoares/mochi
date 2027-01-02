@@ -36,6 +36,7 @@ import {
   _Map_get,
   _Map_has,
   _Option_contains,
+  _Option_exists,
   _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
@@ -1255,19 +1256,12 @@ const genMatched = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
  */
 const genScrutinee = (ctx: GCtx, scrutinee: Expr): string => {
   const value: string = genExpr$(ctx, scrutinee);
-  const $match = hook1(ctx.hiddenTags, scrutinee);
-  switch ($match._tag) {
-    case "Some": {
-      return _Option_mapOr(value, (t: string) => `((${value}) as ${t})`, baseType(ctx, scrutinee));
-    }
-    case "None": {
-      return value;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
+  return hidesTags(ctx, scrutinee)
+    ? _Option_mapOr(value, (t: string) => `((${value}) as ${t})`, baseType(ctx, scrutinee))
+    : value;
 };
+const hidesTags = (ctx: GCtx, e: Expr): boolean =>
+  _Option_exists((isHidden: (a: Expr) => boolean) => isHidden(e), ctx.hiddenTags);
 const testsLiteral: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
@@ -2223,12 +2217,23 @@ const listArmBinds = (
     case "Some": {
       const { value: el } = $match;
       const [restParams, restArgs] = listArmBinds(ctx, elems, i + 1, base);
-      const reads: string[] = patReads(ctx.keys, el);
-      const view: string = armView(ctx, el, `${listTemps(ctx).buf}[${show(i)}]`, base);
+      const [pat, aliases] = splitAs(el);
+      const slot: string = `${listTemps(ctx).buf}[${show(i)}]`;
+      const reads: string[] = patReads(ctx.keys, pat);
+      const view: string = armView(ctx, pat, slot, base);
       return _tuple(
-        concat(reads, restParams),
         concat(
-          map((_: string) => view, reads),
+          concat(
+            reads,
+            map((a: { name: string; nameSpan: SpanAt }) => a.name, aliases),
+          ),
+          restParams,
+        ),
+        concat(
+          concat(
+            map((_: string) => view, reads),
+            map((_: { name: string; nameSpan: SpanAt }) => slot, aliases),
+          ),
           restArgs,
         ),
       );
@@ -2367,7 +2372,11 @@ const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
     (ts: string) => _tuple(`: ${ts}`, ": number"),
     bufferType,
   );
-  const value: string = genScrutinee(ctx, scrutinee);
+  const item: string = ((_v) =>
+    _v._tag === "Some" && (({ value: t }) => hidesTags(ctx, scrutinee))(_v)
+      ? (({ value: t }) => `_s.value as ${t}`)(_v)
+      : "_s.value")(base);
+  const value: string = genExpr$(ctx, scrutinee);
   const [param, start, arg] = _Option_match(
     test,
     () => _tuple(it, "", `${value}[Symbol.iterator]()`),
@@ -2389,7 +2398,7 @@ const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
                   `((${param}) => { ${start}const ${buf}${items} = []; let ${ended} = false; `,
                   `const ${pull} = (_n${count}) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); `,
                 ),
-                `if (_s.done) ${ended} = true; else ${buf}.push(_s.value); } return ${buf}.length >= _n; };
+                `if (_s.done) ${ended} = true; else ${buf}.push(${item}); } return ${buf}.length >= _n; };
 `,
               ),
               _Str_join("\n", armLines),
