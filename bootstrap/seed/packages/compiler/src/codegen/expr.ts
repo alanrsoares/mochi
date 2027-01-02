@@ -690,9 +690,34 @@ const nullaryUnit = (arity: Option<number>, args: Expr[]): boolean =>
   eq(arity, Some(0) as Option<number>) &&
   ((_v) => (_v._tag === "Some" && _v.value._tag === "EUnit" ? true : false))(_Array_head(args));
 /**
- * A call with more arguments than its top-level callee takes (ADR 0200):
- * the callee gets its own arguments, and each one left applies the result,
- * one at a time, so a result of any arity sees all of them.
+ * How many arguments a partial call of a top-level function still takes, if the function
+ * gives a function of one parameter. Else one more argument can be a part of a larger call.
+ */
+const argsLeft = (ctx: GCtx, fn: Expr): Option<number> => {
+  const $match = fn;
+  if ($match._tag === "ERef") {
+    const { name } = $match;
+    if (_Set_has(name, ctx.givesUnary)) {
+      return _Map_get(name, ctx.arity);
+    }
+  }
+  if ($match._tag === "ECall" && $match.origin._tag === "None") {
+    const { fn: inner, args: given } = $match as Extract<Expr, { _tag: "ECall" }> & {
+      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+    };
+    return _Option_flatMap(
+      (n: number) =>
+        n > length(given) ? (Some(n - length(given)) as Option<number>) : (None as Option<number>),
+      argsLeft(ctx, inner),
+    );
+  }
+  return None as Option<number>;
+};
+/**
+ * A call with more arguments than its callee takes (ADR 0200): the callee gets its own
+ * arguments, and each one left applies the result, one at a time, so a result of any arity
+ * sees all of them. A partial call splits for one more argument only: `tsc` refuses
+ * `f(1)("x", true)`, because the type of `f(1)` takes one.
  */
 const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> => {
   const $match = _tuple(fn, origin);
@@ -718,6 +743,19 @@ const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>):
             first,
             _Array_drop(n, args),
           ),
+        ) as Option<string>;
+      }
+    }
+    return None as Option<string>;
+  }
+  if ($match[0]._tag === "ECall" && $match[0].origin._tag === "None" && $match[1]._tag === "None") {
+    const $match$ = argsLeft(ctx, fn);
+    if ($match$._tag === "Some") {
+      const { value: n } = $match$;
+      if (length(args) === n + 1) {
+        const texts: string[] = map((a: Expr) => genExpr$(ctx, a), args);
+        return Some(
+          `${genExpr$(ctx, fn)}(${_Str_join(", ", _Array_take(n, texts))})(${_Str_join("", _Array_drop(n, texts))})`,
         ) as Option<string>;
       }
     }

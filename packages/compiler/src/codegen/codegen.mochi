@@ -80,6 +80,29 @@ export let arityTable = (locals, stmts) =>
     stmts
   )
 
+let isUnary = body => switch body {
+  | Ast.ELetIn(_, _, _, _, rest, _) => isUnary(rest)
+  | Ast.ELambda(params, inner, _) => let (own, _, _) = collapseLambda(
+      params,
+      inner
+    ) in
+      Array.length(own) == 1
+  | _ => false
+}
+
+/// The functions of `arityTable` with two or more parameters that give a function of one.
+let unaryResults = (arity, stmts) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when Map.getOr(0, name, arity) > 1 => let (_, rest, _) = collapseLambda(
+          params,
+          body
+        ) in
+          isUnary(rest) ? [name] : []
+      | _ => []
+    })
+    |> Set.fromArray
+
 /// The name of a statement that gets a twin, the arity, and the name to give the twin.
 /// The backend may decline: the JS backend has no `annotateRaw` hook and takes every
 /// eligible function; the TS backend's hook answers `None` for a binding it cannot
@@ -240,6 +263,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     rawNames: #{},
     rawArity: #{},
     arity: arityTable(localBinders, stmts),
+    givesUnary: unaryResults(arityTable(localBinders, stmts), stmts),
     bareFns: Set.union(bareFns, hostLambdas(stmts, localBinders)),
     bareCallees,
     valueRefs: Set.fromArray([]),

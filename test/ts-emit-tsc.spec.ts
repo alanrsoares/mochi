@@ -266,6 +266,8 @@ export let item = [(a: number, b: number) => a + b] |> map(f => f(1)(1))
 export let four = (g: number -> number -> number -> number -> number) => [g(1)(2)(3)(4), g(1, 2)(3, 4)]
 export let local = (n: number) => let g = (a: number, b: number) => a + b + n in g(1)(2)
 let one = (n: number) => let k = n in (a: number, b: number) => a + b + k
+let two = (a: number, b: string) => let k = b in (c: bool) => (a, k, c)
+export let overPartial = two(1)("x", true)
 export let made = (one(1)(2)(3), [3] |> map(one(1)(2)))
 let picked = Array.length([1]) > 1 ? id : id
 export let value = picked(1)("s")

@@ -403,9 +403,23 @@ let nullaryUnit = (arity, args) =>
     0
   ) && switch Array.head(args) { | Some(Ast.EUnit(_)) => true | _ => false }
 
-/// A call with more arguments than its top-level callee takes (ADR 0200):
-/// the callee gets its own arguments, and each one left applies the result,
-/// one at a time, so a result of any arity sees all of them.
+/// How many arguments a partial call of a top-level function still takes, if the function
+/// gives a function of one parameter. Else one more argument can be a part of a larger call.
+let argsLeft = (ctx: Gen.GCtx, fn) => switch fn {
+  | Ast.ERef(name, _) when Set.has(name, ctx.givesUnary) => Map.get(
+      name,
+      ctx.arity
+    )
+  | Ast.ECall(inner, given, None, _) => ctx->argsLeft(inner)
+      |> Option.flatMap(n =>
+        n > Array.length(given) ? Some(n - Array.length(given)) : None)
+  | _ => None
+}
+
+/// A call with more arguments than its callee takes (ADR 0200): the callee gets its own
+/// arguments, and each one left applies the result, one at a time, so a result of any arity
+/// sees all of them. A partial call splits for one more argument only: `tsc` refuses
+/// `f(1)("x", true)`, because the type of `f(1)` takes one.
 let overApplied = (ctx: Gen.GCtx, fn, args, origin) => switch (fn, origin) {
   | (Ast.ERef(name, _), None) => switch Map.get(name, ctx.arity) |> Option.map(callLevel) {
       | Some(n) when Array.length(args) > n => let own = nullaryUnit(
@@ -418,6 +432,14 @@ let overApplied = (ctx: Gen.GCtx, fn, args, origin) => switch (fn, origin) {
           Some(
             Array.drop(n, args)
               |> Array.reduce((acc, a) => "${acc}(${ctx->genExpr(a)})", first)
+          )
+      | _ => None
+    }
+  | (Ast.ECall(_, _, None, _), None) => switch ctx->argsLeft(fn) {
+      | Some(n) when Array.length(args) == n + 1 => let texts = args
+          |> map(a => ctx->genExpr(a)) in
+          Some(
+            "${ctx->genExpr(fn)}(${Str.join(", ", Array.take(n, texts))})(${Str.join("", Array.drop(n, texts))})"
           )
       | _ => None
     }

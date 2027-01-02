@@ -45,6 +45,7 @@ export type GCtx = {
   rawNames: Map<string, string>;
   rawArity: Map<string, number>;
   arity: Map<string, number>;
+  givesUnary: Set<string>;
   bareFns: Set<number>;
   bareCallees: Set<number>;
   valueRefs: Set<string>;

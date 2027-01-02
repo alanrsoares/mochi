@@ -489,6 +489,16 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
     want: "const r = f(1)(2);"
   },
   {
+    label: "a partial call with one argument too many applies the result",
+    src: "let f = (a, b) => let k = b in c => a + k + c\nlet r = f(1)(2, 3)",
+    want: "const r = f(1)(2)(3);"
+  },
+  {
+    label: "a partial call keeps its arguments if the result takes two",
+    src: "let f = (a, b) => let k = b in (c, d) => a + k + c + d\nlet r = f(1)(2, 3)(4)",
+    want: "const r = f(1)(2, 3)(4);"
+  },
+  {
     label: "a fast pipe is a saturated call",
     src: "${rawFn}let r = 1->f(2)",
     want: "const r = f$(1, 2);"
