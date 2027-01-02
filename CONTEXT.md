@@ -21,8 +21,8 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   (names, exhaustiveness), AST unchanged. **typecheck** — Algorithm W inference over the
   AST. **codegen** — AST to JavaScript or TypeScript text. The WebAssembly and GLSL backends
   also start from the typed `Program`.
-- `check` passes the same `Program` through. `typecheck` gives a new one with its **marks**:
-  the decisions that only inference can make about a node, such as which type a `let?` is for
+- `check` passes the same `Program` through. `typecheck` adds **marks** where a node
+  needs them: the decisions that only inference can make, such as which type a `let?` is for
   ([ADR 0204](docs/adr/0204-inference-returns-marked-ast.md)). It changes no input.
 
 ## Lexing
@@ -231,9 +231,9 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
 - Lowers to `import { <export> as <name> } from "<module>";` (bare `import { name }` if
   they match), plus `export { name };` if the extern is exported.
 - Arity ≥ 2 signatures are wrapped with `_curry(n, …)` at the import binding so host
-  functions written as flat `(a, b) => …` also take a partial call `f(a)`. A complete call
-  `f(a, b)` goes to the host with no wrapper (ADR 0294). Prefer flat hosts; nested-curried hosts break under
-  the wrap.
+  functions written as flat `(a, b) => …` also take a partial call `f(a)`. In JS
+  output, most complete calls `f(a, b)` go to the host with no wrapper; TS output keeps it
+  (ADR 0294). Prefer flat hosts; nested-curried hosts break under the wrap.
 - **Not primary:** inbound “read host `.d.ts` into HM” (ReScript genType is
   outbound-only). Plugins that print declarations from the AST are **bridges**.
 
@@ -253,8 +253,9 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
 
 - The prelude is **data-last** so operations compose under `|>`.
 - Surface types stay curried (`a -> b -> c`), but codegen emits **flat** JS functions.
-  `_curry(n, f)` wraps one only where a partial call can reach it, such as an export; complete
-  calls allocate no closures (ADR 0300). `collapseLambda` flattens curried lambda chains at
+  `_curry(n, f)` wraps one that needs it, such as an export or a function with a partial
+  call, a use as a value or labels. ADR 0300 has the rule for local functions, and its
+  exception in TS output. `collapseLambda` flattens curried lambda chains at
   arity ≥ 2.
 
 ## Invariants (always true)

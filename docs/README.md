@@ -34,7 +34,8 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
 
 ## Benchmarks
 
-Each report has its date and method. The raw data is beside them in [`benchmarks/`](benchmarks/).
+Each report has its date and method. Some have their raw data beside them in
+[`benchmarks/`](benchmarks/).
 
 | Report | What it measures |
 |---|---|

@@ -109,8 +109,8 @@ difference:
   fields, or with two or more fields of which one is named `_tag` or a number.
 - A `List`, a `Task`, and a `Dict` or a `Map` that can be a `Dict`, cannot be a member of a
   union with other types.
-- A pattern cannot match more than one member of a union, as `Some(_)` does on
-  `Option<number> | Option<string>` ([ADR 0340](adr/0340-a-pattern-can-match-more-than-one-member.md)).
+- On a union of different types, such as `Option<number> | string`, a pattern can be a
+  literal, a name or `_`. A constructor, record, tuple or array pattern is a diagnostic.
 - A program can make at most 4,096 instances of generic functions, and a type
   cannot hold itself at other type arguments.
 
