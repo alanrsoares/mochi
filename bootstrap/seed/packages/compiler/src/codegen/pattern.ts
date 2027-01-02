@@ -20,6 +20,7 @@ import {
   _Map_keys,
   _Option_flatMap,
   _Option_isSome,
+  _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
   _Set_fromArray,
@@ -489,11 +490,31 @@ const labelTests = (kinds: string[], fields: PatField[], path: string): string[]
     ),
   );
 };
+const listTest$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): Option<string> =>
+  _Option_map(
+    (kinds: string[]) => {
+      const isSeq: (a: string) => boolean = (k: string) => k === "array" || isTupleKind(k);
+      const noArray: string = _Array_some(isSeq, kinds) ? ` && !Array.isArray(${path})` : "";
+      return `typeof ${path} === "object" && Symbol.iterator in ${path}${noArray}`;
+    },
+    _Map_get(placeKey(patSpan(p)), ctorKeys),
+  );
+/**
+ * The test that `path`, a value of a union, is the lazy `List` that `p` reads. `None`: every
+ * value is one.
+ */
+export const listTest: _Curry<
+  [ctorKeys: Map<string, string[]>, p: Pattern, path: string],
+  Option<string>
+> = _curry(3, listTest$);
 const memberTests = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] => {
   const kindsAt: (a: SpanAt) => string[] = (sp: SpanAt) =>
     _Map_getOr([] as string[], placeKey(sp), ctorKeys);
   const $match = p;
   switch ($match._tag) {
+    case "PList": {
+      return _Option_mapOr([] as string[], (test: string) => [test], listTest$(ctorKeys, p, path));
+    }
     case "PUnit": {
       const { span: sp } = $match;
       return _Array_every((k: string) => k === "unit", kindsAt(sp))
@@ -1022,6 +1043,32 @@ const arrRefines = (
     }
   }
 };
+const fieldWant = (kinds: string[], f: PatField): string =>
+  _Array_every((k: string) => _Str_contains(` =${f.label} `, k), filter(isRecordKind, kinds))
+    ? literalText(f.pat)
+    : "unknown";
+const literalText: (p: Pattern) => string = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PLit") {
+        return litValue(p);
+      }
+      if ($loopMatch._tag === "PBool") {
+        return litValue(p);
+      }
+      if ($loopMatch._tag === "PStr") {
+        return litValue(p);
+      }
+      return "unknown";
+    }
+  }
+};
 const memberOf = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
   const $match = p;
   {
@@ -1037,7 +1084,7 @@ const memberOf = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): st
         (k: string) => _Str_contains(` ${f.label}? `, k),
         kinds,
       );
-      return `${jsStringLit(f.label)}${isOptional ? "?" : ""}: unknown`;
+      return `${jsStringLit(f.label)}${isOptional ? "?" : ""}: ${fieldWant(kinds, f)}`;
     }, fields);
     return `Extract<${base}, { ${_Str_join("; ", labels)} }>`;
   }

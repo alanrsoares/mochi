@@ -29,14 +29,25 @@ let afterLate = (count, isLate) =>
 
 test("many late frames cost pixels, and a few do not", () => {
   ok(afterLate(600, i => i % 3 == 0) < 1);
-  assertEq(afterLate(600, i => i % 20 == 0), 1)
+  assertEq(1, afterLate(600, i => i % 20 == 0))
 })
 
 test("one long stop and a screen with 50 Hz keep all pixels", () => {
   let quality = qualityFrom(0.5, 0);
   Array.range(1, 200) |> Array.forEach(i => ignore(quality(i * 16.7)));
-  assertEq(quality(200 * 16.7 + 3000), 1);
-  assertEq(after(600, 20), 1)
+  assertEq(1, quality(200 * 16.7 + 3000));
+  assertEq(1, after(600, 20))
+})
+
+/// The quality after 600 frames at 50 Hz, when frame 200 comes `more` milliseconds late.
+let afterOneLate = more =>
+  let quality = qualityFrom(0.5, 0) in
+    Array.range(1, 601)
+      |> Array.reduce((_, i) => quality(i * 20 + (i < 200 ? 0 : more)), 1)
+
+test("one late frame or one long stop at 50 Hz keeps all pixels", () => {
+  assertEq(1, afterOneLate(20));
+  assertEq(1, afterOneLate(3000))
 })
 
 test("the quality stops below the least", () => {

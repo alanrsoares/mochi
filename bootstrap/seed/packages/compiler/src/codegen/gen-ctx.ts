@@ -30,6 +30,7 @@ export type GCtx = {
   annotatePartial: Option<(a: Expr) => Option<string>>;
   annotateArgs: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
+  listBuffer: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
   tupleHelper: boolean;
   preserveInfix: boolean;

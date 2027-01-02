@@ -15,6 +15,10 @@ let slowFrame = 20.5
 /// One long frame counts as this many milliseconds, so that a single stop does not cost pixels.
 let longFrame = 50
 
+/// The average must stay slow for this many frames. After one late frame or one long stop it is
+/// over `slowFrame` for less, also at 50 Hz.
+let slowRun = 30
+
 /// Makes a canvas ready for quads and gives its WebGL 2 to `build`, which compiles the shaders.
 /// The error says why the GPU cannot draw.
 export let openStage : CanvasElement -> (Gl -> Result<s, string>) -> Result<s, string> = (canvas, build) => switch Webgl.webgl2(canvas) {
@@ -32,19 +36,20 @@ export let openStage : CanvasElement -> (Gl -> Result<s, string>) -> Result<s, s
 /// goes down while the frames are slow, to about `least`. `start` is the time before the first
 /// frame.
 export let qualityFrom : number -> number -> number -> number = (least, start) => {
-  let at = cell({ frame: 0, quality: 1, last: start, average: 16 });
+  let at = cell({ frame: 0, quality: 1, last: start, average: 16, slow: 0 });
   time => {
     let old = at.value;
     let average = old.average + (min(
       time - old.last,
       longFrame
     ) - old.average) * 0.04;
-    let next = { ...old, frame: old.frame + 1, last: time, average };
+    let slow = average < slowFrame ? 0 : old.slow + 1;
+    let next = { ...old, frame: old.frame + 1, last: time, average, slow };
     write(
       at,
-      next.frame < 60 || average < slowFrame || old.quality < least
+      next.frame < 60 || slow < slowRun || old.quality < least
         ? next
-        : { ...next, quality: old.quality * 0.8, average: 16 }
+        : { ...next, quality: old.quality * 0.8, average: 16, slow: 0 }
     );
     at.value.quality
   }

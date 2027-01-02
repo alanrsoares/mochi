@@ -100,7 +100,7 @@ import { aliasNames } from "../codegen/ts-aliases";
 import { emitTsModule } from "../codegen/typescript";
 import { bindingHooksFor, withPluginTypes } from "../extensions/extensions";
 import { showType } from "../infer/types";
-import { widenLits } from "../infer/schemes";
+import { widenOuterLits } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
 import { indexWith } from "../check/symbols";
 import { emitWasm } from "../wasm/emit";
@@ -404,7 +404,7 @@ const typedQuery = (
           (hit: TypeAt) => ({
             span: hit.span,
             ty: hit.ty,
-            display: showType(widenLits(hit.ty)),
+            display: showType(widenOuterLits(hit.ty)),
             sym: hit.sym,
           }),
           r.types,

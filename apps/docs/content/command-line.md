@@ -27,7 +27,7 @@ Run `mochi check` after an edit. It finds the errors of each file and its import
 
 ## `fmt`
 
-`--write` changes the file. The formatter has no options. It works on a file that has type errors, because it reads only the syntax.
+`--write` changes the files in place, and it takes one or more: `mochi fmt --write a.mochi b.mochi`. If it cannot read one of them, for example because a string has no end, it changes none. A statement that it does not understand stays as it is. The formatter has no options. It works on a file that has type errors, because it reads only the syntax.
 
 ## `dts`
 

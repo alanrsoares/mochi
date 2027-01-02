@@ -767,6 +767,14 @@ const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
   }
 };
 /**
+ * The error for an arm after one that takes each value of its constructor.
+ */
+export const repeatedCtorErr: (a: MatchArm) => PErr = (a: MatchArm) =>
+  checkErr(
+    "unreachable arm: an arm above it matches each value of this constructor",
+    patSpan(a.pattern),
+  );
+/**
  * The error for the arm after a catch-all.
  */
 export const unreachableErr: (a: MatchArm) => PErr = (a: MatchArm) =>

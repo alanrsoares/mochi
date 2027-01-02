@@ -3,7 +3,7 @@
 
 import * as Compile from "../compile/compile.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { widenLits } from "../infer/schemes.mochi"
+import { widenOuterLits } from "../infer/schemes.mochi"
 import * as TypeScope from "../infer/type-scope.mochi"
 import * as Types from "../infer/types.mochi"
 import { showType } from "../infer/types.mochi"
@@ -36,7 +36,7 @@ let outputOf = (m, aliases) =>
         {
           span: hit.span,
           ty: hit.ty,
-          display: hit.ty->widenLits()->showType(),
+          display: hit.ty->widenOuterLits()->showType(),
           sym: hit.sym
         }),
     aliases,

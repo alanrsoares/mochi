@@ -17,6 +17,23 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // ADR 0340: a union keeps its literal tags, and a List pattern tests the member.
+  sharedMembers: `
+export let tagged = (x: { t: "a", v: number } | { t: "b", v: string }) => switch x { | { t: "a", v } => v + 1 | { t: "b", v } => Str.length(v) }
+export let nested = (x: { t: "a", v: Option<number> } | { t: "b", v: Option<string> }) => switch x { | { t: "a", v: Some(n) } => n + 1 | { t: "b", v: Some(s) } => Str.length(s) | _ => 0 }
+export let wide = (x: { t: "a", v: Option<number> } | { t: string, v: Option<number> }) => switch x { | { t: "a", v: Some(n) } => n | _ => 0 }
+export let shared = (x: Option<number> | Option<string>) => switch x { | Some(5) => "five" | Some(v) => "\${v}" | None => "" }
+let sameTag = (x: { t: "a", v: number } | { t: "a", v: string }) => switch x { | { t, v } => t }
+export let tag = sameTag({ t: "a", v: 1 })
+let oneTag = (x: Option<{ t: "a" } | number>) => 1
+let sameParts = (x: { t: "a", v: number } | { t: "b", v: number }) => switch x { | { t: "a", v } => v | { v } => 0 - v }
+let item = { t: "b", v: 1 }
+export let given = [oneTag(Some({ t: "a" })), sameParts(item)]
+export let rest = (xs: [number] | [string]) => switch xs { | [_, ...r] => r |> map(v => "\${v}") | [] => [] }
+export let listOr = (x: List<number> | [number] | number) => switch x { | @{h, ..._} => h | @{} => 0 | _ => 9 }
+export let total = (xs: List<number>) => switch xs { | @{} => 0 | @{a, b, ..._} => a + b | @{a, ..._} => a }
+export let first = xs => switch xs { | @{} => None | @{a, ..._} => Some(a) }
+`,
   // A local with the name of a top-level function is in another scope.
   sameNameLocal: `
 let ap = (f, x) => f(x)

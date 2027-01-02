@@ -348,6 +348,7 @@ const moduleCtx: <A>(
       annotatePartial: opts.annotatePartial,
       annotateArgs: opts.annotateArgs,
       guardBaseType: opts.guardBaseType,
+      listBuffer: opts.listBuffer,
       flattenPipe: opts.flattenPipe,
       tupleHelper: opts.tupleHelper,
       preserveInfix: opts.preserveInfix,

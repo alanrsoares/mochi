@@ -1371,14 +1371,15 @@ const unifyMemberAgainstUnionFrom = (
   st: St,
 ): Result<St, TypeErr> => {
   const $match = member;
-  switch ($match._tag) {
-    case "TySingleton": {
-      return litInUnionFrom(member, members, 0, st);
-    }
-    default: {
-      return unifyConcreteAgainstUnionFrom(member, members, i, st);
+  if ($match._tag === "TySingleton") {
+    return litInUnionFrom(member, members, 0, st);
+  }
+  {
+    if (_Array_some((m: Ty) => eq(zonk$(m, st), zonk$(member, st)), members)) {
+      return Ok(st) as Result<St, TypeErr>;
     }
   }
+  return unifyConcreteAgainstUnionFrom(member, members, i, st);
 };
 /**
  * Split so `fail` sits beside `Ok` in one match (tsc-clean Result, ADR 0026).

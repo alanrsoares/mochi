@@ -235,11 +235,24 @@ let labelTests = (kinds, fields: [Ast.PatField], path) =>
             ))) && !(records |> Array.some(r => Str.contains(" ${l}? ", r))))
       |> map(l => "${jsStringLit(l)} in ${path}")
 
+/// The test that `path`, a value of a union, is the lazy `List` that `p` reads. `None`: every
+/// value is one.
+export let listTest = (ctorKeys: Map<string, [string]>, p, path) =>
+  Map.get(placeKey(patSpan(p)), ctorKeys)
+    |> Option.map(kinds =>
+      let isSeq = k => k == "array" || isTupleKind(k) in
+      let noArray = kinds |> Array.some(isSeq)
+        ? " && !Array.isArray(${path})"
+        : "" in
+        "typeof ${path} === \"object\" && Symbol.iterator in ${path}${noArray}")
+
 // The tests that `path` holds the member of a union that `p` can match, and not one of the
 // others (ADR 0333).
 let memberTests = (ctorKeys: Map<string, [string]>, p, path) =>
   let kindsAt = sp => Map.getOr([], placeKey(sp), ctorKeys) in
     switch p {
+      | Ast.PList(_, _, _) => ctorKeys->listTest(p, path)
+          |> Option.mapOr([], test => [test])
       | Ast.PUnit(sp) => kindsAt(sp) |> Array.every(k => k == "unit")
           ? []
           : ["${path} === undefined"]
@@ -464,6 +477,23 @@ let arrRefines = (ctorKeys: Map<string, [string]>, elems, elemBase, i) => switch
     ) || ctorKeys->arrRefines(elems, elemBase, i + 1)
 }
 
+// The type of the field of a member that `f` can match. A literal selects the member, but
+// `tsc` finds none if a member has all strings there.
+let fieldWant = (kinds, f: Ast.PatField) =>
+  kinds
+    |> filter(isRecordKind)
+    |> Array.every(k => Str.contains(" =${f.label} ", k))
+    ? literalText(f.pat)
+    : "unknown"
+
+let literalText = p => switch p {
+  | Ast.PAs(pat, _, _, _) => literalText(pat)
+  | Ast.PLit(_, _, _) => litValue(p)
+  | Ast.PBool(_, _) => litValue(p)
+  | Ast.PStr(_, _) => litValue(p)
+  | _ => "unknown"
+}
+
 // The members of `base` that a pattern with this shape can match.
 let memberOf = (ctorKeys: Map<string, [string]>, p, base) => switch p {
   | _ when !(ctorKeys->readsUnion(p)) => base
@@ -476,7 +506,7 @@ let memberOf = (ctorKeys: Map<string, [string]>, p, base) => switch p {
       |> map(f =>
         let isOptional = kinds
           |> Array.some(k => Str.contains(" ${f.label}? ", k)) in
-          "${jsStringLit(f.label)}${isOptional ? "?" : ""}: unknown") in
+          "${jsStringLit(f.label)}${isOptional ? "?" : ""}: ${fieldWant(kinds, f)}") in
       "Extract<${base}, { ${Str.join("; ", labels)} }>"
   | Ast.PTuple(elems, _) => "Extract<${base}, [${Str.join(", ", elems |> map(_ => "unknown"))}]>"
   | Ast.PArr(_, _, _) => "Extract<${base}, unknown[]>"

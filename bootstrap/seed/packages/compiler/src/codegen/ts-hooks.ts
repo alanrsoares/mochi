@@ -87,9 +87,31 @@ import {
 import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings";
 import { ctorFactoryTs } from "./ts-decls";
 import { externType, flatHostType } from "./ts-externs";
-/**
- * The text of a type, if each variable and row tail in it has a letter here.
- */
+const itemsOf: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    return Types.tCon("Array", [
+      Types.tUnion(
+        _Array_flatMap((m: Ty) => {
+          const $match$ = m;
+          if ($match$._tag === "TyCon" && $match$.name === "List" && $match$.args.length === 1) {
+            const {
+              args: [elem],
+            } = $match$ as Extract<Ty, { _tag: "TyCon" }>;
+            return [elem];
+          }
+          return [] as Ty[];
+        }, members),
+      ),
+    ]);
+  }
+  if ($match._tag === "TyCon" && $match.name === "List") {
+    const { args } = $match;
+    return Types.tCon("Array", args);
+  }
+  return t;
+};
 const nameable = (t: Ty, env: TsEnv): Option<string> => {
   const free: VarSets = collect(t, emptyVarSets);
   return _Array_every(
@@ -1308,6 +1330,10 @@ export const tsGenOpts: <A, B, C>(
           : (None as Option<string>);
       }) as Option<(a: Expr) => Option<string>>,
       guardBaseType: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
+      listBuffer: Some((e: Expr) => {
+        const key: number = spanKey(exprSpan(e));
+        return _Option_flatMap((t: Ty) => nameable(itemsOf(t), envAt(key)), _Map_get(key, typeAt));
+      }) as Option<(a: Expr) => Option<string>>,
       flattenPipe: true,
       tupleHelper: true,
       preserveInfix: true,

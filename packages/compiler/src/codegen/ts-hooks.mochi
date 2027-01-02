@@ -40,6 +40,24 @@ import { ctorFactoryTs } from "./ts-decls.mochi"
 import { externType, flatHostType } from "./ts-externs.mochi"
 
 /// The text of a type, if each variable and row tail in it has a letter here.
+// An array of the elements that the lazy `List`s in `t` give.
+let itemsOf = t => switch t {
+  | Types.TyOneOf(members) => Types.tCon(
+      "Array",
+      [
+        Types.tUnion(
+          members
+            |> Array.flatMap(m => switch m {
+              | TyCon("List", [elem]) => [elem]
+              | _ => []
+            })
+        )
+      ]
+    )
+  | TyCon("List", args) => Types.tCon("Array", args)
+  | _ => t
+}
+
 let nameable = (t, env: TsTypes.TsEnv) =>
   let free = collect(t, emptyVarSets) in
     Set.toArray(Set.union(free.tv, free.rv))
@@ -650,6 +668,10 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
               |> Option.flatMap(t => typeArgs(t, envAt(key)))
             : None),
       guardBaseType: Some(typeTextAt),
+      listBuffer: Some(e =>
+        let key = spanKey(exprSpan(e)) in
+          Map.get(key, typeAt)
+            |> Option.flatMap(t => nameable(itemsOf(t), envAt(key)))),
       flattenPipe: true,
       tupleHelper: true,
       preserveInfix: true,

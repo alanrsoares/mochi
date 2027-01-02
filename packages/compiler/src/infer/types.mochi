@@ -618,6 +618,8 @@ let litInUnionFrom = (lit, members, i, st: St) => switch Array.get(i, members) {
 
 let unifyMemberAgainstUnionFrom = (member, members, i, st: St) => switch member {
   | TySingleton(_, _) => litInUnionFrom(member, members, 0, st)
+  // To unify `Option<number>` with the `Option<a>` before it would set `a`.
+  | _ when members |> Array.some(m => zonk(m, st) == zonk(member, st)) => Ok(st)
   | _ => unifyConcreteAgainstUnionFrom(member, members, i, st)
 }
 

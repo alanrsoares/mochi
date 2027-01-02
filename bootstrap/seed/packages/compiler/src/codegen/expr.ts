@@ -25,6 +25,7 @@ import {
   _Array_concat,
   _Array_contains,
   _Array_drop,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
@@ -70,7 +71,7 @@ import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
 import { paramBinds, patBinds, patternLet, splitAs } from "../ast/names";
-import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
+import { allOf, listTest, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
 import { hook1, hook2, hostName, newOf, tempName, throwError } from "./gen-ctx";
@@ -2152,13 +2153,20 @@ const catchAllParam = (ctx: GCtx, p: Pattern): string => {
 /**
  * The names that a lazy-List switch declares around the bodies of its arms.
  */
-const listTemps: (ctx: GCtx) => { it: string; buf: string; ended: string; pull: string } = (
-  ctx: GCtx,
-) => ({
+const listTemps: (ctx: GCtx) => {
+  it: string;
+  buf: string;
+  ended: string;
+  pull: string;
+  whole: string;
+  isList: string;
+} = (ctx: GCtx) => ({
   it: tempName(ctx, "_it"),
   buf: tempName(ctx, "_b"),
   ended: tempName(ctx, "_ended"),
   pull: tempName(ctx, "_pull"),
+  whole: tempName(ctx, "_l"),
+  isList: tempName(ctx, "_isList"),
 });
 const listTail: <A>(ctx: GCtx, from: A) => string = _curry(2, <A>(ctx: GCtx, from: A) => {
   const { it, buf, ended } = listTemps(ctx);
@@ -2205,18 +2213,25 @@ const listArmBinds = (ctx: GCtx, elems: Pattern[], i: number): [string[], string
     }
   }
 };
-const genListArm = (ctx: GCtx, p: Pattern, names: string[], body: Expr): string => {
+const genListArm = (
+  ctx: GCtx,
+  p: Pattern,
+  names: string[],
+  body: Expr,
+  isUnion: boolean,
+): string => {
   const $match = p;
   switch ($match._tag) {
     case "PList": {
       const { elems, rest } = $match;
       const n: number = length(elems);
-      const { buf, pull } = listTemps(ctx);
+      const { buf, pull, isList } = listTemps(ctx);
       const guards: string[] = listArmGuards(ctx, elems, 0);
       const head: string = _Option_isSome(rest)
         ? `${pull}(${show(n)})`
         : `!${pull}(${show(n + 1)}) && ${buf}.length === ${show(n)}`;
-      const cond: string = _Str_join(" && ", _Array_prepend(head, guards));
+      const tests: string[] = _Array_prepend(head, guards);
+      const cond: string = _Str_join(" && ", isUnion ? _Array_prepend(isList, tests) : tests);
       const [params0, args0] = listArmBinds(ctx, elems, 0);
       const [params1, args1] = ((_v) =>
         _v._tag === "Some" && _v.value._tag === "PBind"
@@ -2242,7 +2257,23 @@ const genListArm = (ctx: GCtx, p: Pattern, names: string[], body: Expr): string 
     }
   }
 };
-const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], string] => {
+const isList: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PList": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const listMatchLoop = (
+  ctx: GCtx,
+  arms: MatchArm[],
+  i: number,
+  isUnion: boolean,
+): [string[], string] => {
   const $match = _Array_get(i, arms);
   switch ($match._tag) {
     case "None": {
@@ -2255,13 +2286,27 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
       const { value: a } = $match;
       const [pat, aliases] = splitAs(a.pattern);
       const names: string[] = map((x: { name: string; nameSpan: SpanAt }) => x.name, aliases);
-      if (isListArm(pat)) {
-        const [restLines, fallback] = listMatchLoop(ctx, arms, i + 1);
-        return _tuple(_Array_prepend(genListArm(ctx, pat, names, a.body), restLines), fallback);
+      if ((isListArm(pat) || isUnion) && isList(pat)) {
+        const [restLines, fallback] = listMatchLoop(ctx, arms, i + 1, isUnion);
+        return _tuple(
+          _Array_prepend(genListArm(ctx, pat, names, a.body, isUnion), restLines),
+          fallback,
+        );
       } else {
         if (matchesAll(ctx, pat)) {
           const whole: string[] = patReads(ctx.keys, a.pattern);
-          const args: string[] = map((_: string) => listTail(ctx, 0), whole);
+          const temps: {
+            it: string;
+            buf: string;
+            ended: string;
+            pull: string;
+            whole: string;
+            isList: string;
+          } = listTemps(ctx);
+          const value: string = isUnion
+            ? `${temps.isList} ? ${listTail(ctx, 0)} : ${temps.whole}`
+            : listTail(ctx, 0);
+          const args: string[] = map((_: string) => value, whole);
           return _tuple(
             [] as string[],
             length(whole) === 0
@@ -2269,7 +2314,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
               : `((${_Str_join(", ", whole)}) => ${genLambdaBody(ctx, a.body)})(${_Str_join(", ", args)})`,
           );
         } else {
-          return listMatchLoop(ctx, arms, i + 1);
+          return listMatchLoop(ctx, arms, i + 1, isUnion);
         }
       }
     }
@@ -2279,8 +2324,31 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
   }
 };
 const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
-  const { it, buf, ended, pull } = listTemps(ctx);
-  const [armLines, fallback] = listMatchLoop(ctx, arms, 0);
+  const { it, buf, ended, pull, whole, isList } = listTemps(ctx);
+  const test: Option<string> = _Option_flatMap(
+    (a: MatchArm) => {
+      const [pat, ,] = splitAs(a.pattern);
+      return listTest(ctx.keys, pat, whole);
+    },
+    _Array_find((a: MatchArm) => isListArm(a.pattern), arms),
+  );
+  const [armLines, fallback] = listMatchLoop(ctx, arms, 0, _Option_isSome(test));
+  const [items, count] = _Option_mapOr(
+    _tuple("", ""),
+    (ts: string) => _tuple(`: ${ts}`, ": number"),
+    hook1(ctx.listBuffer, scrutinee),
+  );
+  const value: string = genExpr$(ctx, scrutinee);
+  const [param, start, arg] = _Option_match(
+    test,
+    () => _tuple(it, "", `${value}[Symbol.iterator]()`),
+    (cond) =>
+      _tuple(
+        whole,
+        `const ${isList} = ${cond}; const ${it} = (${isList} ? ${whole} : [])[Symbol.iterator](); `,
+        value,
+      ),
+  );
   return concat(
     concat(
       concat(
@@ -2289,8 +2357,8 @@ const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
             concat(
               concat(
                 concat(
-                  `((${it}) => { const ${buf} = []; let ${ended} = false; `,
-                  `const ${pull} = (_n) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); `,
+                  `((${param}) => { ${start}const ${buf}${items} = []; let ${ended} = false; `,
+                  `const ${pull} = (_n${count}) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); `,
                 ),
                 `if (_s.done) ${ended} = true; else ${buf}.push(_s.value); } return ${buf}.length >= _n; };
 `,
@@ -2303,9 +2371,9 @@ const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
         ),
         ";\n})(",
       ),
-      genExpr$(ctx, scrutinee),
+      arg,
     ),
-    "[Symbol.iterator]())",
+    ")",
   );
 };
 const matchArmsLoop = (

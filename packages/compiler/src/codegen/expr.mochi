@@ -10,6 +10,7 @@ import * as Forms from "./forms.mochi"
 import { paramBinds, patBinds, patternLet, splitAs } from "../ast/names.mochi"
 import {
   allOf,
+  listTest,
   patConds,
   patReads,
   patSlot,
@@ -1232,7 +1233,9 @@ let listTemps = (ctx: Gen.GCtx) =>
     it: ctx->tempName("_it"),
     buf: ctx->tempName("_b"),
     ended: ctx->tempName("_ended"),
-    pull: ctx->tempName("_pull")
+    pull: ctx->tempName("_pull"),
+    whole: ctx->tempName("_l"),
+    isList: ctx->tempName("_isList")
   }
 
 // The elements from index `from`. Each one goes through the buffer, because a program can
@@ -1268,14 +1271,18 @@ let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
 // `@{h, ...t}` needs n pulls (length >= n) and binds its tail to a lazy List
 // over the rest. Element sub-patterns guard/bind via the general compiler
 // against the buffer (`_b[i]` is already pulled, nested tests force nothing extra).
-let genListArm = (ctx: Gen.GCtx, p, names, body) => switch p {
+let genListArm = (ctx: Gen.GCtx, p, names, body, isUnion) => switch p {
   | Ast.PList(elems, rest, _) => let n = Array.length(elems) in
-    let { buf, pull } = listTemps(ctx) in
+    let { buf, pull, isList } = listTemps(ctx) in
     let guards = ctx->listArmGuards(elems, 0) in
     let head = Option.isSome(rest)
       ? "${pull}(${show(n)})"
       : "!${pull}(${show(n + 1)}) && ${buf}.length === ${show(n)}" in
-    let cond = Str.join(" && ", Array.prepend(head, guards)) in
+    let tests = Array.prepend(head, guards) in
+    let cond = Str.join(
+      " && ",
+      isUnion ? Array.prepend(isList, tests) : tests
+    ) in
     let (params0, args0) = ctx->listArmBinds(elems, 0) in
     let (params1, args1) = switch rest {
       | Some(Ast.PBind(name, _)) => (
@@ -1290,31 +1297,44 @@ let genListArm = (ctx: Gen.GCtx, p, names, body) => switch p {
   | _ => ""
 }
 
-let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
+let isList = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+
+let listMatchLoop = (ctx: Gen.GCtx, arms, i, isUnion) => switch Array.get(i, arms) {
   | None => (
       [],
       "(() => { ${ctx->throwError("non-exhaustive lazy-list switch")} })()"
     )
   | Some(a) => let (pat, aliases) = splitAs(a.pattern) in
     let names = aliases |> map(x => x.name) in
-      isListArm(pat)
-        ? let (restLines, fallback) = ctx->listMatchLoop(arms, i + 1) in
+      isListArm(pat) || isUnion && isList(pat)
+        ? let (restLines, fallback) = ctx->listMatchLoop(
+          arms,
+          i + 1,
+          isUnion
+        ) in
           (
-            Array.prepend(ctx->genListArm(pat, names, a.body), restLines),
+            Array.prepend(
+              ctx->genListArm(pat, names, a.body, isUnion),
+              restLines
+            ),
             fallback
           )
         : ctx->matchesAll(pat)
         ?
-          // Each name of this arm is the whole list.
+          // Each name of this arm is the whole list, or another member of the union.
           let whole = ctx.keys->patReads(a.pattern) in
-          let args = whole |> map(_ => ctx->listTail(0)) in
+          let temps = listTemps(ctx) in
+          let value = isUnion
+            ? "${temps.isList} ? ${ctx->listTail(0)} : ${temps.whole}"
+            : ctx->listTail(0) in
+          let args = whole |> map(_ => value) in
             (
               [],
               Array.length(whole) == 0
                 ? ctx->genExpr(a.body)
                 : "((${Str.join(", ", whole)}) => ${ctx->genLambdaBody(a.body)})(${Str.join(", ", args)})"
             )
-        : ctx->listMatchLoop(arms, i + 1)
+        : ctx->listMatchLoop(arms, i + 1, isUnion)
 }
 
 // A lazy-List switch -> an IIFE that pulls just enough elements to decide
@@ -1322,17 +1342,33 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
 // re-forcing the iterator — @onrails/pattern isn't length-indexable.
 // check.ts proved totality.
 let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
-  let { it, buf, ended, pull } = listTemps(ctx) in
-  let (armLines, fallback) = ctx->listMatchLoop(arms, 0) in
-    "((${it}) => { const ${buf} = []; let ${ended} = false; "
-      ++ "const ${pull} = (_n) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); "
+  let { it, buf, ended, pull, whole, isList } = listTemps(ctx) in
+  let test = arms
+    |> Array.find(a => isListArm(a.pattern))
+    |> Option.flatMap(a =>
+      let (pat, _) = splitAs(a.pattern) in ctx.keys->listTest(pat, whole)) in
+  let (armLines, fallback) = ctx->listMatchLoop(arms, 0, Option.isSome(test)) in
+  let (items, count) = hook1(ctx.listBuffer, scrutinee)
+    |> Option.mapOr(("", ""), ts => (": ${ts}", ": number")) in
+  let value = ctx->genExpr(scrutinee) in
+  // A union can hold a value that is no List, and then only the last arm matches.
+  let (param, start, arg) = switch test {
+    | None => (it, "", "${value}[Symbol.iterator]()")
+    | Some(cond) => (
+        whole,
+        "const ${isList} = ${cond}; const ${it} = (${isList} ? ${whole} : [])[Symbol.iterator](); ",
+        value
+      )
+  } in
+    "((${param}) => { ${start}const ${buf}${items} = []; let ${ended} = false; "
+      ++ "const ${pull} = (_n${count}) => { while (${buf}.length < _n && !${ended}) { const _s = ${it}.next(); "
       ++ "if (_s.done) ${ended} = true; else ${buf}.push(_s.value); } return ${buf}.length >= _n; };\n"
       ++ Str.join("\n", armLines)
       ++ "\n  return "
       ++ fallback
       ++ ";\n})("
-      ++ ctx->genExpr(scrutinee)
-      ++ "[Symbol.iterator]())"
+      ++ arg
+      ++ ")"
 
 let matchArmsLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
   | None => ([], None)

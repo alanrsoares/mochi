@@ -202,11 +202,11 @@ let strsAsString = (ids, t, st: Types.St) =>
 
 /// `t` as a binding without a written type has it: a literal is a `string`.
 export let settledType = (t, st: Types.St) =>
-  let wide = widenLits(zonk(t, st)) in
+  let wide = widenOuterLits(zonk(t, st)) in
     strsAsString(freeInType(wide).tv, wide, st)
 
 let generalizeAgainst = (envFree, held: VarSets, t, st: Types.St, widen) =>
-  let zt = widen ? widenLits(zonk(t, st)) : zonk(t, st) in
+  let zt = widen ? widenOuterLits(zonk(t, st)) : zonk(t, st) in
   let own = diffVarSets(freeInType(zt), held) in
   let free = Set.size(own.tv) == 0 && Set.size(own.rv) == 0
     ? own
@@ -331,7 +331,58 @@ export let closedScheme = (t, st: Types.St) =>
 /// of an unannotated binding (TypeScript `let`). Written types skip this
 /// pass so `"hi"` stays `"hi"` (ADR 0081). Finite unions of lits stay precise.
 /// A type without them comes back as it is, not as a copy: most types are large records.
-export let widenLits = t => holdsLits(t) ? widened(t) : t
+export let widenLits = t => holdsLits(t) ? widened(t, false) : t
+
+/// The same, but it keeps the literals that are the tags of a union (`hasTags`).
+export let widenOuterLits = t => holdsLits(t) ? widened(t, true) : t
+
+let rowParts = row => switch row {
+  | RowExtend(label, t, _, rest) => [(label, t), ...rowParts(rest)]
+  | _ => []
+}
+
+// Does a literal tell `a` from `b`, and does another part have two types?
+let areTagged = (a, b) => switch (a, b) {
+  | (TyRecord(ra), TyRecord(rb)) => let others = rowParts(rb) in
+    let pairs = rowParts(ra)
+      |> Array.flatMap(((label, t)) =>
+        others
+          |> filter(((other, _)) => other == label)
+          |> map(((_, u)) => (t, u))) in
+      (pairs
+        |> Array.some(pair => switch pair {
+          | (TySingleton(_, v), TySingleton(_, w)) => v != w
+          | _ => false
+        })) && (pairs |> Array.some(((t, u)) => widenLits(t) != widenLits(u)))
+  | _ => false
+}
+
+/// Must the literals of these members stay, so that `tsc` finds the type of a part? It is so
+/// for `{ t: "a", v: number } | { t: "b", v: string }`. A value with the type
+/// `{ t: string }` fits a member (ADR 0081), and `tsc` refuses it if the literal stays.
+export let hasTags = members =>
+  Array.some(a => Array.some(b => areTagged(a, b), members), members)
+
+// A member with its own literals, and the rest of it widened.
+let widenedMember = t => switch t {
+  | TyRecord(row) => tRecord(
+      mapRow(
+        p => switch p { | TySingleton(_, _) => p | _ => widened(p, true) },
+        row
+      )
+    )
+  | _ => widened(t, true)
+}
+
+let mapRow = (f, row) => switch row {
+  | RowExtend(label, t, optional, rest) => rField(
+      label,
+      f(t),
+      mapRow(f, rest),
+      optional
+    )
+  | _ => row
+}
 
 let holdsLits = t => switch t {
   | TySingleton(_, _) => true
@@ -347,28 +398,33 @@ let rowHoldsLits = row => switch row {
   | _ => false
 }
 
-let widened = t => switch t {
+let widened = (t, keepsUnions) => switch t {
   | TySingleton("string", _) => tString
   | TySingleton(_, _) => tNumber
+  | TyOneOf(members) when keepsUnions && hasTags(members) => tUnion(
+      members
+        |> map(m => switch m {
+          | TySingleton(_, _) => m
+          | _ => widenedMember(m)
+        })
+    )
   | TyOneOf(members) => tUnion(
       members
-        |> map(m => switch m { | TySingleton(_, _) => m | _ => widened(m) })
+        |> map(m => switch m {
+          | TySingleton(_, _) => m
+          | _ => widened(m, keepsUnions)
+        })
     )
-  | TyCon(name, args) => tCon(name, args |> map(widened))
-  | TyFn(fromT, toT) => tArrow(widened(fromT), widened(toT))
-  | TyRecord(row) => tRecord(widenRow(row))
+  | TyCon(name, args) => tCon(
+      name,
+      args |> map(arg => widened(arg, keepsUnions))
+    )
+  | TyFn(fromT, toT) => tArrow(
+      widened(fromT, keepsUnions),
+      widened(toT, keepsUnions)
+    )
+  | TyRecord(row) => tRecord(mapRow(f => widened(f, keepsUnions), row))
   | TyVar(_) => t
-}
-
-let widenRow = row => switch row {
-  | RowEmpty => row
-  | RowVar(_) => row
-  | RowExtend(label, fieldType, optional, rest) => rField(
-      label,
-      widened(fieldType),
-      widenRow(rest),
-      optional
-    )
 }
 
 let instMapFrom = (vars, eqIds, ordIds, acc, st: Types.St) => switch vars {

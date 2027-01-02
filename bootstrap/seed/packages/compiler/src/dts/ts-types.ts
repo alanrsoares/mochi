@@ -63,7 +63,7 @@ import {
   RowExtend,
   isUnit,
 } from "../infer/types";
-import { widenLits } from "../infer/schemes";
+import { widenLits, widenOuterLits } from "../infer/schemes";
 
 const tsEnv$ = (vars: Map<number, string>, recs: Map<string, string>): TsEnv => ({
   vars: vars,
@@ -485,7 +485,7 @@ const tsArrowParams = (fromT: Ty, toT: Ty, env: TsEnv, i: number, params: string
     }
   }
 };
-const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenLits(t), env);
+const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenOuterLits(t), env);
 /**
  * Render an already-zonked HM type into strict TypeScript syntax. Bare
  * singleton types widen at this boundary just as the TS backend does.

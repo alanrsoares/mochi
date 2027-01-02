@@ -242,7 +242,7 @@ export let typeHoverAt : [Types.TypeAt] -> Map<string, Schemes.AliasInfo> -> Map
     |> tightest(t => t.span)
     |> Option.map(t =>
       let ty = Schemes.foldAliases(t.ty, aliases)
-        |> Schemes.widenLits
+        |> Schemes.widenOuterLits
         |> qualified(names) in
         {
           code: renderHoverType(ty, leadOf(t.sym)),

@@ -23,7 +23,7 @@ bun run mochi <file.mochi>          # compile to JavaScript (stdout); reads its 
 bun run mochi check [file|dir …]    # check each file and its imports, write nothing
 bun run mochi --open <file.mochi>   # allow intentional host globals
 bun run mochi ts [--open] <file.mochi> # emit typed, strict-clean TypeScript
-bun run mochi fmt  <file.mochi>     # pretty-print (add --write to edit in place)
+bun run mochi fmt  <file.mochi>     # pretty-print; `fmt --write <file …>` edits one or more in place
 bun run mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>
                                     #   AST codemod: bootstrap parse → user transform → bootstrap format
 bun run mochi dts [--open] <file.mochi> # emit a .d.ts

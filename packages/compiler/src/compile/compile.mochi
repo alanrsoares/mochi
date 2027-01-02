@@ -28,7 +28,7 @@ import {
   withPluginTypes
 } from "../extensions/extensions.mochi"
 import { showType } from "../infer/types.mochi"
-import { widenLits } from "../infer/schemes.mochi"
+import { widenOuterLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { indexWith } from "../check/symbols.mochi"
 import { emitWasm } from "../wasm/emit.mochi"
@@ -218,7 +218,7 @@ let typedQuery = (src, stmts, opts: Opts) =>
             {
               span: hit.span,
               ty: hit.ty,
-              display: hit.ty->widenLits()->showType(),
+              display: hit.ty->widenOuterLits()->showType(),
               sym: hit.sym
             }),
         aliases: r.aliases,

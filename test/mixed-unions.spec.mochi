@@ -408,7 +408,9 @@ testEach("a pattern hides the later arms for the same values", [
     t: "{ k: number } | number",
     arms: "| { k } => k | { k: 1 } => 2 | _ => 9"
   },
-  { t: "{ v: number | string }", arms: "| { v } => 1 | _ => 9" }
+  { t: "{ v: number | string }", arms: "| { v } => 1 | _ => 9" },
+  { t: "Option<number>", arms: "| Some(_) => 1 | Some(2) => 2 | None => 3" },
+  { t: "Option<number>", arms: "| None => 1 | None => 2 | _ => 3" }
 ], c => has("unreachable arm", errorOf(coverSrc(c.t, c.arms))))
 
 test("only a union has constructors of two types", () => do {
@@ -514,3 +516,97 @@ testEach("a lazy List pattern has no arm of another type beside it: %s", [
     "cannot have an arm for another type",
     errorOf("let f = (x: { k: number } | List<number>) => switch x { ${arms} }")
   ))
+
+testEach("a name has the type of each member that its pattern matches (ADR 0340): %s", [
+  {
+    t: "Option<number> | Option<string>",
+    arms: "| Some(n) => n + 1 | None => 0"
+  },
+  { t: "[number] | [string]", arms: "| [n] => n + 1 | _ => 0" },
+  {
+    t: "List<number> | List<string>",
+    arms: "| @{n, ..._} => n + 1 | @{} => 0"
+  },
+  { t: "(number, bool) | (string, bool)", arms: "| (n, _) => n + 1" },
+  { t: "{ v: number } | { v: string }", arms: "| { v } => v + 1" },
+  {
+    t: "{ v: Option<number> } | { v: Option<string> }",
+    arms: "| { v: Some(n) } => n + 1 | _ => 0"
+  },
+  {
+    t: "Result<number, bool> | Result<string, bool>",
+    arms: "| Ok(n) => n + 1 | Err(_) => 0"
+  }
+], c => has("number | string with number", errorOf(coverSrc(c.t, c.arms))))
+
+test("an optional field and a required one do not share a pattern (ADR 0340)", () =>
+  has(
+    "record field 'k' is optional but required on the other side",
+    errorOf(coverSrc("{ k?: number } | { k: string }", "| { k } => 1 | _ => 0"))
+  ))
+
+// A literal selects the member, so each `v` has one type.
+let ofTagged = (x: { t: "a", v: number } | { t: "b", v: string }) => switch x {
+  | { t: "a", v } => v + 1
+  | { t: "b", v } => Str.length(v)
+}
+
+let ofOptions = (x: Option<number> | Option<string>) => switch x {
+  | Some(5) => "five"
+  | Some(v) => text(v)
+  | None => "none"
+}
+
+let restOf = (xs: [number] | [string]) => switch xs {
+  | [_, ...rest] => rest |> map(text)
+  | [] => []
+}
+
+test("a pattern on two members gives a value of both types (ADR 0340)", () => {
+  assertEq(
+    [2, 3],
+    [ofTagged({ t: "a", v: 1 }), ofTagged({ t: "b", v: "xyz" })]
+  );
+  assertEq(
+    ["five", "6!", "a!", "none"],
+    [
+      ofOptions(Some(5)),
+      ofOptions(Some(6)),
+      ofOptions(Some("a")),
+      ofOptions(None)
+    ]
+  );
+  assertEq([["2!"], ["b!"]], [restOf([1, 2]), restOf(["a", "b"])])
+})
+
+let firstOr = (x: List<number> | [number] | number | string) => switch x {
+  | @{} => 0
+  | @{h, ..._} => h
+  | _ => 9
+}
+
+let allOr = (x: List<number> | number) => switch x {
+  | @{1, ..._} => [1]
+  | @{...all} => toArray(all)
+  | _ => [9]
+}
+
+test("a List pattern tests that the value is a List (ADR 0340)", () => {
+  assertEq(
+    [0, 7, 9, 9, 9],
+    [firstOr(@{}), firstOr(@{7, 8}), firstOr([7]), firstOr(5), firstOr("ab")]
+  );
+  assertEq([[1], [2, 3], [], [9]], map(allOr, [@{1, 2}, @{2, 3}, @{}, 5]))
+})
+
+let orElse = (x: Option<a> | Option<number>, d: a) => switch x {
+  | None => d
+  | Some(_) => d
+}
+
+let secondOf = (x: (a, number) | (string, number)) => switch x { | (_, n) => n }
+
+test("a pattern on two members leaves a type variable open (ADR 0340)", () => {
+  assertEq(["s", "t"], [orElse(None, "s"), orElse(Some(1), "t")]);
+  assertEq([2, 3], [secondOf((1, 2)), secondOf(("s", 3))])
+})

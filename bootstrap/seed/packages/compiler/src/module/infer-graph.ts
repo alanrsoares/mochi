@@ -40,7 +40,7 @@ import {
 
 import * as Compile from "../compile/compile";
 import * as Schemes from "../infer/schemes";
-import { widenLits } from "../infer/schemes";
+import { widenOuterLits } from "../infer/schemes";
 import * as TypeScope from "../infer/type-scope";
 import * as Types from "../infer/types";
 import { showType } from "../infer/types";
@@ -178,7 +178,12 @@ const outputOf: <G, H, I, J, K>(
           ty: Ty;
           span: { end: number; start: number };
         } & H,
-      ) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }),
+      ) => ({
+        span: hit.span,
+        ty: hit.ty,
+        display: showType(widenOuterLits(hit.ty)),
+        sym: hit.sym,
+      }),
       m.program.types,
     ),
     aliases: aliases,

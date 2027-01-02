@@ -1,6 +1,6 @@
 /// The layout of the code that the command prints, from Biome.
 
-import { exists, join } from "./host.mochi"
+import { atExit, exists, join } from "./host.mochi"
 
 export type Language = "js" | "ts" | "tsx"
 
@@ -21,6 +21,7 @@ extern which : string -> Option<string> = nullable global "Bun" "which"
 extern temporary : () -> string = "node:os" "tmpdir"
 extern makeFolder : string -> Result<string, HostError> = try "node:fs" "mkdtempSync"
 extern write : string -> string -> Result<(), HostError> = try "node:fs" "writeFileSync"
+extern removeFolder : string -> { recursive: bool, force: bool } -> () = "node:fs" "rmSync"
 extern spawn : string -> [string] -> { input: string, encoding: string, maxBuffer: number } -> Run = "node:child_process" "spawnSync"
 
 let settings = "{\"formatter\":{\"indentStyle\":\"space\",\"indentWidth\":2,\"lineWidth\":88}}"
@@ -63,8 +64,11 @@ export let formatter = () =>
   let ready = find()
     |> Option.map(biome =>
       let? folder = makeFolder(join(temporary(), "mochi-biome-")) in
-        write(join(folder, "biome.json"), settings)
-          |> Result.map(_ => (biome, folder))) in
+        do {
+          atExit(() => removeFolder(folder, { recursive: true, force: true }));
+          write(join(folder, "biome.json"), settings)
+            |> Result.map(_ => (biome, folder))
+        }) in
     (text, language: Language) => switch ready {
       | _ when Str.trim(text) == "" => Ok(text)
       | Some(Ok((biome, folder))) => biome->runWith(folder, text, language)

@@ -21,7 +21,7 @@ import {
   RowExtend,
   isUnit
 } from "../infer/types.mochi"
-import { widenLits } from "../infer/schemes.mochi"
+import { widenLits, widenOuterLits } from "../infer/schemes.mochi"
 
 /// The rendering environment: generic letters for type AND row vars, plus the
 /// record alias index. ONE record rather than two threaded arguments — every
@@ -260,7 +260,7 @@ let tsArrowParams = (fromT, toT, env: TsEnv, i, params) =>
 
 /// Render an already-zonked HM type into strict TypeScript syntax. Bare
 /// singleton types widen at this boundary just as the TS backend does.
-export let tsOf = (t, env: TsEnv) => tsOfRaw(widenLits(t), env)
+export let tsOf = (t, env: TsEnv) => tsOfRaw(widenOuterLits(t), env)
 
 let tsOfRaw = (t, env: TsEnv) => switch t {
   | TyVar(id) => Option.unwrapOr("unknown", Map.get(id, env.vars))
