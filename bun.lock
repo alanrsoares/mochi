@@ -119,7 +119,7 @@
     },
     "packages/cli": {
       "name": "@mochi-lang/cli",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "bin": {
         "mochi": "./src/cli.ts",
       },
@@ -214,7 +214,7 @@
     },
     "packages/lsp": {
       "name": "@mochi-lang/lsp",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@mochi-lang/compiler": "workspace:*",
         "@mochi-lang/dx": "workspace:*",
