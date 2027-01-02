@@ -146,6 +146,21 @@ test("rowShapeKey widens a bare literal at each depth, and keeps a union", () =>
       )
     })
 
+test("rowShapeKey keeps the tags of a nested union, with their escapes", () =>
+  let member = (tag, v) =>
+    tRecord(rExtend("t", tLit(tag), rExtend("v", tPrim(v), RowEmpty))) in
+  let tagged = tUnion([member("a\"b", "number"), member("c", "string")]) in
+    do {
+      assertEq(
+        Some("u: { t: \"a\\\"b\"; v: number } | { t: \"c\"; v: string }"),
+        rowShapeKey(rExtend("u", tagged, RowEmpty), #{})
+      );
+      assertEq(
+        "{ t: \"a\\\"b\"; v: number } | { t: \"c\"; v: string }",
+        tsOf(tagged, tsEnv(#{}, #{}))
+      )
+    })
+
 test("rowShapeKey sorts a nested record", () =>
   let fwd = tCon(
     "Array",

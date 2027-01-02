@@ -34,6 +34,23 @@ export let listOr = (x: List<number> | [number] | number) => switch x { | @{h, .
 export let total = (xs: List<number>) => switch xs { | @{} => 0 | @{a, b, ..._} => a + b | @{a, ..._} => a }
 export let first = xs => switch xs { | @{} => None | @{a, ..._} => Some(a) }
 `,
+  // The tests of a List element narrow its first level only, so a nested pattern needs a cast.
+  nestedListElements: `
+export let deep = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(n)), ..._} => n | _ => 0 }
+export let inUnion = (xs: List<Option<Option<number>>> | string) => switch xs { | @{Some(Some(n)), ..._} => n | _ => 0 }
+export let named = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(n)) as a, Some(Some(m))} => (a, n + m) | _ => (None, 0) }
+export let fields = (xs: List<{ v: Option<number> }>) => switch xs { | @{{ v: Some(n) }, ..._} => n | _ => 0 }
+export let pairs = (xs: List<(Option<number>, string)>) => switch xs { | @{(Some(n), s), ..._} => n + Str.length(s) | _ => 0 }
+export let generic = xs => switch xs { | @{Some(Some(x)), ..._} => Some(x) | _ => None }
+`,
+  // A tag keeps its escapes, and two aliases that differ only in nested tags keep their names.
+  literalTags: `
+export let escaped = (x: { t: "a\\"b", v: number } | { t: "c\\\\", v: string }) => switch x { | { t: "a\\"b", v } => v | { t: "c\\\\", v } => Str.length(v) }
+export type A = { u: { t: "a", v: number } | { t: "b", v: string } }
+export type B = { u: { t: "c", v: number } | { t: "d", v: string } }
+export let ofA = (x: A) => switch x.u { | { t: "a", v } => v | { t: "b", v } => Str.length(v) }
+export let ofB = (x: B) => switch x.u { | { t: "c", v } => v | { t: "d", v } => Str.length(v) }
+`,
   // A local with the name of a top-level function is in another scope.
   sameNameLocal: `
 let ap = (f, x) => f(x)

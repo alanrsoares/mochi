@@ -21,7 +21,8 @@ import {
   RowExtend,
   isUnit
 } from "../infer/types.mochi"
-import { widenLits, widenOuterLits } from "../infer/schemes.mochi"
+import { jsStringLit } from "../codegen/literals.mochi"
+import { widenOuterLits } from "../infer/schemes.mochi"
 
 /// The rendering environment: generic letters for type AND row vars, plus the
 /// record alias index. ONE record rather than two threaded arguments — every
@@ -156,22 +157,18 @@ let arrayText = (elem, inner) =>
 let shapeJoined = (ts, vars) =>
   Str.join(", ", ts |> map(t => shapeType(t, vars)))
 
-/// `shapeType` visits each level of a type, so it widens only a union here. To
-/// widen the full type at each level is quadratic in its depth. A bare
-/// singleton goes to `tsOf`, which widens it.
-let widenUnion = t => switch t { | TyOneOf(_) => widenLits(t) | _ => t }
-
-/// Type text for a shape key. Same spelling as `tsOf` with an empty index,
-/// except a closed record's fields are sorted at every depth.
-let shapeType = (t, vars) => switch widenUnion(t) {
+/// Type text for a shape key. Same spelling as `tsOfRaw` with an empty index,
+/// except a closed record's fields are sorted at every depth. `rowShapeKey` widens
+/// the full type first: to widen it at each level is quadratic in its depth.
+let shapeType = (t, vars) => switch t {
   | TyRecord(row) => switch shapeFieldsFrom(row, vars) {
-      | None => tsOf(t, plainEnv(vars))
+      | None => tsOfRaw(t, plainEnv(vars))
       | Some(fs) => Array.length(fs) == 0
           ? "{}"
           : "{ ${Str.join("; ", Array.sort(fs))} }"
     }
   | TyCon("Array", [elem]) => let inner = shapeType(elem, vars) in
-      arrayText(widenUnion(elem), inner)
+      arrayText(elem, inner)
   | TyCon("List", [elem]) => "Iterable<${shapeType(elem, vars)}>"
   | TyCon("Dict", [elem]) => "Record<string, ${shapeType(elem, vars)}>"
   | TyCon("Task", [value, error]) => "() => Promise<Result<${shapeType(value, vars)}, ${shapeType(error, vars)}>>"
@@ -183,21 +180,25 @@ let shapeType = (t, vars) => switch widenUnion(t) {
       " | ",
       members
         |> map(m => switch m {
-          | TySingleton("string", value) => "\"${value}\""
+          | TySingleton("string", value) => jsStringLit(value)
           | TySingleton(_, value) => value
           | _ => shapeType(m, vars)
         })
     )
-  | _ => tsOf(t, plainEnv(vars))
+  | _ => tsOfRaw(t, plainEnv(vars))
 }
 
 /// The index key for a row. Sorted, because a row carries fields in the order
 /// `unify` extended it: the same record type reaches `tsRow` as both
 /// `{ ty; rvars; vars }` and `{ vars; rvars; ty }`, and both must key alike.
 /// Rendered index-free so building the index and looking a row up in it can
-/// never disagree about a nested field's spelling.
-export let rowShapeKey = (row, vars) =>
-  shapeFieldsFrom(row, vars) |> Option.map(fs => Str.join("; ", Array.sort(fs)))
+/// never disagree about a nested field's spelling. Literals widen as in `tsOf`, which
+/// keeps the tags of a nested union: two aliases can differ only in those.
+export let rowShapeKey = (row, vars) => switch widenOuterLits(TyRecord(row)) {
+  | TyRecord(wide) => shapeFieldsFrom(wide, vars)
+      |> Option.map(fs => Str.join("; ", Array.sort(fs)))
+  | _ => None
+}
 
 /// The declared name for a row, when the emitting module declared one. The
 /// empty-index short-circuit keeps the key off the hot path for the many call
@@ -273,7 +274,7 @@ let tsOfRaw = (t, env: TsEnv) => switch t {
   | TyCon(name, args) => nominal(name, args, env)
   | TyFn(fromT, toT) => tsArrow(fromT, toT, env)
   | TyRecord(row) => tsRow(row, env)
-  | TySingleton("string", value) => "\"${value}\""
+  | TySingleton("string", value) => jsStringLit(value)
   | TySingleton(_, value) => value
   | TyOneOf(members) => Str.join(
       " | ",

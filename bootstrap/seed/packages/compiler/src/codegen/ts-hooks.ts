@@ -112,6 +112,9 @@ const itemsOf: (t: Ty) => Ty = (t: Ty) => {
   }
   return t;
 };
+/**
+ * The text of a type, if each variable and row tail in it has a letter here.
+ */
 const nameable = (t: Ty, env: TsEnv): Option<string> => {
   const free: VarSets = collect(t, emptyVarSets);
   return _Array_every(

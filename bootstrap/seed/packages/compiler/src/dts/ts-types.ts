@@ -63,7 +63,8 @@ import {
   RowExtend,
   isUnit,
 } from "../infer/types";
-import { widenLits, widenOuterLits } from "../infer/schemes";
+import { jsStringLit } from "../codegen/literals";
+import { widenOuterLits } from "../infer/schemes";
 
 const tsEnv$ = (vars: Map<number, string>, recs: Map<string, string>): TsEnv => ({
   vars: vars,
@@ -272,33 +273,18 @@ const shapeJoined = (ts: Ty[], vars: Map<number, string>): string =>
     map((t: Ty) => shapeType(t, vars), ts),
   );
 /**
- * `shapeType` visits each level of a type, so it widens only a union here. To
- * widen the full type at each level is quadratic in its depth. A bare
- * singleton goes to `tsOf`, which widens it.
- */
-const widenUnion: (t: Ty) => Ty = (t: Ty) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyOneOf": {
-      return widenLits(t);
-    }
-    default: {
-      return t;
-    }
-  }
-};
-/**
- * Type text for a shape key. Same spelling as `tsOf` with an empty index,
- * except a closed record's fields are sorted at every depth.
+ * Type text for a shape key. Same spelling as `tsOfRaw` with an empty index,
+ * except a closed record's fields are sorted at every depth. `rowShapeKey` widens
+ * the full type first: to widen it at each level is quadratic in its depth.
  */
 const shapeType = (t: Ty, vars: Map<number, string>): string => {
-  const $match = widenUnion(t);
+  const $match = t;
   if ($match._tag === "TyRecord") {
     const { row } = $match;
     const $match$ = shapeFieldsFrom(row, vars);
     switch ($match$._tag) {
       case "None": {
-        return tsOf$(t, plainEnv(vars));
+        return tsOfRaw(t, plainEnv(vars));
       }
       case "Some": {
         const { value: fs } = $match$;
@@ -314,7 +300,7 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const inner: string = shapeType(elem, vars);
-    return arrayText(widenUnion(elem), inner);
+    return arrayText(elem, inner);
   }
   if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
     const {
@@ -350,7 +336,7 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
         const $match$ = m;
         if ($match$._tag === "TySingleton" && $match$.base === "string") {
           const { value } = $match$;
-          return `"${value}"`;
+          return jsStringLit(value);
         }
         if ($match$._tag === "TySingleton") {
           const { value } = $match$;
@@ -360,16 +346,30 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
       }, members),
     );
   }
-  return tsOf$(t, plainEnv(vars));
+  return tsOfRaw(t, plainEnv(vars));
 };
-const rowShapeKey$ = (row: Row, vars: Map<number, string>): Option<string> =>
-  _Option_map((fs: string[]) => _Str_join("; ", _Array_sort(fs)), shapeFieldsFrom(row, vars));
+const rowShapeKey$ = (row: Row, vars: Map<number, string>): Option<string> => {
+  const $match = widenOuterLits(TyRecord(row));
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row: wide } = $match;
+      return _Option_map(
+        (fs: string[]) => _Str_join("; ", _Array_sort(fs)),
+        shapeFieldsFrom(wide, vars),
+      );
+    }
+    default: {
+      return None as Option<string>;
+    }
+  }
+};
 /**
  * The index key for a row. Sorted, because a row carries fields in the order
  * `unify` extended it: the same record type reaches `tsRow` as both
  * `{ ty; rvars; vars }` and `{ vars; rvars; ty }`, and both must key alike.
  * Rendered index-free so building the index and looking a row up in it can
- * never disagree about a nested field's spelling.
+ * never disagree about a nested field's spelling. Literals widen as in `tsOf`, which
+ * keeps the tags of a nested union: two aliases can differ only in those.
  */
 export const rowShapeKey: _Curry<[row: Row, vars: Map<number, string>], Option<string>> = _curry(
   2,
@@ -540,7 +540,7 @@ const tsOfRaw = (t: Ty, env: TsEnv): string => {
   }
   if ($match._tag === "TySingleton" && $match.base === "string") {
     const { value } = $match;
-    return `"${value}"`;
+    return jsStringLit(value);
   }
   if ($match._tag === "TySingleton") {
     const { value } = $match;

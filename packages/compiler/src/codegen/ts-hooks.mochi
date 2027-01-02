@@ -39,7 +39,6 @@ import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
 import { ctorFactoryTs } from "./ts-decls.mochi"
 import { externType, flatHostType } from "./ts-externs.mochi"
 
-/// The text of a type, if each variable and row tail in it has a letter here.
 // An array of the elements that the lazy `List`s in `t` give.
 let itemsOf = t => switch t {
   | Types.TyOneOf(members) => Types.tCon(
@@ -58,6 +57,7 @@ let itemsOf = t => switch t {
   | _ => t
 }
 
+/// The text of a type, if each variable and row tail in it has a letter here.
 let nameable = (t, env: TsTypes.TsEnv) =>
   let free = collect(t, emptyVarSets) in
     Set.toArray(Set.union(free.tv, free.rv))

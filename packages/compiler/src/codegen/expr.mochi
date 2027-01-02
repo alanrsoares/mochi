@@ -1254,16 +1254,18 @@ let listArmGuards = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
     )
 }
 
-let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
+let listArmBinds = (ctx: Gen.GCtx, elems, i, base) => switch Array.get(i, elems) {
   | None => ([], [])
-  | Some(el) => let (restParams, restArgs) = ctx->listArmBinds(elems, i + 1) in
+  | Some(el) => let (restParams, restArgs) = ctx->listArmBinds(
+      elems,
+      i + 1,
+      base
+    ) in
     // An element that needs more than one read (an alias) takes one
     // argument per read.
     let reads = ctx.keys->patReads(el) in
-      (
-        reads ++ restParams,
-        (reads |> map(_ => "${listTemps(ctx).buf}[${show(i)}]")) ++ restArgs
-      )
+    let view = ctx->armView(el, "${listTemps(ctx).buf}[${show(i)}]", base) in
+      (reads ++ restParams, (reads |> map(_ => view)) ++ restArgs)
 }
 
 // One narrowing lazy-List arm -> an `if (cond) return call;`. A fixed arm
@@ -1271,7 +1273,7 @@ let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
 // `@{h, ...t}` needs n pulls (length >= n) and binds its tail to a lazy List
 // over the rest. Element sub-patterns guard/bind via the general compiler
 // against the buffer (`_b[i]` is already pulled, nested tests force nothing extra).
-let genListArm = (ctx: Gen.GCtx, p, names, body, isUnion) => switch p {
+let genListArm = (ctx: Gen.GCtx, p, names, body, isUnion, base) => switch p {
   | Ast.PList(elems, rest, _) => let n = Array.length(elems) in
     let { buf, pull, isList } = listTemps(ctx) in
     let guards = ctx->listArmGuards(elems, 0) in
@@ -1283,7 +1285,7 @@ let genListArm = (ctx: Gen.GCtx, p, names, body, isUnion) => switch p {
       " && ",
       isUnion ? Array.prepend(isList, tests) : tests
     ) in
-    let (params0, args0) = ctx->listArmBinds(elems, 0) in
+    let (params0, args0) = ctx->listArmBinds(elems, 0, base) in
     let (params1, args1) = switch rest {
       | Some(Ast.PBind(name, _)) => (
           Array.append(name, params0),
@@ -1299,7 +1301,7 @@ let genListArm = (ctx: Gen.GCtx, p, names, body, isUnion) => switch p {
 
 let isList = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
 
-let listMatchLoop = (ctx: Gen.GCtx, arms, i, isUnion) => switch Array.get(i, arms) {
+let listMatchLoop = (ctx: Gen.GCtx, arms, i, isUnion, base) => switch Array.get(i, arms) {
   | None => (
       [],
       "(() => { ${ctx->throwError("non-exhaustive lazy-list switch")} })()"
@@ -1310,11 +1312,12 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i, isUnion) => switch Array.get(i, arm
         ? let (restLines, fallback) = ctx->listMatchLoop(
           arms,
           i + 1,
-          isUnion
+          isUnion,
+          base
         ) in
           (
             Array.prepend(
-              ctx->genListArm(pat, names, a.body, isUnion),
+              ctx->genListArm(pat, names, a.body, isUnion, base),
               restLines
             ),
             fallback
@@ -1334,7 +1337,7 @@ let listMatchLoop = (ctx: Gen.GCtx, arms, i, isUnion) => switch Array.get(i, arm
                 ? ctx->genExpr(a.body)
                 : "((${Str.join(", ", whole)}) => ${ctx->genLambdaBody(a.body)})(${Str.join(", ", args)})"
             )
-        : ctx->listMatchLoop(arms, i + 1, isUnion)
+        : ctx->listMatchLoop(arms, i + 1, isUnion, base)
 }
 
 // A lazy-List switch -> an IIFE that pulls just enough elements to decide
@@ -1347,8 +1350,16 @@ let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
     |> Array.find(a => isListArm(a.pattern))
     |> Option.flatMap(a =>
       let (pat, _) = splitAs(a.pattern) in ctx.keys->listTest(pat, whole)) in
-  let (armLines, fallback) = ctx->listMatchLoop(arms, 0, Option.isSome(test)) in
-  let (items, count) = hook1(ctx.listBuffer, scrutinee)
+  let bufferType = hook1(ctx.listBuffer, scrutinee) in
+  // The type of an element, for an arm that reads past its first level.
+  let base = bufferType |> Option.map(_ => "(typeof ${buf})[number]") in
+  let (armLines, fallback) = ctx->listMatchLoop(
+    arms,
+    0,
+    Option.isSome(test),
+    base
+  ) in
+  let (items, count) = bufferType
     |> Option.mapOr(("", ""), ts => (": ${ts}", ": number")) in
   let value = ctx->genExpr(scrutinee) in
   // A union can hold a value that is no List, and then only the last arm matches.
