@@ -109,8 +109,14 @@ difference:
   fields, or with two or more fields of which one is named `_tag` or a number.
 - A `List`, a `Task`, and a `Dict` or a `Map` that can be a `Dict`, cannot be a member of a
   union with other types.
-- On a union of different types, such as `Option<number> | string`, a pattern can be a
-  literal, a name or `_`. A constructor, record, tuple or array pattern is a diagnostic.
+- On a union of different types, such as `Option<number> | string` or
+  `Option<number> | Option<string>`, a pattern can be a literal, a name or `_`. A
+  constructor, record, tuple, array or `()` pattern is a diagnostic
+  ([ADR 0340](adr/0340-a-pattern-can-match-more-than-one-member.md)). Types that differ only
+  in string literals count as one type.
+- A name for a larger pattern is a diagnostic if the pattern has a number or bool literal of
+  a union in it, such as `{ k: 1 } as r`
+  ([ADR 0218](adr/0218-wasm-union-ops-run-the-runtime.md)).
 - A program can make at most 4,096 instances of generic functions, and a type
   cannot hold itself at other type arguments.
 
