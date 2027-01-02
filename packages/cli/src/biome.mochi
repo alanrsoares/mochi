@@ -26,13 +26,13 @@ extern spawn : string -> [string] -> { input: string, encoding: string, maxBuffe
 
 let settings = "{\"formatter\":{\"indentStyle\":\"space\",\"indentWidth\":2,\"lineWidth\":88}}"
 
-// A standalone binary finds the package in its embedded `$bunfs` (`~BUN` on Windows), and
-// its own program is not Bun.
+// A standalone binary has its code in an embedded `$bunfs` (`~BUN` on Windows). Its own program
+// is not Bun, so it cannot run the script of a package, also not one in the caller's project.
 let isEmbedded = path =>
   Str.contains("$bunfs", path) || Str.contains("~BUN", path)
 
 let find = () => switch resolveFrom("@biomejs/biome/bin/biome", here) {
-  | Ok(path) when !isEmbedded(path) && exists(path) => Some(
+  | Ok(path) when !isEmbedded(here) && exists(path) => Some(
       { program: bun, args: [path] }
     )
   | _ => which("biome") |> Option.map(program => { program, args: [] })
