@@ -65,7 +65,7 @@ nullish fields, tag precedence, positional/named payloads, prototypes, toJSON
 and lazy Lists. Property tests cover antisymmetry, transitivity, equality
 agreement and insertion-order invariance over finite same-schema values.
 Compiled-language sorting and strict TypeScript guards exercise both backends.
-The [isolated benchmark report](../structural-compare-benchmark.md) records
+The [isolated benchmark report](../benchmarks/structural-compare-benchmark.md) records
 Bun/Node results and limitations, including the corrected initial wide-record
 regression and added late-difference/equal-record fixtures.
 Use an uncurried internal recursive helper while retaining the public curry

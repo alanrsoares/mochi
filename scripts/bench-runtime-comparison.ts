@@ -86,7 +86,7 @@ for (const round of [0, 1, 2, 3]) {
   console.log(`round ${round + 1} of 4 done`);
 }
 
-// The table and ranges of docs/runtime-comparison-benchmark.md, ready to paste.
+// The table and ranges of docs/benchmarks/runtime-comparison-benchmark.md, ready to paste.
 const micros = (ms: number): string => (ms * 1000).toFixed(1);
 const medians = (workload: string, engine: string, variant: string): readonly number[] =>
   runs

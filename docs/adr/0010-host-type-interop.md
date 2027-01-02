@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Source:** `src/dts.ts`, `scripts/gen-mochi-dts.ts`, docs app
-  `apps/docs/src/host/*.host.mochi`, Wave 3 in `docs/dx-tracer-bullets.md`
+  `apps/docs/src/host/*.host.mochi`, Wave 3 in [`docs/dx-tracer-bullets.md`](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/dx-tracer-bullets.md)
 
 ## Context
 
@@ -83,7 +83,7 @@ Decision §3's near-term "typed host bridge" (one cast in a hand-written
 `@mochi/plugin-re-reduced` recovers `ContainerDef<S, R, …>` in `.d.mochi.ts`
 from the `defineContainer` call AST — same machine-driven pattern as Gap B /
 `@mochi/plugin-styled-cva`. Seam `extern defineContainer : a` stays opaque in
-HM; TSX imports `.mochi` cast-free. See `docs/dx-tracer-bullets.md` Wave 6.
+HM; TSX imports `.mochi` cast-free. See [`docs/dx-tracer-bullets.md`](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/dx-tracer-bullets.md) Wave 6.
 
 ## Amendment — end-state direction ([ADR 0012](0012-host-interop-end-state.md))
 

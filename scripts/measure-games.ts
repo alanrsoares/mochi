@@ -1,4 +1,4 @@
-// Measure Flappy Mochi and Mochi Snake in a real browser (issue #432, docs/games-benchmark.md).
+// Measure Flappy Mochi and Mochi Snake in a real browser (issue #432, docs/benchmarks/games-benchmark.md).
 // The script builds each game with a probe that plays it, opens it, and waits for the report:
 // the time between frames, the time in the frame callback, the sound, and two pictures.
 //

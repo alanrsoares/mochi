@@ -1,18 +1,18 @@
 # Builtin match dispatch benchmark
 
 > Historical report. The scripts that it names were removed in December 2026
-> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> ([ADR 0251](../adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
 > repository history at `a1bbcca7`.
 
-ADR [0146](adr/0146-builtin-match-dispatch.md) emits flat runtime dispatch for
+ADR [0146](../adr/0146-builtin-match-dispatch.md) emits flat runtime dispatch for
 eligible builtin Result and Option matches. It replaces nested ternaries at those
 sites while retaining callbacks and the existing fallback for complex patterns.
 
 Run `bun scripts/bench-builtin-match.ts` separately from QA. The committed
-[baseline](benchmarks/builtin-match-baseline.json) contains actual JS emitted by
+[baseline](builtin-match-baseline.json) contains actual JS emitted by
 parent revision `dab9de6`; the script compiles the same Mochi sources with the
 current compiler and saves sources, both outputs and raw samples in
-[builtin-match.json](benchmarks/builtin-match.json).
+[builtin-match.json](builtin-match.json).
 
 Recorded on 2026-10-03 with Bun 1.4.2 and Node v22.22.3. Two rounds used 48 fresh
 processes, reversing engine and variant order in round two. Each process warms up
@@ -49,7 +49,7 @@ or a claim that closures are allocation-free.
 compiler and syntax bundles in eight fresh Bun processes, with reversed variant
 order, twenty warmup iterations and twenty samples per process. Both versions use
 the same tour and current codegen source. Output hashes agree across all runs.
-Raw sources and measurements are in [builtin-match-tools.json](benchmarks/builtin-match-tools.json).
+Raw sources and measurements are in [builtin-match-tools.json](builtin-match-tools.json).
 
 | Workload | Previous | Dispatch | Speedup |
 |---|---:|---:|---:|

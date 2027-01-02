@@ -61,5 +61,5 @@ strict TypeScript north-star must remain green.
 
 This removes match-site handler construction and indirect dispatch calls on the
 statement path, but emitted blocks occupy more formatted lines and engine
-optimization remains workload-dependent. The [benchmark report](../function-tail-match-benchmark.md)
+optimization remains workload-dependent. The [benchmark report](../benchmarks/function-tail-match-benchmark.md)
 compares actual emitted code on Bun and Node, plus compiler/formatter workloads.

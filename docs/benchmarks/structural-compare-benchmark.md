@@ -1,19 +1,19 @@
 # Structural comparison benchmark
 
 > Historical report. The scripts that it names were removed in December 2026
-> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> ([ADR 0251](../adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
 > repository history at `a1bbcca7`.
 
-ADR [0145](adr/0145-structural-ordering.md) replaces JSON-text ordering of records
+ADR [0145](../adr/0145-structural-ordering.md) replaces JSON-text ordering of records
 and variants with recursive field comparison. This fixes numeric ordering and
 insertion-order dependence; it does not guarantee a speedup for every shape.
 
 Run `bun scripts/bench-structural-compare.ts` from the repository root. The
 script freezes the current generated runtime into executable fixtures in
 `.cache/bench/structural-compare`, uses the committed pre-change runtime in
-[`benchmarks/structural-compare-baseline.mjs`](benchmarks/structural-compare-baseline.mjs),
+[`structural-compare-baseline.mjs`](structural-compare-baseline.mjs),
 and writes inputs, both runtime sources and all raw samples to
-[`benchmarks/structural-compare.json`](benchmarks/structural-compare.json).
+[`structural-compare.json`](structural-compare.json).
 
 Recorded on 2026-10-03 with Bun 1.4.2 and Node v22.22.3. Two rounds used 48 fresh
 processes, reversing variant and engine order in the second round. Each process

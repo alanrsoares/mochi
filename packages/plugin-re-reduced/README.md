@@ -2,14 +2,14 @@
 
 Vendor plugin (not language core) that teaches the Mochi compiler about
 [`@re-reduced/preact`](https://www.npmjs.com/package/@re-reduced/preact)
-`defineContainer` factories (ADR 0010 Gap A / Wave 6). It is a self-hosted
+`defineContainer` factories (ADR 0010). It is a self-hosted
 `CompilerPlugin` with inference and declaration hooks.
 
-**Status:** Wave 10–11 **thin adapter** following
+**Status:** a **thin adapter** that follows
 [ADR 0012](../../docs/adr/0012-host-interop-end-state.md). Preference order:
 typed `extern` when honest → core literal/union formers → thin sugar that
 *assigns* those formers → heavy host types only in outbound `.d.mochi.ts`.
-Wave 6’s AST→`ContainerDef<…>` bridge proved “no cast file.” The current
+The
 adapter infers the ordinary runtime record first, derives a Store sketch for
 hooks, and reads that inferred type for outbound dts — no config-AST reverse
 typechecker.

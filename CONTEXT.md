@@ -19,9 +19,11 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 
 - **lex** — text to tokens. **parse** — tokens to AST. **check** — semantic validation
   (names, exhaustiveness), AST unchanged. **typecheck** — Algorithm W inference over the
-  AST, AST unchanged. **codegen** — AST to JavaScript text.
-- The AST is **not rewritten** by `check` or `typecheck` — they validate/annotate and
-  pass the same `Program` through. Only `codegen` produces a new representation.
+  AST. **codegen** — AST to JavaScript or TypeScript text. The WebAssembly and GLSL backends
+  also start from the typed `Program`.
+- `check` passes the same `Program` through. `typecheck` gives a new one with its **marks**:
+  the decisions that only inference can make about a node, such as which type a `let?` is for
+  ([ADR 0204](docs/adr/0204-inference-returns-marked-ast.md)). It changes no input.
 
 ## Lexing
 
@@ -31,8 +33,8 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   Digraphs: `|>` → `pipe`, `=>` → `arrow`, `->` → `tarrow`. Sigil punct: `@` → `at`,
   `#` → `hash`.
 - **Located** — a token plus its `Span`.
-- **Doc comment** — a `///` line. The lexer accumulates them in `pendingDoc` and
-  attaches them to the next token. Plain `//` is a throwaway comment.
+- **Doc comment** — a `///` line. The lexer joins the lines and attaches them to
+  the next token. Plain `//` is a throwaway comment.
 
 ## Span
 
@@ -43,7 +45,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   “defined here” / go-to-definition share one shape. Same-file sites still carry
   `path` (the file under check). LSP adapters map `path` → `file:` URI.
 - Every `Located`, every AST node, and every inferred `TypeAt` carries a `Span`. This
-  is what makes hover, inlay hints, and diagnostics possible (see ADR on spans-first).
+  is what makes hover, inlay hints, and diagnostics possible.
 
 ## AST (`packages/compiler/src/ast/ast.mochi`; host DTOs in `packages/compiler/src/ast/`)
 
@@ -66,7 +68,7 @@ uses tagged unions (`ENum`, `SLet`, `TyVar`, etc.); façades adapt them at the b
 - **Ctor** — `{ name, fields: CtorField[] }`. **CtorField** — `{ name: string | null, type }`.
   Labelled field → the label is the runtime key; unlabelled → positional `_0`, `_1`, ….
 - **TypeExpr** kinds: `tname`, `tarrow`, `tapp`, `ttuple`, `tlist`, `tqual`
-  (`Alias.Type`), `tlit`, `tunion`.
+  (`Alias.Type`), `tlit`, `tunion`, `tfields` (a record type).
 - **Constructor name** — `/^[A-Z]/` — an identifier is a constructor iff it is capitalized.
 
 ## Collection sigils
@@ -85,8 +87,8 @@ buffered pull, not to `@onrails/pattern`.
 
 ## Types & schemes (`packages/compiler/src/infer/types.mochi`, `packages/compiler/src/infer/schemes.mochi`)
 
-- **Type** — `var | con | arrow | record`. Constructors `tVar`, `tCon`, `tArrow`,
-  `tRecord`. A string literal starts as a variable that knows its strings (`strVar`), and
+- **Type** — `var | con | arrow | record | lit | union`. Constructors `tVar`, `tCon`, `tArrow`,
+  `tRecord`, `tLit`, `tUnion`. A string literal starts as a variable that knows its strings (`strVar`), and
   becomes `string` or a union that has them (ADR 0304).
 - **Row** — `empty | rvar | extend` (`extend` carries `optional: bool`, ADR 0098).
   Constructors `rEmpty`, `rVar`, `rExtend` (optionality defaults to required). Records
@@ -99,7 +101,7 @@ buffered pull, not to `@onrails/pattern`.
 - **Fresh supply** — `St.next` in the core; fresh-variable allocation threads
   immutable inference state alongside the new type.
 - **Aliases** — host `AliasDef` / core `AliasInfo`. `foldAliases(t, aliases)` folds a
-  matching closed record back to its alias name **for display only** (ADR 0005).
+  matching closed record back to its alias name **for display only** (ADR 0092).
 - **Numeric:** one runtime type, `number`. `int`/`float` are transparent aliases today —
   same checking, erase to `number` — with the names reserved for a future split.
 
@@ -229,11 +231,11 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
 - Lowers to `import { <export> as <name> } from "<module>";` (bare `import { name }` if
   they match), plus `export { name };` if the extern is exported.
 - Arity ≥ 2 signatures are wrapped with `_curry(n, …)` at the import binding so host
-  functions written as flat `(a, b) => …` work with mochi’s multi-arg call emit
-  (`f(a, b)` and partial `f(a)`). Prefer flat hosts; nested-curried hosts break under
+  functions written as flat `(a, b) => …` also take a partial call `f(a)`. A complete call
+  `f(a, b)` goes to the host with no wrapper (ADR 0294). Prefer flat hosts; nested-curried hosts break under
   the wrap.
 - **Not primary:** inbound “read host `.d.ts` into HM” (ReScript genType is
-  outbound-only). Wave 6 AST→string dts plugins are **bridges**.
+  outbound-only). Plugins that print declarations from the AST are **bridges**.
 
 ## Module graph (`packages/compiler/src/module/module.mochi`; host `module/host.ts` façade)
 
@@ -250,14 +252,16 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
 ## Currying
 
 - The prelude is **data-last** so operations compose under `|>`.
-- Surface types stay curried (`a -> b -> c`), but codegen emits **flat** JS functions
-  wrapped in `_curry(n, f)` — an over-application-safe bridge; saturated calls allocate
-  no closures. `collapseLambda` flattens curried lambda chains at arity ≥ 2 (ADR 0003).
+- Surface types stay curried (`a -> b -> c`), but codegen emits **flat** JS functions.
+  `_curry(n, f)` wraps one only where a partial call can reach it, such as an export; complete
+  calls allocate no closures (ADR 0300). `collapseLambda` flattens curried lambda chains at
+  arity ≥ 2.
 
 ## Invariants (always true)
 
-- `check` and `typecheck` never mutate the AST; they return the same `Program`.
-- `codegen` is pure and cannot fail (returns `string`, not `Result`).
+- No pass mutates the AST. `check` returns the same `Program`, and `typecheck` a marked one.
+- `codegen` is pure and cannot fail (returns `string`, not `Result`). The WebAssembly and GLSL
+  backends can: a construct that they do not have is a `Diagnostic`.
 - Every stage except `codegen` and `format` returns a `Result` whose error is one or more
   `Diagnostic` values.
 - `format` runs lex + parse only — it never type-checks.

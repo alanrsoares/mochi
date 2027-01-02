@@ -60,7 +60,7 @@ For the types of the import, add `"@mochi-lang/vite-plugin/client"` to `types` i
 
 ## When to use it
 
-- Work on trees, arrays, maps and sorting was 1.4 to 5 times as fast as the JavaScript output in [the benchmark](https://github.com/alanrsoares/mochi/blob/main/docs/wasm-ast-benchmark.md).
+- Work on trees, arrays, maps and sorting was 1.4 to 5 times as fast as the JavaScript output in [the benchmark](https://github.com/alanrsoares/mochi/blob/main/docs/benchmarks/wasm-ast-benchmark.md).
 - Work that mostly splits and joins text is slower.
 - Each call from JavaScript converts its arguments and its result. Keep the loop inside the module.
 

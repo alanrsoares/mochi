@@ -3,13 +3,13 @@
 - **Status:** Accepted
 - **Source:** conversation (owner decision); `src/extensions.ts`; `src/compile.ts`;
   `src/module.ts`; `src/dts.ts`; `src/vite-plugin.ts`; `src/lsp/server.ts`;
-  `apps/docs/mochi.plugins.ts`; Wave 4 in `docs/dx-tracer-bullets.md`;
+  `apps/docs/mochi.plugins.ts`; Wave 4 in [`docs/dx-tracer-bullets.md`](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/dx-tracer-bullets.md);
   [ADR 0007](0007-jsx-desugar.md); [ADR 0009](0009-styled-cva-host-interop.md);
   [ADR 0010](0010-host-type-interop.md)
 
 ## Context
 
-Wave 4 (`docs/dx-tracer-bullets.md`, #18–#23) threaded `HostExtension[]` through
+Wave 4 ([`docs/dx-tracer-bullets.md`](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/dx-tracer-bullets.md), #18–#23) threaded `HostExtension[]` through
 `toTypedProgramWith` and the module graph (#18), gave the LSP the same
 extensions as Vite/dts (#19), collapsed the project's vendor plugins into one
 list — `apps/docs/mochi.plugins.ts`, consumed by Vite, `gen-mochi-dts`, and the

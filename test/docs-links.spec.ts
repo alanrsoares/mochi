@@ -46,3 +46,11 @@ test("README and docs/ relative links resolve (C10)", () => {
   expect(missing).toEqual([]);
   // Reads every doc, which can stall while the parallel suite runs.
 }, 30_000);
+
+test("the ADR index has one row for each ADR", () => {
+  const dir = join(root, "docs/adr");
+  const files = readdirSync(dir).filter((name) => /^\d{4}-.*\.md$/.test(name));
+  const index = readFileSync(join(dir, "README.md"), "utf8");
+  const rows = [...index.matchAll(/^\| \[\d{4}\]\(([^)]+)\)/gm)].map((m) => m[1]!);
+  expect(rows).toEqual(files.toSorted());
+});

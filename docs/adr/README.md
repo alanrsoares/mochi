@@ -11,15 +11,10 @@ Keep them short (a screen or less). Status is one of **Proposed**, **Accepted**,
 
 - ADRs are numbered **`ADR-00NN`**, monotonically increasing from `0000`, assigned once
   and **never reused or renumbered** — even a rejected/superseded ADR keeps its number.
-- Plan tickets (`docs/plan/tickets/`) are a *separate* namespace, numbered **`T-00NN`**.
-  The two counters are independent and their numbers collide on purpose — the `ADR-`/`T-`
-  prefix is what disambiguates a citation, not the digits. Always cite the prefixed form
-  (`ADR-0025`, `T-0019`), never a bare number, in source comments, docs, or commit
-  messages.
-- A citation to a decision that hasn't been written up yet is a bug: either it's an ADR
-  that needs backfilling (write the retro record, keep the number the citation already
-  uses) or it was actually a plan-ticket self-reference miscited as an ADR (fix the
-  prefix, don't invent a record).
+- Always cite the prefixed form (`ADR-0025`), never a bare number, in source comments, docs,
+  or commit messages.
+- A citation to a decision that hasn't been written up yet is a bug: write the retro record,
+  and keep the number that the citation already uses.
 
 ## Adding an ADR
 
@@ -73,7 +68,7 @@ What else was on the table and why not.
 | [0014](0014-nullary-unit.md) | Nullary functions via internal `unit` | Accepted |
 | [0015](0015-preact-host-adapter.md) | Preact/React host adapter (typed hooks module) | Accepted |
 | [0016](0016-ternary-expression.md) | Ternary as a boolean conditional expression | Accepted |
-| [0017](0017-letbind-monadic.md) | `let? param = value in body`: monadic bind on Result/Task | Accepted |
+| [0017](0017-letbind-monadic.md) | `let? param = value in body`: monadic bind on Result/Task | Superseded by 0079 |
 | [0020](0020-reserved-word-binding-check.md) | Reject JS-reserved-word binding names (no mangling) | Accepted |
 | [0021](0021-record-update-spread.md) | Record update via leading spread | Accepted |
 | [0022](0022-or-patterns.md) | Or-patterns (`p1 \| p2 => body`) with shared bindings | Accepted |
@@ -102,17 +97,22 @@ What else was on the table and why not.
 | [0050](0050-plugin-claims-table-dispatch.md) | Plugin claims as declarations, table dispatch, and clash rejection | Superseded by 0128 |
 | [0051](0051-rank2-builder-call-sites.md) | Rank-2 builder DSLs: type the call sites, never the builder | Accepted |
 | [0052](0052-js-bundles-via-host-not-compiler.md) | JS bundles via host bundler; compiler ships clean ESM | Accepted |
-| [0053](0053-path-to-wasm3.md) | Path to Wasm 3.0 (WasmGC third backend; no Rust rewrite) | Proposed |
+| [0053](0053-path-to-wasm3.md) | Path to Wasm 3.0 (WasmGC third backend; no Rust rewrite) | Accepted |
 | [0054](0054-unit-value-and-ignore.md) | `unit` as an ordinary type: `()` value, `()` pattern, `ignore` | Accepted |
+| [0055](0055-component-prop-contracts.md) | Component prop contracts: named types as the JSX seam | Accepted |
+| [0056](0056-language-loops.md) | Loops in the surface language: `loop`/`recur` | Accepted |
+| [0057](0057-styled-cva-class-string-reflow.md) | styled-cva class-string reflow in the formatter | Accepted |
 | [0058](0058-runtime-components.md) | Runtime components: owned resources + declared capabilities | Accepted |
+| [0059](0059-js-extern-conventions.md) | JS extern calling conventions | Accepted |
+| [0060](0060-module-externs-and-opaque-types.md) | Module extern constructors and opaque foreign types | Accepted |
 | [0061](0061-web-standard-library.md) | Web standard-library bindings | Accepted |
 | [0062](0062-extern-generic-binders.md) | Explicit generic binders on externs | Accepted |
 | [0063](0063-bun-standard-library.md) | Bun standard-library bindings | Accepted |
 | [0064](0064-curried-extern-hosts.md) | Host call shape is a calling convention, not type syntax | Accepted |
 | [0065](0065-canonical-flat-calls.md) | `fmt` canonicalizes `f(a)(b)` to `f(a, b)` where arity is known statically | Accepted |
 | [0066](0066-pattern-matrix-exhaustiveness.md) | Exhaustiveness as a pattern matrix, not a constructor name set | Accepted |
-| [0067](0067-local-recursion.md) | Local recursion: a `let … in` whose RHS is a lambda scopes its own name | Proposed |
-| [0068](0068-parse-only-syntax-batch.md) | Param annotations, as-patterns, record field shorthand (parse-only) | Proposed |
+| [0067](0067-local-recursion.md) | Local recursion: a `let … in` whose RHS is a lambda scopes its own name | Accepted |
+| [0068](0068-parse-only-syntax-batch.md) | Param annotations, as-patterns, record field shorthand (parse-only) | Accepted |
 | [0069](0069-fast-pipe.md) | Fast pipe inserts into a call's first argument | Accepted |
 | [0070](0070-lsp-unused-locals.md) | Unused local bindings are LSP warnings | Extended by 0094 |
 | [0071](0071-do-notation.md) | `do` is the canonical sequencing expression | Accepted |
@@ -174,7 +174,15 @@ What else was on the table and why not.
 | [0127](0127-barrel-takes-bootstrap-plugins.md) | The barrel takes bootstrap plugins, and exports only compile and emit | Accepted |
 | [0128](0128-bootstrap-plugin-shadowing.md) | Bootstrap plugins shadow builtins by name; claims and clash checks retire | Accepted |
 | [0129](0129-seed-parity-diagnostics-and-dts-aliases.md) | Seed parity: per-let type errors, graph diagnostic kinds, `.d.ts` alias folding | Accepted |
-| [0138](0138-equality-safety-constraints.md) | Static safety for structural equality and ordering | Proposed |
+| [0130](0130-retire-core-specs-and-exports.md) | Retire TypeScript-core specs and public subpaths | Accepted |
+| [0131](0131-delete-hand-authored-typescript-core.md) | Delete the hand-authored TypeScript compiler core | Accepted |
+| [0132](0132-simplify-seed-host-seams.md) | Simplify the seed's host seams | Accepted |
+| [0133](0133-preserve-singleton-literal-unions.md) | Preserve singleton literal unions | Accepted |
+| [0134](0134-scalar-direct-recur.md) | Scalar temporaries for direct recur | Accepted |
+| [0135](0135-structural-pattern-codegen.md) | Structural pattern compilation behind a small interface | Accepted |
+| [0136](0136-playground-task-preview.md) | Run Task-valued playground previews | Accepted |
+| [0137](0137-playground-result-workspace.md) | Organize the playground around results | Accepted |
+| [0138](0138-equality-safety-constraints.md) | Static safety for structural equality and ordering | Accepted |
 | [0139](0139-fuse-optional-field-matches.md) | Fuse immediate optional-field matches | Accepted |
 | [0140](0140-scalar-tail-switch-recur.md) | Scalar recur for shallow tail switches | Accepted |
 | [0141](0141-primitive-dedupe-by.md) | Cache primitive projection keys in Array.dedupeBy | Accepted |
@@ -191,12 +199,17 @@ What else was on the table and why not.
 | [0152](0152-structural-map-set-keys.md) | Structural keys for `Map` and `Set` | Accepted |
 | [0153](0153-pipe-placeholder.md) | Pipe placeholder `_` | Accepted |
 | [0154](0154-record-type-spread.md) | Record type spread | Accepted |
+| [0155](0155-task-cooperative-cancellation.md) | Cooperative `Task` cancellation via `AbortSignal` | Accepted |
+| [0156](0156-variant-discriminants.md) | Custom variant discriminants (`@tag` / `@as`) | Accepted |
+| [0157](0157-variadic-extern.md) | `variadic`, `get_index` and `set_index` extern conventions | Accepted |
+| [0158](0158-hash-structural-dedupe-by-keys.md) | Hash structural keys in Array.dedupeBy | Accepted |
+| [0159](0159-persistent-map-set.md) | Persistent `Map`/`Set` for large collections | Accepted |
 | [0160](0160-directive-prologue.md) | Directive prologue passes host directives through | Accepted |
 | [0161](0161-short-circuit-and-operator-resolution.md) | `&&` / `\|\|` short-circuit; operators resolve to the prelude | Accepted |
-| [0162](0162-wasmgc-stage-1-design.md) | WasmGC Stage 1 design, from the Stage 0 findings | Proposed |
+| [0162](0162-wasmgc-stage-1-design.md) | WasmGC Stage 1 design, from the Stage 0 findings | Accepted |
 | [0163](0163-minimum-wasm-emit-slice.md) | Minimum wasm emit slice ahead of the Stage 1 gate | Accepted |
 | [0164](0164-ts-emit-casts-for-generic-calls-and-guards.md) | TS emit casts generic calls and guard bases it can name | Accepted |
-| [0165](0165-wasm-general-purpose-on-bun-sliced-growth.md) | Wasm is a general-purpose target on Bun, grown slice by slice | Proposed |
+| [0165](0165-wasm-general-purpose-on-bun-sliced-growth.md) | Wasm is a general-purpose target on Bun, grown slice by slice | Accepted |
 | [0166](0166-wasm-variants-and-switch-slice.md) | Wasm variants and `switch` slice | Accepted |
 | [0167](0167-wasm-records-slice.md) | Wasm records slice | Accepted |
 | [0168](0168-wasm-closures-and-monomorphization.md) | Wasm closures, and monomorphization for generic code | Accepted |
@@ -375,6 +388,5 @@ What else was on the table and why not.
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
-backfilled. If a future citation appears for one of these, treat it the same as any
-dangling citation: verify whether it's a real unwritten decision (write the retro ADR
-using that number) or a miscited plan-ticket id (fix the citation to `T-00NN` instead).
+backfilled. If a future citation uses one of these, write the retro ADR with that number, or
+correct the citation.

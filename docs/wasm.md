@@ -107,6 +107,10 @@ difference:
   nor on a `Map` with string keys in a program that also uses `Dict`.
 - `show` does not work on a record with an optional field, with more than 13
   fields, or with two or more fields of which one is named `_tag` or a number.
+- A `List`, a `Task`, and a `Dict` or a `Map` that can be a `Dict`, cannot be a member of a
+  union with other types.
+- A pattern cannot match more than one member of a union, as `Some(_)` does on
+  `Option<number> | Option<string>` ([ADR 0340](adr/0340-a-pattern-can-match-more-than-one-member.md)).
 - A program can make at most 4,096 instances of generic functions, and a type
   cannot hold itself at other type arguments.
 
@@ -121,7 +125,7 @@ These programs run and differ from the JS backend:
 ## Speed and size
 
 `bun run bench wasm` compares the three backends on the kernels in
-`bench/wasm/`. [`wasm-ast-benchmark.md`](wasm-ast-benchmark.md) has the
+`bench/wasm/`. [`wasm-ast-benchmark.md`](benchmarks/wasm-ast-benchmark.md) has the
 results. In short, wasm is 1.4 to 5 times as fast as JS on trees, arrays, maps
 and sorts, and slower on text that is mostly split and joined. A compressed
 module is about as large as the compressed JS output for a small program, and

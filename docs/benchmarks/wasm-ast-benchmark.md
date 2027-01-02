@@ -1,14 +1,14 @@
 # Wasm AST kernel benchmark
 
 Step 1 of measuring whether a WasmGC-compiled Mochi compiler would be faster
-than the current one ([ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md)
+than the current one ([ADR 0165](../adr/0165-wasm-general-purpose-on-bun-sliced-growth.md)
 item 2). Measured on 2026-12-16, Apple M5, macOS, Bun 1.4.5 and Node 24.22.3,
-on the variants slice ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md)).
+on the variants slice ([ADR 0166](../adr/0166-wasm-variants-and-switch-slice.md)).
 
 On variant-only AST work, wasm is **1.4x to 2.1x faster than the TS backend**,
 the backend the compiler itself runs as (the seed is TS output). With span
 records on every node (step 2, the records slice,
-[ADR 0167](adr/0167-wasm-records-slice.md)), wasm is **1.7x to 2.7x faster** on
+[ADR 0167](../adr/0167-wasm-records-slice.md)), wasm is **1.7x to 2.7x faster** on
 Bun. ADR 0162's Stage 0 measured records 2.2x to 5.6x slower in wasm, with
 boxed fields. The records slice stores fields unboxed, and that result no
 longer holds. Strings, Maps, arrays and closures make up most of the rest of
@@ -122,7 +122,7 @@ function as a value. To drop the unused ones is the next size step.
   record results, `a + b` emitted the curried `add(a, b)`, and `==` on numbers emitted
   the structural `eq`. This is why the JS backend is 1.1x to 3.1x slower than the TS
   backend in those tables. Both backends now emit native operators
-  ([ADR 0171](adr/0171-native-operators-in-both-backends.md)).
+  ([ADR 0171](../adr/0171-native-operators-in-both-backends.md)).
 - **A binding named `eval`.** Mochi emits `const eval = …`, which strict-mode
   JS rejects. Under the sloppy `new Function` of `compileAndEval`, it runs as a
   direct eval and deoptimises: `evalN` took about 50 ms instead of 15 ms. The
