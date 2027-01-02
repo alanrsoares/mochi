@@ -363,7 +363,7 @@ const typeHoverAt$ = (
 ): Option<Hover> =>
   _Option_map(
     (t: TypeAt) => {
-      const ty: Ty = qualified$(names, Schemes.widenLits(Schemes.foldAliases(t.ty, aliases)));
+      const ty: Ty = qualified$(names, Schemes.widenOuterLits(Schemes.foldAliases(t.ty, aliases)));
       return {
         code: renderHoverType(ty, leadOf(t.sym)),
         doc: _Option_flatMap((s: BinderSym) => s.doc, t.sym),

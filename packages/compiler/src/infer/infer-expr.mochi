@@ -1650,7 +1650,9 @@ let mergeEnvBindings = (bindings, env) =>
 
 // The scope of an arm's body: its pattern and its guard, typed.
 let inferArmHead = (ctx: Env.Ctx, scrutT, arm: Ast.MatchArm, st: Types.St) =>
-  let want = isLoose(zonk(scrutT, st)) ? Some(scrutT) : None in
+  let want = isLoose(zonk(scrutT, st))
+    ? Some({ place: scrutT, reads: scrutT })
+    : None in
   let? (patT, bindings, st1) = ctx->inferPat(arm.pattern, want, st) in
   let? st2 = isLoose(zonk(scrutT, st1))
     ? ctx->fitsPatternAt(patT, scrutT, st1, patSpan(arm.pattern))

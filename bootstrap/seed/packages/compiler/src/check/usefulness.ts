@@ -1332,6 +1332,13 @@ const hides$ = (shape: MP, mp: MP): boolean => {
   if ($match[0]._tag === "MWild") {
     return true;
   }
+  if ($match[0]._tag === "MCtor" && $match[1]._tag === "MCtor") {
+    const [{ name, args: subs }, { name: own, args: pats }] = $match as [
+      Extract<[MP, MP][0], { _tag: "MCtor" }>,
+      Extract<[MP, MP][1], { _tag: "MCtor" }>,
+    ];
+    return name === own && hidesAll(subs, pats);
+  }
   if ($match[0]._tag === "MTuple" && $match[1]._tag === "MTuple") {
     const [{ elems: subs }, { elems: pats }] = $match as [
       Extract<[MP, MP][0], { _tag: "MTuple" }>,
@@ -1399,7 +1406,7 @@ const hides$ = (shape: MP, mp: MP): boolean => {
 };
 /**
  * Does `shape` match every value that `mp` matches? `shape` is the row of a pattern with no
- * literal and no constructor.
+ * literal, and it has a constructor only at the top.
  */
 export const hides: _Curry<[shape: MP, mp: MP], boolean> = _curry(2, hides$);
 const hidesAll = (shapes: MP[], pats: MP[]): boolean => {

@@ -15,6 +15,7 @@ import type { Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { InferApi } from "../extensions/plugin";
 import type { Ctx, LetOwner } from "./infer-ctx";
+import type { Want } from "./infer-pat";
 
 /**
  * A group member that failed to type: its diagnostic, and the state the rest
@@ -3024,9 +3025,9 @@ const mergeEnvBindings: <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) => Map<A,
     mergeEnvBindingsFrom(_Map_keys(bindings), bindings, env),
 );
 const inferArmHead = (ctx: Ctx, scrutT: Ty, arm: MatchArm, st: St): Result<[Ctx, St], IErr> => {
-  const want: Option<Ty> = isLoose(zonk(scrutT, st))
-    ? (Some(scrutT) as Option<Ty>)
-    : (None as Option<Ty>);
+  const want: Option<Want> = isLoose(zonk(scrutT, st))
+    ? (Some({ place: scrutT, reads: scrutT }) as Option<Want>)
+    : (None as Option<Want>);
   return _Result_flatMap(
     ([patT, bindings, st1]) =>
       _Result_flatMap(

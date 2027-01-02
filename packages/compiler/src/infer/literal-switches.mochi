@@ -4,12 +4,14 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { moduleRegistry } from "../ast/ctors.mochi"
+import { splitAs } from "../ast/names.mochi"
 import * as Ctors from "../ast/ctors.mochi"
 import { exprSpan, placeSpan, spanKey } from "../ast/spans.mochi"
 import { children, stmtExprs } from "../ast/walk.mochi"
 import {
   isCatchAll,
   isWildcard,
+  repeatedCtorErr,
   unreachableErr
 } from "../check/match-rules.mochi"
 import {
@@ -36,19 +38,17 @@ import {
 import * as Env from "./infer-ctx.mochi"
 import { noErrs, typeErr } from "./infer-err.mochi"
 import { lookupField } from "./infer-expr.mochi"
-import { instantiate } from "./schemes.mochi"
+import { payloadTypes } from "./infer-pat.mochi"
 import {
   isLoose,
   recordedTypes,
   showType,
-  takeArrows,
   TUPLE,
   TyCon,
   TyOneOf,
   TyRecord,
   TySingleton,
   TyVar,
-  unify,
   UNIT,
   zonk
 } from "./types.mochi"
@@ -77,8 +77,44 @@ let isTotal = (a: Ast.MatchArm) =>
 let isShape = (a: Ast.MatchArm) =>
   isCatchAll(a.pattern) && Option.isNone(a.guard)
 
+let ctorKey = (name, ns) => switch ns {
+  | Some(alias) => "${alias}.${name}"
+  | None => name
+}
+
+// The constructors that a pattern names itself, and not in its parts.
+let topCtors = p => switch p {
+  | Ast.PCtor(name, _, ns, _) => [ctorKey(name, ns)]
+  | Ast.PAs(pat, _, _, _) => topCtors(pat)
+  | Ast.POr(alts, _) => Array.flatMap(topCtors, alts)
+  | _ => []
+}
+
+// The constructor whose values an arm takes all, as `Some(_)` does.
+let wholeCtor = (a: Ast.MatchArm) => switch splitAs(a.pattern) {
+  | (Ast.PCtor(name, args, ns, _), _) when Option.isNone(a.guard) && Array.every(isCatchAll, args) => Some(
+      ctorKey(name, ns)
+    )
+  | _ => None
+}
+
+// Does an arm name a constructor that an arm above it takes whole?
+let repeatsCtor = (arms: [Ast.MatchArm], taken) => switch arms {
+  | [] => false
+  | [a, ...rest] => (topCtors(a.pattern)
+      |> Array.some(key =>
+        Set.has(
+          key,
+          taken
+        ))) || repeatsCtor(
+      rest,
+      wholeCtor(a) |> Option.mapOr(taken, key => Set.add(key, taken))
+    )
+}
+
 // Such an arm hides each later arm for the same values.
-let canHide = (arms: [Ast.MatchArm]) => Array.some(isShape, arms)
+let canHide = (arms: [Ast.MatchArm]) =>
+  Array.some(isShape, arms) || repeatsCtor(arms, Set.empty)
 
 // The switches that a type can prove wrong.
 let typedSwitches = e =>
@@ -104,22 +140,6 @@ let slotsOf = members =>
 
 // Only `_` can match all the values of an open member.
 let slotName = t => switch t { | TyVar(_) => "_" | _ => showType(t) }
-
-// The payload types of a constructor whose value has type `t`. `None`: `t` is another type.
-let payloadTypes = (ctx: Env.Ctx, name, ns, arity, t, st: Types.St) =>
-  let scheme = switch ns {
-    | Some(alias) => Map.get(name, Map.getOr(#{}, alias, ctx.ns))
-    | None => Map.get(name, ctx.env)
-  } in
-    switch scheme {
-      | None => None
-      | Some(sc) => let (ctorT, st1) = instantiate(sc, st) in
-        let (args, ret) = takeArrows(ctorT, arity) in
-          switch unify(ret, t, st1) {
-            | Ok(st2) => Some(args |> map(a => zonk(a, st2)))
-            | Err(_) => None
-          }
-    }
 
 let anyString : Map<number, [string]> = #{}
 
@@ -208,11 +228,7 @@ let memberRow = (ctx: Env.Ctx, p, t, st: Types.St) => switch (p, t) {
       st
     )
       |> Option.flatMap(types => ctx->rowsOf(args, types, st))
-      |> Option.map(pats =>
-        MCtor(
-          switch ns { | Some(alias) => "${alias}.${name}" | None => name },
-          pats
-        ))
+      |> Option.map(pats => MCtor(ctorKey(name, ns), pats))
   | _ => None
 }
 
@@ -257,11 +273,15 @@ let hiddenErrs = (ctx: Env.Ctx, arms, above, t, st: Types.St) => switch arms {
         row => Array.some(shape => hides(shape, row), above),
         rows
       )
-        ? let e = unreachableErr(a) in
+        ? let e = topCtors(a.pattern) == []
+          ? unreachableErr(a)
+          : repeatedCtorErr(a) in
           [typeErr(e.message, { start: e.start, end: e.end })]
         : ctx->hiddenErrs(
           rest,
-          isShape(a) ? Array.concat(above, rows) : above,
+          isShape(a) || Option.isSome(wholeCtor(a))
+            ? Array.concat(above, rows)
+            : above,
           t,
           st
         )
@@ -271,10 +291,7 @@ type CtorPat = { key: string, span: Ast.Span }
 
 let ctorPats = p => switch p {
   | Ast.PCtor(name, args, ns, span) => [
-      {
-        key: switch ns { | Some(alias) => "${alias}.${name}" | None => name },
-        span
-      },
+      { key: ctorKey(name, ns), span },
       ...Array.flatMap(ctorPats, args)
     ]
   | Ast.PAs(pat, _, _, _) => ctorPats(pat)

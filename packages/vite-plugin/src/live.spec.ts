@@ -17,6 +17,8 @@ const TIMEOUT = 30_000;
 
 /** What the pages of a test did. */
 const did: string[] = [];
+/** The updates that did not work. */
+const failed: unknown[] = [];
 let server: ViteDevServer;
 let runner: ReturnType<typeof createServerModuleRunner>;
 
@@ -39,14 +41,17 @@ ignore(live(before => {
 /** Writes the file, and waits until the pages did as many things as `want` has. */
 const change = async (name: string, text: string, want: readonly string[]): Promise<void> => {
   did.splice(0);
+  failed.splice(0);
   write(name, text);
   server.watcher.emit("change", join(root, name));
-  // Nothing tells the end of an update that did not work, so that one gets a fixed time.
-  if (want.length === 0) await Bun.sleep(1000);
-  for (const _ of Array(200)) {
-    if (did.length >= want.length) break;
+  // Code with an error does nothing in the page. The runner tells when that update ends: the
+  // next write must not come before it.
+  const isDone = (): boolean => (want.length === 0 ? failed.length > 0 : did.length >= want.length);
+  for (const _ of Array(500)) {
+    if (isDone()) break;
     await Bun.sleep(20);
   }
+  expect(isDone()).toBe(true);
   expect(did).toEqual([...want]);
 };
 
@@ -69,7 +74,9 @@ beforeEach(async () => {
     send(payload as Parameters<typeof send>[0]);
     server.environments.ssr.hot.send(payload as Parameters<typeof send>[0]);
   };
-  runner = createServerModuleRunner(server.environments.ssr, { hmr: { logger: false } });
+  runner = createServerModuleRunner(server.environments.ssr, {
+    hmr: { logger: { error: (e) => failed.push(e), debug: () => undefined } },
+  });
   await runner.import("/main.mochi");
   expect(did).toEqual(["start: a 1"]);
 });

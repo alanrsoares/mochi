@@ -56,7 +56,7 @@ let usage = Str.join(
     "       mochi build --emit=wasm [--watch] [--portable] <entry.mochi>",
     "       mochi ts [--open] [--no-docs] <file.mochi>",
     "       mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>",
-    "       mochi fmt [--write] <file.mochi>",
+    "       mochi fmt [--write] <file.mochi …>",
     "       mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>",
     "       mochi --version | --help"
   ]
@@ -141,17 +141,34 @@ let typescript = rest =>
         |> Result.map(print)
     )
 
-let fmt = rest =>
-  let write = Array.head(rest) |> Option.exists(arg => writes([arg])) in
-  let? path = needed(
-    Array.get(write ? 1 : 0, rest),
-    "mochi fmt [--write] <file.mochi>"
-  ) in
+let fmtFile = path =>
   let? src = readSource(path) in
-  let? text = format(src)
-    |> Result.mapErr(errors =>
-      errors |> map(e => formatError(e, src)) |> Str.join("\n\n")) in
-    write ? writeText(path, text) : Ok(print(text))
+    format(src)
+      |> Result.map(text => (path, text))
+      |> Result.mapErr(errors =>
+        errors
+          |> map(e => "${path}: ${formatError(e, src)}")
+          |> Str.join("\n\n"))
+
+let fmt = rest =>
+  let isWrite = arg => writes([arg]) in
+  let paths = rest |> filter(arg => !isWrite(arg)) in
+  let? _ = switch Array.find(isFlag, paths) {
+    | Some(flag) => Err("mochi fmt has no option '${flag}'\n${usage}")
+    | None => Ok(())
+  } in
+  let? _ = needed(firstPath(paths), "mochi fmt [--write] <file.mochi …>") in
+  let? _ = failWhen(
+    !writes(rest) && Array.length(paths) > 1,
+    "mochi fmt prints one file. Add --write to format ${show(Array.length(paths))} files in place."
+  ) in
+  // No file changes when one of them has an error.
+  let? files = each(fmtFile, paths) in
+    writes(rest)
+      ? files
+        |> each(((path, text)) => writeText(path, text))
+        |> Result.map(ignore)
+      : Ok(files |> Array.forEach(((_, text)) => print(text)))
 
 let dts = rest =>
   let! path = needed(
@@ -168,7 +185,8 @@ let dts = rest =>
         |> Result.flatMap(text => layout(text, "ts"))
         |> Task.fromResult in
     writes(rest)
-      ? let! made = modulesUnder(path)
+      ? let! files = Task.fromResult(modulesUnder(path)) in
+      let! made = files
         |> filter(file => file == path || !Str.endsWith(".spec.mochi", file))
         |> Task.traverse(file =>
           // The sidecar that TypeScript looks for beside `X.mochi` (ADR 0108).
@@ -229,9 +247,10 @@ let checkPaths = paths =>
 let check = rest =>
   let! paths = checkPaths(rest |> filter(arg => arg != "--open"))
     |> Task.fromResult in
+  let! found = Task.fromResult(each(modulesUnder, paths)) in
   // The widest graphs come first, so a module that one of them has needs no check of its own.
-  let files = paths
-    |> Array.flatMap(modulesUnder)
+  let files = found
+    |> Array.flatMap(under => under)
     |> Array.sortBy(file => 0 - Array.length(graphFiles(file))) in
   let! seen = checkAll(
     files,

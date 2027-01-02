@@ -39,6 +39,24 @@ import { bindingRender, bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
 import { ctorFactoryTs } from "./ts-decls.mochi"
 import { externType, flatHostType } from "./ts-externs.mochi"
 
+// An array of the elements that the lazy `List`s in `t` give.
+let itemsOf = t => switch t {
+  | Types.TyOneOf(members) => Types.tCon(
+      "Array",
+      [
+        Types.tUnion(
+          members
+            |> Array.flatMap(m => switch m {
+              | TyCon("List", [elem]) => [elem]
+              | _ => []
+            })
+        )
+      ]
+    )
+  | TyCon("List", args) => Types.tCon("Array", args)
+  | _ => t
+}
+
 /// The text of a type, if each variable and row tail in it has a letter here.
 let nameable = (t, env: TsTypes.TsEnv) =>
   let free = collect(t, emptyVarSets) in
@@ -546,6 +564,11 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
   let typeTextAt = e => spanTextAt(exprSpan(e)) in
+  // The same text, with the literal tags that the name of a record type hides.
+  let taggedTextAt = e =>
+    let key = spanKey(exprSpan(e)) in
+      Map.get(key, typeAt)
+        |> Option.flatMap(t => nameable(t, TsTypes.showTags(t, envAt(key)))) in
     {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),
@@ -649,7 +672,19 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             ? Map.get(key, typeAt)
               |> Option.flatMap(t => typeArgs(t, envAt(key)))
             : None),
-      guardBaseType: Some(typeTextAt),
+      guardBaseType: Some(taggedTextAt),
+      hiddenTags: Some(e =>
+        let key = spanKey(exprSpan(e)) in
+        let env = envAt(key) in
+          Map.get(key, typeAt)
+            |> Option.exists(t =>
+              TsTypes.hidesTags(t, env) || TsTypes.hidesTags(itemsOf(t), env))),
+      listBuffer: Some(e =>
+        let key = spanKey(exprSpan(e)) in
+          Map.get(key, typeAt)
+            |> Option.flatMap(t =>
+              let items = itemsOf(t) in
+                nameable(items, TsTypes.showTags(items, envAt(key))))),
       flattenPipe: true,
       tupleHelper: true,
       preserveInfix: true,

@@ -54,6 +54,8 @@ export type GenOpts = {
   annotatePartial: Option<(a: Expr) => Option<string>>;
   annotateArgs: Option<(a: Expr) => Option<string>>;
   guardBaseType: Option<(a: Expr) => Option<string>>;
+  hiddenTags: Option<(a: Expr) => boolean>;
+  listBuffer: Option<(a: Expr) => Option<string>>;
   flattenPipe: boolean;
   tupleHelper: boolean;
   preserveInfix: boolean;
@@ -88,6 +90,7 @@ import {
   _Str_join,
   _curry,
   _tuple,
+  concat,
   filter,
   length,
   map,
@@ -97,6 +100,7 @@ import {
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";
 import { placeKey } from "./pattern";
+import { hasTags } from "../infer/schemes";
 import {
   isUnit,
   RowEmpty,
@@ -128,6 +132,8 @@ export const jsGenOpts: GenOpts = {
   annotatePartial: None as Option<(a: Expr) => Option<string>>,
   annotateArgs: None as Option<(a: Expr) => Option<string>>,
   guardBaseType: None as Option<(a: Expr) => Option<string>>,
+  hiddenTags: None as Option<(a: Expr) => boolean>,
+  listBuffer: None as Option<(a: Expr) => Option<string>>,
   flattenPipe: false,
   tupleHelper: false,
   preserveInfix: false,
@@ -447,7 +453,21 @@ const rowLabels: (row: Row) => string[] = (row: Row) => {
     }
   }
 };
-const kindOf: (t: Ty) => string = (t: Ty) => {
+const literalLabels: (row: Row) => string[] = (row: Row) => {
+  const $match = row;
+  if ($match._tag === "RowExtend" && $match.fieldType._tag === "TySingleton") {
+    const { label: name, rest } = $match as Extract<Row, { _tag: "RowExtend" }> & {
+      fieldType: Extract<Extract<Row, { _tag: "RowExtend" }>["fieldType"], { _tag: "TySingleton" }>;
+    };
+    return [`=${name}`, ...literalLabels(rest)];
+  }
+  if ($match._tag === "RowExtend") {
+    const { rest } = $match;
+    return literalLabels(rest);
+  }
+  return [] as string[];
+};
+const kindOf = (t: Ty, isTagged: boolean): string => {
   const $match = t;
   {
     if (isUnit(t)) {
@@ -463,7 +483,7 @@ const kindOf: (t: Ty) => string = (t: Ty) => {
   }
   if ($match._tag === "TyRecord") {
     const { row } = $match;
-    return `record ${_Str_join(" ", rowLabels(row))} `;
+    return `record ${_Str_join(" ", concat(rowLabels(row), isTagged ? literalLabels(row) : ([] as string[])))} `;
   }
   if ($match._tag === "TyCon") {
     return isPrimTy(t) ? "value" : "object";
@@ -484,7 +504,10 @@ export const placesOf: <A, B>(
       const { members } = $match;
       if (r.span.end < 0) {
         return [
-          _tuple(placeKey({ start: r.span.start, end: -1 - r.span.end }), map(kindOf, members)),
+          _tuple(
+            placeKey({ start: r.span.start, end: -1 - r.span.end }),
+            ((isTagged: boolean) => map((m: Ty) => kindOf(m, isTagged), members))(hasTags(members)),
+          ),
         ];
       }
     }

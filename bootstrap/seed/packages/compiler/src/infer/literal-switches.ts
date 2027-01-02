@@ -1,7 +1,6 @@
 import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
 import type { CtorInfo, Registry } from "../ast/ctors";
 import type { SpanAt, St, Ty, TypeAt } from "./types";
-import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { Hit, MP } from "../check/usefulness";
 import type { HookErr } from "../extensions/plugin";
@@ -30,12 +29,13 @@ import {
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
+  _Set_add,
   _Set_fromArray,
   _Set_has,
   _curry,
   _tuple,
+  eq,
   filter,
   length,
   map,
@@ -44,10 +44,11 @@ import {
 
 import * as Ast from "../ast/ast";
 import { moduleRegistry } from "../ast/ctors";
+import { splitAs } from "../ast/names";
 import * as Ctors from "../ast/ctors";
 import { exprSpan, placeSpan, spanKey } from "../ast/spans";
 import { children, stmtExprs } from "../ast/walk";
-import { isCatchAll, isWildcard, unreachableErr } from "../check/match-rules";
+import { isCatchAll, isWildcard, repeatedCtorErr, unreachableErr } from "../check/match-rules";
 import {
   checkRows,
   ExFuel,
@@ -72,19 +73,17 @@ import {
 import * as Env from "./infer-ctx";
 import { noErrs, typeErr } from "./infer-err";
 import { lookupField } from "./infer-expr";
-import { instantiate } from "./schemes";
+import { payloadTypes } from "./infer-pat";
 import {
   isLoose,
   recordedTypes,
   showType,
-  takeArrows,
   TUPLE,
   TyCon,
   TyOneOf,
   TyRecord,
   TySingleton,
   TyVar,
-  unify,
   UNIT,
   zonk,
 } from "./types";
@@ -138,7 +137,74 @@ const isTotal: (a: MatchArm) => boolean = (a: MatchArm) =>
   isWildcard(a.pattern) && _Option_isNone(a.guard);
 const isShape: (a: MatchArm) => boolean = (a: MatchArm) =>
   isCatchAll(a.pattern) && _Option_isNone(a.guard);
-const canHide: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) => _Array_some(isShape, arms);
+const ctorKey = (name: string, ns: Option<string>): string => {
+  const $match = ns;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: alias } = $match;
+      return `${alias}.${name}`;
+    }
+    case "None": {
+      return name;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const topCtors: (p: Pattern) => string[] = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PCtor") {
+        const { ctor: name, ns } = $loopMatch;
+        return [ctorKey(name, ns)];
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return _Array_flatMap(topCtors, alts);
+      }
+      return [] as string[];
+    }
+  }
+};
+const wholeCtor: (a: MatchArm) => Option<string> = (a: MatchArm) => {
+  const $match = splitAs(a.pattern);
+  if ($match[0]._tag === "PCtor") {
+    const [{ ctor: name, args, ns }] = $match as [
+      Extract<[Pattern, { name: string; nameSpan: SpanAt }[]][0], { _tag: "PCtor" }>,
+      [Pattern, { name: string; nameSpan: SpanAt }[]][1],
+    ];
+    if (_Option_isNone(a.guard) && _Array_every(isCatchAll, args)) {
+      return Some(ctorKey(name, ns)) as Option<string>;
+    }
+  }
+  return None as Option<string>;
+};
+const repeatsCtor = (arms: MatchArm[], taken: Set<string>): boolean => {
+  const $match = arms;
+  if ($match.length === 0) {
+    return false;
+  }
+  if ($match.length >= 1) {
+    const [a, ...rest] = $match;
+    return (
+      _Array_some((key: string) => _Set_has(key, taken), topCtors(a.pattern)) ||
+      repeatsCtor(
+        rest,
+        _Option_mapOr(taken, (key: string) => _Set_add(key, taken), wholeCtor(a)),
+      )
+    );
+  }
+  throw new Error("non-exhaustive match");
+};
+const canHide: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) =>
+  _Array_some(isShape, arms) || repeatsCtor(arms, new Set<string>());
 const typedSwitches: (e: Expr) => Switch[] = (e: Expr) => {
   const inner: Switch[] = _Array_flatMap(typedSwitches, children(e));
   const $match = e;
@@ -170,47 +236,6 @@ const slotName: (t: Ty) => string = (t: Ty) => {
     }
     default: {
       return showType(t);
-    }
-  }
-};
-const payloadTypes = (
-  ctx: Ctx,
-  name: string,
-  ns: Option<string>,
-  arity: number,
-  t: Ty,
-  st: St,
-): Option<Ty[]> => {
-  const scheme: Option<Scheme> = _Option_match(
-    ns,
-    () => _Map_get(name, ctx.env),
-    (alias) => _Map_get(name, _Map_getOr(new Map<string, Scheme>(), alias, ctx.ns)),
-  );
-  const $match = scheme;
-  switch ($match._tag) {
-    case "None": {
-      return None as Option<Ty[]>;
-    }
-    case "Some": {
-      const { value: sc } = $match;
-      const [ctorT, st1] = instantiate(sc, st);
-      const [args, ret] = takeArrows(ctorT, arity);
-      const $match$ = unify(ret, t, st1);
-      switch ($match$._tag) {
-        case "Ok": {
-          const { value: st2 } = $match$;
-          return Some(map((a: Ty) => zonk(a, st2), args)) as Option<Ty[]>;
-        }
-        case "Err": {
-          return None as Option<Ty[]>;
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
-      }
-    }
-    default: {
-      throw new Error("non-exhaustive match");
     }
   }
 };
@@ -430,15 +455,7 @@ const memberRow = (ctx: Ctx, p: Pattern, t: Ty, st: St): Option<MP> => {
       [Pattern, Ty][1],
     ];
     return _Option_map(
-      (pats: MP[]) =>
-        MCtor(
-          _Option_match(
-            ns,
-            () => name,
-            (alias) => `${alias}.${name}`,
-          ),
-          pats,
-        ),
+      (pats: MP[]) => MCtor(ctorKey(name, ns), pats),
       _Option_flatMap(
         (types: Ty[]) => rowsOf(ctx, args, types, st),
         payloadTypes(ctx, name, ns, length(args), t, st),
@@ -519,10 +536,18 @@ const hiddenErrs = (ctx: Ctx, arms: MatchArm[], above: MP[], t: Ty, st: St): IEr
       length(rows) > 0 &&
       _Array_every((row: MP) => _Array_some((shape: MP) => hides(shape, row), above), rows)
     ) {
-      const e: HookErr = unreachableErr(a);
+      const e: HookErr = eq(topCtors(a.pattern), [] as string[])
+        ? unreachableErr(a)
+        : repeatedCtorErr(a);
       return [typeErr(e.message, { start: e.start, end: e.end })];
     } else {
-      return hiddenErrs(ctx, rest, isShape(a) ? _Array_concat(above, rows) : above, t, st);
+      return hiddenErrs(
+        ctx,
+        rest,
+        isShape(a) || _Option_isSome(wholeCtor(a)) ? _Array_concat(above, rows) : above,
+        t,
+        st,
+      );
     }
   }
   throw new Error("non-exhaustive match");
@@ -534,17 +559,7 @@ const ctorPats: (p: Pattern) => CtorPat[] = (p: Pattern) => {
       const $loopMatch = p;
       if ($loopMatch._tag === "PCtor") {
         const { ctor: name, args, ns, span } = $loopMatch;
-        return [
-          {
-            key: _Option_match(
-              ns,
-              () => name,
-              (alias) => `${alias}.${name}`,
-            ),
-            span: span,
-          },
-          ..._Array_flatMap(ctorPats, args),
-        ];
+        return [{ key: ctorKey(name, ns), span: span }, ..._Array_flatMap(ctorPats, args)];
       }
       if ($loopMatch._tag === "PAs") {
         const { pat } = $loopMatch;

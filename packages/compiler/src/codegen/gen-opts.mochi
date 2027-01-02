@@ -4,6 +4,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { placeKey } from "./pattern.mochi"
+import { hasTags } from "../infer/schemes.mochi"
 import {
   isUnit,
   RowEmpty,
@@ -56,7 +57,10 @@ export type ParamAnnots = {
 //   arguments: a generic type in TypeScript wants them all at once.
 // - `annotateArgs` — type arguments of a constructor call or a `Map` or `Set` literal, when
 //   its parts can have different types: `tsc` takes the type of the first part for all.
+// - `listBuffer` — the array type of the elements that a lazy-List switch keeps.
 // - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
+// - `hiddenTags` — whether the printed type of a value, or of the elements of a `List`,
+//   hides the literal tags of a union. `guardBaseType` and `listBuffer` show them.
 // - `flattenPipe` — lower `a |> f(x)` to `f(x, a)`, so tsc infers from all args
 //   at once.
 // - `tupleHelper` — emit `_tuple(a, b)` instead of `[a, b]` (ADR 0036).
@@ -94,6 +98,8 @@ export type GenOpts = {
   annotatePartial: Option<Ast.Expr -> Option<string>>,
   annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
+  hiddenTags: Option<Ast.Expr -> bool>,
+  listBuffer: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
   tupleHelper: bool,
   preserveInfix: bool,
@@ -126,6 +132,8 @@ export let jsGenOpts : GenOpts = {
   annotatePartial: None,
   annotateArgs: None,
   guardBaseType: None,
+  hiddenTags: None,
+  listBuffer: None,
   flattenPipe: false,
   tupleHelper: false,
   preserveInfix: false,
@@ -284,12 +292,23 @@ let rowLabels = row => switch row {
   | _ => []
 }
 
-// What a value of type `t` is on JS, for the test that a pattern needs.
-let kindOf = t => switch t {
+// `=t` for each field `t` whose type is one literal. No label starts with `=`.
+let literalLabels = row => switch row {
+  | RowExtend(name, TySingleton(_, _), _, rest) => [
+      "=${name}",
+      ...literalLabels(rest)
+    ]
+  | RowExtend(_, _, _, rest) => literalLabels(rest)
+  | _ => []
+}
+
+// What a value of type `t` is on JS, for the test that a pattern needs. `isTagged`: the
+// printed type has the literals of its fields.
+let kindOf = (t, isTagged) => switch t {
   | _ when isUnit(t) => "unit"
   | TyCon("Array", _) => "array"
   | TyCon("tuple", elems) => "tuple ${show(Array.length(elems))}"
-  | TyRecord(row) => "record ${Str.join(" ", rowLabels(row))} "
+  | TyRecord(row) => "record ${Str.join(" ", rowLabels(row) ++ (isTagged ? literalLabels(row) : []))} "
   | TyCon(_, _) => isPrimTy(t) ? "value" : "object"
   | _ => "value"
 }
@@ -301,7 +320,8 @@ export let placesOf = types =>
       | TyOneOf(members) when r.span.end < 0 => [
           (
             placeKey({ start: r.span.start, end: -1 - r.span.end }),
-            members |> map(kindOf)
+            let isTagged = hasTags(members) in
+              members |> map(m => kindOf(m, isTagged))
           )
         ]
       | _ => []

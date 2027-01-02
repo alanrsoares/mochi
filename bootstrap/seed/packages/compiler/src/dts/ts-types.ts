@@ -18,6 +18,7 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_flatMap,
   _Array_prepend,
   _Array_sort,
   _Map_delete,
@@ -44,10 +45,12 @@ import {
   _Str_trim,
   _curry,
   _tuple,
+  concat,
   eq,
   filter,
   length,
   map,
+  reduce,
   show,
 } from "@mochi-lang/compiler/runtime";
 
@@ -63,7 +66,8 @@ import {
   RowExtend,
   isUnit,
 } from "../infer/types";
-import { widenLits } from "../infer/schemes";
+import { jsStringLit } from "../codegen/literals";
+import { hasTags, widenOuterLits } from "../infer/schemes";
 
 const tsEnv$ = (vars: Map<number, string>, recs: Map<string, string>): TsEnv => ({
   vars: vars,
@@ -272,33 +276,18 @@ const shapeJoined = (ts: Ty[], vars: Map<number, string>): string =>
     map((t: Ty) => shapeType(t, vars), ts),
   );
 /**
- * `shapeType` visits each level of a type, so it widens only a union here. To
- * widen the full type at each level is quadratic in its depth. A bare
- * singleton goes to `tsOf`, which widens it.
- */
-const widenUnion: (t: Ty) => Ty = (t: Ty) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyOneOf": {
-      return widenLits(t);
-    }
-    default: {
-      return t;
-    }
-  }
-};
-/**
- * Type text for a shape key. Same spelling as `tsOf` with an empty index,
- * except a closed record's fields are sorted at every depth.
+ * Type text for a shape key. Same spelling as `tsOfRaw` with an empty index,
+ * except a closed record's fields are sorted at every depth. `rowShapeKey` widens
+ * the full type first: to widen it at each level is quadratic in its depth.
  */
 const shapeType = (t: Ty, vars: Map<number, string>): string => {
-  const $match = widenUnion(t);
+  const $match = t;
   if ($match._tag === "TyRecord") {
     const { row } = $match;
     const $match$ = shapeFieldsFrom(row, vars);
     switch ($match$._tag) {
       case "None": {
-        return tsOf$(t, plainEnv(vars));
+        return tsOfRaw(t, plainEnv(vars));
       }
       case "Some": {
         const { value: fs } = $match$;
@@ -314,7 +303,7 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
       args: [elem],
     } = $match as Extract<Ty, { _tag: "TyCon" }>;
     const inner: string = shapeType(elem, vars);
-    return arrayText(widenUnion(elem), inner);
+    return arrayText(elem, inner);
   }
   if ($match._tag === "TyCon" && $match.name === "List" && $match.args.length === 1) {
     const {
@@ -350,7 +339,7 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
         const $match$ = m;
         if ($match$._tag === "TySingleton" && $match$.base === "string") {
           const { value } = $match$;
-          return `"${value}"`;
+          return jsStringLit(value);
         }
         if ($match$._tag === "TySingleton") {
           const { value } = $match$;
@@ -360,16 +349,30 @@ const shapeType = (t: Ty, vars: Map<number, string>): string => {
       }, members),
     );
   }
-  return tsOf$(t, plainEnv(vars));
+  return tsOfRaw(t, plainEnv(vars));
 };
-const rowShapeKey$ = (row: Row, vars: Map<number, string>): Option<string> =>
-  _Option_map((fs: string[]) => _Str_join("; ", _Array_sort(fs)), shapeFieldsFrom(row, vars));
+const rowShapeKey$ = (row: Row, vars: Map<number, string>): Option<string> => {
+  const $match = widenOuterLits(TyRecord(row));
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row: wide } = $match;
+      return _Option_map(
+        (fs: string[]) => _Str_join("; ", _Array_sort(fs)),
+        shapeFieldsFrom(wide, vars),
+      );
+    }
+    default: {
+      return None as Option<string>;
+    }
+  }
+};
 /**
  * The index key for a row. Sorted, because a row carries fields in the order
  * `unify` extended it: the same record type reaches `tsRow` as both
  * `{ ty; rvars; vars }` and `{ vars; rvars; ty }`, and both must key alike.
  * Rendered index-free so building the index and looking a row up in it can
- * never disagree about a nested field's spelling.
+ * never disagree about a nested field's spelling. Literals widen as in `tsOf`, which
+ * keeps the tags of a nested union: two aliases can differ only in those.
  */
 export const rowShapeKey: _Curry<[row: Row, vars: Map<number, string>], Option<string>> = _curry(
   2,
@@ -409,6 +412,102 @@ export const rowAliasName: _Curry<[row: Row, recs: Map<string, string>], Option<
   2,
   rowAliasName$,
 );
+const showTags$ = (t: Ty, env: TsEnv): TsEnv => {
+  if (_Map_size(env.recs) === 0) {
+    return env;
+  } else {
+    const keys: string[] = _Array_flatMap((row: Row) => {
+      const $match = rowShapeKey$(row, env.vars);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: key } = $match;
+          return [key];
+        }
+        case "None": {
+          return [] as string[];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }, tagRows(t));
+    return length(keys) === 0
+      ? env
+      : tsEnv$(
+          env.vars,
+          reduce(
+            _curry(2, (recs: Map<string, string>, key: string) => _Map_delete(key, recs)),
+            env.recs,
+            keys,
+          ),
+        );
+  }
+};
+/**
+ * `env` without the names that hide a literal tag of a union in `t`. The declaration of
+ * such a record prints the tag as `string`, because a `string` fits it (ADR 0340).
+ */
+export const showTags: _Curry<[t: Ty, env: TsEnv], TsEnv> = _curry(2, showTags$);
+const hidesTags$ = (t: Ty, env: TsEnv): boolean =>
+  _Map_size(showTags$(t, env).recs) < _Map_size(env.recs);
+/**
+ * Does a name in `env` hide a literal tag in `t`?
+ */
+export const hidesTags: _Curry<[t: Ty, env: TsEnv], boolean> = _curry(2, hidesTags$);
+const tagRows: (t: Ty) => Row[] = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members } = $match;
+      const inner: Row[] = _Array_flatMap(tagRows, members);
+      return hasTags(members)
+        ? concat(
+            inner,
+            _Array_flatMap((m: Ty) => {
+              const $match$ = m;
+              switch ($match$._tag) {
+                case "TyRecord": {
+                  const { row } = $match$;
+                  return [row];
+                }
+                default: {
+                  return [] as Row[];
+                }
+              }
+            }, members),
+          )
+        : inner;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_flatMap(tagRows, args);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return concat(tagRows(from), tagRows(to));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      const inner: Row[] = fieldTagRows(row);
+      return length(inner) === 0 ? inner : _Array_append(row, inner);
+    }
+    default: {
+      return [] as Row[];
+    }
+  }
+};
+const fieldTagRows: (row: Row) => Row[] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return concat(tagRows(t), fieldTagRows(rest));
+    }
+    default: {
+      return [] as Row[];
+    }
+  }
+};
 const tsRow = (row: Row, env: TsEnv): string => {
   const $match = aliasNameFor(row, env);
   switch ($match._tag) {
@@ -485,7 +584,7 @@ const tsArrowParams = (fromT: Ty, toT: Ty, env: TsEnv, i: number, params: string
     }
   }
 };
-const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenLits(t), env);
+const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenOuterLits(t), env);
 /**
  * Render an already-zonked HM type into strict TypeScript syntax. Bare
  * singleton types widen at this boundary just as the TS backend does.
@@ -540,7 +639,7 @@ const tsOfRaw = (t: Ty, env: TsEnv): string => {
   }
   if ($match._tag === "TySingleton" && $match.base === "string") {
     const { value } = $match;
-    return `"${value}"`;
+    return jsStringLit(value);
   }
   if ($match._tag === "TySingleton") {
     const { value } = $match;

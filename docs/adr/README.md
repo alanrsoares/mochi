@@ -371,6 +371,7 @@ What else was on the table and why not.
 | [0337](0337-a-type-variable-has-one-letter.md) | A type variable has one letter | Accepted |
 | [0338](0338-a-failed-assertion-shows-its-place.md) | A failed assertion shows its place | Accepted |
 | [0339](0339-a-search-of-every-state-of-a-model.md) | A search of every state of a model | Accepted |
+| [0340](0340-a-pattern-can-match-more-than-one-member.md) | A pattern can match more than one member of a union | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

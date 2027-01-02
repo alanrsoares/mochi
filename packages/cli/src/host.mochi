@@ -18,6 +18,11 @@ extern type Timer
 
 export let after = (ms: number, work: () -> ()) => ignore(setTimer(work, ms))
 
+extern onEvent : Process -> string -> (() -> ()) -> Process = send "on"
+
+/// Runs `work` when the process stops.
+export let atExit = (work: () -> ()) => ignore(process->onEvent("exit", work))
+
 /// Writes text with no line break after it.
 export let print = text => ignore(writeTo(stdout, text))
 
@@ -54,13 +59,15 @@ let withoutMark = text =>
     ? Str.slice(1, Str.length(text), text)
     : text
 
+let cannotRead = (path, kind, e: HostError) =>
+  let code = Str.split(":", e.message) |> Array.head in
+    "${path}: cannot read ${kind} (${code |> Option.unwrapOr(e.message)})"
+
 /// The text of a source file.
 export let readSource = path =>
   read(path, "utf8")
     |> Result.map(withoutMark)
-    |> Result.mapErr(e =>
-      let code = Str.split(":", e.message) |> Array.head in
-        "${path}: cannot read file (${code |> Option.unwrapOr(e.message)})")
+    |> Result.mapErr(e => cannotRead(path, "file", e))
 
 let cannotWrite = (path, e: HostError) =>
   "${path}: cannot write the output: ${e.message}"
@@ -86,17 +93,23 @@ export let stamps = files =>
 
 extern type Glob
 extern glob : string -> Glob = new "bun" "Glob"
-extern scan : Glob -> { cwd: string } -> List<string> = send "scanSync"
+extern type Found
+extern scan : Glob -> { cwd: string } -> Result<Found, HostError> = try send "scanSync"
+// The search goes on while this reads it, so a folder can fail here too.
+extern collect : Found -> Result<[string], HostError> = try global "Array" "from"
 
 /// The file itself, or every `.mochi` file under a folder.
 export let modulesUnder = path =>
   Option.exists(isFolderStat, stat(path))
     ? glob("**/*.mochi")->scan({ cwd: path })
-      |> toArray
-      |> filter(file => !Str.contains("node_modules/", file))
-      |> map(file => join(path, file))
-      |> Array.sort
-    : [path]
+      |> Result.flatMap(collect)
+      |> Result.map(files =>
+        files
+          |> filter(file => !Str.contains("node_modules/", file))
+          |> map(file => join(path, file))
+          |> Array.sort)
+      |> Result.mapErr(e => cannotRead(path, "folder", e))
+    : Ok([path])
 
 // ---- compiler ---------------------------------------------------------------
 

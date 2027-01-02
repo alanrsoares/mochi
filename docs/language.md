@@ -65,7 +65,7 @@ Manual: [types](../apps/docs/content/types.md), [variants](../apps/docs/content/
 
 Manual: [pattern matching](../apps/docs/content/pattern-matching.md).
 
-- `switch` exhaustiveness covers imported variants, string unions ([ADR 0269](adr/0269-a-switch-over-a-string-union-is-exhaustive.md)), and every member of a mixed union ([ADR 0334](adr/0334-a-switch-covers-each-member-of-a-union.md)). `when` guards receive no exhaustiveness credit.
+- `switch` exhaustiveness covers imported variants, string unions ([ADR 0269](adr/0269-a-switch-over-a-string-union-is-exhaustive.md)), and every member of a mixed union ([ADR 0334](adr/0334-a-switch-covers-each-member-of-a-union.md)). A name in a pattern that matches two or more members has the union of their types ([ADR 0340](adr/0340-a-pattern-can-match-more-than-one-member.md)). `when` guards receive no exhaustiveness credit.
 - Lazy-List patterns (`@{…}`) must be top-level in an arm and cannot combine with `when` guards. Nested record, constructor, tuple, and eager-Array patterns have no such restriction.
 - Parameter/let/let? patterns may carry a trailing type annotation (`({ x, y }: Point) => …`, [ADR 0301](adr/0301-a-parameter-pattern-can-have-a-type.md)) and nest tuples/records ([ADR 0309](adr/0309-small-gaps-that-the-games-showed.md)). Array patterns belong only in `switch`.
 - Lambda parens are load-bearing ([ADR 0083](adr/0083-lambda-paren-rule.md)): `(x) =>` is grouping, `(a, b) =>` is two args, `((a, b)) =>` is one tuple. Repeated `_` discards keep independent inferred types.

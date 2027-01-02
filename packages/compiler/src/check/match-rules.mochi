@@ -315,6 +315,13 @@ let firstCatchIdx = (arms: [Ast.MatchArm], i0) =>
     }
   }
 
+/// The error for an arm after one that takes each value of its constructor.
+export let repeatedCtorErr = (a: Ast.MatchArm) =>
+  checkErr(
+    "unreachable arm: an arm above it matches each value of this constructor",
+    patSpan(a.pattern)
+  )
+
 /// The error for the arm after a catch-all.
 export let unreachableErr = (a: Ast.MatchArm) =>
   checkErr(

@@ -39,6 +39,7 @@ import {
   _Array_contains,
   _Array_every,
   _Array_find,
+  _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Array_some,
@@ -499,7 +500,7 @@ const strsAsString = (ids: Set<number>, t: Ty, st: St): Ty => {
     : substTy(t, _Map_fromEntries(map((id: number) => _tuple(id, tString), strs)));
 };
 const settledType$ = (t: Ty, st: St): Ty => {
-  const wide: Ty = widenLits(zonk(t, st));
+  const wide: Ty = widenOuterLits(zonk(t, st));
   return strsAsString(freeInType(wide).tv, wide, st);
 };
 /**
@@ -521,7 +522,7 @@ const generalizeAgainst: <A>(
     st: St,
     widen: boolean,
   ) => {
-    const zt: Ty = widen ? widenLits(zonk(t, st)) : zonk(t, st);
+    const zt: Ty = widen ? widenOuterLits(zonk(t, st)) : zonk(t, st);
     const own: VarSets = diffVarSets(freeInType(zt), held);
     const free: VarSets =
       _Set_size(own.tv) === 0 && _Set_size(own.rv) === 0 ? own : diffVarSets(own, envFree());
@@ -779,7 +780,153 @@ export const closedScheme: _Curry<[t: Ty, st: St], Scheme> = _curry(2, closedSch
  * pass so `"hi"` stays `"hi"` (ADR 0081). Finite unions of lits stay precise.
  * A type without them comes back as it is, not as a copy: most types are large records.
  */
-export const widenLits: (t: Ty) => Ty = (t: Ty) => (holdsLits(t) ? widened(t) : t);
+export const widenLits: (t: Ty) => Ty = (t: Ty) => (holdsLits(t) ? widened(t, false) : t);
+/**
+ * The same, but it keeps the literals that are the tags of a union (`hasTags`).
+ */
+export const widenOuterLits: (t: Ty) => Ty = (t: Ty) => (holdsLits(t) ? widened(t, true) : t);
+const rowParts: (row: Row) => [string, Ty][] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label, fieldType: t, rest } = $match;
+      return [_tuple(label, t), ...rowParts(rest)];
+    }
+    default: {
+      return [] as [string, Ty][];
+    }
+  }
+};
+const areTagged = (a: Ty, b: Ty): boolean => {
+  const $match = _tuple(a, b);
+  if ($match[0]._tag === "TyRecord" && $match[1]._tag === "TyRecord") {
+    const [{ row: ra }, { row: rb }] = $match as [
+      Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
+      Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
+    ];
+    const others: [string, Ty][] = rowParts(rb);
+    const pairs: [Ty, Ty][] = _Array_flatMap(
+      ([label, t]: [string, Ty]) =>
+        map(
+          ([, u]: [string, Ty]) => _tuple(t, u),
+          filter(([other, ,]: [string, Ty]) => other === label, others),
+        ),
+      rowParts(ra),
+    );
+    return (
+      _Array_some((pair: [Ty, Ty]) => {
+        const $match$ = pair;
+        if ($match$[0]._tag === "TySingleton" && $match$[1]._tag === "TySingleton") {
+          const [{ value: v }, { value: w }] = $match$ as [
+            Extract<[Ty, Ty][0], { _tag: "TySingleton" }>,
+            Extract<[Ty, Ty][1], { _tag: "TySingleton" }>,
+          ];
+          return v !== w;
+        }
+        return false;
+      }, pairs) && _Array_some(([t, u]: [Ty, Ty]) => !eq(widenLits(t), widenLits(u)), pairs)
+    );
+  }
+  return false;
+};
+/**
+ * Must the literals of these members stay, so that `tsc` finds the type of a part? It is so
+ * for `{ t: "a", v: number } | { t: "b", v: string }`. A value with the type
+ * `{ t: string }` fits a member (ADR 0081), and `tsc` refuses it if the literal stays.
+ */
+export const hasTags: (members: Ty[]) => boolean = (members: Ty[]) =>
+  hasTwoTypes(members, 0, new Map<string, Ty>()) &&
+  _Array_some((a: Ty) => _Array_some((b: Ty) => areTagged(a, b), members), members);
+const hasTwoTypes = (members: Ty[], i: number, seen: Map<string, Ty>): boolean => {
+  let $members = members;
+  let $i = i;
+  let $seen = seen;
+  while (true) {
+    const members = $members,
+      i = $i,
+      seen = $seen;
+    if (Number.isInteger(i) && i >= 0 && i < members.length) {
+      {
+        const $loopMatch = members[i];
+        if ($loopMatch._tag === "TyRecord") {
+          const { row } = $loopMatch;
+          return ((parts: [string, Ty][]) =>
+            _Array_some(([label, t]: [string, Ty]) => {
+              const $match = _Map_get(label, seen);
+              switch ($match._tag) {
+                case "Some": {
+                  const { value: first } = $match;
+                  return !eq(first, t);
+                }
+                case "None": {
+                  return false;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }, parts) ||
+            hasTwoTypes(
+              members,
+              i + 1,
+              reduce(
+                _curry(2, (acc: Map<string, Ty>, [label, t]: [string, Ty]) =>
+                  _Map_has(label, acc) ? acc : _Map_set(label, t, acc),
+                ),
+                seen,
+                parts,
+              ),
+            ))(map(([label, t]: [string, Ty]) => _tuple(label, widenLits(t)), rowParts(row)));
+        }
+        const $recur0 = members;
+        const $recur1 = i + 1;
+        const $recur2 = seen;
+        $members = $recur0;
+        $i = $recur1;
+        $seen = $recur2;
+        continue;
+      }
+    } else {
+      return false;
+    }
+  }
+};
+const widenedMember: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      return tRecord(
+        mapRow((p: Ty) => {
+          const $match$ = p;
+          switch ($match$._tag) {
+            case "TySingleton": {
+              return p;
+            }
+            default: {
+              return widened(p, true);
+            }
+          }
+        }, row),
+      );
+    }
+    default: {
+      return widened(t, true);
+    }
+  }
+};
+const mapRow = (f: (a: Ty) => Ty, row: Row): Row => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label, fieldType: t, optional, rest } = $match;
+      return rField(label, f(t), mapRow(f, rest), optional);
+    }
+    default: {
+      return row;
+    }
+  }
+};
 const holdsLits: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
@@ -821,13 +968,31 @@ const rowHoldsLits: (row: Row) => boolean = (row: Row) => {
     }
   }
 };
-const widened: (t: Ty) => Ty = (t: Ty) => {
+const widened = (t: Ty, keepsUnions: boolean): Ty => {
   const $match = t;
   if ($match._tag === "TySingleton" && $match.base === "string") {
     return tString;
   }
   if ($match._tag === "TySingleton") {
     return tNumber;
+  }
+  if ($match._tag === "TyOneOf") {
+    const { members } = $match;
+    if (keepsUnions && hasTags(members)) {
+      return tUnion(
+        map((m: Ty) => {
+          const $match$ = m;
+          switch ($match$._tag) {
+            case "TySingleton": {
+              return m;
+            }
+            default: {
+              return widenedMember(m);
+            }
+          }
+        }, members),
+      );
+    }
   }
   if ($match._tag === "TyOneOf") {
     const { members } = $match;
@@ -839,7 +1004,7 @@ const widened: (t: Ty) => Ty = (t: Ty) => {
             return m;
           }
           default: {
-            return widened(m);
+            return widened(m, keepsUnions);
           }
         }
       }, members),
@@ -847,38 +1012,23 @@ const widened: (t: Ty) => Ty = (t: Ty) => {
   }
   if ($match._tag === "TyCon") {
     const { name, args } = $match;
-    return tCon(name, map(widened, args));
+    return tCon(
+      name,
+      map((arg: Ty) => widened(arg, keepsUnions), args),
+    );
   }
   if ($match._tag === "TyFn") {
     const { from: fromT, to: toT } = $match;
-    return tArrow(widened(fromT), widened(toT));
+    return tArrow(widened(fromT, keepsUnions), widened(toT, keepsUnions));
   }
   if ($match._tag === "TyRecord") {
     const { row } = $match;
-    return tRecord(widenRow(row));
+    return tRecord(mapRow((f: Ty) => widened(f, keepsUnions), row));
   }
   if ($match._tag === "TyVar") {
     return t;
   }
   throw new Error("non-exhaustive match");
-};
-const widenRow: (row: Row) => Row = (row: Row) => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowEmpty": {
-      return row;
-    }
-    case "RowVar": {
-      return row;
-    }
-    case "RowExtend": {
-      const { label, fieldType, optional, rest } = $match;
-      return rField(label, widened(fieldType), widenRow(rest), optional);
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
 };
 const instMapFrom: <A>(
   vars: A[],

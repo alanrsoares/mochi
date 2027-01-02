@@ -19,80 +19,207 @@ import {
   RowExtend,
   tCon,
   strVar,
+  takeArrows,
   tRecord,
   tTuple,
   tUnit,
+  TUPLE,
   TyCon,
   TyFn,
   TyOneOf,
   TyRecord,
+  TySingleton,
   TyVar,
   tUnion,
+  unify,
+  UNIT,
   zonk
 } from "./types.mochi"
 import * as Types from "./types.mochi"
 
-// `want` is the type of the value that a pattern reads, when a part of it is a union. A
-// literal in a pattern has a narrower type than its place, and the names beside it must
-// not get that type (ADR 0332).
-let wantShapes = (want: Option<Types.Ty>, st: Types.St) => switch want {
-  | None => []
-  | Some(t) => switch resolve(t, st) {
-      | TyOneOf(members) => members |> map(m => resolve(m, st))
-      | shape => [shape]
-    }
+/// What a pattern reads, when a part of it is a union. A literal in a pattern has a narrower
+/// type than its place, and the names beside it must not get that type (ADR 0332). `place`
+/// has every value that can stand there, and codegen tests for it (ADR 0333). `reads` has
+/// only the members that the pattern around it can match, and gives the types (ADR 0340).
+export type Want = { place: Types.Ty, reads: Types.Ty }
+
+let shapesOf = (t, st: Types.St) => switch resolve(t, st) {
+  | TyOneOf(members) => members |> map(m => resolve(m, st))
+  | shape => [shape]
 }
 
 // The type of one part in each member: one type, or the union of them.
-let joined = found => switch found {
+let joined = found => switch Array.dedupe(found) {
   | [] => None
   | [only] => Some(only)
-  | _ => Some(tUnion(found))
+  | types => Some(tUnion(types))
 }
 
+// The parts of each member as the parts of one value.
+let joinedParts = (members, arity) =>
+  Array.range(0, arity)
+    |> Array.flatMap(i =>
+      members
+        |> Array.flatMap(parts =>
+          Array.get(i, parts) |> Option.mapOr([], t => [t]))
+        |> joined
+        |> Option.mapOr([], t => [t]))
+
 // The arguments of `name` in each member. A tuple has the length `arity` too.
-let memberArgs = (name, arity, want, st: Types.St) =>
-  wantShapes(want, st)
-    |> Array.flatMap(t => switch t {
+let memberArgs = (name, arity, t, st: Types.St) =>
+  shapesOf(t, st)
+    |> Array.flatMap(shape => switch shape {
       | TyCon(con, args) when con == name && Array.length(args) == arity => [
           args
         ]
       | _ => []
     })
 
-let wantArgs = (name, arity, want, st: Types.St) =>
-  let found = memberArgs(name, arity, want, st) in
-    found == []
-      ? []
-      : Array.range(0, arity)
-        |> Array.flatMap(i =>
-          joined(
-            found
-              |> Array.flatMap(args =>
-                Array.get(i, args) |> Option.mapOr([], t => [t]))
-          )
-            |> Option.mapOr([], t => [t]))
-
 // The same when one member only has this constructor: then the pattern has its type.
-let onlyArgs = (name, arity, want, st: Types.St) => switch memberArgs(name, arity, want, st) {
-  | [args] => args
-  | _ => []
+let onlyArgs = (name, arity, want: Option<Want>, st: Types.St) => switch want {
+  | None => []
+  | Some(w) => switch memberArgs(name, arity, w.reads, st) {
+      | [args] => args
+      | _ => []
+    }
+}
+
+let wantsOf = (places, reads) =>
+  places
+    |> Array.mapIndexed((place, i) =>
+      { place, reads: Array.get(i, reads) |> Option.unwrapOr(place) })
+
+let wantArgs = (name, arity, want: Option<Want>, st: Types.St) => switch want {
+  | None => []
+  | Some(w) => wantsOf(
+      joinedParts(memberArgs(name, arity, w.place, st), arity),
+      joinedParts(memberArgs(name, arity, w.reads, st), arity)
+    )
 }
 
 let rowField = (label, row, st: Types.St) => switch resolveRow(row, st) {
-  | RowExtend(name, fieldT, _, rest) => name == label
-      ? Some(fieldT)
+  | RowExtend(name, fieldT, opt, rest) => name == label
+      ? Some((fieldT, opt))
       : rowField(label, rest, st)
   | _ => None
 }
 
-let wantField = (label, want, st: Types.St) =>
-  wantShapes(want, st)
-    |> Array.flatMap(t => switch t {
-      | TyRecord(row) => rowField(label, row, st) |> Option.mapOr([], f => [f])
+let fieldIn = (label, t, st: Types.St) =>
+  shapesOf(t, st)
+    |> Array.flatMap(shape => switch shape {
+      | TyRecord(row) => rowField(label, row, st)
+          |> Option.mapOr([], ((f, _)) => [f])
       | _ => []
     })
     |> joined
+
+let wantField = (label, want: Option<Want>, st: Types.St) =>
+  want
+    |> Option.flatMap((w: Want) =>
+      fieldIn(label, w.place, st)
+        |> Option.map(place =>
+          {
+            place,
+            reads: fieldIn(label, w.reads, st) |> Option.unwrapOr(place)
+          }))
+
+let wantScheme = (ctx: Env.Ctx, name, ns) => switch ns {
+  | Some(alias) => Map.get(name, Map.getOr(#{}, alias, ctx.ns))
+  | None => Map.get(name, ctx.env)
+}
+
+/// The payload types of a constructor whose value has type `t`. `None`: `t` is another type.
+export let payloadTypes = (ctx: Env.Ctx, name, ns, arity, t, st: Types.St) =>
+  ctx->wantScheme(name, ns)
+    |> Option.flatMap(sc => payloadsIn(sc, arity, t, st))
+
+let payloadsIn = (sc, arity, t, st: Types.St) =>
+  let (ctorT, st1) = instantiate(sc, st) in
+  let (args, ret) = takeArrows(ctorT, arity) in
+    switch unify(ret, t, st1) {
+      | Ok(st2) => Some(args |> map(a => zonk(a, st2)))
+      | Err(_) => None
+    }
+
+// What each part of a constructor reads. An open member says nothing about its parts.
+let wantPayloads = (sc, arity, want: Option<Want>, st: Types.St) =>
+  let partsIn = t =>
+    joinedParts(
+      shapesOf(t, st)
+        |> Array.flatMap(shape => switch shape {
+          | TyVar(_) => []
+          | _ => payloadsIn(sc, arity, shape, st)
+              |> Option.mapOr([], parts => [parts])
+        }),
+      arity
+    ) in
+    want
+      |> Option.mapOr([], (w: Want) =>
+        wantsOf(partsIn(w.place), partsIn(w.reads)))
+
+// Can `p` match a value of type `t`?
+let mayMatch = (ctx: Env.Ctx, p, t, st: Types.St) => switch p {
+  | Ast.PWild(_) => true
+  | Ast.PBind(_, _) => true
+  | Ast.PAs(pat, _, _, _) => ctx->mayMatch(pat, t, st)
+  | Ast.POr(alts, _) => alts |> Array.some(alt => ctx->mayMatch(alt, t, st))
+  | _ => switch resolve(t, st) {
+      | TyVar(_) => true
+      | TyOneOf(members) => members |> Array.some(m => ctx->mayMatch(p, m, st))
+      | shape => ctx->matchesShape(p, shape, st)
+    }
+}
+
+let matchesShape = (ctx: Env.Ctx, p, shape, st: Types.St) => switch (p, shape) {
+  | (Ast.PUnit(_), TyCon(name, _)) => name == UNIT
+  | (Ast.PLit(_, _, _), TyCon(name, _)) => name == "number"
+  | (Ast.PLit(_, _, _), TySingleton(base, _)) => base == "number"
+  | (Ast.PBool(_, _), TyCon(name, _)) => name == "bool"
+  | (Ast.PStr(_, _), TyCon(name, _)) => name == "string"
+  | (Ast.PStr(value, _), TySingleton(_, only)) => value == only
+  | (Ast.PTuple(elems, _), TyCon(name, args)) => name == TUPLE && Array.length(
+      elems
+    ) == Array.length(args) && ctx->mayMatchAll(elems, args, st)
+  | (Ast.PArr(elems, _, _), TyCon("Array", [elem])) => elems
+      |> Array.every(e => ctx->mayMatch(e, elem, st))
+  | (Ast.PList(elems, _, _), TyCon("List", [elem])) => elems
+      |> Array.every(e => ctx->mayMatch(e, elem, st))
+  | (Ast.PRecord(fields, _), TyRecord(row)) => fields
+      |> Array.every(f =>
+        rowField(f.label, row, st)
+          |> Option.exists(((fieldT, _)) => ctx->mayMatch(f.pat, fieldT, st)))
+  | (Ast.PCtor(name, args, ns, _), TyCon(_, _)) => ctx->payloadTypes(
+      name,
+      ns,
+      Array.length(args),
+      shape,
+      st
+    )
+      |> Option.exists(types => ctx->mayMatchAll(args, types, st))
+  | _ => false
+}
+
+let mayMatchAll = (ctx: Env.Ctx, pats, types, st: Types.St) => switch (pats, types) {
+  | ([p, ...ps], [t, ...ts]) => ctx->mayMatch(
+      p,
+      t,
+      st
+    ) && ctx->mayMatchAll(ps, ts, st)
+  | _ => true
+}
+
+// The members that a pattern with parts can match. An open member is no evidence.
+let membersFor = (ctx: Env.Ctx, p, want: Option<Want>, st: Types.St) => switch want {
+  | None => []
+  | Some(w) => switch shapesOf(w.reads, st) {
+      | [_] => []
+      | shapes => shapes
+          |> filter(shape => switch shape {
+            | TyVar(_) => false
+            | _ => ctx->matchesShape(p, shape, st)
+          })
+    }
+}
 
 // The type `part` of a pattern stands in the place `place`.
 let inPlaceAt = (ctx: Env.Ctx, place, part, st: Types.St, sp) =>
@@ -112,7 +239,7 @@ let mergeBindingMapsFrom = (keys, src, dest) => switch keys {
 let mergeBindingMaps = (dest, src) =>
   mergeBindingMapsFrom(Map.keys(src), src, dest)
 
-let inferPatRecordFrom = (ctx: Env.Ctx, fields, want: Option<Types.Ty>, row, bindings, st: Types.St) => switch fields {
+let inferPatRecordFrom = (ctx: Env.Ctx, fields, want: Option<Want>, row, bindings, st: Types.St) => switch fields {
   | [] => Ok((row, bindings, st))
   | [f, ...rest] => let? (subT, subBindings, st1) = ctx->inferPat(
       f.pat,
@@ -128,7 +255,7 @@ let inferPatRecordFrom = (ctx: Env.Ctx, fields, want: Option<Types.Ty>, row, bin
       )
 }
 
-let inferPatRecord = (ctx: Env.Ctx, fields, want: Option<Types.Ty>, st: Types.St) =>
+let inferPatRecord = (ctx: Env.Ctx, fields, want: Option<Want>, st: Types.St) =>
   // Thread `st1`: the row var just minted OWNS that id. Dropping the bumped
   // counter hands the same number back as the next fresh TYPE var, and the two
   // namespaces then collide in any map keyed by raw id — `genericNames` renders
@@ -151,7 +278,7 @@ let resultOf = (t, st: Types.St) => switch resolve(t, st) {
 
 // The parts of a constructor can share a type parameter, so it takes its type from the
 // value. A lone part of that type needs no more than its own.
-let ctorInPlace = (ctx: Env.Ctx, curT, want: Option<Types.Ty>, st: Types.St, sp) => switch (resolve(curT, st), resultOf(curT, st)) {
+let ctorInPlace = (ctx: Env.Ctx, curT, want: Option<Want>, st: Types.St, sp) => switch (resolve(curT, st), resultOf(curT, st)) {
   | (TyFn(from, to), TyCon(name, args)) => let given = onlyArgs(
       name,
       Array.length(args),
@@ -169,36 +296,15 @@ let ctorInPlace = (ctx: Env.Ctx, curT, want: Option<Types.Ty>, st: Types.St, sp)
   | _ => st
 }
 
-let argOf = (id, args, given, st: Types.St) => switch (args, given) {
-  | ([arg, ...rest], [t, ...more]) => resolve(arg, st) == TyVar(id)
-      ? Some(t)
-      : argOf(id, rest, more, st)
-  | _ => None
-}
-
-// What a lone part of a constructor reads.
-let wantOfArg = (curT, want: Option<Types.Ty>, st: Types.St) => switch (resolve(curT, st), resultOf(curT, st)) {
-  | (TyFn(from, _), TyCon(name, args)) => switch resolve(from, st) {
-      | TyVar(id) => argOf(
-          id,
-          args,
-          wantArgs(name, Array.length(args), want, st),
-          st
-        )
-      | place => Some(place)
-    }
-  | _ => None
-}
-
-let inferPatCtor = (ctx: Env.Ctx, ctor, sc, args, want: Option<Types.Ty>, st: Types.St, sp) =>
+let inferPatCtor = (ctx: Env.Ctx, ctor, sc, args, want: Option<Want>, st: Types.St, sp) =>
   let (curT, st1) = instantiate(sc, st) in
     switch want {
-      | None => ctx->inferPatCtorArgs(ctor, curT, args, want, st1, #{}, sp)
+      | None => ctx->inferPatCtorArgs(ctor, curT, args, [], st1, #{}, sp)
       | Some(_) => ctx->inferPatCtorArgs(
           ctor,
           curT,
           args,
-          want,
+          wantPayloads(sc, Array.length(args), want, st),
           ctx->ctorInPlace(curT, want, st1, sp),
           #{},
           sp
@@ -207,13 +313,15 @@ let inferPatCtor = (ctx: Env.Ctx, ctor, sc, args, want: Option<Types.Ty>, st: Ty
 
 // peel one arrow off the constructor's (instantiated) scheme per arg,
 // resolving through `st` since instantiate may have left it behind a TyVar
-let inferPatCtorArgs = (ctx: Env.Ctx, ctor, curT, args, want: Option<Types.Ty>, st: Types.St, bindings, sp) => switch args {
+let inferPatCtorArgs = (ctx: Env.Ctx, ctor, curT, args, wants: [Want], st: Types.St, bindings, sp) => switch args {
   | [] => Ok((curT, bindings, st))
   | [argPat, ...rest] => switch resolve(curT, st) {
-      | TyFn(fromT, toT) => let part = switch want {
-          | Some(_) => wantOfArg(curT, want, st)
+      | TyFn(fromT, toT) => let part = switch wants {
+          | [own, ..._] => Some(own)
           // The declared type of a part can hold a union that the value's type does not show.
-          | None => isLoose(zonk(fromT, st)) ? Some(fromT) : None
+          | [] => isLoose(zonk(fromT, st))
+              ? Some({ place: fromT, reads: fromT })
+              : None
         } in
         let? (subT, subBindings, st1) = ctx->inferPat(argPat, part, st) in
         let? st2 = ctx->inPlaceAt(fromT, subT, st1, patSpan(argPat)) in
@@ -221,7 +329,7 @@ let inferPatCtorArgs = (ctx: Env.Ctx, ctor, curT, args, want: Option<Types.Ty>, 
             ctor,
             toT,
             rest,
-            want,
+            Array.drop(1, wants),
             st2,
             mergeBindingMaps(bindings, subBindings),
             sp
@@ -232,7 +340,7 @@ let inferPatCtorArgs = (ctx: Env.Ctx, ctor, curT, args, want: Option<Types.Ty>, 
     }
 }
 
-let inferPatTupleFrom = (ctx: Env.Ctx, elems, wants, st: Types.St) => switch elems {
+let inferPatTupleFrom = (ctx: Env.Ctx, elems, wants: [Want], st: Types.St) => switch elems {
   | [] => Ok(([], #{}, st))
   | [ep, ...rest] => let? (t, bindings, st1) = ctx->inferPat(
       ep,
@@ -251,7 +359,7 @@ let inferPatTupleFrom = (ctx: Env.Ctx, elems, wants, st: Types.St) => switch ele
       ))
 }
 
-let inferPatTuple = (ctx: Env.Ctx, elems, want: Option<Types.Ty>, st: Types.St) =>
+let inferPatTuple = (ctx: Env.Ctx, elems, want: Option<Want>, st: Types.St) =>
   let? (elemTs, bindings, st1) = ctx->inferPatTupleFrom(
     elems,
     wantArgs("tuple", Array.length(elems), want, st),
@@ -259,8 +367,8 @@ let inferPatTuple = (ctx: Env.Ctx, elems, want: Option<Types.Ty>, st: Types.St) 
   ) in
     Ok((tTuple(elemTs), bindings, st1))
 
-// `elem` is the type of the elements, and each pattern reads a value of type `place`.
-let inferSeqPatElems = (ctx: Env.Ctx, elem, place, elems, st: Types.St) => switch elems {
+// `elem` is the type of the elements, and each pattern reads `place`.
+let inferSeqPatElems = (ctx: Env.Ctx, elem, place: Want, elems, st: Types.St) => switch elems {
   | [] => Ok((#{}, st))
   | [ep, ...rest] => let? (subT, subBindings, st1) = ctx->inferPat(
       ep,
@@ -272,18 +380,19 @@ let inferSeqPatElems = (ctx: Env.Ctx, elem, place, elems, st: Types.St) => switc
       Ok((mergeBindingMaps(restBindings, subBindings), st3))
 }
 
-let inferSeqPat = (ctx: Env.Ctx, con, elems, restPat, want: Option<Types.Ty>, st: Types.St) =>
+let inferSeqPat = (ctx: Env.Ctx, con, elems, restPat, want: Option<Want>, st: Types.St) =>
   let (elem, st1) = onlyArgs(con, 1, want, st)
     |> Array.head
     |> Option.mapOr(freshVar(st), given => (given, st)) in
   let seqT = tCon(con, [elem]) in
-  let place = Array.head(wantArgs(con, 1, want, st)) |> Option.unwrapOr(elem) in
+  let place = Array.head(wantArgs(con, 1, want, st))
+    |> Option.unwrapOr({ place: elem, reads: elem }) in
   let? (bindings, st2) = ctx->inferSeqPatElems(elem, place, elems, st1) in
     switch restPat {
       | None => Ok((seqT, bindings, st2))
       | Some(r) => let? (subT, subBindings, st3) = ctx->inferPat(
           r,
-          Some(seqT),
+          Some({ place: seqT, reads: seqT }),
           st2
         ) in
         let? st4 = ctx->unifyAt(subT, seqT, st3, patSpan(r)) in
@@ -292,13 +401,14 @@ let inferSeqPat = (ctx: Env.Ctx, con, elems, restPat, want: Option<Types.Ty>, st
 
 // A pattern with parts can match one member of a union only, so codegen has to know the
 // other members (ADR 0333).
-let recordPlace = (p, want: Option<Types.Ty>, st: Types.St) => switch want {
+let recordPlace = (p, want: Option<Want>, st: Types.St) => switch want {
   | None => st
-  | Some(place) => switch p {
+  | Some({ place }) => switch p {
       | Ast.PCtor(_, _, _, sp) => recordAt(placeSpan(sp), place, st)
       | Ast.PRecord(_, sp) => recordAt(placeSpan(sp), place, st)
       | Ast.PTuple(_, sp) => recordAt(placeSpan(sp), place, st)
       | Ast.PArr(_, _, sp) => recordAt(placeSpan(sp), place, st)
+      | Ast.PList(_, _, sp) => recordAt(placeSpan(sp), place, st)
       | Ast.PUnit(sp) => recordAt(placeSpan(sp), place, st)
       | _ => st
     }
@@ -306,7 +416,7 @@ let recordPlace = (p, want: Option<Types.Ty>, st: Types.St) => switch want {
 
 /// The type of `p`, the names it binds and the state. Records every pattern node's
 /// span and type, so a pattern-bound param can be annotated by span.
-export let inferPat = (ctx: Env.Ctx, p, want: Option<Types.Ty>, st: Types.St) =>
+export let inferPat = (ctx: Env.Ctx, p, want: Option<Want>, st: Types.St) =>
   let? (t, bindings, st1) = ctx->inferPatRaw(p, want, st) in
     Ok((
       t,
@@ -324,7 +434,133 @@ export let inferPat = (ctx: Env.Ctx, p, want: Option<Types.Ty>, st: Types.St) =>
       }
     ))
 
-let inferPatRaw = (ctx: Env.Ctx, p, want: Option<Types.Ty>, st: Types.St) => switch p {
+let inferPatRaw = (ctx: Env.Ctx, p, want: Option<Want>, st: Types.St) => switch (ctx->membersFor(p, want, st), want) {
+  | ([only], Some(w)) => ctx->inferShape(p, Some({ ...w, reads: only }), st)
+  | ([_, _, ..._] as members, Some(w)) => ctx->inferShared(
+      p,
+      members,
+      { ...w, reads: tUnion(members) },
+      st
+    )
+  | _ => ctx->inferShape(p, want, st)
+}
+
+// `pats` read parts that two members of a union have, so a part has the type of each.
+let inferSharedParts = (ctx: Env.Ctx, pats, wants: [Want], st: Types.St) =>
+  let? (types, bindings, st1) = ctx->inferPatTupleFrom(pats, wants, st) in
+    ctx->sharedInPlace(pats, types, wants, st1)
+      |> Result.map(st2 => (types, bindings, st2))
+
+let sharedInPlace = (ctx: Env.Ctx, pats, types, wants: [Want], st: Types.St) => switch (pats, types, wants) {
+  | ([p, ...ps], [t, ...ts], [w, ...ws]) => let? st1 = ctx->inPlaceAt(
+      w.reads,
+      t,
+      st,
+      patSpan(p)
+    ) in
+      ctx->sharedInPlace(ps, ts, ws, st1)
+  | _ => Ok(st)
+}
+
+let recordLabels = (ctx: Env.Ctx, fields, types, st: Types.St) => switch (fields, types) {
+  | ([f, ...rest], [t, ...more]) => ctx->recordLabels(
+      rest,
+      more,
+      recordBinder(f.labelSpan, t, "property", f.label, None, st)
+    )
+  | _ => st
+}
+
+let optionalIn = (label, members, st: Types.St) =>
+  members
+    |> Array.some(m => switch m {
+      | TyRecord(row) => rowField(label, row, st)
+          |> Option.exists(((_, opt)) => opt)
+      | _ => false
+    })
+
+// A pattern that matches two or more `members` of a union: nothing at run time tells which
+// one the value is, so the pattern has the type of them all (ADR 0340).
+let inferShared = (ctx: Env.Ctx, p, members, w: Want, st: Types.St) =>
+  let whole = w.reads in
+  let want = Some(w) in
+    switch p {
+      | Ast.PTuple(elems, _) => ctx->inferSharedParts(
+          elems,
+          wantArgs(TUPLE, Array.length(elems), want, st),
+          st
+        )
+          |> Result.map(((_, bindings, st1)) => (whole, bindings, st1))
+      | Ast.PCtor(name, args, ns, sp) => switch ctx->wantScheme(name, ns) {
+          | None => ctx->inferShape(p, want, st)
+          | Some(sc) => let wants = wantPayloads(
+              sc,
+              Array.length(args),
+              want,
+              st
+            ) in
+              Array.length(wants) < Array.length(args)
+                ? Err(
+                  typeErr(
+                    "constructor '${name}' applied to too many arguments",
+                    sp
+                  )
+                )
+                : ctx->inferSharedParts(args, wants, st)
+                  |> Result.map(((_, bindings, st1)) => (whole, bindings, st1))
+        }
+      | Ast.PArr(elems, rest, _) => ctx->inferSharedSeq(
+          "Array",
+          elems,
+          rest,
+          w,
+          st
+        )
+      | Ast.PList(elems, rest, _) => ctx->inferSharedSeq(
+          "List",
+          elems,
+          rest,
+          w,
+          st
+        )
+      | Ast.PRecord(fields, _) => switch fields |> Array.find(f => optionalIn(f.label, members, st)) {
+          | Some(f) => Err(
+              typeErr(
+                "record field '${f.label}' is optional but required on the other side",
+                f.labelSpan
+              )
+            )
+          | None => let? (types, bindings, st1) = ctx->inferSharedParts(
+              fields |> map(f => f.pat),
+              fields
+                |> Array.flatMap(f =>
+                  wantField(f.label, want, st)
+                    |> Option.mapOr([], part => [part])),
+              st
+            ) in
+              Ok((whole, bindings, ctx->recordLabels(fields, types, st1)))
+        }
+      | _ => ctx->inferShape(p, want, st)
+    }
+
+// The rest of the elements comes from any of the members, so its elements have each type.
+let inferSharedSeq = (ctx: Env.Ctx, con, elems, restPat, w: Want, st: Types.St) =>
+  let parts = wantArgs(con, 1, Some(w), st) in
+  let wants = elems |> Array.flatMap(_ => parts) in
+  let? (_, bindings, st1) = ctx->inferSharedParts(elems, wants, st) in
+    switch (restPat, parts) {
+      | (Some(r), [part]) => let rest = tCon(con, [part.reads]) in
+        let? (subT, subBindings, st2) = ctx->inferPat(
+          r,
+          Some({ place: rest, reads: rest }),
+          st1
+        ) in
+        let? st3 = ctx->inPlaceAt(rest, subT, st2, patSpan(r)) in
+          Ok((w.reads, mergeBindingMaps(bindings, subBindings), st3))
+      | _ => Ok((w.reads, bindings, st1))
+    }
+
+let inferShape = (ctx: Env.Ctx, p, want: Option<Want>, st: Types.St) => switch p {
   | Ast.PAs(pat, name, nameSpan, _) => let? (t, bindings, st1) = ctx->inferPat(
       pat,
       want,
@@ -382,7 +618,7 @@ let unifyOrPatBindings = (ctx: Env.Ctx, names, altBindings, bindings, st: Types.
       ctx->unifyOrPatBindings(rest, altBindings, bindings, st1, sp)
 }
 
-let inferOrPatAlts = (ctx: Env.Ctx, alts, want: Option<Types.Ty>, i, t, bindings, st: Types.St) => switch Array.get(i, alts) {
+let inferOrPatAlts = (ctx: Env.Ctx, alts, want: Option<Want>, i, t, bindings, st: Types.St) => switch Array.get(i, alts) {
   | None => Ok(st)
   | Some(alt) => let? (altT, altBindings, st1) = ctx->inferPat(alt, want, st) in
     let? st2 = ctx->inPlaceAt(t, altT, st1, patSpan(alt)) in
@@ -396,7 +632,7 @@ let inferOrPatAlts = (ctx: Env.Ctx, alts, want: Option<Types.Ty>, i, t, bindings
       ctx->inferOrPatAlts(alts, want, i + 1, t, bindings, st3)
 }
 
-let inferOrPat = (ctx: Env.Ctx, alts, want: Option<Types.Ty>, sp, st: Types.St) => switch alts {
+let inferOrPat = (ctx: Env.Ctx, alts, want: Option<Want>, sp, st: Types.St) => switch alts {
   | [] => Err(typeErr("or-pattern needs at least one alternative", sp))
   | [first, ...rest] => let? (t, bindings, st1) = ctx->inferPat(
       first,
@@ -406,7 +642,7 @@ let inferOrPat = (ctx: Env.Ctx, alts, want: Option<Types.Ty>, sp, st: Types.St) 
       switch ctx->inferOrPatAlts(rest, want, 0, t, bindings, st1) {
         | Ok(st2) => Ok((t, bindings, st2))
         // Literals of two types: each is a member of the union.
-        | Err(e) => switch want {
+        | Err(e) => switch want |> Option.map((w: Want) => w.reads) {
             | Some(place) when isLoose(zonk(place, st1)) => ctx->fitsPatternAt(
                 t,
                 place,

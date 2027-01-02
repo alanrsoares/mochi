@@ -17,6 +17,63 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // ADR 0340: a union keeps its literal tags, and a List pattern tests the member.
+  sharedMembers: `
+export let tagged = (x: { t: "a", v: number } | { t: "b", v: string }) => switch x { | { t: "a", v } => v + 1 | { t: "b", v } => Str.length(v) }
+export let nested = (x: { t: "a", v: Option<number> } | { t: "b", v: Option<string> }) => switch x { | { t: "a", v: Some(n) } => n + 1 | { t: "b", v: Some(s) } => Str.length(s) | _ => 0 }
+export let wide = (x: { t: "a", v: Option<number> } | { t: string, v: Option<number> }) => switch x { | { t: "a", v: Some(n) } => n | _ => 0 }
+export let shared = (x: Option<number> | Option<string>) => switch x { | Some(5) => "five" | Some(v) => "\${v}" | None => "" }
+let sameTag = (x: { t: "a", v: number } | { t: "a", v: string }) => switch x { | { t, v } => t }
+export let tag = sameTag({ t: "a", v: 1 })
+let oneTag = (x: Option<{ t: "a" } | number>) => 1
+let sameParts = (x: { t: "a", v: number } | { t: "b", v: number }) => switch x { | { t: "a", v } => v | { v } => 0 - v }
+let item = { t: "b", v: 1 }
+export let given = [oneTag(Some({ t: "a" })), sameParts(item)]
+export let rest = (xs: [number] | [string]) => switch xs { | [_, ...r] => r |> map(v => "\${v}") | [] => [] }
+export let listOr = (x: List<number> | [number] | number) => switch x { | @{h, ..._} => h | @{} => 0 | _ => 9 }
+export let total = (xs: List<number>) => switch xs { | @{} => 0 | @{a, b, ..._} => a + b | @{a, ..._} => a }
+export let first = xs => switch xs { | @{} => None | @{a, ..._} => Some(a) }
+`,
+  // The tests of a List element narrow its first level only, so a nested pattern needs a cast.
+  nestedListElements: `
+export let deep = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(n)), ..._} => n | _ => 0 }
+export let inUnion = (xs: List<Option<Option<number>>> | string) => switch xs { | @{Some(Some(n)), ..._} => n | _ => 0 }
+export let named = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(n)) as a, Some(Some(m))} => (a, n + m) | _ => (None, 0) }
+export let fields = (xs: List<{ v: Option<number> }>) => switch xs { | @{{ v: Some(n) }, ..._} => n | _ => 0 }
+export let pairs = (xs: List<(Option<number>, string)>) => switch xs { | @{(Some(n), s), ..._} => n + Str.length(s) | _ => 0 }
+export let aliasAgain = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(1)) as a, ..._} => switch a { | Some(None) => 0 | _ => 1 } | _ => 2 }
+export let aliasEqual = (xs: List<Option<Option<number>>>) => switch xs { | @{Some(Some(_)) as a, ..._} => a == Some(None) ? 0 : 1 | _ => 2 }
+export let aliasRecord = (xs: List<{ v: Option<number> }>) => switch xs { | @{{ v: Some(_) } as a, ..._} => switch a { | { v: None } => 0 | _ => 1 } | _ => 2 }
+export let aliasTuple = (xs: List<(Option<number>, number)>) => switch xs { | @{(Some(_), _) as a, ..._} => switch a { | (None, n) => n | _ => 1 } | _ => 2 }
+export let generic = xs => switch xs { | @{Some(Some(x)), ..._} => Some(x) | _ => None }
+`,
+  // A tag keeps its escapes, and two aliases that differ only in nested tags keep their names.
+  literalTags: `
+export let escaped = (x: { t: "a\\"b", v: number } | { t: "c\\\\", v: string }) => switch x { | { t: "a\\"b", v } => v | { t: "c\\\\", v } => Str.length(v) }
+export type A = { u: { t: "a", v: number } | { t: "b", v: string } }
+export type B = { u: { t: "c", v: number } | { t: "d", v: string } }
+export let ofA = (x: A) => switch x.u { | { t: "a", v } => v | { t: "b", v } => Str.length(v) }
+export let ofB = (x: B) => switch x.u { | { t: "c", v } => v | { t: "d", v } => Str.length(v) }
+`,
+  // The declaration of A prints its tag as string, so a switch casts to the type with the tags.
+  aliasTags: `
+export type A = { t: "a", v: number }
+export type C = { t: "c", v: number }
+export type B = { t: "b", v: string }
+export type Box = { u: A | B }
+let mk : number -> A = v => { t: "a", v }
+export let f = (x: A | B) => switch x { | { t: "a", v } => v | { t: "b", v } => Str.length(v) }
+export let g = (x: C | B) => 1 + (switch x { | { t: "c", v } => v | { t: "b", v } => Str.length(v) })
+export let inOption = (x: Option<A | B>) => switch x { | Some({ t: "a", v }) => v | Some({ t: "b", v }) => Str.length(v) | None => 0 }
+export let inRecord = (x: Box) => switch x { | { u: { t: "a", v } } => v | { u: { t: "b", v } } => Str.length(v) }
+export let inArray = (xs: [A | B]) => switch xs { | [{ t: "a", v }, ..._] => v | [{ t: "b", v }, ..._] => Str.length(v) | [] => 0 }
+export let inList = (xs: List<A | B>) => switch xs { | @{{ t: "a", v }, ..._} => v | @{{ t: "b", v }, ..._} => Str.length(v) | _ => 0 }
+export let whole = (x: A | B) => switch x { | { t: "a", v } as a when v > 0 => f(a) | other => f(other) }
+export let twoLists = (xs: List<A> | List<B>) => switch xs { | @{h, ..._} => Some(h) | _ => None }
+export let tagInLists = (xs: List<A> | List<B>) => switch xs { | @{{ t: "a", v }, ..._} => v | @{{ t: "b", v }, ..._} => Str.length(v) | _ => 0 }
+let one = { t: "a", v: 1 }
+export let out = (f(mk(1)), f(one), g({ t: "c", v: 2 }), inRecord({ u: mk(3) }))
+`,
   // A local with the name of a top-level function is in another scope.
   sameNameLocal: `
 let ap = (f, x) => f(x)

@@ -641,9 +641,10 @@ export let checkExhaustiveM = (patterns, domain, reg: Ctors.Registry) =>
   )
 
 /// Does `shape` match every value that `mp` matches? `shape` is the row of a pattern with no
-/// literal and no constructor.
+/// literal, and it has a constructor only at the top.
 export let hides = (shape: MP, mp: MP) => switch (shape, mp) {
   | (MWild, _) => true
+  | (MCtor(name, subs), MCtor(own, pats)) => name == own && hidesAll(subs, pats)
   | (MTuple(subs), MTuple(pats)) => hidesAll(subs, pats)
   | (MTuple(subs), MWild) => hidesAll(subs, mWilds(Array.length(subs)))
   | (MRecord(labels, subs), MRecord(own, pats)) => hidesAll(
