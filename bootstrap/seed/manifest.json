@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "b635696a83cc8f6fb74d9e2f80fb584154a12fa9",
+  "sourceRevision": "a7afb389b60cc7a7d79f7961828c41ba244616f2",
   "emitted": {
     "compile-host-types.d.ts": "ca336235f86247ab92b8af4089c5211307445aa334a1c4f9fc1844e3020a344e",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -81,7 +81,7 @@
     "packages/compiler/src/infer/schemes.ts": "250d9a1f490cd09f708a51009812e87054373ac3304d63446d44be12365949ed",
     "packages/compiler/src/infer/sized-arrays.ts": "79467dd8c6a3a0fa91ff65294f199b7e3314dec3701dfd743a8deb9d826ed4b0",
     "packages/compiler/src/infer/type-scope.ts": "618978b8eb01e97410d9ea514ea423c1c633f47cee0cde2a6c1aec45740c4fd6",
-    "packages/compiler/src/infer/types.ts": "ee6b5bfd5181cd87523edb5ffae094d8c3176a729a567fa9b927bcb5732f2da1",
+    "packages/compiler/src/infer/types.ts": "b14a6caffa16a8c4200955c3e8e0eb01fe8d2d62b2cde39a8a24059d47660a5f",
     "packages/compiler/src/infer/vectors.ts": "98ade57f51c8ded9796b7c12afc506d3624106d514167e9d8dffbc8693ecd599",
     "packages/compiler/src/lexer/lexer.ts": "85179035a11c8d2c409f36c5093884553f2300f6dda1ee11e8ae7ab50564d4bc",
     "packages/compiler/src/lexer/str-scan.ts": "953a0df92a6d4e2d556387b020af958def7b30757470c544d39f5d3b1a92ab80",
@@ -219,7 +219,7 @@
     "packages/compiler/src/infer/schemes.ts": "f384f75c6e333210afbfe533f614e10aac2d2d238b499fe28535950889ca95ca",
     "packages/compiler/src/infer/sized-arrays.ts": "beceacd0329c366c4591bf6aa1181a95312d2a3231a23b9475d6de264d279281",
     "packages/compiler/src/infer/type-scope.ts": "7489f88be29687566db209b8b189821997593ca166b4b55837bf3c01e10c955c",
-    "packages/compiler/src/infer/types.ts": "7d8ed5339ba2701356b472be0dcd2762b5bc2d85d420200824212ddfc9f96708",
+    "packages/compiler/src/infer/types.ts": "683ced7d04b16ca7c342b816045fa959f8bc054b60e8be13c8bff222213ba3b4",
     "packages/compiler/src/infer/vectors.ts": "623ab5a9e20075b45a5ceae13d8e9685d80b687075fe2880e5e3a576b28a838e",
     "packages/compiler/src/lexer/lexer.ts": "45f848a8a0098e5526cff50fb237b7b3752681e351e9b13d9938b64eb436335d",
     "packages/compiler/src/lexer/str-scan.ts": "e46a74a02d425a5817887660cb7ca22f9cced12b264d56b17dfa5efe073e90a3",

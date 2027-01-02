@@ -2469,7 +2469,7 @@ const rowIsLoose: (row: Row) => boolean = (row: Row) => {
   }
 };
 /**
- * Whether `t`, as it is written, has no type variable, also none that is known already.
+ * Whether `t` has no type variable. One that is known counts too, unless `zonk` replaced it.
  */
 export const isClosed: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;

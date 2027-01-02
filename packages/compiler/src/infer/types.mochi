@@ -1061,7 +1061,7 @@ let rowIsLoose = row => switch row {
   | _ => false
 }
 
-/// Whether `t`, as it is written, has no type variable, also none that is known already.
+/// Whether `t` has no type variable. One that is known counts too, unless `zonk` replaced it.
 export let isClosed = t => switch t {
   | TyVar(_) => false
   | TyCon(_, args) => Array.every(isClosed, args)

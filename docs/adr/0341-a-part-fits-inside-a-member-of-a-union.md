@@ -31,8 +31,8 @@ Two related programs were refused also:
 - In the second reading of ADR 0325, a literal in the place of a union gets the type of a member, when only
   that member has the shape of the literal. The shapes are an array, a `List`, a `Set`, a `Map`, a
   tuple of the same length, a record, a lambda, and the type of a constructor.
-- These two rules are only for a union without a type variable. `(x: a | [number], d: a)` works as before: the
-  variable can take the literal too, so the literal keeps its own type.
+- These two rules are only for a union without a type variable. With `(x: a | [number], d: a)` the call
+  `f([1, "a"], true)` works as before: the variable can take the literal too, so the literal keeps its own type.
 - A constructor pattern of a declared type takes its type parameters from the value, also when it has one part
   only. A name for that pattern has the type of the value: in `Box(1) as b`, `b` is a
   `Box<number | string>`. For `Option` and the other types of ADR 0316 the name keeps the narrow type.
@@ -55,10 +55,17 @@ Two related programs were refused also:
   `[number | string] | [bool]` is an error.
 - With `(x: Option<a> | Option<number | string>, d: a)`, the call `f(Some(1), true)` is an error, as before. The value
   fits the second member, but TypeScript takes `number` for `a`, so `tsc` would refuse the output.
+- A type variable that is known before the value is read does not count. With `(d: a, x: a | [number | string])`, the calls
+  `[1, "a"] |> f(true)` and `f(true)([1, "a"])` are correct, because `a` is `bool` there, but `f(true, [1, "a"])` is an
+  error. The same is true in a record field and in the result of a lambda.
+- `tsc` can refuse the output of such a pipe, because the output is one call: `[1] |> f([{ k: true }])` with
+  `(d: [a], y: [a] | [number | string])`. The JavaScript is correct. Before, Mochi refused this program.
 
 ## Alternatives rejected
 
 - **Compare by the direction only.** A type variable can then get a wider type than the equal member gives, and a
   correct program would change.
+- **Keep a known variable visible in a pipe.** Inference must fill in a known variable to join `a | bool` to `bool`.
+  Without that, it refused pipes that are correct now.
 - **Find by declaration which types are safe.** It would let `Box<number>` fit `Box<number | string>`, but it needs a rule for each
   part of each declared type, and for a type that holds itself.
