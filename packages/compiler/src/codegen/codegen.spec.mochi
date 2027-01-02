@@ -494,6 +494,11 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
     want: "const r = f(1)(2)(3);"
   },
   {
+    label: "a partial call evaluates an argument with an effect before the body",
+    src: "extern next : () -> number = \"./m\" \"next\"\nlet f = (a, b) => let k = b in c => a + k + c\nlet r = f(1)(2, next())",
+    want: "const r = f(1)(2, next());"
+  },
+  {
     label: "a partial call keeps its arguments if the result takes two",
     src: "let f = (a, b) => let k = b in (c, d) => a + k + c + d\nlet r = f(1)(2, 3)(4)",
     want: "const r = f(1)(2, 3)(4);"

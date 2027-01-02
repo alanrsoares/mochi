@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "2518794b534e4a3ed5c59921bcf490ffb85eda2e",
+  "sourceRevision": "18c02b75270c914a66350a9d4c55cc41c59b7a8f",
   "emitted": {
     "compile-host-types.d.ts": "ca336235f86247ab92b8af4089c5211307445aa334a1c4f9fc1844e3020a344e",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -25,7 +25,7 @@
     "packages/compiler/src/check/usefulness.ts": "e8a2512028e7c7eb1d861397ae4da8c79971b147bdd117e1276ef04cb22cb405",
     "packages/compiler/src/codegen/codegen.ts": "a865f0a50f143e8a37ae5798a1bee047bc4f2987cdda3ba2f914820d41d13847",
     "packages/compiler/src/codegen/decls.ts": "c408deb791c867f17c351190ee178475cbe0e1d08f0637ff4ce63624711e2a60",
-    "packages/compiler/src/codegen/expr.ts": "183bbda84795d7eec9f0d68cf7829f6e72c40944e3ef02c2bf1b6c5de3c2d1d5",
+    "packages/compiler/src/codegen/expr.ts": "5099097c1fc5b86269a17dac811cd65076c163809395b6f7549dd77da2427d13",
     "packages/compiler/src/codegen/forms.ts": "0ae113c7d2030a4f205876013b337bdf80640f45577d8a302ff1da1146702fde",
     "packages/compiler/src/codegen/gen-ctx.ts": "217face33341c89eb3ba372d223aa416fcf72e9c9aa4d44e96940af5f3f2e150",
     "packages/compiler/src/codegen/gen-opts.ts": "3aeb788f279018ebe56d405e93ee89ac244a8f073204f879cdbd48c70f173af6",
@@ -163,7 +163,7 @@
     "packages/compiler/src/check/usefulness.ts": "53b0cc7a76c1aaf65cc66ed77cd9f7e1bd34280e873839727d845d5e78eaab88",
     "packages/compiler/src/codegen/codegen.ts": "b3ffbd04a1703c13ae8a6157ecc62c70d23cfda04d763f04f90a6834c076f87e",
     "packages/compiler/src/codegen/decls.ts": "7acfe129fd054e094b3b728240d7c2086157d8c14b41534284f96835d1b0db09",
-    "packages/compiler/src/codegen/expr.ts": "9122dc15e1cdc5ea1318cca5de56fe0f1166cb8ba255b5225fe25d6d064cb0cd",
+    "packages/compiler/src/codegen/expr.ts": "f020271297c7eb6b7cec161294ab6259ab8d303dc2f1be33c86c30b95fda6b36",
     "packages/compiler/src/codegen/forms.ts": "f5bf935bef94b683512bb6cfa255a781fd584d7db9c14712e2eec533d817725d",
     "packages/compiler/src/codegen/gen-ctx.ts": "9b030436312bbe9a8135680edf44f185db7de5d91d5498ab4fc515786f75c8aa",
     "packages/compiler/src/codegen/gen-opts.ts": "1df131e89f44d56f0c9288554cd2a96377de03f09138397149c48cb26a92e363",

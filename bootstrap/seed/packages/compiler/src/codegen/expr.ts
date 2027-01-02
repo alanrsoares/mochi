@@ -25,6 +25,7 @@ import {
   _Array_concat,
   _Array_contains,
   _Array_drop,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -690,6 +691,22 @@ const nullaryUnit = (arity: Option<number>, args: Expr[]): boolean =>
   eq(arity, Some(0) as Option<number>) &&
   ((_v) => (_v._tag === "Some" && _v.value._tag === "EUnit" ? true : false))(_Array_head(args));
 /**
+ * Whether an argument has no effect, so that the body of a call can run before it.
+ */
+const isSettled: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  if (
+    $match._tag === "ENum" ||
+    $match._tag === "EStr" ||
+    $match._tag === "EBool" ||
+    $match._tag === "ERef" ||
+    $match._tag === "ELambda"
+  ) {
+    return true;
+  }
+  return false;
+};
+/**
  * How many arguments a partial call of a top-level function still takes, if the function
  * gives a function of one parameter. Else one more argument can be a part of a larger call.
  */
@@ -717,7 +734,8 @@ const argsLeft = (ctx: GCtx, fn: Expr): Option<number> => {
  * A call with more arguments than its callee takes (ADR 0200): the callee gets its own
  * arguments, and each one left applies the result, one at a time, so a result of any arity
  * sees all of them. A partial call splits for one more argument only: `tsc` refuses
- * `f(1)("x", true)`, because the type of `f(1)` takes one.
+ * `f(1)("x", true)`, because the type of `f(1)` takes one. The body of `f` then runs before
+ * that argument, so an argument with an effect keeps the call whole.
  */
 const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> => {
   const $match = _tuple(fn, origin);
@@ -752,7 +770,7 @@ const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>):
     const $match$ = argsLeft(ctx, fn);
     if ($match$._tag === "Some") {
       const { value: n } = $match$;
-      if (length(args) === n + 1) {
+      if (length(args) === n + 1 && _Array_every(isSettled, _Array_drop(n, args))) {
         const texts: string[] = map((a: Expr) => genExpr$(ctx, a), args);
         return Some(
           `${genExpr$(ctx, fn)}(${_Str_join(", ", _Array_take(n, texts))})(${_Str_join("", _Array_drop(n, texts))})`,
