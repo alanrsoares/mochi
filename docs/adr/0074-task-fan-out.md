@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-08-26
-- **Source:** tracker ticket [C7](../tracker/tickets/c07-task-concurrency.md) (decision grilled 2026-07-26)
+- **Source:** tracker ticket [C7](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/tracker/tickets/c07-task-concurrency.md) (decision grilled 2026-07-26)
 
 ## Context
 

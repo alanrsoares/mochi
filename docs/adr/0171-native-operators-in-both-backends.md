@@ -11,7 +11,7 @@
 The JavaScript backend emitted every operator as a curried prelude call
 (`add(a, b)`, `eq(i, n)`), and both backends emitted `==` as the structural
 `eq` unless one side was a literal or a nullary constructor. In
-`docs/wasm-ast-benchmark.md` the JavaScript backend ran 1.1x to 3.1x slower
+`docs/benchmarks/wasm-ast-benchmark.md` the JavaScript backend ran 1.1x to 3.1x slower
 than the TypeScript backend on the same kernels. Loop conditions such as
 `i == n` went through `eq` in both.
 

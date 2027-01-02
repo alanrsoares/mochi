@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-07
-- **Source:** issue #163, `docs/dedupe-by-benchmark.md`
+- **Source:** issue #163, `docs/benchmarks/dedupe-by-benchmark.md`
 - **Extends:** ADR 0141, ADR 0084; equality semantics remain unchanged.
 
 ## Context

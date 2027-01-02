@@ -1,7 +1,7 @@
 # 0045 — Parser error recovery: sync points, error nodes, no-cascade
 
 - **Status:** Accepted
-- **Source:** `docs/tracker/tickets/c09-parser-error-recovery.md` slice a; amends
+- **Source:** [`docs/tracker/tickets/c09-parser-error-recovery.md`](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/tracker/tickets/c09-parser-error-recovery.md) slice a; amends
   [ADR 0004](0004-multi-error-diagnostics.md); `src/parser.ts` (`ParseAbort` at :43,
   throws at :65/:69/:107/:577/:595, single catch at :1145)
 

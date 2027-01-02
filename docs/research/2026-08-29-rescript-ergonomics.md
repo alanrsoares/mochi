@@ -23,7 +23,7 @@ Mochi already has the skeleton of 1 and 4. The remaining high-leverage gaps are 
 | `switch` + exhaustiveness + or-patterns + `if` guards + as-patterns | `switch` / or-patterns / `when` / `as` ([0022](../adr/0022-or-patterns.md), [0066](../adr/0066-pattern-matrix-exhaustiveness.md), [0068](../adr/0068-parse-only-syntax-batch.md)) |
 | Record punning `{x, y}`, spread `{...r, x: 1}` | Same ([0068](../adr/0068-parse-only-syntax-batch.md), [0021](../adr/0021-record-update-spread.md)) |
 | Param type annotations | `(x: number) =>` ([0068](../adr/0068-parse-only-syntax-batch.md)) |
-| JSX as desugar-then-unify | JSX plugin ([0007](../adr/0007-jsx-desugar.md), [0011](../adr/0011-language-plugins.md)); V4 record props are the same idea ([`docs/JSXV4.md`](file:///Users/alanrsoares/dev/rescript/docs/JSXV4.md)) |
+| JSX as desugar-then-unify | JSX plugin ([0007](../adr/0007-jsx-desugar.md), [0011](../adr/0011-language-plugins.md)); V4 record props are the same idea ([`docs/JSXV4.md`](https://github.com/rescript-lang/rescript/blob/master/docs/JSXV4.md)) |
 | `@send` / `@get` / `@set` / `@new` / `@val` / `@module` | `send` / `get` / `set` / `new` / `global` / module-string ([0059](../adr/0059-js-extern-conventions.md)) |
 | String interpolation, `ignore`, `()`, `let rec` via SCC | All present |
 | Operator sections `(+ 1)` | [ADR 0000](../adr/0000-operator-sections.md) — covers the operator half of ReScript's pipe placeholders |
@@ -74,7 +74,7 @@ Each item is scored on *pain it removes in Mochi today*, *fit with existing bets
 
 ### 3. Dict — JS objects with uniform values
 
-**ReScript.** `dict{"A": 5}` compiles to a plain object. Values share one type. Pattern match `dict{"name": JSON.String(name)}`. Stdlib is `@get_index` / `@set_index` over objects (`packages/@rescript/runtime/Stdlib_Dict.res`). Manual: [Dictionary](https://rescript-lang.org/docs/manual/dict/). v13 adds dict spreads and dict rest patterns ([CHANGELOG 13.0.0-alpha.4/5](file:///Users/alanrsoares/dev/rescript/CHANGELOG.md)).
+**ReScript.** `dict{"A": 5}` compiles to a plain object. Values share one type. Pattern match `dict{"name": JSON.String(name)}`. Stdlib is `@get_index` / `@set_index` over objects (`packages/@rescript/runtime/Stdlib_Dict.res`). Manual: [Dictionary](https://rescript-lang.org/docs/manual/dict/). v13 adds dict spreads and dict rest patterns ([CHANGELOG 13.0.0-alpha.4/5](https://github.com/rescript-lang/rescript/blob/master/CHANGELOG.md)).
 
 **Mochi gap.** `#{ "a": 1 }` is a native `Map`, not an object ([ADR 0080](../adr/0080-collection-literals.md)). Records are heterogeneous named fields. There is no "string-keyed object of `a`" that round-trips JSON / `dataset` / CSS / `import.meta` / `process.env`.
 
@@ -151,7 +151,7 @@ ReScript's `~radius=?opt` / record `name: ?maybeName` is the difference between 
 
 | Item | Why wait |
 |---|---|
-| **Tagged templates** | ReScript 11.1 decorator, 13.0 first-class `taggedTemplate` type ([CHANGELOG 13.0.0-alpha.5](file:///Users/alanrsoares/dev/rescript/CHANGELOG.md)). Pays off for `sql` / `gql` / bun `$`. Need the FFI sum to grow once; not blocking UI. |
+| **Tagged templates** | ReScript 11.1 decorator, 13.0 first-class `taggedTemplate` type ([CHANGELOG 13.0.0-alpha.5](https://github.com/rescript-lang/rescript/blob/master/CHANGELOG.md)). Pays off for `sql` / `gql` / bun `$`. Need the FFI sum to grow once; not blocking UI. |
 | **`@this`** | Niche DOM/XHR callbacks. Add when a host binding needs it. |
 | **Untagged / `Json` prelude** | Slice B of §5. Pair with Dict. |
 | **Record type spreads** `type c = { ...a, ...b }` | ReScript v11 copy-paste of fields. Mochi aliases + rows may make this less necessary; nice for `domProps` + extra keys. Cheap after optional fields. |

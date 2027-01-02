@@ -1,7 +1,7 @@
 # `loop/recur` rebinding benchmark
 
 > Historical report. The scripts that it names were removed in December 2026
-> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> ([ADR 0251](../adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
 > repository history at `a1bbcca7`.
 
 Investigation of `.scratch/issues-syntax-and-codegen-traps.md`, issue 1.

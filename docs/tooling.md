@@ -21,6 +21,7 @@ stdout; the subcommands select another output:
 ```bash
 bun run mochi <file.mochi>          # compile to JavaScript (stdout); reads its imports (ADR 0335)
 bun run mochi check [file|dir …]    # check each file and its imports, write nothing
+bun run mochi init <folder>         # make a new project
 bun run mochi --open <file.mochi>   # allow intentional host globals
 bun run mochi ts [--open] <file.mochi> # emit typed, strict-clean TypeScript
 bun run mochi fmt  <file.mochi>     # pretty-print; `fmt --write <file …>` edits one or more in place
@@ -149,9 +150,8 @@ curl -fsSL https://raw.githubusercontent.com/alanrsoares/belt/main/install.sh | 
 
 Useful flags: `--bail`, `--compact`, `--filter <glob>`, `--since <ref>`, `--jobs <n>`.
 
-CI runs `qa` and
-`qa:north-star` and `test:mochi:coverage` as parallel jobs, so none shares
-cores with another.
+CI runs `qa`, `qa:north-star`, `test:mochi:coverage` and the npm smoke test as parallel
+jobs, so none shares cores with another.
 
 ## Compiler refactors
 
@@ -202,7 +202,7 @@ with the light image as a fallback. The widget shows Mochi's time relative to
 handwritten JavaScript ([ADR 0250](adr/0250-the-readme-chart-shows-current-output.md)).
 After a codegen or runtime change, run `bun scripts/bench-runtime-comparison.ts` on
 an idle machine. It takes about a minute, prints the tables of the
-[comparison report](runtime-comparison-benchmark.md) and writes
+[comparison report](benchmarks/runtime-comparison-benchmark.md) and writes
 `.cache/bench/runtime-comparison/results.json`. To publish a run, copy that file to
 `docs/benchmarks/runtime-comparison.json` and update the report and README together;
 the saved-data guard checks their numbers.
@@ -315,8 +315,7 @@ extension).
   `Result.map`-style namespaces) resolve to a virtual `mochi:/prelude.mochi` buffer
   (read-only). Cross-module F12 follows import origins to the exporting module;
   on a relative `import` or `extern` path string it opens that target file directly;
-  an `extern`'s imported-member string jumps to its host export when it can be found
-  ([tracer bullets](dx-tracer-bullets.md)).
+  an `extern`'s imported-member string jumps to its host export when it can be found.
 - **Go to type** — from an expression / value binding, jump to the nominal type decl
   (variant, record alias, or prelude `Option`/`Result`) via the infer table. Degrades to
   nothing when typecheck failed or the type is structural / primitive / unbound
@@ -327,7 +326,7 @@ extension).
 - **Document / workspace symbols** — outline of top-level lets/types/ctors; workspace
   search over the open module graph.
 - **Code actions** — `Diagnostic.suggestions` become quick fixes (e.g. did-you-mean on
-unbound names), filtered to the diagnostics overlapping the requested range. A file
+  unbound names), filtered to the diagnostics overlapping the requested range. A file
   using `"use open"` deliberately treats unknown names as
   host globals, so typo suggestions are not guessed there.
 - **Diagnostics** — the same structured `Diagnostic` values the compiler produces,
@@ -337,8 +336,7 @@ unbound names), filtered to the diagnostics overlapping the requested range. A f
   ([ADR 0045](adr/0045-parser-error-recovery.md)); the lexer stops at its first error.
   The LSP maps each to a `PublishDiagnostic` (range + message + `related` from labels;
   help is appended to the message). Suggestions ride along for code actions
-  ([ADR 0003](adr/0003-rich-diagnostics.md), [ADR 0004](adr/0004-multi-error-diagnostics.md),
-  [tracer bullets](dx-tracer-bullets.md)).
+  ([ADR 0003](adr/0003-rich-diagnostics.md), [ADR 0004](adr/0004-multi-error-diagnostics.md)).
   The LSP also reports unused named local bindings, and unexported top-level bindings
   with no use, as warnings; prefix an intentionally unused binding with `_` to suppress
   the warning ([ADR 0070](adr/0070-lsp-unused-locals.md),
@@ -361,8 +359,7 @@ unbound names), filtered to the diagnostics overlapping the requested range. A f
   manifest, holding one slice per module ([ADR 0111](adr/0111-bootstrap-graph-per-module-slices.md)),
   so each module is inferred about once per sweep (most of the time is the
   first cold graph). It is still seconds, not sub-second, so this is not wired into
-  `lint` (biome) or the `qa` gate — it is the standalone sweep, and the shape a
-  `mochi check` command would take.
+  `lint` (biome) or the `qa` gate. Outside this repository, use `mochi check`.
 - **`.d.ts`** — HM types lowered to TypeScript declarations, including declarations for
   `extern` host modules.
 
@@ -392,7 +389,7 @@ editor query read it ([ADR 0110](adr/0110-plugin-manifest-bootstrap-first.md),
 also import a project-specific alias (`docsVendorPlugins`, …). A legacy `mochi.plugins.mjs`
 beside it still works as a fallback. JSX needs no entry —
 `jsxPlugin` is a builtin, registered by default; passing `plugins: []` is the non-UI
-opt-out ([ADR 0011](adr/0011-language-plugins.md), [tracer bullets](dx-tracer-bullets.md)).
+opt-out ([ADR 0011](adr/0011-language-plugins.md)).
 A plugin named like a builtin **replaces** it in place: list your own `"jsx"` plugin to
 swap the builtin, or a hook-less stub (`{ name: "jsx" }`) to disable JSX while keeping
 vendor plugins ([ADR 0049](adr/0049-plugin-name-shadowing.md)).

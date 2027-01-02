@@ -53,13 +53,10 @@ let birthday = user => { ...user, age: user.age + 1 }
 <tr valign="top"><td>
 
 ```js
-const greet = (user) => ((_v) => _v === true
-  ? `Welcome, ${user.name}`
-  : _v === false
-  ? `Sorry, ${user.name}`
-  : (() => { throw new Error("non-exhaustive match"); })())(
-    user.age > 17
-  );
+const greet = (user) =>
+  user.age > 17
+    ? `Welcome, ${user.name}`
+    : `Sorry, ${user.name}`;
 
 const birthday = (user) =>
   ({ ...user, age: user.age + 1 });
@@ -73,13 +70,9 @@ export type User = { name: string; age: number };
 const greet:
   <A>(user: { age: number; name: string } & A) => string
   = <A>(user: { age: number; name: string } & A) =>
-    ((_v) => _v === true
+    ((user.age > 17) as boolean)
       ? `Welcome, ${user.name}`
-      : _v === false
-      ? `Sorry, ${user.name}`
-      : (() => { throw new Error("non-exhaustive match"); })())(
-        user.age > 17
-      );
+      : `Sorry, ${user.name}`;
 
 const birthday:
   <A>(user: { age: number } & A) => { age: number } & A
@@ -255,7 +248,7 @@ The eleven workloads take 1.0× to 1.7× the time of handwritten JavaScript on N
 These are warmed synthetic workloads measured on December 23, 2026, on an Apple M5
 with macOS arm64, Bun 1.5.0 and Node 26.15.0. Each cell is the median of four
 fresh-process medians, with alternating implementation/engine order. See
-[the method, ranges and causes](docs/runtime-comparison-benchmark.md).
+[the method, ranges and causes](docs/benchmarks/runtime-comparison-benchmark.md).
 These are microbenchmarks: they make no whole-language or application throughput claim.
 
 [CodSpeed](https://app.codspeed.io/alanrsoares/mochi) tracks compiler and tooling
@@ -272,7 +265,8 @@ and saving/comparing local runs.
 
 ## Learn more
 
-- [`docs/language.md`](docs/language.md) — the language itself.
+- [The manual](https://alanrsoares.github.io/mochi/docs/) — the language, for people who write Mochi.
+- [`docs/language.md`](docs/language.md) — the exact rules, with the ADR of each.
 - [`docs/compiler.md`](docs/compiler.md) — pipeline, the three backends, self-hosting.
 - [`docs/wasm.md`](docs/wasm.md) — the WasmGC backend: build, run, host requirements, limits.
 - [`docs/tooling.md`](docs/tooling.md) — CLI, LSP, formatter, `.d.ts`.

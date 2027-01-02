@@ -7,7 +7,7 @@ close the output is to handwritten code, and where work on codegen and the runti
 Run `bun scripts/bench-runtime-comparison.ts` to measure the current checkout. It takes
 about a minute. The workloads are in `scripts/lib/bench-js.ts`. The recorded run includes
 the source, the emitted code, engine versions, compiler revision and all timing samples in
-[runtime-comparison.json](benchmarks/runtime-comparison.json).
+[runtime-comparison.json](runtime-comparison.json).
 
 ## Method
 
@@ -71,32 +71,32 @@ Result steps, 466 to 609 microseconds, and the handwritten optional match, 83 to
 Read the emitted code of each workload in the recorded JSON.
 
 - **Build an array by append:** the loop owns its array, so the append is a `push`
-  ([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). Before that it copied the
+  ([ADR 0253](../adr/0253-a-loop-grows-its-own-array-in-place.md)). Before that it copied the
   array on each iteration, and took 799x and 370x the JS time. An append to an array that
   other code may hold still copies it.
 - **Count words in a Map:** the fold owns its map, so `Map.set` is a native write
-  ([ADR 0254](adr/0254-a-fold-writes-to-its-own-map-in-place.md)). Before that it copied the
+  ([ADR 0254](../adr/0254-a-fold-writes-to-its-own-map-in-place.md)). Before that it copied the
   map for each word, and took 23x and 81x the JS time. A write to a map that other code may
   hold still copies it below 512 entries. A larger map is a persistent trie
-  ([ADR 0159](adr/0159-persistent-map-set.md)).
+  ([ADR 0159](../adr/0159-persistent-map-set.md)).
 - **Compare records with ==:** `==` on two values of one closed record type compares the
-  fields ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)). Before that it
+  fields ([ADR 0252](../adr/0252-typed-equality-compares-record-fields.md)). Before that it
   called the structural `eq`, which walks the keys at run time, and took 21x and 26x the JS
   time.
 - **Match an optional field:** in the recorded run, the match is a call of a closure. A match
   at the end of a function is now statements
-  ([ADR 0285](adr/0285-a-tail-match-prints-as-statements.md)). In a direct comparison of the
+  ([ADR 0285](../adr/0285-a-tail-match-prints-as-statements.md)). In a direct comparison of the
   old and the new output, the time on Bun fell from 218 to 90.5, and on Node from 84.0 to 81.6.
 - **Scan a string:** a loop that switches on `Str.codeAt` matches the raw character code
-  ([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)). Before that it made an
+  ([ADR 0255](../adr/0255-a-loop-scans-a-string-by-raw-characters.md)). Before that it made an
   `Option` and a step object for each character, and took 20x and 9.2x the JS time.
 - **Scan an array:** a loop that switches on `Array.get` tests the bounds and reads the raw
-  element ([ADR 0260](adr/0260-a-loop-scans-an-array-by-raw-elements.md)). Before that it made
+  element ([ADR 0260](../adr/0260-a-loop-scans-an-array-by-raw-elements.md)). Before that it made
   an `Option` for each element, and took about 9x and 8x the JS time.
 - **Chain Result steps:** a call of a prelude helper with all its arguments skips `_curry`
-  ([ADR 0258](adr/0258-a-saturated-helper-call-skips-curry.md)). Before that it took 5.0x and
+  ([ADR 0258](../adr/0258-a-saturated-helper-call-skips-curry.md)). Before that it took 5.0x and
   8.3x the JS time. The final `switch` prints as a `switch`, not as a call with two closures
-  ([ADR 0259](adr/0259-a-tail-match-on-result-or-option-is-a-switch.md)).
+  ([ADR 0259](../adr/0259-a-tail-match-on-result-or-option-is-a-switch.md)).
 - **Record pipeline:** the same change made the emitted code about 6% slower on Bun and 2%
   faster on Node, in a direct comparison of the old and the new output. The cause on Bun is
   not known.
@@ -111,7 +111,7 @@ Read the emitted code of each workload in the recorded JSON.
 - **Match an optional field** and **Compare records with ==:** a shared host loop calls one
   small function, so the function is measured and not the loop.
 - **Match with a guard** and **Match nested patterns:** the arms are tested in order
-  ([ADR 0285](adr/0285-a-tail-match-prints-as-statements.md)). They are newer than the
+  ([ADR 0285](../adr/0285-a-tail-match-prints-as-statements.md)). They are newer than the
   recorded run, so the tables do not have them.
 - **Record pipeline:** filter, dedupe, normalize a missing amount and sum. Both sides use
   the same stages and make the intermediate arrays.
@@ -129,7 +129,7 @@ conclusions about these workloads, not about whole programs.
 ## Earlier runs
 
 The set of workloads changed on December 23, 2026
-([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). The previous page and its
+([ADR 0251](../adr/0251-benchmarks-compare-with-handwritten-js.md)). The previous page and its
 raw data are in the repository history at `a1bbcca7`. They showed that native operators
 (ADR 0171) and later emitter changes made the tail sum 8.6x faster on Bun and 2.7x faster on
 Node than the output of October 2026.

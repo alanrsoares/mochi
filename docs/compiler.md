@@ -61,9 +61,9 @@ types that it makes in `typeNames`, for both outputs ([ADR 0326](adr/0326-a-plug
 
 Host interop end state ([ADR 0012](adr/0012-host-interop-end-state.md)): prefer typed
 `extern`, then core literal/union formers, then thin sugar plugins that *assign*
-those formers; keep heavy host generics in outbound `.d.mochi.ts`. Wave 6 AST→string
-dts adapters are bridges (ReScript: declared FFI type is ground truth; genType is
-outbound-only). Tracker: Wave 7 in [`dx-tracer-bullets.md`](dx-tracer-bullets.md).
+those formers; keep heavy host generics in outbound `.d.mochi.ts`. Plugins
+that print declarations from the AST are bridges (ReScript: declared FFI type is ground
+truth; genType is outbound-only).
 
 Unification failures gain their source spans at the inference seam. Compiler
 tagged diagnostics become host `Diagnostic` values (`kind: lex | parse | check | type`)
@@ -323,7 +323,7 @@ The single-file compiler also builds with the wasm backend. The north-star
 that the wasm compiler gives the JS build's output for every corpus source
 (ADR 0207).
 
-The self-hosted graph implements the JSX-as-plugin seam (Wave 8 / ADR 0011 §6): parse +
+The self-hosted graph implements the JSX-as-plugin seam (ADR 0011 §6): parse +
 inferCall live in `packages/compiler/src/extensions/plugins/jsx.mochi`, registered through
 `packages/compiler/src/extensions/extensions.mochi` (`resolvePlugins` — same opt-in/opt-out rule as
 the host façades). Hooks are Result/(toks, pos) shaped (no imperative `ParserApi`);

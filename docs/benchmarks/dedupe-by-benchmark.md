@@ -1,7 +1,7 @@
 # Primitive projection keys in Array.dedupeBy
 
 > Historical report. The scripts that it names were removed in December 2026
-> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> ([ADR 0251](../adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
 > repository history at `a1bbcca7`.
 
 Measured on 2026-10-03, macOS arm64, Bun 1.4.2 and Node 22.22.3.
@@ -14,7 +14,7 @@ Compare the previous ordered eq scan with the actual generated runtime definitio
 from the production TypeScript source. Both use the same current eq and _curry
 helpers. Production uses native Set membership for primitive projection keys and
 an ordered eq scan for non-null objects. Projected NaNs remain distinct, signed
-zeros coalesce, and the first original item is retained. See [ADR 0141](adr/0141-primitive-dedupe-by.md).
+zeros coalesce, and the first original item is retained. See [ADR 0141](../adr/0141-primitive-dedupe-by.md).
 
 Each fixture/variant/engine runs in a fresh process. Construct inputs outside
 timing, warm eight calls, measure twelve calls and check every result's length,

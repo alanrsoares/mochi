@@ -27,15 +27,28 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
 | [`semantics.md`](semantics.md) | What a program computes, backend-independent; each rule backed by a differential test. |
 | [`wasm.md`](wasm.md) | The WasmGC backend: how to build and run a module, host requirements and known limits. |
 | [`tooling.md`](tooling.md) | The CLI, the LSP surfaces, the formatter, and `.d.ts` emission. |
-| [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Mochi output versus handwritten JS, December 2026: repeated runs, raw samples, fixtures and limits. |
-| [`structural-compare-benchmark.md`](structural-compare-benchmark.md) | Record and variant ordering versus the previous JSON fallback, with timing limits and raw samples. |
-| [`function-tail-match-benchmark.md`](function-tail-match-benchmark.md) | Native custom-variant function-tail switches versus previous ternary output, with runtime and tooling measurements. |
-| [`games-benchmark.md`](games-benchmark.md) | Frame times of Flappy Mochi and Mochi Snake in Safari, Firefox and on a phone, January 2027. |
-| [`wasm-ast-benchmark.md`](wasm-ast-benchmark.md) | Wasm versus the JS and TS backends on an expression AST, with variants and span records: the first measure of a wasm-compiled compiler. |
-| [`dx-tracer-bullets.md`](dx-tracer-bullets.md) | Editor DX slices (rich diagnostics + navigation) — tracked as GitHub issues. |
-| [`adr/0053-path-to-wasm3.md`](adr/0053-path-to-wasm3.md) | The plan that led to the WasmGC backend: no Rust rewrite, prerequisites, gates. (`PATH_TO_WASM3.md` stubs here.) |
-| [`adr/0058-runtime-components.md`](adr/0058-runtime-components.md) | Accepted: opt-in runtime composition, separate from compiler plugins. |
+| [`docs-reframe.md`](docs-reframe.md) | The voice of the docs site: rules for the text of the landing page and the manual. |
+| [`adr/0053-path-to-wasm3.md`](adr/0053-path-to-wasm3.md) | The plan that led to the WasmGC backend; [the Stage 0 report](wasm/stage0-report.md) has its first measurements. |
+| [`research/`](research/) | Dated studies of other work: [ReScript ergonomics](research/2026-08-29-rescript-ergonomics.md) and [Cordis](research/2026-08-21-cordis-spatiotemporal-composability.md). Input for decisions, not a plan. |
 | [`adr/`](adr/) | Architectural Decision Records — one file per decision, going forward. |
+
+## Benchmarks
+
+Each report has its date and method. Some have their raw data beside them in
+[`benchmarks/`](benchmarks/).
+
+| Report | What it measures |
+|---|---|
+| [Mochi and handwritten JavaScript](benchmarks/runtime-comparison-benchmark.md) | The numbers in the README: eleven workloads on Bun and Node. |
+| [Wasm and the JS backend](benchmarks/wasm-ast-benchmark.md) | Kernels on trees, arrays, maps, sorts and text. |
+| [The games](benchmarks/games-benchmark.md) | Frame times in Safari, Firefox and on a phone. |
+| [Structural comparison](benchmarks/structural-compare-benchmark.md) | Order of records and variants ([ADR 0145](adr/0145-structural-ordering.md)). |
+| [Builtin match dispatch](benchmarks/builtin-match-benchmark.md) | `Result` and `Option` matches ([ADR 0146](adr/0146-builtin-match-dispatch.md)). |
+| [Function-tail matches](benchmarks/function-tail-match-benchmark.md) | Native `switch` for a match at a function tail ([ADR 0147](adr/0147-function-tail-match-statements.md)). |
+| [`loop` and `recur`](benchmarks/loop-recur-benchmark.md) | New values for the names of a loop ([ADR 0134](adr/0134-scalar-direct-recur.md)). |
+| [Optional reads](benchmarks/optional-read-benchmark.md) | A match on an optional field ([ADR 0139](adr/0139-fuse-optional-field-matches.md)). |
+| [Tail switch in a loop](benchmarks/tail-switch-benchmark.md) | A `switch` that ends in `recur` ([ADR 0140](adr/0140-scalar-tail-switch-recur.md)). |
+| [`Array.dedupeBy`](benchmarks/dedupe-by-benchmark.md) | Primitive keys ([ADR 0141](adr/0141-primitive-dedupe-by.md)). |
 
 For working *in* the repo (commands, conventions, definition of done) see
 [`../AGENTS.md`](../AGENTS.md); for the precise domain vocabulary see

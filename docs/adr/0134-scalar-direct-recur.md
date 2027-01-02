@@ -6,7 +6,7 @@
 ## Context
 
 ADR 0056 lowers direct multi-parameter recur to array destructuring. The
-[loop benchmark](../loop-recur-benchmark.md) shows significant runtime costs
+[loop benchmark](../benchmarks/loop-recur-benchmark.md) shows significant runtime costs
 on Bun and allocation churn in Node's large numeric sum. Other Node workloads
 optimize the arrays away, so syntactic array construction alone is insufficient
 evidence of heap allocation.

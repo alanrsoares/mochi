@@ -1,7 +1,7 @@
 # Function-tail match benchmarks
 
 > Historical report. The scripts that it names were removed in December 2026
-> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> ([ADR 0251](../adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
 > repository history at `a1bbcca7`.
 
 Measured locally on 2026-10-03 with Bun 1.4.2 and Node v22.22.3. Compare actual
@@ -76,8 +76,8 @@ from QA. Strict-TS, language, docs-output and self-hosted gates establish
 correctness independently of these timings.
 
 Raw sources and samples:
-[previous emitted JS](benchmarks/function-tail-match-baseline.json),
-[runtime runs and both emitted outputs, including builtin controls](benchmarks/function-tail-match.json),
-[compiler/formatter runs](benchmarks/function-tail-match-tools.json).
-See [ADR 0147](adr/0147-function-tail-match-statements.md) for eligibility and
+[previous emitted JS](function-tail-match-baseline.json),
+[runtime runs and both emitted outputs, including builtin controls](function-tail-match.json),
+[compiler/formatter runs](function-tail-match-tools.json).
+See [ADR 0147](../adr/0147-function-tail-match-statements.md) for eligibility and
 fallback decisions.

@@ -1,7 +1,7 @@
 # 0013 — LSP completion provider (compiler-first + plugin member hook)
 
 - **Status:** Accepted
-- **Source:** `docs/dx-tracer-bullets.md` Wave 3 #13; ADR 0003 (thin LSP);
+- **Source:** [`docs/dx-tracer-bullets.md`](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/dx-tracer-bullets.md) Wave 3 #13; ADR 0003 (thin LSP);
   ADR 0009 (no fake `tw` extern types); ADR 0011 (`LanguagePlugin` seam)
 
 ## Context

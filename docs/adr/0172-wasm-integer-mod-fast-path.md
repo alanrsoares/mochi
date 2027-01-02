@@ -3,14 +3,14 @@
 - **Status:** Accepted
 - **Date:** 2026-12-16
 - **Amends:** [ADR 0163](0163-minimum-wasm-emit-slice.md) item 4 (exact `%`)
-- **Refs:** [semantics](../semantics.md), [wasm AST benchmark](../wasm-ast-benchmark.md)
+- **Refs:** [semantics](../semantics.md), [wasm AST benchmark](../benchmarks/wasm-ast-benchmark.md)
 
 ## Context
 
 Wasm has no `f64` remainder. ADR 0163 lowers `%` to the runtime helper
 `floorMod`, which is `((a % b) + b) % b` over an exact fmod. The fmod
 subtracts `b * 2^k` in a loop, so one `%` costs many iterations. In
-`docs/wasm-ast-benchmark.md` a kernel with about four `%` per node ran 1.3x
+`docs/benchmarks/wasm-ast-benchmark.md` a kernel with about four `%` per node ran 1.3x
 slower in wasm than in JS. Most `%` in practice has integer operands:
 hashes, counters, indexes.
 

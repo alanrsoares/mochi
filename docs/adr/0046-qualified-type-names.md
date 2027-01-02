@@ -5,7 +5,7 @@
 
 ## Context
 
-[C5](../tracker/tickets/c05-type-name-imports.md) tracks the fact that a type
+[C5](https://github.com/alanrsoares/mochi/blob/v0.3.0/docs/tracker/tickets/c05-type-name-imports.md) tracks the fact that a type
 imported from another module cannot be named in type position: `let g : D.Shape
 = …` fails to parse (`expected eq, got dot`). Cross-module *constructor*
 matching already works (`D.Circle(r)` patterns, `module.ts` ctor-table merge),

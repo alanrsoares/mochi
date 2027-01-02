@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-02
-- **Source:** `bootstrap/codegen.mochi` (`genOptionalMatch`), `docs/optional-read-benchmark.md`
+- **Source:** `bootstrap/codegen.mochi` (`genOptionalMatch`), `docs/benchmarks/optional-read-benchmark.md`
 
 ## Context
 

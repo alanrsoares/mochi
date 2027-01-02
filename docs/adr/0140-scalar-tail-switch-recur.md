@@ -9,7 +9,7 @@
 ## Context
 
 Tail switches still transport loop updates through `_recur` objects and argument
-arrays. The [benchmark](../tail-switch-benchmark.md) measures a substantial cost
+arrays. The [benchmark](../benchmarks/tail-switch-benchmark.md) measures a substantial cost
 in numeric loops and Option scans on both Bun and Node after full-size warmup.
 
 ## Decision

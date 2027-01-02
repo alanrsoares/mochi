@@ -51,7 +51,7 @@ record that never reaches a signature, such as
 
 - `bench/wasm/records.mochi` adds span records to the AST kernel. On Bun,
   wasm is 1.7x to 2.7x faster than the TS backend
-  ([`wasm-ast-benchmark.md`](../wasm-ast-benchmark.md)). ADR 0162's Stage 0
+  ([`wasm-ast-benchmark.md`](../benchmarks/wasm-ast-benchmark.md)). ADR 0162's Stage 0
   spike measured record allocation 2.2x to 5.6x slower than JS, with boxed
   `anyref` fields. Its consequence "records are slower than JS until unboxed
   layouts land" no longer holds for closed records. Open rows and optional

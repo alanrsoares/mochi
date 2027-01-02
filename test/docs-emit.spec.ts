@@ -9,7 +9,7 @@ const read = (path: string): string => readRepo(import.meta.url, path);
 const micros = (ms: number): string => (ms * 1000).toFixed(1);
 
 test("published JS comparison medians and ranges match all recorded process runs", () => {
-  const report = read("docs/runtime-comparison-benchmark.md");
+  const report = read("docs/benchmarks/runtime-comparison-benchmark.md");
   const readme = read("README.md");
   expect(comparison.runs).toHaveLength(comparison.workloads.length * 16);
   for (const workload of comparison.workloads) {

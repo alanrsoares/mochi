@@ -47,7 +47,7 @@ contract. No handler hoisting or matcher-builder allocation is introduced.
 
 Both callback expressions are constructed at each match site; dispatch adds an
 indirect call. We do not assume engines eliminate callback allocation or promise
-a speedup for every workload. The [benchmark report](../builtin-match-benchmark.md)
+a speedup for every workload. The [benchmark report](../benchmarks/builtin-match-benchmark.md)
 compares actual old/new compiler output in fresh Bun and Node processes, including
 captures, branch skew and effects, and measures compiler/formatter workloads.
 
