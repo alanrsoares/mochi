@@ -1061,6 +1061,21 @@ let rowIsLoose = row => switch row {
   | _ => false
 }
 
+/// Whether `t`, as it is written, has no type variable, also none that is known already.
+export let isClosed = t => switch t {
+  | TyVar(_) => false
+  | TyCon(_, args) => Array.every(isClosed, args)
+  | TyFn(from, to) => isClosed(from) && isClosed(to)
+  | TyRecord(row) => rowIsClosed(row)
+  | TySingleton(_, _) => true
+  | TyOneOf(members) => Array.every(isClosed, members)
+}
+let rowIsClosed = row => switch row {
+  | RowExtend(_, t, _, rest) => isClosed(t) && rowIsClosed(rest)
+  | RowVar(_) => false
+  | RowEmpty => true
+}
+
 /// Directional check: `actual` may be used where `expected` is required. A record may
 /// leave out an optional field, and a required field satisfies an optional one (ADR 0098).
 /// A union of strings may have fewer members than the expected one (ADR 0304). A member
@@ -1092,12 +1107,15 @@ export let fits = (actual, expected, st: St) =>
     }
 
 // `actual`, or each of its members, is used where one of `members` is expected. An equal
-// member goes first, so a type variable gets no wider type than it needs.
+// member goes first. A union with a type variable takes only such a member, because more than
+// one member can then take the value, and `tsc` can choose another one (ADR 0341).
 let fitsUnion = (actual, members, exact, st: St) => switch actual {
   | TyOneOf(own) => fitsEachFrom(own, members, 0, exact, st)
   | _ => switch unifyMemberAgainstUnionFrom(actual, members, 0, st) {
       | Ok(st1) => Ok(st1)
-      | Err(e) => fitsMemberFrom(actual, members, 0, exact, e, st)
+      | Err(e) => Array.every(isClosed, members)
+          ? fitsMemberFrom(actual, members, 0, exact, e, st)
+          : Err(e)
     }
 }
 

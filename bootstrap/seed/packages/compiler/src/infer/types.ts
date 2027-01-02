@@ -2468,6 +2468,57 @@ const rowIsLoose: (row: Row) => boolean = (row: Row) => {
     }
   }
 };
+/**
+ * Whether `t`, as it is written, has no type variable, also none that is known already.
+ */
+export const isClosed: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      return false;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_every(isClosed, args);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return isClosed(from) && isClosed(to);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowIsClosed(row);
+    }
+    case "TySingleton": {
+      return true;
+    }
+    case "TyOneOf": {
+      const { members } = $match;
+      return _Array_every(isClosed, members);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const rowIsClosed: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return isClosed(t) && rowIsClosed(rest);
+    }
+    case "RowVar": {
+      return false;
+    }
+    case "RowEmpty": {
+      return true;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const fits$ = (actual: Ty, expected: Ty, st: St): Result<St, TypeErr> => {
   const ra: Ty = resolve$(actual, st);
   const rb: Ty = resolve$(expected, st);
@@ -2555,7 +2606,9 @@ const fitsUnion = (actual: Ty, members: Ty[], exact: boolean, st: St): Result<St
         }
         case "Err": {
           const { error: e } = $match$;
-          return fitsMemberFrom(actual, members, 0, exact, e, st);
+          return _Array_every(isClosed, members)
+            ? fitsMemberFrom(actual, members, 0, exact, e, st)
+            : (Err(e) as Result<St, TypeErr>);
         }
         default: {
           throw new Error("non-exhaustive match");

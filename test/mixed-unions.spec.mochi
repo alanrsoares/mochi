@@ -705,3 +705,24 @@ testEach("no wider value goes inside a member of a union (ADR 0341)", [
     want: "o?: number } | bool"
   }
 ], c => has(c.want, errorOf(c.src)))
+
+type Cfg = { size?: number, name: string }
+
+let pick = (_cfgs: [Cfg], _x: a | [number], d: a) => d
+
+let wides = (xs: [b] | Option<b>, _ks: [number | string]) => xs
+
+test("a literal beside a type variable keeps its own type (ADR 0341)", () => {
+  let x : number | string = 2 in
+    assertEq(
+      [1, x],
+      switch wides([1, x], [1, "a"]) { | [...xs] => xs | _ => [] }
+    );
+  assertEq(["y"], pick([{ name: "a" }, { size: 1, name: "b" }], ["x"], ["y"]));
+  has(
+    "cannot unify bool with number",
+    errorOf(
+      "let f = (x: Option<a> | Option<number | string>, d: a) => d\nlet r = f(Some(1), true)"
+    )
+  )
+})

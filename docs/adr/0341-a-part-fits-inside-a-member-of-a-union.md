@@ -31,6 +31,8 @@ Two related programs were refused also:
 - In the second reading of ADR 0325, a literal in the place of a union gets the type of a member, when only
   that member has the shape of the literal. The shapes are an array, a `List`, a `Set`, a `Map`, a
   tuple of the same length, a record, a lambda, and the type of a constructor.
+- These two rules are only for a union without a type variable. `(x: a | [number], d: a)` works as before: the
+  variable can take the literal too, so the literal keeps its own type.
 - A constructor pattern of a declared type takes its type parameters from the value, also when it has one part
   only. A name for that pattern has the type of the value: in `Box(1) as b`, `b` is a
   `Box<number | string>`. For `Option` and the other types of ADR 0316 the name keeps the narrow type.
@@ -43,16 +45,16 @@ Two related programs were refused also:
 - A name `b` of type `Box<number>` still does not fit `Box<number | string>`, alone or in a union. A declared type can
   have a function with its type parameter as a part, and then it is not safe. Write the type
   on `b`, or write `Box(1)` in the place.
-- On wasm, a record that leaves out an optional field converts when it goes into a union. A `Map` whose keys or
-  values only fit is a diagnostic, as outside a union (ADR 0323).
+- On wasm, a record that leaves out an optional field converts when it goes into a union. A `Set` or a
+  `Map` whose parts only fit is a diagnostic, as outside a union (ADR 0323).
 
 ## Not covered
 
 - When two members have the shape of a literal, its parts get no type from the place. `Some(1)` for
   `Option<number | string> | Option<bool>` is correct, because the whole value fits, but `[1, "a"]` for
   `[number | string] | [bool]` is an error.
-- `tsc` refuses the output for a value that fits beside an open member: with `(x: Option<a> | Option<number | string>, d: a)`,
-  the call `f(Some(1), true)` is correct, but TypeScript takes `number` for `a`.
+- With `(x: Option<a> | Option<number | string>, d: a)`, the call `f(Some(1), true)` is an error, as before. The value
+  fits the second member, but TypeScript takes `number` for `a`, so `tsc` would refuse the output.
 
 ## Alternatives rejected
 

@@ -84,6 +84,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
+  isClosed,
   isLoose,
   isStrVar,
   shownIn,
@@ -1995,9 +1996,10 @@ let inferExprAs = (ctx: Env.Ctx, e, expected, st: Types.St) =>
       |> Result.map(((t, st1)) => (t, recordNode(e, t, st1)))
     : ctx->inferExpr(e, st)
 
-// The type `t` of the place of `e`, or its only member with the shape of the literal `e`.
+// The type `t` of the place of `e`, or its only member with the shape of the literal `e`. A type
+// variable in `t` can take the literal too, so then the literal keeps its own type.
 let memberFor = (ctx: Env.Ctx, e, t, st: Types.St) => switch resolve(t, st) {
-  | TyOneOf(members) as whole => switch members |> filter(m => ctx->hasShape(e, resolve(m, st), st)) {
+  | TyOneOf(members) as whole when isClosed(whole) => switch members |> filter(m => ctx->hasShape(e, resolve(m, st), st)) {
       | [only] => resolve(only, st)
       | _ => whole
     }

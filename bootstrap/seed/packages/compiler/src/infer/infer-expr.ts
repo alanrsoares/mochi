@@ -151,6 +151,7 @@ import {
   RowExtend,
   RowVar,
   rVar,
+  isClosed,
   isLoose,
   isStrVar,
   shownIn,
@@ -3583,12 +3584,14 @@ const memberFor = (ctx: Ctx, e: Expr, t: Ty, st: St): Ty => {
   if ($match._tag === "TyOneOf") {
     const { members } = $match;
     const whole = $match;
-    const $match$ = filter((m: Ty) => hasShape(ctx, e, resolve(m, st), st), members);
-    if ($match$.length === 1) {
-      const [only] = $match$;
-      return resolve(only, st);
+    if (isClosed(whole)) {
+      const $match$ = filter((m: Ty) => hasShape(ctx, e, resolve(m, st), st), members);
+      if ($match$.length === 1) {
+        const [only] = $match$;
+        return resolve(only, st);
+      }
+      return whole;
     }
-    return whole;
   }
   {
     const shape = $match;
