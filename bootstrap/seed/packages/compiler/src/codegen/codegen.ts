@@ -1,4 +1,4 @@
-import type { Expr, Stmt } from "../ast/ast";
+import type { Expr, LamParam, Stmt } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { HookErr } from "../extensions/plugin";
 import type { GenOpts } from "./gen-opts";
@@ -14,6 +14,7 @@ import {
   _Array_prepend,
   _Array_some,
   _Map_get,
+  _Map_getOr,
   _Map_keys,
   _Map_set,
   _Option_isSome,
@@ -127,6 +128,46 @@ export const arityTable: _Curry<[locals: Set<string>, stmts: Stmt[]], Map<string
   2,
   arityTable$,
 );
+const isUnary: (body: Expr) => boolean = (body: Expr) => {
+  while (true) {
+    {
+      const $loopMatch = body;
+      if ($loopMatch._tag === "ELetIn") {
+        const { body: rest } = $loopMatch;
+        body = rest;
+        continue;
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { params, body: inner } = $loopMatch;
+        return (([own, , ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+          length(own) === 1)(collapseLambda(params, inner));
+      }
+      return false;
+    }
+  }
+};
+/**
+ * The functions of `arityTable` with two or more parameters that give a function of one.
+ */
+const unaryResults = (arity: Map<string, number>, stmts: Stmt[]): Set<string> =>
+  _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      if ($match._tag === "SLet" && $match.value._tag === "ELambda") {
+        const {
+          name,
+          value: { params, body },
+        } = $match as Extract<Stmt, { _tag: "SLet" }> & {
+          value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+        };
+        if (_Map_getOr(0, name, arity) > 1) {
+          const [, rest, ,] = collapseLambda(params, body);
+          return isUnary(rest) ? [name] : ([] as string[]);
+        }
+      }
+      return [] as string[];
+    }, stmts),
+  );
 /**
  * The name of a statement that gets a twin, the arity, and the name to give the twin.
  * The backend may decline: the JS backend has no `annotateRaw` hook and takes every
@@ -367,6 +408,7 @@ const moduleCtx: <A>(
       rawNames: new Map<string, string>(),
       rawArity: new Map<string, number>(),
       arity: arityTable$(localBinders, stmts),
+      givesUnary: unaryResults(arityTable$(localBinders, stmts), stmts),
       bareFns: _Set_union(bareFns, hostLambdas(stmts, localBinders)),
       bareCallees: bareCallees,
       valueRefs: _Set_fromArray([] as string[]),
