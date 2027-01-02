@@ -53,6 +53,16 @@ export let y = x' > lost.mochi
 ts_output() { "$mochi" ts lib.mochi | tr -d '\r' | sed -e '/^$/d' -e 's/=> (\(.*\));$/=> \1;/'; }
 expect "TS output" 0 "export const double: (x: number) => number = (x: number) => x * 2;" ts_output
 
+# The binary cannot run the script of a Biome package in the project.
+mkdir -p node_modules/@biomejs/biome/bin
+echo '{"name":"@biomejs/biome","version":"2.0.0"}' > node_modules/@biomejs/biome/package.json
+echo "#!/usr/bin/env node
+throw new Error('not this one')" > node_modules/@biomejs/biome/bin/biome
+expect "TS output in a project with Biome" 0 "export const double: (x: number) => number = (x: number) => x * 2;" ts_output
+"$mochi" build main.mochi
+expect "JS output in a project with Biome" 0 "15" node run.js
+rm -r node_modules
+
 # A type from another folder: its import needs `/` on Windows too.
 mkdir -p shapes app
 echo 'export type Side = Side(number)
