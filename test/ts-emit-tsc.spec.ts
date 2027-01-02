@@ -51,6 +51,23 @@ export type B = { u: { t: "c", v: number } | { t: "d", v: string } }
 export let ofA = (x: A) => switch x.u { | { t: "a", v } => v | { t: "b", v } => Str.length(v) }
 export let ofB = (x: B) => switch x.u { | { t: "c", v } => v | { t: "d", v } => Str.length(v) }
 `,
+  // The declaration of A prints its tag as string, so a switch casts to the type with the tags.
+  aliasTags: `
+export type A = { t: "a", v: number }
+export type C = { t: "c", v: number }
+export type B = { t: "b", v: string }
+export type Box = { u: A | B }
+let mk : number -> A = v => { t: "a", v }
+export let f = (x: A | B) => switch x { | { t: "a", v } => v | { t: "b", v } => Str.length(v) }
+export let g = (x: C | B) => 1 + (switch x { | { t: "c", v } => v | { t: "b", v } => Str.length(v) })
+export let inOption = (x: Option<A | B>) => switch x { | Some({ t: "a", v }) => v | Some({ t: "b", v }) => Str.length(v) | None => 0 }
+export let inRecord = (x: Box) => switch x { | { u: { t: "a", v } } => v | { u: { t: "b", v } } => Str.length(v) }
+export let inArray = (xs: [A | B]) => switch xs { | [{ t: "a", v }, ..._] => v | [{ t: "b", v }, ..._] => Str.length(v) | [] => 0 }
+export let inList = (xs: List<A | B>) => switch xs { | @{{ t: "a", v }, ..._} => v | @{{ t: "b", v }, ..._} => Str.length(v) | _ => 0 }
+export let whole = (x: A | B) => switch x { | { t: "a", v } as a when v > 0 => f(a) | other => f(other) }
+let one = { t: "a", v: 1 }
+export let out = (f(mk(1)), f(one), g({ t: "c", v: 2 }), inRecord({ u: mk(3) }))
+`,
   // A local with the name of a top-level function is in another scope.
   sameNameLocal: `
 let ap = (f, x) => f(x)

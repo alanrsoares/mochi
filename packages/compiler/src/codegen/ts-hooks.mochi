@@ -564,6 +564,11 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
     let key = spanKey(sp) in
       Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
   let typeTextAt = e => spanTextAt(exprSpan(e)) in
+  // The same text, with the literal tags that the name of a record type hides.
+  let taggedTextAt = e =>
+    let key = spanKey(exprSpan(e)) in
+      Map.get(key, typeAt)
+        |> Option.flatMap(t => nameable(t, TsTypes.showTags(t, envAt(key)))) in
     {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),
@@ -667,11 +672,15 @@ export let tsGenOpts = (stmts, typed, recs, nsArity: Map<string, number>, docs, 
             ? Map.get(key, typeAt)
               |> Option.flatMap(t => typeArgs(t, envAt(key)))
             : None),
-      guardBaseType: Some(typeTextAt),
+      guardBaseType: Some(taggedTextAt),
+      hiddenTags: Some(e =>
+        let plain = typeTextAt(e) in plain == taggedTextAt(e) ? None : plain),
       listBuffer: Some(e =>
         let key = spanKey(exprSpan(e)) in
           Map.get(key, typeAt)
-            |> Option.flatMap(t => nameable(itemsOf(t), envAt(key)))),
+            |> Option.flatMap(t =>
+              let items = itemsOf(t) in
+                nameable(items, TsTypes.showTags(items, envAt(key))))),
       flattenPipe: true,
       tupleHelper: true,
       preserveInfix: true,

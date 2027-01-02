@@ -1155,6 +1155,13 @@ export const tsGenOpts: <A, B, C>(
       return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
     };
     const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => spanTextAt(exprSpan(e));
+    const taggedTextAt: (a: Expr) => Option<string> = (e: Expr) => {
+      const key: number = spanKey(exprSpan(e));
+      return _Option_flatMap(
+        (t: Ty) => nameable(t, TsTypes.showTags(t, envAt(key))),
+        _Map_get(key, typeAt),
+      );
+    };
     return {
       ...jsGenOpts,
       fnResult: fnResultAt(typed.types),
@@ -1332,10 +1339,20 @@ export const tsGenOpts: <A, B, C>(
           ? _Option_flatMap((t: Ty) => typeArgs(t, envAt(key)), _Map_get(key, typeAt))
           : (None as Option<string>);
       }) as Option<(a: Expr) => Option<string>>,
-      guardBaseType: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
+      guardBaseType: Some(taggedTextAt) as Option<(a: Expr) => Option<string>>,
+      hiddenTags: Some((e: Expr) => {
+        const plain: Option<string> = typeTextAt(e);
+        return eq(plain, taggedTextAt(e)) ? (None as Option<string>) : plain;
+      }) as Option<(a: Expr) => Option<string>>,
       listBuffer: Some((e: Expr) => {
         const key: number = spanKey(exprSpan(e));
-        return _Option_flatMap((t: Ty) => nameable(itemsOf(t), envAt(key)), _Map_get(key, typeAt));
+        return _Option_flatMap(
+          (t: Ty) => {
+            const items: Ty = itemsOf(t);
+            return nameable(items, TsTypes.showTags(items, envAt(key)));
+          },
+          _Map_get(key, typeAt),
+        );
       }) as Option<(a: Expr) => Option<string>>,
       flattenPipe: true,
       tupleHelper: true,

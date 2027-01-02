@@ -1238,7 +1238,7 @@ const genOptional = (
  * for another literal is then an error, so a cast to the full type goes around it.
  */
 const genMatched = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
-  const value: string = genExpr$(ctx, scrutinee);
+  const value: string = genScrutinee(ctx, scrutinee);
   const literals: boolean = someOf((a: MatchArm) => testsLiteral(a.pattern), arms);
   const $match = baseType(ctx, scrutinee);
   if ($match._tag === "Some") {
@@ -1248,6 +1248,25 @@ const genMatched = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
     }
   }
   return value;
+};
+/**
+ * The value that a match reads. The name of a record type hides the literal that tells
+ * it from another member of a union, so a cast shows that literal to `tsc`.
+ */
+const genScrutinee = (ctx: GCtx, scrutinee: Expr): string => {
+  const value: string = genExpr$(ctx, scrutinee);
+  const $match = hook1(ctx.hiddenTags, scrutinee);
+  switch ($match._tag) {
+    case "Some": {
+      return _Option_mapOr(value, (t: string) => `((${value}) as ${t})`, baseType(ctx, scrutinee));
+    }
+    case "None": {
+      return value;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const testsLiteral: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
@@ -2348,7 +2367,7 @@ const genListMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
     (ts: string) => _tuple(`: ${ts}`, ": number"),
     bufferType,
   );
-  const value: string = genExpr$(ctx, scrutinee);
+  const value: string = genScrutinee(ctx, scrutinee);
   const [param, start, arg] = _Option_match(
     test,
     () => _tuple(it, "", `${value}[Symbol.iterator]()`),
@@ -2541,7 +2560,7 @@ const genMatch = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): string => {
     }
     case "MfTernary": {
       const { _0: arms } = $match;
-      return `((${tempName(ctx, "_v")}) => ${ternArms(ctx, arms, 0, baseType(ctx, scrutinee))})(${genExpr$(ctx, scrutinee)})`;
+      return `((${tempName(ctx, "_v")}) => ${ternArms(ctx, arms, 0, baseType(ctx, scrutinee))})(${genScrutinee(ctx, scrutinee)})`;
     }
     case "MfChain": {
       const { _0: arms } = $match;
@@ -2579,7 +2598,7 @@ const genMatchChain = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => 
           })())(catchAll);
   return _Str_join(
     "\n",
-    _Array_concat(_Array_prepend(`match(${genExpr$(ctx, scrutinee)})`, armLines), [tail]),
+    _Array_concat(_Array_prepend(`match(${genScrutinee(ctx, scrutinee)})`, armLines), [tail]),
   );
 };
 const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>): string => {

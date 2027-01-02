@@ -705,11 +705,21 @@ let genOptional = (ctx: Gen.GCtx, fused: Forms.FusedMatch, leave: Gen.GCtx -> As
 /// narrow type that it knows for the value: `false` for `let debug = false`. A test
 /// for another literal is then an error, so a cast to the full type goes around it.
 let genMatched = (ctx: Gen.GCtx, scrutinee, arms) =>
-  let value = ctx->genExpr(scrutinee) in
+  let value = ctx->genScrutinee(scrutinee) in
   let literals = someOf(a => testsLiteral(a.pattern), arms) in
     switch ctx->baseType(scrutinee) {
       | Some(t) when mayNarrow(scrutinee, t, literals) => "(${value} as ${t})"
       | _ => value
+    }
+
+/// The value that a match reads. The name of a record type hides the literal that tells
+/// it from another member of a union, so a cast shows that literal to `tsc`.
+let genScrutinee = (ctx: Gen.GCtx, scrutinee) =>
+  let value = ctx->genExpr(scrutinee) in
+    switch hook1(ctx.hiddenTags, scrutinee) {
+      | Some(_) => ctx->baseType(scrutinee)
+          |> Option.mapOr(value, t => "((${value}) as ${t})")
+      | None => value
     }
 
 let testsLiteral = p => switch p {
@@ -1361,7 +1371,7 @@ let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
   ) in
   let (items, count) = bufferType
     |> Option.mapOr(("", ""), ts => (": ${ts}", ": number")) in
-  let value = ctx->genExpr(scrutinee) in
+  let value = ctx->genScrutinee(scrutinee) in
   // A union can hold a value that is no List, and then only the last arm matches.
   let (param, start, arg) = switch test {
     | None => (it, "", "${value}[Symbol.iterator]()")
@@ -1468,7 +1478,7 @@ let genMatch = (ctx: Gen.GCtx, scrutinee, arms0) => switch ctx->matchForm(scruti
   | MfFused(fused) => ctx->genFusedMatch(fused)
   | MfBuiltin(plan) => ctx->genBuiltinMatch(scrutinee, plan)
   | MfList(arms) => ctx->genListMatch(scrutinee, arms)
-  | MfTernary(arms) => "((${ctx->tempName("_v")}) => ${ctx->ternArms(arms, 0, ctx->baseType(scrutinee))})(${ctx->genExpr(scrutinee)})"
+  | MfTernary(arms) => "((${ctx->tempName("_v")}) => ${ctx->ternArms(arms, 0, ctx->baseType(scrutinee))})(${ctx->genScrutinee(scrutinee)})"
   | MfChain(arms) => ctx->genMatchChain(scrutinee, arms)
 }
 
@@ -1497,7 +1507,7 @@ let genMatchChain = (ctx: Gen.GCtx, scrutinee, arms) =>
     Str.join(
       "\n",
       Array.concat(
-        Array.prepend("match(${ctx->genExpr(scrutinee)})", armLines),
+        Array.prepend("match(${ctx->genScrutinee(scrutinee)})", armLines),
         [tail]
       )
     )

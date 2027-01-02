@@ -22,7 +22,7 @@ import {
   isUnit
 } from "../infer/types.mochi"
 import { jsStringLit } from "../codegen/literals.mochi"
-import { widenOuterLits } from "../infer/schemes.mochi"
+import { hasTags, widenOuterLits } from "../infer/schemes.mochi"
 
 /// The rendering environment: generic letters for type AND row vars, plus the
 /// record alias index. ONE record rather than two threaded arguments — every
@@ -215,6 +215,46 @@ let aliasNameFor = (row, env) =>
 
 /// The record alias `row` prints as under `recs`, for plugin hooks (ADR 0055).
 export let rowAliasName = (row, recs) => aliasNameFor(row, recsEnv(recs))
+
+/// `env` without the names that hide a literal tag of a union in `t`. The declaration of
+/// such a record prints the tag as `string`, because a `string` fits it (ADR 0340).
+export let showTags = (t, env: TsEnv) =>
+  Map.size(env.recs) == 0
+    ? env
+    : let keys = tagRows(t)
+      |> Array.flatMap(row => switch rowShapeKey(row, env.vars) {
+        | Some(key) => [key]
+        | None => []
+      }) in
+      Array.length(keys) == 0
+        ? env
+        : tsEnv(
+          env.vars,
+          keys |> Array.reduce((recs, key) => Map.delete(key, recs), env.recs)
+        )
+
+// The records in `t` that are a member of a union with tags, or that hold such a union.
+let tagRows = t => switch t {
+  | TyOneOf(members) => let inner = members |> Array.flatMap(tagRows) in
+      hasTags(members)
+        ? inner
+          ++ (members
+            |> Array.flatMap(m => switch m {
+              | TyRecord(row) => [row]
+              | _ => []
+            }))
+        : inner
+  | TyCon(_, args) => args |> Array.flatMap(tagRows)
+  | TyFn(from, to) => tagRows(from) ++ tagRows(to)
+  | TyRecord(row) => let inner = fieldTagRows(row) in
+      Array.length(inner) == 0 ? inner : Array.append(row, inner)
+  | _ => []
+}
+
+let fieldTagRows = row => switch row {
+  | RowExtend(_, t, _, rest) => tagRows(t) ++ fieldTagRows(rest)
+  | _ => []
+}
 
 let tsRow = (row, env: TsEnv) => switch aliasNameFor(row, env) {
   | Some(alias) => alias

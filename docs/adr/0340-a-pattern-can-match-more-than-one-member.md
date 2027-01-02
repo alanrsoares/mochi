@@ -40,6 +40,8 @@ A `List` pattern also had no test of the member. A `switch` with `@{h, ..._}` an
 - Two record members of a union keep their literals in the printed TypeScript if a literal tells
   them apart and another field has two types: `{ t: "a"; v: number } | { t: "b"; v: string }`, and
   not `{ t: string; … }`. Each other literal in a record still prints as `string`.
+- A named record still prints by its name, and its declaration has `t: string`. A `switch` on a union
+  of such records casts the value to the type with the literals, so `tsc` can find the member.
 
 ## Consequences
 
@@ -60,6 +62,8 @@ A `List` pattern also had no test of the member. A `switch` with `@{h, ..._}` an
   or more (ADR 0333), so `[a, ..._]` on `[number] | (string, string)` can give `a` a string.
 - `let y = { t: "a", v: 1 }` has the type `{ t: string, v: number }`. Mochi lets `y` stand for the
   member with the tag `"a"`, and `tsc` refuses it if that union prints its literals.
+- A constructor whose field has a union of named records gets no cast for that field. After a
+  pattern reads a tag in it, the other names of that pattern have the type `never` in TypeScript.
 - `switch` with `@{…}` patterns still has no arm with a pattern for another type (ADR 0334).
 - On wasm these patterns are still an error at compile time.
 

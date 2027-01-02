@@ -59,6 +59,8 @@ export type ParamAnnots = {
 //   its parts can have different types: `tsc` takes the type of the first part for all.
 // - `listBuffer` — the array type of the elements that a lazy-List switch keeps.
 // - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
+// - `hiddenTags` — the type of a value as a signature prints it, if that hides the
+//   literal tags of a union. `guardBaseType` always shows them.
 // - `flattenPipe` — lower `a |> f(x)` to `f(x, a)`, so tsc infers from all args
 //   at once.
 // - `tupleHelper` — emit `_tuple(a, b)` instead of `[a, b]` (ADR 0036).
@@ -96,6 +98,7 @@ export type GenOpts = {
   annotatePartial: Option<Ast.Expr -> Option<string>>,
   annotateArgs: Option<Ast.Expr -> Option<string>>,
   guardBaseType: Option<Ast.Expr -> Option<string>>,
+  hiddenTags: Option<Ast.Expr -> Option<string>>,
   listBuffer: Option<Ast.Expr -> Option<string>>,
   flattenPipe: bool,
   tupleHelper: bool,
@@ -129,6 +132,7 @@ export let jsGenOpts : GenOpts = {
   annotatePartial: None,
   annotateArgs: None,
   guardBaseType: None,
+  hiddenTags: None,
   listBuffer: None,
   flattenPipe: false,
   tupleHelper: false,

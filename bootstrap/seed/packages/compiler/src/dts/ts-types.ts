@@ -18,6 +18,7 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_flatMap,
   _Array_prepend,
   _Array_sort,
   _Map_delete,
@@ -44,10 +45,12 @@ import {
   _Str_trim,
   _curry,
   _tuple,
+  concat,
   eq,
   filter,
   length,
   map,
+  reduce,
   show,
 } from "@mochi-lang/compiler/runtime";
 
@@ -64,7 +67,7 @@ import {
   isUnit,
 } from "../infer/types";
 import { jsStringLit } from "../codegen/literals";
-import { widenOuterLits } from "../infer/schemes";
+import { hasTags, widenOuterLits } from "../infer/schemes";
 
 const tsEnv$ = (vars: Map<number, string>, recs: Map<string, string>): TsEnv => ({
   vars: vars,
@@ -409,6 +412,96 @@ export const rowAliasName: _Curry<[row: Row, recs: Map<string, string>], Option<
   2,
   rowAliasName$,
 );
+const showTags$ = (t: Ty, env: TsEnv): TsEnv => {
+  if (_Map_size(env.recs) === 0) {
+    return env;
+  } else {
+    const keys: string[] = _Array_flatMap((row: Row) => {
+      const $match = rowShapeKey$(row, env.vars);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: key } = $match;
+          return [key];
+        }
+        case "None": {
+          return [] as string[];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }, tagRows(t));
+    return length(keys) === 0
+      ? env
+      : tsEnv$(
+          env.vars,
+          reduce(
+            _curry(2, (recs: Map<string, string>, key: string) => _Map_delete(key, recs)),
+            env.recs,
+            keys,
+          ),
+        );
+  }
+};
+/**
+ * `env` without the names that hide a literal tag of a union in `t`. The declaration of
+ * such a record prints the tag as `string`, because a `string` fits it (ADR 0340).
+ */
+export const showTags: _Curry<[t: Ty, env: TsEnv], TsEnv> = _curry(2, showTags$);
+const tagRows: (t: Ty) => Row[] = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyOneOf": {
+      const { members } = $match;
+      const inner: Row[] = _Array_flatMap(tagRows, members);
+      return hasTags(members)
+        ? concat(
+            inner,
+            _Array_flatMap((m: Ty) => {
+              const $match$ = m;
+              switch ($match$._tag) {
+                case "TyRecord": {
+                  const { row } = $match$;
+                  return [row];
+                }
+                default: {
+                  return [] as Row[];
+                }
+              }
+            }, members),
+          )
+        : inner;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_flatMap(tagRows, args);
+    }
+    case "TyFn": {
+      const { from, to } = $match;
+      return concat(tagRows(from), tagRows(to));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      const inner: Row[] = fieldTagRows(row);
+      return length(inner) === 0 ? inner : _Array_append(row, inner);
+    }
+    default: {
+      return [] as Row[];
+    }
+  }
+};
+const fieldTagRows: (row: Row) => Row[] = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return concat(tagRows(t), fieldTagRows(rest));
+    }
+    default: {
+      return [] as Row[];
+    }
+  }
+};
 const tsRow = (row: Row, env: TsEnv): string => {
   const $match = aliasNameFor(row, env);
   switch ($match._tag) {
